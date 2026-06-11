@@ -45,13 +45,33 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 | `email-attachments/{id}/{filename}` | Email attachment |
 
 ## Phase Status
-- [x] Phase 1 — Infrastructure (current)
+- [x] Phase 1 — Infrastructure ✅ COMPLETE (deployed Jun 11 2026)
 - [ ] Phase 2 — Notes + HNotes
 - [ ] Phase 3 — Todos, Events, Habits
 - [ ] Phase 4 — Files
 - [ ] Phase 5 — Connections + Sync
 - [ ] Phase 6 — MCP Server (future)
 - [ ] Phase 7 — Email (future)
+
+## Deployment (Dokploy)
+- Platform: Dokploy on Ubuntu server
+- Compose path: `./backend/docker-compose.yml`
+- Repo: `wabarurse/twozero2`, branch `main`
+- API URL: `https://twozero-api.wq0x2e82a.com`
+- MinIO console: `https://twozero-s3.wq0x2e82a.com` (port 9001)
+- Postgres: internal only — access via TablePlus SSH tunnel on port 5432
+- Worker: internal only — no HTTP, no domain
+- All env vars set in Dokploy Environment tab (not committed to repo)
+- Traefik: Dokploy's built-in `dokploy-traefik` handles routing — no Traefik service in our compose
+- `twozero-api` auto-runs migrations on startup before serving traffic
+- `twozero-worker` does NOT run migrations (avoids race)
+
+## Deployment Lessons
+- Go version in Dockerfile must match `go` directive in `go.mod` (was 1.23 vs 1.26.4 — caused `go mod download` failure)
+- `DATABASE_URL` db name must exactly match `POSTGRES_DB` env var
+- Do not add manual Traefik labels to compose services — Dokploy Domains tab manages routing via file provider
+- Do not expose postgres via a domain — SSH tunnel only
+- Worker has no HTTP port and needs no domain entry
 
 ## Key File Locations
 - Migrations: `internal/shared/migrations/`
