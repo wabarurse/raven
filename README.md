@@ -31,7 +31,13 @@ docker compose up -d
 
 The `twozero-api` container runs database migrations automatically on startup, then serves the API on port 8080 via Traefik on `:80`.
 
-### 3. Health check
+### 3. pgAdmin (database GUI)
+
+After deploying, add a domain in Dokploy's Domains tab (e.g. `twozero-pgadmin.wq0x2e82a.com`, Port 80, HTTPS + Let's Encrypt) — same flow as the MinIO console domain.
+
+Login with `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` from `.env`. The Postgres connection is pre-registered via `servers.json` — no manual server setup needed on first launch.
+
+### 4. Health check
 
 ```bash
 curl http://localhost/health

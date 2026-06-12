@@ -41,6 +41,26 @@ services:
       # MinIO console exposed at minio.yourdomain.com — set in Dokploy Domains tab instead
       - "traefik.http.services.twozero-minio-console.loadbalancer.server.port=9001"
 
+  # ─── pgAdmin ─────────────────────────────────────────────────────────────────
+  pgadmin:
+    image: dpage/pgadmin4
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dokploy-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.http.services.twozero-pgadmin.loadbalancer.server.port=80"
+
   # ─── API ────────────────────────────────────────────────────────────────────
   twozero-api:
     build:
@@ -96,6 +116,7 @@ services:
 volumes:
   postgres_data:
   minio_data:
+  pgadmin_data:
 
 networks:
   dokploy-network:

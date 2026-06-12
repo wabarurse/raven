@@ -12,7 +12,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/wabarurse/twozero2/internal/categories"
+	"github.com/wabarurse/twozero2/internal/hnotes"
+	"github.com/wabarurse/twozero2/internal/notes"
 	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/twozero2/internal/subcategories"
 )
 
 func main() {
@@ -64,6 +68,13 @@ func main() {
 		return shared.WriteData(w, http.StatusOK, map[string]string{"status": "ok"})
 	}))
 
+	r.Route("/api", func(api chi.Router) {
+		categories.NewHandler(categories.NewService(categories.NewRepository(pool))).RegisterRoutes(api)
+		subcategories.NewHandler(subcategories.NewService(subcategories.NewRepository(pool))).RegisterRoutes(api)
+		notes.NewHandler(notes.NewService(notes.NewRepository(pool))).RegisterRoutes(api)
+		hnotes.NewHandler(hnotes.NewService(hnotes.NewRepository(pool), store)).RegisterRoutes(api)
+	})
+
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      r,
@@ -92,7 +103,4 @@ func main() {
 		slog.Error("shutdown error", "err", err)
 	}
 
-	// Suppress unused variable warnings for pool/store in future phases.
-	_ = pool
-	_ = store
 }

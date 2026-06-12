@@ -10,13 +10,14 @@ import (
 
 // Config holds all validated runtime configuration.
 type Config struct {
-	DatabaseURL   string
-	S3Endpoint    string
-	S3AccessKey   string
-	S3SecretKey   string
-	S3Bucket      string
-	EncryptionKey []byte // 32 raw bytes decoded from ENCRYPTION_KEY hex
-	Port          string
+	DatabaseURL      string
+	S3Endpoint       string // internal endpoint used by the Go binary (e.g. http://minio:9000)
+	S3PublicEndpoint string // public endpoint embedded in presigned URLs returned to clients
+	S3AccessKey      string
+	S3SecretKey      string
+	S3Bucket         string
+	EncryptionKey    []byte // 32 raw bytes decoded from ENCRYPTION_KEY hex
+	Port             string
 }
 
 // LoadConfig loads environment variables (from .env if present) and validates them.
@@ -43,6 +44,13 @@ func LoadConfig() (*Config, error) {
 	cfg.S3Bucket = required("S3_BUCKET")
 
 	rawKey := required("ENCRYPTION_KEY")
+
+	// S3_PUBLIC_ENDPOINT is optional; falls back to S3_ENDPOINT when unset.
+	// Set it to the public HTTPS domain so presigned URLs resolve outside Docker.
+	cfg.S3PublicEndpoint = os.Getenv("S3_PUBLIC_ENDPOINT")
+	if cfg.S3PublicEndpoint == "" {
+		cfg.S3PublicEndpoint = cfg.S3Endpoint
+	}
 
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required environment variables: %v", missing)

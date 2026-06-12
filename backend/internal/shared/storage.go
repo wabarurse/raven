@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -67,6 +68,20 @@ func (s *Storage) PresignGet(ctx context.Context, key string) (string, error) {
 		return "", fmt.Errorf("presign %q: %w", key, err)
 	}
 	return req.URL, nil
+}
+
+// PutObject uploads data to MinIO under the given key with the specified content type.
+func (s *Storage) PutObject(ctx context.Context, key string, data []byte, contentType string) error {
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(s.bucket),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(data),
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return fmt.Errorf("put object %q: %w", key, err)
+	}
+	return nil
 }
 
 // Client returns the underlying S3 client for direct use in feature packages.
