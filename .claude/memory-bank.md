@@ -44,6 +44,37 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 | `files/{id}/thumbnail.png` | PDF thumbnail (pdftoppm) |
 | `email-attachments/{id}/{filename}` | Email attachment |
 
+## Local Dev Architecture
+
+- **Postgres + MinIO** live permanently on home server at `10.0.0.171` — never run locally on this dev machine
+- **Backend** (`cmd/api/main.go`) can run either:
+  - **Locally** (`go run ./cmd/api/main.go` from `backend/`) — reads `backend/.env`, connects via SSH tunnel to DB + S3, serves on `localhost:8080`
+  - **Deployed** (Dokploy auto-deploys on `main` push) — serves at `https://twozero-api.wq0x2e82a.com`, connects directly to `10.0.0.171` via docker network
+- **Desktop frontend** (`VITE_API_URL`) switches targets via `.env` files:
+  - `desktop/.env` → production API (`https://twozero-api.wq0x2e82a.com`) — used when running against deployed backend
+  - `desktop/.env.example` → local API (`http://localhost:8080`) — copy to `.env` when testing local backend
+- **Rule**: DB and S3 always point to `10.0.0.171` regardless of where the backend runs. Never spin up local Postgres or MinIO.
+
+## Local Dev Session (SSH Tunnel)
+
+Postgres and MinIO are bound to `127.0.0.1` on the server (`docker-compose.yml` ports: `127.0.0.1:5432:5432` and `127.0.0.1:9000:9000`). Access them locally via SSH tunnel using project-specific local ports to avoid conflicts with other projects.
+
+| Service | Server port | Local tunnel port |
+|---------|-------------|-------------------|
+| Postgres | 5432 | **15432** |
+| MinIO | 9000 | **19000** |
+
+**Start a local dev session (`backend/Makefile`):**
+```bash
+# Terminal 1 — keep open (SERVER_USER defaults to "ubuntu")
+make tunnel SERVER_USER=<your-ssh-user>
+
+# Terminal 2
+make run
+```
+
+`backend/.env` uses `localhost:15432` and `localhost:19000`. Deployed Dokploy env vars use `10.0.0.171` directly (set in Dokploy Environment tab, not this file).
+
 ## Phase Status
 - [x] Phase 1 — Infrastructure ✅ COMPLETE (deployed Jun 11 2026)
 - [ ] Phase 2 — Notes + HNotes

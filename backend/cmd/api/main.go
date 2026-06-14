@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
 
 	"github.com/wabarurse/twozero2/internal/categories"
 	"github.com/wabarurse/twozero2/internal/hnotes"
@@ -63,6 +64,12 @@ func main() {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins: []string{"*"},
+		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
+		AllowedHeaders: []string{"Accept", "Content-Type"},
+		MaxAge:         300,
+	}))
 
 	r.Get("/health", shared.Handler(func(w http.ResponseWriter, req *http.Request) error {
 		return shared.WriteData(w, http.StatusOK, map[string]string{"status": "ok"})
