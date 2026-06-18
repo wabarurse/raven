@@ -1,10 +1,8 @@
 import { createContext, useContext, useState } from 'react'
 
-export type View = 'notes' | 'hnotes'
+export type View = 'notes' | 'hnotes' | 'graph'
 
 type AppState = {
-  activeCategoryId: string | undefined
-  setActiveCategoryId: (id: string | undefined) => void
   activeView: View
   setActiveView: (v: View) => void
 }
@@ -12,13 +10,10 @@ type AppState = {
 const AppStateContext = createContext<AppState | null>(null)
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const [activeCategoryId, setActiveCategoryId] = useState<string | undefined>(undefined)
   const [activeView, setActiveView] = useState<View>('notes')
 
   return (
-    <AppStateContext.Provider
-      value={{ activeCategoryId, setActiveCategoryId, activeView, setActiveView }}
-    >
+    <AppStateContext.Provider value={{ activeView, setActiveView }}>
       {children}
     </AppStateContext.Provider>
   )

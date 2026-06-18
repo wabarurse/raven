@@ -2,7 +2,6 @@ import { useHnotes } from '../../hooks/useHnotes'
 import type { Hnote } from '../../lib/api/types'
 
 type Props = {
-  categoryId: string | undefined
   selectedHnoteId: string | undefined
   onSelect: (id: string) => void
 }
@@ -41,8 +40,8 @@ function HnoteCard({ hnote, selected, onSelect }: { hnote: Hnote; selected: bool
   )
 }
 
-export function HnotesList({ categoryId, selectedHnoteId, onSelect }: Props) {
-  const { data: hnotes = [] } = useHnotes(categoryId)
+export function HnotesList({ selectedHnoteId, onSelect }: Props) {
+  const { data: hnotes = [] } = useHnotes()
 
   return (
     <div className="flex h-full flex-col overflow-hidden">

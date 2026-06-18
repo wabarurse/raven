@@ -57,17 +57,26 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 
 ## Local Dev Session (SSH Tunnel)
 
-Postgres and MinIO are bound to `127.0.0.1` on the server (`docker-compose.yml` ports: `127.0.0.1:5432:5432` and `127.0.0.1:9000:9000`). Access them locally via SSH tunnel using project-specific local ports to avoid conflicts with other projects.
+Postgres and MinIO are bound to `127.0.0.1` on the server (`docker-compose.yml` ports: `127.0.0.1:5432:5432` and `127.0.0.1:9000:9000`). Access locally via SSH tunnel through Cloudflare Access using project-specific local ports to avoid conflicts with other projects.
 
 | Service | Server port | Local tunnel port |
 |---------|-------------|-------------------|
 | Postgres | 5432 | **15432** |
 | MinIO | 9000 | **19000** |
 
+**SSH config** (`~/.ssh/config`) — already configured:
+```
+Host ssh.wq0x2e82a.com
+    HostName ssh.wq0x2e82a.com
+    User wabarurse
+    IdentityFile ~/.ssh/wq0x2e82a
+    ProxyCommand /opt/homebrew/bin/cloudflared access ssh --hostname %h
+```
+
 **Start a local dev session (`backend/Makefile`):**
 ```bash
-# Terminal 1 — keep open (SERVER_USER defaults to "ubuntu")
-make tunnel SERVER_USER=<your-ssh-user>
+# Terminal 1 — keep open (browser opens for Cloudflare 2FA on first connect)
+make tunnel
 
 # Terminal 2
 make run
@@ -90,7 +99,8 @@ make run
 - Repo: `wabarurse/twozero2`, branch `main`
 - API URL: `https://twozero-api.wq0x2e82a.com`
 - MinIO console: `https://twozero-s3.wq0x2e82a.com` (port 9001)
-- Postgres: internal only — access via TablePlus SSH tunnel on port 5432
+- Postgres: internal only — access via `make tunnel` (SSH through Cloudflare Access, forwards to localhost:15432)
+- MinIO: internal only — access via `make tunnel` (forwards to localhost:19000)
 - Worker: internal only — no HTTP, no domain
 - All env vars set in Dokploy Environment tab (not committed to repo)
 - Traefik: Dokploy's built-in `dokploy-traefik` handles routing — no Traefik service in our compose

@@ -12,7 +12,7 @@ import (
 
 // Repository defines the data access contract for notes.
 type Repository interface {
-	List(ctx context.Context, categoryID, subcategoryID string) ([]Note, error)
+	List(ctx context.Context) ([]Note, error)
 	Create(ctx context.Context, params CreateParams) (Note, error)
 	GetByID(ctx context.Context, id string) (Note, error)
 	Update(ctx context.Context, id string, setClauses []string, args []any) (Note, error)
@@ -27,32 +27,18 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const noteColumns = "id, category_id, subcategory_id, content, is_pinned, created_at, updated_at"
+const noteColumns = "id, content, is_pinned, created_at, updated_at"
 
 func scanNote(row pgx.Row) (Note, error) {
 	var n Note
-	err := row.Scan(&n.ID, &n.CategoryID, &n.SubcategoryID, &n.Content, &n.IsPinned, &n.CreatedAt, &n.UpdatedAt)
+	err := row.Scan(&n.ID, &n.Content, &n.IsPinned, &n.CreatedAt, &n.UpdatedAt)
 	return n, err
 }
 
-func (r *pgRepository) List(ctx context.Context, categoryID, subcategoryID string) ([]Note, error) {
-	query := `SELECT ` + noteColumns + ` FROM notes WHERE deleted_at IS NULL`
-	var args []any
-	argIdx := 1
+func (r *pgRepository) List(ctx context.Context) ([]Note, error) {
+	query := `SELECT ` + noteColumns + ` FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC`
 
-	if categoryID != "" {
-		query += fmt.Sprintf(" AND category_id=$%d", argIdx)
-		args = append(args, categoryID)
-		argIdx++
-	}
-	if subcategoryID != "" {
-		query += fmt.Sprintf(" AND subcategory_id=$%d", argIdx)
-		args = append(args, subcategoryID)
-		argIdx++
-	}
-	query += ` ORDER BY is_pinned DESC, created_at DESC`
-
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, shared.DBError(err)
 	}
@@ -77,10 +63,10 @@ func (r *pgRepository) List(ctx context.Context, categoryID, subcategoryID strin
 
 func (r *pgRepository) Create(ctx context.Context, params CreateParams) (Note, error) {
 	n, err := scanNote(r.pool.QueryRow(ctx, `
-		INSERT INTO notes (content, category_id, subcategory_id, is_pinned)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO notes (content, is_pinned)
+		VALUES ($1, $2)
 		RETURNING `+noteColumns,
-		params.Content, params.CategoryID, params.SubcategoryID, params.IsPinned,
+		params.Content, params.IsPinned,
 	))
 	if err != nil {
 		return Note{}, shared.DBError(err)

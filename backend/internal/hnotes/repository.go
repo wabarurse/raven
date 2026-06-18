@@ -13,26 +13,40 @@ import (
 
 // Repository defines the data access contract for hnotes.
 type Repository interface {
-	List(ctx context.Context, categoryID string) ([]HnoteRow, error)
+	List(ctx context.Context) ([]HnoteRow, error)
 	Create(ctx context.Context, params CreateParams) (HnoteRow, error)
 	GetByID(ctx context.Context, id string) (HnoteRow, error)
 	Update(ctx context.Context, id string, setClauses []string, args []any) (HnoteRow, error)
 	Delete(ctx context.Context, id string) (string, error)
-	SetDrawingKeys(ctx context.Context, id, drawingKey, previewKey string) (HnoteRow, error)
+	SetCoverPreviewKey(ctx context.Context, id, previewKey string) (HnoteRow, error)
+
+	ListPages(ctx context.Context, hnoteID string) ([]HnotePageRow, error)
+	CreatePage(ctx context.Context, hnoteID string) (HnotePageRow, error)
+	GetPage(ctx context.Context, hnoteID, pageID string) (HnotePageRow, error)
+	DeletePage(ctx context.Context, hnoteID, pageID string) error
+	SetPageDrawingKeys(ctx context.Context, hnoteID, pageID, drawingKey, previewKey string) (HnotePageRow, error)
+}
+
+// HnotePageRow is the raw DB row for a single page within an hnote.
+type HnotePageRow struct {
+	ID         string
+	HnoteID    string
+	Position   int
+	DrawingKey *string
+	PreviewKey *string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // HnoteRow is the raw DB row (MinIO keys, not presigned URLs).
 // The service layer converts it to the API Hnote DTO with a presigned previewUrl.
 type HnoteRow struct {
-	ID            string
-	CategoryID    *string
-	SubcategoryID *string
-	Title         *string
-	DrawingKey    *string
-	PreviewKey    *string
-	IsPinned      bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID         string
+	Title      *string
+	PreviewKey *string
+	IsPinned   bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type pgRepository struct {
@@ -43,27 +57,32 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const hnoteColumns = "id, category_id, subcategory_id, title, drawing_key, preview_key, is_pinned, created_at, updated_at"
+const hnoteColumns = "id, title, preview_key, is_pinned, created_at, updated_at"
 
 func scanHnoteRow(row pgx.Row) (HnoteRow, error) {
 	var h HnoteRow
 	err := row.Scan(
-		&h.ID, &h.CategoryID, &h.SubcategoryID, &h.Title,
-		&h.DrawingKey, &h.PreviewKey, &h.IsPinned, &h.CreatedAt, &h.UpdatedAt,
+		&h.ID, &h.Title,
+		&h.PreviewKey, &h.IsPinned, &h.CreatedAt, &h.UpdatedAt,
 	)
 	return h, err
 }
 
-func (r *pgRepository) List(ctx context.Context, categoryID string) ([]HnoteRow, error) {
-	query := `SELECT ` + hnoteColumns + ` FROM hnotes WHERE deleted_at IS NULL`
-	var args []any
-	if categoryID != "" {
-		query += ` AND category_id=$1`
-		args = append(args, categoryID)
-	}
-	query += ` ORDER BY is_pinned DESC, created_at DESC`
+const hnotePageColumns = "id, hnote_id, position, drawing_key, preview_key, created_at, updated_at"
 
-	rows, err := r.pool.Query(ctx, query, args...)
+func scanHnotePageRow(row pgx.Row) (HnotePageRow, error) {
+	var p HnotePageRow
+	err := row.Scan(
+		&p.ID, &p.HnoteID, &p.Position,
+		&p.DrawingKey, &p.PreviewKey, &p.CreatedAt, &p.UpdatedAt,
+	)
+	return p, err
+}
+
+func (r *pgRepository) List(ctx context.Context) ([]HnoteRow, error) {
+	query := `SELECT ` + hnoteColumns + ` FROM hnotes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC`
+
+	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, shared.DBError(err)
 	}
@@ -88,10 +107,10 @@ func (r *pgRepository) List(ctx context.Context, categoryID string) ([]HnoteRow,
 
 func (r *pgRepository) Create(ctx context.Context, params CreateParams) (HnoteRow, error) {
 	h, err := scanHnoteRow(r.pool.QueryRow(ctx, `
-		INSERT INTO hnotes (title, category_id, subcategory_id, is_pinned)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO hnotes (title, is_pinned)
+		VALUES ($1, $2)
 		RETURNING `+hnoteColumns,
-		params.Title, params.CategoryID, params.SubcategoryID, params.IsPinned,
+		params.Title, params.IsPinned,
 	))
 	if err != nil {
 		return HnoteRow{}, shared.DBError(err)
@@ -143,12 +162,12 @@ func (r *pgRepository) Delete(ctx context.Context, id string) (string, error) {
 	return deletedID, nil
 }
 
-func (r *pgRepository) SetDrawingKeys(ctx context.Context, id, drawingKey, previewKey string) (HnoteRow, error) {
+func (r *pgRepository) SetCoverPreviewKey(ctx context.Context, id, previewKey string) (HnoteRow, error) {
 	h, err := scanHnoteRow(r.pool.QueryRow(ctx, `
-		UPDATE hnotes SET drawing_key=$1, preview_key=$2
-		WHERE id=$3 AND deleted_at IS NULL
+		UPDATE hnotes SET preview_key=$1
+		WHERE id=$2 AND deleted_at IS NULL
 		RETURNING `+hnoteColumns,
-		drawingKey, previewKey, id,
+		previewKey, id,
 	))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -157,4 +176,86 @@ func (r *pgRepository) SetDrawingKeys(ctx context.Context, id, drawingKey, previ
 		return HnoteRow{}, shared.DBError(err)
 	}
 	return h, nil
+}
+
+func (r *pgRepository) ListPages(ctx context.Context, hnoteID string) ([]HnotePageRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+hnotePageColumns+` FROM hnote_pages WHERE hnote_id=$1 ORDER BY position ASC
+	`, hnoteID)
+	if err != nil {
+		return nil, shared.DBError(err)
+	}
+	defer rows.Close()
+
+	var list []HnotePageRow
+	for rows.Next() {
+		p, err := scanHnotePageRow(rows)
+		if err != nil {
+			return nil, shared.DBError(err)
+		}
+		list = append(list, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, shared.DBError(err)
+	}
+	if list == nil {
+		list = []HnotePageRow{}
+	}
+	return list, nil
+}
+
+func (r *pgRepository) CreatePage(ctx context.Context, hnoteID string) (HnotePageRow, error) {
+	p, err := scanHnotePageRow(r.pool.QueryRow(ctx, `
+		INSERT INTO hnote_pages (hnote_id, position)
+		VALUES ($1, COALESCE((SELECT MAX(position) + 1 FROM hnote_pages WHERE hnote_id=$1), 0))
+		RETURNING `+hnotePageColumns,
+		hnoteID,
+	))
+	if err != nil {
+		return HnotePageRow{}, shared.DBError(err)
+	}
+	return p, nil
+}
+
+func (r *pgRepository) GetPage(ctx context.Context, hnoteID, pageID string) (HnotePageRow, error) {
+	p, err := scanHnotePageRow(r.pool.QueryRow(ctx, `
+		SELECT `+hnotePageColumns+` FROM hnote_pages WHERE id=$1 AND hnote_id=$2
+	`, pageID, hnoteID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HnotePageRow{}, shared.NotFound(fmt.Sprintf("hnote page %s not found", pageID))
+		}
+		return HnotePageRow{}, shared.DBError(err)
+	}
+	return p, nil
+}
+
+func (r *pgRepository) DeletePage(ctx context.Context, hnoteID, pageID string) error {
+	var deletedID string
+	err := r.pool.QueryRow(ctx, `
+		DELETE FROM hnote_pages WHERE id=$1 AND hnote_id=$2 RETURNING id
+	`, pageID, hnoteID).Scan(&deletedID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.NotFound(fmt.Sprintf("hnote page %s not found", pageID))
+		}
+		return shared.DBError(err)
+	}
+	return nil
+}
+
+func (r *pgRepository) SetPageDrawingKeys(ctx context.Context, hnoteID, pageID, drawingKey, previewKey string) (HnotePageRow, error) {
+	p, err := scanHnotePageRow(r.pool.QueryRow(ctx, `
+		UPDATE hnote_pages SET drawing_key=$1, preview_key=$2
+		WHERE id=$3 AND hnote_id=$4
+		RETURNING `+hnotePageColumns,
+		drawingKey, previewKey, pageID, hnoteID,
+	))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HnotePageRow{}, shared.NotFound(fmt.Sprintf("hnote page %s not found", pageID))
+		}
+		return HnotePageRow{}, shared.DBError(err)
+	}
+	return p, nil
 }

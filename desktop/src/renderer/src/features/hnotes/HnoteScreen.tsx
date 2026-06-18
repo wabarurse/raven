@@ -4,12 +4,10 @@ import { HnotesList } from './HnotesList'
 import { HnoteViewer } from './HnoteViewer'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useHnotes } from '../../hooks/useHnotes'
-import { useAppState } from '../../lib/appState'
 
 export function HnoteScreen() {
-  const { activeCategoryId } = useAppState()
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
-  const { data: hnotes = [] } = useHnotes(activeCategoryId)
+  const { data: hnotes = [] } = useHnotes()
 
   const selectedHnote = hnotes.find((h) => h.id === selectedId)
 
@@ -17,11 +15,7 @@ export function HnoteScreen() {
     <div className="flex h-full overflow-hidden">
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="flex h-full" style={{ width: '340px', flexShrink: 0 }}>
-          <HnotesList
-            categoryId={activeCategoryId}
-            selectedHnoteId={selectedId}
-            onSelect={setSelectedId}
-          />
+          <HnotesList selectedHnoteId={selectedId} onSelect={setSelectedId} />
         </div>
       </ErrorBoundary>
 

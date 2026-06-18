@@ -2,7 +2,6 @@ import { useNotes, useCreateNote, useUpdateNote, useDeleteNote } from '../../hoo
 import type { Note } from '../../lib/api/types'
 
 type Props = {
-  categoryId: string | undefined
   selectedNoteId: string | undefined
   onSelect: (id: string) => void
 }
@@ -16,17 +15,14 @@ function excerpt(content: string) {
   return first.replace(/^#+\s*/, '').slice(0, 60) || 'Empty note'
 }
 
-export function NotesList({ categoryId, selectedNoteId, onSelect }: Props) {
-  const { data: notes = [] } = useNotes(categoryId)
+export function NotesList({ selectedNoteId, onSelect }: Props) {
+  const { data: notes = [] } = useNotes()
   const createNote = useCreateNote()
   const updateNote = useUpdateNote()
   const deleteNote = useDeleteNote()
 
   function handleCreate() {
-    createNote.mutate(
-      { content: '', category_id: categoryId ?? null },
-      { onSuccess: (note: Note) => onSelect(note.id) },
-    )
+    createNote.mutate({ content: '' }, { onSuccess: (note: Note) => onSelect(note.id) })
   }
 
   return (

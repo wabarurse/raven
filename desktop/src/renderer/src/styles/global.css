@@ -26,9 +26,52 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Milkdown editor resets */
-.milkdown {
-  background: transparent;
-  color: inherit;
+/* ── Strata / CodeMirror editor resets ── */
+
+/* Remove the default border/box CodeMirror renders */
+.strata-editor-root .cm-editor {
+  background: transparent !important;
+  outline: none !important;
+  height: auto;
+}
+
+.strata-editor-root .cm-scroller {
+  font-family:
+    'iA Writer Quattro',
+    'iA Writer Duospace',
+    ui-monospace,
+    'Cascadia Code',
+    'Fira Code',
+    Menlo,
+    monospace;
+  font-size: 15px;
+  line-height: 1.75;
+  overflow: visible !important; /* let the outer page scroll */
+}
+
+/* Headings feel like Obsidian */
+.strata-editor-root .cm-line .cm-heading-1 { font-size: 1.7em; font-weight: 700; }
+.strata-editor-root .cm-line .cm-heading-2 { font-size: 1.35em; font-weight: 600; }
+.strata-editor-root .cm-line .cm-heading-3 { font-size: 1.1em; font-weight: 600; }
+
+/* Cursor line subtle highlight */
+.strata-editor-root .cm-activeLine { background: rgba(255,255,255,0.025) !important; }
+
+/* No gutter line numbers (Obsidian default) */
+.strata-editor-root .cm-gutters { display: none; }
+
+/* Code fence language badge */
+.strata-editor-root .cm-fence-line { position: relative; }
+.strata-editor-root .cm-lang-badge {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
   font-family: inherit;
+  pointer-events: none;
+  text-transform: lowercase;
 }

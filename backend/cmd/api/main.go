@@ -13,11 +13,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/wabarurse/twozero2/internal/categories"
 	"github.com/wabarurse/twozero2/internal/hnotes"
+	"github.com/wabarurse/twozero2/internal/links"
 	"github.com/wabarurse/twozero2/internal/notes"
 	"github.com/wabarurse/twozero2/internal/shared"
-	"github.com/wabarurse/twozero2/internal/subcategories"
 )
 
 func main() {
@@ -76,10 +75,9 @@ func main() {
 	}))
 
 	r.Route("/api", func(api chi.Router) {
-		categories.NewHandler(categories.NewService(categories.NewRepository(pool))).RegisterRoutes(api)
-		subcategories.NewHandler(subcategories.NewService(subcategories.NewRepository(pool))).RegisterRoutes(api)
 		notes.NewHandler(notes.NewService(notes.NewRepository(pool))).RegisterRoutes(api)
 		hnotes.NewHandler(hnotes.NewService(hnotes.NewRepository(pool), store)).RegisterRoutes(api)
+		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
 	})
 
 	srv := &http.Server{

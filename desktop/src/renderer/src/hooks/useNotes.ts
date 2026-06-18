@@ -3,26 +3,20 @@ import { apiFetch } from '../lib/api/client'
 import type { Note } from '../lib/api/types'
 
 export const noteKeys = {
-  all: (categoryId?: string) => ['notes', categoryId ?? ''] as const,
+  all: ['notes'] as const,
 }
 
-export function useNotes(categoryId?: string) {
-  const params = categoryId ? `?category_id=${categoryId}` : ''
+export function useNotes() {
   return useQuery({
-    queryKey: noteKeys.all(categoryId),
-    queryFn: () => apiFetch<Note[]>(`/api/notes${params}`),
+    queryKey: noteKeys.all,
+    queryFn: () => apiFetch<Note[]>('/api/notes'),
   })
 }
 
 export function useCreateNote() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: {
-      content?: string
-      category_id?: string | null
-      subcategory_id?: string | null
-      is_pinned?: boolean
-    }) =>
+    mutationFn: (body: { content?: string; is_pinned?: boolean }) =>
       apiFetch<Note>('/api/notes', {
         method: 'POST',
         body: JSON.stringify(body),
@@ -39,12 +33,7 @@ export function useUpdateNote() {
       body,
     }: {
       id: string
-      body: {
-        content?: string
-        category_id?: string | null
-        subcategory_id?: string | null
-        is_pinned?: boolean
-      }
+      body: { content?: string; is_pinned?: boolean }
     }) =>
       apiFetch<Note>(`/api/notes/${id}`, {
         method: 'PATCH',

@@ -27,8 +27,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	notes, err := h.svc.List(r.Context(), q.Get("category_id"), q.Get("subcategory_id"))
+	notes, err := h.svc.List(r.Context())
 	if err != nil {
 		return err
 	}

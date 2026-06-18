@@ -3,25 +3,8 @@ export type ApiError = {
   message: string
 }
 
-export type Category = {
-  id: string
-  name: string
-  icon: string | null
-  color: string | null
-  createdAt: string
-}
-
-export type Subcategory = {
-  id: string
-  categoryId: string
-  name: string
-  createdAt: string
-}
-
 export type Note = {
   id: string
-  categoryId: string | null
-  subcategoryId: string | null
   content: string
   isPinned: boolean
   createdAt: string
@@ -30,11 +13,20 @@ export type Note = {
 
 export type Hnote = {
   id: string
-  categoryId: string | null
-  subcategoryId: string | null
   title: string | null
   previewUrl: string | null
   isPinned: boolean
   createdAt: string
   updatedAt: string
+}
+
+export type EntityType = 'note' | 'hnote' | 'todo' | 'event' | 'habit' | 'file' | 'email'
+
+export type Link = {
+  id: string
+  entityAType: EntityType
+  entityAId: string
+  entityBType: EntityType
+  entityBId: string
+  createdAt: string
 }

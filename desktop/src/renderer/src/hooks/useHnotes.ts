@@ -3,14 +3,13 @@ import { apiFetch } from '../lib/api/client'
 import type { Hnote } from '../lib/api/types'
 
 export const hnoteKeys = {
-  all: (categoryId?: string) => ['hnotes', categoryId ?? ''] as const,
+  all: ['hnotes'] as const,
 }
 
-export function useHnotes(categoryId?: string) {
-  const params = categoryId ? `?category_id=${categoryId}` : ''
+export function useHnotes() {
   return useQuery({
-    queryKey: hnoteKeys.all(categoryId),
-    queryFn: () => apiFetch<Hnote[]>(`/api/hnotes${params}`),
+    queryKey: hnoteKeys.all,
+    queryFn: () => apiFetch<Hnote[]>('/api/hnotes'),
     // previewUrl is a 24h presigned MinIO URL — refetch hourly + on focus
     // so a long-open app never renders expired image URLs.
     staleTime: 60 * 60_000,

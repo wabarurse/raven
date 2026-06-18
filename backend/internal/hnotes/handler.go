@@ -25,11 +25,14 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/hnotes/{id}", shared.Handler(h.getByID))
 	r.Patch("/hnotes/{id}", shared.Handler(h.update))
 	r.Delete("/hnotes/{id}", shared.Handler(h.delete))
-	r.Put("/hnotes/{id}/drawing", shared.Handler(h.uploadDrawing))
+	r.Get("/hnotes/{id}/pages", shared.Handler(h.listPages))
+	r.Post("/hnotes/{id}/pages", shared.Handler(h.createPage))
+	r.Delete("/hnotes/{id}/pages/{pageId}", shared.Handler(h.deletePage))
+	r.Put("/hnotes/{id}/pages/{pageId}/drawing", shared.Handler(h.uploadPageDrawing))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
-	hnotes, err := h.svc.List(r.Context(), r.URL.Query().Get("category_id"))
+	hnotes, err := h.svc.List(r.Context())
 	if err != nil {
 		return err
 	}
@@ -76,8 +79,34 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 	return shared.WriteData(w, http.StatusOK, map[string]string{"id": id})
 }
 
-func (h *Handler) uploadDrawing(w http.ResponseWriter, r *http.Request) error {
+func (h *Handler) listPages(w http.ResponseWriter, r *http.Request) error {
+	pages, err := h.svc.ListPages(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	return shared.WriteList(w, pages)
+}
+
+func (h *Handler) createPage(w http.ResponseWriter, r *http.Request) error {
+	page, err := h.svc.CreatePage(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusCreated, page)
+}
+
+func (h *Handler) deletePage(w http.ResponseWriter, r *http.Request) error {
 	id := chi.URLParam(r, "id")
+	pageID := chi.URLParam(r, "pageId")
+	if err := h.svc.DeletePage(r.Context(), id, pageID); err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, map[string]string{"id": pageID})
+}
+
+func (h *Handler) uploadPageDrawing(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	pageID := chi.URLParam(r, "pageId")
 
 	// Limit total multipart body to 32 MB.
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -94,11 +123,11 @@ func (h *Handler) uploadDrawing(w http.ResponseWriter, r *http.Request) error {
 		return shared.Validation("preview file is required")
 	}
 
-	hnote, err := h.svc.UploadDrawing(r.Context(), id, drawingData, previewData)
+	page, err := h.svc.UploadPageDrawing(r.Context(), id, pageID, drawingData, previewData)
 	if err != nil {
 		return err
 	}
-	return shared.WriteData(w, http.StatusOK, hnote)
+	return shared.WriteData(w, http.StatusOK, page)
 }
 
 // readFormFile reads the entire contents of a named multipart file field.

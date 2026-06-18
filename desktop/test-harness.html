@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>fence harness</title>
+    <style>
+      body { background: #111; color: #eee; font-family: monospace; }
+      #root { padding: 40px; max-width: 700px; }
+      .cm-editor { border: 1px solid #444; padding: 8px; }
+      .cm-fence-line { position: relative; }
+      .cm-lang-badge {
+        position: absolute;
+        top: 2px;
+        right: 6px;
+        font-size: 11px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.55);
+        font-family: inherit;
+        pointer-events: none;
+        text-transform: lowercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/test-harness.ts"></script>
+  </body>
+</html>
