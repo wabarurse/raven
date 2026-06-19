@@ -1,13 +1,11 @@
 import { useHnotes, useDeleteHnote } from '../../hooks/useHnotes'
+import { EntityListItem } from '../../components/EntityListItem'
+import { formatDate } from '../../lib/format'
 import type { Hnote } from '../../lib/api/types'
 
 type Props = {
   selectedHnoteId: string | undefined
   onSelect: (id: string) => void
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
 export function HnotesList({ selectedHnoteId, onSelect }: Props) {
@@ -32,17 +30,13 @@ export function HnotesList({ selectedHnoteId, onSelect }: Props) {
           </p>
         )}
         {hnotes.map((hnote: Hnote) => (
-          <div
+          <EntityListItem
             key={hnote.id}
-            onClick={() => onSelect(hnote.id)}
-            className={`group relative cursor-pointer border-b border-neutral-800/50 px-3 py-2.5 transition-colors ${
-              selectedHnoteId === hnote.id ? 'bg-neutral-800' : 'hover:bg-neutral-900'
-            }`}
-          >
-            <p className="truncate text-sm text-neutral-200">{hnote.title ?? 'Untitled'}</p>
-            <p className="mt-0.5 text-xs text-neutral-600">{formatDate(hnote.updatedAt)}</p>
-
-            <div className="absolute right-2 top-2 hidden items-center gap-1 group-hover:flex">
+            title={hnote.title ?? 'Untitled'}
+            subtitle={formatDate(hnote.updatedAt)}
+            selected={selectedHnoteId === hnote.id}
+            onSelect={() => onSelect(hnote.id)}
+            actions={
               <button
                 onClick={(e) => {
                   e.stopPropagation()
@@ -53,8 +47,8 @@ export function HnotesList({ selectedHnoteId, onSelect }: Props) {
               >
                 ×
               </button>
-            </div>
-          </div>
+            }
+          />
         ))}
       </div>
     </div>

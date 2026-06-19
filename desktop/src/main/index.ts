@@ -10,6 +10,10 @@ process.on('unhandledRejection', (reason) => {
   console.error('[main] unhandledRejection', reason)
 })
 
+// electron-builder picks this up at build/icon.png to generate the packaged app icon;
+// reused here so the dock/window icon also shows our logo in dev (unpacked Electron's default).
+const iconPath = join(__dirname, '../../build/icon.png')
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1280,
@@ -18,6 +22,7 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     titleBarStyle: 'hiddenInset',
+    icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -41,6 +46,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  if (is.dev && process.platform === 'darwin') app.dock?.setIcon(iconPath)
+
   createWindow()
 
   app.on('activate', () => {
