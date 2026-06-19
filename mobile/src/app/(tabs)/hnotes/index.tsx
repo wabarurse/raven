@@ -3,6 +3,7 @@ import { useCallback } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   StyleSheet,
@@ -12,12 +13,25 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
-import { useCreateHnote, useHnotes } from '@/hooks/useHnotes'
+import { useCreateHnote, useDeleteHnote, useHnotes } from '@/hooks/useHnotes'
 import type { Hnote } from '@/lib/api/types'
 
-function HnoteCard({ hnote, onPress }: { hnote: Hnote; onPress: () => void }) {
+function HnoteCard({
+  hnote,
+  onPress,
+  onDelete,
+}: {
+  hnote: Hnote
+  onPress: () => void
+  onDelete: () => void
+}) {
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
+    <TouchableOpacity
+      style={styles.card}
+      onPress={onPress}
+      onLongPress={onDelete}
+      activeOpacity={0.75}
+    >
       <View style={styles.cardPreview}>
         {hnote.previewUrl ? (
           <Image
@@ -44,10 +58,25 @@ function HnotesContent() {
   const router = useRouter()
   const { data: hnotes = [], isLoading } = useHnotes()
   const createHnote = useCreateHnote()
+  const deleteHnote = useDeleteHnote()
 
   const handleCreate = useCallback(() => {
     createHnote.mutate({}, { onSuccess: (hnote) => router.push(`/hnotes/${hnote.id}`) })
   }, [createHnote, router])
+
+  const handleDelete = useCallback(
+    (hnote: Hnote) => {
+      Alert.alert('Delete Notebook', 'Delete this handwritten note? This cannot be undone.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => deleteHnote.mutate(hnote.id),
+        },
+      ])
+    },
+    [deleteHnote],
+  )
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -79,7 +108,11 @@ function HnotesContent() {
           keyExtractor={(h) => h.id}
           numColumns={3}
           renderItem={({ item }) => (
-            <HnoteCard hnote={item} onPress={() => router.push(`/hnotes/${item.id}`)} />
+            <HnoteCard
+              hnote={item}
+              onPress={() => router.push(`/hnotes/${item.id}`)}
+              onDelete={() => handleDelete(item)}
+            />
           )}
           contentContainerStyle={styles.grid}
         />
