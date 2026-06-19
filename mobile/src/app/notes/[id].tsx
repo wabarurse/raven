@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import Markdown from 'react-native-markdown-display'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { LinkPicker } from '@/components/LinkPicker'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import { useDeleteNote, useNote, useUpdateNote } from '@/hooks/useNotes'
 
@@ -26,6 +27,7 @@ function NoteEditorContent() {
 
   const [content, setContent] = useState('')
   const [mode, setMode] = useState<'view' | 'edit'>('view')
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const initialised = useRef(false)
 
@@ -84,6 +86,9 @@ function NoteEditorContent() {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       {/* Toolbar */}
       <View style={styles.toolbar}>
+        <TouchableOpacity onPress={() => setLinkPickerOpen(true)} style={styles.linkButton}>
+          <Text style={styles.linkButtonText}>Link...</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={mode === 'edit' ? handleDone : () => setMode('edit')}
           style={styles.editButton}
@@ -98,6 +103,10 @@ function NoteEditorContent() {
           <Text style={styles.deleteButtonText}>Delete</Text>
         </TouchableOpacity>
       </View>
+
+      {linkPickerOpen && id && (
+        <LinkPicker entityType="note" entityId={id} onClose={() => setLinkPickerOpen(false)} />
+      )}
 
       {mode === 'edit' ? (
         <TextInput
@@ -145,12 +154,19 @@ const styles = StyleSheet.create({
     borderBottomColor: '#262626',
     gap: 8,
   },
-  editButton: {
+  linkButton: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,
     backgroundColor: '#262626',
     marginLeft: 'auto',
+  },
+  linkButtonText: { fontSize: 12, color: '#d4d4d4', fontWeight: '500' },
+  editButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#262626',
   },
   editButtonText: { fontSize: 12, color: '#d4d4d4', fontWeight: '500' },
   deleteButton: {

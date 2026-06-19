@@ -38,6 +38,24 @@ export function useCreateHnote() {
   })
 }
 
+export function useUpdateHnote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string
+      body: { title?: string | null; is_pinned?: boolean }
+    }) =>
+      apiFetch<Hnote>(`/api/hnotes/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['hnotes'] }),
+  })
+}
+
 export function useDeleteHnote() {
   const qc = useQueryClient()
   return useMutation({

@@ -1,22 +1,17 @@
 import { useRouter } from 'expo-router'
 import { useCallback } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Image,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import { useCreateHnote, useDeleteHnote, useHnotes } from '@/hooks/useHnotes'
 import type { Hnote } from '@/lib/api/types'
 
-function HnoteCard({
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function HnoteRow({
   hnote,
   onPress,
   onDelete,
@@ -26,29 +21,17 @@ function HnoteCard({
   onDelete: () => void
 }) {
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onPress}
-      onLongPress={onDelete}
-      activeOpacity={0.75}
-    >
-      <View style={styles.cardPreview}>
-        {hnote.previewUrl ? (
-          <Image
-            source={{ uri: hnote.previewUrl }}
-            style={styles.cardImage}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={styles.cardPlaceholder}>
-            <Text style={styles.cardPlaceholderIcon}>✏️</Text>
-          </View>
-        )}
-      </View>
-      <View style={styles.cardFooter}>
-        <Text style={styles.cardTitle} numberOfLines={1}>
+    <TouchableOpacity style={styles.row} onPress={onPress} activeOpacity={0.7}>
+      <View style={styles.rowContent}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
           {hnote.title ?? 'Untitled'}
         </Text>
+        <Text style={styles.rowDate}>{formatDate(hnote.updatedAt)}</Text>
+      </View>
+      <View style={styles.rowActions}>
+        <TouchableOpacity onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={styles.deleteIcon}>×</Text>
+        </TouchableOpacity>
       </View>
     </TouchableOpacity>
   )
@@ -92,29 +75,26 @@ function HnotesContent() {
         </TouchableOpacity>
       </View>
 
-      {/* Grid */}
+      {/* List */}
       {isLoading ? (
         <View style={styles.center}>
           <ActivityIndicator color="#737373" />
-        </View>
-      ) : hnotes.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.empty}>No handwritten notes yet.</Text>
-          <Text style={styles.emptyHint}>Open this screen on your iPad to draw.</Text>
         </View>
       ) : (
         <FlatList
           data={hnotes}
           keyExtractor={(h) => h.id}
-          numColumns={3}
           renderItem={({ item }) => (
-            <HnoteCard
+            <HnoteRow
               hnote={item}
               onPress={() => router.push(`/hnotes/${item.id}`)}
               onDelete={() => handleDelete(item)}
             />
           )}
-          contentContainerStyle={styles.grid}
+          ListEmptyComponent={
+            <Text style={styles.empty}>No handwritten notes yet. Tap &quot;+ New&quot; to create one.</Text>
+          }
+          contentContainerStyle={hnotes.length === 0 ? styles.emptyContainer : undefined}
         />
       )}
     </SafeAreaView>
@@ -149,26 +129,19 @@ const styles = StyleSheet.create({
   },
   newButtonText: { fontSize: 13, color: '#d4d4d4' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  empty: { fontSize: 14, color: '#525252' },
-  emptyHint: { fontSize: 12, color: '#404040' },
-  grid: { padding: 12, gap: 8 },
-  card: {
-    flex: 1 / 3,
-    margin: 4,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#262626',
-    backgroundColor: '#171717',
-    overflow: 'hidden',
-  },
-  cardPreview: { aspectRatio: 4 / 3, backgroundColor: '#262626' },
-  cardImage: { width: '100%', height: '100%' },
-  cardPlaceholder: {
-    flex: 1,
+  row: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1a1a1a',
   },
-  cardPlaceholderIcon: { fontSize: 22, color: '#404040' },
-  cardFooter: { paddingHorizontal: 6, paddingVertical: 4 },
-  cardTitle: { fontSize: 11, color: '#a3a3a3' },
+  rowContent: { flex: 1, marginRight: 8 },
+  rowTitle: { fontSize: 14, color: '#d4d4d4' },
+  rowDate: { fontSize: 11, color: '#525252', marginTop: 2 },
+  rowActions: { flexDirection: 'row', alignItems: 'center' },
+  deleteIcon: { fontSize: 18, color: '#525252', fontWeight: '300' },
+  empty: { fontSize: 13, color: '#525252', textAlign: 'center', paddingTop: 24 },
+  emptyContainer: { flex: 1, justifyContent: 'center' },
 })

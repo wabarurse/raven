@@ -43,6 +43,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private var activePageIndex = -1
   private var didTriggerOverscrollCreate = false
   private let overscrollCreatePageThreshold: CGFloat = 80
+  private var hasUserScrolledOrZoomed = false
 
   let onDrawingChanged = EventDispatcher()
   let onActivePageChange = EventDispatcher()
@@ -63,6 +64,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     scrollView.showsHorizontalScrollIndicator = false
     scrollView.minimumZoomScale = minZoom
     scrollView.maximumZoomScale = maxZoom
+    // Without this, UIKit silently folds the safe-area insets into
+    // `adjustedContentInset` (the value that actually governs the
+    // bounce/rest position), while our centering math below only knows
+    // about the plain `contentInset` we set — the mismatch is what was
+    // skewing the "centered" rest position off to one corner.
+    scrollView.contentInsetAdjustmentBehavior = .never
     scrollView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(scrollView)
     NSLayoutConstraint.activate([
@@ -139,25 +146,69 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     updateContentInsetForCentering()
   }
 
+  /// The document's content size *as Auto Layout will eventually resolve it*,
+  /// computed analytically instead of read from `scrollView.contentSize`.
+  /// `scrollView.contentSize` is only accurate once a real layout pass has
+  /// run; `rebuildPageConstraints()` calls into centering immediately after
+  /// `NSLayoutConstraint.activate(...)`, which only registers constraints —
+  /// it does not synchronously resolve geometry — so reading `contentSize`
+  /// at that point (or from the first `layoutSubviews` of a fresh mount) can
+  /// see a stale or zeroed-out value and center against the wrong size.
+  /// `bounds.width`/`pageMargin`/`pageAspectRatio`/`pageGap` are always
+  /// current, so deriving the size directly from them (same formula as
+  /// `updateActivePageIfNeeded`/`scrollToPage` below) sidesteps the race
+  /// entirely. Page width always equals `bounds.width - 2 * pageMargin`
+  /// because `contentView`'s width is pinned 1:1 to the scroll view's own
+  /// (unzoomed) frame width.
+  private func expectedContentSize() -> CGSize {
+    guard bounds.width > 0 else { return .zero }
+    guard !orderedPageIds.isEmpty else { return CGSize(width: bounds.width, height: bounds.height) }
+    let pageWidth = bounds.width - pageMargin * 2
+    let pageHeight = pageWidth / pageAspectRatio
+    let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap)
+    let zoom = scrollView.zoomScale
+    return CGSize(width: bounds.width * zoom, height: totalHeight * zoom)
+  }
+
   /// Centers the document within the viewport when it's smaller than the
   /// viewport on a given axis (zoomed out, or a short document), GoodNotes-
   /// style — via `contentInset`, which is purely a `UIScrollView` property and
   /// can never conflict with `contentView`'s Auto Layout constraints the way
   /// directly mutating `contentView.center` did before (see the type doc above).
-  /// `scrollView.contentSize` is already the *scaled* (zoomScale-multiplied)
-  /// size by the time this runs — UIKit updates it automatically during zoom.
   private func updateContentInsetForCentering() {
-    let horizontalInset = max((scrollView.bounds.width - scrollView.contentSize.width) / 2, 0)
-    let verticalInset = max((scrollView.bounds.height - scrollView.contentSize.height) / 2, 0)
+    guard bounds.width > 0 else { return }
+    let size = expectedContentSize()
+    let horizontalInset = max((scrollView.bounds.width - size.width) / 2, 0)
+    let verticalInset = max((scrollView.bounds.height - size.height) / 2, 0)
     scrollView.contentInset = UIEdgeInsets(
       top: verticalInset, left: horizontalInset, bottom: verticalInset, right: horizontalInset
     )
+
+    // `contentInset` only defines the rest position the scroll view springs
+    // back to after a user-driven pan/zoom — it has no effect on the initial
+    // `contentOffset`, which defaults to (0, 0). Without this, the document
+    // renders pinned to the top-left on first appearance until some unrelated
+    // prop update (e.g. a save-triggered relayout) happens to nudge the
+    // scroll view into its inset rest position. Snap to it directly — every
+    // call, not just once — until the user actually touches the canvas, at
+    // which point their gesture owns the offset and we stop overriding it.
+    if !hasUserScrolledOrZoomed {
+      scrollView.contentOffset = CGPoint(x: -horizontalInset, y: -verticalInset)
+    }
   }
 
   // MARK: - UIScrollViewDelegate
 
   public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
     return contentView
+  }
+
+  public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    hasUserScrolledOrZoomed = true
+  }
+
+  public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+    hasUserScrolledOrZoomed = true
   }
 
   public func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -225,6 +276,15 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   func setPages(_ pages: [HnotePageRecord]) {
     let newIds = pages.map(\.id)
+
+    // RN recreates the `pages` array/objects on every re-render of the owning
+    // screen, even for state changes unrelated to pages (opening the link
+    // picker, editing the title, switching tools) — the bridge sees a "new"
+    // value and calls this every time. Skip the (potentially large) Auto
+    // Layout constraint teardown/rebuild below when the page set itself
+    // hasn't actually changed.
+    if newIds == orderedPageIds { return }
+
     let newIdSet = Set(newIds)
 
     for id in orderedPageIds where !newIdSet.contains(id) {

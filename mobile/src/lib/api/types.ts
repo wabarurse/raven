@@ -29,3 +29,14 @@ export type HnotePage = {
   createdAt: string
   updatedAt: string
 }
+
+export type EntityType = 'note' | 'hnote' | 'todo' | 'event' | 'habit' | 'file' | 'email'
+
+export type Link = {
+  id: string
+  entityAType: EntityType
+  entityAId: string
+  entityBType: EntityType
+  entityBId: string
+  createdAt: string
+}

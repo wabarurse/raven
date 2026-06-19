@@ -1,6 +1,6 @@
 import { File, Paths } from 'expo-file-system'
-import { useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Stack, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import {
   ActivityIndicator,
@@ -9,16 +9,19 @@ import {
   Platform,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { LinkPicker } from '@/components/LinkPicker'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import {
   useCreateHnotePage,
   useDeleteHnotePage,
   useHnote,
   useHnotePages,
+  useUpdateHnote,
   useUploadPageDrawing,
 } from '@/hooks/useHnotes'
 import type { HnoteGroundTool, HnoteGroundViewRef } from 'twozero-pencilkit'
@@ -55,6 +58,7 @@ function HnoteEditorContent() {
   const createPage = useCreateHnotePage(id)
   const deletePage = useDeleteHnotePage(id)
   const uploadPageDrawing = useUploadPageDrawing(id)
+  const updateHnote = useUpdateHnote()
 
   const [tool, setTool] = useState<HnoteGroundTool>('pen')
   const [color, setColor] = useState(COLORS[0].hex)
@@ -63,6 +67,14 @@ function HnoteEditorContent() {
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [savingPageIds, setSavingPageIds] = useState<Set<string>>(new Set())
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [isEditingTitle, setIsEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false)
+
+  function commitTitle() {
+    setIsEditingTitle(false)
+    updateHnote.mutate({ id, body: { title: titleDraft.trim() || null } })
+  }
 
   const groundRef = useRef<HnoteGroundViewRef>(null)
   const loadedPageIds = useRef(new Set<string>())
@@ -243,6 +255,15 @@ function HnoteEditorContent() {
     ])
   }
 
+  // Stable identity across unrelated re-renders (opening the link picker,
+  // editing the title, switching tools) — a fresh array/object here on every
+  // render forces the native Ground view to redo a full Auto Layout
+  // constraint rebuild for every page even though nothing page-related changed.
+  const groundPages = useMemo(
+    () => (pages ?? []).map((p) => ({ id: p.id, drawingUrl: p.drawingUrl })),
+    [pages],
+  )
+
   if (hnoteLoading || pagesLoading) {
     return (
       <View style={styles.center}>
@@ -266,11 +287,36 @@ function HnoteEditorContent() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
+      <Stack.Screen
+        options={{
+          headerTitle: () =>
+            isEditingTitle ? (
+              <TextInput
+                style={styles.headerTitleInput}
+                value={titleDraft}
+                onChangeText={setTitleDraft}
+                onBlur={commitTitle}
+                onSubmitEditing={commitTitle}
+                autoFocus
+                placeholder="Untitled"
+                placeholderTextColor="#525252"
+              />
+            ) : (
+              <TouchableOpacity
+                onPress={() => {
+                  setTitleDraft(hnote?.title ?? '')
+                  setIsEditingTitle(true)
+                }}
+              >
+                <Text style={styles.headerTitleText} numberOfLines={1}>
+                  {hnote?.title ?? 'Untitled'}
+                </Text>
+              </TouchableOpacity>
+            ),
+        }}
+      />
       <View style={styles.toolbar}>
         <View style={styles.toolbarRow}>
-          <Text style={styles.toolbarTitle} numberOfLines={1}>
-            {hnote?.title ?? 'Untitled'}
-          </Text>
           {pages && pages.length > 0 && (
             <Text style={styles.pageIndicator}>
               Page {activePageIndex + 1} of {pages.length}
@@ -279,6 +325,9 @@ function HnoteEditorContent() {
           <Text style={[styles.savingText, saveError && styles.saveErrorText]}>
             {saveError ?? (isSaving ? 'Saving…' : 'Saved')}
           </Text>
+          <TouchableOpacity onPress={() => setLinkPickerOpen(true)} style={styles.linkButton}>
+            <Text style={styles.linkButtonText}>Link...</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.toolbarRow}>
@@ -343,9 +392,13 @@ function HnoteEditorContent() {
         </View>
       </View>
 
+      {linkPickerOpen && id && (
+        <LinkPicker entityType="hnote" entityId={id} onClose={() => setLinkPickerOpen(false)} />
+      )}
+
       <HnoteGroundView
         ref={groundRef}
-        pages={(pages ?? []).map((p) => ({ id: p.id, drawingUrl: p.drawingUrl }))}
+        pages={groundPages}
         tool={tool}
         color={color}
         strokeWidth={strokeWidth}
@@ -385,10 +438,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   toolbarRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  toolbarTitle: { fontSize: 14, color: '#d4d4d4', flex: 1 },
-  pageIndicator: { fontSize: 12, color: '#737373' },
+  headerTitleText: { fontSize: 17, fontWeight: '600', color: '#e5e5e5' },
+  headerTitleInput: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#e5e5e5',
+    minWidth: 120,
+    padding: 0,
+  },
+  pageIndicator: { fontSize: 12, color: '#737373', flex: 1 },
   savingText: { fontSize: 12, color: '#737373' },
   saveErrorText: { color: '#f87171' },
+  linkButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#262626',
+  },
+  linkButtonText: { fontSize: 12, color: '#d4d4d4', fontWeight: '500' },
   toolGroup: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   toolBtn: {
     paddingHorizontal: 10,
