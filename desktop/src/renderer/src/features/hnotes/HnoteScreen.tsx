@@ -14,9 +14,7 @@ export function HnoteScreen() {
   return (
     <div className="flex h-full overflow-hidden">
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-        <div className="flex h-full" style={{ width: '340px', flexShrink: 0 }}>
-          <HnotesList selectedHnoteId={selectedId} onSelect={setSelectedId} />
-        </div>
+        <HnotesList selectedHnoteId={selectedId} onSelect={setSelectedId} />
       </ErrorBoundary>
 
       <div className="flex-1 overflow-hidden border-l border-neutral-800">

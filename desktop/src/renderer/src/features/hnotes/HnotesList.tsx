@@ -1,4 +1,4 @@
-import { useHnotes } from '../../hooks/useHnotes'
+import { useHnotes, useDeleteHnote } from '../../hooks/useHnotes'
 import type { Hnote } from '../../lib/api/types'
 
 type Props = {
@@ -6,68 +6,56 @@ type Props = {
   onSelect: (id: string) => void
 }
 
-function HnoteCard({ hnote, selected, onSelect }: { hnote: Hnote; selected: boolean; onSelect: () => void }) {
-  return (
-    <button
-      onClick={onSelect}
-      className={`group relative flex flex-col overflow-hidden rounded-lg border transition-colors ${
-        selected
-          ? 'border-neutral-500 bg-neutral-800'
-          : 'border-neutral-800 bg-neutral-900 hover:border-neutral-700'
-      }`}
-    >
-      {/* Preview image or placeholder */}
-      <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-800">
-        {hnote.previewUrl ? (
-          <img
-            src={hnote.previewUrl}
-            alt={hnote.title ?? 'Handwritten note'}
-            className="h-full w-full object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <span className="text-2xl text-neutral-600">✏️</span>
-          </div>
-        )}
-      </div>
-
-      {/* Title */}
-      <div className="px-2 py-1.5">
-        <p className="truncate text-xs text-neutral-300">{hnote.title ?? 'Untitled'}</p>
-      </div>
-    </button>
-  )
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
 export function HnotesList({ selectedHnoteId, onSelect }: Props) {
   const { data: hnotes = [] } = useHnotes()
+  const deleteHnote = useDeleteHnote()
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="border-b border-neutral-800 px-4 py-3">
+    <div
+      className="flex h-full flex-col border-r border-neutral-800 bg-neutral-950"
+      style={{ width: 'var(--list-width)', flexShrink: 0 }}
+    >
+      <div className="border-b border-neutral-800 px-3 py-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
           Handwritten Notes
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4">
-        {hnotes.length === 0 ? (
-          <p className="py-8 text-center text-xs text-neutral-600">
+      <div className="flex-1 overflow-y-auto">
+        {hnotes.length === 0 && (
+          <p className="px-4 py-6 text-center text-xs text-neutral-600">
             No handwritten notes yet. Create one on your iPad.
           </p>
-        ) : (
-          <div className="grid grid-cols-3 gap-3 xl:grid-cols-4">
-            {hnotes.map((h) => (
-              <HnoteCard
-                key={h.id}
-                hnote={h}
-                selected={selectedHnoteId === h.id}
-                onSelect={() => onSelect(h.id)}
-              />
-            ))}
-          </div>
         )}
+        {hnotes.map((hnote: Hnote) => (
+          <div
+            key={hnote.id}
+            onClick={() => onSelect(hnote.id)}
+            className={`group relative cursor-pointer border-b border-neutral-800/50 px-3 py-2.5 transition-colors ${
+              selectedHnoteId === hnote.id ? 'bg-neutral-800' : 'hover:bg-neutral-900'
+            }`}
+          >
+            <p className="truncate text-sm text-neutral-200">{hnote.title ?? 'Untitled'}</p>
+            <p className="mt-0.5 text-xs text-neutral-600">{formatDate(hnote.updatedAt)}</p>
+
+            <div className="absolute right-2 top-2 hidden items-center gap-1 group-hover:flex">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  deleteHnote.mutate(hnote.id)
+                }}
+                title="Delete"
+                className="rounded p-0.5 text-neutral-500 hover:text-red-400 transition-colors"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   )
