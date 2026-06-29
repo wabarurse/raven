@@ -50,7 +50,10 @@ public class TwozeroPencilkitModule: Module {
     }
 
     View(TwozeroHnoteGroundView.self) {
-      Events("onDrawingChanged", "onActivePageChange", "onRequestCreatePage", "onPageLongPress")
+      Events(
+        "onDrawingChanged", "onActivePageChange", "onRequestCreatePage", "onPageLongPress",
+        "onImageTransformChanged"
+      )
 
       // Minimal per-page identity/state — see HnotePageRecord.swift.
       Prop("pages") { (view: TwozeroHnoteGroundView, pages: [HnotePageRecord]) in

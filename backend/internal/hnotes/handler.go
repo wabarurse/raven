@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -29,6 +30,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/hnotes/{id}/pages", shared.Handler(h.createPage))
 	r.Delete("/hnotes/{id}/pages/{pageId}", shared.Handler(h.deletePage))
 	r.Put("/hnotes/{id}/pages/{pageId}/drawing", shared.Handler(h.uploadPageDrawing))
+	r.Post("/hnotes/{id}/import-pdf", shared.Handler(h.importPDF))
+	r.Post("/hnotes/{id}/pages/{pageId}/images", shared.Handler(h.createPageImage))
+	r.Patch("/hnotes/{id}/pages/{pageId}/images/{imageId}", shared.Handler(h.updatePageImage))
+	r.Delete("/hnotes/{id}/pages/{pageId}/images/{imageId}", shared.Handler(h.deletePageImage))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
@@ -138,4 +143,96 @@ func readFormFile(r *http.Request, field string) ([]byte, error) {
 	}
 	defer f.Close()
 	return io.ReadAll(f)
+}
+
+func (h *Handler) importPDF(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+
+	// PDFs can be larger than the 32 MB drawing limit — allow up to 64 MB.
+	if err := r.ParseMultipartForm(64 << 20); err != nil {
+		return shared.Validation("could not parse multipart form")
+	}
+
+	pdfData, err := readFormFile(r, "pdf")
+	if err != nil {
+		return shared.Validation("pdf file is required")
+	}
+
+	pages, err := h.svc.ImportPDF(r.Context(), id, pdfData)
+	if err != nil {
+		return err
+	}
+	return shared.WriteList(w, pages)
+}
+
+func (h *Handler) createPageImage(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	pageID := chi.URLParam(r, "pageId")
+
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		return shared.Validation("could not parse multipart form")
+	}
+
+	imageData, err := readFormFile(r, "image")
+	if err != nil {
+		return shared.Validation("image file is required")
+	}
+
+	x, err := strconv.ParseFloat(r.FormValue("x"), 64)
+	if err != nil {
+		return shared.Validation("x is required and must be a number")
+	}
+	y, err := strconv.ParseFloat(r.FormValue("y"), 64)
+	if err != nil {
+		return shared.Validation("y is required and must be a number")
+	}
+	width, err := strconv.ParseFloat(r.FormValue("width"), 64)
+	if err != nil {
+		return shared.Validation("width is required and must be a number")
+	}
+	height, err := strconv.ParseFloat(r.FormValue("height"), 64)
+	if err != nil {
+		return shared.Validation("height is required and must be a number")
+	}
+	rotation := 0.0
+	if raw := r.FormValue("rotation"); raw != "" {
+		rotation, err = strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return shared.Validation("rotation must be a number")
+		}
+	}
+
+	image, err := h.svc.AddPageImage(r.Context(), id, pageID, imageData, x, y, width, height, rotation)
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusCreated, image)
+}
+
+func (h *Handler) updatePageImage(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	pageID := chi.URLParam(r, "pageId")
+	imageID := chi.URLParam(r, "imageId")
+
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return shared.Validation("invalid JSON body")
+	}
+
+	image, err := h.svc.UpdatePageImage(r.Context(), id, pageID, imageID, body)
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, image)
+}
+
+func (h *Handler) deletePageImage(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	pageID := chi.URLParam(r, "pageId")
+	imageID := chi.URLParam(r, "imageId")
+
+	if err := h.svc.DeletePageImage(r.Context(), id, pageID, imageID); err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, map[string]string{"id": imageID})
 }

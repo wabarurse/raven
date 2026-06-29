@@ -1,5 +1,7 @@
+import * as DocumentPicker from 'expo-document-picker'
 import { File, Paths } from 'expo-file-system'
 import { Stack, useLocalSearchParams } from 'expo-router'
+import * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import {
@@ -17,15 +19,23 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinkPicker } from '@/components/LinkPicker'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import {
+  useAddPageImage,
   useCreateHnotePage,
   useDeleteHnotePage,
   useHnote,
   useHnotePages,
+  useImportPdf,
   useUpdateHnote,
+  useUpdatePageImage,
   useUploadPageDrawing,
 } from '@/hooks/useHnotes'
 import type { HnoteGroundTool, HnoteGroundViewRef } from 'twozero-pencilkit'
 import { HnoteGroundView } from 'twozero-pencilkit'
+
+// Default placement for a freshly-added image layer: 40% of the page's width,
+// centered, with height derived from the picked image's own aspect ratio so it
+// doesn't appear stretched.
+const DEFAULT_IMAGE_WIDTH_FRACTION = 0.4
 
 const COLORS = [
   { label: 'Black', hex: '#000000' },
@@ -59,12 +69,15 @@ function HnoteEditorContent() {
   const deletePage = useDeleteHnotePage(id)
   const uploadPageDrawing = useUploadPageDrawing(id)
   const updateHnote = useUpdateHnote()
+  const importPdf = useImportPdf(id)
 
   const [tool, setTool] = useState<HnoteGroundTool>('pen')
   const [color, setColor] = useState(COLORS[0].hex)
   const [strokeWidth, setStrokeWidth] = useState(STROKE_WIDTHS[1].value)
   const [activePageId, setActivePageId] = useState<string | null>(null)
   const [activePageIndex, setActivePageIndex] = useState(0)
+  const addPageImage = useAddPageImage(id, activePageId ?? '')
+  const updatePageImage = useUpdatePageImage(id, activePageId ?? '')
   const [savingPageIds, setSavingPageIds] = useState<Set<string>>(new Set())
   const [saveError, setSaveError] = useState<string | null>(null)
   const [isEditingTitle, setIsEditingTitle] = useState(false)
@@ -204,18 +217,6 @@ function HnoteEditorContent() {
     return () => subscription.remove()
   }, [flushAllPendingSaves])
 
-  // `scrollToNewPage` jumps to the new page (the explicit "+ Add Page" button) —
-  // skipped when triggered by overscroll, since the user is already there.
-  async function handleAddPage(scrollToNewPage: boolean) {
-    const page = await createPage.mutateAsync()
-    const newIndex = pages?.length ?? 0
-    if (scrollToNewPage) {
-      setTimeout(() => groundRef.current?.scrollToPage(newIndex, true), 100)
-    }
-    setActivePageId(page.id)
-    setActivePageIndex(newIndex)
-  }
-
   function handleActivePageChange(index: number) {
     if (!pages || pages.length === 0) return
     const nextPageId = pages[index]?.id
@@ -236,9 +237,89 @@ function HnoteEditorContent() {
   function triggerOverscrollCreatePage() {
     if (!pages || pages.length === 0 || creatingOverscrollPage.current) return
     creatingOverscrollPage.current = true
-    handleAddPage(false).finally(() => {
-      creatingOverscrollPage.current = false
+    const newIndex = pages.length
+    createPage
+      .mutateAsync()
+      .then((page) => {
+        setActivePageId(page.id)
+        setActivePageIndex(newIndex)
+      })
+      .finally(() => {
+        creatingOverscrollPage.current = false
+      })
+  }
+
+  async function handleImportPdf() {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: 'application/pdf',
+      copyToCacheDirectory: true,
     })
+    if (result.canceled || result.assets.length === 0) return
+    const asset = result.assets[0]
+
+    const formData = new FormData()
+    formData.append('pdf', new File(asset.uri), asset.name)
+    try {
+      await importPdf.mutateAsync(formData)
+    } catch (err) {
+      console.error('PDF import failed', err)
+      Alert.alert('Import failed', 'Could not import this PDF.')
+    }
+  }
+
+  async function handleAddImage() {
+    if (!activePageId) return
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!permission.granted) {
+      Alert.alert('Photos access needed', 'Allow access to Photos to add an image to this page.')
+      return
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 1,
+    })
+    if (result.canceled || result.assets.length === 0) return
+    const asset = result.assets[0]
+
+    const width = DEFAULT_IMAGE_WIDTH_FRACTION
+    // Convert the image's pixel aspect ratio into the page's normalized
+    // width/height fraction space, which isn't 1:1 since the page itself
+    // isn't square (PAGE_ASPECT_RATIO = pageWidthPx / pageHeightPx).
+    // ImagePicker's result already includes the asset's pixel dimensions, so
+    // no separate Image.getSize round-trip is needed.
+    const height = width * PAGE_ASPECT_RATIO * (asset.height / asset.width)
+    const x = 0.5 - width / 2
+    const y = 0.5 - height / 2
+
+    const formData = new FormData()
+    formData.append('image', new File(asset.uri), asset.fileName ?? 'image.jpg')
+    formData.append('x', String(x))
+    formData.append('y', String(y))
+    formData.append('width', String(width))
+    formData.append('height', String(height))
+
+    try {
+      await addPageImage.mutateAsync(formData)
+    } catch (err) {
+      console.error('Add image failed', err)
+      Alert.alert('Add image failed', 'Could not add this image.')
+    }
+  }
+
+  function handleImageTransformChanged(event: {
+    nativeEvent: {
+      imageId: string
+      x: number
+      y: number
+      width: number
+      height: number
+      rotation: number
+    }
+  }) {
+    const { imageId, x, y, width, height, rotation } = event.nativeEvent
+    updatePageImage.mutate({ imageId, body: { x, y, width, height, rotation } })
   }
 
   function handleDeletePage(pageId: string) {
@@ -260,7 +341,13 @@ function HnoteEditorContent() {
   // render forces the native Ground view to redo a full Auto Layout
   // constraint rebuild for every page even though nothing page-related changed.
   const groundPages = useMemo(
-    () => (pages ?? []).map((p) => ({ id: p.id, drawingUrl: p.drawingUrl })),
+    () =>
+      (pages ?? []).map((p) => ({
+        id: p.id,
+        drawingUrl: p.drawingUrl,
+        backgroundUrl: p.backgroundUrl,
+        images: p.images,
+      })),
     [pages],
   )
 
@@ -386,9 +473,14 @@ function HnoteEditorContent() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.addPageBtn} onPress={() => handleAddPage(true)}>
-            <Text style={styles.addPageBtnText}>+ Add Page</Text>
-          </TouchableOpacity>
+          <View style={styles.toolGroup}>
+            <TouchableOpacity style={styles.toolBtn} onPress={handleImportPdf}>
+              <Text style={styles.toolBtnText}>📄 Import PDF</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolBtn} onPress={handleAddImage}>
+              <Text style={styles.toolBtnText}>🖼 Add Image</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -411,6 +503,7 @@ function HnoteEditorContent() {
         onActivePageChange={(e) => handleActivePageChange(e.nativeEvent.index)}
         onRequestCreatePage={triggerOverscrollCreatePage}
         onPageLongPress={(e) => handleDeletePage(e.nativeEvent.pageId)}
+        onImageTransformChanged={handleImageTransformChanged}
         style={styles.groundContainer}
       />
     </SafeAreaView>
@@ -483,13 +576,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   widthDot: { borderRadius: 999, backgroundColor: '#d4d4d4' },
-  addPageBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-    backgroundColor: '#1d4ed8',
-    marginLeft: 'auto',
-  },
-  addPageBtnText: { fontSize: 12, color: '#ffffff', fontWeight: '600' },
   groundContainer: { flex: 1 },
 })

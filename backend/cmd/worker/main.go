@@ -35,7 +35,7 @@ func main() {
 	slog.Info("database connected")
 
 	// Create MinIO storage client.
-	store := shared.NewStorage(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
+	store := shared.NewStorage(cfg.S3Endpoint, cfg.S3PublicEndpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
 	slog.Info("storage client ready")
 
 	slog.Info("worker started — sync jobs will be added in Phase 5")

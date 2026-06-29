@@ -7,9 +7,13 @@ import type { EditorView, DecorationSet } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { tableExtension, calloutExtension, mathExtension, imageEmbedExtension } from 'strata-editor'
-import { useUpdateNote } from '../hooks/useNotes'
+import { useUpdateNote } from './hooks/useNotes'
+import { useUploadFile } from './hooks/useFiles'
+import { useEngineBaseUrl } from './context'
+import { DEBOUNCE_MS } from './constants'
+import { fileEmbedExtension } from './fileEmbedExtension'
+import { fileEmbedPreviewExtension } from './fileEmbedPreviewExtension'
 
-/** Jump past the next closing ``` fence — lets you exit a code block with Escape */
 function exitCodeBlock(view: EditorView): boolean {
   const pos = view.state.selection.main.head
   const text = view.state.doc.toString()
@@ -23,11 +27,6 @@ function exitCodeBlock(view: EditorView): boolean {
   return true
 }
 
-/**
- * Obsidian-style fence auto-close: typing the 3rd backtick on an otherwise
- * empty line immediately inserts a closing ``` on the next line, cursor
- * staying on the opening line.
- */
 function maybeAutoCloseFence(view: EditorView): void {
   const { state } = view
   const sel = state.selection.main
@@ -43,11 +42,11 @@ function maybeAutoCloseFence(view: EditorView): void {
   for (let i = 1; i < line.number; i++) {
     if (/^\s*```/.test(state.doc.line(i).text)) fenceCountAbove++
   }
-  if (fenceCountAbove % 2 === 1) return // this ``` is closing an already-open fence
+  if (fenceCountAbove % 2 === 1) return
 
   if (line.number < state.doc.lines) {
     const nextLine = state.doc.line(line.number + 1)
-    if (nextLine.text.trim() === '```') return // already closed (e.g. our own prior dispatch)
+    if (nextLine.text.trim() === '```') return
   }
 
   view.dispatch({
@@ -57,7 +56,6 @@ function maybeAutoCloseFence(view: EditorView): void {
   })
 }
 
-/** Small badge showing the fence's language, since Strata hides the raw ```lang text once you click away */
 class LangBadgeWidget extends WidgetType {
   constructor(readonly lang: string) {
     super()
@@ -118,29 +116,15 @@ function codeLanguageBadgeExtension() {
   )
 }
 
-const editorExtensions = [
-  closeBrackets(),
-  tableExtension(),
-  calloutExtension(),
-  mathExtension(),
-  imageEmbedExtension(),
-  codeLanguageBadgeExtension(),
-  keymap.of([
-    ...closeBracketsKeymap,
-    { key: 'Escape', run: exitCodeBlock },
-    { key: 'Mod-Enter', run: exitCodeBlock },
-  ]),
-]
-
-type Props = {
+export type NotesEngineProps = {
   noteId: string
   initialContent: string
 }
 
-const DEBOUNCE_MS = 600
-
-function EditorInner({ noteId, initialContent }: Props) {
+function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
   const { mutate: updateNote } = useUpdateNote()
+  const { mutateAsync: uploadFile } = useUploadFile()
+  const base = useEngineBaseUrl()
   const editorRef = useRef<MarkdownEditorHandle>(null)
 
   const activeNoteIdRef = useRef(noteId)
@@ -203,6 +187,33 @@ function EditorInner({ noteId, initialContent }: Props) {
     [],
   )
 
+  const editorExtensions = useMemo(
+    () => [
+      closeBrackets(),
+      tableExtension(),
+      calloutExtension(),
+      mathExtension(),
+      imageEmbedExtension(),
+      fileEmbedPreviewExtension(base),
+      codeLanguageBadgeExtension(),
+      keymap.of([
+        ...closeBracketsKeymap,
+        { key: 'Escape', run: exitCodeBlock },
+        { key: 'Mod-Enter', run: exitCodeBlock },
+      ]),
+      fileEmbedExtension({
+        upload: (file) =>
+          uploadFile(file).then((f) => ({
+            name: f.name,
+            mimeType: f.mimeType,
+            url: f.url,
+            thumbnailUrl: f.thumbnailUrl,
+          })),
+      }),
+    ],
+    [base, uploadFile],
+  )
+
   return (
     <div style={themeStyles} className="strata-editor-root">
       <EditorErrorBoundary>
@@ -217,8 +228,6 @@ function EditorInner({ noteId, initialContent }: Props) {
   )
 }
 
-// Re-key on noteId so the editor fully remounts per note — avoids stale content
-// and ensures the flush effect fires correctly on note switch.
-export function NoteEditor({ noteId, initialContent }: Props) {
-  return <EditorInner key={noteId} noteId={noteId} initialContent={initialContent} />
+export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
+  return <NotesEngineInner key={noteId} noteId={noteId} initialContent={initialContent} />
 }

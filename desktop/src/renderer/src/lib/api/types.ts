@@ -1,15 +1,5 @@
-export type ApiError = {
-  code: string
-  message: string
-}
-
-export type Note = {
-  id: string
-  content: string
-  isPinned: boolean
-  createdAt: string
-  updatedAt: string
-}
+// Shared types come from the notes engine; platform-specific types are defined here.
+export type { Note, FileAsset, ApiError, EntityType, Link } from '@notes-engine'
 
 export type Hnote = {
   id: string
@@ -20,13 +10,52 @@ export type Hnote = {
   updatedAt: string
 }
 
-export type EntityType = 'note' | 'hnote' | 'todo' | 'event' | 'habit' | 'file' | 'email'
-
-export type Link = {
+export type Todo = {
   id: string
-  entityAType: EntityType
-  entityAId: string
-  entityBType: EntityType
-  entityBId: string
+  name: string
+  dueDate: string | null
+  isCompleted: boolean
+  isPinned: boolean
+  googleTaskId: string | null
   createdAt: string
+  updatedAt: string
+}
+
+export type Event = {
+  id: string
+  name: string
+  startDate: string
+  endDate: string | null
+  isAllDay: boolean
+  googleEventId: string | null
+  recurrenceRule: string | null
+  isPinned: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type Habit = {
+  id: string
+  name: string
+  targetDays: number[]
+  isPinned: boolean
+  currentStreak: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type HabitEntry = {
+  habitId: string
+  loggedDate: string
+  createdAt: string
+}
+
+export type Connection = {
+  id: string
+  application: string
+  scopes: string[]
+  displayName: string | null
+  tokenExpiresAt: string | null
+  createdAt: string
+  updatedAt: string
 }

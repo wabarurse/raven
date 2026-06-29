@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { useNotes } from '../hooks/useNotes'
 import { useHnotes } from '../hooks/useHnotes'
+import { useTodos } from '../hooks/useTodos'
+import { useEvents } from '../hooks/useEvents'
+import { useHabits } from '../hooks/useHabits'
 import { useLinksForEntity, useCreateLink, useDeleteLink } from '../hooks/useLinks'
 import type { EntityType } from '../lib/api/types'
 
@@ -11,13 +14,19 @@ type Props = {
 }
 
 // Entities searchable from the picker today. Extend this array as more
-// feature screens (todos, events, habits, files, emails) come online.
+// feature screens (files, emails) come online.
 function useSearchableEntities() {
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [] } = useHnotes()
+  const { data: todos = [] } = useTodos()
+  const { data: events = [] } = useEvents()
+  const { data: habits = [] } = useHabits()
   return [
     { type: 'note' as const, items: notes.map((n) => ({ id: n.id, label: n.content.slice(0, 60) || 'Empty note' })) },
     { type: 'hnote' as const, items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
+    { type: 'todo' as const, items: todos.map((t) => ({ id: t.id, label: t.name || 'Untitled todo' })) },
+    { type: 'event' as const, items: events.map((e) => ({ id: e.id, label: e.name || 'Untitled event' })) },
+    { type: 'habit' as const, items: habits.map((h) => ({ id: h.id, label: h.name || 'Untitled habit' })) },
   ]
 }
 
@@ -61,7 +70,7 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search notes and handwritten notes..."
+            placeholder="Search notes, handwritten notes, todos, events, habits..."
             className="w-full rounded bg-neutral-800 px-3 py-1.5 text-sm text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600 placeholder:text-neutral-600"
           />
         </div>

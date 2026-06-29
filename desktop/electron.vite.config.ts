@@ -13,5 +13,15 @@ export default defineConfig({
   renderer: {
     envDir: resolve(__dirname),
     plugins: [tailwindcss(), react()],
+    resolve: {
+      alias: {
+        '@notes-engine': resolve(__dirname, '../shared/notesEngine/src'),
+        // Pin shared code's external deps to desktop's own node_modules so that
+        // files outside the desktop/ tree resolve correctly.
+        'react': resolve(__dirname, 'node_modules/react'),
+        'react/jsx-runtime': resolve(__dirname, 'node_modules/react/jsx-runtime'),
+        '@tanstack/react-query': resolve(__dirname, 'node_modules/@tanstack/react-query'),
+      },
+    },
   },
 })

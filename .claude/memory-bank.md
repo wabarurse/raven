@@ -23,6 +23,13 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 - **UUID gen**: `gen_random_uuid()` in PG 16 (no extension, no Go UUID package).
 - **`updated_at`**: Set via `BEFORE UPDATE` trigger, never by application code.
 - **Soft deletes**: All 7 feature tables carry `deleted_at TIMESTAMPTZ`; all list queries append `WHERE deleted_at IS NULL`.
+- **Categories removed (migration `0004_remove_categories`)**: `categories`/`subcategories` tables and every feature table's `category_id`/`subcategory_id` columns were dropped, replaced by a generic `links` table (`internal/links/`) that connects any two entities by `(type, id)` pairs. The original TDD's category-based API contracts are stale — read feature tables' actual columns, not the TDD, when in doubt.
+- **`files` create is single-step**: unlike `hnotes` (insert row with null keys, then `PUT .../drawing` later), `files.storage_key` is `NOT NULL`, so `POST /api/files` generates the row's id via a `WITH gen AS (SELECT gen_random_uuid() ...)` CTE in the same INSERT that builds `storage_key`, then uploads to MinIO in the same request (`internal/files/repository.go`, `internal/files/service.go`).
+- **`shared.Storage.PutObject` sets `Cache-Control: public, max-age=31536000, immutable`** on every object — safe because every key (hnotes drawings/previews, files originals/thumbnails) is content-addressed by a freshly generated id and never overwritten with different content.
+- **Google OAuth is backend-driven, stateless, single-account**: the desktop renderer never talks OAuth directly — `window.open()` on a Google connect link triggers Electron's existing `setWindowOpenHandler` (`desktop/src/main/index.ts`) which hands it to the system browser; the whole code exchange happens server-side (`internal/connections/`). The `state` CSRF param is a self-contained HMAC-SHA256 token (nonce + expiry, signed with `ENCRYPTION_KEY`) — no server-side session store, works across restarts/multiple replicas. Because this is a personal app with one Google account, Calendar+Tasks are always requested together in one consent screen and reconnecting **upserts** the single `application='google'` row via `ON CONFLICT` on a new partial unique index (`connections_google_unique_idx`, migration `0006`) rather than creating duplicates. `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_OAUTH_REDIRECT_URL` are optional at boot (only validated lazily when the OAuth endpoints are hit) so the server doesn't fail to start without them configured.
+- **Connections settings page is desktop-only for now** — no mobile (Expo) equivalent was built; add one later if needed.
+- **Stable file proxy URLs (Phase 32)**: file `url`/`thumbnailUrl` returned by the API are NO LONGER direct MinIO URLs. They are stable internal proxy URLs `{API_PUBLIC_BASE_URL}/api/files/{id}/content` and `/api/files/{id}/thumbnail`. The Go server's `serveContent`/`serveThumbnail` handlers (`internal/files/handler.go`) generate a fresh 15-min presigned MinIO URL via `shared.Storage.PresignedURL` and issue a 302 redirect. URLs in note markdown therefore never expire. `shared.Storage` holds TWO s3 clients: `client` (internal endpoint, for Put/Head) and `presignClient` (public endpoint, so presigned URLs are browser-reachable). `API_PUBLIC_BASE_URL` env var (defaults to `http://localhost:{PORT}`) configures the proxy base; set to the public API domain in prod. `files.NewService` now takes `apiBaseURL` as a 3rd arg.
+- **`/shared/notesEngine/` — cross-platform notes abstraction (Phase 32)**: a framework-agnostic data layer shared by desktop (Electron/Vite) and mobile (Expo/RN). Contains `types.ts`, `constants.ts` (DEBOUNCE_MS=600, AUTOSAVE_MS=800), `context.tsx` (`NotesEngineProvider`/`useEngineBaseUrl`), `apiFetch.ts` (takes baseUrl arg), `fileUrls.ts`, and `hooks/{useNotes,useFiles}.ts`. Each app wraps its root in `<NotesEngineProvider baseUrl={...} />` (desktop: `VITE_API_URL`, mobile: `EXPO_PUBLIC_API_URL`) and re-exports the shared hooks from its own `hooks/useNotes.ts` & `hooks/useFiles.ts`. The `<NotesEngine noteId initialContent />` COMPONENT itself is platform-specific (DOM strata-editor can't run in RN): `desktop/.../components/NotesEngine.tsx` (CodeMirror, replaces old NoteEditor.tsx which was deleted) and `mobile/src/components/NotesEngine.tsx` (RN TextInput + react-native-markdown-display + expo-image-picker/expo-document-picker for uploads). Resolution: desktop via Vite alias + `tsconfig.web.json` paths; mobile via `metro.config.js` (watchFolders + extraNodeModules) + `babel-plugin-module-resolver` + tsconfig paths. Both tsconfigs pin `react`/`@tanstack/react-query` paths to the app's own node_modules so shared code outside the project tree typechecks.
 
 ## Environment Variables
 | Var | Notes |
@@ -42,6 +49,7 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 | `hnotes/{id}/preview.png` | PNG rendered on-device |
 | `files/{id}/original.{ext}` | Uploaded file |
 | `files/{id}/thumbnail.png` | PDF thumbnail (pdftoppm) |
+> Note: clients receive stable proxy URLs (`/api/files/{id}/content`), not these keys directly — see "Stable file proxy URLs" decision above.
 | `email-attachments/{id}/{filename}` | Email attachment |
 
 ## Local Dev Architecture
@@ -88,8 +96,10 @@ make run
 - [x] Phase 1 — Infrastructure ✅ COMPLETE (deployed Jun 11 2026)
 - [ ] Phase 2 — Notes + HNotes
 - [ ] Phase 3 — Todos, Events, Habits
-- [ ] Phase 4 — Files
-- [ ] Phase 5 — Connections + Sync
+- [x] Phase 4a — Files: Backend ✅ COMPLETE (Jun 19 2026) — `internal/files/` CRUD + upload, PDF thumbnails via pdftoppm
+- [ ] Phase 4b/4c — Files: Desktop/Mobile
+- [x] Phase 5a — Connections: Google OAuth (Calendar + Tasks) + Desktop Settings page ✅ COMPLETE (Jun 19 2026) — `internal/connections/`, `desktop/src/renderer/src/features/settings/`
+- [ ] Phase 5b — Sync: Worker (actually polling Calendar/Tasks with the tokens from 5a)
 - [ ] Phase 6 — MCP Server (future)
 - [ ] Phase 7 — Email (future)
 

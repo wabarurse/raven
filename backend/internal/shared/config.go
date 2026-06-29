@@ -18,6 +18,17 @@ type Config struct {
 	S3Bucket         string
 	EncryptionKey    []byte // 32 raw bytes decoded from ENCRYPTION_KEY hex
 	Port             string
+
+	// APIPublicBaseURL is the externally reachable base URL of this server,
+	// used to build stable file proxy URLs returned to clients.
+	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
+	APIPublicBaseURL string
+
+	// Google OAuth — optional. Not validated at boot so the server still starts
+	// without them; the connections service validates lazily when actually used.
+	GoogleClientID         string
+	GoogleClientSecret     string
+	GoogleOAuthRedirectURL string
 }
 
 // LoadConfig loads environment variables (from .env if present) and validates them.
@@ -68,6 +79,15 @@ func LoadConfig() (*Config, error) {
 	cfg.Port = os.Getenv("PORT")
 	if cfg.Port == "" {
 		cfg.Port = "8080"
+	}
+
+	cfg.GoogleClientID = os.Getenv("GOOGLE_CLIENT_ID")
+	cfg.GoogleClientSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
+	cfg.GoogleOAuthRedirectURL = os.Getenv("GOOGLE_OAUTH_REDIRECT_URL")
+
+	cfg.APIPublicBaseURL = os.Getenv("API_PUBLIC_BASE_URL")
+	if cfg.APIPublicBaseURL == "" {
+		cfg.APIPublicBaseURL = "http://localhost:" + cfg.Port
 	}
 
 	return cfg, nil

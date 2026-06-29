@@ -2,19 +2,28 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"
       ],
       "@/assets/*": [
         "./assets/*"
-      ]
+      ],
+      "@notes-engine": [
+        "../shared/notesEngine/src/index.ts"
+      ],
+      "@notes-engine/*": [
+        "../shared/notesEngine/src/*"
+      ],
     }
   },
   "include": [
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
-    "expo-env.d.ts"
+    "expo-env.d.ts",
+    "../shared/notesEngine/src/**/*"
   ]
 }

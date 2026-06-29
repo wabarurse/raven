@@ -3,7 +3,11 @@ import { useAppState, type View } from '../lib/appState'
 const VIEW_TABS: { id: View; label: string }[] = [
   { id: 'notes', label: 'Notes' },
   { id: 'hnotes', label: 'Handwritten' },
+  { id: 'todos', label: 'Todos' },
+  { id: 'events', label: 'Events' },
+  { id: 'habits', label: 'Habits' },
   { id: 'graph', label: 'Graph' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 export function Sidebar() {

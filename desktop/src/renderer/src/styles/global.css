@@ -49,6 +49,11 @@ body,
   background-color: #4d4d4d;
 }
 
+/* Hide the note editor's outer scroll container scrollbar — the content scrolls
+   but the scrollbar track should stay invisible (Obsidian-style). */
+.note-scroll-container::-webkit-scrollbar { display: none; }
+.note-scroll-container { scrollbar-width: none; }
+
 /* ── Strata / CodeMirror editor resets ── */
 
 /* Remove the default border/box CodeMirror renders */

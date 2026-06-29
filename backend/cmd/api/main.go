@@ -13,10 +13,15 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"github.com/wabarurse/twozero2/internal/connections"
+	"github.com/wabarurse/twozero2/internal/events"
+	"github.com/wabarurse/twozero2/internal/files"
+	"github.com/wabarurse/twozero2/internal/habits"
 	"github.com/wabarurse/twozero2/internal/hnotes"
 	"github.com/wabarurse/twozero2/internal/links"
 	"github.com/wabarurse/twozero2/internal/notes"
 	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/twozero2/internal/todos"
 )
 
 func main() {
@@ -26,8 +31,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Validate ENCRYPTION_KEY by constructing the cipher at startup.
-	if _, err := shared.NewCipher(cfg.EncryptionKey); err != nil {
+	// Validate ENCRYPTION_KEY by constructing the cipher at startup. Reused below
+	// by the connections service to encrypt/decrypt OAuth tokens.
+	cipher, err := shared.NewCipher(cfg.EncryptionKey)
+	if err != nil {
 		slog.Error("encryption key invalid", "err", err)
 		os.Exit(1)
 	}
@@ -52,7 +59,7 @@ func main() {
 	slog.Info("database connected")
 
 	// Create MinIO storage client and ensure bucket exists.
-	store := shared.NewStorage(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
+	store := shared.NewStorage(cfg.S3Endpoint, cfg.S3PublicEndpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
 	if err := store.EnsureBucket(ctx); err != nil {
 		slog.Error("storage error", "err", err)
 		os.Exit(1)
@@ -78,6 +85,11 @@ func main() {
 		notes.NewHandler(notes.NewService(notes.NewRepository(pool))).RegisterRoutes(api)
 		hnotes.NewHandler(hnotes.NewService(hnotes.NewRepository(pool), store)).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
+		todos.NewHandler(todos.NewService(todos.NewRepository(pool))).RegisterRoutes(api)
+		events.NewHandler(events.NewService(events.NewRepository(pool))).RegisterRoutes(api)
+		habits.NewHandler(habits.NewService(habits.NewRepository(pool))).RegisterRoutes(api)
+		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
+		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
 	})
 
 	srv := &http.Server{

@@ -5,9 +5,25 @@ import { Platform, View } from 'react-native'
 
 export type HnoteGroundTool = 'pen' | 'eraser' | 'lasso'
 
+export interface HnoteGroundImage {
+  id: string
+  url: string
+  /** Normalized 0..1 fractions of the page's rendered size, top-left anchored. */
+  x: number
+  y: number
+  width: number
+  height: number
+  /** Radians. */
+  rotation: number
+}
+
 export interface HnoteGroundPage {
   id: string
   drawingUrl?: string | null
+  /** PDF-import backdrop rendered behind the drawing canvas, or null/undefined for a blank page. */
+  backgroundUrl?: string | null
+  /** Movable/resizable/rotatable image layers on this page. */
+  images?: HnoteGroundImage[]
 }
 
 export interface HnoteGroundViewProps {
@@ -33,6 +49,18 @@ export interface HnoteGroundViewProps {
   onRequestCreatePage?: () => void
   /** Fires on a long-press of a page (used to confirm-then-delete it). */
   onPageLongPress?: (event: { nativeEvent: { pageId: string } }) => void
+  /** Fires once a finger drag/pinch/rotation on an image layer ends, with its final normalized geometry. */
+  onImageTransformChanged?: (event: {
+    nativeEvent: {
+      pageId: string
+      imageId: string
+      x: number
+      y: number
+      width: number
+      height: number
+      rotation: number
+    }
+  }) => void
   style?: ViewStyle
 }
 
@@ -85,6 +113,7 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
       onActivePageChange,
       onRequestCreatePage,
       onPageLongPress,
+      onImageTransformChanged,
       style,
     },
     ref,
@@ -108,10 +137,23 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
       return <View style={style} />
     }
 
+    // The native `HnotePageRecord.backgroundUrl` field is a non-optional
+    // Swift `String` (see that file's doc comment on why — a nullable field
+    // there previously broke the *entire* `pages` array's bridge conversion
+    // silently). `HnoteGroundPage.backgroundUrl` is typed `string | null` on
+    // the JS side for caller convenience, so it must be coerced to `''` here,
+    // right before crossing the bridge, rather than push that requirement
+    // onto every caller.
+    const nativePages = pages.map((page) => ({
+      ...page,
+      backgroundUrl: page.backgroundUrl ?? '',
+      images: page.images ?? [],
+    }))
+
     return (
       <NativeHnoteGroundView
         ref={nativeRef}
-        pages={pages}
+        pages={nativePages}
         tool={tool}
         color={color}
         strokeWidth={strokeWidth}
@@ -124,6 +166,7 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
         onActivePageChange={onActivePageChange}
         onRequestCreatePage={onRequestCreatePage}
         onPageLongPress={onPageLongPress}
+        onImageTransformChanged={onImageTransformChanged}
         style={style}
       />
     )

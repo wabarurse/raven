@@ -42,13 +42,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   private var activePageIndex = -1
   private var didTriggerOverscrollCreate = false
-  private let overscrollCreatePageThreshold: CGFloat = 80
+  private let overscrollCreatePageThreshold: CGFloat = 120
   private var hasUserScrolledOrZoomed = false
 
   let onDrawingChanged = EventDispatcher()
   let onActivePageChange = EventDispatcher()
   let onRequestCreatePage = EventDispatcher()
   let onPageLongPress = EventDispatcher()
+  let onImageTransformChanged = EventDispatcher()
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -255,18 +256,26 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
 
     let maxOffsetY = scaledContentHeight - scrollView.bounds.height
-    let nearBottom = scrollView.contentOffset.y >= maxOffsetY - overscrollCreatePageThreshold * zoomScale
+    // Requires an actual rubber-band pull *past* the last page's bottom edge
+    // (only possible because `scrollView.bounces = true`), not just scrolling
+    // near the end of content — GoodNotes-style "pull past the edge to add a
+    // page" rather than firing the instant you reach the last page.
+    let pulledPastEnd = scrollView.contentOffset.y >= maxOffsetY + overscrollCreatePageThreshold * zoomScale
 
-    if nearBottom && !didTriggerOverscrollCreate {
+    if pulledPastEnd && !didTriggerOverscrollCreate {
       didTriggerOverscrollCreate = true
       onRequestCreatePage([:])
-    } else if !nearBottom {
+    } else if !pulledPastEnd {
       didTriggerOverscrollCreate = false
     }
   }
 
   // MARK: - Page long-press → delete
 
+  /// Two-finger, not one: a plain single-finger long-press on the page needs to
+  /// stay free for the system's own edit/paste menu (e.g. over a pasted image
+  /// or lasso-captured selection) — see `HnotePageView.setupUndoGesture` for the
+  /// matching two-finger pattern already used for undo on this same surface.
   @objc private func handlePageLongPress(_ recognizer: UILongPressGestureRecognizer) {
     guard recognizer.state == .began, let pageView = recognizer.view as? HnotePageView else { return }
     onPageLongPress(["pageId": pageView.pageId])
@@ -282,38 +291,52 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // picker, editing the title, switching tools) — the bridge sees a "new"
     // value and calls this every time. Skip the (potentially large) Auto
     // Layout constraint teardown/rebuild below when the page set itself
-    // hasn't actually changed.
-    if newIds == orderedPageIds { return }
+    // hasn't actually changed — but background/image-layer fields can change
+    // independently of the id list, so those are always re-synced below.
+    if newIds != orderedPageIds {
+      let newIdSet = Set(newIds)
 
-    let newIdSet = Set(newIds)
-
-    for id in orderedPageIds where !newIdSet.contains(id) {
-      pageViews[id]?.removeFromSuperview()
-      pageViews.removeValue(forKey: id)
-    }
-
-    for page in pages where pageViews[page.id] == nil {
-      let pageView = HnotePageView(pageId: page.id)
-      pageView.translatesAutoresizingMaskIntoConstraints = false
-      pageView.setTool(currentTool)
-      pageView.setColor(currentColorHex)
-      pageView.setStrokeWidth(currentStrokeWidth)
-      pageView.onDrawingChanged = { [weak self] in
-        self?.onDrawingChanged(["pageId": page.id])
+      for id in orderedPageIds where !newIdSet.contains(id) {
+        pageViews[id]?.removeFromSuperview()
+        pageViews.removeValue(forKey: id)
       }
 
-      let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePageLongPress(_:)))
-      pageView.addGestureRecognizer(longPress)
+      for page in pages where pageViews[page.id] == nil {
+        let pageView = HnotePageView(pageId: page.id)
+        pageView.translatesAutoresizingMaskIntoConstraints = false
+        pageView.setTool(currentTool)
+        pageView.setColor(currentColorHex)
+        pageView.setStrokeWidth(currentStrokeWidth)
+        pageView.onDrawingChanged = { [weak self] in
+          self?.onDrawingChanged(["pageId": page.id])
+        }
+        pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
+          self?.onImageTransformChanged([
+            "pageId": page.id, "imageId": imageId,
+            "x": x, "y": y, "width": width, "height": height, "rotation": rotation,
+          ])
+        }
 
-      contentView.addSubview(pageView)
-      pageViews[page.id] = pageView
+        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePageLongPress(_:)))
+        longPress.numberOfTouchesRequired = 2
+        pageView.addGestureRecognizer(longPress)
+
+        contentView.addSubview(pageView)
+        pageViews[page.id] = pageView
+      }
+
+      orderedPageIds = newIds
+      if activePageIndex >= orderedPageIds.count {
+        activePageIndex = -1
+      }
+      rebuildPageConstraints()
     }
 
-    orderedPageIds = newIds
-    if activePageIndex >= orderedPageIds.count {
-      activePageIndex = -1
+    for page in pages {
+      guard let pageView = pageViews[page.id] else { continue }
+      pageView.setBackgroundUrl(page.backgroundUrl)
+      pageView.setImages(page.images)
     }
-    rebuildPageConstraints()
   }
 
   func setTool(_ tool: String) {

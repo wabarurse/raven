@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
-import type { Hnote, HnotePage } from '@/lib/api/types'
+import type { Hnote, HnotePage, HnotePageImage } from '@/lib/api/types'
 
 export const hnoteKeys = {
   all: ['hnotes'] as const,
@@ -104,5 +104,61 @@ export function useUploadPageDrawing(hnoteId: string) {
       qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) })
       qc.invalidateQueries({ queryKey: ['hnotes'] }) // cover preview may have changed
     },
+  })
+}
+
+/** Rasterizes every page of a PDF and appends one new hnote page per PDF page, each with that page's image set as a drawable backdrop. */
+export function useImportPdf(hnoteId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (formData: FormData) =>
+      apiFetch<HnotePage[]>(`/api/hnotes/${hnoteId}/import-pdf`, {
+        method: 'POST',
+        body: formData,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
+  })
+}
+
+/** Adds a movable, resizable image layer to a page, distinct from the PencilKit drawing strokes. */
+export function useAddPageImage(hnoteId: string, pageId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (formData: FormData) =>
+      apiFetch<HnotePageImage>(`/api/hnotes/${hnoteId}/pages/${pageId}/images`, {
+        method: 'POST',
+        body: formData,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
+  })
+}
+
+/** Persists a moved/resized/rotated image layer's normalized geometry (x/y/width/height/rotation). */
+export function useUpdatePageImage(hnoteId: string, pageId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      imageId,
+      body,
+    }: {
+      imageId: string
+      body: Partial<Pick<HnotePageImage, 'x' | 'y' | 'width' | 'height' | 'rotation'>>
+    }) =>
+      apiFetch<HnotePageImage>(`/api/hnotes/${hnoteId}/pages/${pageId}/images/${imageId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
+  })
+}
+
+export function useDeletePageImage(hnoteId: string, pageId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (imageId: string) =>
+      apiFetch<{ id: string }>(`/api/hnotes/${hnoteId}/pages/${pageId}/images/${imageId}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
   })
 }

@@ -17,4 +17,26 @@ import ExpoModulesCore
 /// Record hydration, so no JS-side change is needed to drop this field.
 internal struct HnotePageRecord: Record {
   @Field var id: String = ""
+
+  /// PDF-import backdrop for this page, or `""` if the page has none. Empty-string
+  /// sentinel rather than `String?` — see the doc comment above re: nullable
+  /// `@Field`s silently breaking the whole array's bridge conversion.
+  @Field var backgroundUrl: String = ""
+
+  /// Movable/resizable image layers on this page. RN always sends an array (empty
+  /// when there are none), so no nullability footgun here.
+  @Field var images: [HnoteImageRecord] = []
+}
+
+/// One movable, resizable, rotatable image layer on a page. x/y/width/height are
+/// normalized 0..1 fractions of the page's rendered size (top-left anchored),
+/// rotation is radians — matches `internal/hnotes/service.go`'s `HnotePageImage` DTO.
+internal struct HnoteImageRecord: Record {
+  @Field var id: String = ""
+  @Field var url: String = ""
+  @Field var x: Double = 0
+  @Field var y: Double = 0
+  @Field var width: Double = 0
+  @Field var height: Double = 0
+  @Field var rotation: Double = 0
 }

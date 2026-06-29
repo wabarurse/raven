@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
-import { NoteEditor } from '../../components/NoteEditor'
+import { NotesEngine } from '../../components/NotesEngine'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useNotes } from '../../hooks/useNotes'
@@ -41,9 +41,9 @@ export function NoteScreen() {
 
             {/* Editor */}
             <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-              <div className="flex-1 overflow-y-auto">
-                <div className="mx-auto max-w-3xl px-10 py-10">
-                  <NoteEditor
+              <div className="note-scroll-container flex-1 overflow-y-auto">
+                <div className="px-6 py-6">
+                  <NotesEngine
                     noteId={selectedNote.id}
                     initialContent={selectedNote.content}
                   />

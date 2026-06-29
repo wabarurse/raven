@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 
-export type View = 'notes' | 'hnotes' | 'graph'
+export type View = 'notes' | 'hnotes' | 'todos' | 'events' | 'habits' | 'graph' | 'settings'
 
 type AppState = {
   activeView: View

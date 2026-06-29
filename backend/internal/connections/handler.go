@@ -1,0 +1,83 @@
+package connections
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/wabarurse/twozero2/internal/shared"
+)
+
+// Handler wires HTTP routes to the connections service.
+type Handler struct {
+	svc Service
+}
+
+func NewHandler(svc Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+// RegisterRoutes mounts all connection routes onto the given router.
+func (h *Handler) RegisterRoutes(r chi.Router) {
+	r.Get("/connections", shared.Handler(h.list))
+	r.Delete("/connections/{id}", shared.Handler(h.delete))
+	r.Get("/connections/google/start", shared.Handler(h.googleStart))
+	r.Get("/connections/google/callback", shared.Handler(h.googleCallback))
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
+	conns, err := h.svc.List(r.Context())
+	if err != nil {
+		return err
+	}
+	return shared.WriteList(w, conns)
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
+	id, err := h.svc.Delete(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (h *Handler) googleStart(w http.ResponseWriter, r *http.Request) error {
+	url, err := h.svc.GoogleAuthURL(r.Context())
+	if err != nil {
+		return err
+	}
+	http.Redirect(w, r, url, http.StatusFound)
+	return nil
+}
+
+func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) error {
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+
+	if err := h.svc.HandleGoogleCallback(r.Context(), code, state); err != nil {
+		slog.Error("google oauth callback failed", "err", err)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(callbackErrorHTML))
+		return nil
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(callbackSuccessHTML))
+	return nil
+}
+
+const callbackSuccessHTML = `<!DOCTYPE html>
+<html><head><title>Connected</title></head>
+<body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
+<h2>Google connected</h2>
+<p>You can close this tab and return to TwoZero.</p>
+</body></html>`
+
+const callbackErrorHTML = `<!DOCTYPE html>
+<html><head><title>Connection failed</title></head>
+<body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
+<h2>Connection failed</h2>
+<p>Something went wrong connecting your Google account. Close this tab and try again from TwoZero.</p>
+</body></html>`

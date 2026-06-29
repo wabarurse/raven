@@ -1,0 +1,5 @@
+{
+  "name": "notes-engine",
+  "private": true,
+  "main": "src/index.ts"
+}

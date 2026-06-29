@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -13,7 +19,7 @@ import (
 // Satisfied by *shared.Storage, keeping the dependency swappable.
 type Storage interface {
 	PutObject(ctx context.Context, key string, data []byte, contentType string) error
-	PresignGet(ctx context.Context, key string) (string, error)
+	PublicURL(key string) string
 }
 
 // Hnote is the API DTO.
@@ -28,13 +34,30 @@ type Hnote struct {
 
 // HnotePage is the API DTO for a single page within an hnote.
 type HnotePage struct {
-	ID         string    `json:"id"`
-	HnoteID    string    `json:"hnoteId"`
-	Position   int       `json:"position"`
-	DrawingURL *string   `json:"drawingUrl"`
-	PreviewURL *string   `json:"previewUrl"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID            string           `json:"id"`
+	HnoteID       string           `json:"hnoteId"`
+	Position      int              `json:"position"`
+	DrawingURL    *string          `json:"drawingUrl"`
+	PreviewURL    *string          `json:"previewUrl"`
+	BackgroundURL *string          `json:"backgroundUrl"`
+	Images        []HnotePageImage `json:"images"`
+	CreatedAt     time.Time        `json:"createdAt"`
+	UpdatedAt     time.Time        `json:"updatedAt"`
+}
+
+// HnotePageImage is the API DTO for a movable, resizable image layer on a page.
+// x/y/width/height are normalized 0..1 fractions of the page's rendered size
+// (top-left anchored), independent of zoom/aspect-ratio; rotation is radians.
+type HnotePageImage struct {
+	ID        string    `json:"id"`
+	X         float64   `json:"x"`
+	Y         float64   `json:"y"`
+	Width     float64   `json:"width"`
+	Height    float64   `json:"height"`
+	Rotation  float64   `json:"rotation"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // CreateParams holds validated inputs for creating an hnote.
@@ -49,6 +72,15 @@ var patchAllowList = map[string]string{
 	"is_pinned": "is_pinned",
 }
 
+// imagePatchAllowList maps permitted JSON keys to hnote_page_images column names.
+var imagePatchAllowList = map[string]string{
+	"x":        "x",
+	"y":        "y",
+	"width":    "width",
+	"height":   "height",
+	"rotation": "rotation",
+}
+
 // Service defines the business-logic contract for hnotes.
 type Service interface {
 	List(ctx context.Context) ([]Hnote, error)
@@ -61,6 +93,11 @@ type Service interface {
 	CreatePage(ctx context.Context, hnoteID string) (HnotePage, error)
 	DeletePage(ctx context.Context, hnoteID, pageID string) error
 	UploadPageDrawing(ctx context.Context, hnoteID, pageID string, drawingData, previewData []byte) (HnotePage, error)
+
+	ImportPDF(ctx context.Context, hnoteID string, pdfData []byte) ([]HnotePage, error)
+	AddPageImage(ctx context.Context, hnoteID, pageID string, imageData []byte, x, y, width, height, rotation float64) (HnotePageImage, error)
+	UpdatePageImage(ctx context.Context, hnoteID, pageID, imageID string, body map[string]json.RawMessage) (HnotePageImage, error)
+	DeletePageImage(ctx context.Context, hnoteID, pageID, imageID string) error
 }
 
 type service struct {
@@ -72,7 +109,7 @@ func NewService(repo Repository, storage Storage) Service {
 	return &service{repo: repo, storage: storage}
 }
 
-// toDTO converts a DB row to the API DTO, generating a presigned URL if preview_key is set.
+// toDTO converts a DB row to the API DTO, building a direct public URL if preview_key is set.
 func (s *service) toDTO(ctx context.Context, row HnoteRow) (Hnote, error) {
 	h := Hnote{
 		ID:        row.ID,
@@ -82,39 +119,80 @@ func (s *service) toDTO(ctx context.Context, row HnoteRow) (Hnote, error) {
 		UpdatedAt: row.UpdatedAt,
 	}
 	if row.PreviewKey != nil && *row.PreviewKey != "" {
-		url, err := s.storage.PresignGet(ctx, *row.PreviewKey)
-		if err != nil {
-			return Hnote{}, fmt.Errorf("hnotes.toDTO presign preview: %w", err)
-		}
+		url := s.storage.PublicURL(*row.PreviewKey)
 		h.PreviewURL = &url
 	}
 	return h, nil
 }
 
-// pageToDTO converts a DB page row to the API DTO, generating presigned URLs.
-func (s *service) pageToDTO(ctx context.Context, row HnotePageRow) (HnotePage, error) {
-	p := HnotePage{
+// toPageImageDTO converts a DB image-layer row to the API DTO with a direct public URL.
+func (s *service) toPageImageDTO(ctx context.Context, row HnotePageImageRow) (HnotePageImage, error) {
+	return HnotePageImage{
 		ID:        row.ID,
-		HnoteID:   row.HnoteID,
-		Position:  row.Position,
+		X:         row.X,
+		Y:         row.Y,
+		Width:     row.Width,
+		Height:    row.Height,
+		Rotation:  row.Rotation,
+		URL:       s.storage.PublicURL(row.StorageKey),
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
+	}, nil
+}
+
+// pagesToDTOs converts DB page rows to API DTOs in a batch, fetching all
+// pages' image layers in a single query rather than one per page.
+func (s *service) pagesToDTOs(ctx context.Context, rows []HnotePageRow) ([]HnotePage, error) {
+	pageIDs := make([]string, len(rows))
+	for i, row := range rows {
+		pageIDs[i] = row.ID
 	}
-	if row.DrawingKey != nil && *row.DrawingKey != "" {
-		url, err := s.storage.PresignGet(ctx, *row.DrawingKey)
-		if err != nil {
-			return HnotePage{}, fmt.Errorf("hnotes.pageToDTO presign drawing: %w", err)
+	imagesByPage, err := s.repo.ListPageImages(ctx, pageIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	dtos := make([]HnotePage, len(rows))
+	for i, row := range rows {
+		p := HnotePage{
+			ID:        row.ID,
+			HnoteID:   row.HnoteID,
+			Position:  row.Position,
+			Images:    []HnotePageImage{},
+			CreatedAt: row.CreatedAt,
+			UpdatedAt: row.UpdatedAt,
 		}
-		p.DrawingURL = &url
-	}
-	if row.PreviewKey != nil && *row.PreviewKey != "" {
-		url, err := s.storage.PresignGet(ctx, *row.PreviewKey)
-		if err != nil {
-			return HnotePage{}, fmt.Errorf("hnotes.pageToDTO presign preview: %w", err)
+		if row.DrawingKey != nil && *row.DrawingKey != "" {
+			url := s.storage.PublicURL(*row.DrawingKey)
+			p.DrawingURL = &url
 		}
-		p.PreviewURL = &url
+		if row.PreviewKey != nil && *row.PreviewKey != "" {
+			url := s.storage.PublicURL(*row.PreviewKey)
+			p.PreviewURL = &url
+		}
+		if row.BackgroundKey != nil && *row.BackgroundKey != "" {
+			url := s.storage.PublicURL(*row.BackgroundKey)
+			p.BackgroundURL = &url
+		}
+		for _, imgRow := range imagesByPage[row.ID] {
+			imgDTO, err := s.toPageImageDTO(ctx, imgRow)
+			if err != nil {
+				return nil, err
+			}
+			p.Images = append(p.Images, imgDTO)
+		}
+		dtos[i] = p
 	}
-	return p, nil
+	return dtos, nil
+}
+
+// pageToDTO converts a single DB page row to the API DTO, generating presigned URLs.
+func (s *service) pageToDTO(ctx context.Context, row HnotePageRow) (HnotePage, error) {
+	dtos, err := s.pagesToDTOs(ctx, []HnotePageRow{row})
+	if err != nil {
+		return HnotePage{}, err
+	}
+	return dtos[0], nil
 }
 
 func (s *service) List(ctx context.Context) ([]Hnote, error) {
@@ -204,15 +282,7 @@ func (s *service) ListPages(ctx context.Context, hnoteID string) ([]HnotePage, e
 	if err != nil {
 		return nil, err
 	}
-	dtos := make([]HnotePage, 0, len(rows))
-	for _, row := range rows {
-		p, err := s.pageToDTO(ctx, row)
-		if err != nil {
-			return nil, err
-		}
-		dtos = append(dtos, p)
-	}
-	return dtos, nil
+	return s.pagesToDTOs(ctx, rows)
 }
 
 func (s *service) CreatePage(ctx context.Context, hnoteID string) (HnotePage, error) {
@@ -262,4 +332,176 @@ func (s *service) UploadPageDrawing(ctx context.Context, hnoteID, pageID string,
 	}
 
 	return s.pageToDTO(ctx, row)
+}
+
+// ImportPDF rasterizes every page of a PDF to a PNG and creates one new
+// hnote_pages row per PDF page, each with its background_key set to the
+// rendered image — a fixed backdrop the user draws over with PencilKit.
+func (s *service) ImportPDF(ctx context.Context, hnoteID string, pdfData []byte) ([]HnotePage, error) {
+	if _, err := s.repo.GetByID(ctx, hnoteID); err != nil {
+		return nil, err
+	}
+	if len(pdfData) == 0 {
+		return nil, shared.Validation("pdf is required")
+	}
+
+	pageImages, err := rasterizeAllPages(ctx, pdfData)
+	if err != nil {
+		return nil, fmt.Errorf("hnotes.ImportPDF rasterize: %w", err)
+	}
+	if len(pageImages) == 0 {
+		return nil, shared.Validation("pdf has no pages")
+	}
+
+	rows := make([]HnotePageRow, 0, len(pageImages))
+	for _, png := range pageImages {
+		row, err := s.repo.CreatePage(ctx, hnoteID)
+		if err != nil {
+			return nil, err
+		}
+
+		backgroundKey := fmt.Sprintf("hnotes/%s/pages/%s/background.png", hnoteID, row.ID)
+		if err := s.storage.PutObject(ctx, backgroundKey, png, "image/png"); err != nil {
+			return nil, fmt.Errorf("hnotes.ImportPDF upload background: %w", err)
+		}
+
+		row, err = s.repo.SetPageBackgroundKey(ctx, hnoteID, row.ID, backgroundKey)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+
+	return s.pagesToDTOs(ctx, rows)
+}
+
+// rasterizeAllPages shells out to pdftoppm (Poppler) to render every page of a
+// PDF as a PNG, returning the images in page order. pdftoppm requires real
+// files for input/output (no stdin/stdout piping), so the PDF is written to a
+// temp file and the per-page outputs are read back from disk.
+//
+// pdftoppm zero-pads the page-number suffix to the width of the total page
+// count (e.g. "-1.png".."-9.png" for 9 pages, but "-01.png".."-12.png" for 12),
+// so output files must be sorted by parsed integer, not lexically or by an
+// assumed digit width.
+func rasterizeAllPages(ctx context.Context, pdfData []byte) ([][]byte, error) {
+	tmpIn, err := os.CreateTemp("", "hnote-import-*.pdf")
+	if err != nil {
+		return nil, fmt.Errorf("create temp pdf: %w", err)
+	}
+	defer os.Remove(tmpIn.Name())
+	if _, err := tmpIn.Write(pdfData); err != nil {
+		tmpIn.Close()
+		return nil, fmt.Errorf("write temp pdf: %w", err)
+	}
+	if err := tmpIn.Close(); err != nil {
+		return nil, fmt.Errorf("close temp pdf: %w", err)
+	}
+
+	outPrefix := tmpIn.Name() + "-page"
+	defer func() {
+		matches, _ := filepath.Glob(outPrefix + "-*.png")
+		for _, m := range matches {
+			os.Remove(m)
+		}
+	}()
+
+	cmd := exec.CommandContext(ctx, "pdftoppm", "-png", "-r", "150", tmpIn.Name(), outPrefix)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("pdftoppm: %w (%s)", err, out)
+	}
+
+	matches, err := filepath.Glob(outPrefix + "-*.png")
+	if err != nil {
+		return nil, fmt.Errorf("glob rendered pages: %w", err)
+	}
+
+	type numberedFile struct {
+		n    int
+		path string
+	}
+	numbered := make([]numberedFile, 0, len(matches))
+	for _, m := range matches {
+		base := strings.TrimSuffix(filepath.Base(m), ".png")
+		idx := strings.LastIndex(base, "-")
+		if idx == -1 {
+			continue
+		}
+		n, err := strconv.Atoi(base[idx+1:])
+		if err != nil {
+			continue
+		}
+		numbered = append(numbered, numberedFile{n: n, path: m})
+	}
+	sort.Slice(numbered, func(i, j int) bool { return numbered[i].n < numbered[j].n })
+
+	images := make([][]byte, 0, len(numbered))
+	for _, nf := range numbered {
+		data, err := os.ReadFile(nf.path)
+		if err != nil {
+			return nil, fmt.Errorf("read rendered page: %w", err)
+		}
+		images = append(images, data)
+	}
+	return images, nil
+}
+
+// AddPageImage inserts a movable, resizable image layer onto a page (e.g. a
+// photo the user drags/pinches into place), distinct from the PencilKit
+// drawing strokes.
+func (s *service) AddPageImage(ctx context.Context, hnoteID, pageID string, imageData []byte, x, y, width, height, rotation float64) (HnotePageImage, error) {
+	if _, err := s.repo.GetPage(ctx, hnoteID, pageID); err != nil {
+		return HnotePageImage{}, err
+	}
+	if len(imageData) == 0 {
+		return HnotePageImage{}, shared.Validation("image is required")
+	}
+
+	row, err := s.repo.CreatePageImage(ctx, hnoteID, pageID, x, y, width, height, rotation)
+	if err != nil {
+		return HnotePageImage{}, err
+	}
+
+	if err := s.storage.PutObject(ctx, row.StorageKey, imageData, "image/png"); err != nil {
+		return HnotePageImage{}, fmt.Errorf("hnotes.AddPageImage upload: %w", err)
+	}
+
+	return s.toPageImageDTO(ctx, row)
+}
+
+func (s *service) UpdatePageImage(ctx context.Context, hnoteID, pageID, imageID string, body map[string]json.RawMessage) (HnotePageImage, error) {
+	if _, err := s.repo.GetPage(ctx, hnoteID, pageID); err != nil {
+		return HnotePageImage{}, err
+	}
+
+	var setClauses []string
+	var args []any
+	for jsonKey, col := range imagePatchAllowList {
+		raw, ok := body[jsonKey]
+		if !ok {
+			continue
+		}
+		var v float64
+		if err := json.Unmarshal(raw, &v); err != nil {
+			continue
+		}
+		setClauses = append(setClauses, col)
+		args = append(args, v)
+	}
+	if len(setClauses) == 0 {
+		return HnotePageImage{}, shared.Validation("no fields to update")
+	}
+
+	row, err := s.repo.UpdatePageImage(ctx, pageID, imageID, setClauses, args)
+	if err != nil {
+		return HnotePageImage{}, err
+	}
+	return s.toPageImageDTO(ctx, row)
+}
+
+func (s *service) DeletePageImage(ctx context.Context, hnoteID, pageID, imageID string) error {
+	if _, err := s.repo.GetPage(ctx, hnoteID, pageID); err != nil {
+		return err
+	}
+	return s.repo.DeletePageImage(ctx, pageID, imageID)
 }

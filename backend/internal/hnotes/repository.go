@@ -25,17 +25,38 @@ type Repository interface {
 	GetPage(ctx context.Context, hnoteID, pageID string) (HnotePageRow, error)
 	DeletePage(ctx context.Context, hnoteID, pageID string) error
 	SetPageDrawingKeys(ctx context.Context, hnoteID, pageID, drawingKey, previewKey string) (HnotePageRow, error)
+	SetPageBackgroundKey(ctx context.Context, hnoteID, pageID, backgroundKey string) (HnotePageRow, error)
+
+	ListPageImages(ctx context.Context, pageIDs []string) (map[string][]HnotePageImageRow, error)
+	CreatePageImage(ctx context.Context, hnoteID, pageID string, x, y, width, height, rotation float64) (HnotePageImageRow, error)
+	UpdatePageImage(ctx context.Context, pageID, imageID string, setClauses []string, args []any) (HnotePageImageRow, error)
+	DeletePageImage(ctx context.Context, pageID, imageID string) error
 }
 
 // HnotePageRow is the raw DB row for a single page within an hnote.
 type HnotePageRow struct {
-	ID         string
-	HnoteID    string
-	Position   int
-	DrawingKey *string
-	PreviewKey *string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID            string
+	HnoteID       string
+	Position      int
+	DrawingKey    *string
+	PreviewKey    *string
+	BackgroundKey *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// HnotePageImageRow is the raw DB row for a movable image layer on a page.
+type HnotePageImageRow struct {
+	ID          string
+	HnotePageID string
+	StorageKey  string
+	X           float64
+	Y           float64
+	Width       float64
+	Height      float64
+	Rotation    float64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // HnoteRow is the raw DB row (MinIO keys, not presigned URLs).
@@ -68,15 +89,27 @@ func scanHnoteRow(row pgx.Row) (HnoteRow, error) {
 	return h, err
 }
 
-const hnotePageColumns = "id, hnote_id, position, drawing_key, preview_key, created_at, updated_at"
+const hnotePageColumns = "id, hnote_id, position, drawing_key, preview_key, background_key, created_at, updated_at"
 
 func scanHnotePageRow(row pgx.Row) (HnotePageRow, error) {
 	var p HnotePageRow
 	err := row.Scan(
 		&p.ID, &p.HnoteID, &p.Position,
-		&p.DrawingKey, &p.PreviewKey, &p.CreatedAt, &p.UpdatedAt,
+		&p.DrawingKey, &p.PreviewKey, &p.BackgroundKey, &p.CreatedAt, &p.UpdatedAt,
 	)
 	return p, err
+}
+
+const hnotePageImageColumns = "id, hnote_page_id, storage_key, x, y, width, height, rotation, created_at, updated_at"
+
+func scanHnotePageImageRow(row pgx.Row) (HnotePageImageRow, error) {
+	var img HnotePageImageRow
+	err := row.Scan(
+		&img.ID, &img.HnotePageID, &img.StorageKey,
+		&img.X, &img.Y, &img.Width, &img.Height, &img.Rotation,
+		&img.CreatedAt, &img.UpdatedAt,
+	)
+	return img, err
 }
 
 func (r *pgRepository) List(ctx context.Context) ([]HnoteRow, error) {
@@ -258,4 +291,101 @@ func (r *pgRepository) SetPageDrawingKeys(ctx context.Context, hnoteID, pageID, 
 		return HnotePageRow{}, shared.DBError(err)
 	}
 	return p, nil
+}
+
+func (r *pgRepository) SetPageBackgroundKey(ctx context.Context, hnoteID, pageID, backgroundKey string) (HnotePageRow, error) {
+	p, err := scanHnotePageRow(r.pool.QueryRow(ctx, `
+		UPDATE hnote_pages SET background_key=$1
+		WHERE id=$2 AND hnote_id=$3
+		RETURNING `+hnotePageColumns,
+		backgroundKey, pageID, hnoteID,
+	))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HnotePageRow{}, shared.NotFound(fmt.Sprintf("hnote page %s not found", pageID))
+		}
+		return HnotePageRow{}, shared.DBError(err)
+	}
+	return p, nil
+}
+
+func (r *pgRepository) ListPageImages(ctx context.Context, pageIDs []string) (map[string][]HnotePageImageRow, error) {
+	result := make(map[string][]HnotePageImageRow, len(pageIDs))
+	if len(pageIDs) == 0 {
+		return result, nil
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+hnotePageImageColumns+` FROM hnote_page_images
+		WHERE hnote_page_id = ANY($1)
+		ORDER BY created_at ASC
+	`, pageIDs)
+	if err != nil {
+		return nil, shared.DBError(err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		img, err := scanHnotePageImageRow(rows)
+		if err != nil {
+			return nil, shared.DBError(err)
+		}
+		result[img.HnotePageID] = append(result[img.HnotePageID], img)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, shared.DBError(err)
+	}
+	return result, nil
+}
+
+// CreatePageImage derives the storage key from a freshly generated id (the
+// same CTE trick `files.Create` uses), so the caller can upload the image
+// bytes to that deterministic key right after this returns — no read-modify-write needed.
+func (r *pgRepository) CreatePageImage(ctx context.Context, hnoteID, pageID string, x, y, width, height, rotation float64) (HnotePageImageRow, error) {
+	img, err := scanHnotePageImageRow(r.pool.QueryRow(ctx, `
+		WITH gen AS (SELECT gen_random_uuid() AS id)
+		INSERT INTO hnote_page_images (id, hnote_page_id, storage_key, x, y, width, height, rotation)
+		SELECT gen.id, $1::uuid, 'hnotes/' || $2::text || '/pages/' || $1::text || '/images/' || gen.id || '.png', $3, $4, $5, $6, $7
+		FROM gen
+		RETURNING `+hnotePageImageColumns,
+		pageID, hnoteID, x, y, width, height, rotation,
+	))
+	if err != nil {
+		return HnotePageImageRow{}, shared.DBError(err)
+	}
+	return img, nil
+}
+
+func (r *pgRepository) UpdatePageImage(ctx context.Context, pageID, imageID string, setClauses []string, args []any) (HnotePageImageRow, error) {
+	if len(setClauses) == 0 {
+		return HnotePageImageRow{}, shared.Validation("no fields to update")
+	}
+
+	query, fullArgs := shared.BuildUpdate("hnote_page_images", setClauses, args, imageID, false, hnotePageImageColumns)
+
+	img, err := scanHnotePageImageRow(r.pool.QueryRow(ctx, query, fullArgs...))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HnotePageImageRow{}, shared.NotFound(fmt.Sprintf("hnote page image %s not found", imageID))
+		}
+		return HnotePageImageRow{}, shared.DBError(err)
+	}
+	if img.HnotePageID != pageID {
+		return HnotePageImageRow{}, shared.NotFound(fmt.Sprintf("hnote page image %s not found", imageID))
+	}
+	return img, nil
+}
+
+func (r *pgRepository) DeletePageImage(ctx context.Context, pageID, imageID string) error {
+	var deletedID string
+	err := r.pool.QueryRow(ctx, `
+		DELETE FROM hnote_page_images WHERE id=$1 AND hnote_page_id=$2 RETURNING id
+	`, imageID, pageID).Scan(&deletedID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.NotFound(fmt.Sprintf("hnote page image %s not found", imageID))
+		}
+		return shared.DBError(err)
+	}
+	return nil
 }

@@ -29,6 +29,12 @@
       "expo-router",
       "expo-file-system",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow TwoZero to access your photos so you can place them on a handwritten page."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",
