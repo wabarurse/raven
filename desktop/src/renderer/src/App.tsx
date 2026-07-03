@@ -10,6 +10,7 @@ import { GraphScreen } from './features/graph/GraphScreen'
 import { SettingsScreen } from './features/settings/SettingsScreen'
 import { AppStateProvider, useAppState } from './lib/appState'
 import { NotesEngineProvider } from '@notes-engine'
+import { HnoteEngineProvider } from '@hnote-engine'
 
 function Content() {
   const { activeView } = useAppState()
@@ -26,6 +27,7 @@ export default function App() {
   const apiUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
   return (
     <NotesEngineProvider baseUrl={apiUrl}>
+    <HnoteEngineProvider baseUrl={apiUrl}>
     <AppStateProvider>
       <div className="flex h-full overflow-hidden">
         <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
@@ -39,6 +41,7 @@ export default function App() {
         </main>
       </div>
     </AppStateProvider>
+    </HnoteEngineProvider>
     </NotesEngineProvider>
   )
 }

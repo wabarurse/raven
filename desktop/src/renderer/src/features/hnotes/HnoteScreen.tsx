@@ -1,15 +1,12 @@
 import { useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { HnotesList } from './HnotesList'
-import { HnoteViewer } from './HnoteViewer'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
-import { useHnotes } from '../../hooks/useHnotes'
+import { HnoteEngine } from '../../components/HnoteEngine'
+import { LinkPicker } from '../../components/LinkPicker'
 
 export function HnoteScreen() {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
-  const { data: hnotes = [] } = useHnotes()
-
-  const selectedHnote = hnotes.find((h) => h.id === selectedId)
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -19,8 +16,15 @@ export function HnoteScreen() {
 
       <div className="flex-1 overflow-hidden border-l border-neutral-800">
         <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-          {selectedHnote ? (
-            <HnoteViewer hnote={selectedHnote} onDeleted={() => setSelectedId(undefined)} />
+          {selectedId ? (
+            <HnoteEngine
+              hnoteId={selectedId}
+              isMobile={false}
+              onDeleted={() => setSelectedId(undefined)}
+              renderLinkPicker={({ entityId, onClose }) => (
+                <LinkPicker entityType="hnote" entityId={entityId} onClose={onClose} />
+              )}
+            />
           ) : (
             <div className="flex h-full items-center justify-center">
               <p className="text-sm text-neutral-600">Select a handwritten note</p>

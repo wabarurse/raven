@@ -10,6 +10,7 @@
     "@tanstack/react-query": "^5.80.5",
     "expo": "~56.0.12",
     "expo-constants": "~56.0.18",
+    "expo-crypto": "~56.0.4",
     "expo-device": "~56.0.4",
     "expo-document-picker": "~56.0.4",
     "expo-file-system": "~56.0.8",
@@ -18,9 +19,12 @@
     "expo-image-picker": "~56.0.18",
     "expo-linking": "~56.0.14",
     "expo-router": "~56.2.11",
+    "expo-sharing": "~56.0.19",
     "expo-splash-screen": "~56.0.10",
+    "expo-sqlite": "~56.0.5",
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
+    "hnote-engine": "file:../shared/hnoteEngine",
     "notes-engine": "file:../shared/notesEngine",
     "punycode": "^2.3.1",
     "react": "19.2.3",
@@ -34,8 +38,7 @@
     "react-native-toast-message": "^2.2.1",
     "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1",
-    "tamagui": "^1.129.0",
-    "twozero-pencilkit": "file:./modules/twozero-pencilkit"
+    "tamagui": "^1.129.0"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

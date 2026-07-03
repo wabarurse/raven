@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
-import { useHnotes } from '../../hooks/useHnotes'
+import { useHnotes } from '@hnote-engine'
 import type { EntityType } from '../../lib/api/types'
 
 type GraphNode = { id: string; type: EntityType; label: string }

@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'
-import { useHnotes } from '@/hooks/useHnotes'
+import { useHnotes } from '@hnote-engine'
 import { useNotes } from '@/hooks/useNotes'
 import { useTodos } from '@/hooks/useTodos'
 import { useEvents } from '@/hooks/useEvents'

@@ -1,0 +1,10 @@
+{
+  "name": "hnote-engine",
+  "version": "1.0.0",
+  "description": "Shared HnoteEngine package: PencilKit native module, React Native bridge, types, hooks, and components",
+  "main": "src/index",
+  "types": "src/index",
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

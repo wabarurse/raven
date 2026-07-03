@@ -1,12 +1,27 @@
 import { useRouter } from 'expo-router'
 import { useCallback } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
-import { ActivityIndicator, Alert, FlatList, Text, TouchableOpacity, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import Toast from 'react-native-toast-message'
 import { listScreenStyles } from '@/components/list-screen.styles'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
-import { useCreateHnote, useDeleteHnote, useHnotes } from '@/hooks/useHnotes'
-import type { Hnote } from '@/lib/api/types'
+import {
+  useCreateHnote,
+  useDeleteHnote,
+  useHnotes,
+  useSyncNow,
+  useSyncStatus,
+} from '@hnote-engine'
+import type { Hnote } from '@hnote-engine'
 import { formatDate } from '@/lib/format'
 
 function HnoteRow({
@@ -40,10 +55,25 @@ function HnotesContent() {
   const { data: hnotes = [], isLoading } = useHnotes()
   const createHnote = useCreateHnote()
   const deleteHnote = useDeleteHnote()
+  const { syncNow, syncing } = useSyncNow()
+  const syncStatus = useSyncStatus()
 
   const handleCreate = useCallback(() => {
     createHnote.mutate({}, { onSuccess: (hnote) => router.push(`/hnotes/${hnote.id}`) })
   }, [createHnote, router])
+
+  const handleSyncNow = useCallback(async () => {
+    try {
+      const result = await syncNow()
+      Toast.show({
+        type: 'success',
+        text1: result.pushed ? 'Synced to server' : 'Already up to date',
+      })
+    } catch (err) {
+      console.warn('Manual sync failed', err)
+      Toast.show({ type: 'error', text1: 'Sync failed', text2: 'Changes are safe on this device.' })
+    }
+  }, [syncNow])
 
   const handleDelete = useCallback(
     (hnote: Hnote) => {
@@ -64,14 +94,34 @@ function HnotesContent() {
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Handwritten</Text>
-        <TouchableOpacity
-          style={styles.newButton}
-          onPress={handleCreate}
-          disabled={createHnote.isPending}
-        >
-          <Text style={styles.newButtonText}>+ New</Text>
-        </TouchableOpacity>
+        <View style={syncStyles.headerActions}>
+          <TouchableOpacity
+            style={syncStyles.syncButton}
+            onPress={handleSyncNow}
+            disabled={syncing || syncStatus.syncing}
+          >
+            {syncing || syncStatus.syncing ? (
+              <ActivityIndicator size="small" color="#737373" />
+            ) : (
+              <Text style={syncStyles.syncButtonText}>
+                {syncStatus.pendingChanges > 0 ? `Sync (${syncStatus.pendingChanges})` : 'Sync'}
+              </Text>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.newButton}
+            onPress={handleCreate}
+            disabled={createHnote.isPending}
+          >
+            <Text style={styles.newButtonText}>+ New</Text>
+          </TouchableOpacity>
+        </View>
       </View>
+      <Text style={syncStyles.lastSynced}>
+        {syncStatus.lastPushAt
+          ? `Last synced ${formatDate(syncStatus.lastPushAt)}`
+          : 'Not synced yet'}
+      </Text>
 
       {/* List */}
       {isLoading ? (
@@ -108,3 +158,17 @@ export default function HnotesScreen() {
 }
 
 const styles = listScreenStyles
+
+const syncStyles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  syncButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#262626',
+    minWidth: 60,
+    alignItems: 'center',
+  },
+  syncButtonText: { fontSize: 13, color: '#d4d4d4', fontWeight: '500' },
+  lastSynced: { fontSize: 11, color: '#525252', paddingHorizontal: 16, paddingBottom: 4 },
+})

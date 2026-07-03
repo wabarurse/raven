@@ -1,16 +1,18 @@
-import { useHnotes, useDeleteHnote } from '../../hooks/useHnotes'
+import { useHnotes } from '@hnote-engine'
 import { EntityListItem } from '../../components/EntityListItem'
 import { formatDate } from '../../lib/format'
-import type { Hnote } from '../../lib/api/types'
+import type { Hnote } from '@hnote-engine'
 
 type Props = {
   selectedHnoteId: string | undefined
   onSelect: (id: string) => void
 }
 
+// View-only: hnotes are local-first on the iPad (the single writer) and
+// mirrored here via its daily/manual sync. A desktop delete would only be
+// revived by the next push, so no write affordances exist on this side.
 export function HnotesList({ selectedHnoteId, onSelect }: Props) {
   const { data: hnotes = [] } = useHnotes()
-  const deleteHnote = useDeleteHnote()
 
   return (
     <div
@@ -36,18 +38,6 @@ export function HnotesList({ selectedHnoteId, onSelect }: Props) {
             subtitle={formatDate(hnote.updatedAt)}
             selected={selectedHnoteId === hnote.id}
             onSelect={() => onSelect(hnote.id)}
-            actions={
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  deleteHnote.mutate(hnote.id)
-                }}
-                title="Delete"
-                className="rounded p-0.5 text-neutral-500 hover:text-red-400 transition-colors"
-              >
-                ×
-              </button>
-            }
           />
         ))}
       </div>

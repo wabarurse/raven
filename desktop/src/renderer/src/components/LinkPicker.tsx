@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNotes } from '../hooks/useNotes'
-import { useHnotes } from '../hooks/useHnotes'
+import { useHnotes } from '@hnote-engine'
 import { useTodos } from '../hooks/useTodos'
 import { useEvents } from '../hooks/useEvents'
 import { useHabits } from '../hooks/useHabits'

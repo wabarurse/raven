@@ -17,6 +17,26 @@
       "@notes-engine/*": [
         "../shared/notesEngine/src/*"
       ],
+      "@hnote-engine": [
+        "../shared/hnoteEngine/src/index.ts"
+      ],
+      "@hnote-engine/*": [
+        "../shared/hnoteEngine/src/*"
+      ],
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "react-native": ["./node_modules/react-native"],
+      "react-native-safe-area-context": ["./node_modules/react-native-safe-area-context"],
+      "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
+      "expo": ["./node_modules/expo"],
+      "expo/fetch": ["./node_modules/expo/fetch"],
+      "expo-crypto": ["./node_modules/expo-crypto"],
+      "expo-document-picker": ["./node_modules/expo-document-picker"],
+      "expo-file-system": ["./node_modules/expo-file-system"],
+      "expo-image-picker": ["./node_modules/expo-image-picker"],
+      "expo-router": ["./node_modules/expo-router"],
+      "expo-sharing": ["./node_modules/expo-sharing"],
+      "expo-sqlite": ["./node_modules/expo-sqlite"],
     }
   },
   "include": [
@@ -24,6 +44,12 @@
     "**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts",
-    "../shared/notesEngine/src/**/*"
+    "../shared/notesEngine/src/**/*",
+    "../shared/hnoteEngine/src/**/*"
+  ],
+  "exclude": [
+    "../shared/notesEngine/src/NotesEngine.tsx",
+    "../shared/notesEngine/src/fileEmbedExtension.ts",
+    "../shared/notesEngine/src/fileEmbedPreviewExtension.ts"
   ]
 }

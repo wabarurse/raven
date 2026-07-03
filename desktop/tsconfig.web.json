@@ -1,6 +1,17 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
-  "include": ["src/renderer/src/**/*", "../shared/notesEngine/src/**/*"],
+  "include": ["src/renderer/src/**/*", "../shared/notesEngine/src/**/*", "../shared/hnoteEngine/src/**/*"],
+  "exclude": [
+    "../shared/hnoteEngine/src/**/*.native.ts",
+    "../shared/hnoteEngine/src/**/*.native.tsx",
+    "../shared/hnoteEngine/src/HnoteGroundView.tsx",
+    "../shared/hnoteEngine/src/local/**/*",
+    "../shared/hnoteEngine/src/sync/push.ts",
+    "../shared/hnoteEngine/src/sync/hydrate.ts",
+    "../shared/hnoteEngine/src/sync/scheduler.ts",
+    "../shared/hnoteEngine/src/pageManager/**/*",
+    "../shared/hnoteEngine/src/nativeModule.ts"
+  ],
   "compilerOptions": {
     "composite": true,
     "baseUrl": ".",
@@ -9,6 +20,8 @@
       "@renderer/*": ["src/renderer/src/*"],
       "@notes-engine": ["../shared/notesEngine/src/index.ts"],
       "@notes-engine/*": ["../shared/notesEngine/src/*"],
+      "@hnote-engine": ["../shared/hnoteEngine/src/index.ts"],
+      "@hnote-engine/*": ["../shared/hnoteEngine/src/*"],
       "react": ["node_modules/@types/react"],
       "react/jsx-runtime": ["node_modules/@types/react/jsx-runtime"],
       "@tanstack/react-query": ["node_modules/@tanstack/react-query"]

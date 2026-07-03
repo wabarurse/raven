@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
@@ -9,6 +10,8 @@ import { TamaguiProvider } from 'tamagui'
 import { tamaguiConfig } from '../../tamagui.config'
 import { queryClient } from '@/lib/queryClient'
 import { NotesEngineProvider } from '@notes-engine'
+import { HnoteEngineProvider } from '@hnote-engine'
+import { installSyncScheduler } from '@hnote-engine/sync/scheduler'
 
 // Global uncaught error handler — logs fatals without crashing silently
 if (typeof ErrorUtils !== 'undefined') {
@@ -21,8 +24,20 @@ export default function RootLayout() {
   const colorScheme = useColorScheme()
 
   const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://twozero-api.wq0x2e82a.com'
+
+  // Local-first hnotes: hydrate on first launch, then push on foreground
+  // (daily) / background / manual "Sync now" — never per-edit.
+  useEffect(
+    () =>
+      installSyncScheduler(apiUrl, {
+        onHydrated: () => queryClient.invalidateQueries({ queryKey: ['hnotes'] }),
+      }),
+    [apiUrl],
+  )
+
   return (
     <NotesEngineProvider baseUrl={apiUrl}>
+    <HnoteEngineProvider baseUrl={apiUrl}>
     <TamaguiProvider config={tamaguiConfig} defaultTheme={colorScheme === 'dark' ? 'dark' : 'light'}>
       <PortalProvider>
         <QueryClientProvider client={queryClient}>
@@ -66,6 +81,7 @@ export default function RootLayout() {
         </QueryClientProvider>
       </PortalProvider>
     </TamaguiProvider>
+    </HnoteEngineProvider>
     </NotesEngineProvider>
   )
 }
