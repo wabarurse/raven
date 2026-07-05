@@ -13,7 +13,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
   const sortedPages = [...pages].sort((a, b) => a.position - b.position)
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="w-full h-full flex flex-col">
       <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2 shrink-0">
         <p className="text-sm text-neutral-300">{hnote?.title ?? 'Untitled'}</p>
         <div className="flex items-center gap-2">
@@ -32,7 +32,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
         renderLinkPicker({ entityId: hnoteId, onClose: () => setLinkPickerOpen(false) })
       )}
 
-      <div className="flex flex-1 flex-col items-center overflow-auto bg-neutral-950 p-6 gap-4">
+      <div className="flex-1 overflow-y-auto bg-neutral-950 flex flex-col items-center p-6 gap-4">
         {sortedPages.length === 0 && (
           <div className="flex flex-col items-center gap-3 text-center m-auto">
             <span className="text-4xl">✏️</span>
