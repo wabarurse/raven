@@ -82,7 +82,6 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
   }
 
   const groundRef = useRef<HnoteGroundViewRef>(null)
-  const loadedPageIds = useRef(new Set<string>())
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const requestedFirstPage = useRef(false)
   const creatingOverscrollPage = useRef(false)
@@ -100,23 +99,12 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
     setActivePageId(pages[0].id)
   }, [activePageId, pages])
 
-  // Load each page's existing drawing into the native Ground view once, when
-  // both the page list and the Ground ref are available. Drawings are local
-  // files now — the native side reads them directly, nothing crosses the
-  // bridge but the path.
-  useEffect(() => {
-    if (!pages) return
-    for (const page of pages) {
-      if (!page.drawingUrl || loadedPageIds.current.has(page.id)) continue
-      const ground = groundRef.current
-      if (!ground) continue
-      loadedPageIds.current.add(page.id)
-      ground.loadDrawingFromFile(page.id, page.drawingUrl).catch((err) => {
-        console.warn('Failed to load page drawing', err)
-        loadedPageIds.current.delete(page.id)
-      })
-    }
-  })
+  // Each page's saved drawing is now loaded and rendered NATIVELY as part of the
+  // `pages` prop (`drawingUrl` → `HnotePageView.setDrawingUrl`), so strokes are
+  // on screen the instant the page paints. The old imperative
+  // `ground.loadDrawingFromFile(...)` pre-load loop raced native page-view
+  // creation (rejected until `setPages` had built the view, then retried), so
+  // the drawing only landed after a later relayout — often the first touch.
 
   const savePage = useCallback(
     async (pageId: string) => {
@@ -322,7 +310,6 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          loadedPageIds.current.delete(pageId)
           deletePage.mutate(pageId)
         },
       },

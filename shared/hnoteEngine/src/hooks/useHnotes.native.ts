@@ -126,8 +126,9 @@ export function useUploadPageDrawing(hnoteId: string) {
       repo.savePageDrawing(pageId, drawingTmpUri, previewTmpUri)
     },
     onSuccess: () => {
-      // Safe mid-drawing: the engine loads each page's drawing only once
-      // (loadedPageIds), so a pages refetch never reloads the canvas.
+      // Safe mid-drawing: the native page loads its drawing only into an EMPTY
+      // canvas and only once per drawingUrl (see HnotePageView.setDrawingUrl),
+      // so a pages refetch never reloads/stomps the live canvas.
       qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) })
       qc.invalidateQueries({ queryKey: hnoteKeys.all }) // cover preview
     },

@@ -37,11 +37,16 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   var pageAspectRatio: CGFloat = 8.5 / 11 { didSet { rebuildPageConstraints() } }
   var pageMargin: CGFloat = 16 { didSet { rebuildPageConstraints() } }
   var pageGap: CGFloat = 24 { didSet { rebuildPageConstraints() } }
-  var minZoom: CGFloat = 0.5 { didSet { scrollView.minimumZoomScale = minZoom } }
-  var maxZoom: CGFloat = 5.0 { didSet { scrollView.maximumZoomScale = maxZoom } }
+  var minZoom: CGFloat = 0.5 { didSet { updateZoomBounds() } }
+  var maxZoom: CGFloat = 5.0 { didSet { updateZoomBounds() } }
 
   private var activePageIndex = -1
   private var didTriggerOverscrollCreate = false
+  // Set while the pull is past the threshold AND the finger is still down;
+  // page creation only fires on finger-lift (`scrollViewDidEndDragging`), so
+  // pulling past then swiping back up before releasing cancels it — GoodNotes
+  // "release to add" semantics, not "cross the line to add".
+  private var pullArmedForCreate = false
   // Rubber-band pull distance (screen points) past the last page's bottom that
   // arms page creation. 260 was effectively unreachable — a bottom-edge
   // rubber-band tops out well before that even on a hard drag — so a page never
@@ -58,14 +63,34 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private let pullToAddLabel = UILabel()
   private var didArmPullToAdd = false
 
-  // Upper bound on the ink re-render scale (screen scale × zoom). A full
-  // US-Letter page re-rasterized at very high zoom is a lot of memory, so cap
-  // the effective scale rather than letting it track maxZoom unbounded.
-  private let renderScaleCap: CGFloat = 8.0
-  /// Last render scale actually pushed to the pages, so `scrollViewDidZoom` can
-  /// re-sharpen progressively DURING a pinch without re-rasterizing every frame
-  /// (only when the target scale moves by a meaningful step).
-  private var lastAppliedRenderScale: CGFloat = 0
+  // Crisp zoom is achieved by BAKING the zoom into layout on gesture release
+  // rather than leaving the scroll view's CALayer transform to bitmap-scale the
+  // 1× PencilKit render (confirmed on Apple Dev Forums — bumping
+  // contentScaleFactor/contentsScale does NOT make PencilKit re-tile). On release
+  // `committedZoom` folds the pinch into (a) the page LAYOUT (pages grow) and
+  // (b) each page's DRAWING coordinates (`HnotePageView.setDisplayScale`, so the
+  // ink grows WITH the page and re-renders at native resolution — a bare layout
+  // grow would leave stroke coordinates fixed and the ink would shrink relative
+  // to the page). `scrollView.zoomScale` carries only the LIVE in-flight pinch
+  // (a fast, blurry transform) on top, reset to 1 in `scrollViewDidEndZooming`.
+  private var committedZoom: CGFloat = 1
+  /// True only while `bakeZoomIntoLayout` is mutating zoom/constraints/offset.
+  /// Resetting `zoomScale` and `contentOffset` fires reentrant
+  /// `scrollViewDidZoom`/`scrollViewDidScroll` callbacks mid-bake; letting them
+  /// run their centering/active-page/overscroll work against the half-updated
+  /// state is what made the release visibly stutter, so they early-return while
+  /// this is set (the bake reasserts the final state itself).
+  private var isBakingZoom = false
+  /// A frozen snapshot of the page laid OVER the scroll view during a zoom bake,
+  /// cross-faded out once PencilKit has re-rendered the rescaled drawing — hides
+  /// the 1–2 frame blank flash that a `PKDrawing` swap causes (PencilKit discards
+  /// its tiles and re-renders asynchronously). Because the bake is visually
+  /// seamless (same size/position), the snapshot stays aligned with the crisp
+  /// result underneath, so fading it reads as "sharpening", never a blink.
+  private var zoomCoverView: UIView?
+  /// The `contentView` width = viewport × `committedZoom`, rebuilt whenever the
+  /// baked zoom changes so the whole document's laid-out size scales uniformly.
+  private var contentWidthConstraint: NSLayoutConstraint?
 
   let onDrawingChanged = EventDispatcher()
   let onActivePageChange = EventDispatcher()
@@ -92,8 +117,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     scrollView.alwaysBounceVertical = true
     scrollView.showsVerticalScrollIndicator = false
     scrollView.showsHorizontalScrollIndicator = false
-    scrollView.minimumZoomScale = minZoom
-    scrollView.maximumZoomScale = maxZoom
+    updateZoomBounds()
     // Without this, UIKit silently folds the safe-area insets into
     // `adjustedContentInset` (the value that actually governs the
     // bounce/rest position), while our centering math below only knows
@@ -121,8 +145,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
       contentView.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
       contentView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
-      contentView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
     ])
+    // `contentView` width = viewport × committedZoom. Managed here (not in the
+    // static block above) so it can be rebuilt as the baked zoom changes —
+    // pinning contentView to `contentLayoutGuide` leading/trailing then makes
+    // `scrollView.contentSize.width` track it automatically.
+    rebuildContentWidthConstraint()
 
     // Pencil touches must never be claimed by document pan/zoom — they belong
     // to whichever HnotePageView's drawing/eraser/lasso logic is underneath.
@@ -242,23 +270,28 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     NSLayoutConstraint.deactivate(pageConstraints)
     pageConstraints = []
 
+    // Margins and gaps scale with the baked zoom too, so the WHOLE document is a
+    // uniform `committedZoom`× of its natural layout (pages, margins, gaps all
+    // multiplied together). Uniformity is what makes zoom-focal preservation in
+    // `bakeZoomIntoLayout` exact — a fixed gap while pages grew would break it.
+    let margin = pageMargin * committedZoom
     var previousBottomAnchor = contentView.topAnchor
-    var topGap = pageGap / 2
+    var topGap = pageGap * committedZoom / 2
 
     for id in orderedPageIds {
       guard let pageView = pageViews[id] else { continue }
-      let leading = pageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: pageMargin)
-      let trailing = pageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -pageMargin)
+      let leading = pageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: margin)
+      let trailing = pageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -margin)
       let top = pageView.topAnchor.constraint(equalTo: previousBottomAnchor, constant: topGap)
       let height = pageView.heightAnchor.constraint(equalTo: pageView.widthAnchor, multiplier: 1 / pageAspectRatio)
       pageConstraints.append(contentsOf: [leading, trailing, top, height])
       previousBottomAnchor = pageView.bottomAnchor
-      topGap = pageGap
+      topGap = pageGap * committedZoom
     }
 
     if let lastId = orderedPageIds.last, let lastPageView = pageViews[lastId] {
       pageConstraints.append(
-        contentView.bottomAnchor.constraint(equalTo: lastPageView.bottomAnchor, constant: pageGap / 2)
+        contentView.bottomAnchor.constraint(equalTo: lastPageView.bottomAnchor, constant: pageGap * committedZoom / 2)
       )
     } else {
       pageConstraints.append(
@@ -267,7 +300,48 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
 
     NSLayoutConstraint.activate(pageConstraints)
+    rebuildContentWidthConstraint()
     updateContentInsetForCentering()
+  }
+
+  /// (Re)installs `contentView.width == viewport × committedZoom`. Pages pin
+  /// their leading/trailing to `contentView` (with `committedZoom`-scaled
+  /// margins), so this single multiplier scales the whole document's laid-out
+  /// width; page heights follow via their aspect-ratio constraint. A multiplier
+  /// is immutable on an `NSLayoutConstraint`, so a zoom change means swapping the
+  /// constraint, not editing it.
+  private func rebuildContentWidthConstraint() {
+    contentWidthConstraint?.isActive = false
+    let constraint = contentView.widthAnchor.constraint(
+      equalTo: scrollView.frameLayoutGuide.widthAnchor, multiplier: committedZoom
+    )
+    constraint.isActive = true
+    contentWidthConstraint = constraint
+  }
+
+  /// The live pinch range allowed on top of the baked zoom, so the composed
+  /// `effectiveZoom` (committedZoom × zoomScale) always stays within
+  /// [minZoom, maxZoom] regardless of how much is already baked in.
+  private func updateZoomBounds() {
+    scrollView.minimumZoomScale = minZoom / committedZoom
+    scrollView.maximumZoomScale = maxZoom / committedZoom
+  }
+
+  /// Pushes the LIVE (in-flight pinch) zoom to every page so the eraser ring can
+  /// counter-scale and stay a constant on-screen size. NOT `effectiveZoom`: the
+  /// baked zoom now lives in each page's drawing coordinates (`setDisplayScale`),
+  /// so only the live transform on top needs countering — at rest this is 1.
+  private func pushLiveZoomToPages() {
+    for pageView in pageViews.values { pageView.setZoomScale(scrollView.zoomScale) }
+  }
+
+  /// Bakes the current document zoom into every page's DRAWING coordinates, so
+  /// the ink grows with the enlarged page and re-renders crisp (rather than
+  /// staying fixed-size and shrinking relative to the page). Called only when
+  /// `committedZoom` actually changes (bake) or a page is (re)created — the
+  /// per-page rescale is not something to run every pinch frame.
+  private func pushDisplayScaleToPages() {
+    for pageView in pageViews.values { pageView.setDisplayScale(committedZoom) }
   }
 
   /// The document's content size *as Auto Layout will eventually resolve it*,
@@ -281,17 +355,19 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// `bounds.width`/`pageMargin`/`pageAspectRatio`/`pageGap` are always
   /// current, so deriving the size directly from them (same formula as
   /// `updateActivePageIfNeeded`/`scrollToPage` below) sidesteps the race
-  /// entirely. Page width always equals `bounds.width - 2 * pageMargin`
-  /// because `contentView`'s width is pinned 1:1 to the scroll view's own
-  /// (unzoomed) frame width.
+  /// entirely. The whole layout is scaled by `committedZoom` (baked into the
+  /// constraints), and the live pinch transform multiplies by
+  /// `scrollView.zoomScale` on top — i.e. by `effectiveZoom` overall.
   private func expectedContentSize() -> CGSize {
     guard bounds.width > 0 else { return .zero }
-    guard !orderedPageIds.isEmpty else { return CGSize(width: bounds.width, height: bounds.height) }
-    let pageWidth = bounds.width - pageMargin * 2
+    let liveZoom = scrollView.zoomScale
+    guard !orderedPageIds.isEmpty else {
+      return CGSize(width: bounds.width * committedZoom * liveZoom, height: bounds.height * liveZoom)
+    }
+    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
-    let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap)
-    let zoom = scrollView.zoomScale
-    return CGSize(width: bounds.width * zoom, height: totalHeight * zoom)
+    let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap * committedZoom)
+    return CGSize(width: bounds.width * committedZoom * liveZoom, height: totalHeight * liveZoom)
   }
 
   /// Centers the document within the viewport when it's smaller than the
@@ -329,53 +405,203 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     hasUserScrolledOrZoomed = true
+    // Drop the post-zoom snapshot cover immediately: a static cover left on top
+    // while the live page pans is exactly what reads as "the contents and the
+    // page moving separately" (and makes an edge snap-back look doubled/abrupt).
+    // By now the crisp render is up, so removing it just reveals the real page.
+    removeZoomCover()
   }
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
+    removeZoomCover()
+  }
+
+  /// Tears down the zoom cover instantly (no fade), used when a new gesture
+  /// starts so the frozen snapshot can't lag behind live pan/zoom.
+  private func removeZoomCover() {
+    zoomCoverView?.layer.removeAllAnimations()
+    zoomCoverView?.removeFromSuperview()
+    zoomCoverView = nil
   }
 
   public func scrollViewDidZoom(_ scrollView: UIScrollView) {
-    updateContentInsetForCentering()
-    // Re-sharpen live during the pinch (throttled), not just on zoom-end — the
-    // old zoom-end-only path left ink/PDF blurry the entire time the user was
-    // held zoomed in.
-    updateRenderScaleForZoom(throttleStep: 0.5)
+    guard !isBakingZoom else { return }
+    // Deliberately NOT re-centering (contentInset) here: mutating contentInset
+    // every zoom frame shifts the content the moment it crosses fit-to-width
+    // (inset flips >0 → 0), which the user sees as a jump. Centering is applied
+    // on zoom-end (the bake) and on layout instead. During the live pinch we only
+    // keep the eraser ring sized correctly against the fast (blurry) transform;
+    // the crisp re-render happens once, on release, in `bakeZoomIntoLayout`.
+    pushLiveZoomToPages()
   }
 
   public func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-    updateRenderScaleForZoom()
+    bakeZoomIntoLayout(finalScale: scale)
   }
 
-  /// Push the current effective render scale (screen scale × zoom, capped) down
-  /// to every page so PencilKit re-renders ink crisply at the zoomed size
-  /// rather than letting the scroll view's transform bitmap-scale a 1× render.
-  /// `throttleStep` skips the (expensive) re-rasterization when the target scale
-  /// has barely moved since the last push — 0 forces it (used on zoom-end).
-  private func updateRenderScaleForZoom(throttleStep: CGFloat = 0) {
-    let native = UIScreen.main.scale
-    // Never below native (zoom-out shouldn't soften ink), never above the cap.
-    let scale = min(max(native * scrollView.zoomScale, native), renderScaleCap)
-    // Zoom is pushed to every page every call (cheap — just stores a CGFloat) so
-    // the eraser can counter-scale and stay a constant on-screen size; this is
-    // NOT gated by `throttleStep`, which only guards the expensive ink
-    // re-rasterization below.
-    for pageView in pageViews.values { pageView.setZoomScale(scrollView.zoomScale) }
-    if throttleStep > 0, abs(scale - lastAppliedRenderScale) < throttleStep { return }
-    lastAppliedRenderScale = scale
-    for pageView in pageViews.values { pageView.setRenderScale(scale) }
+  /// Fold the just-finished live pinch (`finalScale` = `scrollView.zoomScale`)
+  /// into `committedZoom` and re-lay-out the document at that size, so each
+  /// `PKCanvasView` is physically larger and PencilKit re-renders its tiles at
+  /// native resolution (crisp) — instead of the scroll view's CALayer transform
+  /// bitmap-scaling a 1× render (blurry). The focal point under the viewport
+  /// center is preserved so the page doesn't jump on release. Because the layout
+  /// scales uniformly by `committedZoom` (margins/gaps included), a content point
+  /// `P` before the bake maps exactly to `P × finalScale` after it.
+  private func bakeZoomIntoLayout(finalScale: CGFloat) {
+    guard bounds.width > 0 else { return }
+    let newCommitted = (committedZoom * finalScale).clampedZoom(minZoom, maxZoom)
+    // The realized factor may differ from `finalScale` if we hit a zoom bound.
+    let appliedFactor = newCommitted / committedZoom
+    guard abs(appliedFactor - 1) > 0.0001 else {
+      // No effective change (already at a bound) — just resync the eraser scale.
+      pushLiveZoomToPages()
+      return
+    }
+
+    // Content point under the on-screen center, in contentView (pre-bake) coords.
+    // The screen center expressed in the scroll view's OWN coordinate system is
+    // `bounds` center (`bounds.origin == contentOffset`, so this already folds in
+    // the current pan); `convert` then accounts for the live zoom transform.
+    let screenCenterInScroll = CGPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY)
+    let focusInContent = scrollView.convert(screenCenterInScroll, to: contentView)
+    let scaledFocus = CGPoint(x: focusInContent.x * appliedFactor, y: focusInContent.y * appliedFactor)
+
+    // Freeze the current on-screen appearance and lay it over the scroll view
+    // BEFORE the swap. `afterScreenUpdates: false` captures what's already
+    // rendered (including PencilKit ink) without forcing an extra commit; the
+    // cover is cross-faded out below once the crisp render lands underneath.
+    removeZoomCover()
+    let cover = scrollView.snapshotView(afterScreenUpdates: false)
+    if let cover {
+      cover.isUserInteractionEnabled = false
+      cover.frame = scrollView.frame
+      addSubview(cover)
+      zoomCoverView = cover
+    }
+
+    // The whole swap (reset live zoom → grow layout → re-anchor → rescale ink)
+    // must land in ONE screen commit with NO implicit animation. `scrollViewDidEndZooming`
+    // frequently runs inside the zoom-bounce animation context, so a plain
+    // constraint/offset change here gets animated → the visible stutter. Disabling
+    // CATransaction actions + `performWithoutAnimation`, plus the `isBakingZoom`
+    // reentrancy guard, makes the transition a single instantaneous frame.
+    // `settled` = the valid offset the content must end at; `seamlessTarget` = the
+    // offset that keeps the focal point exactly put (equals the pre-bake offset in
+    // the common case). They differ only when the pinch ended overscrolled / at a
+    // page edge, where the content genuinely has to move to a valid rest.
+    var settled = CGPoint.zero
+    var seamlessTarget = CGPoint.zero
+    isBakingZoom = true
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    UIView.performWithoutAnimation {
+      committedZoom = newCommitted
+      scrollView.zoomScale = 1
+      updateZoomBounds()
+      rebuildPageConstraints()
+      layoutIfNeeded()
+
+      // The same content point now lives at `focus × appliedFactor` (uniform
+      // scale). Put it back under the on-screen center so the ink stays exactly
+      // where/what size it was during the pinch — only sharper, not resized/moved.
+      // With `zoomScale == 1` a contentView point `P` sits on screen at
+      // `P − contentOffset`, so the offset that centers `scaledFocus` is
+      // `scaledFocus − halfViewport` (the visible half-size — NOT the bounds
+      // center, which double-counts the old contentOffset and flings the page).
+      updateContentInsetForCentering()
+      seamlessTarget = CGPoint(
+        x: scaledFocus.x - scrollView.bounds.width / 2,
+        y: scaledFocus.y - scrollView.bounds.height / 2
+      )
+      settled = clampedOffset(seamlessTarget)
+      // Hold the exact pre-bake position for now (so the cover stays aligned and
+      // the sharpen is perfectly in place); if it's out of range we settle to the
+      // edge with a smooth animation below instead of an instant clamp jump.
+      scrollView.contentOffset = seamlessTarget
+      // Now that the pages are physically enlarged, scale each drawing's
+      // coordinates by the same factor so the ink fills the bigger page (crisp,
+      // correct size) instead of staying fixed-size and shrinking.
+      pushDisplayScaleToPages()
+      pushLiveZoomToPages()
+    }
+    CATransaction.commit()
+    isBakingZoom = false
+
+    let needsSettle = hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y) > 0.5
+    if needsSettle, let cover = zoomCoverView {
+      // Edge/overscroll zoom. Two phases so the page and its ink never appear to
+      // move separately: (1) sharpen IN PLACE — the offset is held at
+      // `seamlessTarget`, so the frozen cover stays aligned while it fades to the
+      // crisp render; (2) once that's done, EASE the offset to the valid edge (a
+      // smooth settle, never an abrupt clamp snap). A new gesture mid-phase-1
+      // aborts (finished == false) and hands control to the user.
+      UIView.animate(
+        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
+        animations: { cover.alpha = 0 },
+        completion: { [weak self] finished in
+          guard let self else { return }
+          self.removeZoomCover()
+          guard finished else { return }
+          UIView.animate(
+            withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+            animations: { self.scrollView.contentOffset = settled }
+          )
+        }
+      )
+    } else if needsSettle {
+      // No snapshot available — just ease to the valid edge.
+      UIView.animate(
+        withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+        animations: { self.scrollView.contentOffset = settled }
+      )
+    } else if let cover = zoomCoverView {
+      // Seamless center zoom: nothing moves, so cross-fade the cover out for a
+      // clean blurry→crisp sharpen (the small delay lets PencilKit re-render the
+      // rescaled drawing first, so the reveal is never a blank flash).
+      UIView.animate(
+        withDuration: 0.18, delay: 0.04, options: [.curveEaseOut],
+        animations: { cover.alpha = 0 },
+        completion: { [weak self] _ in
+          cover.removeFromSuperview()
+          if self?.zoomCoverView === cover { self?.zoomCoverView = nil }
+        }
+      )
+    }
+  }
+
+  /// Clamps a proposed content offset to the scroll view's valid range (its
+  /// content bounds, respecting `contentInset`), so a baked-zoom re-center can't
+  /// leave the document parked in dead space past the edge.
+  private func clampedOffset(_ offset: CGPoint) -> CGPoint {
+    let inset = scrollView.contentInset
+    let size = expectedContentSize()
+    let minX = -inset.left
+    let minY = -inset.top
+    let maxX = max(minX, size.width - scrollView.bounds.width + inset.right)
+    let maxY = max(minY, size.height - scrollView.bounds.height + inset.bottom)
+    return CGPoint(
+      x: Swift.min(Swift.max(offset.x, minX), maxX),
+      y: Swift.min(Swift.max(offset.y, minY), maxY)
+    )
   }
 
   public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    // Skip the reentrant callback fired by the bake's own `contentOffset` write —
+    // it would read half-updated geometry and could flash the pull-to-add UI.
+    guard !isBakingZoom else { return }
     updateActivePageIfNeeded()
     checkOverscrollCreatePage()
   }
 
   private func updateActivePageIfNeeded() {
     guard !orderedPageIds.isEmpty, bounds.width > 0 else { return }
-    let pageWidth = bounds.width - pageMargin * 2
+    // Page metrics in laid-out (committedZoom-baked) coordinates — dividing
+    // contentOffset by the LIVE `scrollView.zoomScale` below lands us in that
+    // same space.
+    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
-    let pageStep = pageHeight + pageGap
+    let pageStep = pageHeight + pageGap * committedZoom
     let zoomScale = max(scrollView.zoomScale, 0.0001)
 
     let naturalOffsetY = scrollView.contentOffset.y / zoomScale
@@ -414,14 +640,24 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // (only possible because `scrollView.bounces = true`), not just scrolling
     // near the end of content — GoodNotes-style "pull past the edge to add a
     // page", with the bounce itself providing the resistance feel.
-    let pulledPastEnd = pull >= overscrollCreatePageThreshold
-
-    if pulledPastEnd && !didTriggerOverscrollCreate {
-      didTriggerOverscrollCreate = true
-      onRequestCreatePage([:])
-    } else if !pulledPastEnd {
+    //
+    // This only ARMS the trigger; the page is created on finger-lift
+    // (`scrollViewDidEndDragging`). Swiping back up past the threshold before
+    // releasing disarms it here, cancelling the create. `didTriggerOverscrollCreate`
+    // is reset the same way so a subsequent pull can re-arm cleanly.
+    pullArmedForCreate = pull >= overscrollCreatePageThreshold
+    if !pullArmedForCreate {
       didTriggerOverscrollCreate = false
     }
+  }
+
+  public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    // Finger just lifted. Create a page only if the pull was still past the
+    // threshold at release (and we haven't already fired for this pull).
+    guard pullArmedForCreate, !didTriggerOverscrollCreate else { return }
+    didTriggerOverscrollCreate = true
+    pullArmedForCreate = false
+    onRequestCreatePage([:])
   }
 
   // MARK: - Page long-press → delete
@@ -498,12 +734,16 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     for page in pages {
       guard let pageView = pageViews[page.id] else { continue }
       pageView.setBackgroundUrl(page.backgroundUrl)
+      pageView.setDrawingUrl(page.drawingUrl)
       pageView.setImages(page.images)
     }
 
-    // A freshly added page (e.g. overscroll-create while zoomed in) must adopt
-    // the current render scale so its ink isn't blurry until the next zoom.
-    updateRenderScaleForZoom()
+    // A freshly added/loaded page adopts the current baked zoom: its layout
+    // grows via `committedZoom` constraints, and `setDisplayScale` scales its
+    // drawing to match (a no-op for pages already at scale). Also push the live
+    // zoom for the eraser counter-scale.
+    pushDisplayScaleToPages()
+    pushLiveZoomToPages()
   }
 
   func setTool(_ tool: String) {
@@ -592,14 +832,25 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       promise.reject("ERR_PAGE_INDEX", "Index \(index) out of range")
       return
     }
-    let pageWidth = bounds.width - pageMargin * 2
+    // Page metrics in laid-out (committedZoom-baked) coords; × live zoom lands
+    // in the scroll view's content-offset space.
+    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
-    let pageStep = pageHeight + pageGap
+    let pageStep = pageHeight + pageGap * committedZoom
+    let liveZoom = scrollView.zoomScale
     let targetY = min(
-      CGFloat(index) * pageStep * scrollView.zoomScale,
-      max(0, scrollView.contentSize.height * scrollView.zoomScale - scrollView.bounds.height)
+      CGFloat(index) * pageStep * liveZoom,
+      max(0, expectedContentSize().height - scrollView.bounds.height)
     )
     scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animated)
     promise.resolve(nil)
+  }
+}
+
+private extension CGFloat {
+  /// Clamp to a zoom range. Explicit `Swift.min`/`Swift.max` so the bare names
+  /// don't resolve to `CGFloat`'s own `min`/`max` representable-value statics.
+  func clampedZoom(_ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+    Swift.min(Swift.max(self, lower), upper)
   }
 }

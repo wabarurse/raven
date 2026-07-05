@@ -23,6 +23,14 @@ internal struct HnotePageRecord: Record {
   /// `@Field`s silently breaking the whole array's bridge conversion.
   @Field var backgroundUrl: String = ""
 
+  /// Local file path/URI of this page's saved PencilKit drawing, or `""` if the
+  /// page has never been saved. Empty-string sentinel rather than `String?` —
+  /// same nullable-`@Field` footgun as `backgroundUrl` (see the doc comment
+  /// above). RN sends `p.drawingUrl ?? ''`. The page loads and renders this
+  /// itself (see `HnotePageView.setDrawingUrl`) so strokes are on screen the
+  /// moment the page paints, instead of a later imperative RN round-trip.
+  @Field var drawingUrl: String = ""
+
   /// Movable/resizable image layers on this page. RN always sends an array (empty
   /// when there are none), so no nullability footgun here.
   @Field var images: [HnoteImageRecord] = []

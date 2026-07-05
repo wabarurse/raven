@@ -168,6 +168,10 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
     const nativePages = pages.map((page) => ({
       ...page,
       backgroundUrl: page.backgroundUrl ?? '',
+      // Same non-optional-Swift-`String` coercion as backgroundUrl: the native
+      // page loads/renders this itself so strokes appear the instant the page
+      // paints (no imperative round-trip). '' = never-saved page.
+      drawingUrl: page.drawingUrl ?? '',
       images: page.images ?? [],
     }))
 
