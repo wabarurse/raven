@@ -763,8 +763,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// counts a single drawing produces.
   private func strokeHit(_ stroke: PKStroke, near point: CGPoint, radius: CGFloat) -> Bool {
     let radiusSquared = radius * radius
+    // `PKStrokePath` locations are in the stroke's LOCAL space and do NOT include
+    // `stroke.transform` — the scale a zoom bake (`setDisplayScale`) or a
+    // move/resize/duplicate bakes in. Apply it so fetched/transformed strokes
+    // hit-test in the same canvas space as `point` (freshly drawn strokes have an
+    // identity transform, so this is a no-op for them). Without it the eraser only
+    // caught strokes drawn since the last zoom.
+    let transform = stroke.transform
     for strokePoint in stroke.path {
-      let location = strokePoint.location
+      let location = strokePoint.location.applying(transform)
       let dx = location.x - point.x
       let dy = location.y - point.y
       if dx * dx + dy * dy <= radiusSquared {
@@ -860,7 +867,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let strokes = canvasView.drawing.strokes
     var indices: Set<Int> = []
     for (index, stroke) in strokes.enumerated() {
-      if stroke.path.contains(where: { path.contains($0.location) }) {
+      // Apply `stroke.transform` to each path point — path locations are in the
+      // stroke's local space and don't include the transform a zoom bake / move /
+      // resize / duplicate carries (same reason as `strokeHit`). Without it the
+      // lasso only captured strokes drawn since the last zoom.
+      let transform = stroke.transform
+      if stroke.path.contains(where: { path.contains($0.location.applying(transform)) }) {
         indices.insert(index)
       }
     }
@@ -891,6 +903,27 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     var image: UIImage!
     UITraitCollection(userInterfaceStyle: .light).performAsCurrent { image = body() }
     return image
+  }
+
+  /// Runs `body` (a whole-page `drawHierarchy` rasterization for a preview/export)
+  /// with the interactive tool chrome hidden — the lasso selection outline, the
+  /// selection box, and the eraser overlay/ring. A preview captured while a lasso
+  /// selection is active (e.g. the save scheduled by moving/recoloring it) would
+  /// otherwise bake the dashed outline + box into the PNG, and thus into the
+  /// exported PDF. Prior `isHidden` state is restored afterward.
+  private func renderingWithoutChrome<T>(_ body: () -> T) -> T {
+    let lassoWasHidden = lassoOverlay.isHidden
+    let boxWasHidden = selectionBoxView.isHidden
+    let eraserWasHidden = eraserOverlay.isHidden
+    lassoOverlay.isHidden = true
+    selectionBoxView.isHidden = true
+    eraserOverlay.isHidden = true
+    defer {
+      lassoOverlay.isHidden = lassoWasHidden
+      selectionBoxView.isHidden = boxWasHidden
+      eraserOverlay.isHidden = eraserWasHidden
+    }
+    return body()
   }
 
   /// Safely tears down the current lasso selection on a deselect (tap outside,
@@ -1443,8 +1476,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let image = renderer.image { _ in
-        self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+      let image = self.renderingWithoutChrome {
+        renderer.image { _ in
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+        }
       }
       guard let pngData = image.pngData() else {
         promise.reject("ERR_PNG", "Failed to encode PNG")
@@ -1555,8 +1590,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let image = renderer.image { _ in
-        self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+      let image = self.renderingWithoutChrome {
+        renderer.image { _ in
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+        }
       }
       guard let pngData = image.pngData() else {
         promise.reject("ERR_PNG", "Failed to encode PNG")
@@ -1653,6 +1690,10 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   private var handleViews: [ImageHandle: HandleView] = [:]
   private let handleSize: CGFloat = 28
   private var bodyPan: UIPanGestureRecognizer!
+  /// Dashed selection outline, matching the lasso's dashed border
+  /// (`lassoShapeLayer`) rather than a solid `layer.border`. Sized in
+  /// `layoutSubviews`, shown/hidden in `setSelected`.
+  private let selectionBorderLayer = CAShapeLayer()
 
   init(record: HnoteImageRecord) {
     self.imageId = record.id
@@ -1667,6 +1708,12 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
       imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
       imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
+    selectionBorderLayer.fillColor = UIColor.clear.cgColor
+    selectionBorderLayer.strokeColor = UIColor.systemBlue.cgColor
+    selectionBorderLayer.lineWidth = 1.5
+    selectionBorderLayer.lineDashPattern = [4, 3]
+    selectionBorderLayer.isHidden = true
+    layer.addSublayer(selectionBorderLayer)
     setupGestures()
     setupSelectionHandles()
   }
@@ -1751,6 +1798,13 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    // No implicit position/path animation so the dashed outline tracks a live
+    // resize tightly instead of easing behind the bounds change.
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    selectionBorderLayer.frame = bounds
+    selectionBorderLayer.path = UIBezierPath(rect: bounds).cgPath
+    CATransaction.commit()
     for (kind, view) in handleViews {
       view.center = CGPoint(x: bounds.width * kind.unitPoint.x, y: bounds.height * kind.unitPoint.y)
     }
@@ -1788,8 +1842,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   func setSelected(_ selected: Bool) {
     guard isSelected != selected else { return }
     isSelected = selected
-    layer.borderWidth = selected ? 2 : 0
-    layer.borderColor = UIColor.systemBlue.cgColor
+    // Dashed outline (matches the lasso selection), not a solid CALayer border.
+    selectionBorderLayer.isHidden = !selected
     for handle in handleViews.values { handle.isHidden = !selected }
   }
 
