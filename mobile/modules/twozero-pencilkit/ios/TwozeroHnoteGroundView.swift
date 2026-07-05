@@ -42,7 +42,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   private var activePageIndex = -1
   private var didTriggerOverscrollCreate = false
-  private let overscrollCreatePageThreshold: CGFloat = 120
+  private let overscrollCreatePageThreshold: CGFloat = 240
   private var hasUserScrolledOrZoomed = false
 
   let onDrawingChanged = EventDispatcher()
