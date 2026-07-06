@@ -81,6 +81,10 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       PORT: "8080"
+      # Public base URL embedded in file/hnote proxy URLs returned to clients.
+      # MUST be set to the public API domain in Dokploy, else it defaults to
+      # http://localhost:8080 and every embed/blob URL breaks off-machine.
+      API_PUBLIC_BASE_URL: ${API_PUBLIC_BASE_URL:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL}

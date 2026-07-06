@@ -2,10 +2,7 @@ import { syntaxTree } from '@codemirror/language'
 import { RangeSetBuilder, StateField } from '@codemirror/state'
 import type { EditorState, Text } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
-
-// Old notes may have hardcoded MinIO presigned URLs (e.g. http://10.0.x.x:19000/bucket/files/{uuid}/...).
-// Rewrite them to the stable API proxy URL so they work regardless of where MinIO lives.
-const MINIO_FILE_RE = /\/files\/([0-9a-f-]{36})\/(original\.[a-z0-9]+|thumbnail\.png)/i
+import { resolveFileUrl } from './fileUrls'
 
 type FileEmbedMatch = {
   from: number
@@ -98,15 +95,11 @@ function addResizeHandle(wrapper: HTMLElement, innerEl: HTMLElement): void {
 }
 
 export function fileEmbedPreviewExtension(baseUrl: string) {
-  function resolveFileUrl(url: string): string {
-    const m = MINIO_FILE_RE.exec(url)
-    if (!m) return url
-    const id = m[1]
-    const isThumbnail = m[2].startsWith('thumbnail')
-    return isThumbnail
-      ? `${baseUrl}/api/files/${id}/thumbnail`
-      : `${baseUrl}/api/files/${id}/content`
-  }
+  // Notes may have absolute URLs (MinIO presigned, or a proxy URL from a
+  // different environment such as http://localhost:8080/api/files/...) baked
+  // into their markdown at upload time. `resolveFileUrl` rewrites both kinds to
+  // the current API base so embeds work regardless of where they were created.
+  const resolve = (url: string): string => resolveFileUrl(url, baseUrl)
 
   class FileEmbedWidget extends WidgetType {
     constructor(readonly match: FileEmbedMatch) {
@@ -115,9 +108,9 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
 
     toDOM(): HTMLElement {
       if (this.match.openUrl) {
-        return this._buildPdfEmbed(resolveFileUrl(this.match.openUrl), this.match.alt)
+        return this._buildPdfEmbed(resolve(this.match.openUrl), this.match.alt)
       }
-      return this._buildImageEmbed(resolveFileUrl(this.match.src), this.match.alt)
+      return this._buildImageEmbed(resolve(this.match.src), this.match.alt)
     }
 
     private _buildPdfEmbed(pdfUrl: string, label: string): HTMLElement {
