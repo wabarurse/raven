@@ -4,11 +4,9 @@
     "slug": "twozero2",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
     "scheme": "twozero2",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.wabarurse.twozero2",
       "supportsTablet": true
     },
