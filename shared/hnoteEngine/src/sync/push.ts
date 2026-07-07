@@ -32,6 +32,7 @@ type PageRow = {
   drawing_path: string | null
   preview_path: string | null
   background_path: string | null
+  template: string
   created_at: string
   updated_at: string
   dirty: number
@@ -166,6 +167,7 @@ async function doPush(baseUrl: string): Promise<SyncResult> {
       hasDrawing: p.drawing_path !== null,
       hasPreview: p.preview_path !== null,
       hasBackground: p.background_path !== null,
+      template: p.template ?? 'blank',
       createdAt: p.created_at,
       updatedAt: p.updated_at,
     })),

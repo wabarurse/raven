@@ -19,7 +19,7 @@ public class TwozeroPencilkitModule: Module {
       Events(
         "onDrawingChanged", "onActivePageChange", "onRequestCreatePage", "onPageLongPress",
         "onImageTransformChanged", "onSelectionScreenshot", "onImageDeleteRequested",
-        "onRequestPenTool"
+        "onRequestPenTool", "onPasteImage"
       )
 
       // Minimal per-page identity/state — see HnotePageRecord.swift.

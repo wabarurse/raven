@@ -26,6 +26,11 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/hnotes/{id}", shared.Handler(h.getByID))
 	r.Patch("/hnotes/{id}", shared.Handler(h.update))
 	r.Delete("/hnotes/{id}", shared.Handler(h.delete))
+	// Blob proxies: stream MinIO objects through the API so clients never need a
+	// public bucket or a reachable MinIO host (mirrors the files feature).
+	r.Get("/hnotes/{id}/preview", shared.Handler(h.servePreview))
+	r.Get("/hnotes/{id}/pages/{pageId}/blobs/{kind}", shared.Handler(h.serveBlob))
+	r.Get("/hnotes/{id}/pages/{pageId}/blobs/images/{imageId}", shared.Handler(h.serveImage))
 	r.Get("/hnotes/{id}/pages", shared.Handler(h.listPages))
 	r.Post("/hnotes/{id}/pages", shared.Handler(h.createPage))
 	r.Delete("/hnotes/{id}/pages/{pageId}", shared.Handler(h.deletePage))
@@ -42,6 +47,52 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return shared.WriteList(w, hnotes)
+}
+
+// writeBlob streams raw object bytes to the client with a short private cache
+// (matches files.serveContent). Objects are content-addressed and immutable.
+func writeBlob(w http.ResponseWriter, data []byte, contentType string) error {
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, err := w.Write(data)
+	return err
+}
+
+func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request) error {
+	data, ct, err := h.svc.CoverPreviewBytes(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	return writeBlob(w, data, ct)
+}
+
+func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request) error {
+	data, ct, err := h.svc.PageBlobBytes(
+		r.Context(),
+		chi.URLParam(r, "id"),
+		chi.URLParam(r, "pageId"),
+		chi.URLParam(r, "kind"),
+	)
+	if err != nil {
+		return err
+	}
+	return writeBlob(w, data, ct)
+}
+
+func (h *Handler) serveImage(w http.ResponseWriter, r *http.Request) error {
+	data, ct, err := h.svc.PageImageBytes(
+		r.Context(),
+		chi.URLParam(r, "id"),
+		chi.URLParam(r, "pageId"),
+		chi.URLParam(r, "imageId"),
+	)
+	if err != nil {
+		return err
+	}
+	return writeBlob(w, data, ct)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {

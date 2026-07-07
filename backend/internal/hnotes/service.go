@@ -20,6 +20,7 @@ import (
 type Storage interface {
 	PutObject(ctx context.Context, key string, data []byte, contentType string) error
 	PublicURL(key string) string
+	GetObject(ctx context.Context, key string) (data []byte, contentType string, err error)
 }
 
 // Hnote is the API DTO.
@@ -40,6 +41,7 @@ type HnotePage struct {
 	DrawingURL    *string          `json:"drawingUrl"`
 	PreviewURL    *string          `json:"previewUrl"`
 	BackgroundURL *string          `json:"backgroundUrl"`
+	Template      string           `json:"template"`
 	Images        []HnotePageImage `json:"images"`
 	CreatedAt     time.Time        `json:"createdAt"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
@@ -98,18 +100,25 @@ type Service interface {
 	AddPageImage(ctx context.Context, hnoteID, pageID string, imageData []byte, x, y, width, height, rotation float64) (HnotePageImage, error)
 	UpdatePageImage(ctx context.Context, hnoteID, pageID, imageID string, body map[string]json.RawMessage) (HnotePageImage, error)
 	DeletePageImage(ctx context.Context, hnoteID, pageID, imageID string) error
+
+	CoverPreviewBytes(ctx context.Context, hnoteID string) (data []byte, contentType string, err error)
+	PageBlobBytes(ctx context.Context, hnoteID, pageID, kind string) (data []byte, contentType string, err error)
+	PageImageBytes(ctx context.Context, hnoteID, pageID, imageID string) (data []byte, contentType string, err error)
 }
 
 type service struct {
-	repo    Repository
-	storage Storage
+	repo       Repository
+	storage    Storage
+	apiBaseURL string // public base URL embedded in the API-proxy blob URLs returned to clients
 }
 
-func NewService(repo Repository, storage Storage) Service {
-	return &service{repo: repo, storage: storage}
+func NewService(repo Repository, storage Storage, apiBaseURL string) Service {
+	return &service{repo: repo, storage: storage, apiBaseURL: apiBaseURL}
 }
 
-// toDTO converts a DB row to the API DTO, building a direct public URL if preview_key is set.
+// toDTO converts a DB row to the API DTO. previewUrl is a stable API-proxy URL
+// (the Go server streams the blob from MinIO) rather than a direct MinIO URL,
+// so clients never need the bucket to be public or MinIO to be reachable.
 func (s *service) toDTO(ctx context.Context, row HnoteRow) (Hnote, error) {
 	h := Hnote{
 		ID:        row.ID,
@@ -119,14 +128,18 @@ func (s *service) toDTO(ctx context.Context, row HnoteRow) (Hnote, error) {
 		UpdatedAt: row.UpdatedAt,
 	}
 	if row.PreviewKey != nil && *row.PreviewKey != "" {
-		url := s.storage.PublicURL(*row.PreviewKey)
+		// ?v=<updatedAt> busts the client's image cache when the iPad re-syncs a
+		// changed cover — the key (and thus the URL path) is otherwise stable.
+		// Mirrors the device's local blobUrl(rel, updated_at) versioning.
+		url := fmt.Sprintf("%s/api/hnotes/%s/preview?v=%d", s.apiBaseURL, row.ID, row.UpdatedAt.UnixNano())
 		h.PreviewURL = &url
 	}
 	return h, nil
 }
 
-// toPageImageDTO converts a DB image-layer row to the API DTO with a direct public URL.
-func (s *service) toPageImageDTO(ctx context.Context, row HnotePageImageRow) (HnotePageImage, error) {
+// toPageImageDTO converts a DB image-layer row to the API DTO with a stable
+// API-proxy URL for the image blob.
+func (s *service) toPageImageDTO(ctx context.Context, hnoteID string, row HnotePageImageRow) (HnotePageImage, error) {
 	return HnotePageImage{
 		ID:        row.ID,
 		X:         row.X,
@@ -134,7 +147,7 @@ func (s *service) toPageImageDTO(ctx context.Context, row HnotePageImageRow) (Hn
 		Width:     row.Width,
 		Height:    row.Height,
 		Rotation:  row.Rotation,
-		URL:       s.storage.PublicURL(row.StorageKey),
+		URL:       fmt.Sprintf("%s/api/hnotes/%s/pages/%s/blobs/images/%s", s.apiBaseURL, hnoteID, row.HnotePageID, row.ID),
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
 	}, nil
@@ -158,24 +171,30 @@ func (s *service) pagesToDTOs(ctx context.Context, rows []HnotePageRow) ([]Hnote
 			ID:        row.ID,
 			HnoteID:   row.HnoteID,
 			Position:  row.Position,
+			Template:  row.Template,
 			Images:    []HnotePageImage{},
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
 		}
+		// ?v=<version> busts the client's image cache when a re-synced blob
+		// overwrites the same key. Drawing/preview change with the page, so they
+		// version by updated_at; background is written once, so created_at.
+		// Mirrors the device's local blobUrl(rel, version) versioning.
+		blobURL := func(kind string, version time.Time) *string {
+			u := fmt.Sprintf("%s/api/hnotes/%s/pages/%s/blobs/%s?v=%d", s.apiBaseURL, row.HnoteID, row.ID, kind, version.UnixNano())
+			return &u
+		}
 		if row.DrawingKey != nil && *row.DrawingKey != "" {
-			url := s.storage.PublicURL(*row.DrawingKey)
-			p.DrawingURL = &url
+			p.DrawingURL = blobURL("drawing", row.UpdatedAt)
 		}
 		if row.PreviewKey != nil && *row.PreviewKey != "" {
-			url := s.storage.PublicURL(*row.PreviewKey)
-			p.PreviewURL = &url
+			p.PreviewURL = blobURL("preview", row.UpdatedAt)
 		}
 		if row.BackgroundKey != nil && *row.BackgroundKey != "" {
-			url := s.storage.PublicURL(*row.BackgroundKey)
-			p.BackgroundURL = &url
+			p.BackgroundURL = blobURL("background", row.CreatedAt)
 		}
 		for _, imgRow := range imagesByPage[row.ID] {
-			imgDTO, err := s.toPageImageDTO(ctx, imgRow)
+			imgDTO, err := s.toPageImageDTO(ctx, row.HnoteID, imgRow)
 			if err != nil {
 				return nil, err
 			}
@@ -466,7 +485,7 @@ func (s *service) AddPageImage(ctx context.Context, hnoteID, pageID string, imag
 		return HnotePageImage{}, fmt.Errorf("hnotes.AddPageImage upload: %w", err)
 	}
 
-	return s.toPageImageDTO(ctx, row)
+	return s.toPageImageDTO(ctx, hnoteID, row)
 }
 
 func (s *service) UpdatePageImage(ctx context.Context, hnoteID, pageID, imageID string, body map[string]json.RawMessage) (HnotePageImage, error) {
@@ -496,7 +515,7 @@ func (s *service) UpdatePageImage(ctx context.Context, hnoteID, pageID, imageID 
 	if err != nil {
 		return HnotePageImage{}, err
 	}
-	return s.toPageImageDTO(ctx, row)
+	return s.toPageImageDTO(ctx, hnoteID, row)
 }
 
 func (s *service) DeletePageImage(ctx context.Context, hnoteID, pageID, imageID string) error {
@@ -504,4 +523,40 @@ func (s *service) DeletePageImage(ctx context.Context, hnoteID, pageID, imageID 
 		return err
 	}
 	return s.repo.DeletePageImage(ctx, pageID, imageID)
+}
+
+// CoverPreviewBytes streams the hnote's cover preview blob (page 0's preview).
+// Backs GET /api/hnotes/{id}/preview so the client never touches MinIO directly.
+func (s *service) CoverPreviewBytes(ctx context.Context, hnoteID string) ([]byte, string, error) {
+	row, err := s.repo.GetByID(ctx, hnoteID)
+	if err != nil {
+		return nil, "", err
+	}
+	if row.PreviewKey == nil || *row.PreviewKey == "" {
+		return nil, "", shared.NotFound("hnote has no preview")
+	}
+	return s.storage.GetObject(ctx, *row.PreviewKey)
+}
+
+// PageBlobBytes streams a page's drawing/preview/background blob by kind.
+// Backs GET /api/hnotes/{id}/pages/{pageId}/blobs/{kind}.
+func (s *service) PageBlobBytes(ctx context.Context, hnoteID, pageID, kind string) ([]byte, string, error) {
+	var key string
+	switch kind {
+	case "drawing":
+		key = drawingKey(hnoteID, pageID)
+	case "preview":
+		key = previewKey(hnoteID, pageID)
+	case "background":
+		key = backgroundKey(hnoteID, pageID)
+	default:
+		return nil, "", shared.Validation("kind must be drawing, preview, or background")
+	}
+	return s.storage.GetObject(ctx, key)
+}
+
+// PageImageBytes streams an image layer's blob.
+// Backs GET /api/hnotes/{id}/pages/{pageId}/blobs/images/{imageId}.
+func (s *service) PageImageBytes(ctx context.Context, hnoteID, pageID, imageID string) ([]byte, string, error) {
+	return s.storage.GetObject(ctx, pageImageKey(hnoteID, pageID, imageID))
 }

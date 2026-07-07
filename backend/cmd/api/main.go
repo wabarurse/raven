@@ -83,7 +83,7 @@ func main() {
 
 	r.Route("/api", func(api chi.Router) {
 		notes.NewHandler(notes.NewService(notes.NewRepository(pool))).RegisterRoutes(api)
-		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store)
+		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
 		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
 		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)

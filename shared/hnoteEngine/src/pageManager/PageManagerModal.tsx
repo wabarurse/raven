@@ -3,6 +3,7 @@ import { File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useRef, useState } from 'react'
 import {
+  ActionSheetIOS,
   Alert,
   FlatList,
   Image,
@@ -17,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { hnoteKeys, useHnotes } from '../hooks/useHnotes.native'
 import * as repo from '../local/repo'
 import { pencilkitModule } from '../nativeModule'
-import { PAGE_ASPECT_RATIO } from '../constants'
+import { PAGE_ASPECT_RATIO, PAGE_TEMPLATES } from '../constants'
 import type { Hnote, HnotePage } from '../types'
 
 /**
@@ -30,6 +31,39 @@ import type { Hnote, HnotePage } from '../types'
 /** file:// URI stripped of its ?v= cache-buster, for handing to native code. */
 function rawPath(url: string | null): string {
   return url ? url.split('?')[0] : ''
+}
+
+/**
+ * Renders a page's procedural template (blank/dark/grid/lined) as the thumbnail
+ * backdrop for a page that has no preview PNG yet (brand-new, never drawn on).
+ * Once the page is drawn on + autosaved, its preview PNG is a full composite
+ * (template + ink) and is shown instead — so this only fills the empty state.
+ */
+function TemplateThumb({ template, style }: { template: string; style: any }) {
+  if (template === 'dark') {
+    return <View style={[style, { backgroundColor: '#1c1c1e' }]} />
+  }
+  if (template === 'grid' || template === 'lined') {
+    const line = { position: 'absolute' as const, backgroundColor: 'rgba(0,0,0,0.16)' }
+    return (
+      <View style={[style, { backgroundColor: '#ffffff' }]}>
+        {Array.from({ length: 7 }).map((_, i) => (
+          <View
+            key={`h${i}`}
+            style={{ ...line, left: 0, right: 0, top: `${(i + 1) * 12.5}%`, height: 1 }}
+          />
+        ))}
+        {template === 'grid' &&
+          Array.from({ length: 5 }).map((_, i) => (
+            <View
+              key={`v${i}`}
+              style={{ ...line, top: 0, bottom: 0, left: `${(i + 1) * 16.6}%`, width: 1 }}
+            />
+          ))}
+      </View>
+    )
+  }
+  return <View style={[style, { backgroundColor: '#ffffff' }]} />
 }
 
 export async function sharePagesAsPdf(pages: HnotePage[], filename: string): Promise<void> {
@@ -52,12 +86,15 @@ export async function sharePagesAsPdf(pages: HnotePage[], filename: string): Pro
 export function PageManagerModal({
   hnoteId,
   pages,
+  activePageTemplate = 'blank',
   visible,
   onClose,
   onJumpToPage,
 }: {
   hnoteId: string
   pages: HnotePage[]
+  /** Template of the page currently in view — the default for "+ Add". */
+  activePageTemplate?: string
   visible: boolean
   onClose: () => void
   onJumpToPage: (index: number) => void
@@ -148,8 +185,18 @@ export function PageManagerModal({
   }
 
   function handleAddPage() {
-    repo.createPage(hnoteId)
-    invalidate()
+    const labels = PAGE_TEMPLATES.map((t) => t.label)
+    const options = ['Same as Current', ...labels, 'Cancel']
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options, cancelButtonIndex: options.length - 1, title: 'New Page Template' },
+      (buttonIndex) => {
+        if (buttonIndex === options.length - 1) return // Cancel
+        const template = buttonIndex === 0 ? activePageTemplate : PAGE_TEMPLATES[buttonIndex - 1]?.value
+        if (!template) return
+        repo.createPage(hnoteId, undefined, template)
+        invalidate()
+      },
+    )
   }
 
   function handleDuplicate() {
@@ -252,7 +299,7 @@ export function PageManagerModal({
                       ) : item.backgroundUrl ? (
                         <Image source={{ uri: item.backgroundUrl }} style={styles.thumbImage} />
                       ) : (
-                        <View style={styles.thumbBlank} />
+                        <TemplateThumb template={item.template} style={styles.thumbImage} />
                       )}
                       {selecting && (
                         <View style={[styles.checkmark, selected && styles.checkmarkOn]}>
@@ -360,7 +407,6 @@ const styles = StyleSheet.create({
   },
   thumbSelected: { borderColor: '#1d4ed8' },
   thumbImage: { width: '100%', height: '100%', resizeMode: 'cover' },
-  thumbBlank: { flex: 1, backgroundColor: '#ffffff' },
   thumbLabel: { fontSize: 11, color: '#737373', marginTop: 4 },
   checkmark: {
     position: 'absolute',

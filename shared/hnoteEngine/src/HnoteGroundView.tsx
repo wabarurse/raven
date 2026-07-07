@@ -22,6 +22,9 @@ export interface HnoteGroundPage {
   drawingUrl?: string | null
   /** PDF-import backdrop rendered behind the drawing canvas, or null/undefined for a blank page. */
   backgroundUrl?: string | null
+  /** Procedural page template: 'blank' | 'dark' | 'grid' | 'lined'. Ignored when
+   * backgroundUrl is set. */
+  template?: string
   /** Movable/resizable/rotatable image layers on this page. */
   images?: HnoteGroundImage[]
 }
@@ -68,6 +71,19 @@ export interface HnoteGroundViewProps {
   /** Fires when an image layer's red X (delete) handle is tapped. */
   onImageDeleteRequested?: (event: {
     nativeEvent: { pageId: string; imageId: string }
+  }) => void
+  /** Fires when a finger long-press Paste inserts a clipboard image — adds it
+   * as an image layer via the existing addPageImage pipeline. Pasted PencilKit
+   * strokes are handled natively (no event). `aspectRatio` = height/width;
+   * `x`/`y` are normalized 0..1 page fractions at the tap point (layer center). */
+  onPasteImage?: (event: {
+    nativeEvent: {
+      pageId: string
+      path: string
+      aspectRatio: number
+      x: number
+      y: number
+    }
   }) => void
   style?: ViewStyle
 }
@@ -129,6 +145,7 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
       onImageTransformChanged,
       onSelectionScreenshot,
       onImageDeleteRequested,
+      onPasteImage,
       style,
     },
     ref,
@@ -168,6 +185,11 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
     const nativePages = pages.map((page) => ({
       ...page,
       backgroundUrl: page.backgroundUrl ?? '',
+      // Same non-optional-Swift-`String` coercion as backgroundUrl: the native
+      // page loads/renders this itself so strokes appear the instant the page
+      // paints (no imperative round-trip). '' = never-saved page.
+      drawingUrl: page.drawingUrl ?? '',
+      template: page.template ?? 'blank',
       images: page.images ?? [],
     }))
 
@@ -191,6 +213,7 @@ export const HnoteGroundView = forwardRef<HnoteGroundViewRef, HnoteGroundViewPro
         onImageTransformChanged={onImageTransformChanged}
         onSelectionScreenshot={onSelectionScreenshot}
         onImageDeleteRequested={onImageDeleteRequested}
+        onPasteImage={onPasteImage}
         style={style}
       />
     )

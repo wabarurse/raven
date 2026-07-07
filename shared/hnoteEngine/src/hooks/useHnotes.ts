@@ -14,8 +14,10 @@ export function useHnotes() {
   return useQuery({
     queryKey: hnoteKeys.all,
     queryFn: () => apiFetch<Hnote[]>(base, '/api/hnotes'),
-    // previewUrl is a 24h presigned MinIO URL — refetch hourly so expired URLs are refreshed
-    staleTime: 60 * 60_000,
+    // Desktop is a view-only mirror of the iPad's pushes. Keep it short so
+    // returning to the window after a sync refetches and picks up new covers;
+    // previewUrl carries a ?v=updatedAt buster so unchanged images stay cached.
+    staleTime: 30_000,
     refetchOnWindowFocus: true,
   })
 }
@@ -77,7 +79,11 @@ export function useHnotePages(hnoteId: string) {
   return useQuery({
     queryKey: hnoteKeys.pages(hnoteId),
     queryFn: () => apiFetch<HnotePage[]>(base, `/api/hnotes/${hnoteId}/pages`),
-    staleTime: 60 * 60_000,
+    // Short + refetch-on-focus so an iPad sync shows up when you return to the
+    // desktop; the ?v=updatedAt buster on each page's previewUrl reloads only
+    // the images that actually changed.
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
     enabled: !!hnoteId,
   })
 }

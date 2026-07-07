@@ -1,0 +1,3 @@
+link between notes, hnotes, events, tasks, habits etc...
+links are the edges and the notes, hnotes, are the nodes where each document type has a different symbol as the node
+the navigation will be done through the graph, ie i want to open my hnote for cs247, module 6, i can search for it in the graph

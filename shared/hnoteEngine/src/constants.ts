@@ -13,6 +13,14 @@ export const MAX_ZOOM = 5.0
 
 export const DEFAULT_IMAGE_WIDTH_FRACTION = 0.4
 
+/** Per-page background templates rendered procedurally (no PNG assets). */
+export const PAGE_TEMPLATES = [
+  { value: 'blank', label: 'Blank White' },
+  { value: 'dark', label: 'Blank Dark' },
+  { value: 'grid', label: 'Grid' },
+  { value: 'lined', label: 'Lined' },
+] as const
+
 export const COLORS = [
   { label: 'Black', hex: '#000000' },
   { label: 'Red', hex: '#E11D2E' },

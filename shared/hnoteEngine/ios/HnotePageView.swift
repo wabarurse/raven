@@ -26,6 +26,23 @@ private class MenulessCanvasView: PKCanvasView {
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     return false
   }
+
+  // PKCanvasView adds its edit-menu interaction lazily (and re-adds it when it
+  // becomes first responder), so `canPerformAction → false` alone doesn't kill
+  // the iOS 16+ "Select All / Insert Space" menu. Refuse the interaction at the
+  // source so it can never register/present. The page-level
+  // `UIEditMenuInteraction` owns all context menus here (lasso selection + Paste).
+  override func addInteraction(_ interaction: UIInteraction) {
+    if interaction is UIEditMenuInteraction { return }
+    super.addInteraction(interaction)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    for gr in gestureRecognizers ?? [] where gr is UILongPressGestureRecognizer {
+      gr.isEnabled = false
+    }
+  }
 }
 
 /// One page's drawing surface — extracted from the original standalone
@@ -41,6 +58,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   let pageId: String
 
   private let backgroundImageView = UIImageView()
+  private let templateBackgroundView = TemplateBackgroundView()
+  private var currentTemplate = "blank"
   private let canvasView = MenulessCanvasView()
   private let eraserOverlay = UIView()
   /// The whole-stroke eraser's collision radius in SCREEN points — the size the
@@ -105,6 +124,27 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   private var currentBackgroundUrl: String = ""
   private var backgroundLoadTask: URLSessionDataTask?
+
+  /// The drawing-file URL last handed to `setDrawingUrl`, so a repeated `setPages`
+  /// (RN re-renders the prop array constantly) doesn't reload the same file.
+  private var currentDrawingUrl: String = ""
+  /// A BASE-scale (1×) drawing decoded off disk but not yet applied because the
+  /// page had no real bounds yet — PencilKit won't render a `.drawing` set before
+  /// the canvas is laid out. Applied (scaled to `displayScale`) on the first
+  /// non-empty `layoutSubviews`. Cleared once applied so it never clobbers edits.
+  private var pendingDrawing: PKDrawing?
+
+  /// How much the *displayed* drawing's coordinates are scaled up relative to the
+  /// stored (1×) base, so the ink physically grows with the page when zoomed and
+  /// PencilKit re-renders it crisp (native-resolution vectors on a larger canvas)
+  /// instead of a fixed-coordinate drawing that would shrink relative to the
+  /// enlarged page. Driven by `TwozeroHnoteGroundView`'s baked document zoom.
+  /// Files are always stored/loaded at base scale — see `setDisplayScale` and the
+  /// `÷ displayScale` / `× displayScale` normalization in the export/load paths.
+  private var displayScale: CGFloat = 1
+  /// Set while we rescale `canvasView.drawing` ourselves (zoom bake), so the
+  /// resulting `canvasViewDrawingDidChange` isn't mistaken for a user edit.
+  private var suppressDrawingChange = false
   private var imageLayerViews: [String: ImageLayerView] = [:]
   private var lastKnownBoundsSize: CGSize = .zero
 
@@ -129,18 +169,38 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// active tool back to the pen (GoodNotes-style).
   var onEraserStrokeEnded: (() -> Void)?
 
+  /// Fired when a long-press Paste inserts a clipboard IMAGE — forwarded up to
+  /// RN as `onPasteImage({pageId, path, aspectRatio, x, y})` so RN can add it as
+  /// an image layer via `addPageImage`. Pasted PencilKit strokes are appended
+  /// directly here (no RN round trip). `aspectRatio` = height/width; `x`/`y` are
+  /// normalized 0..1 page fractions at the tap point (the layer's center).
+  var onPasteImage: ((String, Double, Double, Double) -> Void)?
+
+  private var pageTapGesture: UITapGestureRecognizer?
+
+  // Edit-menu mode: the shared `editMenuInteraction` presents either the lasso
+  // selection menu or the Paste menu, distinguished by this flag set just
+  // before `presentEditMenu`.
+  private enum EditMenuMode { case selection, paste }
+  private var editMenuMode: EditMenuMode = .selection
+  /// Page-space point of the finger long-press that opened the Paste menu — the
+  /// pasted strokes' bbox top-left / image center lands there.
+  private var lastPastePoint: CGPoint = .zero
+
   private var lassoStartPoint: CGPoint = .zero
 
   init(pageId: String) {
     self.pageId = pageId
     super.init(frame: .zero)
     backgroundColor = .white
+    setupTemplateBackground()
     setupBackgroundImageView()
     setupCanvas()
     setupEraserOverlay()
     setupLassoOverlay()
     setupSelectionBox()
     setupPageTapGesture()
+    setupPasteGesture()
     setupUndoGesture()
     addInteraction(editMenuInteraction)
     applyTool()
@@ -167,6 +227,32 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// finger double-tap) — same effect as `undoDrawing(promise:)`.
   func performUndo() {
     canvasView.undoManager?.undo()
+  }
+
+  /// The procedural page template (grid/lined/blank/dark) — the bottom-most
+  /// layer, below the PDF-import backdrop and the canvas. Never interactive.
+  /// With crisp-zoom's `bakeZoomIntoLayout` enlarging the page on zoom-release,
+  /// this view's `draw(_:)` re-rasters at the larger size → lines stay crisp
+  /// (no `setRenderScale` needed). A PDF `backgroundUrl` covers it entirely.
+  private func setupTemplateBackground() {
+    templateBackgroundView.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(templateBackgroundView)
+    NSLayoutConstraint.activate([
+      templateBackgroundView.topAnchor.constraint(equalTo: topAnchor),
+      templateBackgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      templateBackgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      templateBackgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  /// Sets the procedural page template and the page's base fill color. "dark"
+  /// paints a dark page (pick a light pen to write on it); the others are white.
+  func setTemplate(_ template: String) {
+    let t = template.isEmpty ? "blank" : template
+    guard t != currentTemplate else { return }
+    currentTemplate = t
+    backgroundColor = (t == "dark") ? UIColor(white: 0.11, alpha: 1) : .white
+    templateBackgroundView.template = t
   }
 
   /// The PDF-import backdrop, when present — sits behind the canvas and is
@@ -284,7 +370,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     ])
 
     lassoShapeLayer.strokeColor = UIColor.systemBlue.cgColor
-    lassoShapeLayer.fillColor = UIColor.systemBlue.withAlphaComponent(0.15).cgColor
+    // Transparent fill: the selection is a dashed border ONLY, so the notes
+    // being selected stay fully visible underneath (GoodNotes-style). A tinted
+    // fill obscured exactly the ink the user is trying to see while selecting.
+    lassoShapeLayer.fillColor = UIColor.clear.cgColor
     lassoShapeLayer.lineWidth = 1.5
     lassoShapeLayer.lineDashPattern = [4, 3]
     lassoOverlay.layer.addSublayer(lassoShapeLayer)
@@ -292,6 +381,21 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let pan = PencilOnlyPanGestureRecognizer(target: self, action: #selector(handleLassoPan(_:)))
     pan.maximumNumberOfTouches = 1
     lassoOverlay.addGestureRecognizer(pan)
+
+    // A pencil TAP (no drag) never triggers the pan above, so tapping outside a
+    // completed selection previously left it stuck. This clears it. Taps ON the
+    // selection box hit `selectionBoxView` instead (it sits above the overlay and
+    // re-presents the menu), so this only ever receives outside taps.
+    let tap = UITapGestureRecognizer(target: self, action: #selector(handleLassoOverlayTap))
+    tap.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+    lassoOverlay.addGestureRecognizer(tap)
+  }
+
+  /// Pencil tap on empty lasso-overlay space (i.e. outside the selection box):
+  /// deselect the current lasso selection, GoodNotes-style "tap away to clear".
+  @objc private func handleLassoOverlayTap() {
+    guard !selectionBoxView.isHidden else { return }
+    commitAndClearSelection()
   }
 
   /// The persistent selection box shown once a lasso loop completes — replaces
@@ -353,6 +457,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     tap.cancelsTouchesInView = false
     tap.delegate = self
     addGestureRecognizer(tap)
+    pageTapGesture = tap
   }
 
   /// Finger tap on the page: unselected images sit BELOW the canvas (so ink
@@ -365,6 +470,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       selectImage(hit)
     } else {
       deselectAllImages()
+      // A blank-area finger tap also clears an active lasso selection, so
+      // deselect behaves the same whether tapped with finger or pencil — and
+      // does so gracefully (any mid-drag stroke swap is restored first).
+      commitAndClearSelection()
     }
   }
 
@@ -421,6 +530,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     super.layoutSubviews()
     eraserOverlay.frame = bounds
     lassoOverlay.frame = bounds
+
+    // Apply a drawing that was decoded before the page had a size — now that it
+    // does, PencilKit will actually render it. Only into an empty canvas, so a
+    // late layout pass can't wipe out strokes drawn in the meantime. `drawing` is
+    // BASE (1×); scaled to the current `displayScale` on apply.
+    if let drawing = pendingDrawing, bounds.width > 0, bounds.height > 0 {
+      pendingDrawing = nil
+      if canvasView.drawing.strokes.isEmpty {
+        applyBaseDrawing(drawing)
+      }
+    }
 
     // Image geometry is normalized to this view's bounds, so a bounds-size
     // change (e.g. device rotation) needs every non-interacting layer
@@ -489,6 +609,46 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
   }
 
+  // MARK: - Drawing preload
+
+  /// Loads this page's saved drawing off disk as part of the `pages` prop, so the
+  /// strokes are on screen the instant the page paints — NOT after a later
+  /// imperative RN call (the old path raced page-view creation and only landed
+  /// after some relayout, often the first touch). `""` = never-saved page.
+  ///
+  /// Decoding is done off the main thread; the decoded drawing is applied
+  /// immediately if the canvas already has real bounds, otherwise it's parked in
+  /// `pendingDrawing` and applied on the first sized `layoutSubviews` (PencilKit
+  /// won't render a `.drawing` set before the view is laid out).
+  func setDrawingUrl(_ path: String) {
+    guard path != currentDrawingUrl else { return }
+    currentDrawingUrl = path
+    guard !path.isEmpty else { return }
+    let url = BlobLoader.fileURL(fromPathOrUri: path)
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else {
+        // Transient read/decode failure: clear the cached url so a later
+        // `setPages` re-attempts the preload rather than giving up forever.
+        DispatchQueue.main.async {
+          if self?.currentDrawingUrl == path { self?.currentDrawingUrl = "" }
+        }
+        return
+      }
+      DispatchQueue.main.async {
+        guard let self, self.currentDrawingUrl == path else { return }
+        // Only preload into an EMPTY canvas — never stomp strokes the user has
+        // already drawn/loaded for this same url. `drawing` is BASE (1×); it's
+        // scaled to the current `displayScale` at apply time.
+        guard self.canvasView.drawing.strokes.isEmpty else { return }
+        if self.bounds.width > 0, self.bounds.height > 0 {
+          self.applyBaseDrawing(drawing)
+        } else {
+          self.pendingDrawing = drawing
+        }
+      }
+    }
+  }
+
   // MARK: - Image layers
 
   /// Diffs the incoming image-layer records against the live `ImageLayerView`s,
@@ -548,27 +708,62 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     applyTool()
   }
 
-  /// Re-rasterize ink (and the PDF backdrop) at a higher scale so strokes stay
-  /// crisp when the document is zoomed in. The outer scroll view zooms via a
-  /// CALayer transform, which just bitmap-scales PencilKit's 1×-rendered ink →
-  /// blur; bumping `contentScaleFactor` makes PencilKit render at the effective
-  /// on-screen resolution instead. Driven by the Ground view on zoom-end.
-  func setRenderScale(_ scale: CGFloat) {
-    guard scale != canvasView.contentScaleFactor else { return }
-    canvasView.contentScaleFactor = scale
-    // Also lift the backing layer's contentsScale and force a redraw, so the
-    // change actually re-rasterizes now rather than waiting for an incidental
-    // invalidation.
-    canvasView.layer.contentsScale = scale
-    canvasView.setNeedsDisplay()
-    backgroundImageView.contentScaleFactor = scale
-    backgroundImageView.layer.contentsScale = scale
+  // NOTE: the old `setRenderScale` (bumping `contentScaleFactor`/`contentsScale`
+  // to sharpen zoomed ink) was removed — Apple Dev Forums confirm it does NOT
+  // make PencilKit re-tile. Crisp zoom is handled by the Ground view baking the
+  // zoom into layout on release (`TwozeroHnoteGroundView.bakeZoomIntoLayout`),
+  // which enlarges each page, PLUS `setDisplayScale` below scaling the drawing's
+  // coordinates by the same factor so the ink grows WITH the page (a bare canvas
+  // resize leaves stroke coordinates fixed → ink shrinks relative to the page)
+  // and PencilKit re-renders those enlarged vectors at native resolution = crisp.
+
+  /// Scale the DISPLAYED drawing so it fills the (zoom-enlarged) page. `scale` is
+  /// the Ground view's baked document zoom. The stored files stay at base (1×) —
+  /// only the on-screen coordinates are scaled here; export divides `displayScale`
+  /// back out. Undo history is cleared because its captured drawings are in the
+  /// old coordinate scale and would restore mis-sized strokes after a rescale.
+  func setDisplayScale(_ scale: CGFloat) {
+    guard scale > 0, abs(scale - displayScale) > 0.0001 else { return }
+    let factor = scale / displayScale
+    displayScale = scale
+    if !canvasView.drawing.strokes.isEmpty {
+      suppressDrawingChange = true
+      canvasView.drawing = canvasView.drawing.transformed(
+        using: CGAffineTransform(scaleX: factor, y: factor)
+      )
+      suppressDrawingChange = false
+      canvasView.undoManager?.removeAllActions()
+    }
+    clearLassoSelection()
+  }
+
+  /// Scales a BASE (1×, on-disk) drawing up to the current `displayScale` for
+  /// display, and vice-versa for storage.
+  private func scaledForDisplay(_ base: PKDrawing) -> PKDrawing {
+    guard abs(displayScale - 1) > 0.0001 else { return base }
+    return base.transformed(using: CGAffineTransform(scaleX: displayScale, y: displayScale))
+  }
+
+  private func baseFromDisplay(_ displayed: PKDrawing) -> PKDrawing {
+    guard abs(displayScale - 1) > 0.0001 else { return displayed }
+    return displayed.transformed(using: CGAffineTransform(scaleX: 1 / displayScale, y: 1 / displayScale))
+  }
+
+  /// Sets `canvasView.drawing` from a BASE (1×) drawing, scaled to the current
+  /// `displayScale`. The programmatic set isn't a user edit, so it's suppressed
+  /// from `canvasViewDrawingDidChange`.
+  private func applyBaseDrawing(_ base: PKDrawing) {
+    suppressDrawingChange = true
+    canvasView.drawing = scaledForDisplay(base)
+    suppressDrawingChange = false
   }
 
   /// Live document zoom, pushed down by the Ground view whenever it changes, so
   /// the eraser ring/hit-test can counter-scale and stay a constant on-screen
   /// size (see `effectiveEraserRadius`). Cheap — just stores the value; the next
-  /// eraser move reads it.
+  /// eraser move reads it. This is the LIVE (in-flight pinch) zoom only — the
+  /// baked zoom lives in the drawing's coordinates now (see `setDisplayScale`),
+  /// so at rest this is 1 and the eraser radius is a plain screen-point size.
   func setZoomScale(_ scale: CGFloat) {
     pageZoomScale = scale
   }
@@ -634,8 +829,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// counts a single drawing produces.
   private func strokeHit(_ stroke: PKStroke, near point: CGPoint, radius: CGFloat) -> Bool {
     let radiusSquared = radius * radius
+    // `PKStrokePath` locations are in the stroke's LOCAL space and do NOT include
+    // `stroke.transform` — the scale a zoom bake (`setDisplayScale`) or a
+    // move/resize/duplicate bakes in. Apply it so fetched/transformed strokes
+    // hit-test in the same canvas space as `point` (freshly drawn strokes have an
+    // identity transform, so this is a no-op for them). Without it the eraser only
+    // caught strokes drawn since the last zoom.
+    let transform = stroke.transform
     for strokePoint in stroke.path {
-      let location = strokePoint.location
+      let location = strokePoint.location.applying(transform)
       let dx = location.x - point.x
       let dy = location.y - point.y
       if dx * dx + dy * dy <= radiusSquared {
@@ -651,7 +853,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let point = gesture.location(in: lassoOverlay)
     switch gesture.state {
     case .began:
-      clearLassoSelection()
+      commitAndClearSelection()
       lassoStartPoint = point
       lassoPoints = [point]
       updateLassoPath()
@@ -731,7 +933,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let strokes = canvasView.drawing.strokes
     var indices: Set<Int> = []
     for (index, stroke) in strokes.enumerated() {
-      if stroke.path.contains(where: { path.contains($0.location) }) {
+      // Apply `stroke.transform` to each path point — path locations are in the
+      // stroke's local space and don't include the transform a zoom bake / move /
+      // resize / duplicate carries (same reason as `strokeHit`). Without it the
+      // lasso only captured strokes drawn since the last zoom.
+      let transform = stroke.transform
+      if stroke.path.contains(where: { path.contains($0.location.applying(transform)) }) {
         indices.insert(index)
       }
     }
@@ -751,6 +958,59 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // GoodNotes-style: the floating menu pops up the instant the loop closes,
     // above the selection — no extra tap required (a tap re-presents it).
     presentSelectionEditMenu()
+  }
+
+  /// Runs `body` (a detached `PKDrawing`/`canvasView.drawing` rasterization) with
+  /// the light interface style forced current, so PencilKit doesn't apply its
+  /// light/dark ink adaptation (which turns black ink near-white in Dark Mode).
+  /// The live canvas dodges this via `overrideUserInterfaceStyle = .light`, but a
+  /// standalone `PKDrawing.image(...)` reads the ambient trait collection instead.
+  private static func lightRendered(_ body: () -> UIImage) -> UIImage {
+    var image: UIImage!
+    UITraitCollection(userInterfaceStyle: .light).performAsCurrent { image = body() }
+    return image
+  }
+
+  /// Runs `body` (a whole-page `drawHierarchy` rasterization for a preview/export)
+  /// with the interactive tool chrome hidden — the lasso selection outline, the
+  /// selection box, and the eraser overlay/ring. A preview captured while a lasso
+  /// selection is active (e.g. the save scheduled by moving/recoloring it) would
+  /// otherwise bake the dashed outline + box into the PNG, and thus into the
+  /// exported PDF. Prior `isHidden` state is restored afterward.
+  private func renderingWithoutChrome<T>(_ body: () -> T) -> T {
+    let lassoWasHidden = lassoOverlay.isHidden
+    let boxWasHidden = selectionBoxView.isHidden
+    let eraserWasHidden = eraserOverlay.isHidden
+    lassoOverlay.isHidden = true
+    selectionBoxView.isHidden = true
+    eraserOverlay.isHidden = true
+    defer {
+      lassoOverlay.isHidden = lassoWasHidden
+      selectionBoxView.isHidden = boxWasHidden
+      eraserOverlay.isHidden = eraserWasHidden
+    }
+    return body()
+  }
+
+  /// Safely tears down the current lasso selection on a deselect (tap outside,
+  /// tool switch, or the start of a fresh loop): if a move/resize drag left the
+  /// selected strokes swapped out of `canvasView.drawing` (the transient hide in
+  /// `beginSelectionDrag`/`handleSelectionResizePan`), restore the original
+  /// drawing FIRST so a stray tap can never strand those strokes off-canvas, then
+  /// clear the selection chrome. UIKit always delivers a pan's `.ended`/`.cancelled`
+  /// (which restore on their own), so this is belt-and-suspenders — but it also
+  /// makes finger-tap deselect (`handlePageTap`) and pencil re-lasso consistent.
+  private func commitAndClearSelection() {
+    if let before = selectionDragBeforeDrawing {
+      canvasView.drawing = before
+      selectionDragBeforeDrawing = nil
+      selectionPreviewImageView.isHidden = true
+    }
+    if let before = resizeBeforeDrawing {
+      canvasView.drawing = before
+      resizeBeforeDrawing = nil
+    }
+    clearLassoSelection()
   }
 
   /// Clears any active selection (e.g. when switching tools) without altering
@@ -844,7 +1104,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let selected = strokes.enumerated().filter { selectedStrokeIndices.contains($0.offset) }.map(\.element)
     let remaining = strokes.enumerated().filter { !selectedStrokeIndices.contains($0.offset) }.map(\.element)
 
-    selectionPreviewImageView.image = PKDrawing(strokes: selected).image(from: box, scale: UIScreen.main.scale)
+    // Force light traits when rasterizing: a standalone `PKDrawing.image(...)`
+    // renders under the CURRENT trait collection and, in Dark Mode, applies
+    // PencilKit's light/dark ink adaptation (black → near-white) — the exact
+    // gotcha `canvasView.overrideUserInterfaceStyle = .light` avoids for the
+    // live canvas but which a detached render does NOT inherit. Without this the
+    // dragged strokes flip to white while moving.
+    selectionPreviewImageView.image = Self.lightRendered {
+      PKDrawing(strokes: selected).image(from: box, scale: UIScreen.main.scale)
+    }
     // Place the rasterized strokes at their true position inside the selection
     // box (which may be the looser lassoed region), so the ink doesn't stretch
     // to fill the box or jump when the drag starts.
@@ -896,6 +1164,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Pops the horizontal floating menu above the selection box's top-center.
   private func presentSelectionEditMenu() {
     guard !selectedStrokeIndices.isEmpty || !lassoRegion.isEmpty else { return }
+    editMenuMode = .selection
     let source = CGPoint(x: selectionBoxView.frame.midX, y: selectionBoxView.frame.minY)
     let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: source)
     editMenuInteraction.presentEditMenu(with: config)
@@ -908,16 +1177,23 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     menuFor configuration: UIEditMenuConfiguration,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
-    // Cut/Copy/Delete/Duplicate/Resize/Color operate on captured strokes — only
-    // offered when the lasso actually enclosed some. A bare region still offers
-    // Take Screenshot + Deselect.
+    switch editMenuMode {
+    case .paste: return pasteMenu()
+    case .selection: return selectionMenu()
+    }
+  }
+
+  /// Cut/Copy/Delete/Duplicate/Resize/Color operate on captured strokes — only
+  /// offered when the lasso actually enclosed some. A bare region still offers
+  /// Take Screenshot + Deselect.
+  private func selectionMenu() -> UIMenu {
     let hasStrokes = !selectedStrokeIndices.isEmpty
     var items: [UIMenuElement] = []
     if hasStrokes {
       items.append(UIAction(title: "Cut") { [weak self] _ in
-        self?.copySelectionImage(); self?.deleteSelection()
+        self?.copySelection(); self?.deleteSelection()
       })
-      items.append(UIAction(title: "Copy") { [weak self] _ in self?.copySelectionImage() })
+      items.append(UIAction(title: "Copy") { [weak self] _ in self?.copySelection() })
       items.append(UIAction(title: "Delete", attributes: .destructive) { [weak self] _ in
         self?.deleteSelection()
       })
@@ -930,6 +1206,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // A single flat, inline menu → the horizontal bar (with an automatic "›"
     // overflow when it can't fit every item).
     return UIMenu(options: .displayInline, children: items)
+  }
+
+  private func pasteMenu() -> UIMenu {
+    guard pasteboardHasContent() else {
+      return UIMenu(options: .displayInline, children: [])
+    }
+    return UIMenu(options: .displayInline, children: [
+      UIAction(title: "Paste") { [weak self] _ in self?.pasteFromClipboard() }
+    ])
   }
 
   private func colorSubmenu() -> UIMenu {
@@ -1058,14 +1343,103 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     return PKDrawing(strokes: strokes)
   }
 
-  /// Rasterizes just the selected strokes' bounding box and places it on the
-  /// system clipboard, pastable into any app via the standard iOS paste menu.
-  private func copySelectionImage() {
+  /// Copies the selected strokes to the pasteboard as BOTH a PencilKit drawing
+  /// (UTI `com.apple.pencilkit.drawing` — pastes back here as editable strokes)
+  /// and a rasterized PNG (`public.png` — pastes into other apps, or as an image
+  /// layer here). One pasteboard item, two representations: a Paste right after
+  /// Copy prefers the strokes; an external image-only paste becomes a layer.
+  private func copySelection() {
     guard let box = selectionBoundingBox() else { return }
-    let drawingRect = box.intersection(canvasView.bounds)
-    guard !drawingRect.isEmpty else { return }
-    let image = canvasView.drawing.image(from: drawingRect, scale: UIScreen.main.scale)
-    UIPasteboard.general.image = image
+    let strokes = canvasView.drawing.strokes
+    let selected = strokes.enumerated()
+      .filter { selectedStrokeIndices.contains($0.offset) }
+      .map(\.element)
+    let selectedDrawing = PKDrawing(strokes: selected)
+    // Light traits so copied ink keeps its real color in Dark Mode (see
+    // `beginSelectionDrag` for the standalone-render adaptation gotcha).
+    let image = Self.lightRendered {
+      selectedDrawing.image(from: box, scale: UIScreen.main.scale)
+    }
+    guard let pngData = image.pngData() else { return }
+    let drawingData = selectedDrawing.dataRepresentation()
+    UIPasteboard.general.setItems(
+      [["com.apple.pencilkit.drawing": drawingData, "public.png": pngData]],
+      options: [:]
+    )
+  }
+
+  // MARK: - Paste (finger long-press)
+
+  /// Single-finger long-press anywhere on the page → Paste menu. Finger-only
+  /// (pencil long-press would draw); the page tap (image select/deselect)
+  /// requires this long-press to fail, so a quick tap still selects an image
+  /// while a held press brings up Paste instead.
+  private func setupPasteGesture() {
+    let lp = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteLongPress(_:)))
+    lp.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    addGestureRecognizer(lp)
+    pageTapGesture?.require(toFail: lp)
+  }
+
+  @objc private func handlePasteLongPress(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began, pasteboardHasContent() else { return }
+    let point = gesture.location(in: self)
+    lastPastePoint = point
+    editMenuMode = .paste
+    editMenuInteraction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+  }
+
+  /// `contains(pasteboardTypes:)` does NOT trigger the iOS paste permission
+  /// prompt (direct `.image`/`.data` access does), so gate the menu on this.
+  private func pasteboardHasContent() -> Bool {
+    let pb = UIPasteboard.general
+    let imageTypes = ["public.png", "public.jpeg", "com.apple.uikit.image"]
+    return pb.contains(pasteboardTypes: ["com.apple.pencilkit.drawing"])
+      || pb.contains(pasteboardTypes: imageTypes)
+  }
+
+  private func pasteFromClipboard() {
+    let pb = UIPasteboard.general
+    let point = lastPastePoint
+    if let data = pb.data(forPasteboardType: "com.apple.pencilkit.drawing"),
+       let drawing = try? PKDrawing(data: data) {
+      pasteDrawing(drawing, at: point)
+      return
+    }
+    if let image = pb.image {
+      pasteImage(image, at: point)
+    }
+  }
+
+  /// Appends the pasted drawing's strokes, translated so the bbox top-left
+  /// lands at the tap point — GoodNotes-style "paste at cursor". One undo step.
+  /// Strokes are in display coordinates (same as the live canvas), consistent
+  /// with crisp-zoom's `displayScale` — export divides back to base on save.
+  private func pasteDrawing(_ drawing: PKDrawing, at point: CGPoint) {
+    let before = canvasView.drawing
+    let box = drawing.bounds
+    let delta = CGAffineTransform(translationX: point.x - box.minX, y: point.y - box.minY)
+    let pasted = drawing.transformed(using: delta)
+    let after = PKDrawing(strokes: before.strokes + pasted.strokes)
+    canvasView.drawing = after
+    registerDrawingUndo(from: before, to: after)
+  }
+
+  /// Writes the clipboard image to a temp PNG and asks RN to add it as an image
+  /// layer centered at the tap point (reuses the existing addPageImage path).
+  private func pasteImage(_ image: UIImage, at point: CGPoint) {
+    guard bounds.width > 0, bounds.height > 0, let pngData = image.pngData() else { return }
+    let fileUrl = URL(fileURLWithPath: NSTemporaryDirectory())
+      .appendingPathComponent("hnote_paste_\(UUID().uuidString).png")
+    do {
+      try pngData.write(to: fileUrl, options: .atomic)
+    } catch {
+      return
+    }
+    let aspectRatio = image.size.height / max(image.size.width, 1)
+    let nx = Double(point.x / bounds.width)
+    let ny = Double(point.y / bounds.height)
+    onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
   /// The live Confirm/Cancel screenshot preview, if one is showing. Held so a
@@ -1109,8 +1483,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         guard let layer = view as? ImageLayerView else { continue }
         layer.drawHierarchy(in: layer.frame, afterScreenUpdates: false)
       }
-      // Ink last, so it sits on top (annotation model). GPU-backed, no tree commit.
-      canvasView.drawing.image(from: captureRect, scale: format.scale).draw(in: captureRect)
+      // Ink last, so it sits on top (annotation model). GPU-backed, no tree
+      // commit. Light traits so the ink isn't dark-mode-adapted to white (see
+      // `beginSelectionDrag`).
+      Self.lightRendered {
+        canvasView.drawing.image(from: captureRect, scale: format.scale)
+      }.draw(in: captureRect)
     }
 
     presentScreenshotPreview(image)
@@ -1229,6 +1607,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // MARK: - PKCanvasViewDelegate
 
   public func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+    // Ignore our own programmatic rescales (zoom bake / base-drawing loads) —
+    // only real user edits should schedule a save.
+    guard !suppressDrawingChange else { return }
     onDrawingChanged?()
   }
 
@@ -1237,7 +1618,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func exportDrawing(promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
-      let data = self.canvasView.drawing.dataRepresentation()
+      // Always persist at BASE (1×) scale, independent of the current zoom.
+      let data = self.baseFromDisplay(self.canvasView.drawing).dataRepresentation()
       let base64 = data.base64EncodedString()
       promise.resolve(base64)
     }
@@ -1255,11 +1637,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         return
       }
       let format = UIGraphicsImageRendererFormat()
-      format.scale = CGFloat(scale)
+      // `self.bounds` is the page at `displayScale×` (zoom is baked into layout),
+      // so divide it back out to keep the preview a consistent natural-size image
+      // — pixels = (naturalSize × displayScale) × (scale / displayScale) =
+      // naturalSize × scale, regardless of the current zoom.
+      format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let image = renderer.image { _ in
-        self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+      let image = self.renderingWithoutChrome {
+        renderer.image { _ in
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+        }
       }
       guard let pngData = image.pngData() else {
         promise.reject("ERR_PNG", "Failed to encode PNG")
@@ -1278,7 +1666,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       }
       do {
         let drawing = try PKDrawing(data: data)
-        self.canvasView.drawing = drawing
+        self.applyBaseDrawing(drawing)
         promise.resolve(nil)
       } catch {
         promise.reject("ERR_LOAD", error.localizedDescription)
@@ -1328,7 +1716,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         let drawing = try PKDrawing(data: data)
         DispatchQueue.main.async {
           guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
-          self.canvasView.drawing = drawing
+          // File is BASE (1×); scale to the current display zoom on apply.
+          self.applyBaseDrawing(drawing)
           promise.resolve(nil)
         }
       } catch {
@@ -1340,7 +1729,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func exportDrawingToFile(path: String, promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
-      let data = self.canvasView.drawing.dataRepresentation()
+      // Persist at BASE (1×) scale, independent of the current display zoom.
+      let data = self.baseFromDisplay(self.canvasView.drawing).dataRepresentation()
       let url = BlobLoader.fileURL(fromPathOrUri: path)
       DispatchQueue.global(qos: .userInitiated).async {
         do {
@@ -1361,11 +1751,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         return
       }
       let format = UIGraphicsImageRendererFormat()
-      format.scale = CGFloat(scale)
+      // `self.bounds` is the page at `displayScale×` (zoom is baked into layout),
+      // so divide it back out to keep the preview a consistent natural-size image
+      // — pixels = (naturalSize × displayScale) × (scale / displayScale) =
+      // naturalSize × scale, regardless of the current zoom.
+      format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let image = renderer.image { _ in
-        self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+      let image = self.renderingWithoutChrome {
+        renderer.image { _ in
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+        }
       }
       guard let pngData = image.pngData() else {
         promise.reject("ERR_PNG", "Failed to encode PNG")
@@ -1381,6 +1777,54 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         }
       }
     }
+  }
+}
+
+/// Procedural page template drawn behind the canvas (no PNG asset — crisp at
+/// any zoom because `bakeZoomIntoLayout` enlarges the page and this view's
+/// `draw(_:)` re-rasters at the larger size). "blank"/"dark" paint nothing (the
+/// page's own `backgroundColor` shows); "grid" draws a light-gray square grid;
+/// "lined" draws horizontal rules. A PDF `backgroundUrl` sits above this view
+/// and covers it when present.
+private class TemplateBackgroundView: UIView {
+  var template: String = "blank" { didSet { setNeedsDisplay() } }
+  private let spacing: CGFloat = 28
+  private let lineColor = UIColor(white: 0.84, alpha: 1)
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isUserInteractionEnabled = false
+    contentScaleFactor = UIScreen.main.scale
+  }
+  required init?(coder: NSCoder) { fatalError("TemplateBackgroundView does not support storyboard/XIB instantiation") }
+
+  override func draw(_ rect: CGRect) {
+    switch template {
+    case "grid": drawGrid(in: rect)
+    case "lined": drawLined(in: rect)
+    default: break // blank / dark: page backgroundColor shows
+    }
+  }
+
+  private func drawGrid(in rect: CGRect) {
+    let path = UIBezierPath()
+    var x = spacing
+    while x <= rect.maxX { path.move(to: CGPoint(x: x, y: rect.minY)); path.addLine(to: CGPoint(x: x, y: rect.maxY)); x += spacing }
+    var y = spacing
+    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
+    lineColor.setStroke()
+    path.lineWidth = 1
+    path.stroke()
+  }
+
+  private func drawLined(in rect: CGRect) {
+    let path = UIBezierPath()
+    var y = spacing
+    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
+    lineColor.setStroke()
+    path.lineWidth = 1
+    path.stroke()
   }
 }
 
@@ -1462,6 +1906,10 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   private var handleViews: [ImageHandle: HandleView] = [:]
   private let handleSize: CGFloat = 28
   private var bodyPan: UIPanGestureRecognizer!
+  /// Dashed selection outline, matching the lasso's dashed border
+  /// (`lassoShapeLayer`) rather than a solid `layer.border`. Sized in
+  /// `layoutSubviews`, shown/hidden in `setSelected`.
+  private let selectionBorderLayer = CAShapeLayer()
 
   init(record: HnoteImageRecord) {
     self.imageId = record.id
@@ -1476,6 +1924,12 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
       imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
       imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
+    selectionBorderLayer.fillColor = UIColor.clear.cgColor
+    selectionBorderLayer.strokeColor = UIColor.systemBlue.cgColor
+    selectionBorderLayer.lineWidth = 1.5
+    selectionBorderLayer.lineDashPattern = [4, 3]
+    selectionBorderLayer.isHidden = true
+    layer.addSublayer(selectionBorderLayer)
     setupGestures()
     setupSelectionHandles()
   }
@@ -1560,6 +2014,13 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    // No implicit position/path animation so the dashed outline tracks a live
+    // resize tightly instead of easing behind the bounds change.
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    selectionBorderLayer.frame = bounds
+    selectionBorderLayer.path = UIBezierPath(rect: bounds).cgPath
+    CATransaction.commit()
     for (kind, view) in handleViews {
       view.center = CGPoint(x: bounds.width * kind.unitPoint.x, y: bounds.height * kind.unitPoint.y)
     }
@@ -1597,8 +2058,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   func setSelected(_ selected: Bool) {
     guard isSelected != selected else { return }
     isSelected = selected
-    layer.borderWidth = selected ? 2 : 0
-    layer.borderColor = UIColor.systemBlue.cgColor
+    // Dashed outline (matches the lasso selection), not a solid CALayer border.
+    selectionBorderLayer.isHidden = !selected
     for handle in handleViews.values { handle.isHidden = !selected }
   }
 

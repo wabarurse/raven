@@ -24,7 +24,10 @@
       "@hnote-engine/*": ["../shared/hnoteEngine/src/*"],
       "react": ["node_modules/@types/react"],
       "react/jsx-runtime": ["node_modules/@types/react/jsx-runtime"],
-      "@tanstack/react-query": ["node_modules/@tanstack/react-query"]
+      "@tanstack/react-query": ["node_modules/@tanstack/react-query"],
+      "strata-editor": ["node_modules/strata-editor"],
+      "@codemirror/*": ["node_modules/@codemirror/*"],
+      "@lezer/*": ["node_modules/@lezer/*"]
     }
   }
 }

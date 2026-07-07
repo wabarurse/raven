@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Sharing from 'expo-sharing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   AppState,
@@ -27,6 +28,7 @@ import {
   useHnote,
   useHnotePages,
   useImportPdf,
+  useSetPageTemplate,
   useUpdateHnote,
   useUpdatePageImage,
   useUploadPageDrawing,
@@ -44,6 +46,7 @@ import {
   PAGE_ASPECT_RATIO,
   PAGE_GAP,
   PAGE_MARGIN,
+  PAGE_TEMPLATES,
   PDF_IMPORT_DPI,
   STROKE_WIDTHS,
 } from './constants'
@@ -57,13 +60,14 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
   const uploadPageDrawing = useUploadPageDrawing(hnoteId)
   const updateHnote = useUpdateHnote()
   const importPdf = useImportPdf(hnoteId)
+  const setPageTemplate = useSetPageTemplate(hnoteId)
 
   const [tool, setTool] = useState<HnoteGroundTool>('pen')
   const [color, setColor] = useState(COLORS[0].hex)
   const [strokeWidth, setStrokeWidth] = useState(STROKE_WIDTHS[1].value)
   const [activePageId, setActivePageId] = useState<string | null>(null)
   const [activePageIndex, setActivePageIndex] = useState(0)
-  const addPageImage = useAddPageImage(hnoteId, activePageId ?? '')
+  const addPageImage = useAddPageImage(hnoteId)
   const updatePageImage = useUpdatePageImage(hnoteId, activePageId ?? '')
   // The delete event carries its own pageId; the local mutation only needs
   // the imageId (hnoteId is just the invalidation key).
@@ -82,7 +86,6 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
   }
 
   const groundRef = useRef<HnoteGroundViewRef>(null)
-  const loadedPageIds = useRef(new Set<string>())
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const requestedFirstPage = useRef(false)
   const creatingOverscrollPage = useRef(false)
@@ -91,7 +94,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
   useEffect(() => {
     if (!pages || pages.length > 0 || requestedFirstPage.current) return
     requestedFirstPage.current = true
-    createPage.mutate()
+    createPage.mutate('blank')
   }, [pages, createPage])
 
   // Default to the first page once the list loads.
@@ -100,23 +103,12 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
     setActivePageId(pages[0].id)
   }, [activePageId, pages])
 
-  // Load each page's existing drawing into the native Ground view once, when
-  // both the page list and the Ground ref are available. Drawings are local
-  // files now — the native side reads them directly, nothing crosses the
-  // bridge but the path.
-  useEffect(() => {
-    if (!pages) return
-    for (const page of pages) {
-      if (!page.drawingUrl || loadedPageIds.current.has(page.id)) continue
-      const ground = groundRef.current
-      if (!ground) continue
-      loadedPageIds.current.add(page.id)
-      ground.loadDrawingFromFile(page.id, page.drawingUrl).catch((err) => {
-        console.warn('Failed to load page drawing', err)
-        loadedPageIds.current.delete(page.id)
-      })
-    }
-  })
+  // Each page's saved drawing is now loaded and rendered NATIVELY as part of the
+  // `pages` prop (`drawingUrl` → `HnotePageView.setDrawingUrl`), so strokes are
+  // on screen the instant the page paints. The old imperative
+  // `ground.loadDrawingFromFile(...)` pre-load loop raced native page-view
+  // creation (rejected until `setPages` had built the view, then retried), so
+  // the drawing only landed after a later relayout — often the first touch.
 
   const savePage = useCallback(
     async (pageId: string) => {
@@ -209,8 +201,9 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
     if (!pages || pages.length === 0 || creatingOverscrollPage.current) return
     creatingOverscrollPage.current = true
     const newIndex = pages.length
+    const template = pages.find((p) => p.id === activePageId)?.template ?? 'blank'
     createPage
-      .mutateAsync()
+      .mutateAsync(template)
       .then((page) => {
         setActivePageId(page.id)
         setActivePageIndex(newIndex)
@@ -268,10 +261,30 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
     const y = 0.5 - height / 2
 
     try {
-      await addPageImage.mutateAsync({ srcUri: asset.uri, x, y, width, height })
+      await addPageImage.mutateAsync({ pageId: activePageId, srcUri: asset.uri, x, y, width, height })
     } catch (err) {
       console.error('Add image failed', err)
       Alert.alert('Add image failed', 'Could not add this image.')
+    }
+  }
+
+  async function handlePasteImage(event: {
+    nativeEvent: { pageId: string; path: string; aspectRatio: number; x: number; y: number }
+  }) {
+    const { pageId, path, aspectRatio, x, y } = event.nativeEvent
+    const width = DEFAULT_IMAGE_WIDTH_FRACTION
+    const height = width * PAGE_ASPECT_RATIO * aspectRatio
+    try {
+      await addPageImage.mutateAsync({
+        pageId,
+        srcUri: path,
+        x: x - width / 2,
+        y: y - height / 2,
+        width,
+        height,
+      })
+    } catch (err) {
+      console.error('Paste image failed', err)
     }
   }
 
@@ -322,11 +335,23 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          loadedPageIds.current.delete(pageId)
           deletePage.mutate(pageId)
         },
       },
     ])
+  }
+
+  function handlePickTemplate() {
+    if (!activePageId) return
+    const labels = PAGE_TEMPLATES.map((t) => t.label)
+    const options = [...labels, 'Cancel']
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options, cancelButtonIndex: options.length - 1, title: 'Page Template' },
+      (buttonIndex) => {
+        const tpl = PAGE_TEMPLATES[buttonIndex]
+        if (tpl) setPageTemplate.mutate({ pageId: activePageId, template: tpl.value })
+      },
+    )
   }
 
   // Stable identity — avoids redundant native Auto Layout constraint rebuilds
@@ -337,6 +362,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
         id: p.id,
         drawingUrl: p.drawingUrl,
         backgroundUrl: p.backgroundUrl,
+        template: p.template,
         images: p.images,
       })),
     [pages],
@@ -473,6 +499,9 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
             <TouchableOpacity style={styles.toolBtn} onPress={handleAddImage}>
               <Text style={styles.toolBtnText}>🖼 Add Image</Text>
             </TouchableOpacity>
+            <TouchableOpacity style={styles.toolBtn} onPress={handlePickTemplate}>
+              <Text style={styles.toolBtnText}>▦ Template</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.toolBtn} onPress={() => setPageManagerOpen(true)}>
               <Text style={styles.toolBtnText}>▦ Pages</Text>
             </TouchableOpacity>
@@ -486,6 +515,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
       <PageManagerModal
         hnoteId={hnoteId}
         pages={pages ?? []}
+        activePageTemplate={pages?.find((p) => p.id === activePageId)?.template ?? 'blank'}
         visible={pageManagerOpen}
         onClose={() => setPageManagerOpen(false)}
         onJumpToPage={(index) => groundRef.current?.scrollToPage(index)}
@@ -514,6 +544,7 @@ export function HnoteEngine({ hnoteId, renderLinkPicker }: HnoteEngineProps) {
         onImageTransformChanged={handleImageTransformChanged}
         onSelectionScreenshot={(e) => handleSelectionScreenshot(e.nativeEvent.path)}
         onImageDeleteRequested={(e) => deletePageImage.mutate(e.nativeEvent.imageId)}
+        onPasteImage={handlePasteImage}
         style={styles.groundContainer}
       />
     </SafeAreaView>

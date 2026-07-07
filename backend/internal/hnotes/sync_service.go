@@ -33,6 +33,7 @@ type SyncPage struct {
 	HasDrawing    bool      `json:"hasDrawing"`
 	HasPreview    bool      `json:"hasPreview"`
 	HasBackground bool      `json:"hasBackground"`
+	Template      string    `json:"template"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
@@ -195,17 +196,22 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 			k := backgroundKey(p.HnoteID, p.ID)
 			background = &k
 		}
+		template := p.Template
+		if template == "" {
+			template = "blank"
+		}
 		// hnote_id in the update covers pages moved between documents.
 		_, err := tx.Exec(ctx, `
-			INSERT INTO hnote_pages (id, hnote_id, position, drawing_key, preview_key, background_key, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO hnote_pages (id, hnote_id, position, drawing_key, preview_key, background_key, template, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (id) DO UPDATE SET
 				hnote_id = EXCLUDED.hnote_id,
 				position = EXCLUDED.position,
 				drawing_key = EXCLUDED.drawing_key,
 				preview_key = EXCLUDED.preview_key,
-				background_key = EXCLUDED.background_key`,
-			p.ID, p.HnoteID, p.Position, drawing, preview, background, p.CreatedAt, p.UpdatedAt,
+				background_key = EXCLUDED.background_key,
+				template = EXCLUDED.template`,
+			p.ID, p.HnoteID, p.Position, drawing, preview, background, template, p.CreatedAt, p.UpdatedAt,
 		)
 		if err != nil {
 			return SyncPushResponse{}, shared.DBError(err)

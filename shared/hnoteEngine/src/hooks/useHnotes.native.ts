@@ -91,7 +91,9 @@ export function useCreateHnotePage(hnoteId: string) {
   const qc = useQueryClient()
   return useMutation({
     // Appends at the end; positional inserts go through repo.createPage directly.
-    mutationFn: async (): Promise<HnotePage> => repo.createPage(hnoteId),
+    // A template may be passed to inherit the active page's template.
+    mutationFn: async (template?: string): Promise<HnotePage> =>
+      repo.createPage(hnoteId, undefined, template),
     onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
   })
 }
@@ -126,8 +128,9 @@ export function useUploadPageDrawing(hnoteId: string) {
       repo.savePageDrawing(pageId, drawingTmpUri, previewTmpUri)
     },
     onSuccess: () => {
-      // Safe mid-drawing: the engine loads each page's drawing only once
-      // (loadedPageIds), so a pages refetch never reloads the canvas.
+      // Safe mid-drawing: the native page loads its drawing only into an EMPTY
+      // canvas and only once per drawingUrl (see HnotePageView.setDrawingUrl),
+      // so a pages refetch never reloads/stomps the live canvas.
       qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) })
       qc.invalidateQueries({ queryKey: hnoteKeys.all }) // cover preview
     },
@@ -155,10 +158,21 @@ export function useImportPdf(hnoteId: string) {
   })
 }
 
-export function useAddPageImage(hnoteId: string, pageId: string) {
+/** Set the page's procedural background template (blank/dark/grid/lined). */
+export function useSetPageTemplate(hnoteId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ pageId, template }: { pageId: string; template: string }) =>
+      repo.setPageTemplate(pageId, template),
+    onSuccess: () => qc.invalidateQueries({ queryKey: hnoteKeys.pages(hnoteId) }),
+  })
+}
+
+export function useAddPageImage(hnoteId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({
+      pageId,
       srcUri,
       x,
       y,
@@ -166,6 +180,7 @@ export function useAddPageImage(hnoteId: string, pageId: string) {
       height,
       rotation,
     }: {
+      pageId: string
       srcUri: string
       x: number
       y: number

@@ -31,6 +31,7 @@ type PageRow = {
   drawing_path: string | null
   preview_path: string | null
   background_path: string | null
+  template: string
   created_at: string
   updated_at: string
 }
@@ -88,6 +89,7 @@ function toPage(row: PageRow, images: HnotePageImage[]): HnotePage {
     backgroundUrl: row.background_path
       ? blobs.blobUrl(row.background_path, row.created_at)
       : null,
+    template: row.template ?? 'blank',
     images,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -236,7 +238,7 @@ function refreshCoverPreview(hnoteId: string): void {
   )
 }
 
-export function createPage(hnoteId: string, atPosition?: number): HnotePage {
+export function createPage(hnoteId: string, atPosition?: number, template?: string): HnotePage {
   const db = getDb()
   const id = randomUUID()
   const ts = now()
@@ -256,10 +258,11 @@ export function createPage(hnoteId: string, atPosition?: number): HnotePage {
       )
     }
     db.runSync(
-      'INSERT INTO hnote_pages (id, hnote_id, position, created_at, updated_at, dirty) VALUES (?, ?, ?, ?, ?, 1)',
+      'INSERT INTO hnote_pages (id, hnote_id, position, template, created_at, updated_at, dirty) VALUES (?, ?, ?, ?, ?, ?, 1)',
       id,
       hnoteId,
       position,
+      template ?? 'blank',
       ts,
       ts,
     )
@@ -319,6 +322,18 @@ export function setPageBackground(pageId: string, srcUri: string): void {
   getDb().runSync(
     'UPDATE hnote_pages SET background_path = ?, updated_at = ?, dirty = 1, background_dirty = 1 WHERE id = ?',
     backgroundPath,
+    now(),
+    pageId,
+  )
+}
+
+/** Set the page's procedural background template (blank/dark/grid/lined). */
+export function setPageTemplate(pageId: string, template: string): void {
+  const row = getPageRow(pageId)
+  if (!row) return
+  getDb().runSync(
+    'UPDATE hnote_pages SET template = ?, updated_at = ?, dirty = 1 WHERE id = ?',
+    template,
     now(),
     pageId,
   )
@@ -441,11 +456,12 @@ export function duplicatePages(hnoteId: string, pageIds: string[]): void {
       const backgroundPath = copy(source.background_path, blobs.backgroundRel(hnoteId, newId))
 
       db.runSync(
-        `INSERT INTO hnote_pages (id, hnote_id, position, drawing_path, preview_path, background_path, created_at, updated_at, dirty, drawing_dirty, background_dirty)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        `INSERT INTO hnote_pages (id, hnote_id, position, template, drawing_path, preview_path, background_path, created_at, updated_at, dirty, drawing_dirty, background_dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         newId,
         hnoteId,
         source.position + 1,
+        source.template ?? 'blank',
         drawingPath,
         previewPath,
         backgroundPath,

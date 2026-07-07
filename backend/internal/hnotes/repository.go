@@ -41,6 +41,7 @@ type HnotePageRow struct {
 	DrawingKey    *string
 	PreviewKey    *string
 	BackgroundKey *string
+	Template      string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -89,13 +90,13 @@ func scanHnoteRow(row pgx.Row) (HnoteRow, error) {
 	return h, err
 }
 
-const hnotePageColumns = "id, hnote_id, position, drawing_key, preview_key, background_key, created_at, updated_at"
+const hnotePageColumns = "id, hnote_id, position, drawing_key, preview_key, background_key, template, created_at, updated_at"
 
 func scanHnotePageRow(row pgx.Row) (HnotePageRow, error) {
 	var p HnotePageRow
 	err := row.Scan(
 		&p.ID, &p.HnoteID, &p.Position,
-		&p.DrawingKey, &p.PreviewKey, &p.BackgroundKey, &p.CreatedAt, &p.UpdatedAt,
+		&p.DrawingKey, &p.PreviewKey, &p.BackgroundKey, &p.Template, &p.CreatedAt, &p.UpdatedAt,
 	)
 	return p, err
 }
