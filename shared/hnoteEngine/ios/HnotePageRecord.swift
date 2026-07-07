@@ -31,6 +31,11 @@ internal struct HnotePageRecord: Record {
   /// moment the page paints, instead of a later imperative RN round-trip.
   @Field var drawingUrl: String = ""
 
+  /// Procedural page template: "blank" | "dark" | "grid" | "lined". Ignored
+  /// when `backgroundUrl` (a PDF import) is set — the imported page covers it.
+  /// Drawn natively by `TemplateBackgroundView` (no PNG asset, crisp at any zoom).
+  @Field var template: String = "blank"
+
   /// Movable/resizable image layers on this page. RN always sends an array (empty
   /// when there are none), so no nullability footgun here.
   @Field var images: [HnoteImageRecord] = []

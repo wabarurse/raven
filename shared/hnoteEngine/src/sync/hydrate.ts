@@ -29,6 +29,7 @@ type SnapshotPage = {
   drawingUrl: string | null
   previewUrl: string | null
   backgroundUrl: string | null
+  template: string
   images: SnapshotImage[]
   createdAt: string
   updatedAt: string
@@ -109,14 +110,15 @@ async function hydrateHnote(h: SnapshotHnote): Promise<void> {
       const paths = pagePaths.get(page.id)!
       db.runSync(
         `INSERT OR IGNORE INTO hnote_pages
-           (id, hnote_id, position, drawing_path, preview_path, background_path, created_at, updated_at, dirty, drawing_dirty, background_dirty)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)`,
+           (id, hnote_id, position, drawing_path, preview_path, background_path, template, created_at, updated_at, dirty, drawing_dirty, background_dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)`,
         page.id,
         h.id,
         page.position,
         paths.drawing,
         paths.preview,
         paths.background,
+        page.template ?? 'blank',
         page.createdAt,
         page.updatedAt,
       )

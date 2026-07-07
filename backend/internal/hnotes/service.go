@@ -41,6 +41,7 @@ type HnotePage struct {
 	DrawingURL    *string          `json:"drawingUrl"`
 	PreviewURL    *string          `json:"previewUrl"`
 	BackgroundURL *string          `json:"backgroundUrl"`
+	Template      string           `json:"template"`
 	Images        []HnotePageImage `json:"images"`
 	CreatedAt     time.Time        `json:"createdAt"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
@@ -170,6 +171,7 @@ func (s *service) pagesToDTOs(ctx context.Context, rows []HnotePageRow) ([]Hnote
 			ID:        row.ID,
 			HnoteID:   row.HnoteID,
 			Position:  row.Position,
+			Template:  row.Template,
 			Images:    []HnotePageImage{},
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,

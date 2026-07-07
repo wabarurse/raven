@@ -33,6 +33,9 @@ export type HnotePage = {
   drawingUrl: string | null
   previewUrl: string | null
   backgroundUrl: string | null
+  /** Page template rendered procedurally behind the canvas: 'blank' | 'dark' |
+   * 'grid' | 'lined'. Ignored when backgroundUrl (PDF import) is set. */
+  template: string
   images: HnotePageImage[]
   createdAt: string
   updatedAt: string

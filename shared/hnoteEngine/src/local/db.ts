@@ -62,6 +62,10 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2 — per-page template (blank white / blank dark / grid / lined).
+  `
+  ALTER TABLE hnote_pages ADD COLUMN template TEXT NOT NULL DEFAULT 'blank';
+  `,
 ]
 
 let db: SQLiteDatabase | null = null

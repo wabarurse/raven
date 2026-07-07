@@ -26,6 +26,23 @@ private class MenulessCanvasView: PKCanvasView {
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     return false
   }
+
+  // PKCanvasView adds its edit-menu interaction lazily (and re-adds it when it
+  // becomes first responder), so `canPerformAction → false` alone doesn't kill
+  // the iOS 16+ "Select All / Insert Space" menu. Refuse the interaction at the
+  // source so it can never register/present. The page-level
+  // `UIEditMenuInteraction` owns all context menus here (lasso selection + Paste).
+  override func addInteraction(_ interaction: UIInteraction) {
+    if interaction is UIEditMenuInteraction { return }
+    super.addInteraction(interaction)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    for gr in gestureRecognizers ?? [] where gr is UILongPressGestureRecognizer {
+      gr.isEnabled = false
+    }
+  }
 }
 
 /// One page's drawing surface — extracted from the original standalone
@@ -41,6 +58,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   let pageId: String
 
   private let backgroundImageView = UIImageView()
+  private let templateBackgroundView = TemplateBackgroundView()
+  private var currentTemplate = "blank"
   private let canvasView = MenulessCanvasView()
   private let eraserOverlay = UIView()
   /// The whole-stroke eraser's collision radius in SCREEN points — the size the
@@ -150,18 +169,38 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// active tool back to the pen (GoodNotes-style).
   var onEraserStrokeEnded: (() -> Void)?
 
+  /// Fired when a long-press Paste inserts a clipboard IMAGE — forwarded up to
+  /// RN as `onPasteImage({pageId, path, aspectRatio, x, y})` so RN can add it as
+  /// an image layer via `addPageImage`. Pasted PencilKit strokes are appended
+  /// directly here (no RN round trip). `aspectRatio` = height/width; `x`/`y` are
+  /// normalized 0..1 page fractions at the tap point (the layer's center).
+  var onPasteImage: ((String, Double, Double, Double) -> Void)?
+
+  private var pageTapGesture: UITapGestureRecognizer?
+
+  // Edit-menu mode: the shared `editMenuInteraction` presents either the lasso
+  // selection menu or the Paste menu, distinguished by this flag set just
+  // before `presentEditMenu`.
+  private enum EditMenuMode { case selection, paste }
+  private var editMenuMode: EditMenuMode = .selection
+  /// Page-space point of the finger long-press that opened the Paste menu — the
+  /// pasted strokes' bbox top-left / image center lands there.
+  private var lastPastePoint: CGPoint = .zero
+
   private var lassoStartPoint: CGPoint = .zero
 
   init(pageId: String) {
     self.pageId = pageId
     super.init(frame: .zero)
     backgroundColor = .white
+    setupTemplateBackground()
     setupBackgroundImageView()
     setupCanvas()
     setupEraserOverlay()
     setupLassoOverlay()
     setupSelectionBox()
     setupPageTapGesture()
+    setupPasteGesture()
     setupUndoGesture()
     addInteraction(editMenuInteraction)
     applyTool()
@@ -188,6 +227,32 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// finger double-tap) — same effect as `undoDrawing(promise:)`.
   func performUndo() {
     canvasView.undoManager?.undo()
+  }
+
+  /// The procedural page template (grid/lined/blank/dark) — the bottom-most
+  /// layer, below the PDF-import backdrop and the canvas. Never interactive.
+  /// With crisp-zoom's `bakeZoomIntoLayout` enlarging the page on zoom-release,
+  /// this view's `draw(_:)` re-rasters at the larger size → lines stay crisp
+  /// (no `setRenderScale` needed). A PDF `backgroundUrl` covers it entirely.
+  private func setupTemplateBackground() {
+    templateBackgroundView.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(templateBackgroundView)
+    NSLayoutConstraint.activate([
+      templateBackgroundView.topAnchor.constraint(equalTo: topAnchor),
+      templateBackgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      templateBackgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      templateBackgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  /// Sets the procedural page template and the page's base fill color. "dark"
+  /// paints a dark page (pick a light pen to write on it); the others are white.
+  func setTemplate(_ template: String) {
+    let t = template.isEmpty ? "blank" : template
+    guard t != currentTemplate else { return }
+    currentTemplate = t
+    backgroundColor = (t == "dark") ? UIColor(white: 0.11, alpha: 1) : .white
+    templateBackgroundView.template = t
   }
 
   /// The PDF-import backdrop, when present — sits behind the canvas and is
@@ -392,6 +457,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     tap.cancelsTouchesInView = false
     tap.delegate = self
     addGestureRecognizer(tap)
+    pageTapGesture = tap
   }
 
   /// Finger tap on the page: unselected images sit BELOW the canvas (so ink
@@ -1098,6 +1164,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Pops the horizontal floating menu above the selection box's top-center.
   private func presentSelectionEditMenu() {
     guard !selectedStrokeIndices.isEmpty || !lassoRegion.isEmpty else { return }
+    editMenuMode = .selection
     let source = CGPoint(x: selectionBoxView.frame.midX, y: selectionBoxView.frame.minY)
     let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: source)
     editMenuInteraction.presentEditMenu(with: config)
@@ -1110,16 +1177,23 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     menuFor configuration: UIEditMenuConfiguration,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
-    // Cut/Copy/Delete/Duplicate/Resize/Color operate on captured strokes — only
-    // offered when the lasso actually enclosed some. A bare region still offers
-    // Take Screenshot + Deselect.
+    switch editMenuMode {
+    case .paste: return pasteMenu()
+    case .selection: return selectionMenu()
+    }
+  }
+
+  /// Cut/Copy/Delete/Duplicate/Resize/Color operate on captured strokes — only
+  /// offered when the lasso actually enclosed some. A bare region still offers
+  /// Take Screenshot + Deselect.
+  private func selectionMenu() -> UIMenu {
     let hasStrokes = !selectedStrokeIndices.isEmpty
     var items: [UIMenuElement] = []
     if hasStrokes {
       items.append(UIAction(title: "Cut") { [weak self] _ in
-        self?.copySelectionImage(); self?.deleteSelection()
+        self?.copySelection(); self?.deleteSelection()
       })
-      items.append(UIAction(title: "Copy") { [weak self] _ in self?.copySelectionImage() })
+      items.append(UIAction(title: "Copy") { [weak self] _ in self?.copySelection() })
       items.append(UIAction(title: "Delete", attributes: .destructive) { [weak self] _ in
         self?.deleteSelection()
       })
@@ -1132,6 +1206,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // A single flat, inline menu → the horizontal bar (with an automatic "›"
     // overflow when it can't fit every item).
     return UIMenu(options: .displayInline, children: items)
+  }
+
+  private func pasteMenu() -> UIMenu {
+    guard pasteboardHasContent() else {
+      return UIMenu(options: .displayInline, children: [])
+    }
+    return UIMenu(options: .displayInline, children: [
+      UIAction(title: "Paste") { [weak self] _ in self?.pasteFromClipboard() }
+    ])
   }
 
   private func colorSubmenu() -> UIMenu {
@@ -1260,18 +1343,103 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     return PKDrawing(strokes: strokes)
   }
 
-  /// Rasterizes just the selected strokes' bounding box and places it on the
-  /// system clipboard, pastable into any app via the standard iOS paste menu.
-  private func copySelectionImage() {
+  /// Copies the selected strokes to the pasteboard as BOTH a PencilKit drawing
+  /// (UTI `com.apple.pencilkit.drawing` — pastes back here as editable strokes)
+  /// and a rasterized PNG (`public.png` — pastes into other apps, or as an image
+  /// layer here). One pasteboard item, two representations: a Paste right after
+  /// Copy prefers the strokes; an external image-only paste becomes a layer.
+  private func copySelection() {
     guard let box = selectionBoundingBox() else { return }
-    let drawingRect = box.intersection(canvasView.bounds)
-    guard !drawingRect.isEmpty else { return }
+    let strokes = canvasView.drawing.strokes
+    let selected = strokes.enumerated()
+      .filter { selectedStrokeIndices.contains($0.offset) }
+      .map(\.element)
+    let selectedDrawing = PKDrawing(strokes: selected)
     // Light traits so copied ink keeps its real color in Dark Mode (see
     // `beginSelectionDrag` for the standalone-render adaptation gotcha).
     let image = Self.lightRendered {
-      canvasView.drawing.image(from: drawingRect, scale: UIScreen.main.scale)
+      selectedDrawing.image(from: box, scale: UIScreen.main.scale)
     }
-    UIPasteboard.general.image = image
+    guard let pngData = image.pngData() else { return }
+    let drawingData = selectedDrawing.dataRepresentation()
+    UIPasteboard.general.setItems(
+      [["com.apple.pencilkit.drawing": drawingData, "public.png": pngData]],
+      options: [:]
+    )
+  }
+
+  // MARK: - Paste (finger long-press)
+
+  /// Single-finger long-press anywhere on the page → Paste menu. Finger-only
+  /// (pencil long-press would draw); the page tap (image select/deselect)
+  /// requires this long-press to fail, so a quick tap still selects an image
+  /// while a held press brings up Paste instead.
+  private func setupPasteGesture() {
+    let lp = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteLongPress(_:)))
+    lp.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    addGestureRecognizer(lp)
+    pageTapGesture?.require(toFail: lp)
+  }
+
+  @objc private func handlePasteLongPress(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began, pasteboardHasContent() else { return }
+    let point = gesture.location(in: self)
+    lastPastePoint = point
+    editMenuMode = .paste
+    editMenuInteraction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+  }
+
+  /// `contains(pasteboardTypes:)` does NOT trigger the iOS paste permission
+  /// prompt (direct `.image`/`.data` access does), so gate the menu on this.
+  private func pasteboardHasContent() -> Bool {
+    let pb = UIPasteboard.general
+    let imageTypes = ["public.png", "public.jpeg", "com.apple.uikit.image"]
+    return pb.contains(pasteboardTypes: ["com.apple.pencilkit.drawing"])
+      || pb.contains(pasteboardTypes: imageTypes)
+  }
+
+  private func pasteFromClipboard() {
+    let pb = UIPasteboard.general
+    let point = lastPastePoint
+    if let data = pb.data(forPasteboardType: "com.apple.pencilkit.drawing"),
+       let drawing = try? PKDrawing(data: data) {
+      pasteDrawing(drawing, at: point)
+      return
+    }
+    if let image = pb.image {
+      pasteImage(image, at: point)
+    }
+  }
+
+  /// Appends the pasted drawing's strokes, translated so the bbox top-left
+  /// lands at the tap point — GoodNotes-style "paste at cursor". One undo step.
+  /// Strokes are in display coordinates (same as the live canvas), consistent
+  /// with crisp-zoom's `displayScale` — export divides back to base on save.
+  private func pasteDrawing(_ drawing: PKDrawing, at point: CGPoint) {
+    let before = canvasView.drawing
+    let box = drawing.bounds
+    let delta = CGAffineTransform(translationX: point.x - box.minX, y: point.y - box.minY)
+    let pasted = drawing.transformed(using: delta)
+    let after = PKDrawing(strokes: before.strokes + pasted.strokes)
+    canvasView.drawing = after
+    registerDrawingUndo(from: before, to: after)
+  }
+
+  /// Writes the clipboard image to a temp PNG and asks RN to add it as an image
+  /// layer centered at the tap point (reuses the existing addPageImage path).
+  private func pasteImage(_ image: UIImage, at point: CGPoint) {
+    guard bounds.width > 0, bounds.height > 0, let pngData = image.pngData() else { return }
+    let fileUrl = URL(fileURLWithPath: NSTemporaryDirectory())
+      .appendingPathComponent("hnote_paste_\(UUID().uuidString).png")
+    do {
+      try pngData.write(to: fileUrl, options: .atomic)
+    } catch {
+      return
+    }
+    let aspectRatio = image.size.height / max(image.size.width, 1)
+    let nx = Double(point.x / bounds.width)
+    let ny = Double(point.y / bounds.height)
+    onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
   /// The live Confirm/Cancel screenshot preview, if one is showing. Held so a
@@ -1609,6 +1777,54 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         }
       }
     }
+  }
+}
+
+/// Procedural page template drawn behind the canvas (no PNG asset — crisp at
+/// any zoom because `bakeZoomIntoLayout` enlarges the page and this view's
+/// `draw(_:)` re-rasters at the larger size). "blank"/"dark" paint nothing (the
+/// page's own `backgroundColor` shows); "grid" draws a light-gray square grid;
+/// "lined" draws horizontal rules. A PDF `backgroundUrl` sits above this view
+/// and covers it when present.
+private class TemplateBackgroundView: UIView {
+  var template: String = "blank" { didSet { setNeedsDisplay() } }
+  private let spacing: CGFloat = 28
+  private let lineColor = UIColor(white: 0.84, alpha: 1)
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isUserInteractionEnabled = false
+    contentScaleFactor = UIScreen.main.scale
+  }
+  required init?(coder: NSCoder) { fatalError("TemplateBackgroundView does not support storyboard/XIB instantiation") }
+
+  override func draw(_ rect: CGRect) {
+    switch template {
+    case "grid": drawGrid(in: rect)
+    case "lined": drawLined(in: rect)
+    default: break // blank / dark: page backgroundColor shows
+    }
+  }
+
+  private func drawGrid(in rect: CGRect) {
+    let path = UIBezierPath()
+    var x = spacing
+    while x <= rect.maxX { path.move(to: CGPoint(x: x, y: rect.minY)); path.addLine(to: CGPoint(x: x, y: rect.maxY)); x += spacing }
+    var y = spacing
+    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
+    lineColor.setStroke()
+    path.lineWidth = 1
+    path.stroke()
+  }
+
+  private func drawLined(in rect: CGRect) {
+    let path = UIBezierPath()
+    var y = spacing
+    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
+    lineColor.setStroke()
+    path.lineWidth = 1
+    path.stroke()
   }
 }
 

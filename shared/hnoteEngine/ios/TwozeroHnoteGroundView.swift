@@ -40,6 +40,18 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   var minZoom: CGFloat = 0.5 { didSet { updateZoomBounds() } }
   var maxZoom: CGFloat = 5.0 { didSet { updateZoomBounds() } }
 
+  /// Fixed base content width = the screen's SMALLER dimension, so the page is
+  /// the SAME width in portrait and landscape. The page must NOT resize on
+  /// rotation: PencilKit strokes are absolute coordinates, so a page that
+  /// narrows on landscape→portrait clips ink beyond the new right/bottom edge.
+  /// `committedZoom` (crisp-zoom bake) multiplies this on top, so zoom still
+  /// enlarges the layout — only the rotation base is stable. (min is stable
+  /// across rotations; the live `bounds.width` is NOT.)
+  private var stableContentWidth: CGFloat {
+    let s = UIScreen.main.bounds
+    return min(s.width, s.height)
+  }
+
   private var activePageIndex = -1
   private var didTriggerOverscrollCreate = false
   // Set while the pull is past the threshold AND the finger is still down;
@@ -100,6 +112,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onSelectionScreenshot = EventDispatcher()
   let onImageDeleteRequested = EventDispatcher()
   let onRequestPenTool = EventDispatcher()
+  let onPasteImage = EventDispatcher()
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -312,8 +325,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// constraint, not editing it.
   private func rebuildContentWidthConstraint() {
     contentWidthConstraint?.isActive = false
+    // Stable base (screen min, rotation-invariant) × baked zoom — NOT the live
+    // `bounds.width`, which swaps on rotation and would clip absolute-coord ink.
     let constraint = contentView.widthAnchor.constraint(
-      equalTo: scrollView.frameLayoutGuide.widthAnchor, multiplier: committedZoom
+      equalToConstant: stableContentWidth * committedZoom
     )
     constraint.isActive = true
     contentWidthConstraint = constraint
@@ -362,12 +377,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard bounds.width > 0 else { return .zero }
     let liveZoom = scrollView.zoomScale
     guard !orderedPageIds.isEmpty else {
-      return CGSize(width: bounds.width * committedZoom * liveZoom, height: bounds.height * liveZoom)
+      return CGSize(width: stableContentWidth * committedZoom * liveZoom, height: bounds.height * liveZoom)
     }
-    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
+    let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
     let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap * committedZoom)
-    return CGSize(width: bounds.width * committedZoom * liveZoom, height: totalHeight * liveZoom)
+    return CGSize(width: stableContentWidth * committedZoom * liveZoom, height: totalHeight * liveZoom)
   }
 
   /// Centers the document within the viewport when it's smaller than the
@@ -599,7 +614,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Page metrics in laid-out (committedZoom-baked) coordinates — dividing
     // contentOffset by the LIVE `scrollView.zoomScale` below lands us in that
     // same space.
-    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
+    let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
     let pageStep = pageHeight + pageGap * committedZoom
     let zoomScale = max(scrollView.zoomScale, 0.0001)
@@ -715,6 +730,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.onEraserStrokeEnded = { [weak self] in
           self?.onRequestPenTool([:])
         }
+        pageView.onPasteImage = { [weak self] path, aspectRatio, x, y in
+          self?.onPasteImage([
+            "pageId": page.id, "path": path,
+            "aspectRatio": aspectRatio, "x": x, "y": y,
+          ])
+        }
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePageLongPress(_:)))
         longPress.numberOfTouchesRequired = 2
@@ -734,6 +755,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     for page in pages {
       guard let pageView = pageViews[page.id] else { continue }
       pageView.setBackgroundUrl(page.backgroundUrl)
+      pageView.setTemplate(page.template)
       pageView.setDrawingUrl(page.drawingUrl)
       pageView.setImages(page.images)
     }
@@ -834,7 +856,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     // Page metrics in laid-out (committedZoom-baked) coords; × live zoom lands
     // in the scroll view's content-offset space.
-    let pageWidth = (bounds.width - pageMargin * 2) * committedZoom
+    let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth / pageAspectRatio
     let pageStep = pageHeight + pageGap * committedZoom
     let liveZoom = scrollView.zoomScale
