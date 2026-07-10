@@ -47,24 +47,23 @@ func devDefault(explicit map[string]bool, name, value string) {
 func LoadConfig() (*Config, error) {
 	// IS_DEV=true switches every datastore to the local docker-compose.dev.yml
 	// stack (Postgres + MinIO on localhost) so dev work never touches prod data.
-	// We snapshot which datastore vars were explicitly present in the real
-	// environment BEFORE loading .env: dev defaults must override .env values
-	// (backend/.env holds the prod SSH-tunnel DSN) yet still yield to a var the
-	// developer exported explicitly. Prod (IS_DEV unset) is untouched.
-	isDev := os.Getenv("IS_DEV") == "true"
+	// Snapshot which datastore vars were explicitly present in the real process
+	// environment BEFORE loading .env: in dev the local defaults override values
+	// from backend/.env (which holds the prod SSH-tunnel DSN) yet still yield to a
+	// var the developer exported into the environment. IS_DEV itself is read AFTER
+	// the load so it may be set in .env too. Prod (IS_DEV unset) is untouched.
 	explicit := map[string]bool{}
-	if isDev {
-		for _, k := range []string{"DATABASE_URL", "S3_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET"} {
-			_, explicit[k] = os.LookupEnv(k)
-		}
+	for _, k := range []string{"DATABASE_URL", "S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET"} {
+		_, explicit[k] = os.LookupEnv(k)
 	}
 
 	// Load .env if it exists — ignore error in production where it's absent.
 	_ = godotenv.Load()
 
-	if isDev {
+	if os.Getenv("IS_DEV") == "true" {
 		devDefault(explicit, "DATABASE_URL", "postgres://twozero:twozero@localhost:5432/twozero?sslmode=disable")
 		devDefault(explicit, "S3_ENDPOINT", "http://localhost:9000")
+		devDefault(explicit, "S3_PUBLIC_ENDPOINT", "http://localhost:9000")
 		devDefault(explicit, "S3_ACCESS_KEY", "twozero")
 		devDefault(explicit, "S3_SECRET_KEY", "twozero123")
 		devDefault(explicit, "S3_BUCKET", "twozero2")
