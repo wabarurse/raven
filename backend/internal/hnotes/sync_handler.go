@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -25,6 +26,7 @@ func (h *SyncHandler) RegisterRoutes(r chi.Router) {
 	// chi's trie, so these coexist with GET /hnotes/{id} etc.
 	r.Post("/hnotes/sync/push", shared.Handler(h.push))
 	r.Get("/hnotes/sync/snapshot", shared.Handler(h.snapshot))
+	r.Get("/hnotes/sync/pull", shared.Handler(h.pull))
 	r.Put("/hnotes/{id}/pages/{pageId}/blobs/{kind}", shared.Handler(h.putBlob))
 	r.Put("/hnotes/{id}/pages/{pageId}/blobs/images/{imageId}", shared.Handler(h.putImageBlob))
 }
@@ -96,6 +98,22 @@ func (h *SyncHandler) push(w http.ResponseWriter, r *http.Request) error {
 
 func (h *SyncHandler) snapshot(w http.ResponseWriter, r *http.Request) error {
 	resp, err := h.sync.Snapshot(r.Context())
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, resp)
+}
+
+func (h *SyncHandler) pull(w http.ResponseWriter, r *http.Request) error {
+	var since time.Time
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return shared.Validation("since must be an RFC3339 timestamp")
+		}
+		since = t
+	}
+	resp, err := h.sync.PullDelta(r.Context(), since)
 	if err != nil {
 		return err
 	}

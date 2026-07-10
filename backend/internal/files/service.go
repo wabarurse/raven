@@ -127,7 +127,7 @@ func (s *service) Create(ctx context.Context, name string, isPinned bool, data [
 	}
 
 	if mimeType == "application/pdf" {
-		thumb, err := generateThumbnail(ctx, data)
+		thumb, err := GenerateThumbnail(ctx, data)
 		if err != nil {
 			slog.Error("pdf thumbnail generation failed", "err", err, "file_id", row.ID)
 		} else {
@@ -193,10 +193,11 @@ func extractExtension(name string) string {
 	return ext
 }
 
-// generateThumbnail shells out to pdftoppm (Poppler) to render the first page of a
+// GenerateThumbnail shells out to pdftoppm (Poppler) to render the first page of a
 // PDF as a PNG. pdftoppm requires real files for input/output — no stdin/stdout
 // piping — so the PDF bytes are written to a temp file and the result read back.
-func generateThumbnail(ctx context.Context, pdfData []byte) ([]byte, error) {
+// Exported so the sync package can build thumbnails for client-uploaded PDFs.
+func GenerateThumbnail(ctx context.Context, pdfData []byte) ([]byte, error) {
 	tmpIn, err := os.CreateTemp("", "file-thumb-*.pdf")
 	if err != nil {
 		return nil, fmt.Errorf("create temp pdf: %w", err)

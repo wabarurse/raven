@@ -1,6 +1,21 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
+import { dbAll, dbBatch, dbExecScript, dbGet, dbRun, type SqlParam } from './db'
+import {
+  blobDownloadFromUrl,
+  blobHas,
+  blobReadBytes,
+  blobRemove,
+  blobUploadTo,
+  blobWriteBytes,
+  handleBlobScheme,
+  registerBlobScheme,
+} from './blobs'
+
+// Privileged custom scheme for the local blob cache — must be registered
+// before the app is ready.
+registerBlobScheme()
 
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException', err)
@@ -45,9 +60,28 @@ function createWindow(): void {
   }
 }
 
+// IPC bridge for the renderer-side sync engine: on-device SQLite (better-sqlite3
+// lives here in the main process) + the local blob cache.
+function registerSyncIpc(): void {
+  ipcMain.handle('db:all', (_e, sql: string, params: SqlParam[]) => dbAll(sql, params))
+  ipcMain.handle('db:get', (_e, sql: string, params: SqlParam[]) => dbGet(sql, params))
+  ipcMain.handle('db:run', (_e, sql: string, params: SqlParam[]) => dbRun(sql, params))
+  ipcMain.handle('db:batch', (_e, ops: { sql: string; params?: SqlParam[] }[]) => dbBatch(ops))
+  ipcMain.handle('db:execScript', (_e, sql: string) => dbExecScript(sql))
+
+  ipcMain.handle('blob:has', (_e, rel: string) => blobHas(rel))
+  ipcMain.handle('blob:writeBytes', (_e, rel: string, bytes: Uint8Array) => blobWriteBytes(rel, bytes))
+  ipcMain.handle('blob:readBytes', (_e, rel: string) => blobReadBytes(rel))
+  ipcMain.handle('blob:downloadFromUrl', (_e, url: string, rel: string) => blobDownloadFromUrl(url, rel))
+  ipcMain.handle('blob:uploadTo', (_e, url: string, rel: string, ct: string) => blobUploadTo(url, rel, ct))
+  ipcMain.handle('blob:remove', (_e, rel: string) => blobRemove(rel))
+}
+
 app.whenReady().then(() => {
   if (is.dev && process.platform === 'darwin') app.dock?.setIcon(iconPath)
 
+  handleBlobScheme()
+  registerSyncIpc()
   createWindow()
 
   app.on('activate', () => {

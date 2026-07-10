@@ -21,6 +21,7 @@ import (
 	"github.com/wabarurse/twozero2/internal/links"
 	"github.com/wabarurse/twozero2/internal/notes"
 	"github.com/wabarurse/twozero2/internal/shared"
+	syncpkg "github.com/wabarurse/twozero2/internal/sync"
 	"github.com/wabarurse/twozero2/internal/todos"
 )
 
@@ -92,6 +93,8 @@ func main() {
 		habits.NewHandler(habits.NewService(habits.NewRepository(pool))).RegisterRoutes(api)
 		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
 		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
+		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
+		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
 	})
 
 	srv := &http.Server{
