@@ -1,25 +1,60 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '../apiFetch'
-import { useEngineBaseUrl } from '../context'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getReadUriBytes } from '../local/adapter'
+import * as repo from '../local/repo'
+import { kickPush } from '../sync/scheduler'
 import type { FileAsset } from '../types'
+
+/**
+ * Local-first file hooks. Uploads write the bytes into the on-device blob cache
+ * and insert a dirty row (returning a local URI, so an embed renders instantly
+ * and offline); the background push uploads the bytes + metadata to the server.
+ *
+ * Accepts either a web File (desktop CodeMirror drop) or an RN picker result
+ * ({ uri, name, type }) — the latter is read via the injected readUriBytes.
+ */
 
 export const fileKeys = {
   all: ['files'] as const,
 }
 
+type UploadInput = File | { uri: string; name: string; type?: string }
+
+async function toBytes(input: UploadInput): Promise<{ name: string; mime: string; bytes: Uint8Array }> {
+  if (typeof (input as File).arrayBuffer === 'function' && !(input as { uri?: string }).uri) {
+    const file = input as File
+    return { name: file.name, mime: file.type || 'application/octet-stream', bytes: new Uint8Array(await file.arrayBuffer()) }
+  }
+  const picked = input as { uri: string; name: string; type?: string }
+  const read = getReadUriBytes()
+  if (!read) throw new Error('readUriBytes not configured for this platform')
+  return { name: picked.name, mime: picked.type || 'application/octet-stream', bytes: await read(picked.uri) }
+}
+
+export function useFiles() {
+  return useQuery({ queryKey: fileKeys.all, queryFn: () => repo.listFiles() })
+}
+
 export function useUploadFile() {
-  const base = useEngineBaseUrl()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData()
-      form.append('file', file)
-      form.append('name', file.name)
-      return apiFetch<FileAsset>(base, '/api/files', {
-        method: 'POST',
-        body: form,
-      })
+    mutationFn: async (input: UploadInput): Promise<FileAsset> => {
+      const { name, mime, bytes } = await toBytes(input)
+      return repo.createFileFromBytes(name, mime, bytes)
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: fileKeys.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: fileKeys.all })
+      kickPush()
+    },
+  })
+}
+
+export function useDeleteFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => repo.deleteFile(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: fileKeys.all })
+      kickPush()
+    },
   })
 }

@@ -1,0 +1,174 @@
+import type { FileAsset, Note } from '../types'
+import { getBaseUrl, getBlobs, getSql, newUUID, nowISO } from './adapter'
+
+/**
+ * Local-first repository: every read and write hits on-device SQLite (+ the
+ * blob cache for file bytes) — no network anywhere. Writes bump updated_at and
+ * set dirty=1; deletes are soft (is_deleted=1). The sync workers (../sync/)
+ * scan these flags; nothing here talks to the server.
+ */
+
+type NoteRow = {
+  id: string
+  content: string
+  is_pinned: number
+  is_deleted: number
+  created_at: string
+  updated_at: string
+}
+
+type FileRow = {
+  id: string
+  name: string
+  ext: string
+  mime_type: string
+  size_bytes: number
+  has_thumbnail: number
+  is_pinned: number
+  is_deleted: number
+  storage_cached: number
+  created_at: string
+  updated_at: string
+}
+
+function toNote(row: NoteRow): Note {
+  return {
+    id: row.id,
+    content: row.content,
+    isPinned: row.is_pinned === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+// Canonical blob paths (mirror the server's MinIO keys).
+export const originalRel = (id: string, ext: string): string => `files/${id}/original.${ext || 'bin'}`
+export const thumbnailRel = (id: string): string => `files/${id}/thumbnail.png`
+
+function toFileAsset(row: FileRow): FileAsset {
+  const base = getBaseUrl()
+  // Always the STABLE proxy URL — this is what gets embedded in note markdown,
+  // so it must resolve on every device (a device-local file:// URI would break
+  // the embed once the note syncs elsewhere). The local blob cache is kept for
+  // push uploads and for optional offline resolution at render time.
+  const url = `${base}/api/files/${row.id}/content`
+  const thumbnailUrl = row.has_thumbnail === 1 ? `${base}/api/files/${row.id}/thumbnail` : null
+  return {
+    id: row.id,
+    name: row.name,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    url,
+    thumbnailUrl,
+    isPinned: row.is_pinned === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+// --- Notes -----------------------------------------------------------------
+
+export async function listNotes(): Promise<Note[]> {
+  const rows = await getSql().all<NoteRow>(
+    'SELECT * FROM notes WHERE is_deleted = 0 ORDER BY is_pinned DESC, created_at DESC',
+  )
+  return rows.map(toNote)
+}
+
+export async function getNote(id: string): Promise<Note | null> {
+  const row = await getSql().get<NoteRow>(
+    'SELECT * FROM notes WHERE id = ? AND is_deleted = 0',
+    [id],
+  )
+  return row ? toNote(row) : null
+}
+
+export async function createNote(body: { content?: string; is_pinned?: boolean }): Promise<Note> {
+  const id = newUUID()
+  const ts = nowISO()
+  await getSql().run(
+    'INSERT INTO notes (id, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, ?, ?, 1)',
+    [id, body.content ?? '', body.is_pinned ? 1 : 0, ts, ts],
+  )
+  return (await getNote(id))!
+}
+
+export async function updateNote(
+  id: string,
+  body: { content?: string; is_pinned?: boolean },
+): Promise<Note | null> {
+  const sets: string[] = []
+  const args: (string | number)[] = []
+  if ('content' in body && body.content !== undefined) {
+    sets.push('content = ?')
+    args.push(body.content)
+  }
+  if ('is_pinned' in body && body.is_pinned !== undefined) {
+    sets.push('is_pinned = ?')
+    args.push(body.is_pinned ? 1 : 0)
+  }
+  if (sets.length === 0) return getNote(id)
+  await getSql().run(`UPDATE notes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, [
+    ...args,
+    nowISO(),
+    id,
+  ])
+  return getNote(id)
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  await getSql().run('UPDATE notes SET is_deleted = 1, updated_at = ?, dirty = 1 WHERE id = ?', [
+    nowISO(),
+    id,
+  ])
+}
+
+// --- Files -----------------------------------------------------------------
+
+export async function listFiles(): Promise<FileAsset[]> {
+  const rows = await getSql().all<FileRow>(
+    'SELECT * FROM files WHERE is_deleted = 0 ORDER BY is_pinned DESC, created_at DESC',
+  )
+  return rows.map(toFileAsset)
+}
+
+export async function getFile(id: string): Promise<FileAsset | null> {
+  const row = await getSql().get<FileRow>('SELECT * FROM files WHERE id = ? AND is_deleted = 0', [id])
+  return row ? toFileAsset(row) : null
+}
+
+function extractExtension(name: string): string {
+  const idx = name.lastIndexOf('.')
+  if (idx === -1 || idx === name.length - 1) return 'bin'
+  const ext = name.slice(idx + 1).toLowerCase()
+  return /^[a-z0-9]{1,8}$/.test(ext) ? ext : 'bin'
+}
+
+/**
+ * Create a file locally from raw bytes: write the blob into the cache, insert a
+ * dirty row (blob_dirty so push uploads the bytes). Returns the FileAsset with
+ * a local URI so the caller can embed it immediately, offline.
+ */
+export async function createFileFromBytes(
+  name: string,
+  mimeType: string,
+  bytes: Uint8Array,
+): Promise<FileAsset> {
+  const id = newUUID()
+  const ext = extractExtension(name)
+  const ts = nowISO()
+  await getBlobs().writeBytes(originalRel(id, ext), bytes)
+  await getSql().run(
+    `INSERT INTO files (id, name, ext, mime_type, size_bytes, has_thumbnail, is_pinned, is_deleted, storage_cached, created_at, updated_at, dirty, blob_dirty)
+     VALUES (?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, 1, 1)`,
+    [id, name, ext, mimeType || 'application/octet-stream', bytes.length, ts, ts],
+  )
+  return (await getFile(id))!
+}
+
+export async function deleteFile(id: string): Promise<void> {
+  await getSql().run('UPDATE files SET is_deleted = 1, updated_at = ?, dirty = 1 WHERE id = ?', [
+    nowISO(),
+    id,
+  ])
+}

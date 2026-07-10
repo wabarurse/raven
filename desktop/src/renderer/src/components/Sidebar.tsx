@@ -1,4 +1,5 @@
 import { useAppState, type View } from '../lib/appState'
+import { SyncStatusPill } from './SyncStatusPill'
 
 const VIEW_TABS: { id: View; label: string }[] = [
   { id: 'notes', label: 'Notes' },
@@ -37,6 +38,9 @@ export function Sidebar() {
           </button>
         ))}
       </div>
+
+      {/* Subtle background-sync indicator */}
+      <SyncStatusPill />
     </aside>
   )
 }

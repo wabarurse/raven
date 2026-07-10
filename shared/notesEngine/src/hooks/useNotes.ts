@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '../apiFetch'
-import { useEngineBaseUrl } from '../context'
-import type { Note } from '../types'
+import * as repo from '../local/repo'
+import { kickPush } from '../sync/scheduler'
+
+/**
+ * Local-first note hooks. Reads/writes go straight to on-device SQLite via the
+ * repo (instant, no network in the query path → no loading spinners). Mutations
+ * mark rows dirty and kick a debounced background push; the pull worker feeds
+ * fresh server rows in and invalidates these queries via onRemoteChange.
+ */
 
 export const noteKeys = {
   all: ['notes'] as const,
@@ -9,54 +15,51 @@ export const noteKeys = {
 }
 
 export function useNotes() {
-  const base = useEngineBaseUrl()
   return useQuery({
     queryKey: noteKeys.all,
-    queryFn: () => apiFetch<Note[]>(base, '/api/notes'),
+    queryFn: () => repo.listNotes(),
   })
 }
 
 export function useNote(id: string | undefined) {
-  const base = useEngineBaseUrl()
   return useQuery({
     queryKey: noteKeys.detail(id ?? ''),
-    queryFn: () => apiFetch<Note>(base, `/api/notes/${id}`),
+    queryFn: () => repo.getNote(id!),
     enabled: !!id,
   })
 }
 
 export function useCreateNote() {
-  const base = useEngineBaseUrl()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { content?: string; is_pinned?: boolean }) =>
-      apiFetch<Note>(base, '/api/notes', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: noteKeys.all }),
+    mutationFn: (body: { content?: string; is_pinned?: boolean }) => repo.createNote(body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: noteKeys.all })
+      kickPush()
+    },
   })
 }
 
 export function useUpdateNote() {
-  const base = useEngineBaseUrl()
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: { content?: string; is_pinned?: boolean } }) =>
-      apiFetch<Note>(base, `/api/notes/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: noteKeys.all }),
+      repo.updateNote(id, body),
+    onSuccess: (_data, { id }) => {
+      qc.invalidateQueries({ queryKey: noteKeys.all })
+      qc.invalidateQueries({ queryKey: noteKeys.detail(id) })
+      kickPush()
+    },
   })
 }
 
 export function useDeleteNote() {
-  const base = useEngineBaseUrl()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) =>
-      apiFetch<{ id: string }>(base, `/api/notes/${id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: noteKeys.all }),
+    mutationFn: (id: string) => repo.deleteNote(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: noteKeys.all })
+      kickPush()
+    },
   })
 }

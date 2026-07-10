@@ -133,6 +133,9 @@ func hnoteCoverKey(h SyncHnote, pages []SyncPage) *string {
 type SyncService interface {
 	Push(ctx context.Context, req SyncPushRequest) (SyncPushResponse, error)
 	Snapshot(ctx context.Context) (SnapshotResponse, error)
+	// PullDelta returns live hnotes whose updated_at is newer than `since`,
+	// same shape as Snapshot. A zero `since` is equivalent to Snapshot.
+	PullDelta(ctx context.Context, since time.Time) (SnapshotResponse, error)
 }
 
 type syncService struct {
@@ -272,12 +275,27 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 // URLs — the device's one-time hydration source. No pagination: this is a
 // personal dataset, and hydration happens once per install.
 func (s *syncService) Snapshot(ctx context.Context) (SnapshotResponse, error) {
+	return s.collect(ctx, time.Time{})
+}
+
+// PullDelta returns only hnotes whose updated_at is newer than `since` (an
+// hnote's updated_at bumps on any of its own metadata changes; page/image
+// edits also touch the parent via the client sync, so a changed tree surfaces
+// here). Personal-scale dataset, so filtering in Go over List is fine.
+func (s *syncService) PullDelta(ctx context.Context, since time.Time) (SnapshotResponse, error) {
+	return s.collect(ctx, since)
+}
+
+func (s *syncService) collect(ctx context.Context, since time.Time) (SnapshotResponse, error) {
 	hnotes, err := s.svc.List(ctx)
 	if err != nil {
 		return SnapshotResponse{}, err
 	}
 	out := make([]SnapshotHnote, 0, len(hnotes))
 	for _, h := range hnotes {
+		if !since.IsZero() && !h.UpdatedAt.After(since) {
+			continue
+		}
 		pages, err := s.svc.ListPages(ctx, h.ID)
 		if err != nil {
 			return SnapshotResponse{}, err

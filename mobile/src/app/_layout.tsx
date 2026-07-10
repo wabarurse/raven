@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect } from 'react'
-import { useColorScheme } from 'react-native'
+import { useEffect, useState } from 'react'
+import { AppState, useColorScheme, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 import { PortalProvider } from '@tamagui/portal'
@@ -12,6 +12,8 @@ import { queryClient } from '@/lib/queryClient'
 import { NotesEngineProvider } from '@notes-engine'
 import { HnoteEngineProvider } from '@hnote-engine'
 import { installSyncScheduler } from '@hnote-engine/sync/scheduler'
+import { bootstrapSync, syncNow } from '@/lib/sync'
+import { SyncStatusPill } from '@/components/SyncStatusPill'
 
 // Global uncaught error handler — logs fatals without crashing silently
 if (typeof ErrorUtils !== 'undefined') {
@@ -35,6 +37,21 @@ export default function RootLayout() {
     [apiUrl],
   )
 
+  // Local-first notes/files: configure + migrate the on-device mirror, start
+  // background sync, and catch up whenever the app returns to the foreground.
+  // Gate the router on migration so note/file queries never run before their
+  // local tables exist.
+  const [syncReady, setSyncReady] = useState(false)
+  useEffect(() => {
+    bootstrapSync(apiUrl)
+      .catch((err) => console.warn('notes/files sync bootstrap failed', err))
+      .finally(() => setSyncReady(true))
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncNow()
+    })
+    return () => sub.remove()
+  }, [apiUrl])
+
   return (
     <NotesEngineProvider baseUrl={apiUrl}>
     <HnoteEngineProvider baseUrl={apiUrl}>
@@ -42,6 +59,7 @@ export default function RootLayout() {
       <PortalProvider>
         <QueryClientProvider client={queryClient}>
           <SafeAreaProvider>
+            {syncReady ? (
             <Stack
               screenOptions={{
                 headerStyle: { backgroundColor: '#0a0a0a' },
@@ -75,6 +93,10 @@ export default function RootLayout() {
                 options={{ title: 'File', headerBackTitle: 'Files' }}
               />
             </Stack>
+            ) : (
+              <View style={{ flex: 1, backgroundColor: '#0a0a0a' }} />
+            )}
+            <SyncStatusPill />
             <Toast />
             <StatusBar style="light" />
           </SafeAreaProvider>
