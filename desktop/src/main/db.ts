@@ -15,7 +15,10 @@ let db: Database.Database | null = null
 
 export function getDb(): Database.Database {
   if (db) return db
-  const file = join(app.getPath('userData'), 'twozero.db')
+  // IS_DEV isolates dev data into a separate SQLite file so dev writes never
+  // land in the prod-named DB (see WAB-6 local-testing).
+  const name = process.env.IS_DEV === 'true' ? 'twozero-dev.db' : 'twozero.db'
+  const file = join(app.getPath('userData'), name)
   db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')

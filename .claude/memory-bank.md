@@ -69,20 +69,22 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 > Note: clients receive stable proxy URLs (`/api/files/{id}/content`), not these keys directly — see "Stable file proxy URLs" decision above.
 | `email-attachments/{id}/{filename}` | Email attachment |
 
-## Local Dev Architecture
+## Local Dev Architecture (WAB-6 — `IS_DEV` local-first, Jul 10 2026)
 
-- **Postgres + MinIO** live permanently on home server at `10.0.0.171` — never run locally on this dev machine
-- **Backend** (`cmd/api/main.go`) can run either:
-  - **Locally** (`go run ./cmd/api/main.go` from `backend/`) — reads `backend/.env`, connects via SSH tunnel to DB + S3, serves on `localhost:8080`
-  - **Deployed** (Dokploy auto-deploys on `main` push) — serves at `https://twozero-api.wq0x2e82a.com`, connects directly to `10.0.0.171` via docker network
-- **Desktop frontend** (`VITE_API_URL`) switches targets via `.env` files:
-  - `desktop/.env` → production API (`https://twozero-api.wq0x2e82a.com`) — used when running against deployed backend
-  - `desktop/.env.example` → local API (`http://localhost:8080`) — copy to `.env` when testing local backend
-- **Rule**: DB and S3 always point to `10.0.0.171` regardless of where the backend runs. Never spin up local Postgres or MinIO.
+**The previous rule ("never run local Postgres/MinIO — always SSH-tunnel to `10.0.0.171`") was DELIBERATELY REVERSED by WAB-6** to get strict Prod/Dev data isolation. Dev now runs a throwaway local stack; the tunnel path is kept only as an optional "run against prod" escape hatch.
 
-## Local Dev Session (SSH Tunnel)
+- **One flag cascades everywhere**: `IS_DEV=true` (backend + desktop, real env var) / `EXPO_PUBLIC_IS_DEV=true` (mobile, Expo-inlined). Root `make dev` sets all of them and launches the local stack + all three apps.
+- **Local infra** (`docker-compose.dev.yml` at repo root): Postgres 16 (`twozero_local`, `localhost:5432`, `twozero/twozero/twozero`) + MinIO (`localhost:9000` API / `9001` console, `twozero/twozero123`) + a one-shot `minio-init` that creates the `twozero2` bucket. Named volumes `twozero_dev_postgres`/`twozero_dev_minio`; `make dev-reset` wipes them.
+- **Backend** (`internal/shared/config.go`): when `IS_DEV=true`, `devDefault()` forces `DATABASE_URL`/`S3_*` to the local stack. **Ordering matters** — the snapshot of explicitly-set real-env vars is taken BEFORE `godotenv.Load()`, so dev defaults OVERRIDE `backend/.env` (which still holds the prod-tunnel DSN) yet YIELD to a var the developer exported explicitly. Prod (`IS_DEV` unset) is untouched.
+- **Desktop** (`src/main/db.ts`, `src/main/blobs.ts`): `IS_DEV=true` → `twozero-dev.db` + `blobs-dev/` (else `twozero.db` + `blobs/`). API URL stays `VITE_API_URL` (localhost:8080 for dev).
+- **Mobile** (`src/lib/sync.ts` → `twozero-dev.db`, `shared/hnoteEngine/src/local/db.ts` → `hnotes-dev.db`): both gate on `EXPO_PUBLIC_IS_DEV`. API URL from `EXPO_PUBLIC_API_URL` — must be the machine's **LAN IP** (`http://<ip>:8080`), not localhost, so a physical device reaches the backend; `make dev-mobile` auto-detects it (macOS en0).
+- **Root orchestrator** (`Makefile`): `make dev` / `dev-infra` / `dev-backend` / `dev-desktop` / `dev-mobile` / `dev-down` / `dev-reset`. No root `package.json` — the Go backend isn't npm; the Makefile shells into each app. Reference env: `.env.dev.example`.
+- **(legacy) Postgres + MinIO** also live permanently on home server at `10.0.0.171` — reachable via the SSH-tunnel path below when running dev against prod
+- **Deployed backend** (Dokploy auto-deploys on `main` push) — serves at `https://twozero-api.wq0x2e82a.com`, connects directly to `10.0.0.171` via docker network. Unchanged by WAB-6.
 
-Postgres and MinIO are bound to `127.0.0.1` on the server (`docker-compose.yml` ports: `127.0.0.1:5432:5432` and `127.0.0.1:9000:9000`). Access locally via SSH tunnel through Cloudflare Access using project-specific local ports to avoid conflicts with other projects.
+## Local Dev Session — run against PROD via SSH Tunnel (legacy, no longer the default)
+
+Only for occasionally running dev against real prod data. Leave `IS_DEV`/`EXPO_PUBLIC_IS_DEV` UNSET. Postgres and MinIO are bound to `127.0.0.1` on the server (`backend/docker-compose.yml` ports: `127.0.0.1:5432:5432` and `127.0.0.1:9000:9000`). Access locally via SSH tunnel through Cloudflare Access using project-specific local ports to avoid conflicts with other projects.
 
 | Service | Server port | Local tunnel port |
 |---------|-------------|-------------------|

@@ -72,7 +72,10 @@ let db: SQLiteDatabase | null = null
 
 export function getDb(): SQLiteDatabase {
   if (db) return db
-  db = openDatabaseSync('hnotes.db')
+  // EXPO_PUBLIC_IS_DEV isolates dev hnote data from prod (WAB-6). Expo inlines
+  // this env var at build time; this file only runs on the RN/Metro build.
+  const name = process.env.EXPO_PUBLIC_IS_DEV === 'true' ? 'hnotes-dev.db' : 'hnotes.db'
+  db = openDatabaseSync(name)
   db.execSync('PRAGMA journal_mode = WAL')
   db.execSync('PRAGMA foreign_keys = ON')
 

@@ -1,0 +1,72 @@
+# Local dev infrastructure for twozero2 (WAB-6 — local-testing).
+#
+# Spins up a THROWAWAY Postgres 16 + MinIO on localhost so `IS_DEV=true` dev
+# work never touches the production stack on 10.0.0.171. The Go backend, run
+# with IS_DEV=true, points at these services (see backend/internal/shared/config.go).
+#
+#   docker compose -f docker-compose.dev.yml up -d      # start
+#   docker compose -f docker-compose.dev.yml down        # stop (keeps data)
+#   docker compose -f docker-compose.dev.yml down -v     # stop + WIPE dev data
+#
+# Credentials are intentionally hardcoded local-only defaults matching the
+# IS_DEV branch of the backend config. Never use these in prod.
+
+services:
+
+  # ─── PostgreSQL (local dev) ─────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: twozero_local
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: twozero
+      POSTGRES_PASSWORD: twozero
+      POSTGRES_DB: twozero
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - twozero_dev_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twozero -d twozero"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── MinIO (local dev) ──────────────────────────────────────────────────────
+  minio:
+    image: quay.io/minio/minio
+    container_name: twozero_local_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: twozero
+      MINIO_ROOT_PASSWORD: twozero123
+    ports:
+      - "127.0.0.1:9000:9000"   # S3 API
+      - "127.0.0.1:9001:9001"   # web console (http://localhost:9001)
+    volumes:
+      - twozero_dev_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── Bucket bootstrap ───────────────────────────────────────────────────────
+  # One-shot: waits for MinIO, then creates the twozero2 bucket the backend needs.
+  minio-init:
+    image: quay.io/minio/minio
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 twozero twozero123 &&
+      mc mb --ignore-existing local/twozero2 &&
+      echo 'twozero2 bucket ready';
+      "
+    restart: "no"
+
+volumes:
+  twozero_dev_postgres:
+  twozero_dev_minio:
