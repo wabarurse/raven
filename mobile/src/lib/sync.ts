@@ -22,7 +22,9 @@ import { queryClient } from '@/lib/queryClient'
 let database: SQLiteDatabase | null = null
 function db(): SQLiteDatabase {
   if (database) return database
-  database = openDatabaseSync('twozero.db')
+  // EXPO_PUBLIC_IS_DEV isolates dev data into a separate on-device DB (WAB-6).
+  const name = process.env.EXPO_PUBLIC_IS_DEV === 'true' ? 'twozero-dev.db' : 'twozero.db'
+  database = openDatabaseSync(name)
   database.execSync('PRAGMA journal_mode = WAL')
   database.execSync('PRAGMA foreign_keys = ON')
   return database

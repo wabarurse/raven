@@ -14,7 +14,9 @@ import { pathToFileURL } from 'url'
 export const BLOB_SCHEME = 'twozero-blob'
 
 function blobRoot(): string {
-  return join(app.getPath('userData'), 'blobs')
+  // Match the DB's IS_DEV isolation so cached dev blobs stay separate from prod.
+  const dir = process.env.IS_DEV === 'true' ? 'blobs-dev' : 'blobs'
+  return join(app.getPath('userData'), dir)
 }
 
 // Resolve a caller-supplied relative path safely inside the blob root.
