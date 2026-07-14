@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-2d'
+import type { GraphLink, GraphNode, GraphProps } from '../types'
+import { drawSymbol, symbolFor } from './symbols'
+
+const DIM_OPACITY = 0.2
+const REPEL_STRENGTH = -240
+
+type FGNode = NodeObject<GraphNode>
+
+/** id of either endpoint, whether the link still holds a string or a resolved node object. */
+function endpointId(end: string | number | { id?: string | number } | undefined): string {
+  if (end == null) return ''
+  if (typeof end === 'object') return String(end.id ?? '')
+  return String(end)
+}
+
+/**
+ * The core web force-directed graph. Runs in any DOM environment: rendered
+ * directly by the Electron/web wrapper and bundled into the WebView for RN.
+ */
+export function ForceGraph({
+  nodes,
+  links,
+  searchQuery,
+  onNodeClick,
+  width,
+  height,
+}: GraphProps) {
+  const fgRef = useRef<ForceGraphMethods<FGNode, GraphLink> | undefined>(undefined)
+  const [hoverId, setHoverId] = useState<string | null>(null)
+
+  // Adjacency built from the caller-supplied links (endpoints are ids here).
+  const neighbors = useMemo(() => {
+    const map = new Map<string, Set<string>>()
+    const add = (a: string, b: string) => {
+      if (!map.has(a)) map.set(a, new Set())
+      map.get(a)!.add(b)
+    }
+    for (const l of links) {
+      const s = endpointId(l.source)
+      const t = endpointId(l.target)
+      add(s, t)
+      add(t, s)
+    }
+    return map
+  }, [links])
+
+  const query = searchQuery?.trim().toLowerCase() ?? ''
+
+  // Node ids that should render at full opacity. Empty set + no active focus
+  // means "no dimming" (everything full). Search overrides hover.
+  const { highlighted, hasFocus } = useMemo(() => {
+    if (query) {
+      const set = new Set<string>()
+      for (const n of nodes) {
+        if (n.label.toLowerCase().includes(query)) set.add(n.id)
+      }
+      return { highlighted: set, hasFocus: true }
+    }
+    if (hoverId) {
+      const set = new Set<string>([hoverId, ...(neighbors.get(hoverId) ?? [])])
+      return { highlighted: set, hasFocus: true }
+    }
+    return { highlighted: new Set<string>(), hasFocus: false }
+  }, [query, hoverId, nodes, neighbors])
+
+  const graphData = useMemo(() => ({ nodes, links }), [nodes, links])
+
+  // Tune physics once the graph is mounted: strong many-body repel + a center
+  // force so the graph does not drift off-canvas.
+  useEffect(() => {
+    const fg = fgRef.current
+    if (!fg) return
+    fg.d3Force('charge')?.strength(REPEL_STRENGTH)
+    fg.d3Force('center')?.strength(1)
+  }, [])
+
+  const nodeCanvasObject = useCallback(
+    (node: FGNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
+      const { color, shape } = symbolFor(node.type)
+      const focused = !hasFocus || highlighted.has(node.id)
+      const alpha = focused ? 1 : DIM_OPACITY
+      const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * 3)
+      const x = node.x ?? 0
+      const y = node.y ?? 0
+
+      ctx.save()
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = color
+      drawSymbol(ctx, shape, x, y, r)
+
+      // Label, sized inversely to zoom so it stays legible.
+      const fontSize = 12 / globalScale
+      ctx.font = `${fontSize}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      ctx.fillText(node.label, x, y + r + fontSize * 0.3)
+      ctx.restore()
+    },
+    [hasFocus, highlighted],
+  )
+
+  const linkColor = useCallback(
+    (link: GraphLink) => {
+      if (!hasFocus) return 'rgba(150,150,150,0.4)'
+      const s = endpointId(link.source)
+      const t = endpointId(link.target)
+      const on = highlighted.has(s) && highlighted.has(t)
+      return on ? 'rgba(150,150,150,0.6)' : `rgba(150,150,150,${DIM_OPACITY})`
+    },
+    [hasFocus, highlighted],
+  )
+
+  const handleHover = useCallback((node: FGNode | null) => {
+    setHoverId(node ? node.id : null)
+  }, [])
+
+  const handleClick = useCallback(
+    (node: FGNode) => {
+      onNodeClick?.(node.id)
+    },
+    [onNodeClick],
+  )
+
+  const handleDragEnd = useCallback((node: FGNode) => {
+    // Pin the node where it was dropped.
+    node.fx = node.x
+    node.fy = node.y
+  }, [])
+
+  return (
+    <ForceGraph2D
+      ref={fgRef}
+      graphData={graphData}
+      width={width}
+      height={height}
+      nodeRelSize={4}
+      nodeCanvasObject={nodeCanvasObject}
+      linkColor={linkColor}
+      onNodeHover={handleHover}
+      onNodeClick={handleClick}
+      onNodeDragEnd={handleDragEnd}
+    />
+  )
+}

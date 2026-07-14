@@ -17,10 +17,13 @@ export default defineConfig({
       alias: {
         '@notes-engine': resolve(__dirname, '../shared/notesEngine/src'),
         '@hnote-engine': resolve(__dirname, '../shared/hnoteEngine/src'),
+        '@graph': resolve(__dirname, '../shared/graph/src'),
         // Pin shared code's external deps to desktop's own node_modules so that
         // files outside the desktop/ tree resolve correctly.
         'react': resolve(__dirname, 'node_modules/react'),
         'react/jsx-runtime': resolve(__dirname, 'node_modules/react/jsx-runtime'),
+        'react-dom': resolve(__dirname, 'node_modules/react-dom'),
+        'react-force-graph-2d': resolve(__dirname, 'node_modules/react-force-graph-2d'),
         '@tanstack/react-query': resolve(__dirname, 'node_modules/@tanstack/react-query'),
         'strata-editor': resolve(__dirname, 'node_modules/strata-editor'),
         '@codemirror/autocomplete': resolve(__dirname, 'node_modules/@codemirror/autocomplete'),
