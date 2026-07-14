@@ -19,6 +19,7 @@ module.exports = function (api) {
             '@notes-engine': 'notes-engine',
             '@hnote-engine/sync/scheduler': 'hnote-engine/src/sync/scheduler',
             '@hnote-engine': 'hnote-engine',
+            '@graph': 'graph',
           },
         },
       ],

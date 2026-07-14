@@ -1,7 +1,13 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
-  "include": ["src/renderer/src/**/*", "../shared/notesEngine/src/**/*", "../shared/hnoteEngine/src/**/*"],
+  "include": [
+    "src/renderer/src/**/*",
+    "../shared/notesEngine/src/**/*",
+    "../shared/hnoteEngine/src/**/*",
+    "../shared/graph/src/**/*"
+  ],
   "exclude": [
+    "../shared/graph/src/Graph.native.tsx",
     "../shared/hnoteEngine/src/**/*.native.ts",
     "../shared/hnoteEngine/src/**/*.native.tsx",
     "../shared/hnoteEngine/src/HnoteGroundView.tsx",
@@ -22,6 +28,8 @@
       "@notes-engine/*": ["../shared/notesEngine/src/*"],
       "@hnote-engine": ["../shared/hnoteEngine/src/index.ts"],
       "@hnote-engine/*": ["../shared/hnoteEngine/src/*"],
+      "@graph": ["../shared/graph/src/index.ts"],
+      "@graph/*": ["../shared/graph/src/*"],
       "react": ["node_modules/@types/react"],
       "react/jsx-runtime": ["node_modules/@types/react/jsx-runtime"],
       "@tanstack/react-query": ["node_modules/@tanstack/react-query"],

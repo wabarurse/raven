@@ -23,10 +23,17 @@
       "@hnote-engine/*": [
         "../shared/hnoteEngine/src/*"
       ],
+      "@graph": [
+        "../shared/graph/src/Graph.native.tsx"
+      ],
+      "@graph/*": [
+        "../shared/graph/src/*"
+      ],
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
       "react-native": ["./node_modules/react-native"],
       "react-native-safe-area-context": ["./node_modules/react-native-safe-area-context"],
+      "react-native-webview": ["./node_modules/react-native-webview"],
       "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
       "expo": ["./node_modules/expo"],
       "expo/fetch": ["./node_modules/expo/fetch"],
@@ -45,11 +52,16 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts",
     "../shared/notesEngine/src/**/*",
-    "../shared/hnoteEngine/src/**/*"
+    "../shared/hnoteEngine/src/**/*",
+    "../shared/graph/src/**/*"
   ],
   "exclude": [
     "../shared/notesEngine/src/NotesEngine.tsx",
     "../shared/notesEngine/src/fileEmbedExtension.ts",
-    "../shared/notesEngine/src/fileEmbedPreviewExtension.ts"
+    "../shared/notesEngine/src/fileEmbedPreviewExtension.ts",
+    "../shared/graph/src/index.ts",
+    "../shared/graph/src/Graph.tsx",
+    "../shared/graph/src/core/ForceGraph.tsx",
+    "../shared/graph/src/core/webEntry.tsx"
   ]
 }
