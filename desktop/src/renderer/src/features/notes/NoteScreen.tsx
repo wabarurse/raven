@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
+import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useNotes } from '../../hooks/useNotes'
@@ -14,11 +15,7 @@ export function NoteScreen() {
   const selectedNote = notes.find((n) => n.id === selectedNoteId)
 
   return (
-    <div className="flex h-full overflow-hidden">
-      <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-        <NotesList selectedNoteId={selectedNoteId} onSelect={setSelectedNoteId} />
-      </ErrorBoundary>
-
+    <FeatureShell list={<NotesList selectedNoteId={selectedNoteId} onSelect={setSelectedNoteId} />}>
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedNote ? (
           <>
@@ -57,6 +54,6 @@ export function NoteScreen() {
           </div>
         )}
       </div>
-    </div>
+    </FeatureShell>
   )
 }

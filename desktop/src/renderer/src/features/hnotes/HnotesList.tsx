@@ -16,8 +16,7 @@ export function HnotesList({ selectedHnoteId, onSelect }: Props) {
 
   return (
     <div
-      className="flex h-full flex-col border-r border-neutral-800 bg-neutral-950"
-      style={{ width: 'var(--list-width)', flexShrink: 0 }}
+      className="flex h-full w-full flex-col"
     >
       <div className="border-b border-neutral-800 px-3 py-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
