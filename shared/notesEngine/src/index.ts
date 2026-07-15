@@ -3,7 +3,17 @@ export { DEBOUNCE_MS, AUTOSAVE_MS } from './constants'
 export { NotesEngineProvider, useEngineBaseUrl } from './context'
 export { apiFetch } from './apiFetch'
 export { stableFileUrl, stableThumbnailUrl, resolveFileUrl } from './fileUrls'
-export { noteKeys, useNotes, useNote, useCreateNote, useUpdateNote, useDeleteNote } from './hooks/useNotes'
+export {
+  noteKeys,
+  useNotes,
+  useNote,
+  useCreateNote,
+  useUpdateNote,
+  useDeleteNote,
+  useTrashedNotes,
+  useRestoreNote,
+  useHardDeleteNote,
+} from './hooks/useNotes'
 export { fileKeys, useFiles, useUploadFile, useDeleteFile } from './hooks/useFiles'
 
 // Local-first sync engine (plan 2026-07-10-local-first-notes-sync).

@@ -32,6 +32,7 @@ export default defineConfig({
         '@codemirror/lang-markdown': resolve(__dirname, 'node_modules/@codemirror/lang-markdown'),
         '@codemirror/language': resolve(__dirname, 'node_modules/@codemirror/language'),
         '@codemirror/language-data': resolve(__dirname, 'node_modules/@codemirror/language-data'),
+        '@codemirror/search': resolve(__dirname, 'node_modules/@codemirror/search'),
         '@codemirror/state': resolve(__dirname, 'node_modules/@codemirror/state'),
         '@codemirror/view': resolve(__dirname, 'node_modules/@codemirror/view'),
         '@lezer/common': resolve(__dirname, 'node_modules/@lezer/common'),

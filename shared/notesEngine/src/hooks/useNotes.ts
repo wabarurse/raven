@@ -11,6 +11,7 @@ import { kickPush } from '../sync/scheduler'
 
 export const noteKeys = {
   all: ['notes'] as const,
+  trash: ['notes', 'trash'] as const,
   detail: (id: string) => ['notes', id] as const,
 }
 
@@ -61,5 +62,33 @@ export function useDeleteNote() {
       qc.invalidateQueries({ queryKey: noteKeys.all })
       kickPush()
     },
+  })
+}
+
+/** Soft-deleted notes, for the trash view. */
+export function useTrashedNotes() {
+  return useQuery({
+    queryKey: noteKeys.trash,
+    queryFn: () => repo.listTrashedNotes(),
+  })
+}
+
+export function useRestoreNote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => repo.restoreNote(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: noteKeys.all })
+      kickPush()
+    },
+  })
+}
+
+/** Permanently delete a note from the local mirror (no restore afterwards). */
+export function useHardDeleteNote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => repo.hardDeleteNote(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: noteKeys.all }),
   })
 }

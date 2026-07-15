@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { MarkdownEditor, EditorErrorBoundary, createThemeStyles } from 'strata-editor'
 import type { MarkdownEditorHandle } from 'strata-editor'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { Decoration, keymap, WidgetType, ViewPlugin } from '@codemirror/view'
-import type { EditorView, DecorationSet } from '@codemirror/view'
+import { search, searchKeymap } from '@codemirror/search'
+import { Decoration, keymap, WidgetType, ViewPlugin, EditorView } from '@codemirror/view'
+import type { DecorationSet } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { tableExtension, calloutExtension, mathExtension, imageEmbedExtension } from 'strata-editor'
@@ -116,6 +117,104 @@ function codeLanguageBadgeExtension() {
   )
 }
 
+// --- Task-list checkboxes ----------------------------------------------------
+// Renders GFM task markers (`[ ]` / `[x]`) as interactive checkboxes without
+// otherwise touching the raw-markdown editing experience. Clicking a checkbox
+// toggles the marker text. The rest of the line stays plain markdown.
+
+class TaskCheckboxWidget extends WidgetType {
+  constructor(
+    readonly checked: boolean,
+    readonly from: number,
+    readonly to: number,
+  ) {
+    super()
+  }
+
+  toDOM(): HTMLElement {
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.checked = this.checked
+    box.className = 'cm-task-checkbox'
+    box.setAttribute('aria-label', this.checked ? 'Completed task' : 'Incomplete task')
+    box.dataset.taskFrom = String(this.from)
+    box.dataset.taskTo = String(this.to)
+    box.dataset.taskChecked = String(this.checked)
+    return box
+  }
+
+  eq(other: TaskCheckboxWidget): boolean {
+    return other.checked === this.checked && other.from === this.from && other.to === this.to
+  }
+
+  ignoreEvent(): boolean {
+    return false
+  }
+}
+
+function buildTaskCheckboxDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>()
+  const { state } = view
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name !== 'TaskMarker') return
+      const text = state.sliceDoc(node.from, node.to)
+      const checked = /[xX]/.test(text)
+      builder.add(
+        node.from,
+        node.to,
+        Decoration.replace({ widget: new TaskCheckboxWidget(checked, node.from, node.to) }),
+      )
+    },
+  })
+  return builder.finish()
+}
+
+const taskCheckboxClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target as HTMLElement
+    if (
+      !target.classList.contains('cm-task-checkbox') ||
+      !target.dataset.taskFrom ||
+      !target.dataset.taskTo
+    ) {
+      return false
+    }
+    const from = parseInt(target.dataset.taskFrom, 10)
+    const to = parseInt(target.dataset.taskTo, 10)
+    const wasChecked = target.dataset.taskChecked === 'true'
+    event.preventDefault()
+    event.stopPropagation()
+    view.dispatch({ changes: { from, to, insert: wasChecked ? '[ ]' : '[x]' } })
+    return true
+  },
+})
+
+function taskCheckboxExtension() {
+  return [
+    ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet
+        constructor(view: EditorView) {
+          this.decorations = buildTaskCheckboxDecorations(view)
+        }
+        update(update: { docChanged: boolean; viewportChanged: boolean; view: EditorView }): void {
+          if (update.docChanged || update.viewportChanged) {
+            this.decorations = buildTaskCheckboxDecorations(update.view)
+          }
+        }
+      },
+      {
+        decorations: (v) => v.decorations,
+        // Skip the cursor across the checkbox so arrow keys don't land mid-marker.
+        provide: (plugin) =>
+          EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none),
+      },
+    ),
+    taskCheckboxClickHandler,
+  ]
+}
+
 export type NotesEngineProps = {
   noteId: string
   initialContent: string
@@ -196,8 +295,11 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
       imageEmbedExtension(),
       fileEmbedPreviewExtension(base),
       codeLanguageBadgeExtension(),
+      taskCheckboxExtension(),
+      search({ top: true }),
       keymap.of([
         ...closeBracketsKeymap,
+        ...searchKeymap,
         { key: 'Escape', run: exitCodeBlock },
         { key: 'Mod-Enter', run: exitCodeBlock },
       ]),
