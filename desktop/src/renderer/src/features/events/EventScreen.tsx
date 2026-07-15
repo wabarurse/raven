@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { ErrorBoundary } from 'react-error-boundary'
 import { EventsList } from './EventsList'
-import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
+import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useEvents, useUpdateEvent, useDeleteEvent } from '../../hooks/useEvents'
 
@@ -23,11 +22,9 @@ export function EventScreen() {
   const selectedEvent = events.find((e) => e.id === selectedEventId)
 
   return (
-    <div className="flex h-full overflow-hidden">
-      <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-        <EventsList selectedEventId={selectedEventId} onSelect={setSelectedEventId} />
-      </ErrorBoundary>
-
+    <FeatureShell
+      list={<EventsList selectedEventId={selectedEventId} onSelect={setSelectedEventId} />}
+    >
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedEvent ? (
           <>
@@ -122,6 +119,6 @@ export function EventScreen() {
           </div>
         )}
       </div>
-    </div>
+    </FeatureShell>
   )
 }

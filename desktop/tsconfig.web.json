@@ -24,6 +24,7 @@
     "types": ["vite/client"],
     "paths": {
       "@renderer/*": ["src/renderer/src/*"],
+      "@/*": ["src/renderer/src/*"],
       "@notes-engine": ["../shared/notesEngine/src/index.ts"],
       "@notes-engine/*": ["../shared/notesEngine/src/*"],
       "@hnote-engine": ["../shared/hnoteEngine/src/index.ts"],

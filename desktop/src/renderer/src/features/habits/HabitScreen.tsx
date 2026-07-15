@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { ErrorBoundary } from 'react-error-boundary'
 import { HabitsList } from './HabitsList'
 import { HabitHeatmap } from './HabitHeatmap'
-import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
+import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useHabits, useUpdateHabit, useDeleteHabit } from '../../hooks/useHabits'
 
@@ -32,11 +31,9 @@ export function HabitScreen() {
   }
 
   return (
-    <div className="flex h-full overflow-hidden">
-      <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-        <HabitsList selectedHabitId={selectedHabitId} onSelect={setSelectedHabitId} />
-      </ErrorBoundary>
-
+    <FeatureShell
+      list={<HabitsList selectedHabitId={selectedHabitId} onSelect={setSelectedHabitId} />}
+    >
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedHabit ? (
           <>
@@ -114,6 +111,6 @@ export function HabitScreen() {
           </div>
         )}
       </div>
-    </div>
+    </FeatureShell>
   )
 }

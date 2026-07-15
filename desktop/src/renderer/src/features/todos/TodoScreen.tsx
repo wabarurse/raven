@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { ErrorBoundary } from 'react-error-boundary'
 import { TodosList } from './TodosList'
-import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
+import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useTodos, useUpdateTodo, useDeleteTodo } from '../../hooks/useTodos'
 
@@ -15,11 +14,7 @@ export function TodoScreen() {
   const selectedTodo = todos.find((t) => t.id === selectedTodoId)
 
   return (
-    <div className="flex h-full overflow-hidden">
-      <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-        <TodosList selectedTodoId={selectedTodoId} onSelect={setSelectedTodoId} />
-      </ErrorBoundary>
-
+    <FeatureShell list={<TodosList selectedTodoId={selectedTodoId} onSelect={setSelectedTodoId} />}>
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedTodo ? (
           <>
@@ -96,6 +91,6 @@ export function TodoScreen() {
           </div>
         )}
       </div>
-    </div>
+    </FeatureShell>
   )
 }

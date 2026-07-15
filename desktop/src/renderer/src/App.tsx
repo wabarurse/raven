@@ -1,5 +1,6 @@
 import { ErrorBoundary } from 'react-error-boundary'
-import { Sidebar } from './components/Sidebar'
+import { AppSidebar } from './components/AppSidebar'
+import { SidebarInset, SidebarProvider } from './components/ui/sidebar'
 import { ScreenErrorFallback } from './components/ScreenErrorFallback'
 import { NoteScreen } from './features/notes/NoteScreen'
 import { HnoteScreen } from './features/hnotes/HnoteScreen'
@@ -29,17 +30,25 @@ export default function App() {
     <NotesEngineProvider baseUrl={apiUrl}>
     <HnoteEngineProvider baseUrl={apiUrl}>
     <AppStateProvider>
-      <div className="flex h-full overflow-hidden">
+      <SidebarProvider className="h-full min-h-0">
         <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-          <Sidebar />
+          <AppSidebar />
         </ErrorBoundary>
 
-        <main className="flex flex-1 overflow-hidden">
-          <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-            <Content />
-          </ErrorBoundary>
-        </main>
-      </div>
+        <SidebarInset className="min-w-0 overflow-hidden">
+          {/* Slim macOS window drag region (toggle now lives in the sidebar) */}
+          <div
+            className="h-7 shrink-0"
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          />
+
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
+              <Content />
+            </ErrorBoundary>
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
     </AppStateProvider>
     </HnoteEngineProvider>
     </NotesEngineProvider>

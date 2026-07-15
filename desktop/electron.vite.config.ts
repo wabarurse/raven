@@ -15,6 +15,7 @@ export default defineConfig({
     plugins: [tailwindcss(), react()],
     resolve: {
       alias: {
+        '@': resolve(__dirname, 'src/renderer/src'),
         '@notes-engine': resolve(__dirname, '../shared/notesEngine/src'),
         '@hnote-engine': resolve(__dirname, '../shared/hnoteEngine/src'),
         '@graph': resolve(__dirname, '../shared/graph/src'),
