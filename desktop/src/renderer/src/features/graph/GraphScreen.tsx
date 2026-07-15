@@ -69,6 +69,8 @@ export function GraphScreen() {
         nodeLabel="label"
         nodeAutoColorBy="type"
         backgroundColor="#0a0a0a"
+        linkColor={() => 'rgba(160,160,170,0.55)'}
+        linkWidth={1.5}
       />
     </div>
   )

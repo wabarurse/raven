@@ -123,6 +123,31 @@ export async function deleteNote(id: string): Promise<void> {
   ])
 }
 
+/** Notes currently in the trash (soft-deleted), most-recently-trashed first. */
+export async function listTrashedNotes(): Promise<Note[]> {
+  const rows = await getSql().all<NoteRow>(
+    'SELECT * FROM notes WHERE is_deleted = 1 ORDER BY updated_at DESC',
+  )
+  return rows.map(toNote)
+}
+
+/** Bring a trashed note back into the active list (pushes as an un-delete). */
+export async function restoreNote(id: string): Promise<void> {
+  await getSql().run('UPDATE notes SET is_deleted = 0, updated_at = ?, dirty = 1 WHERE id = ?', [
+    nowISO(),
+    id,
+  ])
+}
+
+/**
+ * Permanently remove a note from the local mirror. This is a hard local delete
+ * (no server round-trip). Because the row has already synced its soft-delete,
+ * the pull cursor has moved past it, so it will not reappear on this device.
+ */
+export async function hardDeleteNote(id: string): Promise<void> {
+  await getSql().run('DELETE FROM notes WHERE id = ?', [id])
+}
+
 // --- Files -----------------------------------------------------------------
 
 export async function listFiles(): Promise<FileAsset[]> {

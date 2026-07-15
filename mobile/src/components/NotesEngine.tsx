@@ -21,6 +21,16 @@ export type NotesEngineProps = {
 
 type AstNode = { type: string; key: string; children?: AstNode[] }
 
+// react-native-markdown-display's markdown-it has no GFM task-list plugin, so
+// `- [ ]` renders as literal text. For the (read-only) viewer we swap the task
+// marker for a checkbox glyph so notes written with checkboxes on desktop still
+// render as boxes here. Editing still shows the raw markdown in the TextInput.
+function renderTaskCheckboxes(md: string): string {
+  return md.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+/gm, (_m, prefix, mark) =>
+    `${prefix}${mark === ' ' ? '☐' : '☑'} `,
+  )
+}
+
 function nodeHasImage(node: AstNode): boolean {
   return (
     node.children?.some((c) => c.type === 'image' || nodeHasImage(c)) ?? false
@@ -195,7 +205,7 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
         />
       ) : content.trim() ? (
         <ScrollView style={styles.viewer} contentContainerStyle={styles.viewerContent}>
-          <Markdown style={markdownStyles} rules={markdownRules}>{content}</Markdown>
+          <Markdown style={markdownStyles} rules={markdownRules}>{renderTaskCheckboxes(content)}</Markdown>
         </ScrollView>
       ) : (
         <TouchableOpacity style={styles.emptyState} onPress={() => setMode('edit')}>

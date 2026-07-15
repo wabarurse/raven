@@ -20,7 +20,7 @@ export function EntityListItem({ title, subtitle, selected, onSelect, actions }:
       <p className="mt-0.5 text-xs text-neutral-600">{subtitle}</p>
 
       {actions && (
-        <div className="absolute right-2 top-2 hidden items-center gap-1 group-hover:flex">
+        <div className="absolute right-2 top-2 hidden items-center gap-1 group-hover:flex has-[[data-state=open]]:flex">
           {actions}
         </div>
       )}
