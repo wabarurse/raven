@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
+import { NoteLinksHeader } from './NoteLinksHeader'
 import { NotesEngine } from '../../components/NotesEngine'
 import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
@@ -19,11 +20,12 @@ export function NoteScreen() {
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedNote ? (
           <>
-            {/* Toolbar */}
-            <div className="flex items-center justify-end gap-2 border-b border-neutral-800 px-4 py-2 shrink-0">
+            {/* Header: links + link picker trigger */}
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-800 px-4 py-2 shrink-0">
+              <NoteLinksHeader noteId={selectedNote.id} onNavigateToNote={setSelectedNoteId} />
               <button
                 onClick={() => setLinkPickerOpen(true)}
-                className="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
+                className="shrink-0 rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
               >
                 Link...
               </button>
