@@ -4,9 +4,11 @@ import { ScreenErrorFallback } from './ScreenErrorFallback'
 import {
   Sidebar,
   SidebarContent,
+  SidebarHeader,
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from './ui/sidebar'
 
 type Props = {
@@ -14,6 +16,32 @@ type Props = {
   list: ReactNode
   /** The detail / editor pane. */
   children: ReactNode
+}
+
+function FeatureShellInner({ list, children }: Props) {
+  const { open } = useSidebar()
+
+  return (
+    <>
+      <Sidebar side="left" collapsible="offcanvas" className="absolute h-full">
+        {/* List toggle — top of the list sidebar */}
+        <SidebarHeader className="h-9 flex-row items-center border-b border-neutral-800 p-0 px-2">
+          <SidebarTrigger />
+        </SidebarHeader>
+        <SidebarContent className="p-0">
+          <ErrorBoundary FallbackComponent={ScreenErrorFallback}>{list}</ErrorBoundary>
+        </SidebarContent>
+      </Sidebar>
+
+      <SidebarInset className="min-w-0 overflow-hidden">
+        {/* Small reopen affordance in the pane while the list is hidden */}
+        {!open && (
+          <SidebarTrigger className="absolute left-2 top-2 z-20 bg-background/80 backdrop-blur" />
+        )}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
+      </SidebarInset>
+    </>
+  )
 }
 
 /**
@@ -38,18 +66,7 @@ export function FeatureShell({ list, children }: Props) {
         } as React.CSSProperties
       }
     >
-      <Sidebar side="left" collapsible="offcanvas" className="absolute h-full">
-        <SidebarContent className="p-0">
-          <ErrorBoundary FallbackComponent={ScreenErrorFallback}>{list}</ErrorBoundary>
-        </SidebarContent>
-      </Sidebar>
-
-      <SidebarInset className="min-w-0 overflow-hidden">
-        <header className="flex h-9 shrink-0 items-center border-b border-neutral-800 px-2">
-          <SidebarTrigger />
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-      </SidebarInset>
+      <FeatureShellInner list={list}>{children}</FeatureShellInner>
     </SidebarProvider>
   )
 }

@@ -18,6 +18,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarTrigger,
 } from './ui/sidebar'
 
 const VIEW_TABS: { id: View; label: string; icon: LucideIcon }[] = [
@@ -35,11 +36,20 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      {/* macOS traffic-light drag region */}
-      <SidebarHeader
-        className="h-10 shrink-0"
-        style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-      />
+      <SidebarHeader className="gap-1 p-0">
+        {/* macOS traffic-light drag strip (keeps the toggle clear of the lights) */}
+        <div
+          className="h-7 shrink-0"
+          style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+        />
+        {/* Primary sidebar toggle — top of the sidebar */}
+        <div
+          className="flex items-center px-2 pb-1 group-data-[collapsible=icon]:justify-center"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          <SidebarTrigger />
+        </div>
+      </SidebarHeader>
 
       <SidebarContent>
         <SidebarMenu className="px-2">

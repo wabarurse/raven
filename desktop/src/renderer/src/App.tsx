@@ -1,6 +1,6 @@
 import { ErrorBoundary } from 'react-error-boundary'
 import { AppSidebar } from './components/AppSidebar'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from './components/ui/sidebar'
+import { SidebarInset, SidebarProvider } from './components/ui/sidebar'
 import { ScreenErrorFallback } from './components/ScreenErrorFallback'
 import { NoteScreen } from './features/notes/NoteScreen'
 import { HnoteScreen } from './features/hnotes/HnoteScreen'
@@ -36,15 +36,11 @@ export default function App() {
         </ErrorBoundary>
 
         <SidebarInset className="min-w-0 overflow-hidden">
-          {/* Slim top bar: primary sidebar toggle + macOS window drag region */}
-          <header
-            className="flex h-10 shrink-0 items-center gap-2 px-2"
+          {/* Slim macOS window drag region (toggle now lives in the sidebar) */}
+          <div
+            className="h-7 shrink-0"
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-          >
-            <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-              <SidebarTrigger />
-            </div>
-          </header>
+          />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
