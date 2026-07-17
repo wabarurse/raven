@@ -14,6 +14,7 @@ import { HnoteEngineProvider } from '@hnote-engine'
 import { installSyncScheduler } from '@hnote-engine/sync/scheduler'
 import { bootstrapSync, syncNow } from '@/lib/sync'
 import { SyncStatusPill } from '@/components/SyncStatusPill'
+import { Spotlight } from '@/components/Spotlight'
 
 // Global uncaught error handler — logs fatals without crashing silently
 if (typeof ErrorUtils !== 'undefined') {
@@ -96,6 +97,7 @@ export default function RootLayout() {
             ) : (
               <View style={{ flex: 1, backgroundColor: '#0a0a0a' }} />
             )}
+            {syncReady && <Spotlight />}
             <SyncStatusPill />
             <Toast />
             <StatusBar style="light" />

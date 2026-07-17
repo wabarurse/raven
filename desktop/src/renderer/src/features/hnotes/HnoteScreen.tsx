@@ -1,13 +1,15 @@
-import { useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { HnotesList } from './HnotesList'
 import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { HnoteEngine } from '../../components/HnoteEngine'
 import { LinkPicker } from '../../components/LinkPicker'
+import { useAppState } from '../../lib/appState'
 
 export function HnoteScreen() {
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
+  const { selectedByView, setSelected } = useAppState()
+  const selectedId = selectedByView.hnotes
+  const setSelectedId = (id: string | undefined) => setSelected('hnotes', id)
 
   return (
     <FeatureShell list={<HnotesList selectedHnoteId={selectedId} onSelect={setSelectedId} />}>
