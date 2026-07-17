@@ -201,7 +201,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG gesture-ui-fixes build loaded (2026-07-03)")
+    NSLog("HNOTE_DBG WAB35 settle-lockstep build loaded (2026-07-17)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -410,8 +410,6 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // (`scrollViewDidEndDragging`/`DidEndDecelerating`) is loss-free. This mirrors
     // the same lesson the live-pinch path already applies in `scrollViewDidZoom`.
     if !isBakingZoom, scrollView.isDragging || scrollView.isDecelerating {
-      NSLog("HNOTE_DBG WAB35 skip inset recenter during scroll (dragging=%d decel=%d) — deferred to settle",
-            scrollView.isDragging ? 1 : 0, scrollView.isDecelerating ? 1 : 0)
       return
     }
     let size = expectedContentSize()
@@ -622,24 +620,43 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
     let needsSettle = hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y) > 0.5
     if needsSettle, let cover = zoomCoverView {
-      // Edge/overscroll zoom. Two phases so the page and its ink never appear to
-      // move separately: (1) sharpen IN PLACE — the offset is held at
-      // `seamlessTarget`, so the frozen cover stays aligned while it fades to the
-      // crisp render; (2) once that's done, EASE the offset to the valid edge (a
-      // smooth settle, never an abrupt clamp snap). A new gesture mid-phase-1
-      // aborts (finished == false) and hands control to the user.
+      // Edge/overscroll zoom: the content must settle from the held focal position
+      // (`seamlessTarget`) to its valid edge (`settled`) — the visible "snap back".
+      // THE BUG this fixes: the old code faded the cover away FIRST, then eased the
+      // bare offset, so the live PKCanvasView slid during the settle and PencilKit
+      // re-tiled its zoom-enlarged ink a frame or two behind the (instantly moved)
+      // page — "the strokes lag behind the page on the snap-back". A plain
+      // `UIScrollView.bounces = false` doesn't touch this: it is our own explicit
+      // `contentOffset` animation, not the scroll view's rubber-band.
+      //
+      // Fix: KEEP the frozen snapshot (page + ink + images baked into one bitmap,
+      // so it has zero tile-lag) OVER the scroll view for the whole settle, and
+      // slide IT in exact lockstep with the offset. As the offset eases
+      // `seamlessTarget → settled`, the content shifts on screen by
+      // `seamlessTarget − settled`; translating the cover by that same vector (same
+      // duration + easing curve) keeps it pixel-aligned with the page the entire
+      // way, hiding the PencilKit re-tiling underneath. Only once the content is at
+      // rest — and has re-rendered its settled tiles crisply — is the cover faded
+      // out. A new gesture mid-settle aborts via `cancelSettleAnimationIfNeeded`
+      // (pins the offset to the live presentation value) + `removeZoomCover`.
+      isSettlingOffset = true
+      let coverShift = CGPoint(x: seamlessTarget.x - settled.x, y: seamlessTarget.y - settled.y)
       UIView.animate(
-        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
-        animations: { cover.alpha = 0 },
+        withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+        animations: {
+          self.scrollView.contentOffset = settled
+          cover.transform = CGAffineTransform(translationX: coverShift.x, y: coverShift.y)
+        },
         completion: { [weak self] finished in
           guard let self else { return }
-          self.removeZoomCover()
-          guard finished else { return }
-          self.isSettlingOffset = true
+          self.isSettlingOffset = false
+          // Interrupted by a new gesture — the cover was already torn down there.
+          guard finished, self.zoomCoverView === cover else { return }
+          // At rest and re-tiled: dissolve the bitmap to reveal the crisp page.
           UIView.animate(
-            withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-            animations: { self.scrollView.contentOffset = settled },
-            completion: { [weak self] _ in self?.isSettlingOffset = false }
+            withDuration: 0.12, delay: 0, options: [.curveEaseOut],
+            animations: { cover.alpha = 0 },
+            completion: { [weak self] _ in self?.removeZoomCover() }
           )
         }
       )
