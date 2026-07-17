@@ -216,6 +216,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let undoTap = UITapGestureRecognizer(target: self, action: #selector(handleUndoGesture))
     undoTap.numberOfTouchesRequired = 2
     undoTap.numberOfTapsRequired = 2
+    // Finger-only, like every other recognizer on this page. Without this the
+    // undo tap accepts Apple Pencil touches, so with a palm resting on the glass
+    // the canvas's drawing recognizer can be arbitrated against this multi-touch
+    // tap and stall or drop the first stroke — the "strokes sometimes don't
+    // register" bug. Gating to `.direct` keeps the pencil out of it entirely, so
+    // natural routing delivers the stroke straight to the canvas.
+    undoTap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     addGestureRecognizer(undoTap)
   }
 

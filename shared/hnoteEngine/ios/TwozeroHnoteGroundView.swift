@@ -100,6 +100,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// seamless (same size/position), the snapshot stays aligned with the crisp
   /// result underneath, so fading it reads as "sharpening", never a blink.
   private var zoomCoverView: UIView?
+  /// True while a post-bake `contentOffset` settle animation is easing the
+  /// content to its valid edge rest (the edge/overscroll-zoom path). A new user
+  /// gesture must CANCEL it — snapping to whatever is currently on screen — so
+  /// the animation and the finger don't both drive `contentOffset` at once. That
+  /// tug-of-war is what made the page and its ink appear to "lag behind" a pan
+  /// started right after a zoom (see `cancelSettleAnimationIfNeeded`).
+  private var isSettlingOffset = false
   /// The `contentView` width = viewport × `committedZoom`, rebuilt whenever the
   /// baked zoom changes so the whole document's laid-out size scales uniformly.
   private var contentWidthConstraint: NSLayoutConstraint?
@@ -420,16 +427,36 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     hasUserScrolledOrZoomed = true
-    // Drop the post-zoom snapshot cover immediately: a static cover left on top
-    // while the live page pans is exactly what reads as "the contents and the
-    // page moving separately" (and makes an edge snap-back look doubled/abrupt).
-    // By now the crisp render is up, so removing it just reveals the real page.
+    // A pan started right after a zoom must take over cleanly: cancel any
+    // in-flight settle animation (below) BEFORE it fights the finger, then drop
+    // the post-zoom snapshot cover. A static cover left on top while the live
+    // page pans is exactly what reads as "the contents and the page moving
+    // separately" (and an edge snap-back look doubled/abrupt). By now the crisp
+    // render is up, so removing it just reveals the real page.
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
   }
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
+  }
+
+  /// Stops a running post-bake `contentOffset` settle animation and pins the
+  /// offset to whatever is CURRENTLY on screen (the presentation layer's in-flight
+  /// value), so the user's new gesture continues from there instead of the
+  /// animation snapping the page to its target underneath the finger. `bounds`
+  /// origin IS the scroll view's `contentOffset`, so the presentation layer's
+  /// `bounds.origin` is the live animated offset.
+  private func cancelSettleAnimationIfNeeded() {
+    guard isSettlingOffset else { return }
+    isSettlingOffset = false
+    let presentedOffset = scrollView.layer.presentation()?.bounds.origin
+    scrollView.layer.removeAllAnimations()
+    if let presentedOffset {
+      scrollView.contentOffset = presentedOffset
+    }
   }
 
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
@@ -558,17 +585,21 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
           guard let self else { return }
           self.removeZoomCover()
           guard finished else { return }
+          self.isSettlingOffset = true
           UIView.animate(
             withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-            animations: { self.scrollView.contentOffset = settled }
+            animations: { self.scrollView.contentOffset = settled },
+            completion: { [weak self] _ in self?.isSettlingOffset = false }
           )
         }
       )
     } else if needsSettle {
       // No snapshot available — just ease to the valid edge.
+      isSettlingOffset = true
       UIView.animate(
         withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-        animations: { self.scrollView.contentOffset = settled }
+        animations: { self.scrollView.contentOffset = settled },
+        completion: { [weak self] _ in self?.isSettlingOffset = false }
       )
     } else if let cover = zoomCoverView {
       // Seamless center zoom: nothing moves, so cross-fade the cover out for a
