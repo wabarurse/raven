@@ -438,8 +438,27 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     return contentView
   }
 
+  /// TEMP (WAB-35) — one-shot glitch diagnosis. Logs the scroll view's motion
+  /// state so a single on-device repro shows exactly which mechanism moves the
+  /// content during the snap-back (native rubber-band vs our settle animation),
+  /// whether `bounces` is actually off when zoomed, and whether it overscrolls.
+  /// Filter the Xcode console for `HNOTE_DBG G`. Remove once the cause is pinned.
+  private func dbgMotion(_ tag: String) {
+    let o = scrollView.contentOffset
+    let c = clampedOffset(o)
+    let over = hypot(o.x - c.x, o.y - c.y)
+    let ins = scrollView.contentInset
+    NSLog("HNOTE_DBG G %@ z=%.3f bounces=%d off=(%.0f,%.0f) overscroll=%.1f inset=(t%.0f l%.0f b%.0f r%.0f) csize=(%.0f,%.0f) vp=(%.0f,%.0f)",
+          tag, committedZoom, scrollView.bounces ? 1 : 0,
+          o.x, o.y, over,
+          ins.top, ins.left, ins.bottom, ins.right,
+          scrollView.contentSize.width, scrollView.contentSize.height,
+          scrollView.bounds.width, scrollView.bounds.height)
+  }
+
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     hasUserScrolledOrZoomed = true
+    dbgMotion("drag-BEGIN")
     // A pan started right after a zoom must take over cleanly: cancel any
     // in-flight settle animation (below) BEFORE it fights the finger, then drop
     // the post-zoom snapshot cover. A static cover left on top while the live
@@ -452,6 +471,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
+    dbgMotion("zoom-BEGIN")
     cancelSettleAnimationIfNeeded()
     removeZoomCover()
   }
@@ -619,6 +639,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     isBakingZoom = false
 
     let needsSettle = hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y) > 0.5
+    NSLog("HNOTE_DBG G bake z=%.3f needsSettle=%d seamless=(%.0f,%.0f) settled=(%.0f,%.0f) delta=%.1f hasCover=%d",
+          committedZoom, needsSettle ? 1 : 0, seamlessTarget.x, seamlessTarget.y, settled.x, settled.y,
+          hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y), zoomCoverView != nil ? 1 : 0)
     if needsSettle, let cover = zoomCoverView {
       // Edge/overscroll zoom: the content must settle from the held focal position
       // (`seamlessTarget`) to its valid edge (`settled`) — the visible "snap back".
@@ -764,7 +787,15 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
   }
 
+  public func scrollViewWillBeginDecelerating(_ scrollView: UIScrollView) {
+    // KEY probe: if `overscroll` here is > 0, the scroll view IS in a rubber-band
+    // (so `bounces` was effectively on) and the snap-back is the NATIVE bounce; if
+    // it's 0, this is plain momentum and the snap-back must be our own settle.
+    dbgMotion("decel-BEGIN")
+  }
+
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    dbgMotion(decelerate ? "drag-END(will-decel)" : "drag-END(stop)")
     // Motion has fully stopped (no bounce/momentum to come) — apply any inset
     // recenter that was deferred while dragging. The decelerating case ends in
     // `scrollViewDidEndDecelerating` instead.
@@ -779,6 +810,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    dbgMotion("decel-END")
     // The vertical bounce / momentum has settled — apply any inset recenter that
     // was deferred while the scroll view was in motion.
     updateContentInsetForCentering()
