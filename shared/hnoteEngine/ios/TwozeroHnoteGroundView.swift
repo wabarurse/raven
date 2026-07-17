@@ -482,6 +482,37 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     zoomCoverView = nil
   }
 
+  /// Pins the HORIZONTAL content offset to its centered rest whenever the document
+  /// is no wider than the viewport, so a fit-width (or narrower) page CANNOT be
+  /// rubber-band-dragged sideways and spring back to the middle.
+  ///
+  /// Why: that sideways spring is a fast content motion, and `PKCanvasView` (a
+  /// `UIScrollView` subclass) renders its ink on PencilKit's own async/tiled path
+  /// that does NOT stay pixel-locked to this outer scroll view during fast motion
+  /// — so the ink visibly lags behind the page on the snap-back. A fit-width page
+  /// has nothing to reveal sideways, so locking the axis is pure win (GoodNotes
+  /// locks a fit page the same way) AND removes the spring entirely, so there's no
+  /// fast motion left for the ink to lag during.
+  ///
+  /// Only the horizontal axis is touched: vertical scroll and the bottom
+  /// overscroll that arms pull-to-add-page are left completely alone. When the
+  /// Enables the rubber-band edge bounce ONLY at natural (1×) zoom. The
+  /// "ink lags behind the page on the snap-back" glitch is PencilKit re-tiling the
+  /// zoom-enlarged canvas as the content springs back from an overscrolled edge
+  /// (the user: it only happens when panned *outside* the page and it snaps back —
+  /// panning *within* the page is fine). At 1× each page's canvas is viewport-sized
+  /// and fully rendered, so its edge bounce is smooth (and it's needed there:
+  /// `alwaysBounceVertical` + this bounce is what arms pull-to-add-page). Once
+  /// zoomed (in OR out), `bounces = false` makes the content stop hard at its valid
+  /// edges — no overscroll, so there is no snap-back spring for the ink to lag
+  /// through. Panning within the enlarged content is untouched.
+  private func updateBounceForZoom() {
+    // A small tolerance so pinching roughly back to natural size re-enables the
+    // bounce (and pull-to-add) — and because a ~1× canvas is small enough not to
+    // re-tile/lag on a bounce anyway. Any real zoom (well beyond 2%) disables it.
+    scrollView.bounces = abs(committedZoom - 1) < 0.02
+  }
+
   public func scrollViewDidZoom(_ scrollView: UIScrollView) {
     guard !isBakingZoom else { return }
     // Deliberately NOT re-centering (contentInset) here: mutating contentInset
@@ -556,6 +587,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       committedZoom = newCommitted
       scrollView.zoomScale = 1
       updateZoomBounds()
+      // Disable the edge rubber-band once zoomed (in or out) so there's no
+      // overscroll snap-back for the zoom-enlarged ink to lag/re-tile through;
+      // re-enable it at 1×.
+      updateBounceForZoom()
       rebuildPageConstraints()
       layoutIfNeeded()
 
@@ -713,9 +748,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-    // Any inset recenter that was skipped mid-drag is applied now that motion has
-    // stopped (unless a bounce/deceleration is still to come, which ends in
-    // `scrollViewDidEndDecelerating`).
+    // Motion has fully stopped (no bounce/momentum to come) — apply any inset
+    // recenter that was deferred while dragging. The decelerating case ends in
+    // `scrollViewDidEndDecelerating` instead.
     if !decelerate { updateContentInsetForCentering() }
 
     // Finger just lifted. Create a page only if the pull was still past the
@@ -727,8 +762,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-    // The rubber-band bounce / momentum has settled — safe to apply any inset
-    // recenter that was deferred while the scroll view was in motion.
+    // The vertical bounce / momentum has settled — apply any inset recenter that
+    // was deferred while the scroll view was in motion.
     updateContentInsetForCentering()
   }
 
