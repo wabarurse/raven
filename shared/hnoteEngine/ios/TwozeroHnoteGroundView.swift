@@ -399,6 +399,21 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// directly mutating `contentView.center` did before (see the type doc above).
   private func updateContentInsetForCentering() {
     guard bounds.width > 0 else { return }
+    // NEVER mutate `contentInset` while the user is dragging or the scroll view
+    // is mid-bounce/deceleration (but DO during a zoom bake, which reasserts its
+    // own offset). UIScrollView instantly shifts `contentOffset` when the inset
+    // changes, so a relayout that lands during the edge rubber-band snap-back
+    // (e.g. a save-driven `rebuildPageConstraints`/`layoutSubviews` from RN) jerks
+    // the page and its contents — the "items lag behind / glitch on edge snap-back"
+    // bug. The inset only actually changes when content size/zoom changes, which
+    // can't happen during a pure pan, so deferring it to the settle
+    // (`scrollViewDidEndDragging`/`DidEndDecelerating`) is loss-free. This mirrors
+    // the same lesson the live-pinch path already applies in `scrollViewDidZoom`.
+    if !isBakingZoom, scrollView.isDragging || scrollView.isDecelerating {
+      NSLog("HNOTE_DBG WAB35 skip inset recenter during scroll (dragging=%d decel=%d) — deferred to settle",
+            scrollView.isDragging ? 1 : 0, scrollView.isDecelerating ? 1 : 0)
+      return
+    }
     let size = expectedContentSize()
     let horizontalInset = max((scrollView.bounds.width - size.width) / 2, 0)
     let verticalInset = max((scrollView.bounds.height - size.height) / 2, 0)
@@ -698,12 +713,23 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    // Any inset recenter that was skipped mid-drag is applied now that motion has
+    // stopped (unless a bounce/deceleration is still to come, which ends in
+    // `scrollViewDidEndDecelerating`).
+    if !decelerate { updateContentInsetForCentering() }
+
     // Finger just lifted. Create a page only if the pull was still past the
     // threshold at release (and we haven't already fired for this pull).
     guard pullArmedForCreate, !didTriggerOverscrollCreate else { return }
     didTriggerOverscrollCreate = true
     pullArmedForCreate = false
     onRequestCreatePage([:])
+  }
+
+  public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    // The rubber-band bounce / momentum has settled — safe to apply any inset
+    // recenter that was deferred while the scroll view was in motion.
+    updateContentInsetForCentering()
   }
 
   // MARK: - Page long-press → delete
