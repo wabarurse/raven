@@ -194,7 +194,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG WAB35 pinch-clamp build loaded (2026-07-17)")
+    NSLog("HNOTE_DBG WAB35 native-bounce build loaded (2026-07-17)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -402,7 +402,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // can't happen during a pure pan, so deferring it to the settle
     // (`scrollViewDidEndDragging`/`DidEndDecelerating`) is loss-free. This mirrors
     // the same lesson the live-pinch path already applies in `scrollViewDidZoom`.
-    if !isBakingZoom, scrollView.isDragging || scrollView.isDecelerating {
+    if !isBakingZoom,
+       scrollView.isDragging || scrollView.isDecelerating || scrollView.isZoomBouncing {
       return
     }
     let size = expectedContentSize()
@@ -445,45 +446,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     removeZoomCover()
   }
 
-  /// When zoomed in, never let a flick's momentum land in an overscrolled position:
-  /// clamp the deceleration target to the valid content range. An overscrolled
-  /// landing would rubber-band back, and that automatic snap-back is a fast content
-  /// motion the zoom-enlarged `PKCanvasView` re-tiles its ink a frame behind — the
-  /// "strokes lag behind the page" glitch. At ~1× we leave the target alone so the
-  /// bottom overscroll that arms pull-to-add-page still works.
-  public func scrollViewWillEndDragging(
-    _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
-    targetContentOffset: UnsafeMutablePointer<CGPoint>
-  ) {
-    guard abs(committedZoom - 1) >= 0.02 else { return }
-    targetContentOffset.pointee = clampedOffset(targetContentOffset.pointee)
-  }
-
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
   /// starts so the frozen snapshot can't lag behind live pan/zoom.
   private func removeZoomCover() {
     zoomCoverView?.layer.removeAllAnimations()
     zoomCoverView?.removeFromSuperview()
     zoomCoverView = nil
-  }
-
-  /// Enables the rubber-band edge bounce ONLY at natural (1×) zoom. The "ink lags
-  /// behind the page on the snap-back" glitch is PencilKit re-tiling the
-  /// zoom-enlarged canvas as the content springs back from an overscrolled edge
-  /// (it only happens when panned *outside* the page and it snaps back — panning
-  /// *within* the page is fine). At 1× each page's canvas is viewport-sized and
-  /// fully rendered, so its edge bounce is smooth — and it's needed there:
-  /// `alwaysBounceVertical` + this bounce is what arms pull-to-add-page. Once zoomed
-  /// (in OR out), `bounces = false` makes the content stop hard at its valid edges,
-  /// so there is no drag-time overscroll to snap back from. (Momentum overscroll is
-  /// blocked separately in `scrollViewWillEndDragging`, and the zoom-settle no
-  /// longer animates — see `bakeZoomIntoLayout` — so when zoomed there is no
-  /// automatic slide left for the ink to lag through.)
-  private func updateBounceForZoom() {
-    // A small tolerance so pinching roughly back to natural size re-enables the
-    // bounce (and pull-to-add) — and because a ~1× canvas is small enough not to
-    // re-tile/lag on a bounce anyway. Any real zoom (well beyond 2%) disables it.
-    scrollView.bounces = abs(committedZoom - 1) < 0.02
   }
 
   public func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -517,19 +485,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard abs(appliedFactor - 1) > 0.0001 else {
       // No effective change (already at a bound, or a pure two-finger PAN — the
       // pinch recognizer fires DidEndZooming with ~no scale change). Resync the
-      // eraser scale, and if the zoom machinery let the gesture end overscrolled,
-      // land on the valid rest in this same frame: returning with an
-      // out-of-range offset hands it to UIKit's animated snap-back, the exact
-      // automatic slide the zoom-enlarged ink lags behind. (With the per-frame
-      // clamp in `scrollViewDidScroll` the residual here is at most a frame of
-      // finger motion — this is a safety net.)
+      // eraser scale and let the scroll view's own spring return any overscroll:
+      // UIKit drives its bounce per-frame on the main thread, the same mechanism
+      // that moves content under a tracked finger (which renders lag-free) —
+      // only CA-ANIMATED offset changes (e.g. `UIView.animate`) are forbidden
+      // in this file, because Metal-backed ink presents a frame behind those.
       pushLiveZoomToPages()
-      if abs(committedZoom - 1) >= 0.02 {
-        let clamped = clampedOffset(scrollView.contentOffset)
-        if clamped != scrollView.contentOffset {
-          UIView.performWithoutAnimation { scrollView.contentOffset = clamped }
-        }
-      }
       return
     }
 
@@ -573,10 +534,6 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       committedZoom = newCommitted
       scrollView.zoomScale = 1
       updateZoomBounds()
-      // Disable the edge rubber-band once zoomed (in or out) so there's no
-      // overscroll snap-back for the zoom-enlarged ink to lag/re-tile through;
-      // re-enable it at 1×.
-      updateBounceForZoom()
       rebuildPageConstraints()
       layoutIfNeeded()
 
@@ -655,41 +612,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Skip the reentrant callback fired by the bake's own `contentOffset` write —
     // it would read half-updated geometry and could flash the pull-to-add UI.
     guard !isBakingZoom else { return }
-    clampOffsetWhileZoomed()
     updateActivePageIfNeeded()
     checkOverscrollCreatePage()
-  }
-
-  /// While zoomed, pin `contentOffset` to its valid range on every scroll
-  /// callback. `bounces = false` only clamps the PAN gesture — UIScrollView's
-  /// pinch/zoom machinery still lets a TWO-finger gesture drag the content past
-  /// its edges, and on release UIKit animates it back into range by itself.
-  /// That animated snap-back of the zoom-enlarged `PKCanvasView` is exactly the
-  /// motion PencilKit re-tiles its ink a frame behind (the "ink lags the page"
-  /// glitch). Clamping here is synchronous and per-frame — the same way finger
-  /// tracking moves content, which is confirmed lag-free on device — so
-  /// overscroll never exists and there is nothing left for UIKit to animate.
-  /// It also truncates to ≤1 frame any automatic slide from a source not
-  /// anticipated here. At ~1× this is inert: the small canvas bounces smoothly
-  /// and the bottom overscroll must stay reachable for pull-to-add-page.
-  private func clampOffsetWhileZoomed() {
-    guard abs(committedZoom - 1) >= 0.02 else { return }
-    let current = scrollView.contentOffset
-    var target = clampedOffset(current)
-    if abs(scrollView.zoomScale - 1) > 0.001 {
-      // Mid-pinch, only clamp axes where the content exceeds the viewport. A
-      // smaller-than-viewport axis floats with the pinch's focal anchor (its
-      // centering `contentInset` is stale until zoom-end) and the bake centers
-      // it on release — same as today.
-      let size = expectedContentSize()
-      if size.width < scrollView.bounds.width { target.x = current.x }
-      if size.height < scrollView.bounds.height { target.y = current.y }
-    }
-    // Only write on a real excursion: the reentrant `scrollViewDidScroll` from
-    // this write then no-ops instead of ping-ponging on float noise.
-    if abs(target.x - current.x) > 0.5 || abs(target.y - current.y) > 0.5 {
-      scrollView.contentOffset = target
-    }
   }
 
   private func updateActivePageIfNeeded() {
@@ -958,9 +882,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       CGFloat(index) * pageStep * liveZoom,
       max(0, expectedContentSize().height - scrollView.bounds.height)
     )
-    // When zoomed, an animated scroll is an automatic slide the enlarged
-    // canvas re-tiles its ink behind (same glitch as the edge snap-back) —
-    // jump instantly instead. At ~1× the animation is smooth; keep it.
+    // Conservative: while zoomed, jump instantly rather than easing a long
+    // programmatic scroll of the enlarged canvas (finger-driven springs are
+    // per-frame and fine; this is not a gesture, and instant navigation is
+    // also snappier). At ~1× keep the animation.
     let animateJump = animated && abs(committedZoom - 1) < 0.02
     scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animateJump)
     promise.resolve(nil)
