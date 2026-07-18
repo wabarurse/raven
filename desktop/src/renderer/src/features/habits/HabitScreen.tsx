@@ -4,11 +4,14 @@ import { HabitHeatmap } from './HabitHeatmap'
 import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useHabits, useUpdateHabit, useDeleteHabit } from '../../hooks/useHabits'
+import { useAppState } from '../../lib/appState'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export function HabitScreen() {
-  const [selectedHabitId, setSelectedHabitId] = useState<string | undefined>(undefined)
+  const { selectedByView, setSelected } = useAppState()
+  const selectedHabitId = selectedByView.habits
+  const setSelectedHabitId = (id: string | undefined) => setSelected('habits', id)
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const { data: habits = [] } = useHabits()
   const updateHabit = useUpdateHabit()

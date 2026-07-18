@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { AppSidebar } from './components/AppSidebar'
+import { Spotlight } from './components/Spotlight'
 import { SidebarInset, SidebarProvider } from './components/ui/sidebar'
 import { ScreenErrorFallback } from './components/ScreenErrorFallback'
 import { NoteScreen } from './features/notes/NoteScreen'
@@ -12,6 +14,27 @@ import { SettingsScreen } from './features/settings/SettingsScreen'
 import { AppStateProvider, useAppState } from './lib/appState'
 import { NotesEngineProvider } from '@notes-engine'
 import { HnoteEngineProvider } from '@hnote-engine'
+
+// Global spotlight hotkey: Option/Alt+Space, plus Cmd/Ctrl+K as a familiar
+// command-palette fallback. Rendered inside the provider so it can toggle state.
+function SpotlightLayer() {
+  const { spotlightOpen, setSpotlightOpen } = useAppState()
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const altSpace = e.altKey && (e.code === 'Space' || e.key === ' ')
+      const cmdK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')
+      if (altSpace || cmdK) {
+        e.preventDefault()
+        setSpotlightOpen(!spotlightOpen)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [spotlightOpen, setSpotlightOpen])
+
+  return spotlightOpen ? <Spotlight /> : null
+}
 
 function Content() {
   const { activeView } = useAppState()
@@ -48,6 +71,7 @@ export default function App() {
             </ErrorBoundary>
           </div>
         </SidebarInset>
+        <SpotlightLayer />
       </SidebarProvider>
     </AppStateProvider>
     </HnoteEngineProvider>

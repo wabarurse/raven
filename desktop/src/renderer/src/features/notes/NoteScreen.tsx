@@ -9,9 +9,12 @@ import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useNotes } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
+import { useAppState } from '../../lib/appState'
 
 export function NoteScreen() {
-  const [selectedNoteId, setSelectedNoteId] = useState<string | undefined>(undefined)
+  const { selectedByView, setSelected } = useAppState()
+  const selectedNoteId = selectedByView.notes
+  const setSelectedNoteId = (id: string | undefined) => setSelected('notes', id)
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const { data: notes = [] } = useNotes()
 
