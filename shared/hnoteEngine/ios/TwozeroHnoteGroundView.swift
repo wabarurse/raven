@@ -93,6 +93,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// state is what made the release visibly stutter, so they early-return while
   /// this is set (the bake reasserts the final state itself).
   private var isBakingZoom = false
+  /// True while the post-bake spring is still easing `contentOffset` to its valid
+  /// rest. If a new gesture starts inside that window the spring MUST be handed
+  /// over to the finger (see `cancelSettleAnimationIfNeeded`) — otherwise the
+  /// animation and the touch both drive `contentOffset` and the page visibly
+  /// double-moves/lags under the finger.
+  private var isSettlingOffset = false
   /// A frozen snapshot of the page laid OVER the scroll view during a zoom bake,
   /// cross-faded out once PencilKit has re-rendered the rescaled drawing — hides
   /// the 1–2 frame blank flash that a `PKDrawing` swap causes (PencilKit discards
@@ -194,7 +200,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG WAB35 zoom-fix build loaded (2026-07-18)")
+    NSLog("HNOTE_DBG WAB35 combined build loaded (2026-07-18b)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -434,16 +440,33 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     hasUserScrolledOrZoomed = true
-    // A pan started right after a zoom must take over cleanly: drop the post-zoom
-    // snapshot cover so it can't sit static over a live pan (which reads as "the
-    // contents and the page moving separately"). By now the crisp render is up, so
-    // removing it just reveals the real page.
+    // A pan started right after a zoom must take over cleanly: first hand any
+    // in-flight settle spring to the finger, then drop the post-zoom snapshot cover
+    // so it can't sit static over a live pan (which reads as "the contents and the
+    // page moving separately"). By now the crisp render is up, so removing the cover
+    // just reveals the real page.
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
   }
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
+  }
+
+  /// Hands an in-flight post-zoom settle spring over to the finger. Reads the
+  /// animation's CURRENT on-screen value off the presentation layer
+  /// (`bounds.origin` IS the live `contentOffset`), cancels the animation, and pins
+  /// the offset there — so the new gesture continues seamlessly from where the
+  /// spring visually was, instead of the two fighting over `contentOffset` (which
+  /// reads as the ink lagging/double-moving under the touch).
+  private func cancelSettleAnimationIfNeeded() {
+    guard isSettlingOffset else { return }
+    isSettlingOffset = false
+    let live = scrollView.layer.presentation()?.bounds.origin ?? scrollView.contentOffset
+    scrollView.layer.removeAllAnimations()
+    scrollView.contentOffset = live
   }
 
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
@@ -550,13 +573,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         y: scaledFocus.y - scrollView.bounds.height / 2
       )
       settled = clampedOffset(seamlessTarget)
-      // Land at the VALID rest immediately, in this same non-animated commit — the
-      // whole "snap back" happens in one hidden frame, so there is NO automatic
-      // slide for the zoom-enlarged PKCanvasView to re-tile its ink behind. (An
-      // animated ease to `settled` was the glitch; see the cover handling below.)
-      // `settled == seamlessTarget` for a centered zoom, so the common case is
-      // unchanged; only an overscrolled pinch clamps here.
-      scrollView.contentOffset = settled
+      // Hold the EXACT focal-preserving position for now (even if it's past a valid
+      // edge), so the ink stays precisely where the pinch left it and the frozen
+      // cover stays pixel-aligned for the sharpen. If it's out of range we spring to
+      // the valid rest below instead of clamping instantly — an instant clamp is what
+      // made zooming near an edge "not zoom into the right area" (the focal point got
+      // yanked away on release). `settled == seamlessTarget` for a centered zoom, so
+      // the common case is unchanged either way.
+      scrollView.contentOffset = seamlessTarget
       // Now that the pages are physically enlarged, scale each drawing's
       // coordinates by the same factor so the ink fills the bigger page (crisp,
       // correct size) instead of staying fixed-size and shrinking.
@@ -566,21 +590,43 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     CATransaction.commit()
     isBakingZoom = false
 
-    // The content is already at its valid rest (`settled`) — there is NO offset
-    // animation, so nothing slides and the ink can't lag. All that's left is to
-    // dissolve the frozen snapshot cover into the freshly re-tiled crisp render (a
-    // pure blurry→crisp "sharpen in place", the same for a centered zoom and an
-    // overscrolled one). For an overscrolled pinch the cover was captured at the
-    // pre-bake framing (≈ `seamlessTarget`) while the content now rests at
-    // `settled`, so translate the cover by `seamlessTarget − settled` to line it up
-    // with the page underneath before fading — otherwise the fade would ghost.
-    if let cover = zoomCoverView {
-      cover.transform = CGAffineTransform(
-        translationX: seamlessTarget.x - settled.x,
-        y: seamlessTarget.y - settled.y
+    // Two phases, so the page and its ink never appear to move separately, and the
+    // zoom-release keeps the fluid spring instead of a hard clamp:
+    //   (1) SHARPEN IN PLACE — the offset is held at `seamlessTarget`, so the frozen
+    //       cover stays pixel-aligned with the crisp render fading up underneath.
+    //   (2) Only once that's done, SPRING the offset to the valid edge — a smooth
+    //       settle, never an abrupt snap.
+    // A new gesture during phase 1 aborts it (`finished == false`) and hands control
+    // straight to the user, so the spring can never fight a live finger.
+    let needsSettle = hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y) > 0.5
+    if needsSettle, let cover = zoomCoverView {
+      UIView.animate(
+        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
+        animations: { cover.alpha = 0 },
+        completion: { [weak self] finished in
+          guard let self else { return }
+          self.removeZoomCover()
+          guard finished else { return }
+          self.isSettlingOffset = true
+          UIView.animate(
+            withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+            animations: { self.scrollView.contentOffset = settled },
+            completion: { [weak self] _ in self?.isSettlingOffset = false }
+          )
+        }
       )
-      // The small delay lets PencilKit re-render the rescaled drawing first, so the
-      // reveal is a sharpen, never a blank flash.
+    } else if needsSettle {
+      // No snapshot available — just ease to the valid edge.
+      isSettlingOffset = true
+      UIView.animate(
+        withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+        animations: { self.scrollView.contentOffset = settled },
+        completion: { [weak self] _ in self?.isSettlingOffset = false }
+      )
+    } else if let cover = zoomCoverView {
+      // Seamless centered zoom: nothing moves, so cross-fade the cover out for a
+      // clean blurry→crisp sharpen (the small delay lets PencilKit re-render the
+      // rescaled drawing first, so the reveal is never a blank flash).
       UIView.animate(
         withDuration: 0.18, delay: 0.04, options: [.curveEaseOut],
         animations: { cover.alpha = 0 },
