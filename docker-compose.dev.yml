@@ -10,6 +10,12 @@
 #
 # Credentials are intentionally hardcoded local-only defaults matching the
 # IS_DEV branch of the backend config. Never use these in prod.
+#
+# `name` pins the Compose project so `up -d` is idempotent from any git
+# worktree. Without it, Compose derives the project from the working directory,
+# so a worktree looks like a new project and collides with the hardcoded
+# container_name of the already-running stack (see WAB-6 shared local infra).
+name: twozero2
 
 services:
 

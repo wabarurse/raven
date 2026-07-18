@@ -67,6 +67,15 @@ func LoadConfig() (*Config, error) {
 		devDefault(explicit, "S3_ACCESS_KEY", "twozero")
 		devDefault(explicit, "S3_SECRET_KEY", "twozero123")
 		devDefault(explicit, "S3_BUCKET", "twozero2")
+
+		// ENCRYPTION_KEY has no real-environment snapshot like the datastore vars,
+		// so fill it only when absent — a key from backend/.env or an exported var
+		// still wins. This lets the backend run from a fresh git worktree (which
+		// carries no untracked .env) against the shared local infra with nothing
+		// but IS_DEV=true. Throwaway local-only key; never used in prod.
+		if os.Getenv("ENCRYPTION_KEY") == "" {
+			_ = os.Setenv("ENCRYPTION_KEY", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+		}
 	}
 
 	cfg := &Config{}
