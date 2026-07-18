@@ -1,7 +1,8 @@
-import type { SyncBridge } from './index'
+import type { SyncBridge, PdfBridge } from './index'
 
 declare global {
   interface Window {
     sync: SyncBridge
+    pdf: PdfBridge
   }
 }
