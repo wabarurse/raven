@@ -3,6 +3,7 @@ import { EventsList } from './EventsList'
 import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useEvents, useUpdateEvent, useDeleteEvent } from '../../hooks/useEvents'
+import { useAppState } from '../../lib/appState'
 
 // <input type="datetime-local"> needs "YYYY-MM-DDTHH:mm" in local time, with
 // no timezone suffix — the input itself has no timezone concept.
@@ -13,7 +14,9 @@ function toDatetimeLocalValue(iso: string): string {
 }
 
 export function EventScreen() {
-  const [selectedEventId, setSelectedEventId] = useState<string | undefined>(undefined)
+  const { selectedByView, setSelected } = useAppState()
+  const selectedEventId = selectedByView.events
+  const setSelectedEventId = (id: string | undefined) => setSelected('events', id)
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const { data: events = [] } = useEvents()
   const updateEvent = useUpdateEvent()

@@ -57,6 +57,7 @@
   ],
   "exclude": [
     "../shared/notesEngine/src/NotesEngine.tsx",
+    "../shared/notesEngine/src/simpleSearchPanel.ts",
     "../shared/notesEngine/src/fileEmbedExtension.ts",
     "../shared/notesEngine/src/fileEmbedPreviewExtension.ts",
     "../shared/graph/src/index.ts",

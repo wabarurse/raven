@@ -3,9 +3,12 @@ import { TodosList } from './TodosList'
 import { FeatureShell } from '../../components/FeatureShell'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useTodos, useUpdateTodo, useDeleteTodo } from '../../hooks/useTodos'
+import { useAppState } from '../../lib/appState'
 
 export function TodoScreen() {
-  const [selectedTodoId, setSelectedTodoId] = useState<string | undefined>(undefined)
+  const { selectedByView, setSelected } = useAppState()
+  const selectedTodoId = selectedByView.todos
+  const setSelectedTodoId = (id: string | undefined) => setSelected('todos', id)
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const { data: todos = [] } = useTodos()
   const updateTodo = useUpdateTodo()

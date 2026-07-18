@@ -14,6 +14,7 @@ import { useEngineBaseUrl } from './context'
 import { DEBOUNCE_MS } from './constants'
 import { fileEmbedExtension } from './fileEmbedExtension'
 import { fileEmbedPreviewExtension } from './fileEmbedPreviewExtension'
+import { simpleSearchPanel } from './simpleSearchPanel'
 
 function exitCodeBlock(view: EditorView): boolean {
   const pos = view.state.selection.main.head
@@ -296,7 +297,7 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
       fileEmbedPreviewExtension(base),
       codeLanguageBadgeExtension(),
       taskCheckboxExtension(),
-      search({ top: true }),
+      search({ top: true, createPanel: simpleSearchPanel }),
       keymap.of([
         ...closeBracketsKeymap,
         ...searchKeymap,
