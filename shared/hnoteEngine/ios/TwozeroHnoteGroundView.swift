@@ -86,6 +86,17 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   // to the page). `scrollView.zoomScale` carries only the LIVE in-flight pinch
   // (a fast, blurry transform) on top, reset to 1 in `scrollViewDidEndZooming`.
   private var committedZoom: CGFloat = 1
+  /// How much LOOSER than UIKit's native rubber-band the zoomed edge overscroll
+  /// feels. UIKit's bounce resistance is fixed and has no public knob, so we
+  /// amplify the *visible* overscroll travel: for the same finger pull, the
+  /// content follows further, which reads as a softer/looser band. 1.0 = exactly
+  /// native (stiff — what the user found "too strong"); higher = looser. Applied
+  /// as an extra `contentView` translation in lockstep with UIKit's per-frame
+  /// bounce (see `applyLooseOverscroll`), so it stays a main-thread per-frame
+  /// motion — the same mechanism as finger tracking, which is confirmed lag-free
+  /// — and never becomes a Core-Animation slide the Metal ink could lag behind.
+  /// THIS IS THE DIAL: nudge it up for looser, down toward 1.0 for tighter.
+  private let overscrollLoosenFactor: CGFloat = 1.6
   /// True only while `bakeZoomIntoLayout` is mutating zoom/constraints/offset.
   /// Resetting `zoomScale` and `contentOffset` fires reentrant
   /// `scrollViewDidZoom`/`scrollViewDidScroll` callbacks mid-bake; letting them
@@ -194,7 +205,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG WAB35 springy-edges build loaded (2026-07-17)")
+    NSLog("HNOTE_DBG WAB35 loose-edges build loaded (2026-07-17)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -444,6 +455,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
     removeZoomCover()
+    // A pinch is about to start: UIScrollView will now drive `contentView.transform`
+    // for the zoom, so drop any leftover loose-overscroll translation first (else
+    // the two transforms fight and the page jumps at pinch start).
+    if !contentView.transform.isIdentity { contentView.transform = .identity }
   }
 
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
@@ -528,6 +543,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     var settled = CGPoint.zero
     var seamlessTarget = CGPoint.zero
     isBakingZoom = true
+    // Any loose-overscroll translation from the gesture that led into this bake must
+    // be cleared before we re-anchor, so it doesn't offset the re-centered content.
+    if !contentView.transform.isIdentity { contentView.transform = .identity }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     UIView.performWithoutAnimation {
@@ -612,8 +630,43 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Skip the reentrant callback fired by the bake's own `contentOffset` write —
     // it would read half-updated geometry and could flash the pull-to-add UI.
     guard !isBakingZoom else { return }
+    applyLooseOverscroll()
     updateActivePageIfNeeded()
     checkOverscrollCreatePage()
+  }
+
+  /// Softens the zoomed edge rubber-band by amplifying the *visible* overscroll.
+  /// UIKit's bounce already carries the content past its valid edge (and springs
+  /// it back) via a per-frame main-thread `contentOffset` change — smooth, no ink
+  /// lag. Here we read that same overscroll (`contentOffset − clampedOffset`) and
+  /// add `(factor − 1)×` of it as a `contentView` translation, so the total travel
+  /// is `factor×` UIKit's — a looser band — while the return tracks UIKit's spring
+  /// frame-for-frame (this runs inside the same `scrollViewDidScroll` UIKit fires
+  /// throughout the bounce). It's a transform, never an animation, so nothing
+  /// slides out-of-band for the Metal-backed ink to lag behind.
+  ///
+  /// Gated to a real baked zoom AND `zoomScale ≈ 1` (i.e. NOT mid-pinch): during a
+  /// live pinch UIScrollView drives `contentView.transform` itself for the zoom, so
+  /// writing our own translation there would clobber it. A translation also never
+  /// feeds back into `contentOffset` (unlike writing the offset), so there's no
+  /// re-entrant loop.
+  private func applyLooseOverscroll() {
+    guard abs(committedZoom - 1) >= 0.02, abs(scrollView.zoomScale - 1) < 0.001 else {
+      if !contentView.transform.isIdentity { contentView.transform = .identity }
+      return
+    }
+    let clamped = clampedOffset(scrollView.contentOffset)
+    let overshootX = scrollView.contentOffset.x - clamped.x
+    let overshootY = scrollView.contentOffset.y - clamped.y
+    guard overshootX != 0 || overshootY != 0 else {
+      if !contentView.transform.isIdentity { contentView.transform = .identity }
+      return
+    }
+    // A positive overshoot means the content is scrolled PAST its edge (shifted up/
+    // left on screen); to push it further in that same direction the translation is
+    // negative — hence `-overshoot × (factor − 1)`.
+    let extra = overscrollLoosenFactor - 1
+    contentView.transform = CGAffineTransform(translationX: -overshootX * extra, y: -overshootY * extra)
   }
 
   private func updateActivePageIfNeeded() {
