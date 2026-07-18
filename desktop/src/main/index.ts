@@ -12,6 +12,7 @@ import {
   handleBlobScheme,
   registerBlobScheme,
 } from './blobs'
+import { exportHtmlToPdf } from './pdf'
 
 // Privileged custom scheme for the local blob cache — must be registered
 // before the app is ready.
@@ -75,6 +76,10 @@ function registerSyncIpc(): void {
   ipcMain.handle('blob:downloadFromUrl', (_e, url: string, rel: string) => blobDownloadFromUrl(url, rel))
   ipcMain.handle('blob:uploadTo', (_e, url: string, rel: string, ct: string) => blobUploadTo(url, rel, ct))
   ipcMain.handle('blob:remove', (_e, rel: string) => blobRemove(rel))
+
+  ipcMain.handle('pdf:exportNote', (_e, html: string, defaultFileName: string) =>
+    exportHtmlToPdf(html, defaultFileName)
+  )
 }
 
 app.whenReady().then(() => {

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FileDown } from 'lucide-react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
 import { NoteLinksHeader } from './NoteLinksHeader'
@@ -7,6 +8,7 @@ import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { LinkPicker } from '../../components/LinkPicker'
 import { useNotes } from '../../hooks/useNotes'
+import { exportNotePdf } from '../../lib/exportNotePdf'
 import { useAppState } from '../../lib/appState'
 
 export function NoteScreen() {
@@ -26,12 +28,22 @@ export function NoteScreen() {
             {/* Header: links + link picker trigger */}
             <div className="flex items-center justify-between gap-3 border-b border-neutral-800 px-4 py-2 shrink-0">
               <NoteLinksHeader noteId={selectedNote.id} onNavigateToNote={setSelectedNoteId} />
-              <button
-                onClick={() => setLinkPickerOpen(true)}
-                className="shrink-0 rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
-              >
-                Link...
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  onClick={() => exportNotePdf(selectedNote)}
+                  title="Export note as PDF"
+                  className="flex items-center gap-1.5 rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
+                >
+                  <FileDown size={13} />
+                  Export PDF
+                </button>
+                <button
+                  onClick={() => setLinkPickerOpen(true)}
+                  className="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
+                >
+                  Link...
+                </button>
+              </div>
             </div>
             {linkPickerOpen && (
               <LinkPicker

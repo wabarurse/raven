@@ -27,3 +27,20 @@ const syncBridge = {
 export type SyncBridge = typeof syncBridge
 
 contextBridge.exposeInMainWorld('sync', syncBridge)
+
+// Bridge for exporting a note to a PDF file. Rendering + the save dialog run in the
+// main process (see src/main/pdf.ts); the renderer hands over a ready-to-print HTML
+// document. Returns { ok, canceled?, path?, error? }.
+const pdfBridge = {
+  exportNote: (html: string, defaultFileName: string) =>
+    ipcRenderer.invoke('pdf:exportNote', html, defaultFileName) as Promise<{
+      ok: boolean
+      canceled?: boolean
+      path?: string
+      error?: string
+    }>,
+}
+
+export type PdfBridge = typeof pdfBridge
+
+contextBridge.exposeInMainWorld('pdf', pdfBridge)
