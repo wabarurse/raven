@@ -174,7 +174,6 @@ function sanitizeFileName(name: string): string {
 function buildNoteHtml(note: Note): string {
   const title = noteTitle(note.content)
   const body = markdownToHtml(note.content)
-  const updated = new Date(note.updatedAt).toLocaleString()
 
   return `<!doctype html>
 <html>
@@ -191,8 +190,6 @@ function buildNoteHtml(note: Note): string {
     font-size: 12pt;
     margin: 0;
   }
-  header { border-bottom: 1px solid #ddd; margin-bottom: 24px; padding-bottom: 12px; }
-  header .meta { color: #888; font-size: 9pt; margin-top: 4px; }
   h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 0.5em; }
   h1 { font-size: 20pt; } h2 { font-size: 16pt; } h3 { font-size: 14pt; }
   p { margin: 0.6em 0; }
@@ -212,10 +209,6 @@ function buildNoteHtml(note: Note): string {
 </style>
 </head>
 <body>
-<header>
-  <div>${escapeHtml(title)}</div>
-  <div class="meta">Exported from twozero - Last updated ${escapeHtml(updated)}</div>
-</header>
 <main>${body}</main>
 </body>
 </html>`
