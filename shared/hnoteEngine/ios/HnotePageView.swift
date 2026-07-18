@@ -216,6 +216,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let undoTap = UITapGestureRecognizer(target: self, action: #selector(handleUndoGesture))
     undoTap.numberOfTouchesRequired = 2
     undoTap.numberOfTapsRequired = 2
+    // Finger-only, like every other recognizer on this page. Without this the
+    // undo tap accepts Apple Pencil touches, so with a palm resting on the glass
+    // the canvas's drawing recognizer can be arbitrated against this multi-touch
+    // tap and stall or drop the first stroke — the "strokes sometimes don't
+    // register" bug. Gating to `.direct` keeps the pencil out of it entirely, so
+    // natural routing delivers the stroke straight to the canvas.
+    undoTap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     addGestureRecognizer(undoTap)
   }
 
@@ -977,6 +984,19 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// selection is active (e.g. the save scheduled by moving/recoloring it) would
   /// otherwise bake the dashed outline + box into the PNG, and thus into the
   /// exported PDF. Prior `isHidden` state is restored afterward.
+  /// Whether any interactive tool chrome (lasso outline, selection box, eraser
+  /// overlay) is currently on screen. A preview render must force a screen commit
+  /// (`drawHierarchy(afterScreenUpdates: true)`) ONLY in that case, so the
+  /// just-applied `isHidden` in `renderingWithoutChrome` takes effect before the
+  /// raster (else the dashed chrome leaks into the PNG — the Round-5 bug). During
+  /// normal pen writing nothing is visible, so the far cheaper
+  /// `afterScreenUpdates: false` is correct — avoiding the synchronous
+  /// CoreAnimation commit that, on a dense page, hitches the main thread long
+  /// enough to drop in-flight pencil strokes ("drops during fast/dense writing").
+  private var isToolChromeVisible: Bool {
+    !lassoOverlay.isHidden || !selectionBoxView.isHidden || !eraserOverlay.isHidden
+  }
+
   private func renderingWithoutChrome<T>(_ body: () -> T) -> T {
     let lassoWasHidden = lassoOverlay.isHidden
     let boxWasHidden = selectionBoxView.isHidden
@@ -1644,16 +1664,21 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
+      let needsScreenCommit = self.isToolChromeVisible
       let image = self.renderingWithoutChrome {
         renderer.image { _ in
-          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: needsScreenCommit)
         }
       }
-      guard let pngData = image.pngData() else {
-        promise.reject("ERR_PNG", "Failed to encode PNG")
-        return
+      // Encode off the main thread (see `exportPreviewToFile`) so a dense-page
+      // preview never hitches active writing.
+      DispatchQueue.global(qos: .userInitiated).async {
+        guard let pngData = image.pngData() else {
+          promise.reject("ERR_PNG", "Failed to encode PNG")
+          return
+        }
+        promise.resolve(pngData.base64EncodedString())
       }
-      promise.resolve(pngData.base64EncodedString())
     }
   }
 
@@ -1758,17 +1783,26 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
+      // Only force a screen commit when tool chrome must be hidden first (rare);
+      // the normal writing path skips it so autosave doesn't hitch the main
+      // thread and drop strokes. `drawHierarchy` itself must stay on main (it
+      // walks the live view tree) — but PNG encoding + the file write below run
+      // off it.
+      let needsScreenCommit = self.isToolChromeVisible
       let image = self.renderingWithoutChrome {
         renderer.image { _ in
-          self.drawHierarchy(in: self.bounds, afterScreenUpdates: true)
+          self.drawHierarchy(in: self.bounds, afterScreenUpdates: needsScreenCommit)
         }
       }
-      guard let pngData = image.pngData() else {
-        promise.reject("ERR_PNG", "Failed to encode PNG")
-        return
-      }
       let url = BlobLoader.fileURL(fromPathOrUri: path)
+      // Encode the PNG off the main thread — a dense-page raster is large, and
+      // `pngData()` on the main queue is its own writing-time hitch. The rendered
+      // `image` is backed by an immutable CGImage, so this is safe off-main.
       DispatchQueue.global(qos: .userInitiated).async {
+        guard let pngData = image.pngData() else {
+          promise.reject("ERR_PNG", "Failed to encode PNG")
+          return
+        }
         do {
           try pngData.write(to: url, options: .atomic)
           promise.resolve(url.absoluteString)
