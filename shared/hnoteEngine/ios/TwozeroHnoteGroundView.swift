@@ -93,6 +93,27 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// state is what made the release visibly stutter, so they early-return while
   /// this is set (the bake reasserts the final state itself).
   private var isBakingZoom = false
+  /// The post-bake settle spring, driven per-frame by a `CADisplayLink` rather than
+  /// `UIView.animate`. THIS DISTINCTION IS THE WHOLE FIX and must not be "simplified"
+  /// back into a UIView animation: `UIView.animate` on `contentOffset` is a Core
+  /// Animation, i.e. it runs on the RENDER SERVER — and PencilKit draws its ink into
+  /// a `CAMetalLayer` that presents out-of-band with CA transactions
+  /// (`presentsWithTransaction == false`), so the ink lands a frame behind the page
+  /// for the whole animation. That is the "strokes lag behind the page on the
+  /// snap-back" glitch, confirmed on device: the instant-clamp build had no glitch
+  /// but yanked the focal point; the `UIView.animate` build felt right but glitched.
+  /// Writing `contentOffset` per frame on the MAIN THREAD is the same mechanism as
+  /// finger tracking and UIKit's own rubber-band — both confirmed lag-free — so this
+  /// gives the identical spring motion with no render-server involvement.
+  private var settleLink: CADisplayLink?
+  private var settleFrom: CGPoint = .zero
+  private var settleTo: CGPoint = .zero
+  private var settleStart: CFTimeInterval = 0
+  /// Settle duration in seconds — matches the old 0.25s `.curveEaseOut`. Tunable:
+  /// lower = snappier, higher = floatier.
+  private let settleDuration: CFTimeInterval = 0.25
+  /// Single source of truth for "a settle is in flight".
+  private var isSettlingOffset: Bool { settleLink != nil }
   /// A frozen snapshot of the page laid OVER the scroll view during a zoom bake,
   /// cross-faded out once PencilKit has re-rendered the rescaled drawing — hides
   /// the 1–2 frame blank flash that a `PKDrawing` swap causes (PencilKit discards
@@ -100,6 +121,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// seamless (same size/position), the snapshot stays aligned with the crisp
   /// result underneath, so fading it reads as "sharpening", never a blink.
   private var zoomCoverView: UIView?
+  /// The `contentOffset` at which `zoomCoverView` is pixel-aligned with the page
+  /// underneath (i.e. the offset the bake settles it to). A snapshot cover is a
+  /// FROZEN copy of the page, so if the content moves while it sits still it reads
+  /// as a ghost trailing the page — the pan+zoom symptom. Rather than delete the
+  /// cover on motion (which re-exposes the PencilKit re-render flash the cover
+  /// exists to hide), `scrollViewDidScroll` translates it by the offset delta from
+  /// this anchor, keeping it locked to the page for the whole fade.
+  private var coverAnchorOffset: CGPoint = .zero
   /// The `contentView` width = viewport × `committedZoom`, rebuilt whenever the
   /// baked zoom changes so the whole document's laid-out size scales uniformly.
   private var contentWidthConstraint: NSLayoutConstraint?
@@ -118,6 +147,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     super.init(appContext: appContext)
     backgroundColor = UIColor(white: 23.0 / 255.0, alpha: 1)
     setupScrollView()
+  }
+
+  /// A `CADisplayLink` retains its target, so an un-invalidated link would keep this
+  /// view alive. Every start path pairs with `stopSettle()` (completion or cancel);
+  /// this is the belt-and-suspenders for teardown mid-settle.
+  deinit {
+    settleLink?.invalidate()
   }
 
   private func setupScrollView() {
@@ -194,7 +230,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG gesture-ui-fixes build loaded (2026-07-03)")
+    NSLog("HNOTE_DBG WAB35 lockstep-cover build loaded (2026-07-18e)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -392,6 +428,24 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// directly mutating `contentView.center` did before (see the type doc above).
   private func updateContentInsetForCentering() {
     guard bounds.width > 0 else { return }
+    // NEVER mutate `contentInset` while the user is dragging or the scroll view
+    // is mid-bounce/deceleration (but DO during a zoom bake, which reasserts its
+    // own offset). UIScrollView instantly shifts `contentOffset` when the inset
+    // changes, so a relayout that lands during the edge rubber-band snap-back
+    // (e.g. a save-driven `rebuildPageConstraints`/`layoutSubviews` from RN) jerks
+    // the page and its contents — the "items lag behind / glitch on edge snap-back"
+    // bug. The inset only actually changes when content size/zoom changes, which
+    // can't happen during a pure pan, so deferring it to the settle
+    // (`scrollViewDidEndDragging`/`DidEndDecelerating`) is loss-free. This mirrors
+    // the same lesson the live-pinch path already applies in `scrollViewDidZoom`.
+    // `isSettlingOffset` is in here for the same reason as the drag/bounce states:
+    // the per-frame settle owns `contentOffset`, and an inset change mid-settle
+    // would shove it out from under the spring.
+    if !isBakingZoom,
+       scrollView.isDragging || scrollView.isDecelerating || scrollView.isZoomBouncing
+        || isSettlingOffset {
+      return
+    }
     let size = expectedContentSize()
     let horizontalInset = max((scrollView.bounds.width - size.width) / 2, 0)
     let verticalInset = max((scrollView.bounds.height - size.height) / 2, 0)
@@ -420,16 +474,73 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     hasUserScrolledOrZoomed = true
-    // Drop the post-zoom snapshot cover immediately: a static cover left on top
-    // while the live page pans is exactly what reads as "the contents and the
-    // page moving separately" (and makes an edge snap-back look doubled/abrupt).
-    // By now the crisp render is up, so removing it just reveals the real page.
+    // A pan started right after a zoom must take over cleanly: first hand any
+    // in-flight settle spring to the finger, then drop the post-zoom snapshot cover
+    // so it can't sit static over a live pan (which reads as "the contents and the
+    // page moving separately"). By now the crisp render is up, so removing the cover
+    // just reveals the real page.
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
   }
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
     hasUserScrolledOrZoomed = true
+    cancelSettleAnimationIfNeeded()
     removeZoomCover()
+  }
+
+  /// Starts the post-bake settle unless the user has already taken over with a
+  /// finger — in that case their gesture owns `contentOffset`, and UIKit's own
+  /// rubber-band returns the content to a valid rest when they let go.
+  private func settleAfterBake(to target: CGPoint) {
+    guard !scrollView.isTracking, !scrollView.isDragging else { return }
+    startSettle(to: target)
+  }
+
+  /// Begins the per-frame settle from the current offset to `target`. Skipped for a
+  /// sub-half-point move (nothing to animate).
+  private func startSettle(to target: CGPoint) {
+    stopSettle()
+    let from = scrollView.contentOffset
+    guard hypot(target.x - from.x, target.y - from.y) > 0.5 else { return }
+    settleFrom = from
+    settleTo = target
+    settleStart = CACurrentMediaTime()
+    // The settle is programmatic, not a finger pull — make sure the pull-to-add
+    // affordance isn't left showing as the content passes back through the
+    // overscrolled region on its way to rest.
+    updatePullToAddAffordance(pull: 0)
+    let link = CADisplayLink(target: self, selector: #selector(stepSettle))
+    // `.common` so the settle keeps ticking during scroll-tracking run-loop modes.
+    link.add(to: .main, forMode: .common)
+    settleLink = link
+  }
+
+  /// One frame of the settle: ease-out cubic (same shape as the old
+  /// `.curveEaseOut`), written straight to `contentOffset` on the main thread.
+  @objc private func stepSettle() {
+    let elapsed = CACurrentMediaTime() - settleStart
+    let t = settleDuration > 0 ? Swift.min(Swift.max(elapsed / settleDuration, 0), 1) : 1
+    let eased = 1 - pow(1 - CGFloat(t), 3)
+    scrollView.contentOffset = CGPoint(
+      x: settleFrom.x + (settleTo.x - settleFrom.x) * eased,
+      y: settleFrom.y + (settleTo.y - settleFrom.y) * eased
+    )
+    if t >= 1 { stopSettle() }
+  }
+
+  private func stopSettle() {
+    settleLink?.invalidate()
+    settleLink = nil
+  }
+
+  /// Hands an in-flight settle over to the finger. With a per-frame settle this is
+  /// trivial — `contentOffset` is already exactly what's on screen (no presentation
+  /// layer to interrogate), so simply stopping the link lets the new gesture
+  /// continue from precisely where the spring was, with nothing left driving the
+  /// offset behind it.
+  private func cancelSettleAnimationIfNeeded() {
+    stopSettle()
   }
 
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
@@ -469,7 +580,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // The realized factor may differ from `finalScale` if we hit a zoom bound.
     let appliedFactor = newCommitted / committedZoom
     guard abs(appliedFactor - 1) > 0.0001 else {
-      // No effective change (already at a bound) — just resync the eraser scale.
+      // No effective change (already at a bound, or a pure two-finger PAN — the
+      // pinch recognizer fires DidEndZooming with ~no scale change). Resync the
+      // eraser scale and let the scroll view's own spring return any overscroll:
+      // UIKit drives its bounce per-frame on the main thread, the same mechanism
+      // that moves content under a tracked finger (which renders lag-free) —
+      // only CA-ANIMATED offset changes (e.g. `UIView.animate`) are forbidden
+      // in this file, because Metal-backed ink presents a frame behind those.
       pushLiveZoomToPages()
       return
     }
@@ -487,6 +604,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // rendered (including PencilKit ink) without forcing an extra commit; the
     // cover is cross-faded out below once the crisp render lands underneath.
     removeZoomCover()
+    // Always worth a cover: it hides the 1–2 frame blank flash while the rescaled
+    // PKDrawing re-tiles. Suppressing it during motion (an earlier attempt at the
+    // ghost) just traded the ghost for that flash on every zoom. The cover is kept
+    // and LOCKSTEPPED to the content instead — see `coverAnchorOffset`.
     let cover = scrollView.snapshotView(afterScreenUpdates: false)
     if let cover {
       cover.isUserInteractionEnabled = false
@@ -530,9 +651,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         y: scaledFocus.y - scrollView.bounds.height / 2
       )
       settled = clampedOffset(seamlessTarget)
-      // Hold the exact pre-bake position for now (so the cover stays aligned and
-      // the sharpen is perfectly in place); if it's out of range we settle to the
-      // edge with a smooth animation below instead of an instant clamp jump.
+      // Hold the EXACT focal-preserving position for now (even if it's past a valid
+      // edge), so the ink stays precisely where the pinch left it and the frozen
+      // cover stays pixel-aligned for the sharpen. If it's out of range we spring to
+      // the valid rest below instead of clamping instantly — an instant clamp is what
+      // made zooming near an edge "not zoom into the right area" (the focal point got
+      // yanked away on release). `settled == seamlessTarget` for a centered zoom, so
+      // the common case is unchanged either way.
       scrollView.contentOffset = seamlessTarget
       // Now that the pages are physically enlarged, scale each drawing's
       // coordinates by the same factor so the ink fills the bigger page (crisp,
@@ -542,36 +667,37 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isBakingZoom = false
+    // The bake left the content at `seamlessTarget`, which is exactly the framing the
+    // cover was captured at — so that's the offset where the two are pixel-aligned.
+    // Any later offset change is tracked against this in `scrollViewDidScroll`.
+    coverAnchorOffset = scrollView.contentOffset
 
+    // Two phases, so the page and its ink never appear to move separately, and the
+    // zoom-release keeps the fluid spring instead of a hard clamp:
+    //   (1) SHARPEN IN PLACE — the offset is held at `seamlessTarget`, so the frozen
+    //       cover stays pixel-aligned with the crisp render fading up underneath.
+    //   (2) Only once that's done, SPRING the offset to the valid edge — a smooth
+    //       settle, never an abrupt snap.
     let needsSettle = hypot(seamlessTarget.x - settled.x, seamlessTarget.y - settled.y) > 0.5
-    if needsSettle, let cover = zoomCoverView {
-      // Edge/overscroll zoom. Two phases so the page and its ink never appear to
-      // move separately: (1) sharpen IN PLACE — the offset is held at
-      // `seamlessTarget`, so the frozen cover stays aligned while it fades to the
-      // crisp render; (2) once that's done, EASE the offset to the valid edge (a
-      // smooth settle, never an abrupt clamp snap). A new gesture mid-phase-1
-      // aborts (finished == false) and hands control to the user.
-      UIView.animate(
-        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
-        animations: { cover.alpha = 0 },
-        completion: { [weak self] finished in
-          guard let self else { return }
-          self.removeZoomCover()
-          guard finished else { return }
-          UIView.animate(
-            withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-            animations: { self.scrollView.contentOffset = settled }
-          )
-        }
-      )
-    } else if needsSettle {
-      // No snapshot available — just ease to the valid edge.
-      UIView.animate(
-        withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-        animations: { self.scrollView.contentOffset = settled }
-      )
+    if needsSettle {
+      if let cover = zoomCoverView {
+        UIView.animate(
+          withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
+          animations: { cover.alpha = 0 },
+          completion: { [weak self] _ in
+            self?.removeZoomCover()
+            // Deliberately NOT gated on `finished`. The fade is cancelled whenever the
+            // cover is torn down early (i.e. the content started moving — see
+            // `scrollViewDidScroll`), and skipping the settle in that case would strand
+            // the page overscrolled in dead space past the edge.
+            self?.settleAfterBake(to: settled)
+          }
+        )
+      } else {
+        settleAfterBake(to: settled)
+      }
     } else if let cover = zoomCoverView {
-      // Seamless center zoom: nothing moves, so cross-fade the cover out for a
+      // Seamless centered zoom: nothing moves, so cross-fade the cover out for a
       // clean blurry→crisp sharpen (the small delay lets PencilKit re-render the
       // rescaled drawing first, so the reveal is never a blank flash).
       UIView.animate(
@@ -605,8 +731,26 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Skip the reentrant callback fired by the bake's own `contentOffset` write —
     // it would read half-updated geometry and could flash the pull-to-add UI.
     guard !isBakingZoom else { return }
+    // Keep the frozen cover locked to the page. The content can still be moving here
+    // from sources `scrollViewWillBeginDragging` never sees — deceleration and
+    // rubber-band bounce left over from the pan half of a two-finger gesture (that
+    // hook already fired, so it won't fire again), and UIKit's zoom-bounce spring.
+    // A static cover over that motion is the ghost; translating it by the offset
+    // delta keeps it pixel-aligned, so it still hides the re-tile flash without ever
+    // separating from the page. Content shifts by −delta on screen as the offset
+    // grows, so the cover translates by −delta too.
+    if let cover = zoomCoverView {
+      cover.transform = CGAffineTransform(
+        translationX: coverAnchorOffset.x - scrollView.contentOffset.x,
+        y: coverAnchorOffset.y - scrollView.contentOffset.y
+      )
+    }
     updateActivePageIfNeeded()
-    checkOverscrollCreatePage()
+    // Skipped during the programmatic settle: that motion is not a finger pull, so
+    // pull-to-add must not arm (or fire its haptic) as the content springs back
+    // through the overscrolled region. A real pull still fires it — creation is
+    // gated on finger-lift in `scrollViewDidEndDragging`, which a settle never hits.
+    if !isSettlingOffset { checkOverscrollCreatePage() }
   }
 
   private func updateActivePageIfNeeded() {
@@ -667,12 +811,23 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    // Motion has fully stopped (no bounce/momentum to come) — apply any inset
+    // recenter that was deferred while dragging. The decelerating case ends in
+    // `scrollViewDidEndDecelerating` instead.
+    if !decelerate { updateContentInsetForCentering() }
+
     // Finger just lifted. Create a page only if the pull was still past the
     // threshold at release (and we haven't already fired for this pull).
     guard pullArmedForCreate, !didTriggerOverscrollCreate else { return }
     didTriggerOverscrollCreate = true
     pullArmedForCreate = false
     onRequestCreatePage([:])
+  }
+
+  public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    // The vertical bounce / momentum has settled — apply any inset recenter that
+    // was deferred while the scroll view was in motion.
+    updateContentInsetForCentering()
   }
 
   // MARK: - Page long-press → delete
@@ -864,7 +1019,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       CGFloat(index) * pageStep * liveZoom,
       max(0, expectedContentSize().height - scrollView.bounds.height)
     )
-    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animated)
+    // Conservative: while zoomed, jump instantly rather than easing a long
+    // programmatic scroll of the enlarged canvas (finger-driven springs are
+    // per-frame and fine; this is not a gesture, and instant navigation is
+    // also snappier). At ~1× keep the animation.
+    let animateJump = animated && abs(committedZoom - 1) < 0.02
+    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animateJump)
     promise.resolve(nil)
   }
 }
