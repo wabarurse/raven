@@ -121,6 +121,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// seamless (same size/position), the snapshot stays aligned with the crisp
   /// result underneath, so fading it reads as "sharpening", never a blink.
   private var zoomCoverView: UIView?
+  /// The `contentOffset` at which `zoomCoverView` is pixel-aligned with the page
+  /// underneath (i.e. the offset the bake settles it to). A snapshot cover is a
+  /// FROZEN copy of the page, so if the content moves while it sits still it reads
+  /// as a ghost trailing the page — the pan+zoom symptom. Rather than delete the
+  /// cover on motion (which re-exposes the PencilKit re-render flash the cover
+  /// exists to hide), `scrollViewDidScroll` translates it by the offset delta from
+  /// this anchor, keeping it locked to the page for the whole fade.
+  private var coverAnchorOffset: CGPoint = .zero
   /// The `contentView` width = viewport × `committedZoom`, rebuilt whenever the
   /// baked zoom changes so the whole document's laid-out size scales uniformly.
   private var contentWidthConstraint: NSLayoutConstraint?
@@ -222,7 +230,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG WAB35 no-ghost build loaded (2026-07-18d)")
+    NSLog("HNOTE_DBG WAB35 lockstep-cover build loaded (2026-07-18e)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -596,13 +604,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // rendered (including PencilKit ink) without forcing an extra commit; the
     // cover is cross-faded out below once the crisp render lands underneath.
     removeZoomCover()
-    // Only worth a cover when the content will be STILL for the sharpen. The cover is
-    // a FROZEN duplicate of the page; over moving content it reads as a ghost trailing
-    // it — which is exactly why pan+zoom ghosted while pan alone never did. A
-    // two-finger gesture pans AND pinches, so on release the pan half often leaves
-    // deceleration/bounce still running under the freshly-laid cover.
-    let contentIsMoving = scrollView.isDragging || scrollView.isDecelerating || scrollView.isZoomBouncing
-    let cover = contentIsMoving ? nil : scrollView.snapshotView(afterScreenUpdates: false)
+    // Always worth a cover: it hides the 1–2 frame blank flash while the rescaled
+    // PKDrawing re-tiles. Suppressing it during motion (an earlier attempt at the
+    // ghost) just traded the ghost for that flash on every zoom. The cover is kept
+    // and LOCKSTEPPED to the content instead — see `coverAnchorOffset`.
+    let cover = scrollView.snapshotView(afterScreenUpdates: false)
     if let cover {
       cover.isUserInteractionEnabled = false
       cover.frame = scrollView.frame
@@ -661,6 +667,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isBakingZoom = false
+    // The bake left the content at `seamlessTarget`, which is exactly the framing the
+    // cover was captured at — so that's the offset where the two are pixel-aligned.
+    // Any later offset change is tracked against this in `scrollViewDidScroll`.
+    coverAnchorOffset = scrollView.contentOffset
 
     // Two phases, so the page and its ink never appear to move separately, and the
     // zoom-release keeps the fluid spring instead of a hard clamp:
@@ -721,12 +731,20 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Skip the reentrant callback fired by the bake's own `contentOffset` write —
     // it would read half-updated geometry and could flash the pull-to-add UI.
     guard !isBakingZoom else { return }
-    // The content just moved, so the frozen zoom cover (if any) would now trail the
-    // page as a ghost — drop it immediately. This catches the cases
-    // `scrollViewWillBeginDragging` cannot: deceleration and rubber-band bounce left
-    // over from the pan half of a two-finger gesture (the drag already began, so that
-    // hook never fires again), and UIKit's zoom-bounce spring after a pinch.
-    removeZoomCover()
+    // Keep the frozen cover locked to the page. The content can still be moving here
+    // from sources `scrollViewWillBeginDragging` never sees — deceleration and
+    // rubber-band bounce left over from the pan half of a two-finger gesture (that
+    // hook already fired, so it won't fire again), and UIKit's zoom-bounce spring.
+    // A static cover over that motion is the ghost; translating it by the offset
+    // delta keeps it pixel-aligned, so it still hides the re-tile flash without ever
+    // separating from the page. Content shifts by −delta on screen as the offset
+    // grows, so the cover translates by −delta too.
+    if let cover = zoomCoverView {
+      cover.transform = CGAffineTransform(
+        translationX: coverAnchorOffset.x - scrollView.contentOffset.x,
+        y: coverAnchorOffset.y - scrollView.contentOffset.y
+      )
+    }
     updateActivePageIfNeeded()
     // Skipped during the programmatic settle: that motion is not a finger pull, so
     // pull-to-add must not arm (or fire its haptic) as the content springs back
