@@ -93,12 +93,27 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// state is what made the release visibly stutter, so they early-return while
   /// this is set (the bake reasserts the final state itself).
   private var isBakingZoom = false
-  /// True while the post-bake spring is still easing `contentOffset` to its valid
-  /// rest. If a new gesture starts inside that window the spring MUST be handed
-  /// over to the finger (see `cancelSettleAnimationIfNeeded`) — otherwise the
-  /// animation and the touch both drive `contentOffset` and the page visibly
-  /// double-moves/lags under the finger.
-  private var isSettlingOffset = false
+  /// The post-bake settle spring, driven per-frame by a `CADisplayLink` rather than
+  /// `UIView.animate`. THIS DISTINCTION IS THE WHOLE FIX and must not be "simplified"
+  /// back into a UIView animation: `UIView.animate` on `contentOffset` is a Core
+  /// Animation, i.e. it runs on the RENDER SERVER — and PencilKit draws its ink into
+  /// a `CAMetalLayer` that presents out-of-band with CA transactions
+  /// (`presentsWithTransaction == false`), so the ink lands a frame behind the page
+  /// for the whole animation. That is the "strokes lag behind the page on the
+  /// snap-back" glitch, confirmed on device: the instant-clamp build had no glitch
+  /// but yanked the focal point; the `UIView.animate` build felt right but glitched.
+  /// Writing `contentOffset` per frame on the MAIN THREAD is the same mechanism as
+  /// finger tracking and UIKit's own rubber-band — both confirmed lag-free — so this
+  /// gives the identical spring motion with no render-server involvement.
+  private var settleLink: CADisplayLink?
+  private var settleFrom: CGPoint = .zero
+  private var settleTo: CGPoint = .zero
+  private var settleStart: CFTimeInterval = 0
+  /// Settle duration in seconds — matches the old 0.25s `.curveEaseOut`. Tunable:
+  /// lower = snappier, higher = floatier.
+  private let settleDuration: CFTimeInterval = 0.25
+  /// Single source of truth for "a settle is in flight".
+  private var isSettlingOffset: Bool { settleLink != nil }
   /// A frozen snapshot of the page laid OVER the scroll view during a zoom bake,
   /// cross-faded out once PencilKit has re-rendered the rescaled drawing — hides
   /// the 1–2 frame blank flash that a `PKDrawing` swap causes (PencilKit discards
@@ -124,6 +139,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     super.init(appContext: appContext)
     backgroundColor = UIColor(white: 23.0 / 255.0, alpha: 1)
     setupScrollView()
+  }
+
+  /// A `CADisplayLink` retains its target, so an un-invalidated link would keep this
+  /// view alive. Every start path pairs with `stopSettle()` (completion or cancel);
+  /// this is the belt-and-suspenders for teardown mid-settle.
+  deinit {
+    settleLink?.invalidate()
   }
 
   private func setupScrollView() {
@@ -200,7 +222,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG WAB35 combined build loaded (2026-07-18b)")
+    NSLog("HNOTE_DBG WAB35 displaylink-settle build loaded (2026-07-18c)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
@@ -408,8 +430,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // can't happen during a pure pan, so deferring it to the settle
     // (`scrollViewDidEndDragging`/`DidEndDecelerating`) is loss-free. This mirrors
     // the same lesson the live-pinch path already applies in `scrollViewDidZoom`.
+    // `isSettlingOffset` is in here for the same reason as the drag/bounce states:
+    // the per-frame settle owns `contentOffset`, and an inset change mid-settle
+    // would shove it out from under the spring.
     if !isBakingZoom,
-       scrollView.isDragging || scrollView.isDecelerating || scrollView.isZoomBouncing {
+       scrollView.isDragging || scrollView.isDecelerating || scrollView.isZoomBouncing
+        || isSettlingOffset {
       return
     }
     let size = expectedContentSize()
@@ -455,18 +481,50 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     removeZoomCover()
   }
 
-  /// Hands an in-flight post-zoom settle spring over to the finger. Reads the
-  /// animation's CURRENT on-screen value off the presentation layer
-  /// (`bounds.origin` IS the live `contentOffset`), cancels the animation, and pins
-  /// the offset there — so the new gesture continues seamlessly from where the
-  /// spring visually was, instead of the two fighting over `contentOffset` (which
-  /// reads as the ink lagging/double-moving under the touch).
+  /// Begins the per-frame settle from the current offset to `target`. Skipped for a
+  /// sub-half-point move (nothing to animate).
+  private func startSettle(to target: CGPoint) {
+    stopSettle()
+    let from = scrollView.contentOffset
+    guard hypot(target.x - from.x, target.y - from.y) > 0.5 else { return }
+    settleFrom = from
+    settleTo = target
+    settleStart = CACurrentMediaTime()
+    // The settle is programmatic, not a finger pull — make sure the pull-to-add
+    // affordance isn't left showing as the content passes back through the
+    // overscrolled region on its way to rest.
+    updatePullToAddAffordance(pull: 0)
+    let link = CADisplayLink(target: self, selector: #selector(stepSettle))
+    // `.common` so the settle keeps ticking during scroll-tracking run-loop modes.
+    link.add(to: .main, forMode: .common)
+    settleLink = link
+  }
+
+  /// One frame of the settle: ease-out cubic (same shape as the old
+  /// `.curveEaseOut`), written straight to `contentOffset` on the main thread.
+  @objc private func stepSettle() {
+    let elapsed = CACurrentMediaTime() - settleStart
+    let t = settleDuration > 0 ? Swift.min(Swift.max(elapsed / settleDuration, 0), 1) : 1
+    let eased = 1 - pow(1 - CGFloat(t), 3)
+    scrollView.contentOffset = CGPoint(
+      x: settleFrom.x + (settleTo.x - settleFrom.x) * eased,
+      y: settleFrom.y + (settleTo.y - settleFrom.y) * eased
+    )
+    if t >= 1 { stopSettle() }
+  }
+
+  private func stopSettle() {
+    settleLink?.invalidate()
+    settleLink = nil
+  }
+
+  /// Hands an in-flight settle over to the finger. With a per-frame settle this is
+  /// trivial — `contentOffset` is already exactly what's on screen (no presentation
+  /// layer to interrogate), so simply stopping the link lets the new gesture
+  /// continue from precisely where the spring was, with nothing left driving the
+  /// offset behind it.
   private func cancelSettleAnimationIfNeeded() {
-    guard isSettlingOffset else { return }
-    isSettlingOffset = false
-    let live = scrollView.layer.presentation()?.bounds.origin ?? scrollView.contentOffset
-    scrollView.layer.removeAllAnimations()
-    scrollView.contentOffset = live
+    stopSettle()
   }
 
   /// Tears down the zoom cover instantly (no fade), used when a new gesture
@@ -607,22 +665,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
           guard let self else { return }
           self.removeZoomCover()
           guard finished else { return }
-          self.isSettlingOffset = true
-          UIView.animate(
-            withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-            animations: { self.scrollView.contentOffset = settled },
-            completion: { [weak self] _ in self?.isSettlingOffset = false }
-          )
+          self.startSettle(to: settled)
         }
       )
     } else if needsSettle {
       // No snapshot available — just ease to the valid edge.
-      isSettlingOffset = true
-      UIView.animate(
-        withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-        animations: { self.scrollView.contentOffset = settled },
-        completion: { [weak self] _ in self?.isSettlingOffset = false }
-      )
+      startSettle(to: settled)
     } else if let cover = zoomCoverView {
       // Seamless centered zoom: nothing moves, so cross-fade the cover out for a
       // clean blurry→crisp sharpen (the small delay lets PencilKit re-render the
@@ -659,7 +707,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // it would read half-updated geometry and could flash the pull-to-add UI.
     guard !isBakingZoom else { return }
     updateActivePageIfNeeded()
-    checkOverscrollCreatePage()
+    // Skipped during the programmatic settle: that motion is not a finger pull, so
+    // pull-to-add must not arm (or fire its haptic) as the content springs back
+    // through the overscrolled region. A real pull still fires it — creation is
+    // gated on finger-lift in `scrollViewDidEndDragging`, which a settle never hits.
+    if !isSettlingOffset { checkOverscrollCreatePage() }
   }
 
   private func updateActivePageIfNeeded() {
