@@ -1,5 +1,6 @@
 import { useEvents, useCreateEvent, useUpdateEvent, useDeleteEvent } from '../../hooks/useEvents'
 import { EntityListItem } from '../../components/EntityListItem'
+import { EntityLinkButton } from '../../components/EntityLinkButton'
 import { formatDate } from '../../lib/format'
 import type { Event } from '../../lib/api/types'
 
@@ -55,6 +56,7 @@ export function EventsList({ selectedEventId, onSelect }: Props) {
             onSelect={() => onSelect(event.id)}
             actions={
               <>
+                <EntityLinkButton entityType="event" entityId={event.id} />
                 <button
                   onClick={(e) => {
                     e.stopPropagation()

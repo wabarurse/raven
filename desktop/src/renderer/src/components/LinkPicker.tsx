@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchableEntities, labelFor } from '../hooks/useSearchableEntities'
 import { useLinksForEntity, useCreateLink, useDeleteLink } from '../hooks/useLinks'
 import type { EntityType } from '../lib/api/types'
@@ -16,9 +17,18 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
   const createLink = useCreateLink()
   const deleteLink = useDeleteLink()
 
+  const linkedEntities = new Set(
+    existingLinks.map((link) => {
+      const otherType = link.entityAId === entityId ? link.entityBType : link.entityAType
+      const otherId = link.entityAId === entityId ? link.entityBId : link.entityAId
+      return `${otherType}:${otherId}`
+    }),
+  )
+
   const results = searchable.flatMap(({ type, items }) =>
     items
       .filter((item) => item.id !== entityId || type !== entityType)
+      .filter((item) => !linkedEntities.has(`${type}:${item.id}`))
       .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
       .map((item) => ({ type, ...item })),
   )
@@ -33,7 +43,7 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
     setQuery('')
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div
         className="flex max-h-[70vh] w-[420px] flex-col rounded-lg border border-neutral-800 bg-neutral-900 shadow-xl"
@@ -90,6 +100,7 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
