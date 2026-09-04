@@ -13,6 +13,7 @@ import {
   registerBlobScheme,
 } from './blobs'
 import { exportHtmlToPdf } from './pdf'
+import { resolveHeadless } from './headless'
 
 // Privileged custom scheme for the local blob cache — must be registered
 // before the app is ready.
@@ -22,6 +23,13 @@ registerBlobScheme()
 // directory so automated runs never touch real or dev data. Must run before
 // `ready` — getDb()/blobs resolve the path lazily from app.getPath('userData').
 if (process.env.TWOZERO_USER_DATA_DIR) app.setPath('userData', process.env.TWOZERO_USER_DATA_DIR)
+
+// Test hook (e2e, WAB-178): when an automation harness drives the app (or
+// TWOZERO_HEADLESS=1), run it without ever putting it on the user's screen —
+// no window, no focus steal, no Dock icon. The renderer still loads and answers
+// CDP, so Playwright can click/type/read state exactly as before.
+const HEADLESS = resolveHeadless(process.env, (s) => app.commandLine.hasSwitch(s))
+if (HEADLESS && process.platform === 'darwin') app.dock?.hide()
 
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException', err)
@@ -47,11 +55,14 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
+      // A hidden window's renderer is throttled (rAF stalls); Playwright's
+      // actionability checks wait on animation frames, so keep it ticking.
+      backgroundThrottling: !HEADLESS,
     },
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    if (!HEADLESS) mainWindow.show()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
