@@ -22,6 +22,10 @@ Set `DATABASE_URL`, `S3_*`, and `ENCRYPTION_KEY` (`openssl rand -hex 32`) in
 Dokploy's Environment tab. Do not create a checkout `.env`; local development
 uses the throwaway `IS_DEV=true` stack described in `CLAUDE.md`.
 
+Set `DOKPLOY_NETWORK_EXTERNAL=true` in Dokploy so the backend attaches to its
+existing `dokploy-network`. When unset, Compose creates an isolated project
+network so the same file is safe to run locally and in CI.
+
 ### 2. Deploy with Docker Compose
 
 ```bash

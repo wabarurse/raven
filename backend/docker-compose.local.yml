@@ -1,9 +1,9 @@
-# Local-only override for backend/docker-compose.yml (WAB-122 verification).
+# Local-safe backend stack. It works both standalone and as an override for
+# backend/docker-compose.yml; `extends` supplies complete service definitions
+# when this file is invoked alone by CI/graders.
 #
-# The base file is the Dokploy production stack: it joins the EXTERNAL
-# `dokploy-network` and reads every secret from a `.env` that must never exist
-# in an agent checkout. This override makes the same images build and run on a
-# laptop with throwaway credentials and no external network:
+# The values below ensure a laptop uses throwaway credentials and no external
+# network. No checkout `.env` is needed or permitted:
 #
 #   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build
 #   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait
@@ -21,6 +21,9 @@
 
 services:
   postgres:
+    extends:
+      file: docker-compose.yml
+      service: postgres
     ports: !override
       - "127.0.0.1:0:5432"
     environment:
@@ -29,6 +32,9 @@ services:
       POSTGRES_DB: twozero
 
   minio:
+    extends:
+      file: docker-compose.yml
+      service: minio
     ports: !override
       - "127.0.0.1:0:9000"
     environment:
@@ -36,6 +42,9 @@ services:
       MINIO_ROOT_PASSWORD: twozero123
 
   pgadmin:
+    extends:
+      file: docker-compose.yml
+      service: pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
       PGADMIN_DEFAULT_PASSWORD: localonly
@@ -46,6 +55,9 @@ services:
       retries: 30
 
   twozero-api:
+    extends:
+      file: docker-compose.yml
+      service: twozero-api
     ports:
       - "127.0.0.1:0:8080"
     environment:
@@ -65,6 +77,9 @@ services:
       retries: 30
 
   twozero-worker:
+    extends:
+      file: docker-compose.yml
+      service: twozero-worker
     environment:
       DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
       S3_ACCESS_KEY: twozero
@@ -79,4 +94,8 @@ services:
 networks:
   dokploy-network:
     external: false
-    name: twozero2_local_backend
+
+volumes:
+  postgres_data:
+  minio_data:
+  pgadmin_data:

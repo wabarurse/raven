@@ -80,3 +80,16 @@ columns; habit completions do not yet have a delivery marker.
   merge behavior are covered with local fake Google endpoints and repository/API fakes.
 - Mobile has no Settings connection screen; it still benefits from backend sync after the account
   is connected once from desktop.
+
+## Repair round 1
+
+The grader invoked each backend compose file independently. The local override previously lacked
+base service definitions, while the base file assumed Dokploy's external network, secrets, and
+fixed MinIO port. The local file now extends every base service so it remains both a standalone
+stack and a compatible override. The base file now uses local-safe defaults, project-scoped
+networking, healthchecks, and ephemeral host ports; production opts into Dokploy's existing network
+with `DOKPLOY_NETWORK_EXTERNAL=true` and supplies real secrets through its environment.
+
+The exact three failed grader commands now pass: standalone local build, standalone local
+`up --wait`, and standalone base `up --wait`. The combined base+local backend stack also reached
+healthy state and its API `/health` endpoint returned successfully.

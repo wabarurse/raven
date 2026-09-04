@@ -29,9 +29,8 @@ Measured on `feature/WAB-44-a` after rebasing onto main (2026-09-04): typecheck 
 vitest 2 files / 32 tests · Playwright 2 specs / 2 tests · go vet clean.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
-- Deployable containers are only proven by running them. Both stacks publish EPHEMERAL host ports
-  by default (`backend/docker-compose.local.yml` overrides the prod file's fixed 5432/9000; the dev
-  file's `DEV_*_PORT` vars default to 0), so they can run side by side with `make dev`, other
+- Deployable containers are only proven by running them. All backend compose variants and the dev
+  stack publish EPHEMERAL host ports by default, so they can run side by side with `make dev`, other
   checkouts and graders. Read a port with `docker compose … port <service> <container-port>`.
 ```bash
 B="docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml"
@@ -41,9 +40,9 @@ $B down -v --remove-orphans
 D="docker compose -f docker-compose.dev.yml"
 $D build && $D up -d --wait && $D down -v --remove-orphans
 ```
-  The bare prod file (`-f backend/docker-compose.yml` alone) cannot come up outside Dokploy: it needs
-  the external `dokploy-network` and secrets that must not exist in a checkout — always add the local
-  override. `make dev-infra` pins the dev stack to 5432/9000/9001 (what `IS_DEV` expects).
+  The backend files are independently runnable with local-only defaults. Dokploy sets
+  `DOKPLOY_NETWORK_EXTERNAL=true` plus real secrets to join its external network. `make dev-infra`
+  pins the dev stack to 5432/9000/9001 (what `IS_DEV` expects).
 
 ## Running the app
 - The GUI (`make dev`, `make dev-desktop`, `cd desktop && npm run dev`) is for humans watching.
