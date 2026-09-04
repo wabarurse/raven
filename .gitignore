@@ -4,3 +4,6 @@
 
 # Editor / OS
 .DS_Store
+
+# Worktree convenience link (make link-deps) — root-level specs resolve deps via desktop/
+node_modules/

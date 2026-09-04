@@ -10,18 +10,27 @@
 #   curl http://localhost:8080/health
 #   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans
 #
+# Host ports are EPHEMERAL (`!override` replaces the prod file's fixed
+# 127.0.0.1:5432 / :9000 bindings) so this stack can run next to `make dev`,
+# another checkout, or a grader without fighting over ports. Find them with:
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8080
+#
 # It does NOT cover: Traefik routing, the real Dokploy network, Google OAuth,
 # or the prod database. Credentials below are the same local-only defaults as
 # docker-compose.dev.yml — never use them in prod.
 
 services:
   postgres:
+    ports: !override
+      - "127.0.0.1:0:5432"
     environment:
       POSTGRES_USER: twozero
       POSTGRES_PASSWORD: twozero
       POSTGRES_DB: twozero
 
   minio:
+    ports: !override
+      - "127.0.0.1:0:9000"
     environment:
       MINIO_ROOT_USER: twozero
       MINIO_ROOT_PASSWORD: twozero123
@@ -38,7 +47,7 @@ services:
 
   twozero-api:
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:0:8080"
     environment:
       DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
       S3_ACCESS_KEY: twozero

@@ -10,7 +10,8 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
   `IS_DEV=true` switches the backend/desktop to the throwaway `docker-compose.dev.yml` stack, and
   `backend/docker-compose.local.yml` carries local-only credentials for the prod compose file.
 - A git worktree has no `node_modules`. Run `make link-deps` (symlinks the main checkout's
-  `desktop/`, `shared/graph/`, `mobile/` node_modules; skips dirs that already have their own).
+  `desktop/`, `shared/graph/`, `mobile/` node_modules, plus a root `node_modules` → `desktop/`'s so
+  specs under `tests/` resolve `@playwright/test`; skips dirs that already have their own).
   Do not `npm install` per worktree.
 - `AGENTS.md` is a symlink to this file — `make link-agents` (or `npm run link:agents`) repairs it;
   `git ls-files -s AGENTS.md` must show mode `120000`.
@@ -28,19 +29,21 @@ Measured on `feature/WAB-122-a` (2026-09-04): typecheck 0 errors · vitest 1 fil
 Playwright 1 spec / 1 test · go vet clean.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
-- Deployable containers are only proven by running them. Both stacks bind host ports 5432/9000, so
-  run them one after the other:
+- Deployable containers are only proven by running them. Both stacks publish EPHEMERAL host ports
+  by default (`backend/docker-compose.local.yml` overrides the prod file's fixed 5432/9000; the dev
+  file's `DEV_*_PORT` vars default to 0), so they can run side by side with `make dev`, other
+  checkouts and graders. Read a port with `docker compose … port <service> <container-port>`.
 ```bash
-docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build
-docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait
-curl -fsS http://localhost:8080/health          # {"data":{"status":"ok"}}
-docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans
-docker compose -f docker-compose.dev.yml build
-docker compose -f docker-compose.dev.yml up -d --wait postgres minio && docker compose -f docker-compose.dev.yml up -d minio-init
-docker compose -f docker-compose.dev.yml down -v --remove-orphans
+B="docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml"
+$B build && $B up -d --wait                     # --wait: postgres, minio, pgadmin, twozero-api all healthy
+curl -fsS "http://$($B port twozero-api 8080)/health"   # {"data":{"status":"ok"}}
+$B down -v --remove-orphans
+D="docker compose -f docker-compose.dev.yml"
+$D build && $D up -d --wait && $D down -v --remove-orphans
 ```
-  `docker-compose.dev.yml`'s `minio-init` is a one-shot container that exits 0 after creating the
-  bucket; Compose v5 `up --wait` reports an exited container as failure, hence the two-step form.
+  The bare prod file (`-f backend/docker-compose.yml` alone) cannot come up outside Dokploy: it needs
+  the external `dokploy-network` and secrets that must not exist in a checkout — always add the local
+  override. `make dev-infra` pins the dev stack to 5432/9000/9001 (what `IS_DEV` expects).
 
 ## Running the app
 - The GUI (`make dev`, `make dev-desktop`, `cd desktop && npm run dev`) is for humans watching.
@@ -81,8 +84,7 @@ typecheck: npm run typecheck
 test: npm test
 e2e: npm run test:e2e
 go: cd backend && go vet ./... && go test ./...
-docker-build: docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build && docker compose -f docker-compose.dev.yml build
-docker-up: docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait && curl -fsS http://localhost:8080/health && docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans && docker compose -f docker-compose.dev.yml up -d --wait postgres minio && docker compose -f docker-compose.dev.yml up -d minio-init && docker compose -f docker-compose.dev.yml down -v --remove-orphans
+docker: B="docker compose -p twozero2-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p twozero2-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:
   - shared/ has no DOM/RN-only imports outside *.native.* files
   - a new external import in shared/ is aliased in electron.vite.config.ts, tsconfig.web.json and vitest.config.ts

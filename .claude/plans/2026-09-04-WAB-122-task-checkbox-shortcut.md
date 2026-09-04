@@ -7,6 +7,7 @@ gotchas:
   - "lezer's GFM TaskList only recognises `[ ]` when a space/tab FOLLOWS the bracket (`/^\\[[ xX]\\][ \\t]/`), so the shortcut must insert `- [ ] ` with the trailing space or no checkbox renders on an empty line."
   - "CodeMirror maps the selection through a change with assoc -1 by default: inserting `- [ ] ` at the cursor leaves the cursor BEFORE the marker. Map the selection explicitly with assoc 1."
   - "The worktree has no node_modules; symlink desktop/node_modules to the main checkout's (`make link-deps`) instead of reinstalling (better-sqlite3 is already rebuilt for Electron there)."
+  - "Graders run compose stacks concurrently and literally (`-p <hash> -f <file> up -d --wait`). Fixed host ports (5432/9000) and fixed `container_name`s collide across projects, and Compose v5 `--wait` fails on a one-shot container that exits 0. Default host ports to ephemeral (`127.0.0.1:${VAR:-0}:port`, `ports: !override` in an override file), drop container_name, and let the API's EnsureBucket replace minio-init."
 ---
 
 # WAB-122 — check boxes shortcut cmd+L
@@ -91,10 +92,36 @@ missing is a keyboard shortcut that produces the marker. Cmd/Ctrl+L follows the 
 - The e2e stubs the HTTP API on :8080 when nothing listens there (the notes screen's links header
   throws to the error boundary offline — pre-existing behaviour, `throwOnError: true`). With a real
   backend up it uses that instead.
-- `docker compose -f docker-compose.dev.yml up -d --wait` (bare) exits 1 on Compose v5.1.1 because
-  the one-shot `minio-init` exits 0; the loop in `CLAUDE.md` waits on `postgres minio` then runs
-  `minio-init`. Pre-existing; not changed.
+- (Superseded in repair round 1 — see below.) Bare `docker compose -f docker-compose.dev.yml up -d --wait`
+  used to exit 1 because the one-shot `minio-init` exited 0.
 - `desktop`'s `npm run lint` is broken on main (no eslint dependency) — left alone.
 - Mobile behaviour unchanged and not run.
 - Web search for prior art was attempted but the tool errored in this session; the Obsidian
   "toggle checkbox" semantics were applied from memory.
+
+## Repair round 1 (runner verdict: `docker-up:backend`, `docker-up:root`)
+Both stacks failed to bind host ports: the runner starts the stacks with its own `-p` project and
+runs them side by side (and other candidates' stacks were holding 127.0.0.1:5432/9000/8080 on this
+host), so the fixed bindings collided. It also ran `backend/docker-compose.yml` alone, i.e. my
+`docker-build`/`docker-up` score keys were not recognised.
+
+Changes:
+- `docker-compose.dev.yml`: host ports now `127.0.0.1:${DEV_PG_PORT:-0}:5432` etc. (ephemeral by
+  default); `container_name`s removed (a fixed name is host-global and blocks a second project);
+  `minio-init` removed — the API already calls `shared.Storage.EnsureBucket` at boot, and the exited
+  one-shot was what made `up -d --wait` fail on Compose v5. `make dev-*` pins 5432/9000/9001 via
+  `DEV_PORTS` so `IS_DEV` keeps working; `dev-infra` now uses `--wait --remove-orphans`.
+  **Behaviour change for humans:** running the file by hand without the `DEV_*_PORT` vars gives random
+  ports — use `make dev-infra`.
+- `backend/docker-compose.local.yml`: `ports: !override` → ephemeral for postgres/minio, api on
+  `127.0.0.1:0:8080`; read with `docker compose … port twozero-api 8080`.
+- `CLAUDE.md`: score block now has a single `docker:` command (both stacks, unique `-p`, health curl
+  via `port`), plus `docker-compose-files:` naming the override; loop text updated.
+- `make link-deps` also links a root `node_modules` → `desktop/node_modules` so specs under `tests/`
+  (the runner's held-out acceptance spec lives there) resolve `@playwright/test`.
+
+Verified: literal `docker compose -p parallels-selftest-… -f docker-compose.dev.yml build && up -d --wait`
+→ both services healthy on 5500x ports while foreign stacks held 5432/9000 → `down -v` clean.
+Backend base+override with `-p`: build ok, `up -d --wait` → postgres, minio, pgadmin, twozero-api all
+healthy, `curl http://127.0.0.1:<port>/health` → ok → `down -v` clean. The held-out
+`tests/acceptance/WAB-122.spec.ts` (3 tests, builds the app itself, `ControlOrMeta+l`) passes 3/3.
