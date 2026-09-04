@@ -3,10 +3,31 @@ import ForceGraph2D from 'react-force-graph-2d'
 import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
+import { useTodos } from '../../hooks/useTodos'
+import { useEvents } from '../../hooks/useEvents'
+import { useHabits } from '../../hooks/useHabits'
 import type { EntityType } from '../../lib/api/types'
 
 type GraphNode = { id: string; type: EntityType; label: string }
 type GraphLink = { source: string; target: string }
+
+const NODE_COLORS: Record<EntityType, string> = {
+  note: '#60a5fa',
+  hnote: '#fb923c',
+  todo: '#4ade80',
+  event: '#a78bfa',
+  habit: '#f472b6',
+  file: '#94a3b8',
+  email: '#22d3ee',
+}
+
+const GRAPH_LEGEND: { type: EntityType; label: string }[] = [
+  { type: 'note', label: 'Notes' },
+  { type: 'hnote', label: 'Handwritten' },
+  { type: 'todo', label: 'Todos' },
+  { type: 'event', label: 'Events' },
+  { type: 'habit', label: 'Habits' },
+]
 
 function nodeKey(type: EntityType, id: string): string {
   return `${type}:${id}`
@@ -16,6 +37,9 @@ export function GraphScreen() {
   const { data: links = [] } = useLinks()
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [] } = useHnotes()
+  const { data: todos = [] } = useTodos()
+  const { data: events = [] } = useEvents()
+  const { data: habits = [] } = useHabits()
 
   const graphData = useMemo(() => {
     const nodes = new Map<string, GraphNode>()
@@ -32,6 +56,27 @@ export function GraphScreen() {
         id: nodeKey('hnote', hnote.id),
         type: 'hnote',
         label: hnote.title ?? 'Untitled',
+      })
+    }
+    for (const todo of todos) {
+      nodes.set(nodeKey('todo', todo.id), {
+        id: nodeKey('todo', todo.id),
+        type: 'todo',
+        label: todo.name || 'Untitled todo',
+      })
+    }
+    for (const event of events) {
+      nodes.set(nodeKey('event', event.id), {
+        id: nodeKey('event', event.id),
+        type: 'event',
+        label: event.name || 'Untitled event',
+      })
+    }
+    for (const habit of habits) {
+      nodes.set(nodeKey('habit', habit.id), {
+        id: nodeKey('habit', habit.id),
+        type: 'habit',
+        label: habit.name || 'Untitled habit',
       })
     }
 
@@ -52,22 +97,33 @@ export function GraphScreen() {
     })
 
     return { nodes: Array.from(nodes.values()), links: graphLinks }
-  }, [links, notes, hnotes])
+  }, [events, habits, hnotes, links, notes, todos])
 
   if (graphData.nodes.length === 0) {
     return (
       <div className="flex h-full flex-1 items-center justify-center">
-        <p className="text-sm text-neutral-600">No links yet. Use "Link..." on a note to get started.</p>
+        <p className="text-sm text-neutral-600">No items yet. Create an item to get started.</p>
       </div>
     )
   }
 
   return (
-    <div className="flex-1 h-full">
+    <div className="relative h-full flex-1">
+      <div className="absolute left-3 top-3 z-10 flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-neutral-950/80 px-3 py-2 text-xs text-neutral-400 backdrop-blur">
+        {GRAPH_LEGEND.map(({ type, label }) => (
+          <span key={type} className="flex items-center gap-1.5">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: NODE_COLORS[type] }}
+            />
+            {label}
+          </span>
+        ))}
+      </div>
       <ForceGraph2D
         graphData={graphData}
         nodeLabel="label"
-        nodeAutoColorBy="type"
+        nodeColor={(node) => NODE_COLORS[(node as GraphNode).type]}
         backgroundColor="#0a0a0a"
         linkColor={() => 'rgba(160,160,170,0.55)'}
         linkWidth={1.5}

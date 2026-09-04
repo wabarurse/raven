@@ -1,5 +1,6 @@
 import { useTodos, useCreateTodo, useUpdateTodo, useDeleteTodo } from '../../hooks/useTodos'
 import { EntityListItem } from '../../components/EntityListItem'
+import { EntityLinkButton } from '../../components/EntityLinkButton'
 import { formatDate } from '../../lib/format'
 import type { Todo } from '../../lib/api/types'
 
@@ -48,6 +49,7 @@ export function TodosList({ selectedTodoId, onSelect }: Props) {
             onSelect={() => onSelect(todo.id)}
             actions={
               <>
+                <EntityLinkButton entityType="todo" entityId={todo.id} />
                 <button
                   onClick={(e) => {
                     e.stopPropagation()

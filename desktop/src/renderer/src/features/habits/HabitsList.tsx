@@ -1,5 +1,6 @@
 import { useHabits, useCreateHabit, useUpdateHabit, useDeleteHabit } from '../../hooks/useHabits'
 import { EntityListItem } from '../../components/EntityListItem'
+import { EntityLinkButton } from '../../components/EntityLinkButton'
 import type { Habit } from '../../lib/api/types'
 
 type Props = {
@@ -47,6 +48,7 @@ export function HabitsList({ selectedHabitId, onSelect }: Props) {
             onSelect={() => onSelect(habit.id)}
             actions={
               <>
+                <EntityLinkButton entityType="habit" entityId={habit.id} />
                 <button
                   onClick={(e) => {
                     e.stopPropagation()
