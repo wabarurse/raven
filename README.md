@@ -18,10 +18,9 @@ Self-hosted personal platform — notes, handwritten notes, todos, events, habit
 
 ### 1. Configure environment
 
-```bash
-cp .env.example .env
-# Edit .env — set DATABASE_URL, S3_*, ENCRYPTION_KEY (openssl rand -hex 32)
-```
+Set `DATABASE_URL`, `S3_*`, and `ENCRYPTION_KEY` (`openssl rand -hex 32`) in
+Dokploy's Environment tab. Do not create a checkout `.env`; local development
+uses the throwaway `IS_DEV=true` stack described in `CLAUDE.md`.
 
 ### 2. Deploy with Docker Compose
 
@@ -30,6 +29,30 @@ docker compose up -d
 ```
 
 The `twozero-api` container runs database migrations automatically on startup, then serves the API on port 8080 via Traefik on `:80`.
+
+### Google Calendar and Tasks
+
+Create an OAuth 2.0 **Web application** client in Google Cloud (these are OAuth
+credentials, not an API key), enable the **Google Calendar API** and
+**Google Tasks API**, and add this exact authorized redirect URI:
+
+```text
+https://<your-api-domain>/api/connections/google/callback
+```
+
+Configure the same client for both the API and worker containers:
+
+```text
+GOOGLE_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<web-client-secret>
+GOOGLE_OAUTH_REDIRECT_URL=https://<your-api-domain>/api/connections/google/callback
+GOOGLE_SYNC_INTERVAL=1m  # optional; defaults to one minute
+```
+
+If the OAuth consent screen is in testing mode, add the Google account as a
+test user. Restart the API and worker, then open desktop **Settings → Google →
+Connect**. One consent grants Calendar and Tasks together; tokens are encrypted
+at rest with `ENCRYPTION_KEY`.
 
 ### 3. pgAdmin (database GUI)
 
@@ -62,7 +85,7 @@ go run ./cmd/worker
 ```
 cmd/
   api/          → HTTP API binary (Chi, health check, future feature routes)
-  worker/       → Background worker (IMAP IDLE, Google sync — Phase 5)
+  worker/       → Background worker (Google Calendar + Tasks sync)
 internal/
   shared/       → db, storage, crypto, apierror, handler, config, migrate
   categories/   → (Phase 2)
@@ -86,6 +109,6 @@ internal/shared/migrations/
 - [ ] Phase 2 — Notes + HNotes
 - [ ] Phase 3 — Todos, Events, Habits
 - [ ] Phase 4 — Files (PDF thumbnails via pdftoppm)
-- [ ] Phase 5 — Connections + Google/IMAP sync
+- [~] Phase 5 — Google OAuth + Calendar/Tasks sync complete; IMAP deferred
 - [ ] Phase 6 — MCP Server
 - [ ] Phase 7 — Email

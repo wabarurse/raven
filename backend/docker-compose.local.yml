@@ -71,6 +71,10 @@ services:
       S3_SECRET_KEY: twozero123
       S3_BUCKET: twozero2
       ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      GOOGLE_OAUTH_REDIRECT_URL: ""
+      GOOGLE_SYNC_INTERVAL: 1m
 
 networks:
   dokploy-network:

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -29,6 +30,7 @@ type Config struct {
 	GoogleClientID         string
 	GoogleClientSecret     string
 	GoogleOAuthRedirectURL string
+	GoogleSyncInterval     time.Duration
 }
 
 // devDefault forces env var name to the local-dev value, overriding anything
@@ -125,6 +127,14 @@ func LoadConfig() (*Config, error) {
 	cfg.GoogleClientID = os.Getenv("GOOGLE_CLIENT_ID")
 	cfg.GoogleClientSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
 	cfg.GoogleOAuthRedirectURL = os.Getenv("GOOGLE_OAUTH_REDIRECT_URL")
+	cfg.GoogleSyncInterval = time.Minute
+	if rawInterval := os.Getenv("GOOGLE_SYNC_INTERVAL"); rawInterval != "" {
+		interval, err := time.ParseDuration(rawInterval)
+		if err != nil || interval <= 0 {
+			return nil, fmt.Errorf("GOOGLE_SYNC_INTERVAL must be a positive duration (for example 1m)")
+		}
+		cfg.GoogleSyncInterval = interval
+	}
 
 	cfg.APIPublicBaseURL = os.Getenv("API_PUBLIC_BASE_URL")
 	if cfg.APIPublicBaseURL == "" {
