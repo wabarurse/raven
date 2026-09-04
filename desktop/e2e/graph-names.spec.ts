@@ -33,8 +33,22 @@ test.afterAll(async () => {
   if (userData) rmSync(userData, { recursive: true, force: true })
 })
 
+test('created graph names persist when the renderer reloads', async () => {
+  const name = `saved-graph-${Date.now().toString(36)}`
+  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: '+ New graph' }).click()
+  const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
+  await nameField.fill(name)
+  await nameField.press('Enter')
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Graph' }).click()
+  await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
+})
+
 test('graph paints a persistent name for each node', async () => {
   const name = `named-node-${Date.now().toString(36)}`
+  await page.getByRole('button', { name: 'Notes' }).click()
   await page.getByRole('button', { name: '+ New' }).click()
   const editor = page.locator('.cm-content')
   await editor.click()

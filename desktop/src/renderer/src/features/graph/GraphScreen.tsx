@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import { entityDegrees, graphLabelFontSize } from '@graph'
 import { useLinks } from '../../hooks/useLinks'
@@ -18,6 +18,25 @@ type GraphNode = {
   y?: number
 }
 type GraphLink = { source: string; target: string }
+type SavedGraph = { id: string; name: string }
+
+const SAVED_GRAPHS_KEY = 'twozero.saved-graphs'
+
+function loadSavedGraphs(): SavedGraph[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(SAVED_GRAPHS_KEY) ?? '[]')
+    if (!Array.isArray(value)) return []
+    return value.filter(
+      (graph): graph is SavedGraph =>
+        typeof graph === 'object' &&
+        graph !== null &&
+        typeof graph.id === 'string' &&
+        typeof graph.name === 'string',
+    )
+  } catch {
+    return []
+  }
+}
 
 const NODE_COLORS: Record<EntityType, string> = {
   note: '#60a5fa',
@@ -42,12 +61,28 @@ function nodeKey(type: EntityType, id: string): string {
 }
 
 export function GraphScreen() {
+  const [savedGraphs, setSavedGraphs] = useState(loadSavedGraphs)
+  const [editingGraphId, setEditingGraphId] = useState<string | null>(null)
   const { data: links = [] } = useLinks()
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [] } = useHnotes()
   const { data: todos = [] } = useTodos()
   const { data: events = [] } = useEvents()
   const { data: habits = [] } = useHabits()
+
+  useEffect(() => {
+    localStorage.setItem(SAVED_GRAPHS_KEY, JSON.stringify(savedGraphs))
+  }, [savedGraphs])
+
+  function createGraph() {
+    const id = crypto.randomUUID()
+    setSavedGraphs((graphs) => [...graphs, { id, name: 'Untitled graph' }])
+    setEditingGraphId(id)
+  }
+
+  function renameGraph(id: string, name: string) {
+    setSavedGraphs((graphs) => graphs.map((graph) => (graph.id === id ? { ...graph, name } : graph)))
+  }
 
   const graphData = useMemo(() => {
     const nodes = new Map<string, GraphNode>()
@@ -114,14 +149,6 @@ export function GraphScreen() {
     }
   }, [events, habits, hnotes, links, notes, todos])
 
-  if (graphData.nodes.length === 0) {
-    return (
-      <div className="flex h-full flex-1 items-center justify-center">
-        <p className="text-sm text-neutral-600">No items yet. Create an item to get started.</p>
-      </div>
-    )
-  }
-
   return (
     <div className="relative h-full flex-1">
       <div className="absolute left-3 top-3 z-10 flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-neutral-950/80 px-3 py-2 text-xs text-neutral-400 backdrop-blur">
@@ -135,24 +162,55 @@ export function GraphScreen() {
           </span>
         ))}
       </div>
-      <ForceGraph2D
-        graphData={graphData}
-        nodeLabel="label"
-        nodeColor={(node) => NODE_COLORS[(node as GraphNode).type]}
-        nodeCanvasObjectMode={() => 'after'}
-        nodeCanvasObject={(node, ctx, globalScale) => {
-          const graphNode = node as GraphNode
-          const fontSize = graphLabelFontSize(graphNode.degree ?? 0) / globalScale
-          ctx.font = `600 ${fontSize}px sans-serif`
-          ctx.fillStyle = '#e5e5e5'
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'top'
-          ctx.fillText(graphNode.label, graphNode.x ?? 0, (graphNode.y ?? 0) + 6)
-        }}
-        backgroundColor="#0a0a0a"
-        linkColor={() => 'rgba(160,160,170,0.55)'}
-        linkWidth={1.5}
-      />
+      <div className="absolute right-3 top-3 z-10 w-56 rounded-md border border-neutral-800 bg-neutral-950/90 p-2 backdrop-blur">
+        <button
+          type="button"
+          onClick={createGraph}
+          className="mb-2 w-full rounded bg-neutral-800 px-2 py-1.5 text-left text-sm text-neutral-200 hover:bg-neutral-700"
+        >
+          + New graph
+        </button>
+        <div className="space-y-1">
+          {savedGraphs.map((graph, index) => (
+            <input
+              key={graph.id}
+              autoFocus={graph.id === editingGraphId}
+              aria-label={`Graph name ${index + 1}`}
+              value={graph.name}
+              onChange={(event) => renameGraph(graph.id, event.target.value)}
+              onBlur={() => setEditingGraphId(null)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur()
+              }}
+              className="w-full rounded bg-neutral-900 px-2 py-1 text-sm text-neutral-300 outline-none focus:ring-1 focus:ring-neutral-600"
+            />
+          ))}
+        </div>
+      </div>
+      {graphData.nodes.length === 0 ? (
+        <div className="flex h-full items-center justify-center">
+          <p className="text-sm text-neutral-600">No items yet. Create an item to get started.</p>
+        </div>
+      ) : (
+        <ForceGraph2D
+          graphData={graphData}
+          nodeLabel="label"
+          nodeColor={(node) => NODE_COLORS[(node as GraphNode).type]}
+          nodeCanvasObjectMode={() => 'after'}
+          nodeCanvasObject={(node, ctx, globalScale) => {
+            const graphNode = node as GraphNode
+            const fontSize = graphLabelFontSize(graphNode.degree ?? 0) / globalScale
+            ctx.font = `600 ${fontSize}px sans-serif`
+            ctx.fillStyle = '#e5e5e5'
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'top'
+            ctx.fillText(graphNode.label, graphNode.x ?? 0, (graphNode.y ?? 0) + 6)
+          }}
+          backgroundColor="#0a0a0a"
+          linkColor={() => 'rgba(160,160,170,0.55)'}
+          linkWidth={1.5}
+        />
+      )}
     </div>
   )
 }
