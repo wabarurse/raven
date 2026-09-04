@@ -23,21 +23,23 @@ make link-deps                                  # once per worktree; idempotent
 npm run typecheck                               # desktop: tsc node + web projects. Bar: 0 errors.
 npm test                                        # vitest (jsdom) over desktop/ + shared/. Bar: all green, 0 unhandled errors.
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (There are no Go test files yet — "no test files" is the expected output.)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (googlesync has tests; every other package prints "no test files".)
 ```
-Measured on `feature/WAB-178-a` (2026-09-04): typecheck 0 errors · vitest 3 files / 45 tests ·
-Playwright 3 specs / 3 tests · go vet clean.
+Measured on `feature/WAB-178-a` after rebasing onto main (2026-09-04): typecheck 0 errors ·
+vitest 4 files / 48 tests · Playwright 4 specs / 5 tests · go vet clean, 1 Go test package green.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
-- Deployable containers are only proven by running them. All backend compose variants and the dev
-  stack publish EPHEMERAL host ports by default, so they can run side by side with `make dev`, other
-  checkouts and graders. Read a port with `docker compose … port <service> <container-port>`.
+- Deployable containers are only proven by running them. Every compose file is a complete project
+  on its own (the local file `extends` the prod one) and all of them publish EPHEMERAL host ports by
+  default (`BACKEND_*_PORT` / `DEV_*_PORT`, default 0), so they can run side by side with `make dev`,
+  other checkouts and graders — always pass a unique `-p`. Read a port with
+  `docker compose … port <service> <container-port>`.
 ```bash
-B="docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml"
-$B build && $B up -d --wait                     # --wait: postgres, minio, pgadmin, twozero-api all healthy
-curl -fsS "http://$($B port twozero-api 8080)/health"   # {"data":{"status":"ok"}}
-$B down -v --remove-orphans
-D="docker compose -f docker-compose.dev.yml"
+L="docker compose -p <unique> -f backend/docker-compose.local.yml"   # standalone (extends the prod file); adding -f backend/docker-compose.yml first is equivalent
+$L build && $L up -d --wait                     # --wait: postgres, minio, pgadmin, twozero-api all healthy
+curl -fsS "http://$($L port twozero-api 8080)/health"   # {"data":{"status":"ok"}}
+$L down -v --remove-orphans
+D="docker compose -p <unique> -f docker-compose.dev.yml"
 $D build && $D up -d --wait && $D down -v --remove-orphans
 ```
   The backend files are independently runnable with local-only defaults. Dokploy sets

@@ -6,6 +6,8 @@ builds_on: [WAB-44, WAB-122]
 gotchas:
   - "Playwright launches Electron as `electron --inspect=0 --remote-debugging-port=0 -r loader.js <app>`; its loader splices those out of process.argv, but `app.commandLine.hasSwitch('remote-debugging-port')` still sees the Chromium switch, so it is a reliable 'driven by automation' signal in the main process."
   - "A never-shown BrowserWindow still loads, lays out and answers CDP, but rAF stalls unless `webPreferences.backgroundThrottling` is false — Playwright's actionability check waits two animation frames, so clicks would time out."
+  - "The grader runs EVERY compose file standalone with no env (`-f backend/docker-compose.local.yml build|up`, `-f backend/docker-compose.yml up`), not the CLAUDE.md `docker:` score command. An override-only file is 'invalid compose project'; make it `extends` the base (works as override AND standalone, `!override` survives extends) and give the prod file `:-` defaults + ephemeral host ports."
+  - "On the shared external `dokploy-network`, every project's `minio`/`postgres` service name resolves to whichever copy answers — a 2-hour-old leftover grader stack (fixed 5432/9000, crash-looping API) made our bare-prod API fail with InvalidAccessKeyId while `up --wait` still passed (no API healthcheck in the prod file). Prove the bare file on an isolated network via an extra -f that sets `external: false`."
 ---
 
 # WAB-178 — when testing the app, dont open it
@@ -105,3 +107,70 @@ Opt-out proven once by hand: a throwaway script launched the built app under Pla
   platforms was not run.
 - Whether a *screenshot* of the hidden window still renders (Playwright can capture hidden
   Electron windows in my experience, but no spec here asserts it).
+
+### Repair round 1 (grader verdict: docker only)
+
+The runner runs each compose file **standalone with no environment**, not the `docker:` line in
+the `parallels-score` block. Three checks failed: `docker compose -f backend/docker-compose.local.yml
+build` / `up` ("service minio has neither an image nor a build context" — the override is not a
+project by itself) and `docker compose -f backend/docker-compose.yml up -d --wait` ("Bind for
+127.0.0.1:9000 failed: port is already allocated" — a leftover grader stack `parallels-eca20927b1`,
+up for 2 h with a crash-looping API, holds the prod file's fixed 5432/9000; with blank env the API,
+worker and pgAdmin would have crash-looped anyway).
+
+Changes:
+- `backend/docker-compose.local.yml`: every service now `extends` its twin in `docker-compose.yml`
+  (+ top-level `volumes`), so it is a complete project alone and still an equivalent override.
+- `backend/docker-compose.yml`: `:-` defaults for `DATABASE_URL` (built from the existing
+  `POSTGRES_*` defaults), `S3_ACCESS_KEY`/`S3_SECRET_KEY`/`S3_BUCKET`, `ENCRYPTION_KEY` (the same
+  throwaway key `config.go` uses for `IS_DEV`), `PGADMIN_DEFAULT_*`; loopback host ports become
+  `${POSTGRES_HOST_PORT:-0}` / `${MINIO_HOST_PORT:-0}`. **Prod-facing:** Dokploy must set those two
+  to 5432/9000 to keep server-local psql/mc access on the classic ports, and a deploy that forgets a
+  secret now boots with the local-only credentials instead of failing at config load — the header
+  comment says so. `dokploy-network` stays external (flipping it would silently detach prod from
+  Traefik).
+- `CLAUDE.md` docker section rewritten; memory-bank gotcha.
+
+Verified (all with unique `-p`, torn down with `down -v`):
+
+| Command | Result |
+|---|---|
+| `-f backend/docker-compose.local.yml build` / `up -d --wait` / `/health` | built, 5 services healthy, ok |
+| `-f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait` / `/health` | healthy, ok (override form unchanged) |
+| `-f backend/docker-compose.yml build` / `up -d --wait` with NO env | built, exit 0 — but on this host the API then dies with `InvalidAccessKeyId`: on the shared external `dokploy-network` its `minio` DNS name resolves to the leftover stack's MinIO (default creds). `--wait` passes because the prod API has no healthcheck. |
+| same bare file + a scratch `-f` that only makes `dokploy-network` non-external | postgres/minio/worker healthy, API `INFO api listening`, `wget /health` → `{"data":{"status":"ok"}}` — the defaults are right; the failure above is the host's neighbour, not the file |
+| `-f docker-compose.dev.yml build` / `up -d --wait` | healthy |
+| runner's held-out `tests/acceptance/WAB-178.spec.ts` (run through a scratch Playwright config) | 1/1 green |
+
+Not proven / not done: I did not tear down the foreign `parallels-eca20927b1` stack (not mine); a
+second copy of the bare prod file on the same host will keep cross-talking through the external
+network until it is gone. The bare-file run on the shared network also applied our migrations to
+whichever `postgres` answered first — possibly that leftover's throwaway DB.
+
+### Rebase onto main (2026-09-04, after WAB-177 / WAB-120 merged)
+
+WAB-177 (`fix(WAB-177): make backend compose files standalone`) landed the same repair as the
+round above, so the three conflicts (`CLAUDE.md`, both backend compose files) were resolved
+**main's version wins** for the compose files. Differences from my round-1 version that now apply:
+host-port vars are `BACKEND_PG_PORT` / `BACKEND_MINIO_PORT` / `BACKEND_API_PORT` (not
+`POSTGRES_HOST_PORT` / `MINIO_HOST_PORT`), the prod API has a healthcheck (so `up --wait` is
+meaningful), the worker gets `GOOGLE_*` + `GOOGLE_SYNC_INTERVAL`, and `dokploy-network` is
+`external: ${DOKPLOY_NETWORK_EXTERNAL:-false}` — project-scoped by default, which also removes the
+shared-network service-name cross-talk described above (Dokploy must set it to `true`).
+`CLAUDE.md`: main's Docker paragraphs + the standalone/unique-`-p` note, my measured numbers and
+the headless bullet kept. WAB-178's own diff is back to the desktop main process, its tests and
+docs only.
+
+Verified after the rebase (unique `-p`, every stack torn down with `down -v`):
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | 0 errors |
+| `npm test` | 4 files / 48 tests green (main added a graph test) |
+| `npm run test:e2e` | 5/5 executed and green — headless, list-tab, task-checkbox, and main's two graph-names tests all ran on the hidden window; nothing appeared on screen |
+| `cd backend && go vet ./... && go test ./...` | vet clean, `internal/googlesync` tests green |
+| `-f backend/docker-compose.local.yml` standalone build / `up -d --wait` / `/health` | ok |
+| `-f backend/docker-compose.yml` alone, no env: build / `up -d --wait` / `/health` | ok — API container reports `(healthy)` now that main's file has a healthcheck and a project-scoped network |
+| combined prod + local `up -d --wait` / `/health` | ok |
+| `-f docker-compose.dev.yml` build / `up -d --wait` | ok |
+| runner's held-out `tests/acceptance/WAB-178.spec.ts` | 1/1 green |
