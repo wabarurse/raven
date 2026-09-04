@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
+import { entityDegrees, graphLabelFontSize } from '@graph'
 import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
@@ -8,7 +9,14 @@ import { useEvents } from '../../hooks/useEvents'
 import { useHabits } from '../../hooks/useHabits'
 import type { EntityType } from '../../lib/api/types'
 
-type GraphNode = { id: string; type: EntityType; label: string }
+type GraphNode = {
+  id: string
+  type: EntityType
+  label: string
+  degree?: number
+  x?: number
+  y?: number
+}
 type GraphLink = { source: string; target: string }
 
 const NODE_COLORS: Record<EntityType, string> = {
@@ -96,7 +104,14 @@ export function GraphScreen() {
       return { source: aKey, target: bKey }
     })
 
-    return { nodes: Array.from(nodes.values()), links: graphLinks }
+    const degrees = entityDegrees(links)
+    return {
+      nodes: Array.from(nodes.values(), (node) => ({
+        ...node,
+        degree: degrees.get(node.id) ?? 0,
+      })),
+      links: graphLinks,
+    }
   }, [events, habits, hnotes, links, notes, todos])
 
   if (graphData.nodes.length === 0) {
@@ -124,6 +139,16 @@ export function GraphScreen() {
         graphData={graphData}
         nodeLabel="label"
         nodeColor={(node) => NODE_COLORS[(node as GraphNode).type]}
+        nodeCanvasObjectMode={() => 'after'}
+        nodeCanvasObject={(node, ctx, globalScale) => {
+          const graphNode = node as GraphNode
+          const fontSize = graphLabelFontSize(graphNode.degree ?? 0) / globalScale
+          ctx.font = `600 ${fontSize}px sans-serif`
+          ctx.fillStyle = '#e5e5e5'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'top'
+          ctx.fillText(graphNode.label, graphNode.x ?? 0, (graphNode.y ?? 0) + 6)
+        }}
         backgroundColor="#0a0a0a"
         linkColor={() => 'rgba(160,160,170,0.55)'}
         linkWidth={1.5}

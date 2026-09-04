@@ -11,3 +11,5 @@ export type {
 } from './types'
 export { NODE_SYMBOLS, DEFAULT_SYMBOL, symbolFor } from './core/symbols'
 export type { NodeShape, NodeSymbol } from './core/symbols'
+export { compareByDegree, degreeFor, entityDegrees, entityKey, graphLabelFontSize } from './degree'
+export type { EntityLink, EntityRef } from './degree'

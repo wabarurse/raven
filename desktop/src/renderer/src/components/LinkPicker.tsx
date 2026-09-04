@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { compareByDegree, entityDegrees } from '@graph'
 import { useSearchableEntities, labelFor } from '../hooks/useSearchableEntities'
-import { useLinksForEntity, useCreateLink, useDeleteLink } from '../hooks/useLinks'
+import { useLinks, useLinksForEntity, useCreateLink, useDeleteLink } from '../hooks/useLinks'
 import type { EntityType } from '../lib/api/types'
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
 export function LinkPicker({ entityType, entityId, onClose }: Props) {
   const [query, setQuery] = useState('')
   const searchable = useSearchableEntities()
+  const { data: links = [] } = useLinks()
   const { data: existingLinks = [] } = useLinksForEntity(entityType, entityId)
   const createLink = useCreateLink()
   const deleteLink = useDeleteLink()
@@ -25,13 +27,16 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
     }),
   )
 
-  const results = searchable.flatMap(({ type, items }) =>
-    items
-      .filter((item) => item.id !== entityId || type !== entityType)
-      .filter((item) => !linkedEntities.has(`${type}:${item.id}`))
-      .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
-      .map((item) => ({ type, ...item })),
-  )
+  const degrees = useMemo(() => entityDegrees(links), [links])
+  const results = searchable
+    .flatMap(({ type, items }) =>
+      items
+        .filter((item) => item.id !== entityId || type !== entityType)
+        .filter((item) => !linkedEntities.has(`${type}:${item.id}`))
+        .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
+        .map((item) => ({ type, ...item })),
+    )
+    .sort((a, b) => compareByDegree(degrees, a, b))
 
   function handlePick(targetType: EntityType, targetId: string) {
     createLink.mutate({
