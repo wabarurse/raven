@@ -1,0 +1,78 @@
+# Local-only override for backend/docker-compose.yml (WAB-122 verification).
+#
+# The base file is the Dokploy production stack: it joins the EXTERNAL
+# `dokploy-network` and reads every secret from a `.env` that must never exist
+# in an agent checkout. This override makes the same images build and run on a
+# laptop with throwaway credentials and no external network:
+#
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait
+#   curl http://localhost:8080/health
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans
+#
+# Host ports are EPHEMERAL (`!override` replaces the prod file's fixed
+# 127.0.0.1:5432 / :9000 bindings) so this stack can run next to `make dev`,
+# another checkout, or a grader without fighting over ports. Find them with:
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8080
+#
+# It does NOT cover: Traefik routing, the real Dokploy network, Google OAuth,
+# or the prod database. Credentials below are the same local-only defaults as
+# docker-compose.dev.yml — never use them in prod.
+
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:0:5432"
+    environment:
+      POSTGRES_USER: twozero
+      POSTGRES_PASSWORD: twozero
+      POSTGRES_DB: twozero
+
+  minio:
+    ports: !override
+      - "127.0.0.1:0:9000"
+    environment:
+      MINIO_ROOT_USER: twozero
+      MINIO_ROOT_PASSWORD: twozero123
+
+  pgadmin:
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: localonly
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/misc/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  twozero-api:
+    ports:
+      - "127.0.0.1:0:8080"
+    environment:
+      DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
+      S3_ACCESS_KEY: twozero
+      S3_SECRET_KEY: twozero123
+      S3_BUCKET: twozero2
+      ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+      API_PUBLIC_BASE_URL: http://localhost:8080
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      GOOGLE_OAUTH_REDIRECT_URL: ""
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  twozero-worker:
+    environment:
+      DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
+      S3_ACCESS_KEY: twozero
+      S3_SECRET_KEY: twozero123
+      S3_BUCKET: twozero2
+      ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+
+networks:
+  dokploy-network:
+    external: false
+    name: twozero2_local_backend

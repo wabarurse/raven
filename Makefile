@@ -9,11 +9,17 @@
 #   make dev-desktop    # Electron against local DB + localhost API
 #   make dev-mobile     # Expo against local DB + LAN-IP API
 #   make dev-down       # stop infra (keeps data)   / dev-reset wipes it
+#   make link-deps      # worktree: symlink node_modules from the main checkout
+#   make link-agents    # repair the AGENTS.md -> CLAUDE.md symlink
 #
 # LAN_IP is auto-detected (macOS en0) for the mobile app so a physical device
 # or simulator can reach the Go backend. Override: `make dev-mobile LAN_IP=1.2.3.4`.
 
-COMPOSE := docker compose -f docker-compose.dev.yml
+# The dev compose file defaults its host ports to ephemeral (so parallel
+# checkouts never collide); every make target pins the classic ports the
+# backend's IS_DEV defaults and the mobile/desktop docs expect.
+DEV_PORTS := DEV_PG_PORT=5432 DEV_MINIO_PORT=9000 DEV_MINIO_CONSOLE_PORT=9001
+COMPOSE := $(DEV_PORTS) docker compose -f docker-compose.dev.yml
 
 # Auto-detect this machine's LAN IP (macOS en0/en1). No localhost fallback — a
 # physical device can't reach localhost, so an empty result must fail loudly
@@ -26,13 +32,13 @@ LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2
 # (config.go yields to explicitly-exported vars — this guarantees isolation).
 DEV_BACKEND := env -u DATABASE_URL -u S3_ENDPOINT -u S3_PUBLIC_ENDPOINT -u S3_ACCESS_KEY -u S3_SECRET_KEY -u S3_BUCKET IS_DEV=true
 
-.PHONY: dev dev-infra dev-backend dev-desktop dev-mobile dev-down dev-reset require-lan-ip
+.PHONY: dev dev-infra dev-backend dev-desktop dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps
 
 require-lan-ip:
 	@test -n "$(LAN_IP)" || { echo "ERROR: could not auto-detect LAN IP. Re-run with LAN_IP=<your-ip>, e.g. make dev-mobile LAN_IP=192.168.1.42"; exit 1; }
 
 dev-infra:
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d --wait --remove-orphans
 
 dev-backend: dev-infra
 	cd backend && $(DEV_BACKEND) go run ./cmd/api/main.go
@@ -60,3 +66,25 @@ dev-down:
 
 dev-reset:
 	$(COMPOSE) down -v
+
+# ─── Agent checkout hygiene (see CLAUDE.md) ───────────────────────────────────
+
+# AGENTS.md must stay a symlink to CLAUDE.md (never a copy). Idempotent; also
+# repairs a materialised copy. Verify: `git ls-files -s AGENTS.md` → mode 120000.
+link-agents:
+	ln -sf CLAUDE.md AGENTS.md
+
+# A git worktree has no node_modules. Link the main checkout's instead of
+# reinstalling (same lockfile + host, and better-sqlite3 is already rebuilt
+# for Electron there). Best-effort: skips dirs that already have their own.
+# MAIN defaults to the primary worktree; override: `make link-deps MAIN=/path`.
+MAIN ?= $(shell git worktree list --porcelain | head -1 | sed 's/^worktree //')
+link-deps:
+	@for d in desktop shared/graph mobile; do \
+	  if [ -e "$$d/node_modules" ]; then echo "skip $$d (has node_modules)"; \
+	  elif [ -d "$(MAIN)/$$d/node_modules" ]; then ln -s "$(MAIN)/$$d/node_modules" "$$d/node_modules" && echo "linked $$d"; \
+	  else echo "no $(MAIN)/$$d/node_modules to link"; fi; \
+	done
+	@# Root-level specs (tests/**) import @playwright/test etc.; resolve them via desktop's deps.
+	@if [ -e node_modules ]; then echo "skip root (has node_modules)"; \
+	elif [ -d desktop/node_modules ]; then ln -s desktop/node_modules node_modules && echo "linked root -> desktop/node_modules"; fi

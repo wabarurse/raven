@@ -36,6 +36,7 @@
       "@tanstack/react-query": ["node_modules/@tanstack/react-query"],
       "strata-editor": ["node_modules/strata-editor"],
       "@codemirror/*": ["node_modules/@codemirror/*"],
+      "vitest": ["node_modules/vitest"],
       "@lezer/*": ["node_modules/@lezer/*"]
     }
   }

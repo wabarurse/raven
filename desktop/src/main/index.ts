@@ -18,6 +18,11 @@ import { exportHtmlToPdf } from './pdf'
 // before the app is ready.
 registerBlobScheme()
 
+// Test hook (e2e): point userData (SQLite mirror + blob cache) at a throwaway
+// directory so automated runs never touch real or dev data. Must run before
+// `ready` — getDb()/blobs resolve the path lazily from app.getPath('userData').
+if (process.env.TWOZERO_USER_DATA_DIR) app.setPath('userData', process.env.TWOZERO_USER_DATA_DIR)
+
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException', err)
 })

@@ -1,0 +1,13 @@
+{
+  "name": "twozero2",
+  "private": true,
+  "description": "Root task runner for the twozero2 monorepo. No dependencies here — each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
+  "scripts": {
+    "typecheck": "npm --prefix desktop run typecheck",
+    "test": "npm --prefix desktop test",
+    "test:e2e": "npm --prefix desktop run test:e2e",
+    "build": "npm --prefix desktop run build:unpack",
+    "link:agents": "ln -sf CLAUDE.md AGENTS.md",
+    "link:deps": "make link-deps"
+  }
+}

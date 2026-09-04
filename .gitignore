@@ -1,0 +1,9 @@
+# Runner signalling channel for parallel agent worktrees (candidate.json / verdict.json).
+# Never commit it: a committed completion signal makes every future worktree look finished.
+.parallels/
+
+# Editor / OS
+.DS_Store
+
+# Worktree convenience link (make link-deps) — root-level specs resolve deps via desktop/
+node_modules/
