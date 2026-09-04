@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -12,11 +12,12 @@ import {
   View,
 } from 'react-native'
 import { useHnotes } from '@hnote-engine'
+import { compareByDegree, entityDegrees } from '@graph/degree'
 import { useNotes } from '@/hooks/useNotes'
 import { useTodos } from '@/hooks/useTodos'
 import { useEvents } from '@/hooks/useEvents'
 import { useHabits } from '@/hooks/useHabits'
-import { useCreateLink, useDeleteLink, useLinksForEntity } from '@/hooks/useLinks'
+import { useCreateLink, useDeleteLink, useLinks, useLinksForEntity } from '@/hooks/useLinks'
 import type { EntityType } from '@/lib/api/types'
 
 type Props = {
@@ -45,16 +46,29 @@ function useSearchableEntities() {
 export function LinkPicker({ entityType, entityId, onClose }: Props) {
   const [query, setQuery] = useState('')
   const searchable = useSearchableEntities()
+  const { data: links = [] } = useLinks()
   const { data: existingLinks = [] } = useLinksForEntity(entityType, entityId)
   const createLink = useCreateLink()
   const deleteLink = useDeleteLink()
 
-  const results = searchable.flatMap(({ type, items }) =>
-    items
-      .filter((item) => item.id !== entityId || type !== entityType)
-      .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
-      .map((item) => ({ type, ...item })),
+  const linkedEntities = new Set(
+    existingLinks.map((link) => {
+      const otherType = link.entityAId === entityId ? link.entityBType : link.entityAType
+      const otherId = link.entityAId === entityId ? link.entityBId : link.entityAId
+      return `${otherType}:${otherId}`
+    }),
   )
+
+  const degrees = useMemo(() => entityDegrees(links), [links])
+  const results = searchable
+    .flatMap(({ type, items }) =>
+      items
+        .filter((item) => item.id !== entityId || type !== entityType)
+        .filter((item) => !linkedEntities.has(`${type}:${item.id}`))
+        .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
+        .map((item) => ({ type, ...item })),
+    )
+    .sort((a, b) => compareByDegree(degrees, a, b))
 
   function handlePick(targetType: EntityType, targetId: string) {
     createLink.mutate({
