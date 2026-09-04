@@ -19,15 +19,20 @@ export const fileKeys = {
 
 type UploadInput = File | { uri: string; name: string; type?: string }
 
+function inferredMime(name: string, mime?: string): string {
+  if (mime) return mime
+  return /\.pdf$/i.test(name) ? 'application/pdf' : 'application/octet-stream'
+}
+
 async function toBytes(input: UploadInput): Promise<{ name: string; mime: string; bytes: Uint8Array }> {
   if (typeof (input as File).arrayBuffer === 'function' && !(input as { uri?: string }).uri) {
     const file = input as File
-    return { name: file.name, mime: file.type || 'application/octet-stream', bytes: new Uint8Array(await file.arrayBuffer()) }
+    return { name: file.name, mime: inferredMime(file.name, file.type), bytes: new Uint8Array(await file.arrayBuffer()) }
   }
   const picked = input as { uri: string; name: string; type?: string }
   const read = getReadUriBytes()
   if (!read) throw new Error('readUriBytes not configured for this platform')
-  return { name: picked.name, mime: picked.type || 'application/octet-stream', bytes: await read(picked.uri) }
+  return { name: picked.name, mime: inferredMime(picked.name, picked.type), bytes: await read(picked.uri) }
 }
 
 export function useFiles() {

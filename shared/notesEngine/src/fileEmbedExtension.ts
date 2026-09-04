@@ -12,18 +12,21 @@ type Options = {
   upload: (file: globalThis.File) => Promise<UploadedFile>
 }
 
-function isEmbeddable(file: globalThis.File): boolean {
-  return file.type.startsWith('image/') || file.type === 'application/pdf'
+export function isEmbeddable(file: Pick<globalThis.File, 'name' | 'type'>): boolean {
+  const mime = file.type.toLowerCase()
+  return mime.startsWith('image/') || mime === 'application/pdf' || /\.pdf$/i.test(file.name)
 }
 
 // `fileEmbedPreviewExtension` renders this: plain `![alt](src)` previews `src`
 // directly; a PDF has no directly-renderable image, so it embeds the
 // server-generated thumbnail as `src` and stashes the real file URL in the
 // title (`"open:<url>"`), which the preview widget opens on click.
-function markdownFor(file: UploadedFile): string {
-  if (file.mimeType === 'application/pdf') {
-    if (file.thumbnailUrl) return `![📄 ${file.name}](${file.thumbnailUrl} "open:${file.url}")`
-    return `[📄 ${file.name}](${file.url})`
+export function markdownFor(file: UploadedFile): string {
+  if (file.mimeType === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    // A local-first upload has no server-generated thumbnail until its first
+    // push. Keep the PDF marker even in that state so the preview extension
+    // can render the cached original immediately.
+    return `![📄 ${file.name}](${file.thumbnailUrl ?? file.url} "open:${file.url}")`
   }
   return `![${file.name}](${file.url})`
 }
