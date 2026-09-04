@@ -1,0 +1,6 @@
+# Runner signalling channel for parallel agent worktrees (candidate.json / verdict.json).
+# Never commit it: a committed completion signal makes every future worktree look finished.
+.parallels/
+
+# Editor / OS
+.DS_Store

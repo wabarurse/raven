@@ -1,0 +1,91 @@
+# twozero2 — agent brief
+
+Self-hosted personal platform: Go API + worker (`backend/`), Electron/React desktop (`desktop/`),
+Expo/RN mobile (`mobile/`), framework-agnostic engines shared by both apps (`shared/`).
+Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
+`.claude/plans/` (one file per ticket, YAML frontmatter, read the newest first). Don't paste either here.
+
+## Checkout rules
+- **There is no `.env` in this checkout and you must not create one.** Local dev needs no secrets:
+  `IS_DEV=true` switches the backend/desktop to the throwaway `docker-compose.dev.yml` stack, and
+  `backend/docker-compose.local.yml` carries local-only credentials for the prod compose file.
+- A git worktree has no `node_modules`. Run `make link-deps` (symlinks the main checkout's
+  `desktop/`, `shared/graph/`, `mobile/` node_modules; skips dirs that already have their own).
+  Do not `npm install` per worktree.
+- `AGENTS.md` is a symlink to this file — `make link-agents` (or `npm run link:agents`) repairs it;
+  `git ls-files -s AGENTS.md` must show mode `120000`.
+- Never commit `.parallels/` (runner state; root `.gitignore` covers it).
+
+## Verification loop (run in this order, all from the repo root)
+```bash
+make link-deps                                  # once per worktree; idempotent
+npm run typecheck                               # desktop: tsc node + web projects. Bar: 0 errors.
+npm test                                        # vitest (jsdom) over desktop/ + shared/. Bar: all green, 0 unhandled errors.
+npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (There are no Go test files yet — "no test files" is the expected output.)
+```
+Measured on `feature/WAB-122-a` (2026-09-04): typecheck 0 errors · vitest 1 file / 12 tests ·
+Playwright 1 spec / 1 test · go vet clean.
+- `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
+  found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
+- Deployable containers are only proven by running them. Both stacks bind host ports 5432/9000, so
+  run them one after the other:
+```bash
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait
+curl -fsS http://localhost:8080/health          # {"data":{"status":"ok"}}
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans
+docker compose -f docker-compose.dev.yml build
+docker compose -f docker-compose.dev.yml up -d --wait postgres minio && docker compose -f docker-compose.dev.yml up -d minio-init
+docker compose -f docker-compose.dev.yml down -v --remove-orphans
+```
+  `docker-compose.dev.yml`'s `minio-init` is a one-shot container that exits 0 after creating the
+  bucket; Compose v5 `up --wait` reports an exited container as failure, hence the two-step form.
+
+## Running the app
+- The GUI (`make dev`, `make dev-desktop`, `cd desktop && npm run dev`) is for humans watching.
+- The headless proxy for agents is `npm run test:e2e`: it builds `desktop/out/` and launches it via
+  Playwright's `_electron` with `TWOZERO_USER_DATA_DIR` pointed at a temp dir (isolated SQLite +
+  blob cache, never real data). Add a spec under `desktop/e2e/` for anything a user clicks.
+- Mobile has no headless proxy; `cd mobile && npm run typecheck` is the only agent-runnable check.
+
+## Invariants (break these and review/build fails)
+- Shared code (`shared/*/src`) must stay platform-agnostic: DOM-only code lives in desktop
+  (`desktop/src/renderer`), RN-only code in `*.native.ts(x)`; `tsconfig.web.json` excludes the
+  latter — keep those exclude lists in sync when adding files.
+- Every external import from `shared/` must resolve through the alias maps in
+  `desktop/electron.vite.config.ts`, `desktop/tsconfig.web.json` **and** `desktop/vitest.config.ts`
+  (same list, three places) — add a package to all three or shared code breaks in one of them.
+- Notes are local-first: never call the HTTP API for notes from UI code; go through the shared
+  hooks (`useNotes`/`useUpdateNote`) which write SQLite and let the sync scheduler push.
+- Backend: `updated_at` is set by DB trigger only; every list query filters `deleted_at IS NULL`;
+  migrations are `.up.sql`/`.down.sql` pairs under `backend/internal/shared/migrations/` and run
+  from `twozero-api` only (never the worker).
+- Editor keyboard shortcuts are CodeMirror `keymap` bindings registered in
+  `shared/notesEngine/src/NotesEngine.tsx` (user extensions are appended after strata-editor's
+  defaults). Check `@codemirror/commands` `defaultKeymap` before claiming a key.
+
+## How to write a test here
+- **Unit / integration**: `*.test.ts(x)` next to the code, anywhere under `desktop/`, `shared/` or the
+  repo root — `desktop/vitest.config.ts` scans the whole repo (jsdom, `vitest.setup.ts` stubs the
+  layout APIs CodeMirror needs). Drive a real `EditorView`; see
+  `shared/notesEngine/src/taskListShortcut.test.ts` for the pattern (mount, dispatch a keydown,
+  assert `state.doc`, assert rendered widgets).
+- **E2E**: `desktop/e2e/*.spec.ts` with `@playwright/test` `_electron` (see `task-checkbox.spec.ts`):
+  launch the built app, subscribe to `pageerror`/`console` errors, do what the user would do, read
+  persisted state through `window.sync.db`. Invert an assertion once to prove the spec can fail.
+- **Backend**: Go `_test.go` next to the package; `go test ./...`.
+
+<!-- parallels-score
+typecheck: npm run typecheck
+test: npm test
+e2e: npm run test:e2e
+go: cd backend && go vet ./... && go test ./...
+docker-build: docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml build && docker compose -f docker-compose.dev.yml build
+docker-up: docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --wait && curl -fsS http://localhost:8080/health && docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml down -v --remove-orphans && docker compose -f docker-compose.dev.yml up -d --wait postgres minio && docker compose -f docker-compose.dev.yml up -d minio-init && docker compose -f docker-compose.dev.yml down -v --remove-orphans
+invariants:
+  - shared/ has no DOM/RN-only imports outside *.native.* files
+  - a new external import in shared/ is aliased in electron.vite.config.ts, tsconfig.web.json and vitest.config.ts
+  - AGENTS.md is a symlink (git mode 120000) to CLAUDE.md
+  - no .env committed or created in the checkout
+-->

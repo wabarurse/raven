@@ -15,6 +15,7 @@ import { DEBOUNCE_MS } from './constants'
 import { fileEmbedExtension } from './fileEmbedExtension'
 import { fileEmbedPreviewExtension } from './fileEmbedPreviewExtension'
 import { simpleSearchPanel } from './simpleSearchPanel'
+import { taskListKeymap } from './taskListShortcut'
 
 function exitCodeBlock(view: EditorView): boolean {
   const pos = view.state.selection.main.head
@@ -191,7 +192,7 @@ const taskCheckboxClickHandler = EditorView.domEventHandlers({
   },
 })
 
-function taskCheckboxExtension() {
+export function taskCheckboxExtension() {
   return [
     ViewPlugin.fromClass(
       class {
@@ -301,6 +302,8 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
       keymap.of([
         ...closeBracketsKeymap,
         ...searchKeymap,
+        // WAB-122: Cmd/Ctrl+L inserts / toggles a `- [ ]` task checkbox.
+        ...taskListKeymap,
         { key: 'Escape', run: exitCodeBlock },
         { key: 'Mod-Enter', run: exitCodeBlock },
       ]),

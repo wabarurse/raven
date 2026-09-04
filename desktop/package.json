@@ -10,7 +10,9 @@
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:unpack": "electron-vite build && electron-builder --dir",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "lint": "eslint src --ext .ts,.tsx"
+    "lint": "eslint src --ext .ts,.tsx",
+    "test": "vitest run",
+    "test:e2e": "electron-vite build && playwright test"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -46,6 +48,7 @@
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/vite": "^4.1.10",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.15.29",
@@ -55,7 +58,9 @@
     "electron": "^36.3.1",
     "electron-builder": "^26.0.12",
     "electron-vite": "^3.1.0",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.10",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.7"
   }
 }

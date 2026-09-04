@@ -176,3 +176,10 @@ make run
 
 ## Error Codes
 `NOT_FOUND` | `VALIDATION` | `CONFLICT` | `INTERNAL`
+
+## Test tooling + agent brief (WAB-122, 2026-09-04, plan `2026-09-04-WAB-122-task-checkbox-shortcut.md`)
+- **Cmd/Ctrl+L = toggle task checkbox** in the shared CodeMirror notes editor (`shared/notesEngine/src/taskListShortcut.ts`, bound via `taskListKeymap` in `NotesEngine.tsx`). Obsidian semantics: plain → `- [ ] `, bullet → `- [ ] `, task → check/uncheck; multi-line selection adds where missing. Inserts the trailing space on purpose — lezer's GFM TaskList needs `[ ]` + space to emit `TaskMarker`.
+- **First test runners in the repo**: Vitest+jsdom (`desktop/vitest.config.ts`, scans the whole repo, same alias map as electron.vite — keep the three alias lists in sync) and Playwright `_electron` (`desktop/e2e/`, runs the BUILT app; `TWOZERO_USER_DATA_DIR` env isolates SQLite/blobs). Root `package.json` only delegates scripts. `npm run test:e2e` = build + playwright.
+- **Offline gotcha**: the Notes screen dies to the error boundary ("Failed to fetch") when no API listens on :8080 because `NoteLinksHeader` queries `/api/links` and the QueryClient has `throwOnError: true`; the e2e hosts a stub API when the port is free.
+- **Worktrees**: `make link-deps` symlinks `desktop/`, `shared/graph/`, `mobile/` node_modules from the main checkout. better-sqlite3 there must be Electron-rebuilt (`desktop/node_modules/.bin/electron-rebuild -f -w better-sqlite3`); a Node-ABI build shows as `NODE_MODULE_VERSION` mismatch in the renderer error boundary.
+- **Root `CLAUDE.md`** (AGENTS.md symlinks to it, `make link-agents`) carries the verification loop + `parallels-score` block; `backend/docker-compose.local.yml` makes the prod compose file runnable locally (non-external network, local creds, api healthcheck). Compose v5 `up --wait` fails on the dev stack's one-shot `minio-init` — wait on `postgres minio` then `up -d minio-init`.
