@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/wabarurse/twozero2/internal/googlesync"
 	"github.com/wabarurse/twozero2/internal/shared"
 )
 
@@ -18,12 +19,14 @@ func main() {
 	}
 
 	// Validate ENCRYPTION_KEY.
-	if _, err := shared.NewCipher(cfg.EncryptionKey); err != nil {
+	cipher, err := shared.NewCipher(cfg.EncryptionKey)
+	if err != nil {
 		slog.Error("encryption key invalid", "err", err)
 		os.Exit(1)
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
 	// Create pgx connection pool (worker does NOT run migrations).
 	pool, err := shared.NewPool(ctx, cfg.DatabaseURL)
@@ -38,17 +41,13 @@ func main() {
 	store := shared.NewStorage(cfg.S3Endpoint, cfg.S3PublicEndpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
 	slog.Info("storage client ready")
 
-	slog.Info("worker started — sync jobs will be added in Phase 5")
+	runner := googlesync.NewRunner(googlesync.NewRepository(pool), cipher, cfg)
+	go runner.Run(ctx)
+	slog.Info("worker started", "googleSyncInterval", cfg.GoogleSyncInterval)
 
-	// Phase 5: IMAP IDLE goroutines, Google Tasks poller, Google Calendar poller
-	// will be started here.
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	<-ctx.Done()
 
 	slog.Info("worker shutting down")
 
-	_ = pool
 	_ = store
 }
