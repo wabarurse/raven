@@ -16,6 +16,7 @@ import { fileEmbedExtension } from './fileEmbedExtension'
 import { fileEmbedPreviewExtension } from './fileEmbedPreviewExtension'
 import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
+import { listIndentKeymap } from './listIndentExtension'
 
 function exitCodeBlock(view: EditorView): boolean {
   const pos = view.state.selection.main.head
@@ -298,6 +299,8 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
       fileEmbedPreviewExtension(base),
       codeLanguageBadgeExtension(),
       taskCheckboxExtension(),
+      // WAB-44: Tab nests a bullet / inserts indent, Shift-Tab un-nests.
+      listIndentKeymap(),
       search({ top: true, createPanel: simpleSearchPanel }),
       keymap.of([
         ...closeBracketsKeymap,

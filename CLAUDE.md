@@ -25,8 +25,8 @@ npm test                                        # vitest (jsdom) over desktop/ +
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (There are no Go test files yet — "no test files" is the expected output.)
 ```
-Measured on `feature/WAB-122-a` (2026-09-04): typecheck 0 errors · vitest 1 file / 12 tests ·
-Playwright 1 spec / 1 test · go vet clean.
+Measured on `feature/WAB-44-a` after rebasing onto main (2026-09-04): typecheck 0 errors ·
+vitest 2 files / 32 tests · Playwright 2 specs / 2 tests · go vet clean.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
 - Deployable containers are only proven by running them. Both stacks publish EPHEMERAL host ports
@@ -66,17 +66,23 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   from `twozero-api` only (never the worker).
 - Editor keyboard shortcuts are CodeMirror `keymap` bindings registered in
   `shared/notesEngine/src/NotesEngine.tsx` (user extensions are appended after strata-editor's
-  defaults). Check `@codemirror/commands` `defaultKeymap` before claiming a key.
+  defaults). Check `@codemirror/commands` `defaultKeymap` before claiming a key. Already claimed:
+  `Mod-l` (task checkbox, `taskListShortcut.ts`), `Tab`/`Shift-Tab` (list nesting,
+  `listIndentExtension.ts`, `Prec.high`).
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts(x)` next to the code, anywhere under `desktop/`, `shared/` or the
   repo root — `desktop/vitest.config.ts` scans the whole repo (jsdom, `vitest.setup.ts` stubs the
   layout APIs CodeMirror needs). Drive a real `EditorView`; see
   `shared/notesEngine/src/taskListShortcut.test.ts` for the pattern (mount, dispatch a keydown,
-  assert `state.doc`, assert rendered widgets).
-- **E2E**: `desktop/e2e/*.spec.ts` with `@playwright/test` `_electron` (see `task-checkbox.spec.ts`):
-  launch the built app, subscribe to `pageerror`/`console` errors, do what the user would do, read
-  persisted state through `window.sync.db`. Invert an assertion once to prove the spec can fail.
+  assert `state.doc`, assert rendered widgets). A pure `StateCommand` can also be exercised on a
+  bare `EditorState` with a capturing `dispatch` — `listIndentExtension.test.ts` does both.
+- **E2E**: `desktop/e2e/*.spec.ts` with `@playwright/test` `_electron` (see `task-checkbox.spec.ts`,
+  `list-tab.spec.ts`): launch the built app, subscribe to `pageerror`/`console` errors, do what the
+  user would do, read persisted state through `window.sync.db`. Start `startStubApi()` from
+  `e2e/stubApi.ts` so the Notes screen has an API when nothing listens on :8080; if a real backend
+  IS listening, the app syncs with it, so tag test content with a unique token and look rows up by
+  it. Invert an assertion once to prove the spec can fail.
 - **Backend**: Go `_test.go` next to the package; `go test ./...`.
 
 <!-- parallels-score
