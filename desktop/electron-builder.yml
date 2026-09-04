@@ -13,6 +13,9 @@ files:
 asarUnpack:
   - resources/**
 mac:
+  # Icon Composer package (macOS 26+ Assets.car). Requires Xcode 26+ / actool 26+.
+  # Legacy .icns still comes from build/icon.png via default icon discovery.
+  icon: icon.icon
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSCameraUsageDescription: Application requests access to the device's camera.

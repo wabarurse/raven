@@ -31,8 +31,8 @@ process.on('unhandledRejection', (reason) => {
   console.error('[main] unhandledRejection', reason)
 })
 
-// electron-builder picks this up at build/icon.png to generate the packaged app icon;
-// reused here so the dock/window icon also shows our logo in dev (unpacked Electron's default).
+// Raster fallback for the dock/window in dev (unpacked Electron has no Assets.car).
+// Packaged macOS uses build/icon.icon via electron-builder (CFBundleIconName + Assets.car).
 const iconPath = join(__dirname, '../../build/icon.png')
 
 function createWindow(): void {
