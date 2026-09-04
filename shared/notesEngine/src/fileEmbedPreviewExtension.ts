@@ -2,7 +2,8 @@ import { syntaxTree } from '@codemirror/language'
 import { RangeSetBuilder, StateField } from '@codemirror/state'
 import type { EditorState, Text } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
-import { resolveFileUrl } from './fileUrls'
+import { cachedOriginalRel, resolveFileUrl } from './fileUrls'
+import { getBlobs } from './local/adapter'
 
 type FileEmbedMatch = {
   from: number
@@ -94,6 +95,35 @@ function addResizeHandle(wrapper: HTMLElement, innerEl: HTMLElement): void {
   wrapper.appendChild(handle)
 }
 
+/**
+ * Resolve a stable PDF URL to the on-device blob when it is cached. Newly
+ * dropped files are written there before this widget is created, while files
+ * missing locally still fall back to the server proxy.
+ */
+function setPdfSource(iframe: HTMLIFrameElement, url: string, label: string): void {
+  const rel = cachedOriginalRel(url, label)
+  if (!rel) {
+    iframe.src = url
+    return
+  }
+
+  try {
+    const blobs = getBlobs()
+    void blobs.has(rel).then(
+      (cached) => {
+        iframe.src = cached ? blobs.localUri(rel) : url
+      },
+      () => {
+        iframe.src = url
+      },
+    )
+  } catch {
+    // The extension can be constructed before platform sync bootstrap in
+    // isolated previews/tests; the stable proxy remains a valid fallback.
+    iframe.src = url
+  }
+}
+
 export function fileEmbedPreviewExtension(baseUrl: string) {
   // Notes may have absolute URLs (MinIO presigned, or a proxy URL from a
   // different environment such as http://localhost:8080/api/files/...) baked
@@ -120,7 +150,7 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
         'background:#171717;border:1px solid #262626;box-sizing:border-box;'
 
       const iframe = document.createElement('iframe')
-      iframe.src = pdfUrl
+      setPdfSource(iframe, pdfUrl, label)
       iframe.style.cssText = 'display:block;width:100%;height:600px;border:none;'
       iframe.addEventListener('mousedown', (e) => e.stopPropagation())
       wrapper.appendChild(iframe)
