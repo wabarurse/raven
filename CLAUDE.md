@@ -25,8 +25,8 @@ npm test                                        # vitest (jsdom) over desktop/ +
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (There are no Go test files yet — "no test files" is the expected output.)
 ```
-Measured on `feature/WAB-44-a` after rebasing onto main (2026-09-04): typecheck 0 errors ·
-vitest 2 files / 32 tests · Playwright 2 specs / 2 tests · go vet clean.
+Measured on `feature/WAB-178-a` (2026-09-04): typecheck 0 errors · vitest 3 files / 45 tests ·
+Playwright 3 specs / 3 tests · go vet clean.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
 - Deployable containers are only proven by running them. All backend compose variants and the dev
@@ -49,6 +49,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The headless proxy for agents is `npm run test:e2e`: it builds `desktop/out/` and launches it via
   Playwright's `_electron` with `TWOZERO_USER_DATA_DIR` pointed at a temp dir (isolated SQLite +
   blob cache, never real data). Add a spec under `desktop/e2e/` for anything a user clicks.
+- E2E runs are headless (WAB-178): the main process detects Playwright's `--remote-debugging-port`
+  switch (`desktop/src/main/headless.ts`) and never shows the window or a Dock icon, so a test run
+  must not steal the user's screen or focus. `TWOZERO_HEADLESS=0` shows it (watch a spec);
+  `TWOZERO_HEADLESS=1` hides it for any other launcher. Playwright clicks/types work hidden because
+  `backgroundThrottling` is off in that mode — don't reintroduce a `show()` on `ready-to-show`.
 - Mobile has no headless proxy; `cd mobile && npm run typecheck` is the only agent-runnable check.
 
 ## Invariants (break these and review/build fails)
