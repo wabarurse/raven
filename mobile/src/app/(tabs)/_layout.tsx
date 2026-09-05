@@ -54,6 +54,14 @@ export default function TabsLayout() {
           headerShown: false,
         }}
       />
+      <Tabs.Screen
+        name="graph"
+        options={{
+          title: 'Graph',
+          tabBarLabel: 'Graph',
+          headerShown: false,
+        }}
+      />
     </Tabs>
   )
 }
