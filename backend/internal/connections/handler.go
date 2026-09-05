@@ -68,11 +68,22 @@ func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// googleConnectedDeepLink is the desktop app's custom-scheme URL (WAB-179). The
+// success page tries to hand the user straight back to TwoZero with it; when
+// nothing handles the scheme (unsigned dev build, mobile) the browser simply
+// stays on the page and the text below remains the fallback.
+const googleConnectedDeepLink = "twozero://connected/google"
+
 const callbackSuccessHTML = `<!DOCTYPE html>
 <html><head><title>Connected</title></head>
 <body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
 <h2>Google connected</h2>
 <p>You can close this tab and return to TwoZero.</p>
+<script>
+// Redirect back to the desktop app; if the twozero:// scheme is not handled
+// the browser stays here and the text above tells the user what to do.
+try { window.location.replace('` + googleConnectedDeepLink + `'); } catch (e) {}
+</script>
 </body></html>`
 
 const callbackErrorHTML = `<!DOCTYPE html>

@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { DeepLink } from '../main/deepLink'
 
 // Bridge for the renderer-side local-first sync engine. SQLite + the blob cache
 // live in the main process (SQLite can't run in the renderer); the engine's
@@ -44,3 +45,19 @@ const pdfBridge = {
 export type PdfBridge = typeof pdfBridge
 
 contextBridge.exposeInMainWorld('pdf', pdfBridge)
+
+// WAB-179: `twozero://` deep links (see src/main/deepLink.ts). The main process
+// parses the URL and pushes a structured message; anything that arrived before
+// the renderer mounted is drained once through consumePending().
+const deepLinkBridge = {
+  onDeepLink: (cb: (link: DeepLink) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, link: DeepLink) => cb(link)
+    ipcRenderer.on('deep-link', handler)
+    return () => ipcRenderer.off('deep-link', handler)
+  },
+  consumePending: () => ipcRenderer.invoke('deepLink:consumePending') as Promise<DeepLink | null>,
+}
+
+export type DeepLinkBridge = typeof deepLinkBridge
+
+contextBridge.exposeInMainWorld('deepLink', deepLinkBridge)

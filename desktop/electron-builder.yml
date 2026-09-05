@@ -12,6 +12,12 @@ files:
   - '!{package-lock.json}'
 asarUnpack:
   - resources/**
+# WAB-179: twozero:// deep links (the Google OAuth callback page redirects to
+# twozero://connected/google). macOS honours this only for a rebuilt, signed app.
+protocols:
+  - name: TwoZero
+    schemes:
+      - twozero
 mac:
   # Icon Composer package (macOS 26+ Assets.car). Requires Xcode 26+ / actool 26+.
   # Legacy .icns still comes from build/icon.png via default icon discovery.

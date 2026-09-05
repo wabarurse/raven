@@ -1,11 +1,39 @@
+import { useEffect, useState } from 'react'
 import { BASE_URL } from '../../lib/api/client'
-import { useConnections, useDeleteConnection } from '../../hooks/useConnections'
+import {
+  CONNECT_POLL_TIMEOUT_MS,
+  useConnections,
+  useDeleteConnection,
+  type ConnectionWait,
+} from '../../hooks/useConnections'
 
 export function SettingsScreen() {
-  const { data: connections = [] } = useConnections()
+  // WAB-179: while a Google consent flow is in progress in the browser, poll the
+  // connections list so this page flips to Connected on its own.
+  const [wait, setWait] = useState<ConnectionWait | null>(null)
+  const { data: connections = [] } = useConnections(wait)
   const deleteConnection = useDeleteConnection()
 
   const google = connections.find((c) => c.application === 'google')
+
+  // Stop waiting once the row is there (so a later Disconnect does not restart
+  // polling) or when the backend's OAuth state would have expired anyway.
+  useEffect(() => {
+    if (!wait) return
+    if (google) {
+      setWait(null)
+      return
+    }
+    const remaining = wait.startedAt + CONNECT_POLL_TIMEOUT_MS - Date.now()
+    const timer = window.setTimeout(() => setWait(null), Math.max(0, remaining))
+    return () => window.clearTimeout(timer)
+  }, [wait, google])
+
+  const connectGoogle = () => {
+    setWait({ application: 'google', startedAt: Date.now() })
+    // Opens in the system browser (main-process window-open handler).
+    window.open(`${BASE_URL}/api/connections/google/start`)
+  }
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -28,13 +56,19 @@ export function SettingsScreen() {
               </button>
             ) : (
               <button
-                onClick={() => window.open(`${BASE_URL}/api/connections/google/start`)}
+                onClick={connectGoogle}
                 className="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
               >
                 Connect
               </button>
             )}
           </div>
+
+          {!google && wait && (
+            <p className="text-xs text-neutral-500" role="status">
+              Waiting for you to finish signing in with Google in your browser…
+            </p>
+          )}
 
           {google && (
             <div className="flex flex-col gap-1 border-t border-neutral-800 pt-3 text-xs text-neutral-500">

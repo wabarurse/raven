@@ -23,10 +23,10 @@ make link-deps                                  # once per worktree; idempotent
 npm run typecheck                               # desktop: tsc node + web projects. Bar: 0 errors.
 npm test                                        # vitest (jsdom) over desktop/ + shared/. Bar: all green, 0 unhandled errors.
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (googlesync has tests; every other package prints "no test files".)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections + googlesync have tests; every other package prints "no test files".)
 ```
-Measured on `feature/WAB-178-a` after rebasing onto main (2026-09-04): typecheck 0 errors ·
-vitest 4 files / 48 tests · Playwright 4 specs / 5 tests · go vet clean, 1 Go test package green.
+Measured on `feature/WAB-179-a` (2026-09-05): typecheck 0 errors · vitest 6 files / 61 tests ·
+Playwright 5 specs / 7 tests · go vet clean, 2 Go test packages green.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
 - Deployable containers are only proven by running them. Every compose file is a complete project
