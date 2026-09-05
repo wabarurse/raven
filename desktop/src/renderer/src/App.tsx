@@ -12,6 +12,7 @@ import { HabitScreen } from './features/habits/HabitScreen'
 import { GraphScreen } from './features/graph/GraphScreen'
 import { SettingsScreen } from './features/settings/SettingsScreen'
 import { AppStateProvider, useAppState } from './lib/appState'
+import { useDeepLinks } from './lib/deepLink'
 import { NotesEngineProvider } from '@notes-engine'
 import { HnoteEngineProvider } from '@hnote-engine'
 
@@ -34,6 +35,13 @@ function SpotlightLayer() {
   }, [spotlightOpen, setSpotlightOpen])
 
   return spotlightOpen ? <Spotlight /> : null
+}
+
+// WAB-179: `twozero://connected/google` (the OAuth callback redirecting back to
+// the app) lands on Settings with a fresh connections list.
+function DeepLinkLayer() {
+  useDeepLinks()
+  return null
 }
 
 function Content() {
@@ -72,6 +80,7 @@ export default function App() {
           </div>
         </SidebarInset>
         <SpotlightLayer />
+        <DeepLinkLayer />
       </SidebarProvider>
     </AppStateProvider>
     </HnoteEngineProvider>

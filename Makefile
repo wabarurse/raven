@@ -79,12 +79,7 @@ link-agents:
 # for Electron there). Best-effort: skips dirs that already have their own.
 # MAIN defaults to the primary worktree; override: `make link-deps MAIN=/path`.
 MAIN ?= $(shell git worktree list --porcelain | head -1 | sed 's/^worktree //')
+# Implementation lives in scripts/link-deps.mjs so the root npm scripts can run
+# it themselves (pre-hooks) in a worktree that was never touched by `make`.
 link-deps:
-	@for d in desktop shared/graph mobile; do \
-	  if [ -e "$$d/node_modules" ]; then echo "skip $$d (has node_modules)"; \
-	  elif [ -d "$(MAIN)/$$d/node_modules" ]; then ln -s "$(MAIN)/$$d/node_modules" "$$d/node_modules" && echo "linked $$d"; \
-	  else echo "no $(MAIN)/$$d/node_modules to link"; fi; \
-	done
-	@# Root-level specs (tests/**) import @playwright/test etc.; resolve them via desktop's deps.
-	@if [ -e node_modules ]; then echo "skip root (has node_modules)"; \
-	elif [ -d desktop/node_modules ]; then ln -s desktop/node_modules node_modules && echo "linked root -> desktop/node_modules"; fi
+	MAIN="$(MAIN)" node scripts/link-deps.mjs

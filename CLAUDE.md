@@ -9,24 +9,26 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 - **There is no `.env` in this checkout and you must not create one.** Local dev needs no secrets:
   `IS_DEV=true` switches the backend/desktop to the throwaway `docker-compose.dev.yml` stack, and
   `backend/docker-compose.local.yml` carries local-only credentials for the prod compose file.
-- A git worktree has no `node_modules`. Run `make link-deps` (symlinks the main checkout's
-  `desktop/`, `shared/graph/`, `mobile/` node_modules, plus a root `node_modules` → `desktop/`'s so
-  specs under `tests/` resolve `@playwright/test`; skips dirs that already have their own).
-  Do not `npm install` per worktree.
+- A git worktree has no `node_modules`. `make link-deps` / `npm run link:deps` (both run
+  `scripts/link-deps.mjs`) symlink the main checkout's `desktop/`, `shared/graph/`, `mobile/`
+  node_modules, plus a root `node_modules` → `desktop/`'s so specs under `tests/` resolve
+  `@playwright/test`; dirs that already have their own are skipped. The root `typecheck`, `test`,
+  `test:e2e` and `build` scripts run it themselves via npm `pre*` hooks (WAB-179 repair: the
+  grader checks out a worktree that no human ever linked). Do not `npm install` per worktree.
 - `AGENTS.md` is a symlink to this file — `make link-agents` (or `npm run link:agents`) repairs it;
   `git ls-files -s AGENTS.md` must show mode `120000`.
 - Never commit `.parallels/` (runner state; root `.gitignore` covers it).
 
 ## Verification loop (run in this order, all from the repo root)
 ```bash
-make link-deps                                  # once per worktree; idempotent
+make link-deps                                  # once per worktree; idempotent (the npm scripts below also run it)
 npm run typecheck                               # desktop: tsc node + web projects. Bar: 0 errors.
 npm test                                        # vitest (jsdom) over desktop/ + shared/. Bar: all green, 0 unhandled errors.
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (googlesync has tests; every other package prints "no test files".)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections + googlesync have tests; every other package prints "no test files".)
 ```
-Measured on `feature/WAB-178-a` after rebasing onto main (2026-09-04): typecheck 0 errors ·
-vitest 4 files / 48 tests · Playwright 4 specs / 5 tests · go vet clean, 1 Go test package green.
+Measured on `feature/WAB-179-a` (2026-09-05): typecheck 0 errors · vitest 6 files / 61 tests ·
+Playwright 5 specs / 7 tests · go vet clean, 2 Go test packages green.
 - `desktop`'s `npm run lint` is **broken on main** (eslint is not a dependency: `eslint: command not
   found`). It is not part of the bar; don't "fix" it inside an unrelated ticket.
 - Deployable containers are only proven by running them. Every compose file is a complete project
