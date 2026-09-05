@@ -223,7 +223,7 @@ const embedStyles = StyleSheet.create({
     backgroundColor: '#0a0a0a',
   },
   webviewLoading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#171717',

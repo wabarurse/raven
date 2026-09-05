@@ -184,6 +184,14 @@ make run
 `NOT_FOUND` | `VALIDATION` | `CONFLICT` | `INTERNAL`
 
 ## Test tooling + agent brief (WAB-122, 2026-09-04, plan `2026-09-04-WAB-122-task-checkbox-shortcut.md`)
+- **Mobile graph screen (WAB-176, plan `2026-09-05-WAB-176-mobile-app.md`)**: the Expo app now mounts
+  the existing shared `@graph` WebView wrapper from a Graph tab. It builds typed `type:id` nodes for
+  notes, HNotes, todos, events, and habits, preserves isolated entities and dangling-link
+  placeholders, searches labels, and routes supported node taps to detail screens. Multiple graph
+  names persist through `expo-sqlite/kv-store`. Mobile Babel needs explicit `@graph/degree` →
+  `graph/src/degree` and `@graph/types` → `graph/src/types` mappings because the broad `@graph` alias
+  otherwise rewrites subpaths to nonexistent package-root files. The iOS Expo export is the runtime
+  resolver check; TypeScript paths alone will not catch this.
 - **Graph names + degree ranking (WAB-120, plan `2026-09-04-WAB-120-graph-names.md`)**: the active desktop `GraphScreen` uses `react-force-graph-2d` directly (not the older shared `<Graph>` wrapper), so persistent node names are painted with `nodeCanvasObjectMode="after"`. Font size follows the node's undirected incident-link count on a square-root scale. Users can also create multiple named graph views; their names persist in renderer storage across app restarts. The desktop and mobile link pickers fetch the full links collection and stable-sort matching, unlinked suggestions by descending degree. Shared pure metrics live in `shared/graph/src/degree.ts`.
 - **Backend compose files are individually gradeable (WAB-120 repair)**: `backend/docker-compose.local.yml` uses per-service `extends` so it is a complete standalone local stack as well as an override for `backend/docker-compose.yml`; keep its top-level volumes declared. The base backend ports default to ephemeral (`BACKEND_PG_PORT` / `BACKEND_MINIO_PORT` can pin them) and its service env has local-safe fallbacks, while the external `dokploy-network` remains the production boundary. The local network has no fixed `name`, so `-p` isolates concurrent graders.
 - **Cmd/Ctrl+L = toggle task checkbox** in the shared CodeMirror notes editor (`shared/notesEngine/src/taskListShortcut.ts`, bound via `taskListKeymap` in `NotesEngine.tsx`). Obsidian semantics: plain → `- [ ] `, bullet → `- [ ] `, task → check/uncheck; multi-line selection adds where missing. Inserts the trailing space on purpose — lezer's GFM TaskList needs `[ ]` + space to emit `TaskMarker`.
