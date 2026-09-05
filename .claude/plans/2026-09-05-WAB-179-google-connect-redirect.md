@@ -107,3 +107,21 @@ the `go.mod` toolchain).
   macOS app is the manual check the ticket asks for.
 - Docker: `docker` is not installed in this container, so the compose stacks were not built or
   run; the Go change is confined to an HTML constant + a unit-tested handler.
+
+### Repair round 1 (grader verdict: typecheck / test / build + docker)
+
+- `npm run typecheck` → `File '@electron-toolkit/tsconfig/tsconfig.node.json' not found`, `npm test` →
+  `vitest: command not found`, `npm run build` → `electron-vite: command not found`: the grader
+  checks the pushed branch out into a worktree on its own host and nobody runs `make link-deps`
+  there, so `desktop/node_modules` does not exist. Fix: `scripts/link-deps.mjs` (the Makefile
+  target's logic in Node, `make link-deps` now delegates to it) and root `pretypecheck` /
+  `pretest` / `pretest:e2e` / `prebuild` hooks that run it first. The `typecheck`, `test`,
+  `test:e2e` and `build` scripts themselves are unchanged. Proven by adding a fresh
+  `git worktree` with no node_modules and running `npm run typecheck` there: "linked desktop ->
+  …/desktop/node_modules", then tsc ran clean.
+- The push also committed the root `node_modules` symlink and an empty root `package-lock.json`
+  (`node_modules/` in .gitignore does not match a symlink). Both are untracked again and ignored
+  (`node_modules`, `/package-lock.json`).
+- docker-build / docker-up: every failure is `failed to connect to the docker API at
+  unix:///Users/…/.docker/run/docker.sock` — the grader host's Docker daemon was not running. No
+  compose file changed; nothing in the repo can fix that, and this container has no Docker either.

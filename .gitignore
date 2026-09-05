@@ -5,8 +5,12 @@
 # Editor / OS
 .DS_Store
 
-# Worktree convenience link (make link-deps) — root-level specs resolve deps via desktop/
-node_modules/
+# Worktree convenience link (make link-deps / scripts/link-deps.mjs) — root-level
+# specs resolve deps via desktop/. No trailing slash: it is a SYMLINK, and
+# `node_modules/` only matches real directories.
+node_modules
+# The root package.json has no dependencies; npm still writes an empty lockfile.
+/package-lock.json
 
 # Per-worktree dependency links (make link-deps) — symlinks, so the dir-only
 # `node_modules/` rules above and in desktop/.gitignore do not match them.
