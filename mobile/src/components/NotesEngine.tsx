@@ -7,33 +7,35 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'
-import Markdown from 'react-native-markdown-display'
-import type { RenderRules } from 'react-native-markdown-display'
+import Markdown, { renderRules as defaultMarkdownRules } from 'react-native-markdown-display'
+import type { ASTNode, RenderRules } from 'react-native-markdown-display'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import { AUTOSAVE_MS, resolveFileUrl, useUpdateNote, useUploadFile, useEngineBaseUrl } from '@notes-engine'
 import { ResizableImageEmbed, ResizablePdfEmbed } from '@/components/NoteEmbedViews'
+import {
+  insertChecklist,
+  parseTaskLink,
+  renderInteractiveChecklists,
+  toggleTaskAtOffset,
+  type EditorSelection,
+} from '@/components/notesEngineUtils'
 
 export type NotesEngineProps = {
   noteId: string
   initialContent: string
 }
 
-type AstNode = { type: string; key: string; children?: AstNode[] }
-
-// react-native-markdown-display's markdown-it has no GFM task-list plugin, so
-// `- [ ]` renders as literal text. For the (read-only) viewer we swap the task
-// marker for a checkbox glyph so notes written with checkboxes on desktop still
-// render as boxes here. Editing still shows the raw markdown in the TextInput.
-function renderTaskCheckboxes(md: string): string {
-  return md.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+/gm, (_m, prefix, mark) =>
-    `${prefix}${mark === ' ' ? '☐' : '☑'} `,
+function nodeHasImage(node: ASTNode): boolean {
+  return (
+    node.children?.some((c) => c.type === 'image' || nodeHasImage(c)) ?? false
   )
 }
 
-function nodeHasImage(node: AstNode): boolean {
+function nodeHasTaskLink(node: ASTNode): boolean {
   return (
-    node.children?.some((c) => c.type === 'image' || nodeHasImage(c)) ?? false
+    (node.type === 'link' && parseTaskLink(String(node.attributes.href ?? '')) !== null) ||
+    node.children?.some(nodeHasTaskLink) === true
   )
 }
 
@@ -43,18 +45,36 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
   const base = useEngineBaseUrl()
 
   const [content, setContent] = useState(initialContent)
-  const [mode, setMode] = useState<'view' | 'edit'>('view')
+  const [selection, setSelection] = useState<EditorSelection>({
+    start: initialContent.length,
+    end: initialContent.length,
+  })
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contentRef = useRef(content)
+  const lastSavedContentRef = useRef(initialContent)
+  const selectionRef = useRef(selection)
+  const editorRef = useRef<TextInput>(null)
 
   useEffect(() => {
     contentRef.current = content
   }, [content])
 
+  useEffect(
+    () => () => {
+      if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
+      if (contentRef.current !== lastSavedContentRef.current) {
+        updateNote({ id: noteId, body: { content: contentRef.current } })
+      }
+    },
+    [noteId, updateNote],
+  )
+
   const scheduleAutosave = useCallback(
     (value: string) => {
       if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
       autosaveTimer.current = setTimeout(() => {
+        autosaveTimer.current = null
+        lastSavedContentRef.current = value
         updateNote({ id: noteId, body: { content: value } })
       }, AUTOSAVE_MS)
     },
@@ -63,20 +83,33 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
 
   const handleChangeText = useCallback(
     (value: string) => {
+      contentRef.current = value
       setContent(value)
       scheduleAutosave(value)
     },
     [scheduleAutosave],
   )
 
-  function handleDone() {
-    if (autosaveTimer.current) {
-      clearTimeout(autosaveTimer.current)
-      autosaveTimer.current = null
-    }
-    updateNote({ id: noteId, body: { content: contentRef.current } })
-    setMode('view')
-  }
+  const handleChecklist = useCallback(() => {
+    const edit = insertChecklist(contentRef.current, selectionRef.current)
+    contentRef.current = edit.content
+    selectionRef.current = edit.selection
+    setContent(edit.content)
+    setSelection(edit.selection)
+    scheduleAutosave(edit.content)
+    editorRef.current?.focus()
+  }, [scheduleAutosave])
+
+  const handleToggleTask = useCallback(
+    (offset: number) => {
+      const value = toggleTaskAtOffset(contentRef.current, offset)
+      if (value === contentRef.current) return
+      contentRef.current = value
+      setContent(value)
+      scheduleAutosave(value)
+    },
+    [scheduleAutosave],
+  )
 
   async function handlePickImage() {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -99,7 +132,11 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
     const uploaded = await uploadFile(formFile)
     const markdown = `![${uploaded.name}](${uploaded.url})\n`
     const newContent = contentRef.current + markdown
+    contentRef.current = newContent
     setContent(newContent)
+    const nextSelection = { start: newContent.length, end: newContent.length }
+    selectionRef.current = nextSelection
+    setSelection(nextSelection)
     scheduleAutosave(newContent)
   }
 
@@ -124,7 +161,11 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
         : `![${uploaded.name}](${uploaded.url})\n`
 
     const newContent = contentRef.current + markdown
+    contentRef.current = newContent
     setContent(newContent)
+    const nextSelection = { start: newContent.length, end: newContent.length }
+    selectionRef.current = nextSelection
+    setSelection(nextSelection)
     scheduleAutosave(newContent)
   }
 
@@ -134,7 +175,7 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
   const markdownRules: RenderRules = useMemo(
     () => ({
       textgroup: (node, children, _parent, styles) => {
-        if (nodeHasImage(node as AstNode)) {
+        if (nodeHasImage(node)) {
           return (
             <View key={node.key} style={embedStyles.blockGroup}>
               {children}
@@ -145,6 +186,22 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
           <Text key={node.key} style={styles.textgroup}>
             {children}
           </Text>
+        )
+      },
+      list_item: (node, children, parent, styles, inheritedStyles) => {
+        if (!nodeHasTaskLink(node)) {
+          return defaultMarkdownRules.list_item?.(
+            node,
+            children,
+            parent,
+            styles,
+            inheritedStyles,
+          )
+        }
+        return (
+          <View key={node.key} style={styles._VIEW_SAFE_list_item}>
+            <View style={styles._VIEW_SAFE_bullet_list_content}>{children}</View>
+          </View>
         )
       },
       image: (node) => {
@@ -167,34 +224,60 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
 
         return <ResizableImageEmbed key={node.key} src={src} alt={alt} />
       },
+      link: (node, children, parent, styles, onLinkPress) => {
+        const task = parseTaskLink(String(node.attributes.href ?? ''))
+        if (!task) {
+          return defaultMarkdownRules.link?.(node, children, parent, styles, onLinkPress)
+        }
+        return (
+          <Text
+            key={node.key}
+            style={styles.taskCheckbox}
+            onPress={() => handleToggleTask(task.offset)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: task.checked }}
+            accessibilityLabel={
+              task.checked ? 'Mark checklist item incomplete' : 'Mark checklist item complete'
+            }
+          >
+            {children}
+          </Text>
+        )
+      },
     }),
-    [base],
+    [base, handleToggleTask],
   )
 
   return (
     <View style={styles.container}>
       <View style={styles.toolbar}>
+        <TouchableOpacity
+          onPress={handleChecklist}
+          style={[styles.toolbarBtn, styles.checklistBtn]}
+          accessibilityRole="button"
+          accessibilityLabel="Checklist"
+        >
+          <Text style={[styles.toolbarBtnText, styles.checklistBtnText]}>☐ Checklist</Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={handlePickImage} style={styles.toolbarBtn}>
           <Text style={styles.toolbarBtnText}>Photo</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={handlePickDocument} style={styles.toolbarBtn}>
           <Text style={styles.toolbarBtnText}>File</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          onPress={mode === 'edit' ? handleDone : () => setMode('edit')}
-          style={[styles.toolbarBtn, styles.toolbarBtnPrimary]}
-        >
-          <Text style={[styles.toolbarBtnText, styles.toolbarBtnTextPrimary]}>
-            {mode === 'edit' ? 'Done' : 'Edit'}
-          </Text>
-        </TouchableOpacity>
       </View>
 
-      {mode === 'edit' ? (
+      <View style={styles.editorPane}>
         <TextInput
+          ref={editorRef}
           style={styles.editor}
           value={content}
           onChangeText={handleChangeText}
+          selection={selection}
+          onSelectionChange={({ nativeEvent }) => {
+            selectionRef.current = nativeEvent.selection
+            setSelection(nativeEvent.selection)
+          }}
           multiline
           placeholder="Write in markdown..."
           placeholderTextColor="#404040"
@@ -203,15 +286,25 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
           spellCheck={false}
           autoFocus
         />
-      ) : content.trim() ? (
-        <ScrollView style={styles.viewer} contentContainerStyle={styles.viewerContent}>
-          <Markdown style={markdownStyles} rules={markdownRules}>{renderTaskCheckboxes(content)}</Markdown>
-        </ScrollView>
-      ) : (
-        <TouchableOpacity style={styles.emptyState} onPress={() => setMode('edit')}>
-          <Text style={styles.emptyStateText}>Empty note — tap Edit to write</Text>
-        </TouchableOpacity>
-      )}
+      </View>
+
+      <View style={styles.previewHeader}>
+        <Text style={styles.previewLabel}>Preview</Text>
+        <Text style={styles.liveLabel}>Live</Text>
+      </View>
+      <ScrollView
+        style={styles.viewer}
+        contentContainerStyle={styles.viewerContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        {content.trim() ? (
+          <Markdown style={markdownStyles} rules={markdownRules}>
+            {renderInteractiveChecklists(content)}
+          </Markdown>
+        ) : (
+          <Text style={styles.emptyStateText}>Markdown appears here as you type.</Text>
+        )}
+      </ScrollView>
     </View>
   )
 }
@@ -234,9 +327,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#262626',
   },
-  toolbarBtnPrimary: { backgroundColor: '#1a3a1a' },
   toolbarBtnText: { fontSize: 12, color: '#d4d4d4', fontWeight: '500' },
-  toolbarBtnTextPrimary: { color: '#4ade80' },
+  checklistBtn: { backgroundColor: '#1a3a1a', marginRight: 'auto' },
+  checklistBtnText: { color: '#4ade80' },
+  editorPane: {
+    flex: 1,
+    minHeight: 120,
+    borderBottomWidth: 1,
+    borderBottomColor: '#262626',
+  },
   editor: {
     flex: 1,
     padding: 16,
@@ -245,9 +344,16 @@ const styles = StyleSheet.create({
     color: '#e5e5e5',
     fontFamily: 'monospace',
   },
-  viewer: { flex: 1 },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  previewLabel: { color: '#737373', fontSize: 11, fontWeight: '600', textTransform: 'uppercase' },
+  liveLabel: { color: '#4ade80', fontSize: 10, marginLeft: 6 },
+  viewer: { flex: 1, minHeight: 120 },
   viewerContent: { padding: 16 },
-  emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   emptyStateText: { fontSize: 13, color: '#525252' },
 })
 
@@ -269,6 +375,7 @@ const markdownStyles = StyleSheet.create({
   heading6: { color: '#737373', fontSize: 13, fontWeight: '600', marginTop: 8, marginBottom: 4 },
   paragraph: { marginTop: 0, marginBottom: 12 },
   link: { color: '#3b82f6' },
+  taskCheckbox: { color: '#4ade80', fontSize: 18, lineHeight: 22 },
   blockquote: {
     backgroundColor: '#171717',
     borderLeftWidth: 3,
