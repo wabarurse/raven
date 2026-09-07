@@ -114,18 +114,6 @@ func (r *PGRepository) ApplyGoogleEvent(ctx context.Context, localID string, eve
 	return dbResult(err)
 }
 
-func (r *PGRepository) ImportGoogleEvent(ctx context.Context, event CalendarEvent) error {
-	_, err := r.pool.Exec(ctx, `
-		INSERT INTO events
-			(name, start_date, end_date, is_all_day, recurrence_rule, google_event_id,
-			 google_updated_at, google_synced_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-		ON CONFLICT DO NOTHING
-	`, event.Name, event.StartDate, event.EndDate, event.IsAllDay, event.RecurrenceRule,
-		event.ID, nullableGoogleTime(event.UpdatedAt))
-	return dbResult(err)
-}
-
 func (r *PGRepository) DeleteEventFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE events
@@ -139,6 +127,19 @@ func (r *PGRepository) ClearEventGoogleLink(ctx context.Context, localID string)
 	_, err := r.pool.Exec(ctx, `
 		UPDATE events
 		SET google_event_id=NULL, google_updated_at=NULL, google_synced_at=NOW()
+		WHERE id=$1
+	`, localID)
+	return dbResult(err)
+}
+
+// DiscardImportedEvent mirrors migration 0012 for rows the migration could not
+// fingerprint: the Google link is cleared in the same statement so the
+// DeletedAt branch of the merge never deletes the Google original.
+func (r *PGRepository) DiscardImportedEvent(ctx context.Context, localID string) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE events
+		SET deleted_at=COALESCE(deleted_at, NOW()), google_event_id=NULL, google_updated_at=NULL,
+		    google_synced_at=NOW()
 		WHERE id=$1
 	`, localID)
 	return dbResult(err)
@@ -193,16 +194,6 @@ func (r *PGRepository) ApplyGoogleTask(ctx context.Context, localID string, task
 	return dbResult(err)
 }
 
-func (r *PGRepository) ImportGoogleTask(ctx context.Context, task GoogleTask) error {
-	_, err := r.pool.Exec(ctx, `
-		INSERT INTO todos
-			(name, due_date, is_completed, google_task_id, google_updated_at, google_synced_at)
-		VALUES ($1, $2, $3, $4, $5, NOW())
-		ON CONFLICT DO NOTHING
-	`, task.Name, task.DueDate, task.IsCompleted, task.ID, nullableGoogleTime(task.UpdatedAt))
-	return dbResult(err)
-}
-
 func (r *PGRepository) DeleteTodoFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE todos
@@ -216,6 +207,16 @@ func (r *PGRepository) ClearTodoGoogleLink(ctx context.Context, localID string) 
 	_, err := r.pool.Exec(ctx, `
 		UPDATE todos
 		SET google_task_id=NULL, google_updated_at=NULL, google_synced_at=NOW()
+		WHERE id=$1
+	`, localID)
+	return dbResult(err)
+}
+
+func (r *PGRepository) DiscardImportedTodo(ctx context.Context, localID string) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE todos
+		SET deleted_at=COALESCE(deleted_at, NOW()), google_task_id=NULL, google_updated_at=NULL,
+		    google_synced_at=NOW()
 		WHERE id=$1
 	`, localID)
 	return dbResult(err)

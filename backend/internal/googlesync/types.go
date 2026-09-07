@@ -74,16 +74,18 @@ type Repository interface {
 	ListEvents(ctx context.Context) ([]LocalEvent, error)
 	MarkEventSynced(ctx context.Context, localID, googleID string, googleUpdatedAt time.Time) error
 	ApplyGoogleEvent(ctx context.Context, localID string, event CalendarEvent) error
-	ImportGoogleEvent(ctx context.Context, event CalendarEvent) error
 	DeleteEventFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error
 	ClearEventGoogleLink(ctx context.Context, localID string) error
+	// DiscardImportedEvent drops a row that was pulled in from Google (WAB-188):
+	// soft-delete it and clear its Google link so the original is never touched.
+	DiscardImportedEvent(ctx context.Context, localID string) error
 
 	ListTodos(ctx context.Context) ([]LocalTodo, error)
 	MarkTodoSynced(ctx context.Context, localID, googleID string, googleUpdatedAt time.Time) error
 	ApplyGoogleTask(ctx context.Context, localID string, task GoogleTask) error
-	ImportGoogleTask(ctx context.Context, task GoogleTask) error
 	DeleteTodoFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error
 	ClearTodoGoogleLink(ctx context.Context, localID string) error
+	DiscardImportedTodo(ctx context.Context, localID string) error
 
 	ListHabitCompletions(ctx context.Context, since time.Time) ([]HabitCompletion, error)
 	MarkHabitCompletionSynced(ctx context.Context, entryID, googleTaskID string) error

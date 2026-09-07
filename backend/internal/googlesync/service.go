@@ -8,6 +8,13 @@ import (
 )
 
 // Service performs one deterministic merge between TwoZero and Google.
+//
+// TwoZero is the source of truth (WAB-188): every TwoZero event/todo is pushed
+// to Google, edits and deletes to those pushed items flow both ways, but
+// Google-native items are never imported. TwoZero recognizes its own items by
+// the marker it writes on create (Calendar private property `twozero_id`,
+// Tasks note "TwoZero task: <id>"); a linked row whose Google counterpart has
+// no marker was pulled in by the pre-WAB-188 merge and is discarded locally.
 type Service struct {
 	repo             Repository
 	google           GoogleAPI
@@ -88,6 +95,14 @@ func (s *Service) syncEvents(ctx context.Context) error {
 		googleID := *event.GoogleEventID
 		claimed[googleID] = true
 		googleEvent, exists := remoteByID[googleID]
+		if exists && !googleEvent.Deleted && googleEvent.TwoZeroID == "" {
+			// Pulled in from Google, not created in TwoZero: drop the local copy
+			// and never write to the Google original.
+			if err := s.repo.DiscardImportedEvent(ctx, event.ID); err != nil {
+				errs = append(errs, fmt.Errorf("discard imported event %s: %w", event.ID, err))
+			}
+			continue
+		}
 		if event.DeletedAt != nil {
 			if err := s.google.DeleteEvent(ctx, googleID); err != nil {
 				errs = append(errs, fmt.Errorf("delete Google event %s: %w", googleID, err))
@@ -130,15 +145,6 @@ func (s *Service) syncEvents(ctx context.Context) error {
 			if err := s.repo.ApplyGoogleEvent(ctx, event.ID, googleEvent); err != nil {
 				errs = append(errs, fmt.Errorf("apply Google event %s: %w", googleID, err))
 			}
-		}
-	}
-
-	for _, event := range remote {
-		if event.Deleted || claimed[event.ID] {
-			continue
-		}
-		if err := s.repo.ImportGoogleEvent(ctx, event); err != nil {
-			errs = append(errs, fmt.Errorf("import Google event %s: %w", event.ID, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -197,6 +203,12 @@ func (s *Service) syncTodos(ctx context.Context) error {
 		googleID := *todo.GoogleTaskID
 		claimed[googleID] = true
 		googleTask, exists := remoteByID[googleID]
+		if exists && !googleTask.Deleted && googleTask.TwoZeroID == "" {
+			if err := s.repo.DiscardImportedTodo(ctx, todo.ID); err != nil {
+				errs = append(errs, fmt.Errorf("discard imported todo %s: %w", todo.ID, err))
+			}
+			continue
+		}
 		if todo.DeletedAt != nil {
 			if err := s.google.DeleteTask(ctx, googleID); err != nil {
 				errs = append(errs, fmt.Errorf("delete Google task %s: %w", googleID, err))
@@ -239,16 +251,6 @@ func (s *Service) syncTodos(ctx context.Context) error {
 			if err := s.repo.ApplyGoogleTask(ctx, todo.ID, googleTask); err != nil {
 				errs = append(errs, fmt.Errorf("apply Google task %s: %w", googleID, err))
 			}
-		}
-	}
-
-	for _, task := range remote {
-		// Habit completions are receipts, not TwoZero todos.
-		if task.Deleted || task.IsHabit || claimed[task.ID] {
-			continue
-		}
-		if err := s.repo.ImportGoogleTask(ctx, task); err != nil {
-			errs = append(errs, fmt.Errorf("import Google task %s: %w", task.ID, err))
 		}
 	}
 	return errors.Join(errs...)
