@@ -3,6 +3,9 @@ export { DEBOUNCE_MS, AUTOSAVE_MS } from './constants'
 export { NotesEngineProvider, useEngineBaseUrl } from './context'
 export { apiFetch } from './apiFetch'
 export { stableFileUrl, stableThumbnailUrl, resolveFileUrl } from './fileUrls'
+// WAB-192: Obsidian-style `![alt|WxH](src)` embed sizing.
+export type { EmbedSize, ParsedEmbedAlt } from './embedSize'
+export { parseEmbedAlt, formatEmbedAlt, withEmbedSize, resizeEmbedInMarkdown } from './embedSize'
 export {
   noteKeys,
   useNotes,

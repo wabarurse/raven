@@ -2,18 +2,39 @@ import { syntaxTree } from '@codemirror/language'
 import { RangeSetBuilder, StateField } from '@codemirror/state'
 import type { EditorState, Text } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import { parseEmbedAlt, withEmbedSize } from './embedSize'
 import { cachedOriginalRel, resolveFileUrl } from './fileUrls'
+import { openEmbedLightbox } from './imageLightbox'
 import { getBlobs } from './local/adapter'
+
+// WAB-192 — image / PDF embeds follow Obsidian's live-preview strategy:
+//  • a fresh embed renders at the full text width (height follows the aspect
+//    ratio; PDFs get a default frame height);
+//  • the display size lives in the markdown as `![alt|W](src)` / `|WxH`
+//    (`embedSize.ts`), so a drag-resize is a document edit that autosaves,
+//    syncs and survives reopening the note;
+//  • when the cursor is on the embed's line the source text is revealed but the
+//    rendered widget stays, as a block below the line, instead of vanishing;
+//  • clicking an image (or the ⤢ button on any embed) opens a zoomable preview
+//    (`imageLightbox.ts`) and never moves the cursor into the link.
 
 type FileEmbedMatch = {
   from: number
   to: number
+  /** Raw alt text, size suffix included. */
   alt: string
+  /** Alt text without the size suffix — what the caption shows. */
+  label: string
+  width: number | null
+  height: number | null
   src: string
   openUrl: string | null
 }
 
 const FILE_EMBED_REGEX = /!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]*)")?\)/g
+
+export const MIN_EMBED_PX = 80
+const DEFAULT_PDF_HEIGHT = 600
 
 function isInsideCodeNode(from: number, to: number, state: EditorState): boolean {
   let inside = false
@@ -37,10 +58,14 @@ function findFileEmbeds(doc: Text, state: EditorState): FileEmbedMatch[] {
     const to = match.index + match[0].length
     if (isInsideCodeNode(from, to, state)) continue
     const title = match[3]
+    const { label, width, height } = parseEmbedAlt(match[1])
     matches.push({
       from,
       to,
       alt: match[1],
+      label,
+      width,
+      height,
       src: match[2],
       openUrl: title?.startsWith('open:') ? title.slice('open:'.length) : null,
     })
@@ -48,24 +73,55 @@ function findFileEmbeds(doc: Text, state: EditorState): FileEmbedMatch[] {
   return matches
 }
 
-function addResizeHandle(wrapper: HTMLElement, innerEl: HTMLElement): void {
-  wrapper.style.position = 'relative'
+/** Largest width an embed can take: the editor's text column. 0 when unknown (no layout). */
+function textWidth(view: EditorView): number {
+  const content = view.contentDOM
+  const rect = content.getBoundingClientRect()
+  if (rect.width <= 0) return 0
+  const cs = getComputedStyle(content)
+  return Math.max(0, rect.width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0))
+}
 
+/** The embed this widget DOM currently stands for (positions may have shifted since it was built). */
+function matchAtWidget(view: EditorView, cache: StateField<FileEmbedMatch[]>, dom: HTMLElement): FileEmbedMatch | null {
+  const pos = view.posAtDOM(dom)
+  const line = view.state.doc.lineAt(pos)
+  const onLine = view.state.field(cache).filter((m) => m.from >= line.from && m.to <= line.to)
+  if (onLine.length === 0) return null
+  return (
+    onLine.find((m) => m.from <= pos && pos <= m.to) ??
+    [...onLine].reverse().find((m) => m.from <= pos) ??
+    onLine[0]
+  )
+}
+
+type ResizeOptions = {
+  /** Images keep their aspect ratio: only the width is written. PDFs persist both. */
+  keepAspect: boolean
+  cache: StateField<FileEmbedMatch[]>
+}
+
+function addResizeHandle(view: EditorView, wrapper: HTMLElement, inner: HTMLElement, opts: ResizeOptions): void {
   const handle = document.createElement('div')
+  handle.className = 'cm-file-embed-resize'
   handle.title = 'Drag to resize'
   handle.style.cssText =
-    `position:absolute;bottom:4px;right:4px;width:10px;height:10px;z-index:10;opacity:0.7;` +
+    `position:absolute;bottom:4px;right:4px;width:12px;height:12px;z-index:10;opacity:0.8;` +
     `cursor:nwse-resize;` +
-    `border-right:2px solid #555;border-bottom:2px solid #555;border-radius:0 0 2px 0;`
+    `border-right:2px solid #737373;border-bottom:2px solid #737373;border-radius:0 0 2px 0;`
 
   handle.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
 
     const startX = e.clientX
     const startY = e.clientY
-    const startH = innerEl.offsetHeight
-    const startW = wrapper.offsetWidth
+    const startW = wrapper.getBoundingClientRect().width || parseFloat(wrapper.style.width) || 0
+    const startH = inner.getBoundingClientRect().height || parseFloat(inner.style.height) || 0
+    const maxW = textWidth(view)
+    let newW = startW
+    let newH = startH
 
     // Overlay to capture mouse events that would otherwise be swallowed by iframes.
     const shield = document.createElement('div')
@@ -73,19 +129,27 @@ function addResizeHandle(wrapper: HTMLElement, innerEl: HTMLElement): void {
     document.body.appendChild(shield)
 
     const onMove = (ev: MouseEvent) => {
-      const newH = Math.max(80, startH + (ev.clientY - startY))
-      const newW = Math.max(80, startW + (ev.clientX - startX))
-      innerEl.style.height = `${newH}px`
-      wrapper.style.width = `${newW}px`
-      innerEl.style.width = '100%'
-      innerEl.style.maxWidth = ''
-      innerEl.style.maxHeight = ''
+      newW = Math.max(MIN_EMBED_PX, startW + (ev.clientX - startX))
+      if (maxW > 0) newW = Math.min(newW, maxW)
+      wrapper.style.width = `${Math.round(newW)}px`
+      if (!opts.keepAspect) {
+        newH = Math.max(MIN_EMBED_PX, startH + (ev.clientY - startY))
+        inner.style.height = `${Math.round(newH)}px`
+      }
     }
 
     const onUp = () => {
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
       shield.remove()
+
+      // Persist the size into the markdown (`![alt|W](…)`), Obsidian-style.
+      const match = matchAtWidget(view, opts.cache, wrapper)
+      if (!match) return
+      const before = view.state.sliceDoc(match.from, match.to)
+      const after = withEmbedSize(before, opts.keepAspect ? { width: newW } : { width: newW, height: newH })
+      if (after === before) return
+      view.dispatch({ changes: { from: match.from, to: match.to, insert: after } })
     }
 
     document.addEventListener('mousemove', onMove)
@@ -93,6 +157,29 @@ function addResizeHandle(wrapper: HTMLElement, innerEl: HTMLElement): void {
   })
 
   wrapper.appendChild(handle)
+}
+
+function addOpenButton(wrapper: HTMLElement, onOpen: () => void): void {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'cm-file-embed-open'
+  button.title = 'Open preview'
+  button.setAttribute('aria-label', 'Open preview')
+  button.textContent = '⤢'
+  button.style.cssText =
+    'position:absolute;top:6px;right:6px;z-index:10;width:26px;height:26px;border-radius:6px;' +
+    'border:1px solid #3f3f3f;background:rgba(23,23,23,0.85);color:#d4d4d4;font-size:14px;' +
+    'line-height:1;cursor:pointer;opacity:0.75;'
+  button.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  button.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onOpen()
+  })
+  wrapper.appendChild(button)
 }
 
 /**
@@ -131,83 +218,6 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
   // the current API base so embeds work regardless of where they were created.
   const resolve = (url: string): string => resolveFileUrl(url, baseUrl)
 
-  class FileEmbedWidget extends WidgetType {
-    constructor(readonly match: FileEmbedMatch) {
-      super()
-    }
-
-    toDOM(): HTMLElement {
-      if (this.match.openUrl) {
-        return this._buildPdfEmbed(resolve(this.match.openUrl), this.match.alt)
-      }
-      return this._buildImageEmbed(resolve(this.match.src), this.match.alt)
-    }
-
-    private _buildPdfEmbed(pdfUrl: string, label: string): HTMLElement {
-      const wrapper = document.createElement('div')
-      wrapper.style.cssText =
-        'display:block;width:100%;margin:6px 0;border-radius:8px;overflow:hidden;' +
-        'background:#171717;border:1px solid #262626;box-sizing:border-box;'
-
-      const iframe = document.createElement('iframe')
-      setPdfSource(iframe, pdfUrl, label)
-      iframe.style.cssText = 'display:block;width:100%;height:600px;border:none;'
-      iframe.addEventListener('mousedown', (e) => e.stopPropagation())
-      wrapper.appendChild(iframe)
-
-      if (label) {
-        const caption = document.createElement('div')
-        caption.textContent = label
-        caption.style.cssText =
-          'font-size:12px;color:#a3a3a3;padding:4px 8px;border-top:1px solid #262626;'
-        wrapper.appendChild(caption)
-      }
-
-      addResizeHandle(wrapper, iframe)
-      return wrapper
-    }
-
-    private _buildImageEmbed(src: string, alt: string): HTMLElement {
-      const wrapper = document.createElement('div')
-      wrapper.style.cssText =
-        'display:inline-block;width:320px;margin:2px 0;border-radius:8px;overflow:hidden;' +
-        'background:#171717;border:1px solid #262626;vertical-align:top;box-sizing:border-box;'
-
-      const img = document.createElement('img')
-      img.src = src
-      img.alt = alt
-      img.draggable = false
-      img.style.cssText = 'display:block;width:100%;height:240px;object-fit:contain;'
-      img.onerror = () => {
-        wrapper.textContent = `❌ Failed to load: ${alt || src}`
-      }
-      wrapper.appendChild(img)
-
-      if (alt) {
-        const caption = document.createElement('div')
-        caption.textContent = alt
-        caption.style.cssText = 'font-size:12px;color:#a3a3a3;padding:4px 8px;'
-        wrapper.appendChild(caption)
-      }
-
-      addResizeHandle(wrapper, img)
-      return wrapper
-    }
-
-    eq(other: FileEmbedWidget): boolean {
-      return (
-        this.match.src === other.match.src &&
-        this.match.alt === other.match.alt &&
-        this.match.openUrl === other.match.openUrl &&
-        this.match.from === other.match.from
-      )
-    }
-
-    ignoreEvent(): boolean {
-      return false
-    }
-  }
-
   const fileEmbedCache = StateField.define<FileEmbedMatch[]>({
     create(state) {
       return findFileEmbeds(state.doc, state)
@@ -218,6 +228,106 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
     },
   })
 
+  class FileEmbedWidget extends WidgetType {
+    constructor(
+      readonly match: FileEmbedMatch,
+      /** True when rendered as a block under the active line (source visible). */
+      readonly block: boolean,
+    ) {
+      super()
+    }
+
+    toDOM(view: EditorView): HTMLElement {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'cm-file-embed'
+      wrapper.dataset.embedKind = this.match.openUrl ? 'pdf' : 'image'
+      wrapper.style.cssText =
+        'display:block;position:relative;margin:4px 0;border-radius:8px;overflow:hidden;' +
+        'background:#171717;border:1px solid #262626;box-sizing:border-box;max-width:100%;'
+      // Text width by default; an Obsidian `|W` suffix pins the width.
+      wrapper.style.width = this.match.width ? `${this.match.width}px` : '100%'
+
+      if (this.match.openUrl) this._buildPdfEmbed(view, wrapper, resolve(this.match.openUrl))
+      else this._buildImageEmbed(view, wrapper, resolve(this.match.src))
+      return wrapper
+    }
+
+    private _caption(wrapper: HTMLElement): void {
+      if (!this.match.label) return
+      const caption = document.createElement('div')
+      caption.className = 'cm-file-embed-caption'
+      caption.textContent = this.match.label
+      caption.style.cssText = 'font-size:12px;color:#a3a3a3;padding:4px 8px;border-top:1px solid #262626;'
+      wrapper.appendChild(caption)
+    }
+
+    private _buildPdfEmbed(view: EditorView, wrapper: HTMLElement, pdfUrl: string): void {
+      const label = this.match.label
+      const iframe = document.createElement('iframe')
+      iframe.className = 'cm-file-embed-frame'
+      iframe.title = label || 'PDF'
+      setPdfSource(iframe, pdfUrl, label)
+      iframe.style.cssText = 'display:block;width:100%;border:none;'
+      iframe.style.height = `${this.match.height ?? DEFAULT_PDF_HEIGHT}px`
+      iframe.addEventListener('mousedown', (e) => e.stopPropagation())
+      wrapper.appendChild(iframe)
+
+      this._caption(wrapper)
+      addOpenButton(wrapper, () => openEmbedLightbox({ kind: 'pdf', src: pdfUrl, label }))
+      addResizeHandle(view, wrapper, iframe, { keepAspect: false, cache: fileEmbedCache })
+    }
+
+    private _buildImageEmbed(view: EditorView, wrapper: HTMLElement, src: string): void {
+      const label = this.match.label
+      const img = document.createElement('img')
+      img.className = 'cm-file-embed-img'
+      img.src = src
+      img.alt = label
+      img.draggable = false
+      img.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;cursor:zoom-in;'
+      if (this.match.height) img.style.height = `${this.match.height}px`
+      img.onerror = () => {
+        wrapper.textContent = `❌ Failed to load: ${label || src}`
+      }
+      // A click previews the image; it must not place the cursor in the link.
+      img.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        e.stopPropagation()
+      })
+      img.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        openEmbedLightbox({ kind: 'image', src, label })
+      })
+      wrapper.appendChild(img)
+
+      this._caption(wrapper)
+      addOpenButton(wrapper, () => openEmbedLightbox({ kind: 'image', src, label }))
+      addResizeHandle(view, wrapper, img, { keepAspect: true, cache: fileEmbedCache })
+    }
+
+    get estimatedHeight(): number {
+      return this.match.openUrl ? (this.match.height ?? DEFAULT_PDF_HEIGHT) : (this.match.height ?? -1)
+    }
+
+    eq(other: FileEmbedWidget): boolean {
+      return (
+        this.match.src === other.match.src &&
+        this.match.alt === other.match.alt &&
+        this.match.openUrl === other.match.openUrl &&
+        this.block === other.block
+      )
+    }
+
+    ignoreEvent(event: Event): boolean {
+      // The caption is the one part that behaves like text (click = edit the
+      // source); everything else is handled by the widget itself.
+      const target = event.target as HTMLElement | null
+      return !target?.closest?.('.cm-file-embed-caption')
+    }
+  }
+
   const fileEmbedDecorations = EditorView.decorations.compute(
     [fileEmbedCache, 'selection'],
     (state) => {
@@ -226,8 +336,17 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
       const matches = state.field(fileEmbedCache)
       const builder = new RangeSetBuilder<Decoration>()
       for (const match of matches) {
-        if (doc.lineAt(match.from).number === cursorLine) continue
-        builder.add(match.from, match.to, Decoration.replace({ widget: new FileEmbedWidget(match) }))
+        const line = doc.lineAt(match.from)
+        if (line.number === cursorLine) {
+          // Active line: reveal the source, keep the rendered embed underneath.
+          builder.add(
+            line.to,
+            line.to,
+            Decoration.widget({ widget: new FileEmbedWidget(match, true), side: 1, block: true }),
+          )
+        } else {
+          builder.add(match.from, match.to, Decoration.replace({ widget: new FileEmbedWidget(match, false) }))
+        }
       }
       return builder.finish()
     },
