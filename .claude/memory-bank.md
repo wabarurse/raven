@@ -184,6 +184,14 @@ make run
 `NOT_FOUND` | `VALIDATION` | `CONFLICT` | `INTERNAL`
 
 ## Test tooling + agent brief (WAB-122, 2026-09-04, plan `2026-09-04-WAB-122-task-checkbox-shortcut.md`)
+- **Mobile live Markdown + checklists (WAB-187, plan `2026-09-07-WAB-187-mobile-checklists.md`)**:
+  `mobile/src/components/NotesEngine.tsx` has no view/edit mode; its always-active `TextInput` and
+  formatted pane share the same content state, so Markdown previews on every keystroke. The
+  Checklist toolbar action adds `- [ ] ` to the current/selected lines while preserving list
+  prefixes and indentation. Because `react-native-markdown-display` has no GFM task plugin,
+  `notesEngineUtils.ts` rewrites task markers only for rendering into private
+  `twozero-task:<offset>:<state>` links; the link rule displays accessible checkboxes and toggles the
+  original marker by its validated source offset. Note data remains ordinary portable GFM.
 - **Mobile graph screen (WAB-176, plan `2026-09-05-WAB-176-mobile-app.md`)**: the Expo app now mounts
   the existing shared `@graph` WebView wrapper from a Graph tab. It builds typed `type:id` nodes for
   notes, HNotes, todos, events, and habits, preserves isolated entities and dangling-link
