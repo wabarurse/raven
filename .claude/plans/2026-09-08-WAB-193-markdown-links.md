@@ -8,7 +8,7 @@ gotchas:
   - "`event.defaultPrevented` cannot tell 'our handler ran' from 'CodeMirror ran' — CM6 preventDefaults every mousedown it handles. Assert on the opener spy instead."
   - "lezer's `URL` node for `[text](<url>)` INCLUDES the angle brackets; strip them before handing the href to the OS. Bare GFM autolinks are `URL` nodes with no `Link`/`Autolink` parent — skip `Link`/`Autolink` children (`return false` in `iterate`) or the inner URL is decorated twice."
   - "No Linear MCP server is configured for this checkout; `LINEAR_API_KEY` is in the environment, so the ticket and the [Branch Log] comment go through the GraphQL API with curl."
-  - "This machine has no container runtime at all (no `docker` binary, Docker.app or socket), so the compose stacks could not be run here — say so instead of claiming docker-build/docker-up."
+  - "This Mac had no container runtime at all (no `docker` binary, Docker.app or socket); the grader's `docker compose …` failed with exit 127 in round 1. Fixed by installing Colima + the docker CLI/compose/buildx plugins from Homebrew (user-space, no sudo): `brew install colima docker docker-compose docker-buildx`, symlink the two plugins into `~/.docker/cli-plugins`, `colima start --cpu 4 --memory 6 --disk 60`. Colima sets the default docker context in `~/.docker/config.json`, so every shell (and the grader) picks it up. It does not start on reboot unless `brew services start colima`."
 ---
 
 # WAB-193 — hyper links dont work
@@ -78,10 +78,20 @@ which already opens links through `Linking` — the bug is desktop-only.
   colour; clicking back onto the line showed the raw markdown again. No `pageerror`, no non-network
   `console.error`.
 
+### Repair round 1 (2026-09-08)
+The grader failed only `docker-build` / `docker-up` for all three compose files: `/bin/sh: docker: command not
+found` (exit 127) — this machine had no container runtime. Installed Colima + docker CLI + compose + buildx
+via Homebrew (see gotchas), then replayed the grader's exact commands with `-p wab193a-grade`:
+- `backend/docker-compose.local.yml`: build ok; `up -d --wait` ok — postgres, minio, pgadmin, twozero-api
+  all `(healthy)`, worker running; `GET /health` on the published API port → `{"data":{"status":"ok"}}`.
+- `backend/docker-compose.yml`: build ok; `up -d --wait` ok — postgres, minio, twozero-api `(healthy)`;
+  `/health` ok.
+- `docker-compose.dev.yml`: build ok; `up -d --wait` ok — postgres + minio `(healthy)`.
+Each stack was torn down with `down -v --remove-orphans`; `docker compose ls -a` is empty afterwards. The
+held-out acceptance spec the grader copied to `tests/acceptance/WAB-193.spec.ts` also passes locally (1/1).
+No application code changed in this round.
+
 ### Not proven
-- **Docker stacks (`docker-build` / `docker-up`) were not run**: this machine has no container runtime
-  (no `docker` on PATH, no Docker.app, no `/var/run/docker.sock`). This ticket touches no backend, Dockerfile
-  or compose file, so the images are byte-identical to `main`, but that is inference, not a run.
 - `shell.openExternal` actually launching the system browser: the e2e runs headless on purpose (WAB-178) and
   asserts the main process's headless log line for the exact URL instead. The non-headless branch is the
   same handler the Google connect link uses (WAB-179).
