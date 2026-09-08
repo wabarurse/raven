@@ -58,6 +58,12 @@ test user. Restart the API and worker, then open desktop **Settings → Google �
 Connect**. One consent grants Calendar and Tasks together; tokens are encrypted
 at rest with `ENCRYPTION_KEY`.
 
+TwoZero is the source of truth: events and todos created in TwoZero are pushed
+to Google Calendar / Google Tasks, but items created directly in Google are
+never imported (WAB-188). Rows that an earlier version pulled in from Google
+are removed by migration `0012` on the next API start and, for anything that
+migration cannot fingerprint, by the worker's next sync cycle.
+
 ### 3. pgAdmin (database GUI)
 
 After deploying, add a domain in Dokploy's Domains tab (e.g. `twozero-pgadmin.wq0x2e82a.com`, Port 80, HTTPS + Let's Encrypt) — same flow as the MinIO console domain.

@@ -16,10 +16,14 @@ type fakeRepository struct {
 	markedCompletions map[string]string
 	appliedEvents     []string
 	appliedTodos      []string
-	importedEvents    []string
-	importedTodos     []string
-	clearedEvents     []string
-	clearedTodos      []string
+	// Nothing appends to importedEvents/importedTodos any more: the Repository
+	// has no import methods since WAB-188. Kept so a test can state the intent.
+	importedEvents  []string
+	importedTodos   []string
+	clearedEvents   []string
+	clearedTodos    []string
+	discardedEvents []string
+	discardedTodos  []string
 }
 
 func newFakeRepository() *fakeRepository {
@@ -39,16 +43,16 @@ func (r *fakeRepository) ApplyGoogleEvent(_ context.Context, localID string, _ C
 	r.appliedEvents = append(r.appliedEvents, localID)
 	return nil
 }
-func (r *fakeRepository) ImportGoogleEvent(_ context.Context, event CalendarEvent) error {
-	r.importedEvents = append(r.importedEvents, event.ID)
-	return nil
-}
 func (r *fakeRepository) DeleteEventFromGoogle(_ context.Context, localID string, _ time.Time) error {
 	r.clearedEvents = append(r.clearedEvents, localID)
 	return nil
 }
 func (r *fakeRepository) ClearEventGoogleLink(_ context.Context, localID string) error {
 	r.clearedEvents = append(r.clearedEvents, localID)
+	return nil
+}
+func (r *fakeRepository) DiscardImportedEvent(_ context.Context, localID string) error {
+	r.discardedEvents = append(r.discardedEvents, localID)
 	return nil
 }
 func (r *fakeRepository) ListTodos(context.Context) ([]LocalTodo, error) { return r.todos, nil }
@@ -60,16 +64,16 @@ func (r *fakeRepository) ApplyGoogleTask(_ context.Context, localID string, _ Go
 	r.appliedTodos = append(r.appliedTodos, localID)
 	return nil
 }
-func (r *fakeRepository) ImportGoogleTask(_ context.Context, task GoogleTask) error {
-	r.importedTodos = append(r.importedTodos, task.ID)
-	return nil
-}
 func (r *fakeRepository) DeleteTodoFromGoogle(_ context.Context, localID string, _ time.Time) error {
 	r.clearedTodos = append(r.clearedTodos, localID)
 	return nil
 }
 func (r *fakeRepository) ClearTodoGoogleLink(_ context.Context, localID string) error {
 	r.clearedTodos = append(r.clearedTodos, localID)
+	return nil
+}
+func (r *fakeRepository) DiscardImportedTodo(_ context.Context, localID string) error {
+	r.discardedTodos = append(r.discardedTodos, localID)
 	return nil
 }
 func (r *fakeRepository) ListHabitCompletions(context.Context, time.Time) ([]HabitCompletion, error) {
@@ -145,7 +149,7 @@ func TestServiceCreatesGoogleResourcesAndHabitReceipt(t *testing.T) {
 	}
 }
 
-func TestServiceAppliesAndImportsRemoteChanges(t *testing.T) {
+func TestServiceAppliesRemoteChangesWithoutImporting(t *testing.T) {
 	lastSync := time.Now().Add(-time.Minute)
 	lastGoogle := lastSync.Add(-time.Minute)
 	eventID, taskID := "google-event", "google-task"
@@ -161,12 +165,12 @@ func TestServiceAppliesAndImportsRemoteChanges(t *testing.T) {
 	repo.completions = []HabitCompletion{{EntryID: "entry-1", HabitName: "Walk"}}
 	api := &fakeGoogleAPI{
 		events: []CalendarEvent{
-			{ID: eventID, Name: "Changed remotely", UpdatedAt: time.Now()},
-			{ID: "remote-event", Name: "Imported", UpdatedAt: time.Now()},
+			{ID: eventID, TwoZeroID: "event-1", Name: "Changed remotely", UpdatedAt: time.Now()},
+			{ID: "remote-event", Name: "Google-native", UpdatedAt: time.Now()},
 		},
 		tasks: []GoogleTask{
-			{ID: taskID, Name: "Changed remotely", UpdatedAt: time.Now()},
-			{ID: "remote-task", Name: "Imported", UpdatedAt: time.Now()},
+			{ID: taskID, TwoZeroID: "todo-1", Name: "Changed remotely", UpdatedAt: time.Now()},
+			{ID: "remote-task", Name: "Google-native", UpdatedAt: time.Now()},
 			{ID: "habit-existing", Name: "Walk", IsHabit: true, HabitEntryID: "entry-1", UpdatedAt: time.Now()},
 		},
 	}
@@ -174,14 +178,77 @@ func TestServiceAppliesAndImportsRemoteChanges(t *testing.T) {
 	if err := NewService(repo, api, time.Time{}).Sync(context.Background()); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if len(repo.appliedEvents) != 1 || repo.appliedEvents[0] != "event-1" || len(repo.importedEvents) != 1 {
-		t.Fatalf("unexpected event merge: applied=%v imported=%v", repo.appliedEvents, repo.importedEvents)
+	if len(repo.appliedEvents) != 1 || repo.appliedEvents[0] != "event-1" {
+		t.Fatalf("remote change to a TwoZero event was not applied: applied=%v", repo.appliedEvents)
 	}
-	if len(repo.appliedTodos) != 1 || repo.appliedTodos[0] != "todo-1" || len(repo.importedTodos) != 1 {
-		t.Fatalf("unexpected task merge: applied=%v imported=%v", repo.appliedTodos, repo.importedTodos)
+	if len(repo.appliedTodos) != 1 || repo.appliedTodos[0] != "todo-1" {
+		t.Fatalf("remote change to a TwoZero todo was not applied: applied=%v", repo.appliedTodos)
+	}
+	if len(repo.importedEvents) != 0 || len(repo.importedTodos) != 0 {
+		t.Fatalf("Google-native items must not be imported (WAB-188): events=%v todos=%v", repo.importedEvents, repo.importedTodos)
+	}
+	if len(repo.discardedEvents) != 0 || len(repo.discardedTodos) != 0 {
+		t.Fatalf("TwoZero-created items must not be discarded: events=%v todos=%v", repo.discardedEvents, repo.discardedTodos)
 	}
 	if len(api.createdHabits) != 0 || repo.markedCompletions["entry-1"] != "habit-existing" {
 		t.Fatalf("existing habit receipt was not recovered: created=%d mappings=%v", len(api.createdHabits), repo.markedCompletions)
+	}
+}
+
+// A local row linked to a Google item that carries no TwoZero marker was pulled
+// in from Google (WAB-188): it is dropped locally and Google is never written.
+func TestServiceDiscardsRowsPulledFromGoogle(t *testing.T) {
+	lastSync := time.Now().Add(-time.Minute)
+	lastGoogle := lastSync.Add(-time.Minute)
+	eventID, taskID := "google-event", "google-task"
+	deletedAt := time.Now()
+	deletedEventID, deletedTaskID := "google-event-deleted", "google-task-deleted"
+	repo := newFakeRepository()
+	repo.events = []LocalEvent{
+		// Edited in TwoZero since import: the old merge would PATCH Google.
+		{ID: "event-1", GoogleEventID: &eventID, UpdatedAt: time.Now(),
+			GoogleSyncedAt: &lastSync, GoogleUpdatedAt: &lastGoogle},
+		// Already deleted in TwoZero: the old merge would DELETE it from Google.
+		{ID: "event-2", GoogleEventID: &deletedEventID, DeletedAt: &deletedAt,
+			GoogleSyncedAt: &lastSync, GoogleUpdatedAt: &lastGoogle},
+	}
+	repo.todos = []LocalTodo{
+		{ID: "todo-1", GoogleTaskID: &taskID, UpdatedAt: time.Now(),
+			GoogleSyncedAt: &lastSync, GoogleUpdatedAt: &lastGoogle},
+		{ID: "todo-2", GoogleTaskID: &deletedTaskID, DeletedAt: &deletedAt,
+			GoogleSyncedAt: &lastSync, GoogleUpdatedAt: &lastGoogle},
+	}
+	api := &fakeGoogleAPI{
+		events: []CalendarEvent{
+			{ID: eventID, Name: "Google-native", UpdatedAt: time.Now()},
+			{ID: deletedEventID, Name: "Google-native", UpdatedAt: time.Now()},
+		},
+		tasks: []GoogleTask{
+			{ID: taskID, Name: "Google-native", UpdatedAt: time.Now()},
+			{ID: deletedTaskID, Name: "Google-native", UpdatedAt: time.Now()},
+		},
+	}
+
+	if err := NewService(repo, api, time.Time{}).Sync(context.Background()); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	if got := repo.discardedEvents; len(got) != 2 || got[0] != "event-1" || got[1] != "event-2" {
+		t.Fatalf("imported events were not discarded: %v", got)
+	}
+	if got := repo.discardedTodos; len(got) != 2 || got[0] != "todo-1" || got[1] != "todo-2" {
+		t.Fatalf("imported todos were not discarded: %v", got)
+	}
+	if len(api.updatedEvents)+len(api.deletedEvents)+len(api.createdEvents) != 0 {
+		t.Fatalf("Google Calendar must not be written for imported rows: updated=%v deleted=%v created=%v",
+			api.updatedEvents, api.deletedEvents, api.createdEvents)
+	}
+	if len(api.updatedTodos)+len(api.deletedTodos)+len(api.createdTodos) != 0 {
+		t.Fatalf("Google Tasks must not be written for imported rows: updated=%v deleted=%v created=%v",
+			api.updatedTodos, api.deletedTodos, api.createdTodos)
+	}
+	if len(repo.appliedEvents)+len(repo.appliedTodos)+len(repo.clearedEvents)+len(repo.clearedTodos) != 0 {
+		t.Fatalf("imported rows must only be discarded: applied=%v/%v cleared=%v/%v",
+			repo.appliedEvents, repo.appliedTodos, repo.clearedEvents, repo.clearedTodos)
 	}
 }
 
