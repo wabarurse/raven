@@ -59,15 +59,25 @@ function renderInline(text: string): string {
     .join('')
 }
 
-function markdownToHtml(md: string): string {
+// Renders a run of lines that belong to one block (a paragraph or blockquote),
+// keeping every newline as a line break. Inline formatting is applied per line so
+// no emphasis pattern can span the break.
+function renderLines(lines: string[]): string {
+  return lines.map((line) => renderInline(line)).join('<br />')
+}
+
+export function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n/g, '\n').split('\n')
   const out: string[] = []
   let paragraph: string[] = []
   let i = 0
 
+  // WAB-194: consecutive lines stay on separate lines. The editor shows every
+  // newline as its own line, so a paragraph typed as `hello1⏎hello2` must not
+  // collapse to "hello1 hello2" in the PDF — each line becomes a <br /> break.
   const flushParagraph = (): void => {
     if (paragraph.length) {
-      out.push(`<p>${renderInline(paragraph.join(' '))}</p>`)
+      out.push(`<p>${renderLines(paragraph)}</p>`)
       paragraph = []
     }
   }
@@ -117,7 +127,7 @@ function markdownToHtml(md: string): string {
         quote.push(lines[i].replace(/^>\s?/, ''))
         i++
       }
-      out.push(`<blockquote>${renderInline(quote.join(' '))}</blockquote>`)
+      out.push(`<blockquote>${renderLines(quote)}</blockquote>`)
       continue
     }
 
@@ -177,7 +187,7 @@ function sanitizeFileName(name: string): string {
   )
 }
 
-function buildNoteHtml(note: Note): string {
+export function buildNoteHtml(note: Note): string {
   const title = noteTitle(note.content)
   const body = markdownToHtml(note.content)
 
