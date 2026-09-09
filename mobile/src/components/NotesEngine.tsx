@@ -11,7 +11,15 @@ import Markdown, { renderRules as defaultMarkdownRules } from 'react-native-mark
 import type { ASTNode, RenderRules } from 'react-native-markdown-display'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
-import { AUTOSAVE_MS, resolveFileUrl, useUpdateNote, useUploadFile, useEngineBaseUrl } from '@notes-engine'
+import {
+  AUTOSAVE_MS,
+  parseEmbedAlt,
+  resizeEmbedInMarkdown,
+  resolveFileUrl,
+  useUpdateNote,
+  useUploadFile,
+  useEngineBaseUrl,
+} from '@notes-engine'
 import { ResizableImageEmbed, ResizablePdfEmbed } from '@/components/NoteEmbedViews'
 import {
   insertChecklist,
@@ -99,6 +107,19 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
     scheduleAutosave(edit.content)
     editorRef.current?.focus()
   }, [scheduleAutosave])
+
+  // WAB-192: a drag-resize is written into the note as `![alt|WxH](src)`
+  // (Obsidian's convention, shared with desktop) so it survives reopening.
+  const handleEmbedResize = useCallback(
+    (embed: { alt: string; src: string }, size: { width: number; height: number }) => {
+      const value = resizeEmbedInMarkdown(contentRef.current, embed, size)
+      if (value === contentRef.current) return
+      contentRef.current = value
+      setContent(value)
+      scheduleAutosave(value)
+    },
+    [scheduleAutosave],
+  )
 
   const handleToggleTask = useCallback(
     (offset: number) => {
@@ -205,11 +226,16 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
         )
       },
       image: (node) => {
-        const src = resolveFileUrl(String(node.attributes.src ?? ''), base)
-        const alt = String(node.attributes.alt ?? '')
+        const rawSrc = String(node.attributes.src ?? '')
+        const rawAlt = String(node.attributes.alt ?? '')
+        const src = resolveFileUrl(rawSrc, base)
+        const { label, width, height } = parseEmbedAlt(rawAlt)
         const title = String(node.attributes.title ?? '')
         const isPdf = title.startsWith('open:')
         const pdfUrl = isPdf ? resolveFileUrl(title.slice('open:'.length), base) : null
+        const initialSize = { width, height }
+        const onResizeEnd = (size: { width: number; height: number }) =>
+          handleEmbedResize({ alt: rawAlt, src: rawSrc }, size)
 
         if (isPdf && pdfUrl) {
           return (
@@ -217,12 +243,22 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
               key={node.key}
               pdfUrl={pdfUrl}
               thumbnailUrl={src}
-              label={alt}
+              label={label}
+              initialSize={initialSize}
+              onResizeEnd={onResizeEnd}
             />
           )
         }
 
-        return <ResizableImageEmbed key={node.key} src={src} alt={alt} />
+        return (
+          <ResizableImageEmbed
+            key={node.key}
+            src={src}
+            alt={label}
+            initialSize={initialSize}
+            onResizeEnd={onResizeEnd}
+          />
+        )
       },
       link: (node, children, parent, styles, onLinkPress) => {
         const task = parseTaskLink(String(node.attributes.href ?? ''))
@@ -245,7 +281,7 @@ export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
         )
       },
     }),
-    [base, handleToggleTask],
+    [base, handleEmbedResize, handleToggleTask],
   )
 
   return (

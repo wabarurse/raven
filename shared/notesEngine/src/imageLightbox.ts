@@ -1,0 +1,184 @@
+// WAB-192 — full-screen, zoomable preview for note embeds (images and PDFs).
+//
+// Clicking a rendered image used to drop the cursor into its line, which
+// collapsed the widget back to the raw `![...](...)` link. Instead the click
+// opens this overlay: wheel / buttons / keyboard zoom, drag to pan, Escape,
+// the ✕ button or a click on the backdrop closes it. One overlay at a time.
+// DOM-only by nature; it is only ever imported by the CodeMirror widget.
+
+export type LightboxTarget =
+  | { kind: 'image'; src: string; label: string }
+  | { kind: 'pdf'; src: string; label: string }
+
+const ZOOM_STEP = 1.25
+const MIN_SCALE = 0.25
+const MAX_SCALE = 8
+
+const BUTTON_CSS =
+  'appearance:none;border:1px solid #3f3f3f;background:#262626;color:#e5e5e5;border-radius:6px;' +
+  'min-width:32px;height:32px;padding:0 10px;font:13px/1 system-ui,sans-serif;cursor:pointer;'
+
+let current: { root: HTMLElement; close: () => void } | null = null
+
+export function closeEmbedLightbox(): void {
+  current?.close()
+}
+
+export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
+  closeEmbedLightbox()
+  const previouslyFocused = document.activeElement as HTMLElement | null
+
+  const root = document.createElement('div')
+  root.className = 'cm-embed-lightbox'
+  root.dataset.embedKind = target.kind
+  root.setAttribute('role', 'dialog')
+  root.setAttribute('aria-modal', 'true')
+  root.setAttribute('aria-label', target.kind === 'pdf' ? 'PDF preview' : 'Image preview')
+  root.tabIndex = -1
+  root.style.cssText =
+    'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.92);display:flex;' +
+    'align-items:center;justify-content:center;overflow:hidden;user-select:none;outline:none;'
+
+  const content: HTMLImageElement | HTMLIFrameElement =
+    target.kind === 'pdf' ? document.createElement('iframe') : document.createElement('img')
+  if (content instanceof HTMLImageElement) {
+    content.className = 'cm-embed-lightbox-img'
+    content.alt = target.label
+    content.draggable = false
+    content.style.cssText =
+      'max-width:92vw;max-height:88vh;object-fit:contain;transform-origin:center center;cursor:grab;' +
+      'transition:transform 60ms linear;'
+  } else {
+    content.className = 'cm-embed-lightbox-frame'
+    content.title = target.label || 'PDF preview'
+    content.style.cssText =
+      'width:92vw;height:88vh;border:none;background:#fff;border-radius:6px;transform-origin:center center;'
+  }
+  content.src = target.src
+  root.appendChild(content)
+
+  // Toolbar: zoom out · 100% · zoom in · reset · close
+  const bar = document.createElement('div')
+  bar.className = 'cm-embed-lightbox-toolbar'
+  bar.style.cssText =
+    'position:absolute;top:12px;right:12px;display:flex;gap:6px;align-items:center;z-index:1;'
+  const button = (cls: string, text: string, title: string, onClick: () => void) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = cls
+    b.textContent = text
+    b.title = title
+    b.setAttribute('aria-label', title)
+    b.style.cssText = BUTTON_CSS
+    b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      onClick()
+    })
+    bar.appendChild(b)
+    return b
+  }
+  const zoomLabel = document.createElement('span')
+  zoomLabel.className = 'cm-embed-lightbox-zoom'
+  zoomLabel.style.cssText = 'color:#a3a3a3;font:12px/1 system-ui,sans-serif;min-width:44px;text-align:center;'
+
+  let scale = 1
+  let tx = 0
+  let ty = 0
+  const apply = () => {
+    content.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`
+    zoomLabel.textContent = `${Math.round(scale * 100)}%`
+    root.dataset.scale = String(scale)
+  }
+  const zoomBy = (factor: number) => {
+    scale = Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor)) * 10000) / 10000
+    apply()
+  }
+  const reset = () => {
+    scale = 1
+    tx = 0
+    ty = 0
+    apply()
+  }
+
+  button('cm-embed-lightbox-zoom-out', '−', 'Zoom out', () => zoomBy(1 / ZOOM_STEP))
+  bar.appendChild(zoomLabel)
+  button('cm-embed-lightbox-zoom-in', '+', 'Zoom in', () => zoomBy(ZOOM_STEP))
+  button('cm-embed-lightbox-zoom-reset', '1:1', 'Reset zoom', reset)
+  button('cm-embed-lightbox-close', '✕', 'Close preview', () => close())
+  root.appendChild(bar)
+
+  if (target.label) {
+    const caption = document.createElement('div')
+    caption.className = 'cm-embed-lightbox-caption'
+    caption.textContent = target.label
+    caption.style.cssText =
+      'position:absolute;bottom:12px;left:50%;transform:translateX(-50%);color:#d4d4d4;' +
+      'font:12px/1.4 system-ui,sans-serif;background:rgba(0,0,0,0.5);padding:4px 10px;border-radius:6px;'
+    root.appendChild(caption)
+  }
+
+  // Wheel zooms, drag pans, a plain click on the backdrop closes.
+  root.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      zoomBy(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP)
+    },
+    { passive: false },
+  )
+  let drag: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
+  root.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target !== content) return
+    e.preventDefault()
+    drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false }
+    content.style.cursor = 'grabbing'
+  })
+  const onMove = (e: MouseEvent) => {
+    if (!drag) return
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true
+    tx = drag.tx + dx
+    ty = drag.ty + dy
+    apply()
+  }
+  const onUp = () => {
+    if (!drag) return
+    drag = null
+    content.style.cursor = 'grab'
+  }
+  root.addEventListener('click', (e) => {
+    if (e.target === root) close()
+  })
+  content.addEventListener('dblclick', () => {
+    if (scale === 1) zoomBy(2)
+    else reset()
+  })
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      close()
+    } else if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
+    else if (e.key === '-' || e.key === '_') zoomBy(1 / ZOOM_STEP)
+    else if (e.key === '0') reset()
+  }
+  document.addEventListener('mousemove', onMove)
+  document.addEventListener('mouseup', onUp)
+  document.addEventListener('keydown', onKey)
+
+  function close(): void {
+    if (current?.root !== root) return
+    document.removeEventListener('mousemove', onMove)
+    document.removeEventListener('mouseup', onUp)
+    document.removeEventListener('keydown', onKey)
+    root.remove()
+    current = null
+    previouslyFocused?.focus?.()
+  }
+
+  apply()
+  document.body.appendChild(root)
+  current = { root, close }
+  root.focus()
+  return root
+}

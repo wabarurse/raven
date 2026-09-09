@@ -1,3 +1,4 @@
+import { parseEmbedAlt } from '@notes-engine'
 import { toast } from 'sonner'
 import type { Note } from './api/types'
 
@@ -29,8 +30,13 @@ function escapeHtml(s: string): string {
 // only on non-code segments so its patterns never touch code contents.
 function renderEmphasis(segment: string): string {
   let s = escapeHtml(segment)
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, url: string) => {
-    return `<img alt="${alt}" src="${url}" />`
+  // WAB-192: the alt may carry an Obsidian size suffix (`cat|640` / `cat|640x480`);
+  // the PDF marker (`"open:<url>"` title) exports as a link to the file.
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_m, alt: string, url: string, title?: string) => {
+    const { label, width, height } = parseEmbedAlt(alt)
+    if (title?.startsWith('open:')) return `<a href="${title.slice('open:'.length)}">${label}</a>`
+    const size = (width ? ` width="${width}"` : '') + (height ? ` height="${height}"` : '')
+    return `<img alt="${label}" src="${url}"${size} />`
   })
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => {
     return `<a href="${url}">${label}</a>`

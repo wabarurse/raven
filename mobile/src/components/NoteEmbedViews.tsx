@@ -42,11 +42,21 @@ function loadWebViewComponent(): WebViewComponentType | null {
   }
 }
 
-function useResizableEmbed(initialHeight: number) {
+/** WAB-192: a size persisted in the markdown (`![alt|WxH](src)`), applied on first layout. */
+export type EmbedInitialSize = { width?: number | null; height?: number | null }
+
+function useResizableEmbed(
+  defaultHeight: number,
+  initial?: EmbedInitialSize,
+  onResizeEnd?: (size: Size) => void,
+) {
+  const initialHeight = initial?.height ?? defaultHeight
   const [size, setSize] = useState<Size | null>(null)
   const sizeRef = useRef<Size | null>(null)
   sizeRef.current = size
   const startRef = useRef({ size: { width: 0, height: initialHeight }, x: 0, y: 0 })
+  const onResizeEndRef = useRef(onResizeEnd)
+  onResizeEndRef.current = onResizeEnd
 
   const panHandlers = useRef(
     PanResponder.create({
@@ -65,6 +75,13 @@ function useResizableEmbed(initialHeight: number) {
           height: Math.max(MIN_SIZE, startRef.current.size.height + dy),
         })
       },
+      // Persist the final size into the note (same `|WxH` markdown as desktop).
+      onPanResponderRelease: () => {
+        if (sizeRef.current) onResizeEndRef.current?.(sizeRef.current)
+      },
+      onPanResponderTerminate: () => {
+        if (sizeRef.current) onResizeEndRef.current?.(sizeRef.current)
+      },
     }),
   ).current.panHandlers
 
@@ -72,10 +89,12 @@ function useResizableEmbed(initialHeight: number) {
     if (sizeRef.current) return
     const width = e.nativeEvent.layout.width
     if (width <= 0) return
-    setSize({ width, height: initialHeight })
+    // Text width by default; a persisted width is honoured but never wider than the text.
+    const persisted = initial?.width ?? null
+    setSize({ width: persisted ? Math.min(persisted, width) : width, height: initialHeight })
   }
 
-  return { size, panHandlers, onContainerLayout }
+  return { size, initialHeight, panHandlers, onContainerLayout }
 }
 
 function ResizeHandle({ panHandlers }: { panHandlers: ReturnType<typeof PanResponder.create>['panHandlers'] }) {
@@ -119,13 +138,27 @@ function EmbedFrame({
   )
 }
 
-export function ResizableImageEmbed({ src, alt }: { src: string; alt: string }) {
-  const { size, panHandlers, onContainerLayout } = useResizableEmbed(DEFAULT_IMAGE_HEIGHT)
+export function ResizableImageEmbed({
+  src,
+  alt,
+  initialSize,
+  onResizeEnd,
+}: {
+  src: string
+  alt: string
+  initialSize?: EmbedInitialSize
+  onResizeEnd?: (size: Size) => void
+}) {
+  const { size, initialHeight, panHandlers, onContainerLayout } = useResizableEmbed(
+    DEFAULT_IMAGE_HEIGHT,
+    initialSize,
+    onResizeEnd,
+  )
 
   return (
     <EmbedFrame
       size={size}
-      initialHeight={DEFAULT_IMAGE_HEIGHT}
+      initialHeight={initialHeight}
       panHandlers={panHandlers}
       onContainerLayout={onContainerLayout}
       label={alt}
@@ -165,12 +198,20 @@ export function ResizablePdfEmbed({
   pdfUrl,
   thumbnailUrl,
   label,
+  initialSize,
+  onResizeEnd,
 }: {
   pdfUrl: string
   thumbnailUrl: string
   label: string
+  initialSize?: EmbedInitialSize
+  onResizeEnd?: (size: Size) => void
 }) {
-  const { size, panHandlers, onContainerLayout } = useResizableEmbed(DEFAULT_PDF_HEIGHT)
+  const { size, initialHeight, panHandlers, onContainerLayout } = useResizableEmbed(
+    DEFAULT_PDF_HEIGHT,
+    initialSize,
+    onResizeEnd,
+  )
   const canUseInlinePdf = isWebViewNativeModuleAvailable()
 
   if (!canUseInlinePdf) {
@@ -190,7 +231,7 @@ export function ResizablePdfEmbed({
   return (
     <EmbedFrame
       size={size}
-      initialHeight={DEFAULT_PDF_HEIGHT}
+      initialHeight={initialHeight}
       panHandlers={panHandlers}
       onContainerLayout={onContainerLayout}
       label={label}
