@@ -2,7 +2,7 @@
 //
 // Clicking a rendered image used to drop the cursor into its line, which
 // collapsed the widget back to the raw `![...](...)` link. Instead the click
-// opens this overlay: wheel / buttons / keyboard zoom, drag to pan, Escape,
+// opens this overlay: wheel (proportional, WAB-198) / buttons / keyboard zoom, drag to pan, Escape,
 // the ✕ button or a click on the backdrop closes it. One overlay at a time.
 // DOM-only by nature; it is only ever imported by the CodeMirror widget.
 
@@ -13,6 +13,24 @@ export type LightboxTarget =
 const ZOOM_STEP = 1.25
 const MIN_SCALE = 0.25
 const MAX_SCALE = 8
+
+// WAB-198 — wheel sensitivity. Every wheel event used to apply the full 25%
+// button step, but Chromium (and any trackpad) delivers one physical scroll as
+// a burst of events, so a single flick ran from 25% straight to 800%. The wheel
+// now zooms in proportion to the scrolled distance: one 100px notch is ~10%,
+// a trackpad's many tiny deltas add up to the same, and no single event can do
+// more than one button step however large its delta is.
+const WHEEL_ZOOM_PER_PIXEL = 0.001
+const WHEEL_LINE_PX = 40 // deltaMode 1 (DOM_DELTA_LINE, Firefox) → px
+const WHEEL_PAGE_PX = 800 // deltaMode 2 (DOM_DELTA_PAGE) → px
+
+/** Multiplicative zoom factor for one wheel event; >1 zooms in (scroll up), <1 out. */
+export function wheelZoomFactor(e: { deltaY: number; deltaMode?: number }): number {
+  const px =
+    e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaMode === 2 ? e.deltaY * WHEEL_PAGE_PX : e.deltaY
+  if (!Number.isFinite(px) || px === 0) return 1
+  return Math.min(ZOOM_STEP, Math.max(1 / ZOOM_STEP, Math.exp(-px * WHEEL_ZOOM_PER_PIXEL)))
+}
 
 const BUTTON_CSS =
   'appearance:none;border:1px solid #3f3f3f;background:#262626;color:#e5e5e5;border-radius:6px;' +
@@ -122,7 +140,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     'wheel',
     (e) => {
       e.preventDefault()
-      zoomBy(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP)
+      zoomBy(wheelZoomFactor(e))
     },
     { passive: false },
   )
