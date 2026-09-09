@@ -71,3 +71,28 @@ and reload steps, then failed at line 316 expecting the source-note link button 
 header. That assertion conflicts with the ticket's explicit instruction to remove header links.
 The header stays removed; the supplied acceptance test was not edited or committed. This separate
 acceptance check is reported as failing, despite all repository checks passing.
+
+## Follow-up — create a note from the dropdown
+
+The user requested a new-note action alongside existing-note suggestions. The dropdown now offers
+`Create new note` for an empty query, or `Create new note: <typed text>`. Selecting it creates a local
+note with that text as its content (default `Untitled note`), inserts the durable reference, and
+creates the existing graph relationship. The user stays on the source page and can follow the link.
+
+`wikiLinkExtension.ts` shares one insertion helper between existing and newly created notes. Its
+optional async create callback is supplied by the desktop wrapper through `useCreateNote`; notes
+are never created through a direct HTTP request. While creation is pending, duplicate submissions
+are ignored. Failures leave the source unchanged and can be retried, with the existing mutation
+toast reporting errors. If the source editor is closed, edited, or its cursor moved before creation
+finishes, no late insertion occurs; the created note remains available in the notes list.
+
+Added three integration tests for empty/named creation, failure/retry, duplicate submission, and
+editing/closing the source during creation. The new Electron e2e selects the create option, checks
+both notes in SQLite and the graph-link request, follows the link, and uses Back. It was observed
+failing before implementation; its navigation assertion was then inverted, observed failing, and
+restored to green. Inspected a screenshot showing the named create action in the actual dropdown.
+
+Verification: typecheck, 130 unit tests, desktop build, 13 Electron e2e tests (zero skips), Go vet/tests,
+and all three independently built/running Docker stacks passed. Both backend health endpoints
+returned OK; all test containers and volumes were removed. The previously documented header-link
+acceptance mismatch remains; that separate supplied spec was not rerun for this follow-up.

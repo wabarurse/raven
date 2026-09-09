@@ -96,3 +96,60 @@ it('reveals references for editing and ignores code', () => {
     expect(mount(text).contentDOM.querySelector('[data-wikilink-target]')).toBeNull()
   }
 })
+
+it('offers creation for an empty query and uses typed text as the new note name', async () => {
+  const create = vi.fn(async (label: string) => ({ ...target, label }))
+  const pick = vi.fn()
+  const source = wikiLinkSource({ targets: () => [target], pick, create })
+  const empty = mount('[[]]', 2)
+  const emptyResult = source(new CompletionContext(empty.state, 2, false))!
+  expect(emptyResult.options.map((option) => option.label)).toEqual(['Project notes', 'Create new note'])
+  const view = mount('before [[New Project]] after', 20)
+  const result = source(new CompletionContext(view.state, 20, false))!
+  const option = result.options.find((completion) => completion.label === 'Create new note: New Project')!
+  expect(option).toBeDefined()
+  if (typeof option.apply === 'function') await option.apply(view, option, result.from, 20)
+  expect(create).toHaveBeenCalledExactlyOnceWith('New Project')
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ ...target, label: 'New Project' })
+  expect(view.state.doc.toString()).toBe('before [[note:target-id|New Project]] after')
+  const emptyOption = emptyResult.options.at(-1)!
+  if (typeof emptyOption.apply === 'function') await emptyOption.apply(empty, emptyOption, emptyResult.from, 2)
+  expect(create).toHaveBeenLastCalledWith('Untitled note')
+  expect(empty.state.doc.toString()).toBe('[[note:target-id|Untitled note]]')
+})
+
+it('preserves source text when creation fails and permits retry', async () => {
+  const create = vi.fn().mockRejectedValueOnce(new Error('Storage unavailable')).mockResolvedValue(target)
+  const pick = vi.fn()
+  const view = mount('[[New]]', 5)
+  const result = wikiLinkSource({ targets: () => [], pick, create })(new CompletionContext(view.state, 5, false))!
+  const option = result.options[0]
+  expect(option).toBeDefined()
+  if (typeof option.apply === 'function') await option.apply(view, option, result.from, 5)
+  expect(view.state.doc.toString()).toBe('[[New]]')
+  expect(pick).not.toHaveBeenCalled()
+  if (typeof option.apply === 'function') await option.apply(view, option, result.from, 5)
+  expect(pick).toHaveBeenCalledExactlyOnceWith(target)
+})
+
+it('does not insert into an edited or closed source while note creation is pending', async () => {
+  for (const cancel of ['edit', 'close']) {
+    let resolveCreation!: (value: typeof target) => void
+    const create = vi.fn(() => new Promise<typeof target>((resolve) => { resolveCreation = resolve }))
+    const pick = vi.fn()
+    const view = mount('[[New]]', 5)
+    const result = wikiLinkSource({ targets: () => [], pick, create })(new CompletionContext(view.state, 5, false))!
+    const option = result.options[0]
+    expect(option).toBeDefined()
+    if (typeof option.apply !== 'function') throw new Error('missing create action')
+    const pending = option.apply(view, option, result.from, 5)
+    await option.apply(view, option, result.from, 5)
+    expect(create).toHaveBeenCalledTimes(1)
+    if (cancel === 'edit') view.dispatch({ changes: { from: 0, insert: 'changed ' } })
+    else view.destroy()
+    resolveCreation(target)
+    await pending
+    expect(pick).not.toHaveBeenCalled()
+    expect(view.state.doc.toString()).toBe(cancel === 'edit' ? 'changed [[New]]' : '[[New]]')
+  }
+})

@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { NotesEngine as SharedNotesEngine, type NotesEngineProps as SharedNotesEngineProps } from '@notes-engine/NotesEngine'
 import { compareByDegree, entityDegrees } from '@graph'
-import { useNotes } from '../hooks/useNotes'
+import { useNotes, useCreateNote } from '../hooks/useNotes'
 import { useLinks, useLinksForEntity, useCreateLink } from '../hooks/useLinks'
 import { wikiLinkExtension } from './wikiLinkExtension'
 
@@ -12,16 +12,21 @@ export function NotesEngine(props: NotesEngineProps) {
   const { data: links = [] } = useLinks()
   const { data: existing = [] } = useLinksForEntity('note', props.noteId)
   const createLink = useCreateLink()
+  const createNote = useCreateNote()
   const pending = useRef(new Set<string>())
   const degrees = entityDegrees(links)
   const targets = notes
     .filter((note) => note.id !== props.noteId)
     .map((note) => ({ type: 'note' as const, id: note.id, label: note.content.slice(0, 60) || 'Empty note' }))
     .sort((first, second) => compareByDegree(degrees, first, second))
-  const current = useRef({ targets, existing, createLink, navigate: props.onNavigateToNote })
-  current.current = { targets, existing, createLink, navigate: props.onNavigateToNote }
+  const current = useRef({ targets, existing, createLink, createNote, navigate: props.onNavigateToNote })
+  current.current = { targets, existing, createLink, createNote, navigate: props.onNavigateToNote }
   const extensions = useMemo(() => [props.extensions ?? [], wikiLinkExtension({
     targets: () => current.current.targets,
+    create: async (name) => {
+      const note = await current.current.createNote.mutateAsync({ content: name })
+      return { type: 'note', id: note.id, label: name }
+    },
     open: (type, id) => {
       if (type === 'note') current.current.navigate(id)
     },
