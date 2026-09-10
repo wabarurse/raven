@@ -84,8 +84,8 @@ export function wikiLinkExtension(options: Options) {
       triggerOn: 'click',
       onClick(target, _alias, event) {
         if (event.button !== 0) return
-        const match = /^note:(.+)$/.exec(target)
-        if (match) options.open('note', match[1])
+        const match = /^(note|hnote|todo|event|habit|file|email):(.+)$/.exec(target)
+        if (match) options.open(match[1] as EntityType, match[2])
       },
     }),
   ]

@@ -244,3 +244,31 @@ body,
 .strata-editor-root .cm-searchMatch-selected {
   background: rgba(234, 179, 8, 0.55);
 }
+
+/* CodeMirror's completion defaults are light; use the app's popover tokens. */
+.strata-editor-root .cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  overflow: hidden;
+}
+.strata-editor-root .cm-tooltip-autocomplete > ul {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  padding: 4px;
+  max-width: min(420px, 80vw);
+}
+.strata-editor-root .cm-tooltip-autocomplete > ul > li {
+  padding: 6px 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.strata-editor-root .cm-tooltip-autocomplete > ul > li:hover,
+.strata-editor-root .cm-tooltip-autocomplete > ul > li[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}

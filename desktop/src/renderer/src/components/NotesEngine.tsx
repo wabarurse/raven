@@ -3,11 +3,14 @@ import { NotesEngine as SharedNotesEngine, type NotesEngineProps as SharedNotesE
 import { compareByDegree, entityDegrees } from '@graph'
 import { useNotes, useCreateNote } from '../hooks/useNotes'
 import { useLinks, useLinksForEntity, useCreateLink } from '../hooks/useLinks'
+import { noteLabel } from './legacyWikiLinks'
+import { useAppState } from '../lib/appState'
 import { wikiLinkExtension } from './wikiLinkExtension'
 
 export type NotesEngineProps = SharedNotesEngineProps & { onNavigateToNote: (id: string) => void }
 
 export function NotesEngine(props: NotesEngineProps) {
+  const { openEntity } = useAppState()
   const { data: notes = [] } = useNotes()
   const { data: links = [] } = useLinks()
   const { data: existing = [] } = useLinksForEntity('note', props.noteId)
@@ -17,10 +20,10 @@ export function NotesEngine(props: NotesEngineProps) {
   const degrees = entityDegrees(links)
   const targets = notes
     .filter((note) => note.id !== props.noteId)
-    .map((note) => ({ type: 'note' as const, id: note.id, label: note.content.slice(0, 60) || 'Empty note' }))
+    .map((note) => ({ type: 'note' as const, id: note.id, label: noteLabel(note.content) }))
     .sort((first, second) => compareByDegree(degrees, first, second))
-  const current = useRef({ targets, existing, createLink, createNote, navigate: props.onNavigateToNote })
-  current.current = { targets, existing, createLink, createNote, navigate: props.onNavigateToNote }
+  const current = useRef({ targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity })
+  current.current = { targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity }
   const extensions = useMemo(() => [props.extensions ?? [], wikiLinkExtension({
     targets: () => current.current.targets,
     create: async (name) => {
@@ -29,6 +32,7 @@ export function NotesEngine(props: NotesEngineProps) {
     },
     open: (type, id) => {
       if (type === 'note') current.current.navigate(id)
+      else current.current.openEntity(type, id)
     },
     pick: (target) => {
       const key = `${props.noteId}:${target.type}:${target.id}`
