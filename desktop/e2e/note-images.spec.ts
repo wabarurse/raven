@@ -132,10 +132,11 @@ test('an attached image is text-width, resizes into the markdown, survives the c
   await expect(lightbox).toHaveAttribute('role', 'dialog')
   await expect(lightbox.locator('.cm-embed-lightbox-img')).toBeVisible()
   expect(await editor.innerText()).not.toContain('![cat')
+  // One wheel notch is a gentle ~10% (WAB-198); a button press is the full 25% step.
   await page.mouse.wheel(0, -100)
-  await expect(lightbox).toHaveAttribute('data-scale', '1.25')
+  await expect(lightbox).toHaveAttribute('data-scale', '1.1052')
   await lightbox.locator('.cm-embed-lightbox-zoom-in').click()
-  await expect(lightbox).toHaveAttribute('data-scale', '1.5625')
+  await expect(lightbox).toHaveAttribute('data-scale', '1.3815')
   await page.keyboard.press('Escape')
   await expect(lightbox).toHaveCount(0)
   await expect(embed).toBeVisible()

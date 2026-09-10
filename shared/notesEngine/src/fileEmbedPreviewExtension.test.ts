@@ -123,13 +123,14 @@ describe('image embeds (WAB-192)', () => {
     expect(view.contentDOM.textContent).not.toContain('![cat')
     expect(embed(view)).not.toBeNull()
 
-    // Zoom in with the wheel and the buttons, reset, then close with Escape.
+    // Zoom in with the wheel (one notch is a gentle ~10%, WAB-198) and the
+    // buttons, reset, then close with Escape.
     box.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))
-    expect(preview.style.transform).toContain('scale(1.25)')
+    expect(preview.style.transform).toContain('scale(1.1052)')
     ;(box.querySelector('.cm-embed-lightbox-zoom-in') as HTMLElement).click()
-    expect(preview.style.transform).toContain('scale(1.5')
+    expect(preview.style.transform).toContain('scale(1.3815)')
     ;(box.querySelector('.cm-embed-lightbox-zoom-out') as HTMLElement).click()
-    expect(preview.style.transform).toContain('scale(1.25)')
+    expect(preview.style.transform).toContain('scale(1.1052)')
     ;(box.querySelector('.cm-embed-lightbox-zoom-reset') as HTMLElement).click()
     expect(preview.style.transform).toContain('scale(1)')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
