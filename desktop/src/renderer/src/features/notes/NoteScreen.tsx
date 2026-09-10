@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { FileDown } from 'lucide-react'
+import { ArrowLeft, FileDown } from 'lucide-react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
-import { NoteLinksHeader } from './NoteLinksHeader'
 import { NotesEngine } from '../../components/NotesEngine'
 import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
-import { LinkPicker } from '../../components/LinkPicker'
 import { useNotes } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
 import { useAppState } from '../../lib/appState'
@@ -14,20 +12,45 @@ import { useAppState } from '../../lib/appState'
 export function NoteScreen() {
   const { selectedByView, setSelected } = useAppState()
   const selectedNoteId = selectedByView.notes
-  const setSelectedNoteId = (id: string | undefined) => setSelected('notes', id)
-  const [linkPickerOpen, setLinkPickerOpen] = useState(false)
+  const [history, setHistory] = useState<string[]>([])
   const { data: notes = [] } = useNotes()
 
   const selectedNote = notes.find((n) => n.id === selectedNoteId)
+  const availableHistory = history.filter((id) => notes.some((note) => note.id === id))
+
+  function selectNote(id: string) {
+    if (id === selectedNoteId) return
+    setHistory([])
+    setSelected('notes', id)
+  }
+
+  function navigateToNote(id: string) {
+    if (id === selectedNoteId || !notes.some((note) => note.id === id)) return
+    if (selectedNoteId) setHistory((previous) => [...previous, selectedNoteId])
+    setSelected('notes', id)
+  }
+
+  function goBack() {
+    const previous = availableHistory.at(-1)
+    if (!previous) return
+    setHistory(availableHistory.slice(0, -1))
+    setSelected('notes', previous)
+  }
 
   return (
-    <FeatureShell list={<NotesList selectedNoteId={selectedNoteId} onSelect={setSelectedNoteId} />}>
+    <FeatureShell list={<NotesList selectedNoteId={selectedNoteId} onSelect={selectNote} />}>
       <div className="flex flex-1 flex-col overflow-hidden">
         {selectedNote ? (
           <>
-            {/* Header: links + link picker trigger */}
             <div className="flex items-center justify-between gap-3 border-b border-neutral-800 px-4 py-2 shrink-0">
-              <NoteLinksHeader noteId={selectedNote.id} onNavigateToNote={setSelectedNoteId} />
+              <button
+                onClick={goBack}
+                disabled={availableHistory.length === 0}
+                className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-default"
+              >
+                <ArrowLeft size={13} />
+                Back
+              </button>
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   onClick={() => exportNotePdf(selectedNote)}
@@ -37,21 +60,8 @@ export function NoteScreen() {
                   <FileDown size={13} />
                   Export PDF
                 </button>
-                <button
-                  onClick={() => setLinkPickerOpen(true)}
-                  className="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 transition-colors"
-                >
-                  Link...
-                </button>
               </div>
             </div>
-            {linkPickerOpen && (
-              <LinkPicker
-                entityType="note"
-                entityId={selectedNote.id}
-                onClose={() => setLinkPickerOpen(false)}
-              />
-            )}
 
             {/* Editor */}
             <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
@@ -60,6 +70,7 @@ export function NoteScreen() {
                   <NotesEngine
                     noteId={selectedNote.id}
                     initialContent={selectedNote.content}
+                    onNavigateToNote={navigateToNote}
                   />
                 </div>
               </div>

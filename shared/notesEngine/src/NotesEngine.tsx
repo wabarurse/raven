@@ -6,6 +6,7 @@ import { search, searchKeymap } from '@codemirror/search'
 import { Decoration, keymap, WidgetType, ViewPlugin, EditorView } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
+import type { Extension } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { tableExtension, calloutExtension, mathExtension, imageEmbedExtension } from 'strata-editor'
 import { useUpdateNote } from './hooks/useNotes'
@@ -222,9 +223,10 @@ export function taskCheckboxExtension() {
 export type NotesEngineProps = {
   noteId: string
   initialContent: string
+  extensions?: Extension
 }
 
-function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
+function NotesEngineInner({ noteId, initialContent, extensions }: NotesEngineProps) {
   const { mutate: updateNote } = useUpdateNote()
   const { mutateAsync: uploadFile } = useUploadFile()
   const base = useEngineBaseUrl()
@@ -302,6 +304,7 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
       taskCheckboxExtension(),
       // WAB-193: `[text](url)` renders as clickable text; click opens the system browser.
       markdownLinkExtension(),
+      extensions ?? [],
       // WAB-44: Tab nests a bullet / inserts indent, Shift-Tab un-nests.
       listIndentKeymap(),
       search({ top: true, createPanel: simpleSearchPanel }),
@@ -323,7 +326,7 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
           })),
       }),
     ],
-    [base, uploadFile],
+    [base, uploadFile, extensions],
   )
 
   return (
@@ -340,6 +343,6 @@ function NotesEngineInner({ noteId, initialContent }: NotesEngineProps) {
   )
 }
 
-export function NotesEngine({ noteId, initialContent }: NotesEngineProps) {
-  return <NotesEngineInner key={noteId} noteId={noteId} initialContent={initialContent} />
+export function NotesEngine(props: NotesEngineProps) {
+  return <NotesEngineInner key={props.noteId} {...props} />
 }
