@@ -7,9 +7,11 @@ import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
+import { useLegacyWikiLinks } from '../../hooks/useLegacyWikiLinks'
 import { useAppState } from '../../lib/appState'
 
 export function NoteScreen() {
+  const migration = useLegacyWikiLinks()
   const { selectedByView, setSelected } = useAppState()
   const selectedNoteId = selectedByView.notes
   const [history, setHistory] = useState<string[]>([])
@@ -36,6 +38,14 @@ export function NoteScreen() {
     setHistory(availableHistory.slice(0, -1))
     setSelected('notes', previous)
   }
+
+  if (migration.status !== 'ready') return (
+    <div className="flex flex-1 items-center justify-center text-sm text-neutral-400">
+      {migration.status === 'error' ? (
+        <button onClick={migration.retry}>Could not restore note links. Retry</button>
+      ) : 'Loading notes…'}
+    </div>
+  )
 
   return (
     <FeatureShell list={<NotesList selectedNoteId={selectedNoteId} onSelect={selectNote} />}>

@@ -153,3 +153,13 @@ it('does not insert into an edited or closed source while note creation is pendi
     expect(view.state.doc.toString()).toBe(cancel === 'edit' ? 'changed [[New]]' : '[[New]]')
   }
 })
+
+
+it('renders a migrated non-note reference and routes its original entity type', () => {
+  const open = vi.fn()
+  const view = mount('[[todo:todo-id|todo (todo-id)]]\n\nBody', undefined, open)
+  const link = view.contentDOM.querySelector('[data-wikilink-target]')!
+  expect(link.textContent).toBe('todo (todo-id)')
+  link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+  expect(open).toHaveBeenCalledExactlyOnceWith('todo', 'todo-id')
+})

@@ -9,6 +9,7 @@ import {
   useRestoreNote,
   useHardDeleteNote,
 } from '../../hooks/useNotes'
+import { noteLabel } from '../../components/legacyWikiLinks'
 import { EntityListItem } from '../../components/EntityListItem'
 import {
   DropdownMenu,
@@ -26,7 +27,7 @@ type Props = {
 }
 
 function excerpt(content: string) {
-  const first = content.split('\n').find((l) => l.trim()) ?? ''
+  const first = noteLabel(content)
   return first.replace(/^#+\s*/, '').slice(0, 60) || 'Empty note'
 }
 
