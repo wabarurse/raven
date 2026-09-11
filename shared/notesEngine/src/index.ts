@@ -23,6 +23,7 @@ export { fileKeys, useFiles, useUploadFile, useDeleteFile } from './hooks/useFil
 export type { SqlAdapter, SqlParam, BlobStore, SyncConfig } from './local/adapter'
 export { configureSync, isConfigured } from './local/adapter'
 export { originalRel, thumbnailRel } from './local/repo'
+export { nextTitleSql, backfillTitlesSql } from './local/titles'
 export { initSyncEngine, syncNow, kickPush, startAutoSync } from './sync/scheduler'
 export { useSyncStatus, getSyncStatus } from './sync/status'
 export type { SyncStatus } from './sync/status'

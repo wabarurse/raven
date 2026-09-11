@@ -98,7 +98,7 @@ it('reveals references for editing and ignores code', () => {
 })
 
 it('offers creation for an empty query and uses typed text as the new note name', async () => {
-  const create = vi.fn(async (label: string) => ({ ...target, label }))
+  const create = vi.fn(async (label: string) => ({ ...target, label: label || 'new note (1)' }))
   const pick = vi.fn()
   const source = wikiLinkSource({ targets: () => [target], pick, create })
   const empty = mount('[[]]', 2)
@@ -114,8 +114,8 @@ it('offers creation for an empty query and uses typed text as the new note name'
   expect(view.state.doc.toString()).toBe('before [[note:target-id|New Project]] after')
   const emptyOption = emptyResult.options.at(-1)!
   if (typeof emptyOption.apply === 'function') await emptyOption.apply(empty, emptyOption, emptyResult.from, 2)
-  expect(create).toHaveBeenLastCalledWith('Untitled note')
-  expect(empty.state.doc.toString()).toBe('[[note:target-id|Untitled note]]')
+  expect(create).toHaveBeenLastCalledWith('')
+  expect(empty.state.doc.toString()).toBe('[[note:target-id|new note (1)]]')
 })
 
 it('preserves source text when creation fails and permits retry', async () => {

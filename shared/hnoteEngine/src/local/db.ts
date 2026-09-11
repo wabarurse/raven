@@ -1,3 +1,4 @@
+import { backfillTitlesSql } from '@notes-engine'
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite'
 
 // Bumping this runs every migration whose index is >= the stored user_version.
@@ -66,6 +67,8 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE hnote_pages ADD COLUMN template TEXT NOT NULL DEFAULT 'blank';
   `,
+  // v3 — repair legacy unnamed Hnotes without changing named ones.
+  backfillTitlesSql('hnote'),
 ]
 
 let db: SQLiteDatabase | null = null

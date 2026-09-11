@@ -1,10 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ErrorBoundary } from 'react-error-boundary'
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinkPicker } from '@/components/LinkPicker'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
-import { useDeleteNote, useNote } from '@/hooks/useNotes'
+import { useDeleteNote, useNote, useUpdateNote } from '@/hooks/useNotes'
 import { NotesEngine } from '@/components/NotesEngine'
 import { useState } from 'react'
 
@@ -13,6 +13,7 @@ function NoteEditorContent() {
   const router = useRouter()
   const { data: note, isLoading } = useNote(id)
   const deleteNote = useDeleteNote()
+  const updateNote = useUpdateNote()
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
 
   function handleDelete() {
@@ -50,6 +51,20 @@ function NoteEditorContent() {
         <LinkPicker entityType="note" entityId={id} onClose={() => setLinkPickerOpen(false)} />
       )}
 
+      <TextInput
+        key={`${note.id}:${note.title}`}
+        accessibilityLabel="Note title"
+        defaultValue={note.title}
+        placeholder="Note title"
+        placeholderTextColor="#737373"
+        style={{ color: '#e5e5e5', fontSize: 24, fontWeight: '600', padding: 16 }}
+        returnKeyType="done"
+        onEndEditing={event => {
+          if (event.nativeEvent.text !== note.title) {
+            updateNote.mutate({ id: note.id, body: { title: event.nativeEvent.text } })
+          }
+        }}
+      />
       <NotesEngine noteId={note.id} initialContent={note.content} />
     </SafeAreaView>
   )

@@ -1,3 +1,4 @@
+import { nextTitleSql } from '../local/titles'
 import { apiFetch } from '../apiFetch'
 import {
   getBaseUrl,
@@ -38,7 +39,7 @@ async function doPull(): Promise<boolean> {
       `/api/sync/pull?since=${encodeURIComponent(since)}`,
     )
 
-    const ops: { sql: string; params: (string | number)[] }[] = []
+    const ops: { sql: string; params: (string | number | null)[] }[] = []
     let changed = false
 
     // --- Notes: local dirty rows win (their edits are still un-pushed). ---
@@ -46,12 +47,14 @@ async function doPull(): Promise<boolean> {
       if (await localDirty('notes', n.id)) continue
       changed = true
       ops.push({
-        sql: `INSERT INTO notes (id, content, is_pinned, is_deleted, created_at, updated_at, dirty)
-              VALUES (?, ?, ?, ?, ?, ?, 0)
+        sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty)
+              VALUES (?, COALESCE(?, (SELECT title FROM notes WHERE id = ?), ${nextTitleSql('note')}), ?, ?, ?, ?, ?, 0)
               ON CONFLICT(id) DO UPDATE SET
-                content = excluded.content, is_pinned = excluded.is_pinned,
+                title = excluded.title, content = excluded.content, is_pinned = excluded.is_pinned,
                 is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, dirty = 0`,
         params: [
+          n.id,
+          n.title?.trim() || null,
           n.id,
           n.content,
           n.isPinned ? 1 : 0,

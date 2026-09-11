@@ -12,7 +12,7 @@ type GraphData = {
 const fixture = vi.hoisted(() => ({
   links: undefined as EntityLink[] | undefined,
   graph: undefined as GraphData | undefined,
-  notes: [{ id: 'same', content: 'Connected note' }, { id: 'isolated', content: 'Isolated note' }],
+  notes: [{ id: 'same', title: 'Connected note', content: 'Independent body' }, { id: 'isolated', title: 'Isolated note', content: 'Unlinked body' }],
   hnotes: [{ id: 'same', title: 'Handwriting' }],
   todos: [{ id: 'same', name: 'Todo' }],
   events: [{ id: 'same', name: 'Event' }],

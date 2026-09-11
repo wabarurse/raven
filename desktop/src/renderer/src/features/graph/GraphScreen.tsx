@@ -91,7 +91,7 @@ export function GraphScreen() {
       nodes.set(nodeKey('note', note.id), {
         id: nodeKey('note', note.id),
         type: 'note',
-        label: note.content.slice(0, 40) || 'Empty note',
+        label: note.title,
       })
     }
     for (const hnote of hnotes) {

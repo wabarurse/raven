@@ -171,7 +171,7 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 		// single-writer device that still has it.
 		_, err := tx.Exec(ctx, `
 			INSERT INTO hnotes (id, title, is_pinned, preview_key, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			VALUES ($1, COALESCE($2, (SELECT title FROM hnotes WHERE id = $1), ''), $3, $4, $5, $6)
 			ON CONFLICT (id) DO UPDATE SET
 				title = EXCLUDED.title,
 				is_pinned = EXCLUDED.is_pinned,

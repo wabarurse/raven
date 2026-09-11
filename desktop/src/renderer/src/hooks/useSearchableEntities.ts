@@ -21,7 +21,7 @@ export function useSearchableEntities(): SearchableGroup[] {
   const { data: events = [] } = useEvents()
   const { data: habits = [] } = useHabits()
   return [
-    { type: 'note', items: notes.map((n) => ({ id: n.id, label: n.content.slice(0, 60) || 'Empty note' })) },
+    { type: 'note', items: notes.map((n) => ({ id: n.id, label: n.title })) },
     { type: 'hnote', items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
     { type: 'todo', items: todos.map((t) => ({ id: t.id, label: t.name || 'Untitled todo' })) },
     { type: 'event', items: events.map((e) => ({ id: e.id, label: e.name || 'Untitled event' })) },

@@ -28,7 +28,7 @@ test(`backfills existing links from ${storage} on every note once and uses a dar
       if (seed) { hydrate = false; await pullGate }
       await route.fulfill({ json: { data: {
         serverTime: new Date().toISOString(),
-        notes: seed ? ids.map((id, i) => ({ id, content: ['Alpha\n\nOriginal body', 'Beta', 'Gamma'][i],
+        notes: seed ? ids.map((id, i) => ({ id, title: ['Alpha', 'Beta', 'Gamma'][i], content: ['Alpha\n\nOriginal body', 'Beta', 'Gamma'][i],
           isPinned: false, isDeleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })) : [],
         files: [], applied: { notes: 0, files: 0 },
       } } })
@@ -40,8 +40,8 @@ test(`backfills existing links from ${storage} on every note once and uses a dar
     await page.getByRole('button', { name: '+ New', exact: true }).waitFor()
     if (storage === 'local') await page.evaluate(async (ids) => {
       for (const [i, id] of ids.entries()) {
-        await window.sync.db.run('INSERT INTO notes (id, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, 0, 0, ?, ?, 1)',
-          [id, ['Alpha\n\nOriginal body', 'Beta', 'Gamma'][i], new Date().toISOString(), new Date().toISOString()])
+        await window.sync.db.run('INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, 0, ?, ?, 1)',
+          [id, ['Alpha', 'Beta', 'Gamma'][i], ['Alpha\n\nOriginal body', 'Beta', 'Gamma'][i], new Date().toISOString(), new Date().toISOString()])
       }
     }, ids)
     hydrate = true

@@ -9,6 +9,7 @@ import type { Note } from './api/types'
 const note = (content: string): Note =>
   ({
     id: 'n1',
+    title: 'Saved title',
     content,
     created_at: '2026-09-08T00:00:00Z',
     updated_at: '2026-09-08T00:00:00Z',
@@ -49,6 +50,7 @@ describe('markdownToHtml — WAB-194 newlines', () => {
 describe('buildNoteHtml — WAB-194', () => {
   it('exports the ticket example with a line break between the two lines', () => {
     const html = buildNoteHtml(note('hello1\nhello2'))
+    expect(html).toContain('<title>Saved title</title>')
     expect(html).toContain('<p>hello1<br />hello2</p>')
     expect(html).not.toContain('hello1 hello2')
   })

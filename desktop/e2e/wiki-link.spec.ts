@@ -35,7 +35,12 @@ test('double brackets search entities, persist a graph link, and navigate', asyn
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
     await editor.click()
     await page.keyboard.type(token)
+    await page.getByRole('textbox', { name: 'Note title' }).fill(token)
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
     await page.getByRole('button', { name: '+ New' }).click()
+    await editor.click()
+    await page.getByRole('textbox', { name: 'Note title' }).fill('Source note')
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
     await editor.click()
     await page.keyboard.type('Source [[')
     await page.keyboard.type(token)
@@ -117,9 +122,9 @@ test('creates a local note from the wiki dropdown and inserts a navigable link',
     await page.getByRole('option', { name: `Create new note: ${title}`, exact: true }).click()
     await expect.poll(() => links.length).toBe(1)
     await expect.poll(() => page.evaluate(async (id) => {
-      const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ? AND is_deleted = 0', [id])
-      return rows[0]?.content
-    }, links[0].entityBId)).toBe(title)
+      const rows = await window.sync.db.all<{ title: string; content: string }>('SELECT title, content FROM notes WHERE id = ? AND is_deleted = 0', [id])
+      return rows[0]
+    }, links[0].entityBId)).toEqual({ title, content: '' })
     await page.keyboard.press('Enter')
     await page.keyboard.type('next')
     await expect.poll(() => page.evaluate(async (id) => {
@@ -127,7 +132,8 @@ test('creates a local note from the wiki dropdown and inserts a navigable link',
       return rows[0]?.content
     }, links[0].entityAId)).toBe(`Source [[note:${links[0].entityBId}|${title}]]\nnext`)
     await page.locator('.cm-content [data-wikilink-target]').click()
-    await expect(editor).toHaveText(title)
+    await expect(editor.locator('.cm-placeholder')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue(title)
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(editor).toContainText('Source')
     expect(errors).toEqual([])

@@ -1,3 +1,4 @@
+import { nextTitleSql } from '@notes-engine'
 import type { Hnote, HnotePage, HnotePageImage } from '../types'
 import * as blobs from './blobStore'
 import { getDb } from './db'
@@ -115,9 +116,9 @@ export function createHnote(body: { title?: string | null; is_pinned?: boolean }
   const id = randomUUID()
   const ts = now()
   getDb().runSync(
-    'INSERT INTO hnotes (id, title, is_pinned, created_at, updated_at, dirty) VALUES (?, ?, ?, ?, ?, 1)',
+    `INSERT INTO hnotes (id, title, is_pinned, created_at, updated_at, dirty) VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, 1)`,
     id,
-    body.title ?? null,
+    body.title?.trim() || null,
     body.is_pinned ? 1 : 0,
     ts,
     ts,
@@ -132,8 +133,8 @@ export function updateHnote(
   const sets: string[] = []
   const args: (string | number | null)[] = []
   if ('title' in body) {
-    sets.push('title = ?')
-    args.push(body.title ?? null)
+    sets.push(`title = COALESCE(?, ${nextTitleSql('hnote')})`)
+    args.push(body.title?.trim() || null)
   }
   if ('is_pinned' in body) {
     sets.push('is_pinned = ?')

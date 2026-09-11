@@ -52,7 +52,7 @@ export function wikiLinkSource(options: Pick<Options, 'targets' | 'pick' | 'crea
       }))
     const create = options.create
     if (create) {
-      const name = query.trim() || 'Untitled note'
+      const name = query.trim()
       completions.push({
         label: query.trim() ? `Create new note: ${name}` : 'Create new note',
         async apply(view, _completion, from, to) {

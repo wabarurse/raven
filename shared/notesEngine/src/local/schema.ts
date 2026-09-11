@@ -1,3 +1,4 @@
+import { backfillTitlesSql } from './titles'
 import type { SqlAdapter } from './adapter'
 
 /**
@@ -47,6 +48,10 @@ export const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2 — a title is independent of the Markdown body.
+  `ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT '';
+   ${backfillTitlesSql('note')}
+   DELETE FROM sync_state WHERE key = 'delta_cursor';`,
 ]
 
 export async function migrate(sql: SqlAdapter): Promise<void> {

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { legacyWikiLinkUpdates } from './legacyWikiLinks'
 import type { Link, Note } from '../lib/api/types'
 
-const note = (id: string, content: string): Note => ({ id, content, isPinned: false, createdAt: '', updatedAt: '' })
+const note = (id: string, content: string): Note => ({ id, title: content.split('\n')[0] || 'Empty note', content, isPinned: false, createdAt: '', updatedAt: '' })
 const link = (a: string, b: string, type: Link['entityBType'] = 'note'): Link => ({
   id: `${a}-${b}`, entityAType: 'note', entityAId: a, entityBType: type, entityBId: b, createdAt: '',
 })
@@ -30,5 +30,14 @@ it('preserves other entity types and sanitizes aliases without linking deleted n
   expect(legacyWikiLinkUpdates(notes, [link('a', 'b'), link('a', 'todo-id', 'todo'), link('a', 'deleted')])).toEqual([
     { id: 'a', content: '[[note:b|A  bracket    label]]\n[[todo:todo-id|todo (todo-id)]]\n\n' },
     { id: 'b', content: '[[note:a|Empty note]]\n\nA [bracket] | label\nSecond line' },
+  ])
+})
+
+it('labels migrated relationships with stored titles regardless of the document body', () => {
+  const a = { ...note('a', '# A body'), title: 'Project Atlas' }
+  const b = { ...note('b', '# B body'), title: 'Sketches' }
+  expect(legacyWikiLinkUpdates([a, b], [link('a', 'b')])).toEqual([
+    { id: 'a', content: '[[note:b|Sketches]]\n\n# A body' },
+    { id: 'b', content: '[[note:a|Project Atlas]]\n\n# B body' },
   ])
 })

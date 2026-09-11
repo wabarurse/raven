@@ -47,7 +47,7 @@ function useSearchableEntities() {
   const { data: habits = [] } = useHabits()
   return useMemo(
     () => [
-      { type: 'note' as const, items: notes.map((n) => ({ id: n.id, label: n.content.slice(0, 60) || 'Empty note' })) },
+      { type: 'note' as const, items: notes.map((n) => ({ id: n.id, label: n.title })) },
       { type: 'hnote' as const, items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
       { type: 'todo' as const, items: todos.map((t) => ({ id: t.id, label: t.name || 'Untitled todo' })) },
       { type: 'event' as const, items: events.map((e) => ({ id: e.id, label: e.name || 'Untitled event' })) },

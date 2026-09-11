@@ -9,11 +9,6 @@ import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from '@/hooks/u
 import type { Note } from '@/lib/api/types'
 import { formatDate } from '@/lib/format'
 
-function excerpt(content: string) {
-  const first = content.split('\n').find((l) => l.trim()) ?? ''
-  return first.replace(/^#+\s*/, '').slice(0, 80) || 'Empty note'
-}
-
 function NoteRow({
   note,
   onPress,
@@ -29,7 +24,7 @@ function NoteRow({
     <TouchableOpacity style={styles.row} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.rowContent}>
         <Text style={styles.rowTitle} numberOfLines={1}>
-          {excerpt(note.content)}
+          {note.title}
         </Text>
         <Text style={styles.rowDate}>{formatDate(note.updatedAt)}</Text>
       </View>

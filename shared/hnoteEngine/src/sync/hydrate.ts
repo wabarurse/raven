@@ -1,3 +1,4 @@
+import { nextTitleSql } from '@notes-engine'
 import { File } from 'expo-file-system'
 import { apiFetch } from '../apiFetch'
 import * as blobs from '../local/blobStore'
@@ -98,9 +99,9 @@ async function hydrateHnote(h: SnapshotHnote): Promise<void> {
   db.withTransactionSync(() => {
     db.runSync(
       `INSERT OR IGNORE INTO hnotes (id, title, is_pinned, preview_path, created_at, updated_at, dirty)
-       VALUES (?, ?, ?, ?, ?, ?, 0)`,
+       VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, ?, 0)`,
       h.id,
-      h.title,
+      h.title?.trim() || null,
       h.isPinned ? 1 : 0,
       coverPath,
       h.createdAt,

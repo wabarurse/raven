@@ -12,6 +12,7 @@ import "time"
 // SyncNote is a notes row on the wire (both directions).
 type SyncNote struct {
 	ID        string    `json:"id"`
+	Title     *string   `json:"title"`
 	Content   string    `json:"content"`
 	IsPinned  bool      `json:"isPinned"`
 	IsDeleted bool      `json:"isDeleted"`

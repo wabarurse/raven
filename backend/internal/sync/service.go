@@ -48,7 +48,7 @@ func (s *service) Pull(ctx context.Context, since time.Time) (PullResponse, erro
 	out := PullResponse{ServerTime: time.Now().UTC(), Notes: []SyncNote{}, Files: []SyncFilePull{}}
 
 	noteRows, err := s.pool.Query(ctx,
-		`SELECT id, content, is_pinned, deleted_at, created_at, updated_at
+		`SELECT id, title, content, is_pinned, deleted_at, created_at, updated_at
 		 FROM notes WHERE updated_at > $1 ORDER BY updated_at`, since)
 	if err != nil {
 		return PullResponse{}, shared.DBError(err)
@@ -57,7 +57,7 @@ func (s *service) Pull(ctx context.Context, since time.Time) (PullResponse, erro
 	for noteRows.Next() {
 		var n SyncNote
 		var deletedAt *time.Time
-		if err := noteRows.Scan(&n.ID, &n.Content, &n.IsPinned, &deletedAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		if err := noteRows.Scan(&n.ID, &n.Title, &n.Content, &n.IsPinned, &deletedAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
 			return PullResponse{}, shared.DBError(err)
 		}
 		n.IsDeleted = deletedAt != nil
@@ -127,15 +127,16 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 
 	for _, n := range req.Notes {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO notes (id, content, is_pinned, deleted_at, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO notes (id, content, is_pinned, deleted_at, created_at, updated_at, title)
+			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, (SELECT title FROM notes WHERE id = $1), ''))
 			ON CONFLICT (id) DO UPDATE SET
+				title      = EXCLUDED.title,
 				content    = EXCLUDED.content,
 				is_pinned  = EXCLUDED.is_pinned,
 				deleted_at = EXCLUDED.deleted_at,
 				updated_at = EXCLUDED.updated_at
 			WHERE EXCLUDED.updated_at > notes.updated_at`,
-			n.ID, n.Content, n.IsPinned, deletedAtArg(n.IsDeleted, n.UpdatedAt), n.CreatedAt, n.UpdatedAt,
+			n.ID, n.Content, n.IsPinned, deletedAtArg(n.IsDeleted, n.UpdatedAt), n.CreatedAt, n.UpdatedAt, n.Title,
 		)
 		if err != nil {
 			return PushResponse{}, shared.DBError(err)

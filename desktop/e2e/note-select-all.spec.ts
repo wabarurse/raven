@@ -42,6 +42,9 @@ test('select all stays inside the current note, including after a sidebar select
 
     await page.getByRole('button', { name: '+ New' }).click()
     await editor.click()
+    await page.getByRole('textbox', { name: 'Note title' }).fill(title)
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
+    await editor.click()
     await page.keyboard.type(body)
     await page.keyboard.press('ControlOrMeta+A')
     await expect.poll(selected).toEqual({ text: body, inside: true })
