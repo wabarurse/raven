@@ -14,6 +14,7 @@ import {
 } from './blobs'
 import { exportHtmlToPdf } from './pdf'
 import { resolveHeadless } from './headless'
+import { installImageContextMenu } from './imageContextMenu'
 import { DEEP_LINK_SCHEME, findDeepLinkArg, parseDeepLink, type DeepLink } from './deepLink'
 
 // Privileged custom scheme for the local blob cache — must be registered
@@ -107,6 +108,8 @@ function createWindow(): void {
       backgroundThrottling: !HEADLESS,
     },
   })
+
+  installImageContextMenu(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     if (!HEADLESS) mainWindow?.show()
