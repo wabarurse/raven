@@ -5,7 +5,7 @@
 // of collapsing the embed to its raw link. Runs the BUILT app (electron-vite
 // build → out/) with an isolated userData dir so it never touches real notes.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Server } from 'http'
@@ -212,3 +212,68 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
 
   expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
 })
+
+for (const source of ['data', 'cached'] as const) {
+  test(`Copy Image copies full image pixels from a ${source} note embed and its preview`, async () => {
+    const cache = join(userDataDir, process.env.IS_DEV === 'true' ? 'blobs-dev' : 'blobs')
+    mkdirSync(cache, { recursive: true })
+    writeFileSync(join(cache, 'copy-image.svg'), decodeURIComponent(SVG.split(',')[1]))
+    const src = source === 'data' ? SVG : 'twozero-blob://local/copy-image.svg'
+    await page.getByRole('button', { name: '+ New' }).click()
+    await expect(page.locator('.cm-content')).toBeVisible()
+    await expect.poll(docText).toBe('')
+    await appendMarkdown(`${TOKEN} copy ${source}\n\n![green|120](${src})\n\nafter`)
+    const img = page.locator('img.cm-file-embed-img')
+    await expect(img).toBeVisible()
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(400)
+    const before = await docText()
+
+    // Native menus are outside Playwright's DOM. Capture only popup presentation
+    // to keep the test headless; right-click hit testing, menu construction, its
+    // real click handler and the OS clipboard all remain real Electron behavior.
+    const state = await app.evaluateHandle(({ Menu, clipboard }) => {
+      const state = {
+        menu: null as Electron.Menu | null,
+        popup: Menu.prototype.popup,
+        saved: { text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(), image: clipboard.readImage() },
+      }
+      Menu.prototype.popup = function () { state.menu = this }
+      return state
+    })
+    try {
+      for (const preview of [false, true]) {
+        if (preview) await img.click()
+        const target = preview ? page.locator('img.cm-embed-lightbox-img') : img
+        await app.evaluate(({ clipboard }, state) => {
+          state.menu = null
+          clipboard.writeText('WAB-212 clipboard sentinel')
+        }, state)
+        await target.click({ button: 'right' })
+        await expect.poll(() => app.evaluate((_, state) =>
+          state.menu?.items.map((item) => ({ label: item.label, enabled: item.enabled })) ?? [], state),
+        ).toEqual([{ label: 'Copy Image', enabled: true }])
+        await app.evaluate(({ BrowserWindow }, state) => {
+          const item = state.menu!.items.find((item) => item.label === 'Copy Image')!
+          item.click(undefined as never, BrowserWindow.getAllWindows()[0], {} as never)
+        }, state)
+        await expect.poll(() => app.evaluate(({ clipboard }) => {
+          const image = clipboard.readImage()
+          return { size: image.getSize(), pixel: [...image.toBitmap().subarray(0, 4)] }
+        })).toEqual({ size: { width: 400, height: 300 }, pixel: [128, 222, 74, 255] })
+        expect(await docText()).toBe(before)
+        if (preview) await page.keyboard.press('Escape')
+        else await expect(page.locator('.cm-embed-lightbox')).toHaveCount(0)
+      }
+      await expect.poll(persistedContents).toContain(before)
+      await page.screenshot({ path: test.info().outputPath(`copy-image-${source}.png`) })
+      expect(pageErrors).toEqual([])
+      expect(consoleErrors.filter((m) => !/sync|fetch|ECONNREFUSED|Failed to load resource|net::ERR/i.test(m))).toEqual([])
+    } finally {
+      await app.evaluate(({ Menu, clipboard }, state) => {
+        Menu.prototype.popup = state.popup
+        clipboard.write(state.saved)
+      }, state)
+      await state.dispose()
+    }
+  })
+}
