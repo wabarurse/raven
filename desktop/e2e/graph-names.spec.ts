@@ -25,6 +25,9 @@ test.beforeAll(async () => {
   })
   page = await app.firstWindow()
   page.on('pageerror', (error) => pageErrors.push(String(error)))
+  page.on('console', (message) => {
+    if (message.type() === 'error') pageErrors.push(message.text())
+  })
 })
 
 test.afterAll(async () => {
@@ -46,26 +49,53 @@ test('created graph names persist when the renderer reloads', async () => {
   await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
 })
 
-test('graph paints a persistent name for each node', async () => {
+test('graph paints names only for linked nodes and hides them after unlinking', async () => {
   const name = `named-node-${Date.now().toString(36)}`
+  const isolated = `isolated-${Date.now().toString(36)}`
+  const source = `source-${Date.now().toString(36)}`
+  let links: Record<string, string>[] = []
+  await page.route('**/api/links**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON()
+      const link = {
+        id: 'graph-test-link',
+        entityAType: body.entity_a_type, entityAId: body.entity_a_id,
+        entityBType: body.entity_b_type, entityBId: body.entity_b_id,
+      }
+      links.push(link)
+      await route.fulfill({ json: { data: link } })
+    } else {
+      const id = new URL(request.url()).searchParams.get('entity_id')
+      await route.fulfill({ json: { data: links.filter((link) => !id || link.entityAId === id || link.entityBId === id) } })
+    }
+  })
   await page.getByRole('button', { name: 'Notes' }).click()
-  await page.getByRole('button', { name: '+ New' }).click()
   const editor = page.locator('.cm-content')
-  await editor.click()
-  await page.keyboard.type(name)
-
-  await expect
-    .poll(async () => {
-      const rows = await page.evaluate(async (label) =>
-        (window as unknown as {
-          sync: { db: { all: <T>(sql: string, params: unknown[]) => Promise<T[]> } }
-        }).sync.db.all<{ content: string }>(
-          'SELECT content FROM notes WHERE is_deleted = 0 AND content = ?',
-          [label],
-        ), name)
+  for (const label of [isolated, name, source]) {
+    await page.getByRole('button', { name: '+ New' }).click()
+    await editor.click()
+    await page.keyboard.type(label)
+    await expect.poll(() => page.evaluate(async (content) => {
+      const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [content])
       return rows.length
-    })
-    .toBe(1)
+    }, label)).toBe(1)
+  }
+
+  await page.getByRole('button', { name: 'Graph' }).click()
+  await expect(page.locator('canvas')).toHaveCount(0)
+  await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Notes' }).click()
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(`\n[[${name}`)
+  await page.getByRole('option', { name, exact: true }).click()
+  await expect.poll(() => links.length).toBe(1)
+  await expect.poll(() => page.evaluate(async (id) => {
+    const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [id])
+    return rows[0]?.content
+  }, links[0].entityAId)).toContain(`[[note:${links[0].entityBId}|${name}]]`)
 
   await page.evaluate(() => {
     const labels: string[] = []
@@ -88,6 +118,24 @@ test('graph paints a persistent name for each node', async () => {
       ),
     )
     .toContain(name)
+  const labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
+  expect(labels.some((label) => label.startsWith(source))).toBe(true)
+  expect(labels).not.toContain(isolated)
+  await page.screenshot({ path: join(tmpdir(), 'wab180-connected-graph.png') })
+
+  // Simulate the link being removed elsewhere, then refetch it on reload.
+  links = []
+  await page.reload()
+  await page.getByRole('button', { name: 'Graph' }).click()
+  await expect(page.locator('canvas')).toHaveCount(0)
+  await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
+  await page.screenshot({ path: join(tmpdir(), 'wab180-empty-graph.png') })
+
+  // Filtering the view never deletes the underlying notes.
+  expect(await page.evaluate(async (label) => {
+    const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [label])
+    return rows.length
+  }, isolated)).toBe(1)
 
   expect(pageErrors).toEqual([])
 })

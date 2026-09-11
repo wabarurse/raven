@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildEntityGraph, parseSavedGraphs, routeForGraphNode } from './data'
 
 describe('buildEntityGraph', () => {
-  it('keeps unlinked entities and sizes linked nodes by degree', () => {
+  it('excludes unlinked entities and sizes both linked endpoints by degree', () => {
     const graph = buildEntityGraph(
       [
         { type: 'note', id: 'n1', label: 'Alpha' },
@@ -19,10 +19,34 @@ describe('buildEntityGraph', () => {
       ],
     )
 
-    expect(graph.nodes.map((node) => node.id)).toEqual(['note:n1', 'todo:t1', 'habit:h1'])
+    expect(graph.nodes.map((node) => node.id)).toEqual(['note:n1', 'todo:t1'])
     expect(graph.nodes.find((node) => node.id === 'note:n1')?.val).toBe(2)
-    expect(graph.nodes.find((node) => node.id === 'habit:h1')?.val).toBe(1)
+    expect(graph.nodes.find((node) => node.id === 'todo:t1')?.val).toBe(2)
     expect(graph.links).toEqual([{ source: 'note:n1', target: 'todo:t1' }])
+  })
+
+  it('returns an empty graph when there are no links, including after the last link is removed', () => {
+    const entities = [{ type: 'note' as const, id: 'n1', label: 'Alpha' }]
+    const link = { entityAType: 'note', entityAId: 'n1', entityBType: 'file', entityBId: 'f1' }
+    expect(buildEntityGraph([], [])).toEqual({ nodes: [], links: [] })
+    expect(buildEntityGraph(entities, [link]).nodes).toHaveLength(2)
+    expect(buildEntityGraph(entities, [])).toEqual({ nodes: [], links: [] })
+  })
+
+  it('keeps typed endpoints distinct and includes self-links', () => {
+    const entities = (['note', 'hnote', 'todo', 'event', 'habit'] as const).map((type) => ({
+      type, id: 'same', label: type,
+    }))
+    const links = [
+      { entityAType: 'hnote', entityAId: 'same', entityBType: 'event', entityBId: 'same' },
+      { entityAType: 'habit', entityAId: 'same', entityBType: 'habit', entityBId: 'same' },
+    ]
+    expect(buildEntityGraph(entities, links).nodes.map(({ id, val }) => ({ id, val }))).toEqual([
+      { id: 'hnote:same', val: 2 },
+      { id: 'event:same', val: 2 },
+      { id: 'habit:same', val: 3 },
+    ])
+    expect(buildEntityGraph(entities, links.slice(1)).nodes.map((node) => node.id)).toEqual(['habit:same'])
   })
 
   it('renders dangling link endpoints as placeholders', () => {

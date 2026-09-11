@@ -144,7 +144,7 @@ export function GraphScreen() {
       nodes: Array.from(nodes.values(), (node) => ({
         ...node,
         degree: degrees.get(node.id) ?? 0,
-      })),
+      })).filter((node) => node.degree > 0),
       links: graphLinks,
     }
   }, [events, habits, hnotes, links, notes, todos])
@@ -189,7 +189,7 @@ export function GraphScreen() {
       </div>
       {graphData.nodes.length === 0 ? (
         <div className="flex h-full items-center justify-center">
-          <p className="text-sm text-neutral-600">No items yet. Create an item to get started.</p>
+          <p className="text-sm text-neutral-600">No linked items yet. Link items to see them in the graph.</p>
         </div>
       ) : (
         <ForceGraph2D

@@ -33,8 +33,8 @@ function placeholderLabel(type: string, id: string): string {
 }
 
 /**
- * Build the shared graph component's platform-neutral data contract. Every
- * entity is included, even at degree zero. A stale link still gets visible
+ * Build the shared graph component's platform-neutral data contract using only
+ * entities with at least one incident link. A stale link still gets visible
  * placeholder endpoints so one deleted row cannot make the whole edge vanish.
  */
 export function buildEntityGraph(
@@ -79,11 +79,14 @@ export function buildEntityGraph(
 
   const degrees = entityDegrees(entityLinks)
   for (const node of nodes.values()) {
-    // Keep isolated nodes visible while letting connections carry visual weight.
+    // Let connections carry visual weight.
     node.val = 1 + (degrees.get(node.id) ?? 0)
   }
 
-  return { nodes: Array.from(nodes.values()), links }
+  return {
+    nodes: Array.from(nodes.values()).filter((node) => (degrees.get(node.id) ?? 0) > 0),
+    links,
+  }
 }
 
 /** Resolve a typed graph node key to a mobile detail route, if one exists. */
