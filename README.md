@@ -58,11 +58,18 @@ test user. Restart the API and worker, then open desktop **Settings â†’ Google â
 Connect**. One consent grants Calendar and Tasks together; tokens are encrypted
 at rest with `ENCRYPTION_KEY`.
 
-TwoZero is the source of truth: events and todos created in TwoZero are pushed
-to Google Calendar / Google Tasks, but items created directly in Google are
-never imported (WAB-188). Rows that an earlier version pulled in from Google
-are removed by migration `0012` on the next API start and, for anything that
-migration cannot fingerprint, by the worker's next sync cycle.
+TwoZero is the source of truth: its events and todos are published to the
+primary Google Calendar and default Google Tasks list, including local edits,
+completions, and deletes. Completing a TwoZero habit publishes a completed
+Google Task. Items created directly in Google are never imported, and Google
+edits, completions, or deletions never change TwoZero records (WAB-181).
+
+The worker still reads Google delivery markers to recover interrupted writes
+without duplicates and protect Google originals from legacy imports. These
+reads do not merge Google content into TwoZero. A Google copy deleted remotely
+stays deleted until the next local edit recreates it. Rows that an earlier
+version imported are removed by migration `0012` and the worker's marker check
+(WAB-188), with their Google links cleared before any outbound deletion.
 
 ### 3. pgAdmin (database GUI)
 

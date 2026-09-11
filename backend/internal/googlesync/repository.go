@@ -103,26 +103,6 @@ func (r *PGRepository) MarkEventSynced(ctx context.Context, localID, googleID st
 	return dbResult(err)
 }
 
-func (r *PGRepository) ApplyGoogleEvent(ctx context.Context, localID string, event CalendarEvent) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE events
-		SET name=$2, start_date=$3, end_date=$4, is_all_day=$5, recurrence_rule=$6,
-		    google_event_id=$7, google_updated_at=$8, google_synced_at=NOW(), deleted_at=NULL
-		WHERE id=$1
-	`, localID, event.Name, event.StartDate, event.EndDate, event.IsAllDay,
-		event.RecurrenceRule, event.ID, nullableGoogleTime(event.UpdatedAt))
-	return dbResult(err)
-}
-
-func (r *PGRepository) DeleteEventFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE events
-		SET deleted_at=NOW(), google_event_id=NULL, google_updated_at=$2, google_synced_at=NOW()
-		WHERE id=$1
-	`, localID, nullableGoogleTime(googleUpdatedAt))
-	return dbResult(err)
-}
-
 func (r *PGRepository) ClearEventGoogleLink(ctx context.Context, localID string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE events
@@ -180,26 +160,6 @@ func (r *PGRepository) MarkTodoSynced(ctx context.Context, localID, googleID str
 		SET google_task_id=$2, google_updated_at=$3, google_synced_at=NOW()
 		WHERE id=$1
 	`, localID, googleID, nullableGoogleTime(googleUpdatedAt))
-	return dbResult(err)
-}
-
-func (r *PGRepository) ApplyGoogleTask(ctx context.Context, localID string, task GoogleTask) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE todos
-		SET name=$2, due_date=$3, is_completed=$4, google_task_id=$5,
-		    google_updated_at=$6, google_synced_at=NOW(), deleted_at=NULL
-		WHERE id=$1
-	`, localID, task.Name, task.DueDate, task.IsCompleted, task.ID,
-		nullableGoogleTime(task.UpdatedAt))
-	return dbResult(err)
-}
-
-func (r *PGRepository) DeleteTodoFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE todos
-		SET deleted_at=NOW(), google_task_id=NULL, google_updated_at=$2, google_synced_at=NOW()
-		WHERE id=$1
-	`, localID, nullableGoogleTime(googleUpdatedAt))
 	return dbResult(err)
 }
 

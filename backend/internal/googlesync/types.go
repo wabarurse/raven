@@ -73,8 +73,6 @@ type HabitCompletion struct {
 type Repository interface {
 	ListEvents(ctx context.Context) ([]LocalEvent, error)
 	MarkEventSynced(ctx context.Context, localID, googleID string, googleUpdatedAt time.Time) error
-	ApplyGoogleEvent(ctx context.Context, localID string, event CalendarEvent) error
-	DeleteEventFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error
 	ClearEventGoogleLink(ctx context.Context, localID string) error
 	// DiscardImportedEvent drops a row that was pulled in from Google (WAB-188):
 	// soft-delete it and clear its Google link so the original is never touched.
@@ -82,8 +80,6 @@ type Repository interface {
 
 	ListTodos(ctx context.Context) ([]LocalTodo, error)
 	MarkTodoSynced(ctx context.Context, localID, googleID string, googleUpdatedAt time.Time) error
-	ApplyGoogleTask(ctx context.Context, localID string, task GoogleTask) error
-	DeleteTodoFromGoogle(ctx context.Context, localID string, googleUpdatedAt time.Time) error
 	ClearTodoGoogleLink(ctx context.Context, localID string) error
 	DiscardImportedTodo(ctx context.Context, localID string) error
 
@@ -91,7 +87,7 @@ type Repository interface {
 	MarkHabitCompletionSynced(ctx context.Context, entryID, googleTaskID string) error
 }
 
-// GoogleAPI is deliberately small so merge behavior can be tested without a
+// GoogleAPI is deliberately small so publishing can be tested without a
 // live Google account and the transport can stay a straightforward REST client.
 type GoogleAPI interface {
 	ListEvents(ctx context.Context) ([]CalendarEvent, error)

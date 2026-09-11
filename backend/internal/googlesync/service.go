@@ -7,14 +7,10 @@ import (
 	"time"
 )
 
-// Service performs one deterministic merge between TwoZero and Google.
-//
-// TwoZero is the source of truth (WAB-188): every TwoZero event/todo is pushed
-// to Google, edits and deletes to those pushed items flow both ways, but
-// Google-native items are never imported. TwoZero recognizes its own items by
-// the marker it writes on create (Calendar private property `twozero_id`,
-// Tasks note "TwoZero task: <id>"); a linked row whose Google counterpart has
-// no marker was pulled in by the pre-WAB-188 merge and is discarded locally.
+// Service publishes TwoZero events, todos, and habit completions to Google.
+// Google content never updates or deletes TwoZero content (WAB-181). Reads are
+// only used for delivery-marker recovery, detecting removed remote copies, and
+// safely discarding legacy imports (WAB-188); unlinked Google items are ignored.
 type Service struct {
 	repo             Repository
 	google           GoogleAPI
@@ -41,10 +37,6 @@ func changedSinceSync(updatedAt time.Time, syncedAt *time.Time) bool {
 	return syncedAt == nil || updatedAt.After(*syncedAt)
 }
 
-func changedOnGoogle(updatedAt time.Time, lastSeen *time.Time) bool {
-	return lastSeen == nil || (!updatedAt.IsZero() && updatedAt.After(*lastSeen))
-}
-
 func (s *Service) syncEvents(ctx context.Context) error {
 	local, err := s.repo.ListEvents(ctx)
 	if err != nil {
@@ -63,7 +55,6 @@ func (s *Service) syncEvents(ctx context.Context) error {
 			remoteByLocalID[event.TwoZeroID] = event
 		}
 	}
-	claimed := make(map[string]bool)
 	var errs []error
 
 	for _, event := range local {
@@ -71,8 +62,14 @@ func (s *Service) syncEvents(ctx context.Context) error {
 			// Recover a link from Calendar extended properties before creating a
 			// duplicate after a database restore or interrupted mapping write.
 			if existing, ok := remoteByLocalID[event.ID]; ok && !existing.Deleted {
-				claimed[existing.ID] = true
-				if err := s.repo.MarkEventSynced(ctx, event.ID, existing.ID, existing.UpdatedAt); err != nil {
+				// The receipt may predate a local edit. Publish current local values
+				// before recording this version as delivered.
+				updated, err := s.google.UpdateEvent(ctx, existing.ID, event)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("recover Google event for %s: %w", event.ID, err))
+					continue
+				}
+				if err := s.repo.MarkEventSynced(ctx, event.ID, updated.ID, updated.UpdatedAt); err != nil {
 					errs = append(errs, fmt.Errorf("recover event %s mapping: %w", event.ID, err))
 				}
 				continue
@@ -82,7 +79,6 @@ func (s *Service) syncEvents(ctx context.Context) error {
 				errs = append(errs, fmt.Errorf("create Google event for %s: %w", event.ID, err))
 				continue
 			}
-			claimed[created.ID] = true
 			if err := s.repo.MarkEventSynced(ctx, event.ID, created.ID, created.UpdatedAt); err != nil {
 				errs = append(errs, fmt.Errorf("store Google event mapping for %s: %w", event.ID, err))
 			}
@@ -93,7 +89,6 @@ func (s *Service) syncEvents(ctx context.Context) error {
 		}
 
 		googleID := *event.GoogleEventID
-		claimed[googleID] = true
 		googleEvent, exists := remoteByID[googleID]
 		if exists && !googleEvent.Deleted && googleEvent.TwoZeroID == "" {
 			// Pulled in from Google, not created in TwoZero: drop the local copy
@@ -125,9 +120,8 @@ func (s *Service) syncEvents(ctx context.Context) error {
 				if err := s.repo.MarkEventSynced(ctx, event.ID, created.ID, created.UpdatedAt); err != nil {
 					errs = append(errs, fmt.Errorf("store recreated event %s mapping: %w", event.ID, err))
 				}
-			} else if err := s.repo.DeleteEventFromGoogle(ctx, event.ID, googleEvent.UpdatedAt); err != nil {
-				errs = append(errs, fmt.Errorf("apply Google deletion to event %s: %w", event.ID, err))
 			}
+			// A remote deletion does not delete the local event.
 			continue
 		}
 		if localChanged {
@@ -140,11 +134,6 @@ func (s *Service) syncEvents(ctx context.Context) error {
 				errs = append(errs, fmt.Errorf("mark event %s synced: %w", event.ID, err))
 			}
 			continue
-		}
-		if exists && changedOnGoogle(googleEvent.UpdatedAt, event.GoogleUpdatedAt) {
-			if err := s.repo.ApplyGoogleEvent(ctx, event.ID, googleEvent); err != nil {
-				errs = append(errs, fmt.Errorf("apply Google event %s: %w", googleID, err))
-			}
 		}
 	}
 	return errors.Join(errs...)
@@ -173,14 +162,17 @@ func (s *Service) syncTodos(ctx context.Context) error {
 			s.remoteHabitTasks[task.HabitEntryID] = task
 		}
 	}
-	claimed := make(map[string]bool)
 	var errs []error
 
 	for _, todo := range local {
 		if todo.GoogleTaskID == nil && todo.DeletedAt == nil {
 			if existing, ok := remoteByLocalID[todo.ID]; ok && !existing.Deleted {
-				claimed[existing.ID] = true
-				if err := s.repo.MarkTodoSynced(ctx, todo.ID, existing.ID, existing.UpdatedAt); err != nil {
+				updated, err := s.google.UpdateTask(ctx, existing.ID, todo)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("recover Google task for %s: %w", todo.ID, err))
+					continue
+				}
+				if err := s.repo.MarkTodoSynced(ctx, todo.ID, updated.ID, updated.UpdatedAt); err != nil {
 					errs = append(errs, fmt.Errorf("recover todo %s mapping: %w", todo.ID, err))
 				}
 				continue
@@ -190,7 +182,6 @@ func (s *Service) syncTodos(ctx context.Context) error {
 				errs = append(errs, fmt.Errorf("create Google task for %s: %w", todo.ID, err))
 				continue
 			}
-			claimed[created.ID] = true
 			if err := s.repo.MarkTodoSynced(ctx, todo.ID, created.ID, created.UpdatedAt); err != nil {
 				errs = append(errs, fmt.Errorf("store Google task mapping for %s: %w", todo.ID, err))
 			}
@@ -201,7 +192,6 @@ func (s *Service) syncTodos(ctx context.Context) error {
 		}
 
 		googleID := *todo.GoogleTaskID
-		claimed[googleID] = true
 		googleTask, exists := remoteByID[googleID]
 		if exists && !googleTask.Deleted && googleTask.TwoZeroID == "" {
 			if err := s.repo.DiscardImportedTodo(ctx, todo.ID); err != nil {
@@ -231,9 +221,8 @@ func (s *Service) syncTodos(ctx context.Context) error {
 				if err := s.repo.MarkTodoSynced(ctx, todo.ID, created.ID, created.UpdatedAt); err != nil {
 					errs = append(errs, fmt.Errorf("store recreated todo %s mapping: %w", todo.ID, err))
 				}
-			} else if err := s.repo.DeleteTodoFromGoogle(ctx, todo.ID, googleTask.UpdatedAt); err != nil {
-				errs = append(errs, fmt.Errorf("apply Google deletion to todo %s: %w", todo.ID, err))
 			}
+			// A remote deletion does not delete the local todo.
 			continue
 		}
 		if localChanged {
@@ -246,11 +235,6 @@ func (s *Service) syncTodos(ctx context.Context) error {
 				errs = append(errs, fmt.Errorf("mark todo %s synced: %w", todo.ID, err))
 			}
 			continue
-		}
-		if exists && changedOnGoogle(googleTask.UpdatedAt, todo.GoogleUpdatedAt) {
-			if err := s.repo.ApplyGoogleTask(ctx, todo.ID, googleTask); err != nil {
-				errs = append(errs, fmt.Errorf("apply Google task %s: %w", googleID, err))
-			}
 		}
 	}
 	return errors.Join(errs...)

@@ -2,6 +2,7 @@ package googlesync
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -149,7 +150,7 @@ func TestServiceCreatesGoogleResourcesAndHabitReceipt(t *testing.T) {
 	}
 }
 
-func TestServiceAppliesRemoteChangesWithoutImporting(t *testing.T) {
+func TestServiceIgnoresRemoteChangesAndNativeItems(t *testing.T) {
 	lastSync := time.Now().Add(-time.Minute)
 	lastGoogle := lastSync.Add(-time.Minute)
 	eventID, taskID := "google-event", "google-task"
@@ -169,7 +170,7 @@ func TestServiceAppliesRemoteChangesWithoutImporting(t *testing.T) {
 			{ID: "remote-event", Name: "Google-native", UpdatedAt: time.Now()},
 		},
 		tasks: []GoogleTask{
-			{ID: taskID, TwoZeroID: "todo-1", Name: "Changed remotely", UpdatedAt: time.Now()},
+			{ID: taskID, TwoZeroID: "todo-1", Name: "Changed remotely", IsCompleted: true, UpdatedAt: time.Now()},
 			{ID: "remote-task", Name: "Google-native", UpdatedAt: time.Now()},
 			{ID: "habit-existing", Name: "Walk", IsHabit: true, HabitEntryID: "entry-1", UpdatedAt: time.Now()},
 		},
@@ -178,11 +179,14 @@ func TestServiceAppliesRemoteChangesWithoutImporting(t *testing.T) {
 	if err := NewService(repo, api, time.Time{}).Sync(context.Background()); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if len(repo.appliedEvents) != 1 || repo.appliedEvents[0] != "event-1" {
-		t.Fatalf("remote change to a TwoZero event was not applied: applied=%v", repo.appliedEvents)
+	if len(repo.appliedEvents) != 0 {
+		t.Fatalf("Google edits must not change TwoZero events: applied=%v", repo.appliedEvents)
 	}
-	if len(repo.appliedTodos) != 1 || repo.appliedTodos[0] != "todo-1" {
-		t.Fatalf("remote change to a TwoZero todo was not applied: applied=%v", repo.appliedTodos)
+	if len(repo.appliedTodos) != 0 {
+		t.Fatalf("Google edits/completions must not change TwoZero todos: applied=%v", repo.appliedTodos)
+	}
+	if len(api.updatedEvents)+len(api.updatedTodos)+len(repo.markedEvents)+len(repo.markedTodos) != 0 {
+		t.Fatal("remote edits must not trigger local sync metadata writes or outbound echoes")
 	}
 	if len(repo.importedEvents) != 0 || len(repo.importedTodos) != 0 {
 		t.Fatalf("Google-native items must not be imported (WAB-188): events=%v todos=%v", repo.importedEvents, repo.importedTodos)
@@ -268,5 +272,67 @@ func TestServicePropagatesLocalDeletes(t *testing.T) {
 	}
 	if len(api.deletedTodos) != 1 || api.deletedTodos[0] != taskID || len(repo.clearedTodos) != 1 {
 		t.Fatalf("todo delete not propagated: remote=%v local=%v", api.deletedTodos, repo.clearedTodos)
+	}
+}
+
+// A Google deletion must never delete a TwoZero item. A subsequent local edit
+// still recreates its Google copy, using the local values.
+func TestServiceIgnoresRemoteDeletes(t *testing.T) {
+	for _, edited := range []bool{false, true} {
+		t.Run(fmt.Sprintf("localEdited=%t", edited), func(t *testing.T) {
+			lastSync := time.Now().Add(-time.Minute)
+			updatedAt := lastSync
+			if edited {
+				updatedAt = lastSync.Add(time.Second)
+			}
+			eventID, taskID := "google-event", "google-task"
+			repo := newFakeRepository()
+			repo.events = []LocalEvent{{ID: "event-1", Name: "Local event", GoogleEventID: &eventID, UpdatedAt: updatedAt, GoogleSyncedAt: &lastSync}}
+			repo.todos = []LocalTodo{{ID: "todo-1", Name: "Local todo", GoogleTaskID: &taskID, UpdatedAt: updatedAt, GoogleSyncedAt: &lastSync}}
+			api := &fakeGoogleAPI{
+				events: []CalendarEvent{{ID: eventID, Deleted: true, UpdatedAt: time.Now()}},
+				tasks:  []GoogleTask{{ID: taskID, Deleted: true, UpdatedAt: time.Now()}},
+			}
+			if err := NewService(repo, api, time.Time{}).Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if len(repo.clearedEvents)+len(repo.clearedTodos)+len(repo.appliedEvents)+len(repo.appliedTodos) != 0 {
+				t.Fatalf("Google deletions modified TwoZero: %+v", repo)
+			}
+			wantCreates := 0
+			if edited {
+				wantCreates = 1
+			}
+			if len(api.createdEvents) != wantCreates || len(api.createdTodos) != wantCreates {
+				t.Fatalf("only a new local edit should recreate the remote copy: events=%v todos=%v", api.createdEvents, api.createdTodos)
+			}
+			if edited && (api.createdEvents[0].Name != "Local event" || api.createdTodos[0].Name != "Local todo") {
+				t.Fatal("recreated copies must use TwoZero values")
+			}
+		})
+	}
+}
+
+// Recovery markers identify delivery receipts, not an authoritative remote
+// snapshot. An edit made after an interrupted create must still be pushed.
+func TestServicePushesLocalValuesWhenRecoveringMappings(t *testing.T) {
+	repo := newFakeRepository()
+	repo.events = []LocalEvent{{ID: "event-1", Name: "Local event", UpdatedAt: time.Now()}}
+	repo.todos = []LocalTodo{{ID: "todo-1", Name: "Local todo", UpdatedAt: time.Now()}}
+	api := &fakeGoogleAPI{
+		events: []CalendarEvent{{ID: "existing-event", TwoZeroID: "event-1", Name: "Old event"}},
+		tasks:  []GoogleTask{{ID: "existing-task", TwoZeroID: "todo-1", Name: "Old todo", IsCompleted: true}},
+	}
+	if err := NewService(repo, api, time.Time{}).Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(api.createdEvents)+len(api.createdTodos) != 0 {
+		t.Fatal("recovery duplicated resources")
+	}
+	if len(api.updatedEvents) != 1 || api.updatedEvents[0].Name != "Local event" || repo.markedEvents["event-1"] != "existing-event" {
+		t.Fatalf("recovery swallowed local event changes: updates=%v mappings=%v", api.updatedEvents, repo.markedEvents)
+	}
+	if len(api.updatedTodos) != 1 || api.updatedTodos[0].Name != "Local todo" || api.updatedTodos[0].IsCompleted || repo.markedTodos["todo-1"] != "existing-task" {
+		t.Fatalf("recovery swallowed local todo changes: updates=%v mappings=%v", api.updatedTodos, repo.markedTodos)
 	}
 }
