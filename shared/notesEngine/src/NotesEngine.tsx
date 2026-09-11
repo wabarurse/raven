@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { MarkdownEditor, EditorErrorBoundary, createThemeStyles } from 'strata-editor'
 import type { MarkdownEditorHandle } from 'strata-editor'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { selectAll } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { Decoration, keymap, WidgetType, ViewPlugin, EditorView } from '@codemirror/view'
-import type { DecorationSet } from '@codemirror/view'
+import type { DecorationSet, KeyBinding } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
 import type { Extension } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
@@ -19,6 +20,12 @@ import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
 import { markdownLinkExtension } from './linkExtension'
+
+// strata already binds Mod-a inside the editor. The desktop can also route
+// select-all here when the note is open but focus is on non-editable app chrome.
+export const noteSelectAllKeymap: KeyBinding[] = [
+  { key: 'Mod-a', run: selectAll, scope: 'note' },
+]
 
 function exitCodeBlock(view: EditorView): boolean {
   const pos = view.state.selection.main.head
@@ -311,6 +318,7 @@ function NotesEngineInner({ noteId, initialContent, extensions }: NotesEnginePro
       keymap.of([
         ...closeBracketsKeymap,
         ...searchKeymap,
+        ...noteSelectAllKeymap,
         // WAB-122: Cmd/Ctrl+L inserts / toggles a `- [ ]` task checkbox.
         ...taskListKeymap,
         { key: 'Escape', run: exitCodeBlock },

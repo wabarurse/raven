@@ -6,6 +6,7 @@ import { useLinks, useLinksForEntity, useCreateLink } from '../hooks/useLinks'
 import { noteLabel } from './legacyWikiLinks'
 import { useAppState } from '../lib/appState'
 import { wikiLinkExtension } from './wikiLinkExtension'
+import { noteSelectAll } from './noteSelectAll'
 
 export type NotesEngineProps = SharedNotesEngineProps & { onNavigateToNote: (id: string) => void }
 
@@ -24,7 +25,7 @@ export function NotesEngine(props: NotesEngineProps) {
     .sort((first, second) => compareByDegree(degrees, first, second))
   const current = useRef({ targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity })
   current.current = { targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity }
-  const extensions = useMemo(() => [props.extensions ?? [], wikiLinkExtension({
+  const extensions = useMemo(() => [props.extensions ?? [], noteSelectAll, wikiLinkExtension({
     targets: () => current.current.targets,
     create: async (name) => {
       const note = await current.current.createNote.mutateAsync({ content: name })
