@@ -170,13 +170,6 @@ export function markdownToHtml(md: string): string {
   return out.join('\n')
 }
 
-// First non-empty line, stripped of a leading heading marker: used as the document
-// title and to derive the default filename.
-function noteTitle(content: string): string {
-  const first = content.split('\n').find((l) => l.trim()) ?? ''
-  return first.replace(/^#+\s*/, '').trim().slice(0, 80) || 'Untitled note'
-}
-
 function sanitizeFileName(name: string): string {
   return (
     name
@@ -188,7 +181,7 @@ function sanitizeFileName(name: string): string {
 }
 
 export function buildNoteHtml(note: Note): string {
-  const title = noteTitle(note.content)
+  const title = note.title
   const body = markdownToHtml(note.content)
 
   return `<!doctype html>
@@ -239,7 +232,7 @@ export async function exportNotePdf(note: Note): Promise<void> {
   }
 
   const html = buildNoteHtml(note)
-  const fileName = `${sanitizeFileName(noteTitle(note.content))}.pdf`
+  const fileName = `${sanitizeFileName(note.title)}.pdf`
 
   try {
     const result = await window.pdf.exportNote(html, fileName)

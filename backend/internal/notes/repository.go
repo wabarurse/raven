@@ -27,11 +27,11 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const noteColumns = "id, content, is_pinned, created_at, updated_at"
+const noteColumns = "id, title, content, is_pinned, created_at, updated_at"
 
 func scanNote(row pgx.Row) (Note, error) {
 	var n Note
-	err := row.Scan(&n.ID, &n.Content, &n.IsPinned, &n.CreatedAt, &n.UpdatedAt)
+	err := row.Scan(&n.ID, &n.Title, &n.Content, &n.IsPinned, &n.CreatedAt, &n.UpdatedAt)
 	return n, err
 }
 
@@ -63,10 +63,10 @@ func (r *pgRepository) List(ctx context.Context) ([]Note, error) {
 
 func (r *pgRepository) Create(ctx context.Context, params CreateParams) (Note, error) {
 	n, err := scanNote(r.pool.QueryRow(ctx, `
-		INSERT INTO notes (content, is_pinned)
-		VALUES ($1, $2)
+		INSERT INTO notes (title, content, is_pinned)
+		VALUES ($1, $2, $3)
 		RETURNING `+noteColumns,
-		params.Content, params.IsPinned,
+		params.Title, params.Content, params.IsPinned,
 	))
 	if err != nil {
 		return Note{}, shared.DBError(err)

@@ -9,7 +9,6 @@ import {
   useRestoreNote,
   useHardDeleteNote,
 } from '../../hooks/useNotes'
-import { noteLabel } from '../../components/legacyWikiLinks'
 import { EntityListItem } from '../../components/EntityListItem'
 import {
   DropdownMenu,
@@ -24,11 +23,6 @@ import type { Note } from '../../lib/api/types'
 type Props = {
   selectedNoteId: string | undefined
   onSelect: (id: string) => void
-}
-
-function excerpt(content: string) {
-  const first = noteLabel(content)
-  return first.replace(/^#+\s*/, '').slice(0, 60) || 'Empty note'
 }
 
 export function NotesList({ selectedNoteId, onSelect }: Props) {
@@ -68,7 +62,7 @@ export function NotesList({ selectedNoteId, onSelect }: Props) {
           {trashed.map((note) => (
             <EntityListItem
               key={note.id}
-              title={excerpt(note.content)}
+              title={note.title}
               subtitle={`Trashed ${formatDate(note.updatedAt)}`}
               selected={false}
               onSelect={() => {}}
@@ -126,7 +120,7 @@ export function NotesList({ selectedNoteId, onSelect }: Props) {
         {notes.map((note) => (
           <EntityListItem
             key={note.id}
-            title={excerpt(note.content)}
+            title={note.title}
             subtitle={formatDate(note.updatedAt)}
             selected={selectedNoteId === note.id}
             onSelect={() => onSelect(note.id)}

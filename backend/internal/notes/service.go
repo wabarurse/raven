@@ -11,6 +11,7 @@ import (
 // Note is the API DTO.
 type Note struct {
 	ID        string    `json:"id"`
+	Title     string    `json:"title"`
 	Content   string    `json:"content"`
 	IsPinned  bool      `json:"isPinned"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -19,12 +20,14 @@ type Note struct {
 
 // CreateParams holds validated inputs for creating a note.
 type CreateParams struct {
+	Title    *string
 	Content  string
 	IsPinned bool
 }
 
 // patchAllowList maps permitted JSON keys to their exact column names.
 var patchAllowList = map[string]string{
+	"title":     "title",
 	"content":   "content",
 	"is_pinned": "is_pinned",
 }
@@ -53,6 +56,11 @@ func (s *service) List(ctx context.Context) ([]Note, error) {
 func (s *service) Create(ctx context.Context, body map[string]json.RawMessage) (Note, error) {
 	params := CreateParams{Content: ""}
 
+	if raw, ok := body["title"]; ok {
+		if err := json.Unmarshal(raw, &params.Title); err != nil {
+			return Note{}, shared.Validation("title must be a string or null")
+		}
+	}
 	if raw, ok := body["content"]; ok {
 		var v string
 		if err := json.Unmarshal(raw, &v); err == nil {
@@ -80,6 +88,15 @@ func (s *service) Update(ctx context.Context, id string, body map[string]json.Ra
 	for jsonKey, col := range patchAllowList {
 		raw, ok := body[jsonKey]
 		if !ok {
+			continue
+		}
+		if jsonKey == "title" {
+			var title *string
+			if err := json.Unmarshal(raw, &title); err != nil {
+				return Note{}, shared.Validation("title must be a string or null")
+			}
+			setClauses = append(setClauses, col)
+			args = append(args, title)
 			continue
 		}
 		var v any

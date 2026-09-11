@@ -1,14 +1,34 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, FileDown } from 'lucide-react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
 import { FeatureShell } from '../../components/FeatureShell'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
-import { useNotes } from '../../hooks/useNotes'
+import { useNotes, useUpdateNote } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
 import { useLegacyWikiLinks } from '../../hooks/useLegacyWikiLinks'
 import { useAppState } from '../../lib/appState'
+
+function NoteTitle({ id, title }: { id: string; title: string }) {
+  const [draft, setDraft] = useState(title)
+  const [editing, setEditing] = useState(false)
+  const update = useUpdateNote()
+  useEffect(() => { if (!editing) setDraft(title) }, [title, editing])
+  return <input
+    aria-label="Note title"
+    className="mb-5 w-full bg-transparent text-2xl font-semibold text-neutral-100 outline-none placeholder:text-neutral-600"
+    value={draft}
+    placeholder="Note title"
+    onFocus={() => setEditing(true)}
+    onChange={event => setDraft(event.target.value)}
+    onBlur={() => {
+      if (draft !== title) update.mutate({ id, body: { title: draft } })
+      setEditing(false)
+    }}
+    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
+  />
+}
 
 export function NoteScreen() {
   const migration = useLegacyWikiLinks()
@@ -77,6 +97,7 @@ export function NoteScreen() {
             <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
               <div className="note-scroll-container flex-1 overflow-y-auto">
                 <div className="px-6 py-6">
+                  <NoteTitle key={selectedNote.id} id={selectedNote.id} title={selectedNote.title} />
                   <NotesEngine
                     noteId={selectedNote.id}
                     initialContent={selectedNote.content}

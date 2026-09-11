@@ -270,6 +270,15 @@ func (s *service) Update(ctx context.Context, id string, body map[string]json.Ra
 		if !ok {
 			continue
 		}
+		if jsonKey == "title" {
+			var title *string
+			if err := json.Unmarshal(raw, &title); err != nil {
+				return Hnote{}, shared.Validation("title must be a string or null")
+			}
+			setClauses = append(setClauses, col)
+			args = append(args, title)
+			continue
+		}
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
 			continue

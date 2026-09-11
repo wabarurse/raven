@@ -61,7 +61,7 @@ function GraphContent() {
       ...notes.map((note) => ({
         type: 'note' as const,
         id: note.id,
-        label: note.content.slice(0, 60) || 'Empty note',
+        label: note.title,
       })),
       ...hnotes.map((hnote) => ({
         type: 'hnote' as const,

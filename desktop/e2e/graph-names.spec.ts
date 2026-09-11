@@ -74,10 +74,13 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   const editor = page.locator('.cm-content')
   for (const label of [isolated, name, source]) {
     await page.getByRole('button', { name: '+ New' }).click()
+    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue(/^new note \(\d+\)$/)
+    await page.getByRole('textbox', { name: 'Note title' }).fill(label)
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
     await editor.click()
     await page.keyboard.type(label)
     await expect.poll(() => page.evaluate(async (content) => {
-      const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [content])
+      const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ? AND title = ?', [content, content])
       return rows.length
     }, label)).toBe(1)
   }

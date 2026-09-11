@@ -33,7 +33,7 @@ export function useNote(id: string | undefined) {
 export function useCreateNote() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { content?: string; is_pinned?: boolean }) => repo.createNote(body),
+    mutationFn: (body: { title?: string | null; content?: string; is_pinned?: boolean }) => repo.createNote(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: noteKeys.all })
       kickPush()
@@ -44,7 +44,7 @@ export function useCreateNote() {
 export function useUpdateNote() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { content?: string; is_pinned?: boolean } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { title?: string | null; content?: string; is_pinned?: boolean } }) =>
       repo.updateNote(id, body),
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: noteKeys.all })

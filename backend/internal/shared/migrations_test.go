@@ -137,7 +137,7 @@ func TestPurgeGoogleImportsMigration(t *testing.T) {
 		}
 	}
 
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(12); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
 	version, dirty, err := m.Version()
@@ -180,5 +180,64 @@ func TestPurgeGoogleImportsMigration(t *testing.T) {
 	}
 	if version, _, _ := m.Version(); version != 11 {
 		t.Fatalf("expected version 11 after stepping down, got %d", version)
+	}
+}
+
+func TestNoteTitlesMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(12); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO notes (content) VALUES ('# Keep body'), ('')`,
+		`INSERT INTO hnotes (title) VALUES ('Named sketchbook'), (NULL), ('   '), ('new hnote (1)')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var before string
+	if err := db.QueryRow(`SELECT updated_at::text FROM notes WHERE content = '# Keep body'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"notes", "hnotes"} {
+		var blank int
+		if err := db.QueryRow("SELECT count(*) FROM " + table + " WHERE title IS NULL OR btrim(title) = ''").Scan(&blank); err != nil {
+			t.Fatal(err)
+		}
+		if blank != 0 {
+			t.Fatalf("%s still has %d unnamed rows", table, blank)
+		}
+		var title string
+		if err := db.QueryRow("INSERT INTO " + table + " DEFAULT VALUES RETURNING title").Scan(&title); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(title, "new ") {
+			t.Fatalf("missing numbered default: %q", title)
+		}
+	}
+	var body, title, updatedAt string
+	if err := db.QueryRow(`SELECT content, title, updated_at::text FROM notes WHERE content = '# Keep body'`).Scan(&body, &title, &updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if updatedAt != before {
+		t.Fatal("metadata backfill must not overwrite the LWW edit clock")
+	}
+	if body != "# Keep body" || title == body {
+		t.Fatalf("body/title coupled: %q / %q", body, title)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT count(*) FROM hnotes WHERE title = 'Named sketchbook'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("lost named Hnote: %d / %v", count, err)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatal(err)
 	}
 }

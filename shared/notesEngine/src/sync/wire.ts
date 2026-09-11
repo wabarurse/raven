@@ -3,6 +3,7 @@
 
 export type SyncNoteWire = {
   id: string
+  title: string
   content: string
   isPinned: boolean
   isDeleted: boolean

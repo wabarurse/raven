@@ -6,6 +6,7 @@ import type { PushRequest, PushResponse, SyncFilePushWire, SyncNoteWire } from '
 
 type DirtyNote = {
   id: string
+  title: string
   content: string
   is_pinned: number
   is_deleted: number
@@ -79,6 +80,7 @@ async function doPush(): Promise<boolean> {
       notes: notes.map(
         (n): SyncNoteWire => ({
           id: n.id,
+          title: n.title,
           content: n.content,
           isPinned: n.is_pinned === 1,
           isDeleted: n.is_deleted === 1,

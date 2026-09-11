@@ -1,3 +1,4 @@
+import { nextTitleSql } from './titles'
 import type { FileAsset, Note } from '../types'
 import { getBaseUrl, getBlobs, getSql, newUUID, nowISO } from './adapter'
 
@@ -10,6 +11,7 @@ import { getBaseUrl, getBlobs, getSql, newUUID, nowISO } from './adapter'
 
 type NoteRow = {
   id: string
+  title: string
   content: string
   is_pinned: number
   is_deleted: number
@@ -34,6 +36,7 @@ type FileRow = {
 function toNote(row: NoteRow): Note {
   return {
     id: row.id,
+    title: row.title,
     content: row.content,
     isPinned: row.is_pinned === 1,
     createdAt: row.created_at,
@@ -83,22 +86,26 @@ export async function getNote(id: string): Promise<Note | null> {
   return row ? toNote(row) : null
 }
 
-export async function createNote(body: { content?: string; is_pinned?: boolean }): Promise<Note> {
+export async function createNote(body: { title?: string | null; content?: string; is_pinned?: boolean }): Promise<Note> {
   const id = newUUID()
   const ts = nowISO()
   await getSql().run(
-    'INSERT INTO notes (id, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, ?, ?, 1)',
-    [id, body.content ?? '', body.is_pinned ? 1 : 0, ts, ts],
+    `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, COALESCE(?, ${nextTitleSql('note')}), ?, ?, 0, ?, ?, 1)`,
+    [id, body.title?.trim() || null, body.content ?? '', body.is_pinned ? 1 : 0, ts, ts],
   )
   return (await getNote(id))!
 }
 
 export async function updateNote(
   id: string,
-  body: { content?: string; is_pinned?: boolean },
+  body: { title?: string | null; content?: string; is_pinned?: boolean },
 ): Promise<Note | null> {
   const sets: string[] = []
-  const args: (string | number)[] = []
+  const args: (string | number | null)[] = []
+  if (body.title !== undefined) {
+    sets.push(`title = COALESCE(?, ${nextTitleSql('note')})`)
+    args.push(body.title?.trim() || null)
+  }
   if ('content' in body && body.content !== undefined) {
     sets.push('content = ?')
     args.push(body.content)
