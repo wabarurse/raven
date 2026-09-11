@@ -150,7 +150,7 @@ function GraphContent() {
 
       {graph.nodes.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Text style={styles.empty}>No items yet. Create an item to get started.</Text>
+          <Text style={styles.empty}>No linked items yet. Link items to see them in the graph.</Text>
         </View>
       ) : (
         <View style={styles.graph}>
