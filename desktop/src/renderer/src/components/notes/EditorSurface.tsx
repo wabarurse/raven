@@ -17,6 +17,7 @@ import { noteEmbedExtension } from './noteEmbeds'
 import { referenceDecorations } from './referenceDecorations'
 import { markdownLinkExtension } from '@notes-engine/linkExtension'
 import { editableTableExtension } from './editableTables'
+import { Bold, Italic, Strikethrough, Highlighter, Heading2, Quote, Code, FileCode, List, ListOrdered, ListTodo, Link2, ExternalLink, SquarePlus, Undo2, Redo2, Search } from 'lucide-react'
 import './notes.css'
 
 export type EditorPosition = { anchor: number; head: number; scrollTop: number }
@@ -186,11 +187,11 @@ export function EditorSurface(props: Props) {
   useEffect(() => { viewRef.current?.dispatch({ effects: extras.current.reconfigure(props.extensions ?? []) }) }, [props.extensions])
   useEffect(() => { viewRef.current?.dispatch({}) }, [props.notes])
   const run = (name: keyof typeof editorCommands) => { const view = viewRef.current; if (view) { editorCommands[name](view); view.focus() } }
-  return <div className={'notes-surface notes-theme-' + (props.theme ?? 'dark')} style={createThemeStyles({ mode: props.theme ?? 'dark' }) as React.CSSProperties}>
+  return <div className={'notes-surface notes-theme-' + (props.theme ?? 'dark')} data-mode={props.mode} style={createThemeStyles({ mode: props.theme ?? 'dark', colors: { background: props.theme === 'light' ? '#fff' : '#1e1e1e', foreground: props.theme === 'light' ? '#222' : '#dadada', lineHighlight: 'transparent', selection: '#6c4db755' }, callouts: { info: { background: '#1b2638', border: 'transparent', header: '#448aff' } }, syntax: { code: props.theme === 'light' ? '#444' : '#ccc', highlightBackground: '#a1842055', link: '#a88bfa', listMarker: '#999', heading: props.theme === 'light' ? '#222' : '#dadada', codeBackground: props.theme === 'light' ? '#f2f2f2' : '#262626' } }) as React.CSSProperties}>
     {error && <p role="alert">{error}</p>}
-    {props.toolbar !== false && <div className="notes-formatting" role="toolbar" aria-label="Formatting">
-      {([['bold', 'Bold', 'B'], ['italic', 'Italic', 'I'], ['strike', 'Strikethrough', 'S'], ['highlight', 'Highlight', 'H'], ['heading', 'Heading', 'H₂'], ['quote', 'Quote', '❝'], ['code', 'Inline code', '</>'], ['fence', 'Code block', '{ }'], ['bullet', 'Bullet list', '•'], ['ordered', 'Numbered list', '1.'], ['task', 'Checklist', '☑'], ['wiki', 'Internal link', '[[ ]]'], ['link', 'Web link', '↗'], ['callout', 'Callout', '▣'], ['undo', 'Undo', '↶'], ['redo', 'Redo', '↷'], ['find', 'Find in note', '⌕']] as const).map(([name, label, icon]) =>
-        <button key={name} title={label} aria-label={label} disabled={props.mode === 'read' && name !== 'find'} onMouseDown={e => e.preventDefault()} onClick={() => run(name)}>{icon}</button>)}
+    {props.toolbar !== false && props.mode !== 'read' && <div className="notes-formatting" role="toolbar" aria-label="Formatting">
+      {([['undo', 'Undo', Undo2], ['redo', 'Redo', Redo2], ['task', 'Checklist', ListTodo], ['wiki', 'Internal link', Link2], ['heading', 'Heading', Heading2], ['bold', 'Bold', Bold], ['italic', 'Italic', Italic], ['strike', 'Strikethrough', Strikethrough], ['highlight', 'Highlight', Highlighter], ['quote', 'Quote', Quote], ['code', 'Inline code', Code], ['fence', 'Code block', FileCode], ['bullet', 'Bullet list', List], ['ordered', 'Numbered list', ListOrdered], ['link', 'Web link', ExternalLink], ['callout', 'Callout', SquarePlus], ['find', 'Find in note', Search]] as const).map(([name, label, Icon]) =>
+        <button key={name} title={label} aria-label={label} disabled={props.mode === 'read' && name !== 'find'} onMouseDown={e => e.preventDefault()} onClick={() => run(name)}><Icon size={18} strokeWidth={1.7} /></button>)}
     </div>}
     <div ref={container} className="notes-editor" />
   </div>

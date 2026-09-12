@@ -24,6 +24,10 @@ The audit found a split source/preview mobile editor, unsupported Obsidian forma
 
 This document replaces the earlier broad desktop inventory. **Canvas, Bases, community plugins, plugin APIs, Publish, Obsidian Sync interoperability, CLI, audio recording, and service/ecosystem replication are outside this plan.** Core does not mean every item Obsidian calls a “core plugin.” Preserve TwoZero's all-in-one navigation and local-first SQLite architecture; replicating Obsidian's filesystem/vault architecture is not a prerequisite for this scope.
 
+## Visual follow-up
+
+The user rejected the first implementation’s appearance. The [visual refinement record](2026-09-12-obsidian-visual-refinement.md) documents the second Computer Use comparison and changes to the actual app shell, editor styling, file explorer, quick switcher, graph controls and mobile navigation. Its verification supersedes the earlier appearance check below.
+
 ## Implementation record — 2026-09-12
 
 The core upgrade is implemented in the checkout. This does **not** attest the older installed iPhone binary or establish pixel-for-pixel Obsidian equivalence. The original comparison below remains a record of the starting point.

@@ -43,4 +43,4 @@ export function Graph(props: GraphProps) {
     </View>}
   </View>
 }
-const styles = StyleSheet.create({ container: { flex: 1, backgroundColor: '#0a0a0a' }, overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: '#0a0a0a' }, text: { color: '#d4d4d4' }, button: { padding: 14, backgroundColor: '#262626', borderRadius: 8 } })
+const styles = StyleSheet.create({ container: { flex: 1, backgroundColor: '#1e1e1e' }, overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: '#1e1e1e' }, text: { color: '#d4d4d4' }, button: { padding: 14, backgroundColor: '#262626', borderRadius: 8 } })

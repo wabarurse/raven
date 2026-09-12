@@ -5,7 +5,8 @@ import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote } from '@n
 import { closeNote, openNote, parseWorkspace, travelNote } from '@notes-engine/workspace'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
-import { FeatureShell } from '../../components/FeatureShell'
+import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, List, MoreHorizontal, Network, PanelLeftOpen, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes, useUpdateNote } from '../../hooks/useNotes'
 import { useLinksForEntity } from '../../hooks/useLinks'
@@ -17,14 +18,14 @@ const WORKSPACE_KEY = 'twozero.notes.workspace'
 function readJson<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 
 function NoteTitle({ id, title, beforeSave }: { id: string; title: string; beforeSave: () => Promise<void> }) {
-  const [draft, setDraft] = useState(title)
+  const [draft, setDraft] = useState(title.split('/').at(-1) ?? title)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const update = useUpdateNote()
-  useEffect(() => { if (!editing) setDraft(title) }, [title, editing])
-  return <><input aria-label="Note title" className="w-full bg-transparent px-6 pt-5 pb-3 text-2xl font-semibold outline-none"
+  useEffect(() => { if (!editing) setDraft(title.split('/').at(-1) ?? title) }, [title, editing])
+  return <><input aria-label="Note title" className="knowledge-note-title"
     value={draft} placeholder="Note title" onFocus={() => setEditing(true)} onChange={event => setDraft(event.target.value)}
-    onBlur={async () => { try { if (draft !== title) { await beforeSave(); await update.mutateAsync({ id, body: { title: draft } }) }; setEditing(false); setError('') } catch { setError('Could not rename this note. Please retry.') } }}
+    onBlur={async () => { try { const renamed = (title.includes('/') ? title.slice(0, title.lastIndexOf('/') + 1) : '') + draft; if (renamed !== title) { await beforeSave(); await update.mutateAsync({ id, body: { title: renamed } }) }; setEditing(false); setError('') } catch { setError('Could not rename this note. Please retry.') } }}
     onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />{error && <p role="alert" className="px-6 text-sm text-red-300">{error}</p>}</>
 }
 
@@ -36,11 +37,16 @@ export function NoteScreen() {
   const [modes, setModes] = useState<Record<string, EditorMode>>(() => readJson('twozero.notes.modes', {}))
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('twozero.notes.theme') === 'light' ? 'light' : 'dark')
   const [inspector, setInspector] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(true)
+  const [formatting, setFormatting] = useState(false)
   const [split, setSplit] = useState<string | undefined>()
   const [quick, setQuick] = useState(false)
   const [query, setQuery] = useState('')
+  const [quickIndex, setQuickIndex] = useState(0)
+  useEffect(() => setQuickIndex(0), [query, quick])
   const [error, setError] = useState('')
   const mainHandle = useRef<EditorSurfaceHandle | null>(null)
+  const splitHandle = useRef<EditorSurfaceHandle | null>(null)
   const flush = useRef<() => Promise<void>>(async () => {})
   const splitFlush = useRef<() => Promise<void>>(async () => {})
   const flushAll = () => Promise.all([flush.current(), splitFlush.current()]).then(() => {})
@@ -93,48 +99,60 @@ export function NoteScreen() {
     const note = notes.find(n => n.id === id)
     if (!note) return null
     const mode = modes[id] ?? 'live'
-    return <div className="flex min-w-0 min-h-0 flex-1 flex-col" style={{ background: theme === 'dark' ? '#1e1e24' : '#fff', color: theme === 'dark' ? '#e5e5e5' : '#24242b' }}>
-      <div className="flex items-center gap-2 border-b border-neutral-700/40 px-3 py-2 text-xs">
-        {secondary && <select aria-label="Split note" className="min-w-0 flex-1 bg-transparent" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select>}
-        <select aria-label={secondary ? 'Split view mode' : 'View mode'} className="rounded border border-neutral-600/50 bg-transparent p-1" value={mode} onChange={e => changeMode(id, e.target.value as EditorMode)}>
-          <option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option>
-        </select>
-        {secondary && <button onClick={() => { void splitFlush.current(); setSplit(undefined) }}>Close split</button>}
+    return <div className="knowledge-note-pane">
+      <div className="knowledge-note-navigation">
+        {!secondary && <><button className="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onClick={() => travel('back')}><ArrowLeft size={16} /></button><button className="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onClick={() => travel('forward')}><ArrowRight size={16} /></button></>}
+        {secondary ? <select aria-label="Split note" className="knowledge-breadcrumb" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select> : <span className="knowledge-breadcrumb">{note.title.includes('/') && <span>{note.title.slice(0, note.title.lastIndexOf('/'))} / </span>}{note.title.split('/').at(-1)}</span>}
+        <button className="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onClick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>{mode === 'read' ? <FileText size={17} /> : <BookOpen size={17} />}</button>
+        <DropdownMenu><DropdownMenuTrigger className="knowledge-icon" aria-label={secondary ? 'Split note options' : 'Note options'} title="More options"><MoreHorizontal size={18} /></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="knowledge-menu">
+            <label className="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onChange={e => changeMode(id, e.target.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
+            <DropdownMenuItem onSelect={() => setFormatting(!formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</DropdownMenuItem>
+            <DropdownMenuItem disabled={notes.length < 2} onSelect={() => setSplit(split ? undefined : notes.find(n => n.id !== selectedNoteId)?.id)}>Split right</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { setQuick(true); setQuery('') }}><Search size={15} />Quick switcher</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={openGraph}><Network size={15} />Open local graph</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setInspector(!inspector)}><List size={15} />Outline & links</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle).current?.view.state.doc.toString() ?? note.content }, notes)) }}>Export PDF</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {secondary && <button className="knowledge-icon" aria-label="Close split" onClick={() => { void splitFlush.current(); setSplit(undefined) }}><X size={16} /></button>}
       </div>
       <NoteTitle key={id} id={id} title={note.title} beforeSave={flushAll} />
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container flex min-h-0 flex-1 flex-col">
-          <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} onModeChange={next => changeMode(id, next)}
+          <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next) => setSplit(next) : navigate}
-            onReady={(handle, save) => { if (secondary) splitFlush.current = save; else { mainHandle.current = handle; flush.current = save; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } } }} />
+            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle }; if (!secondary) { mainHandle.current = handle; flush.current = save; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } } }} />
         </div>
       </ErrorBoundary>
     </div>
   }
 
-  return <FeatureShell list={<NotesList selectedNoteId={selectedNoteId} onSelect={navigate} />}>
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-neutral-800 px-3 py-2 text-xs text-neutral-300">
-        <button onClick={() => travel('back')} disabled={!workspace.back.length} className="rounded px-2 py-1 disabled:opacity-30">Back</button>
-        <button onClick={() => travel('forward')} disabled={!workspace.forward.length} className="rounded px-2 py-1 disabled:opacity-30">Forward</button>
-        <button onClick={() => { setQuick(true); setQuery('') }} className="rounded px-2 py-1">Quick switcher</button>
-        <button onClick={() => setSplit(split ? undefined : notes.find(n => n.id !== selectedNoteId)?.id)} disabled={notes.length < 2} className="rounded px-2 py-1 disabled:opacity-30">Split right</button>
-        <button onClick={() => setInspector(!inspector)} aria-pressed={inspector} className="rounded px-2 py-1">Outline & links</button>
-        <button onClick={openGraph} className="rounded px-2 py-1">Local graph</button>
-        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded px-2 py-1">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
-        {selectedNote && <button onClick={async () => { await flush.current(); await exportNotePdf({ ...selectedNote, content: mainHandle.current?.view.state.doc.toString() ?? selectedNote.content }, notes) }} className="ml-auto rounded px-2 py-1">Export PDF</button>}
-      </div>
-      <div className="flex shrink-0 overflow-x-auto border-b border-neutral-800" role="tablist" aria-label="Open notes">
-        {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} className={'flex items-center border-r border-neutral-800 text-xs ' + (note.id === selectedNoteId ? 'bg-neutral-800 text-neutral-100' : 'text-neutral-400')}>
-          <button role="tab" aria-selected={note.id === selectedNoteId} onClick={() => navigate(note.id)} className="max-w-48 truncate px-3 py-2">{note.title}</button>
-          <button aria-label={'Close ' + note.title} onClick={() => { void flush.current(); setWorkspace(w => closeNote(w, note.id)) }} className="px-2 py-2">×</button>
-        </div>)}
+  return <div className={'knowledge-workspace knowledge-theme-' + theme}>
+    {filesOpen && <NotesList selectedNoteId={selectedNoteId} onSelect={navigate} onCollapse={() => setFilesOpen(false)} />}
+    <div className="knowledge-main">
+      <div className="knowledge-tab-bar">
+        {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
+        <div className="knowledge-tabs" role="tablist" aria-label="Open notes">
+          {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} className={'knowledge-tab ' + (note.id === selectedNoteId ? 'is-active' : '')}>
+            <button role="tab" aria-selected={note.id === selectedNoteId} onClick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
+            <button aria-label={'Close ' + note.title} className="knowledge-tab-close" onClick={() => { void flush.current(); setWorkspace(w => closeNote(w, note.id)) }}><X size={13} /></button>
+          </div>)}
+        </div>
+        <button className="knowledge-icon" aria-label="New tab" title="New note in a tab" onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}><Plus size={18} /></button>
+        <button className="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onClick={() => { setQuick(true); setQuery('') }}><ChevronDown size={16} /></button>
+        <div className="knowledge-tab-space" />
+        <button className="knowledge-icon" aria-label="Local graph" title="Local graph" onClick={openGraph}><Network size={17} /></button>
+        <button className="knowledge-icon" aria-label="Outline & links" title="Toggle right sidebar" aria-pressed={inspector} onClick={() => setInspector(!inspector)}><PanelRightClose size={17} /></button>
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {selectedNote ? renderEditor(selectedNote.id) : <div className="flex flex-1 items-center justify-center text-sm text-neutral-500">Select a note or create one</div>}
+        {selectedNote ? renderEditor(selectedNote.id) : <div className="knowledge-empty"><FileText size={40} strokeWidth={1} /><h2>No file is open</h2><button onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}>Create a new note</button><button onClick={() => { setQuick(true); setQuery('') }}>Open a note <kbd>⌘ O</kbd></button></div>}
         {split && split !== selectedNoteId && <div className="flex min-w-0 flex-1 border-l border-neutral-700">{renderEditor(split, true)}</div>}
-        {inspector && selectedNote && <aside aria-label="Note inspector" className="w-64 shrink-0 overflow-y-auto border-l border-neutral-800 p-4 text-xs text-neutral-400">
+        {inspector && selectedNote && <aside aria-label="Note inspector" className="knowledge-inspector">
           <h3 className="mb-2 font-semibold text-neutral-200">Outline</h3>
           {(index.metadata.get(selectedNote.id)?.headings ?? []).map(h => <button key={h.from} className="block w-full py-1.5 text-left hover:text-neutral-100" style={{ paddingLeft: (h.level - 1) * 10 }} onClick={() => mainHandle.current?.jump(h.from)}>{h.title}</button>)}
           <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Tags</h3><p>{index.metadata.get(selectedNote.id)?.tags.map(t => '#' + t).join(' ') || 'No tags'}</p>
@@ -152,14 +170,20 @@ export function NoteScreen() {
           {(related.data ?? []).map(link => { const id = link.entityAId === selectedNote.id ? link.entityBId : link.entityAId; const note = notes.find(n => n.id === id); return <button key={link.id} onClick={() => note && navigate(note.id)} className="block py-1">{note?.title ?? id.slice(0, 8)}</button> })}
         </aside>}
       </div>
+      <footer className="knowledge-status"><span>{selectedNote ? index.references.filter(ref => ref.targetId === selectedNote.id).length : 0} backlinks</span><span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span><span>{selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0} words</span><span>{selectedNote?.content.length ?? 0} characters</span></footer>
     </div>
-    {quick && <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-24" onMouseDown={() => setQuick(false)}>
-      <div role="dialog" aria-label="Quick switcher" className="w-[min(560px,90vw)] rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-neutral-200 shadow-2xl" onMouseDown={e => e.stopPropagation()}>
-        <input aria-label="Find or create a note" autoFocus value={query} onChange={e => setQuery(e.target.value)} className="w-full border-b border-neutral-700 bg-transparent p-3 outline-none" placeholder="Find or create a note…" onKeyDown={e => { if (e.key === 'Enter') { const first = quickSwitchNotes(index, query)[0]; if (first) { navigate(first.id); setQuick(false) } } }} />
-        <div className="max-h-80 overflow-y-auto">{quickSwitchNotes(index, query).slice(0, 50).map(note => <button key={note.id} className="block w-full rounded p-3 text-left hover:bg-neutral-800" onClick={() => { navigate(note.id); setQuick(false) }}>{note.title}</button>)}</div>
-        {query.trim() && <button className="w-full border-t border-neutral-700 p-3 text-left text-violet-300" onClick={async () => { try { const note = await create.mutateAsync({ title: query }); navigate(note.id); setQuick(false) } catch { setError('Could not create note. Please retry.') } }}>Create “{query}”</button>}
+    {quick && <div className="knowledge-quick-backdrop" onMouseDown={() => setQuick(false)}>
+      <div role="dialog" aria-label="Quick switcher" className="knowledge-quick" onMouseDown={e => e.stopPropagation()}>
+        <div className="knowledge-quick-input"><input aria-label="Find or create a note" role="combobox" aria-expanded="true" aria-controls="note-suggestions" aria-activedescendant={'note-suggestion-' + quickIndex} autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Find or create a note..." onKeyDown={e => {
+          const results = quickSwitchNotes(index, query).slice(0, 50)
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setQuickIndex(i => Math.max(0, Math.min(results.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))) }
+          if (e.key === 'Enter') { e.preventDefault(); const note = results[quickIndex]; if (e.shiftKey && query.trim()) create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) } }); else if (note) { navigate(note.id); setQuick(false) } }
+        }} /><button className="knowledge-icon" aria-label="Close quick switcher" onClick={() => setQuick(false)}><X size={15} /></button></div>
+        <div id="note-suggestions" role="listbox" className="knowledge-quick-results">{quickSwitchNotes(index, query).slice(0, 50).map((note, i) => <button id={'note-suggestion-' + i} key={note.id} role="option" aria-selected={i === quickIndex} className={i === quickIndex ? 'is-active' : ''} ref={node => { if (i === quickIndex) node?.scrollIntoView({ block: 'nearest' }) }} onMouseMove={() => setQuickIndex(i)} onClick={() => { navigate(note.id); setQuick(false) }}>{note.title}</button>)}</div>
+        {query.trim() && !quickSwitchNotes(index, query).length && <button className="knowledge-quick-create" onClick={() => create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) }, onError: () => setError('Could not create note. Please retry.') })}>Create “{query}”</button>}
+        <footer><span>↑↓ to navigate</span><span>↵ to open</span><span>shift ↵ to create</span><span>esc to dismiss</span></footer>
         {error && <p role="alert">{error}</p>}
       </div>
     </div>}
-  </FeatureShell>
+  </div>
 }

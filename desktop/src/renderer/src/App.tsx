@@ -15,6 +15,7 @@ import { AppStateProvider, useAppState } from './lib/appState'
 import { useDeepLinks } from './lib/deepLink'
 import { NotesEngineProvider } from '@notes-engine'
 import { HnoteEngineProvider } from '@hnote-engine'
+import './components/notes/workspace.css'
 
 // Global spotlight hotkey: Option/Alt+Space, plus Cmd/Ctrl+K as a familiar
 // command-palette fallback. Rendered inside the provider so it can toggle state.
@@ -56,6 +57,22 @@ function Content() {
   return <GraphScreen />
 }
 
+function AppFrame() {
+  const { activeView } = useAppState()
+  if (activeView === 'notes' || activeView === 'graph') return <div className="knowledge-app">
+    <div className="knowledge-window-drag" />
+    <AppSidebar compact />
+    <ErrorBoundary FallbackComponent={ScreenErrorFallback}><Content /></ErrorBoundary>
+  </div>
+  return <>
+    <ErrorBoundary FallbackComponent={ScreenErrorFallback}><AppSidebar /></ErrorBoundary>
+    <SidebarInset className="min-w-0 overflow-hidden">
+      <div className="h-7 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
+      <div className="flex min-h-0 flex-1 overflow-hidden"><ErrorBoundary FallbackComponent={ScreenErrorFallback}><Content /></ErrorBoundary></div>
+    </SidebarInset>
+  </>
+}
+
 export default function App() {
   const apiUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
   return (
@@ -63,23 +80,7 @@ export default function App() {
     <HnoteEngineProvider baseUrl={apiUrl}>
     <AppStateProvider>
       <SidebarProvider className="h-full min-h-0">
-        <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-          <AppSidebar />
-        </ErrorBoundary>
-
-        <SidebarInset className="min-w-0 overflow-hidden">
-          {/* Slim macOS window drag region (toggle now lives in the sidebar) */}
-          <div
-            className="h-7 shrink-0"
-            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-          />
-
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-              <Content />
-            </ErrorBoundary>
-          </div>
-        </SidebarInset>
+        <AppFrame />
         <SpotlightLayer />
         <DeepLinkLayer />
       </SidebarProvider>

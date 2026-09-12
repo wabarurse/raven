@@ -13,6 +13,7 @@ export type NotesEngineProps = {
   mode?: EditorMode; onModeChange?: (mode: EditorMode) => void; theme?: 'dark' | 'light'
   onReady?: (handle: EditorSurfaceHandle, flush: () => Promise<void>) => void
   position?: EditorPosition; onPosition?: (position: EditorPosition) => void
+  toolbar?: boolean
 }
 
 function NoteEditor(props: NotesEngineProps) {
@@ -38,7 +39,7 @@ function NoteEditor(props: NotesEngineProps) {
   return <>
     {draft.error && <button className="px-4 py-2 text-sm text-red-300" onClick={() => void draft.flush()}>{draft.error}</button>}
     <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} onChange={draft.change}
-      mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme}
+      mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme} toolbar={props.toolbar ?? false}
       extensions={extensions} onNavigate={props.onNavigateToNote} onEntityNavigate={(type, id) => { void draft.flush(); openEntity(type as EntityType, id) }}
       onCreate={title => create.mutateAsync({ title })}
       position={props.position} onPosition={props.onPosition}

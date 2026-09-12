@@ -1,0 +1,4 @@
+import { Host, Image } from '@expo/ui/swift-ui'
+import type { NoteIconProps } from './NoteIcon'
+const symbols = { back: 'chevron.left', forward: 'chevron.right', search: 'magnifyingglass', new: 'square.and.pencil', tabs: 'square.on.square', more: 'ellipsis', read: 'book', edit: 'pencil', sidebar: 'sidebar.left', outline: 'list.bullet', files: 'folder', folder: 'folder.badge.plus', sort: 'arrow.up.arrow.down', bookmark: 'bookmark', graph: 'point.3.connected.trianglepath.dotted', recenter: 'arrow.up.left.and.arrow.down.right', settings: 'slider.horizontal.3', trash: 'trash' } as const
+export function NoteIcon({ name, color = '#b3b3b3', size = 21 }: NoteIconProps) { return <Host pointerEvents="none" style={{ width: size + 2, height: size + 2 }}><Image systemName={symbols[name]} size={size} color={color} /></Host> }

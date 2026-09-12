@@ -1,3 +1,4 @@
+import { NoteIcon } from '@/components/NoteIcon'
 import { Graph } from '@graph'
 import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
 import { randomUUID } from 'expo-crypto'
@@ -74,25 +75,18 @@ function GraphContent() {
     if (route) router.push(route)
   }
   const action = (label: string, onPress: () => void) => <TouchableOpacity key={label} accessibilityRole="button" style={styles.action} onPress={onPress}><Text style={styles.label}>{label}</Text></TouchableOpacity>
-  const toggle = (key: 'orphans' | 'existingOnly' | 'incoming' | 'outgoing' | 'neighbors' | 'tags' | 'attachments' | 'arrows', label: string) => <View style={styles.row} key={key}><Text style={styles.label}>{label}</Text><Switch accessibilityLabel={label} value={settings[key]} onValueChange={value => patch({ [key]: value })} /></View>
+  const toggle = (key: 'orphans' | 'existingOnly' | 'incoming' | 'outgoing' | 'neighbors' | 'tags' | 'attachments' | 'arrows', label: string) => <View style={styles.row} key={key}><Text style={styles.label}>{label}</Text><Switch trackColor={{ false: '#444', true: '#8b5cf6' }} accessibilityLabel={label} value={settings[key]} onValueChange={value => patch({ [key]: value })} /></View>
   const adjust = (key: 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel', label: string, min: number, max: number, step: number) => <View style={styles.row} key={key}><Text style={styles.label}>{label}: {Number(settings[key].toFixed(1))}</Text><View style={styles.inline}>{action('− ' + label, () => patch({ [key]: Math.max(min, settings[key] - step) }))}{action('+ ' + label, () => patch({ [key]: Math.min(max, settings[key] + step) }))}</View></View>
   return <SafeAreaView style={styles.container} edges={['top']}>
     {partial && <Text accessibilityRole="alert" style={styles.muted}>Some online items are unavailable. Local note links remain available.</Text>}
-    <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.title}>{settings.focus ? 'Local graph' : 'Graph'}</Text><Text style={styles.muted}>{graph.nodes.length} items · {graph.links.length} links</Text></View>{action('Recenter', () => setReset(n => n + 1))}{action('Filters', () => setControls(true))}</View>
-    <TextInput accessibilityLabel="Search graph" placeholder="Search graph or tag:topic" placeholderTextColor="#90909c" value={settings.query} onChangeText={query => patch({ query })} style={styles.search} />
-    <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={styles.saved}>
-      {action('+ New graph', () => { const id = randomUUID(); setSaved(views => [...views, { id, name: 'Untitled graph', settings: JSON.parse(JSON.stringify(settings)) }]); setActive(id) })}
-      {saved.map((view, i) => <View key={view.id} style={[styles.savedView, active === view.id && { borderColor: '#b29ae9' }]}>
-        <TextInput accessibilityLabel={'Graph name ' + (i + 1)} value={view.name} onChangeText={name => setSaved(views => views.map(v => v.id === view.id ? { ...v, name } : v))} style={styles.savedName} />
-        {action('Open', () => { setActive(view.id); setSettings(view.settings); setReset(n => n + 1) })}
-      </View>)}
-    </ScrollView>
+    <View style={styles.header}><TouchableOpacity accessibilityLabel="Back to notes" style={styles.iconButton} onPress={() => router.push('/(tabs)/notes')}><NoteIcon name="sidebar" /></TouchableOpacity><Text style={styles.graphTitle}>{settings.focus ? 'Local graph' : 'Graph view'}</Text><TouchableOpacity accessibilityLabel="Recenter" style={styles.iconButton} onPress={() => setReset(n => n + 1)}><NoteIcon name="recenter" /></TouchableOpacity><TouchableOpacity accessibilityLabel="Graph settings" style={styles.iconButton} onPress={() => setControls(true)}><NoteIcon name="settings" /></TouchableOpacity></View>
     {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={reset} onNodeClick={open} /> : <View style={styles.empty}><Text style={styles.muted}>{settings.scope === 'notes' || settings.query ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</Text></View>}
     <Modal visible={controls} transparent animationType="slide" onRequestClose={() => setControls(false)}>
       <Pressable style={styles.backdrop} onPress={() => setControls(false)}><Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
         <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Graph settings</Text>{action('Done', () => setControls(false))}</View>
         <ScrollView keyboardShouldPersistTaps="handled">
           <Text style={styles.section}>Filters</Text>
+          <TextInput accessibilityLabel="Search graph" placeholder="Search files..." placeholderTextColor="#999" value={settings.query} onChangeText={query => patch({ query })} style={styles.search} />
           <View style={styles.inline}>{action('All TwoZero items', () => patch({ scope: 'all', focus: '', orphans: false }))}{action('Notes only', () => patch({ scope: 'notes', orphans: true }))}</View>
           {action(settings.focus ? 'Focus: ' + (notes.find(n => 'note:' + n.id === settings.focus)?.title ?? 'Note') : 'Choose local graph focus', () => setFocusPicker(!focusPicker))}
           {settings.focus && action('Global graph', () => patch({ focus: '' }))}
@@ -108,6 +102,14 @@ function GraphContent() {
           {action('Add group', () => patch({ groups: [...settings.groups, { query: '', color: '#a78bfa' }] }))}
           <Text style={styles.section}>Display</Text>{toggle('arrows', 'Arrows')}{adjust('labels', 'Labels', 0, 2, .25)}{adjust('nodeSize', 'Size', .5, 3, .25)}{adjust('linkWidth', 'Links', .5, 5, .5)}
           <Text style={styles.section}>Forces</Text>{adjust('repel', 'Repulsion', 20, 800, 40)}
+          <Text style={styles.section}>Saved views</Text>
+    <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={styles.saved}>
+      {action('+ New graph', () => { const id = randomUUID(); setSaved(views => [...views, { id, name: 'Untitled graph', settings: JSON.parse(JSON.stringify(settings)) }]); setActive(id) })}
+      {saved.map((view, i) => <View key={view.id} style={[styles.savedView, active === view.id && { borderColor: '#b29ae9' }]}>
+        <TextInput accessibilityLabel={'Graph name ' + (i + 1)} value={view.name} onChangeText={name => setSaved(views => views.map(v => v.id === view.id ? { ...v, name } : v))} style={styles.savedName} />
+        {action('Open', () => { setActive(view.id); setSettings(view.settings); setReset(n => n + 1) })}
+      </View>)}
+    </ScrollView>
           {active && action('Remove current saved view', () => { setSaved(views => views.filter(v => v.id !== active)); setActive(null) })}
         </ScrollView>
       </Pressable></Pressable>
@@ -116,7 +118,8 @@ function GraphContent() {
 }
 export default function GraphScreen() { return <ErrorBoundary FallbackComponent={ScreenErrorFallback}><GraphContent /></ErrorBoundary> }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a0a0a' }, header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8 }, title: { fontSize: 20, color: '#eee', fontWeight: '600' }, label: { color: '#d4d4dd', fontSize: 14 }, muted: { color: '#9595a2', fontSize: 12 }, action: { minHeight: 44, paddingHorizontal: 10, paddingVertical: 12, justifyContent: 'center' },
-  search: { marginHorizontal: 12, marginBottom: 8, backgroundColor: '#27272f', borderRadius: 8, padding: 12, color: '#eee', fontSize: 15 }, saved: { paddingHorizontal: 6, gap: 6, paddingBottom: 6, alignItems: 'center' }, savedView: { borderWidth: 1, borderColor: '#333', borderRadius: 8, flexDirection: 'row', alignItems: 'center' }, savedName: { width: 130, color: '#ddd', padding: 10 }, empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'flex-end' }, sheet: { maxHeight: '85%', backgroundColor: '#202028', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }, section: { color: '#baa3ef', padding: 14, fontWeight: '600' }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, minHeight: 48 }, inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }, group: { borderBottomColor: '#35353d', borderBottomWidth: 1, paddingVertical: 8 },
+  iconButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }, graphTitle: { flex: 1, textAlign: 'center', color: '#dadada', fontSize: 14, fontWeight: '500' },
+  container: { flex: 1, backgroundColor: '#1e1e1e' }, header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 2 }, title: { fontSize: 16, color: '#eee', fontWeight: '600' }, label: { color: '#d4d4dd', fontSize: 14 }, muted: { color: '#9595a2', fontSize: 12 }, action: { minHeight: 44, paddingHorizontal: 10, paddingVertical: 12, justifyContent: 'center' },
+  search: { marginHorizontal: 12, marginBottom: 8, backgroundColor: '#333333', borderRadius: 8, padding: 12, color: '#eee', fontSize: 15 }, saved: { paddingHorizontal: 6, gap: 6, paddingBottom: 6, alignItems: 'center' }, savedView: { borderWidth: 1, borderColor: '#333', borderRadius: 8, flexDirection: 'row', alignItems: 'center' }, savedName: { width: 130, color: '#ddd', padding: 10 }, empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'flex-end' }, sheet: { maxHeight: '85%', backgroundColor: '#262626', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }, section: { color: '#baa3ef', padding: 14, fontWeight: '600' }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, minHeight: 48 }, inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }, group: { borderBottomColor: '#35353d', borderBottomWidth: 1, paddingVertical: 8 },
 })

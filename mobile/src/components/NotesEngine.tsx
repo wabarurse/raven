@@ -123,6 +123,6 @@ function MobileNoteEditor(props: NotesEngineProps) {
   </View>
 }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#1e1e24' }, overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#1e1e24', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
+  container: { flex: 1, backgroundColor: '#1e1e1e' }, overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#1e1e1e', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
   label: { color: '#d4d4d4', textAlign: 'center' }, button: { padding: 14, borderRadius: 8, backgroundColor: '#393942' }, error: { padding: 12, color: '#fca5a5' },
 })

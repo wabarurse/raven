@@ -16,6 +16,7 @@ import { NotesEngine, type MobileEditorHandle } from '@/components/NotesEngine'
 import { useNotesWorkspace } from '@/lib/notesWorkspace'
 import { routeForGraphNode } from '@/features/graph/data'
 import { NOTES_BUILD_ID } from '@/generated/notesHtml'
+import { NoteIcon, type NoteIconName } from '@/components/NoteIcon'
 
 function NoteEditorContent() {
   const { id, offset } = useLocalSearchParams<{ id: string; offset?: string }>()
@@ -42,7 +43,7 @@ function NoteEditorContent() {
     void Storage.getItem('twozero.notes.theme').then(value => { if (current) setTheme(value === 'light' ? 'light' : 'dark') }).catch(() => {})
     return () => { current = false }
   }, [id])
-  useEffect(() => { if (!editingTitle) setTitle(note?.title ?? '') }, [note?.title, editingTitle])
+  useEffect(() => { if (!editingTitle) setTitle(note?.title.split('/').at(-1) ?? '') }, [note?.title, editingTitle])
   const changeMode = (next: NoteMode) => { setMode(next); void Storage.setItem('twozero.notes.mode.' + id, next) }
   const navigate = async (noteId: string, at?: number) => {
     await handle.current?.flush()
@@ -68,6 +69,7 @@ function NoteEditorContent() {
       handle.current?.insert('\n' + markdown + '\n')
     } catch { setError('Could not attach the file. Please retry.') }
   }
+  const icon = (name: NoteIconName, label: string, onPress: () => void, disabled = false) => <TouchableOpacity key={label} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={[styles.iconButton, disabled && { opacity: .3 }]} onPress={onPress}><NoteIcon name={name} /></TouchableOpacity>
   const action = (label: string, onPress: () => void, disabled = false) => <TouchableOpacity key={label} accessibilityRole="button" accessibilityLabel={label === '←' ? 'Back' : label === '→' ? 'Forward' : label === '⌕' ? 'Quick switcher' : label === '⋯' ? 'Note actions' : label} disabled={disabled} style={[styles.action, disabled && { opacity: .35 }]} onPress={onPress}><Text style={styles.label}>{label}</Text></TouchableOpacity>
   if (isLoading) return <ActivityIndicator color="#a78bfa" style={{ flex: 1 }} />
   if (!note) return <View style={styles.center}><Text style={styles.label}>This note is in Trash or is unavailable.</Text>{action('Back to notes', () => router.replace('/(tabs)/notes'))}</View>
@@ -75,13 +77,13 @@ function NoteEditorContent() {
     <Stack.Screen options={{ headerShown: false }} />
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
-        {action('‹ Notes', () => void back())}
-        <View style={{ flex: 1 }} />
-        {action(mode === 'read' ? 'Reading' : mode === 'source' ? 'Source' : 'Live', () => changeMode(mode === 'read' ? 'live' : 'read'))}
-        {action('⋯', () => setPanel('menu'))}
+        {icon('sidebar', 'Note files', () => void back())}
+        <TouchableOpacity style={styles.headerTitle} onPress={() => { setQuery(''); setPanel('switcher') }}><Text numberOfLines={1} style={styles.headerTitleText}>{note.title.split('/').at(-1)}</Text></TouchableOpacity>
+        {icon(mode === 'read' ? 'edit' : 'read', mode === 'read' ? 'Edit note' : 'Reading view', () => changeMode(mode === 'read' ? 'live' : 'read'))}
+        {icon('more', 'Note actions', () => setPanel('menu'))}
       </View>
       <TextInput accessibilityLabel="Note title" value={title} onFocus={() => setEditingTitle(true)} onChangeText={setTitle} returnKeyType="done"
-        onEndEditing={async () => { try { await handle.current?.flush(); if (title !== note.title) await updateNote.mutateAsync({ id, body: { title } }); setEditingTitle(false) } catch { setError('Could not rename the note. Please retry.') } }}
+        onEndEditing={async () => { try { await handle.current?.flush(); const renamed = (note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/') + 1) : '') + title; if (renamed !== note.title) await updateNote.mutateAsync({ id, body: { title: renamed } }); setEditingTitle(false) } catch { setError('Could not rename the note. Please retry.') } }}
         style={[styles.title, theme === 'light' && { color: '#222' }]} />
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} onModeChange={changeMode} onNavigate={(next, at) => void navigate(next, at)}
@@ -89,11 +91,12 @@ function NoteEditorContent() {
         onEntityNavigate={(type, noteId) => { const route = routeForGraphNode(type + ':' + noteId); if (route) router.push(route) }}
         onReady={editor => { handle.current = editor; if (offset && Number.isFinite(Number(offset))) editor.jump(Number(offset)) }} />
       <View style={styles.bottom}>
-        {action('←', () => void travelTo('back'), !workspace.back.length)}
-        {action('→', () => void travelTo('forward'), !workspace.forward.length)}
-        {action('⌕', () => { setQuery(''); setPanel('switcher') })}
-        {action(workspace.tabs.length + ' notes', () => { setQuery(''); setPanel('switcher') })}
-        {action('Outline', () => setPanel('outline'))}
+        {icon('back', 'Back', () => void travelTo('back'), !workspace.back.length)}
+        {icon('forward', 'Forward', () => void travelTo('forward'), !workspace.forward.length)}
+        {icon('search', 'Quick switcher', () => { setQuery(''); setPanel('switcher') })}
+        {icon('new', 'New note', () => { setQuery(''); void createNote.mutateAsync({}).then(note => navigate(note.id)).catch(() => setError('Could not create note.')) })}
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Open tabs, ' + workspace.tabs.length} style={styles.iconButton} onPress={() => { setQuery(''); setPanel('switcher') }}><View style={styles.tabCount}><Text style={styles.tabCountText}>{workspace.tabs.length}</Text></View></TouchableOpacity>
+        {icon('outline', 'Outline and links', () => setPanel('outline'))}
       </View>
       {linkPickerOpen && <LinkPicker entityType="note" entityId={id} onClose={() => setLinkPickerOpen(false)} />}
       <Modal visible={panel !== null} transparent animationType="slide" onRequestClose={() => setPanel(null)}>
@@ -139,10 +142,11 @@ function NoteEditorContent() {
 }
 export default function NoteEditorScreen() { return <ErrorBoundary FallbackComponent={ScreenErrorFallback}><NoteEditorContent /></ErrorBoundary> }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#1e1e24' }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1e1e24' },
-  header: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#35353d', backgroundColor: '#1e1e24' },
-  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#1e1e24', borderTopWidth: 1, borderTopColor: '#35353d' },
-  action: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 44, justifyContent: 'center' }, label: { color: '#e5e5eb', fontSize: 15 }, title: { color: '#ececf0', fontSize: 24, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 12 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'flex-end' }, sheet: { maxHeight: '85%', backgroundColor: '#25252d', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }, sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16 }, sheetTitle: { color: '#eee', fontSize: 18, fontWeight: '600' },
-  search: { color: '#eee', borderRadius: 10, backgroundColor: '#35353e', margin: 12, padding: 14, fontSize: 16 }, section: { color: '#b4a3dc', fontWeight: '600', padding: 14 }, excerpt: { color: '#9999a8', paddingHorizontal: 14, paddingBottom: 8, fontSize: 13 }, muted: { color: '#9292a0', fontSize: 12 }, build: { color: '#9292a0', padding: 16, fontSize: 11 }, error: { padding: 12, color: '#fca5a5' },
+  iconButton: { minWidth: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, headerTitle: { flex: 1, paddingHorizontal: 4 }, headerTitleText: { color: '#dadada', fontSize: 14, textAlign: 'center', fontWeight: '500' }, tabCount: { width: 22, height: 22, borderWidth: 1.6, borderColor: '#aaa', borderRadius: 4, alignItems: 'center', justifyContent: 'center' }, tabCountText: { fontSize: 12, color: '#ccc' },
+  container: { flex: 1, backgroundColor: '#1e1e1e' }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1e1e1e' },
+  header: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#303030', backgroundColor: '#1e1e1e' },
+  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#1e1e1e', borderTopWidth: 1, borderTopColor: '#303030' },
+  action: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 44, justifyContent: 'center' }, label: { color: '#dadada', fontSize: 15 }, title: { color: '#dadada', fontSize: 26, fontWeight: '700', paddingHorizontal: 24, paddingTop: 30, paddingBottom: 14 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'flex-end' }, sheet: { maxHeight: '85%', backgroundColor: '#262626', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }, sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16 }, sheetTitle: { color: '#eee', fontSize: 18, fontWeight: '600' },
+  search: { color: '#eee', borderRadius: 10, backgroundColor: '#333333', margin: 12, padding: 14, fontSize: 16 }, section: { color: '#b4a3dc', fontWeight: '600', padding: 14 }, excerpt: { color: '#9999a8', paddingHorizontal: 14, paddingBottom: 8, fontSize: 13 }, muted: { color: '#9292a0', fontSize: 12 }, build: { color: '#9292a0', padding: 16, fontSize: 11 }, error: { padding: 12, color: '#fca5a5' },
 })

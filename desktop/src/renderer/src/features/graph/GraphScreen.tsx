@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
+import { NotesList } from '../notes/NotesList'
 import { Graph, buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph'
 import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } from '@notes-engine'
 import { useLinks } from '../../hooks/useLinks'
@@ -20,10 +22,12 @@ function loadSettings() {
 }
 export function GraphScreen() {
   const [settings, setSettings] = useState(loadSettings)
+  const [controls, setControls] = useState(true)
+  const [filesOpen, setFilesOpen] = useState(true)
   const [saved, setSaved] = useState<SavedGraph[]>(() => parseGraphViews(localStorage.getItem(KEY)))
   const [active, setActive] = useState<string | null>(null)
   const [resetToken, setResetToken] = useState(0)
-  const { openEntity } = useAppState()
+  const { openEntity, setActiveView } = useAppState()
   const create = useCreateNote()
   const { data: links = [], isError: linksError } = useLinks({ enabled: settings.scope === 'all', throwOnError: false })
   const { data: notes = [] } = useNotes()
@@ -57,29 +61,30 @@ export function GraphScreen() {
     if (type === 'missing') { void create.mutateAsync({ title: target }).then(note => openEntity('note', note.id)); return }
     openEntity(type as EntityType, target)
   }
-  const checkbox = (key: keyof GraphSettings, label: string) => <label className="flex items-center justify-between gap-3 py-1.5" key={key}>{label}<input type="checkbox" checked={!!settings[key]} onChange={e => patch({ [key]: e.target.checked })} /></label>
-  const slider = (key: 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel', label: string, min: number, max: number, step: number) => <label className="block py-1.5">{label}<input className="mt-1 w-full" type="range" aria-label={label} min={min} max={max} step={step} value={settings[key]} onChange={e => patch({ [key]: Number(e.target.value) })} /></label>
+  const checkbox = (key: keyof GraphSettings, label: string) => <label className="knowledge-graph-toggle" key={key}>{label}<input className="knowledge-switch" type="checkbox" checked={!!settings[key]} onChange={e => patch({ [key]: e.target.checked })} /></label>
+  const slider = (key: 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel', label: string, min: number, max: number, step: number) => <label className="knowledge-graph-slider">{label}<div><output>{settings[key].toFixed(key === 'depth' || key === 'repel' ? 0 : 2)}</output><input type="range" aria-label={label} min={min} max={max} step={step} value={settings[key]} onChange={e => patch({ [key]: Number(e.target.value) })} /></div></label>
 
-  return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-neutral-950">
-    {partial && <p role="status" className="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>}
-    <header className="flex items-center gap-3 border-b border-neutral-800 px-4 py-3 text-sm text-neutral-300">
-      <strong>{settings.focus ? 'Local graph' : 'Graph'}</strong><span className="text-xs text-neutral-500">{graph.nodes.length} items · {graph.links.length} links</span>
-      <button className="ml-auto rounded bg-neutral-800 px-3 py-1" onClick={() => setResetToken(value => value + 1)}>Recenter</button>
-      {settings.focus && <button className="rounded bg-neutral-800 px-3 py-1" onClick={() => patch({ focus: '' })}>Global graph</button>}
-    </header>
-    <div className="flex min-h-0 flex-1">
-      <div className="min-w-0 flex-1">
-        {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} /> : <div className="flex h-full items-center justify-center p-8 text-center text-sm text-neutral-500">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}
+  return <div className="knowledge-workspace knowledge-theme-dark">
+    {filesOpen && <NotesList selectedNoteId={settings.focus.replace(/^note:/, '')} onSelect={id => openEntity('note', id)} onCollapse={() => setFilesOpen(false)} />}
+    <div className="knowledge-main">
+      <div className="knowledge-tab-bar">
+        {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
+        <div className="knowledge-tab is-active"><button role="tab" aria-selected="true"><Network size={14} /><span>{settings.focus ? 'Local graph' : 'Graph view'}</span></button><button className="knowledge-tab-close" aria-label="Close graph" onClick={() => setActiveView('notes')}><X size={13} /></button></div><div className="knowledge-tab-space" />
       </div>
-      <aside className="w-60 shrink-0 overflow-y-auto border-l border-neutral-800 p-3 text-xs text-neutral-300" aria-label="Graph settings">
+      <header className="knowledge-note-navigation"><button className="knowledge-icon" aria-label="Back to note" onClick={() => setActiveView('notes')}><ArrowLeft size={16} /></button><span className="knowledge-breadcrumb">{settings.focus ? 'Local graph' : 'Graph view'}</span><button className="knowledge-icon" title="Recenter" aria-label="Recenter" onClick={() => setResetToken(value => value + 1)}><Maximize size={16} /></button><button className="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onClick={() => setControls(!controls)}><SlidersHorizontal size={16} /></button></header>
+      {partial && <p role="status" className="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>}
+      <div className="knowledge-graph-canvas">
+        {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} /> : <div className="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}
+        {controls && <aside className="knowledge-graph-settings" aria-label="Graph settings">
+          <div className="knowledge-graph-settings-actions"><button className="knowledge-icon" aria-label="Restore default settings" title="Restore default settings" onClick={() => { patch(normalizeGraphSettings({ scope: settings.scope, orphans: settings.scope === 'notes' })); setResetToken(n => n + 1) }}><RotateCcw size={15} /></button><button className="knowledge-icon" aria-label="Close graph settings" onClick={() => setControls(false)}><X size={16} /></button></div>
         <details open><summary className="cursor-pointer py-2 font-semibold">Filters</summary>
           <select aria-label="Graph scope" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.scope} onChange={e => patch({ scope: e.target.value as GraphSettings['scope'], focus: '', orphans: e.target.value === 'notes' })}><option value="all">All TwoZero items</option><option value="notes">Notes</option></select>
-          <input aria-label="Search graph" placeholder="Search or tag:topic" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.query} onChange={e => patch({ query: e.target.value })} />
+          <input aria-label="Search graph" placeholder="Search files..." className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.query} onChange={e => patch({ query: e.target.value })} />
           <select aria-label="Local graph focus" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.focus} onChange={e => patch({ focus: e.target.value })}><option value="">Global graph</option>{notes.map(n => <option key={n.id} value={'note:' + n.id}>{n.title}</option>)}</select>
           {settings.focus && <>{slider('depth', 'Depth', 1, 5, 1)}{checkbox('incoming', 'Incoming links')}{checkbox('outgoing', 'Outgoing links')}{checkbox('neighbors', 'Neighbor links')}</>}
           {checkbox('orphans', 'Orphans')}{checkbox('existingOnly', 'Existing notes only')}{checkbox('tags', 'Tags')}{checkbox('attachments', 'Attachments')}
         </details>
-        <details><summary className="cursor-pointer py-2 font-semibold">Groups</summary>
+        <details open><summary className="cursor-pointer py-2 font-semibold">Groups</summary>
           {settings.groups.map((group, i) => <div key={i} className="mb-2 flex gap-1"><input aria-label={'Group query ' + (i + 1)} value={group.query} placeholder="Name or tag:topic" className="min-w-0 flex-1 rounded bg-neutral-800 p-1" onChange={e => patch({ groups: settings.groups.map((g, j) => j === i ? { ...g, query: e.target.value } : g) })} /><input aria-label={'Group color ' + (i + 1)} type="color" className="w-7" value={group.color} onChange={e => patch({ groups: settings.groups.map((g, j) => j === i ? { ...g, color: e.target.value } : g) })} /><button aria-label="Remove group" onClick={() => patch({ groups: settings.groups.filter((_, j) => i !== j) })}>×</button></div>)}
           <button className="py-2 text-violet-300" onClick={() => patch({ groups: [...settings.groups, { query: '', color: '#a78bfa' }] })}>Add group</button>
         </details>
@@ -92,7 +97,9 @@ export function GraphScreen() {
           <button className="px-2 py-1 text-violet-300" onClick={() => { setActive(view.id); setSettings(view.settings); setResetToken(n => n + 1) }}>Open saved view</button>
           <button aria-label={'Remove saved graph ' + view.name} className="float-right px-2 py-1" onClick={() => { setSaved(views => views.filter(v => v.id !== view.id)); if (active === view.id) setActive(null) }}>×</button>
         </div>)}
-      </aside>
+        </aside>}
+      </div>
+      <footer className="knowledge-status"><span>{graph.nodes.length} items · {graph.links.length} links</span></footer>
     </div>
   </div>
 }

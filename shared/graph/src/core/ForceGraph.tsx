@@ -99,37 +99,38 @@ export function ForceGraph({
 
   const nodeCanvasObject = useCallback(
     (node: FGNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
-      const { color, shape } = symbolFor(node.type)
+      const notesGraph = display?.scope === 'notes'
+      const { color, shape } = notesGraph ? { color: node.type === 'tag' ? '#a88bfa' : node.missing ? '#666666' : '#b3b3b3', shape: 'circle' as const } : symbolFor(node.type)
       const focused = !hasFocus || highlighted.has(node.id)
       const alpha = focused ? 1 : DIM_OPACITY
-      const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * 3) * (display?.nodeSize ?? 1)
+      const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * (notesGraph ? 1.7 : 3)) * (display?.nodeSize ?? 1)
       const x = node.x ?? 0
       const y = node.y ?? 0
 
       ctx.save()
       ctx.globalAlpha = alpha
-      ctx.fillStyle = node.color ?? color
+      ctx.fillStyle = node.id === hoverId ? '#a88bfa' : node.color ?? color
       drawSymbol(ctx, shape, x, y, r)
 
       // Label, sized inversely to zoom so it stays legible.
-      const fontSize = graphLabelFontSize(node.degree ?? node.val - 1) / globalScale
+      const fontSize = (notesGraph ? 11 : graphLabelFontSize(node.degree ?? node.val - 1)) / globalScale
       ctx.font = `${fontSize}px sans-serif`
-      ctx.fillStyle = '#e5e5e5'
+      ctx.fillStyle = '#bcbcbc'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'top'
       if ((display?.labels ?? 1) > 0 && globalScale >= 0.25 / (display?.labels ?? 1)) ctx.fillText(node.label, x, y + r + fontSize * 0.3)
       ctx.restore()
     },
-    [hasFocus, highlighted, display?.nodeSize, display?.labels],
+    [hasFocus, highlighted, hoverId, display?.nodeSize, display?.labels, display?.scope],
   )
 
   const linkColor = useCallback(
     (link: GraphLink) => {
-      if (!hasFocus) return 'rgba(150,150,150,0.4)'
+      if (!hasFocus) return 'rgba(150,150,150,0.22)'
       const s = endpointId(link.source)
       const t = endpointId(link.target)
       const on = highlighted.has(s) && highlighted.has(t)
-      return on ? 'rgba(150,150,150,0.6)' : `rgba(150,150,150,${DIM_OPACITY})`
+      return on ? 'rgba(168,139,250,0.65)' : `rgba(150,150,150,${DIM_OPACITY})`
     },
     [hasFocus, highlighted],
   )
@@ -165,7 +166,7 @@ export function ForceGraph({
       onNodeDragEnd={handleDragEnd}
       onEngineTick={() => { if (fitting.current.pending && ++fitting.current.ticks >= 8) fit() }}
       onEngineStop={() => { if (fitting.current.pending) fit() }}
-      backgroundColor="#0a0a0a"
+      backgroundColor="#1e1e1e"
       linkWidth={display?.linkWidth ?? 1.5}
       linkDirectionalArrowLength={(link) => display?.arrows && link.directed ? 5 : 0}
       nodePointerAreaPaint={(node, color, ctx) => {

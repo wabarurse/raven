@@ -1,12 +1,12 @@
-.notes-surface { color: var(--editor-text); background: var(--editor-bg); display: flex; flex: 1; flex-direction: column; min-height: 0; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; --notes-border: #34343b; --notes-panel: #232329; --notes-muted: #a8a8b3; --notes-accent: #b6a0fa; }
+.notes-surface { color: var(--editor-text); background: var(--editor-bg); display: flex; flex: 1; flex-direction: column; min-height: 0; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; --notes-border: #363636; --notes-panel: #262626; --notes-muted: #999; --notes-accent: #a88bfa; }
 .notes-theme-light { --notes-border: #d9d9e0; --notes-panel: #f4f4f7; --notes-muted: #5b5b66; --notes-accent: #6748bb; }
 .notes-editor { flex: 1; min-height: 0; }
-.notes-editor > .cm-editor { min-height: 240px; height: 100%; font-size: 16px; line-height: 1.65; }
+.notes-editor > .cm-editor { min-height: 240px; height: 100%; font-size: 16px; line-height: 1.6; }
 .notes-editor .cm-scroller { overflow: auto; font-family: inherit; }
-.notes-editor .cm-content { padding: 20px 20px 35vh; max-width: 850px; min-width: 0; width: auto; flex: 1 1 0; margin: 0 auto; caret-color: var(--notes-accent); }
+.notes-editor .cm-content { padding: 12px 0 35vh; max-width: 700px; min-width: 0; width: calc(100% - 64px); flex: 0 1 auto; margin: 0 auto; caret-color: var(--notes-accent); }
 .notes-editor .cm-gutters { background: transparent; border: 0; color: var(--notes-muted); }
 .notes-editor .cm-foldGutter .cm-gutterElement { padding: 0 4px; cursor: pointer; }
-.notes-formatting { display: flex; gap: 3px; padding: 6px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
+.notes-formatting { display: flex; gap: 3px; padding: 4px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
 .notes-formatting button, .notes-table-tools button { color: inherit; background: transparent; border: 0; border-radius: 5px; min-width: 32px; min-height: 32px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
 .notes-formatting button:hover, .notes-table-tools button:hover { background: var(--notes-panel); }
 .notes-formatting button:disabled { opacity: .35; cursor: default; }
@@ -18,12 +18,12 @@
 .notes-editor .cm-panels input, .notes-editor .cm-panels button { color: inherit; background: var(--editor-bg); border: 1px solid var(--notes-border); padding: 4px; border-radius: 4px; }
 .notes-editor .cm-search label { white-space: nowrap; margin-right: 8px; }
 .note-link-missing { opacity: .65; text-decoration: underline dashed; }
-.notes-transclusion { border: 1px solid var(--notes-border); border-left: 3px solid var(--notes-accent); padding: 8px 12px; margin: 12px 0; border-radius: 5px; overflow: hidden; }
+.notes-transclusion { border: 0; border-left: 2px solid var(--notes-accent); padding: 8px 12px; margin: 12px 0; border-radius: 0; overflow: hidden; }
 .notes-transclusion-title { color: var(--notes-accent); padding: 4px 0; border: 0; background: transparent; cursor: pointer; font-size: 13px; }
 .notes-transclusion .cm-content { padding: 0; }
 .notes-transclusion .cm-editor { min-height: 0; max-height: 400px; }
 .notes-table-widget { overflow-x: auto; margin: 12px 0; }
-.notes-table-widget table { border-collapse: collapse; width: 100%; }
+.notes-table-widget table { border-collapse: collapse; width: auto; }
 .notes-table-widget td, .notes-table-widget th { border: 1px solid var(--notes-border); min-width: 100px; }
 .notes-table-widget input { width: 100%; min-width: 100px; color: inherit; font: inherit; padding: 8px; background: transparent; border: 0; outline-color: var(--notes-accent); }
 .notes-table-widget th { background: var(--notes-panel); font-weight: 600; }
@@ -33,11 +33,33 @@
   .notes-editor .cm-file-embed-resize { min-width: 28px; min-height: 28px; }
   .notes-formatting { padding: 4px; order: 2; border-top: 1px solid var(--notes-border); border-bottom: 0; }
   .notes-formatting button { min-width: 38px; min-height: 42px; font-size: 16px; }
-  .notes-editor .cm-content { padding: 16px 12px 100px; }
-  .notes-editor > .cm-editor { min-height: 150px; font-size: 17px; }
+  .notes-editor .cm-content { padding: 14px 0 100px; width: calc(100% - 40px); flex-basis: calc(100% - 40px); }
+  .notes-editor > .cm-editor { min-height: 150px; font-size: 16px; }
 }
 
 /* Strata includes KaTeX markup but no KaTeX stylesheet. Native MathML is
    supported by both WKWebView and Electron and keeps math available offline. */
 .notes-editor .katex-html { display: none; }
 .notes-editor .katex-mathml math { font-size: 1.05em; }
+
+.notes-editor .cm-line { padding-left:0; padding-right:0; }
+.notes-editor .cm-activeLine { background:transparent; }
+.notes-editor .cm-wikilink,.notes-editor [data-wikilink-target],.notes-editor .cm-link { color:var(--notes-accent); }
+.notes-editor .cm-foldGutter { width:0; overflow:visible; position:relative; }
+.notes-editor .cm-foldGutter .cm-gutterElement { position:relative; left:12px; }
+.notes-editor .cm-task-checkbox { width:15px; height:15px; accent-color:#8b5cf6; }
+.notes-formatting button { display:inline-flex; justify-content:center; align-items:center; }
+.notes-table-tools { opacity:0; transition:opacity .1s; }
+.notes-table-widget:hover .notes-table-tools,.notes-table-widget:focus-within .notes-table-tools { opacity:1; }
+@media (max-width:600px) { .notes-table-tools { opacity:1; } .notes-formatting { background:#262626; } .notes-formatting button { min-width:38px; color:#bbb; } }
+.notes-surface { --heading-1-size:1.625em; --heading-2-size:1.45em; --heading-3-size:1.25em; }
+.notes-editor .cm-line:has(.cm-task-checkbox) .cm-list-bullet { display:none; }
+.notes-editor .cm-line.cm-callout-line { padding:5px 16px; border-left:0; }
+.notes-editor .cm-line.cm-callout-line:has(.cm-callout-header-widget) { padding-top:12px; border-radius:4px 4px 0 0; }
+.notes-editor .cm-line.cm-callout-line:not(:has(+ .cm-callout-line)) { padding-bottom:14px; border-radius:0 0 4px 4px; }
+.notes-editor .cm-table-widget table { width:auto; border-color:var(--notes-border); }
+.notes-editor .cm-table-widget th { background:var(--notes-panel); }
+.notes-editor .cm-table-widget th,.notes-editor .cm-table-widget td { border-color:var(--notes-border); min-width:100px; padding:7px 12px; }
+.notes-editor .cm-foldGutter { opacity:0; }
+.notes-editor:hover .cm-foldGutter { opacity:1; }
+.notes-transclusion .cm-content { width:100%; max-width:none; flex:1; }

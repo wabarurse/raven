@@ -40,7 +40,7 @@ export interface GraphProps {
   /** Explicit canvas size; defaults to the container/viewport when omitted. */
   width?: number
   height?: number
-  display?: { arrows: boolean; labels: number; nodeSize: number; linkWidth: number; repel: number }
+  display?: { scope?: 'all' | 'notes'; arrows: boolean; labels: number; nodeSize: number; linkWidth: number; repel: number }
   resetToken?: number
 }
 

@@ -20,6 +20,7 @@ const fixture = vi.hoisted(() => ({
 }))
 
 vi.mock('../../hooks/useLinks', () => ({ useLinks: () => ({ data: fixture.links }) }))
+vi.mock('../notes/NotesList', () => ({ NotesList: () => null }))
 vi.mock('../../hooks/useNotes', () => ({ useNotes: () => ({ data: fixture.notes }) }))
 vi.mock('@hnote-engine', () => ({ useHnotes: () => ({ data: fixture.hnotes }) }))
 vi.mock('../../hooks/useTodos', () => ({ useTodos: () => ({ data: fixture.todos }) }))

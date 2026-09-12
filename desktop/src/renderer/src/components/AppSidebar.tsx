@@ -31,8 +31,12 @@ const VIEW_TABS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
-export function AppSidebar() {
+export function AppSidebar({ compact = false }: { compact?: boolean }) {
   const { activeView, setActiveView } = useAppState()
+
+  if (compact) return <nav className="knowledge-ribbon" aria-label="TwoZero">
+    {VIEW_TABS.map(tab => <button key={tab.id} aria-label={tab.label} title={tab.label} aria-current={activeView === tab.id ? 'page' : undefined} onClick={() => setActiveView(tab.id)} className={'knowledge-icon ' + (tab.id === 'settings' ? 'knowledge-ribbon-settings' : '')}><tab.icon size={19} strokeWidth={1.6} /></button>)}
+  </nav>
 
   return (
     <Sidebar collapsible="icon">

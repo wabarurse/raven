@@ -5,6 +5,7 @@ import type { Server } from 'http'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { startStubApi, stopStubApi } from './stubApi'
+import { setNoteMode } from './noteActions'
 
 const DESKTOP = resolve(__dirname, '..')
 const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
@@ -70,7 +71,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
       await route.fulfill({ json: { data: links.filter((link) => !id || link.entityAId === id || link.entityBId === id) } })
     }
   })
-  await page.getByRole('button', { name: 'Notes' }).click()
+  await page.getByRole('button', { name: 'Notes', exact: true }).click()
   const editor = page.locator('.cm-content')
   for (const label of [isolated, name, source]) {
     await page.getByRole('button', { name: '+ New' }).click()
@@ -89,7 +90,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   await expect(page.locator('canvas')).toHaveCount(0)
   await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Notes' }).click()
+  await page.getByRole('button', { name: 'Notes', exact: true }).click()
   await editor.click()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type(`\n[[${name}`)
@@ -128,7 +129,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
 
   // Remove the actual Markdown reference, then rebuild the graph from persisted content.
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
-  await page.getByRole('combobox', { name: 'View mode', exact: true }).selectOption('source')
+  await setNoteMode(page, 'source')
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type(source)
