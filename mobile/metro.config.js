@@ -26,6 +26,11 @@ config.resolver.blockList = existingBlockList
 // outside the mobile/ tree resolve correctly (same pattern as desktop Vite).
 const mobileNodeModules = path.resolve(projectRoot, 'node_modules')
 config.resolver.extraNodeModules = {
+  // Babel rewrites shared aliases to package names. Shared-to-shared imports
+  // cannot find mobile/node_modules by walking up from the importing file.
+  'notes-engine': path.resolve(sharedDir, 'notesEngine'),
+  'hnote-engine': path.resolve(sharedDir, 'hnoteEngine'),
+  graph: path.resolve(sharedDir, 'graph'),
   react: path.resolve(mobileNodeModules, 'react'),
   'react/compiler-runtime': path.resolve(mobileNodeModules, 'react/compiler-runtime.js'),
   'react/jsx-runtime': path.resolve(mobileNodeModules, 'react/jsx-runtime'),

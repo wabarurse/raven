@@ -105,3 +105,27 @@ checked backend health and title CRUD, PostgreSQL and MinIO readiness, and reran
 with `TEST_DATABASE_URL` (including main's new Google-sync integration tests). All passed;
 all test stacks and volumes were removed. The same mobile-runtime and production-deployment
 limitations above still apply. No scoring scripts or production configuration were changed.
+
+## iOS module-resolution repair — 2026-09-12
+
+The new Hnote title imports failed during iOS bundling: Babel changes `@notes-engine` into
+`notes-engine`, but an importer in `shared/hnoteEngine` cannot reach `mobile/node_modules`
+through ancestor lookup. Added the three shared package roots (`notes-engine`, `hnote-engine`,
+`graph`) to Metro's existing `extraNodeModules` map, retaining native platform selection and
+the existing React runtime mappings.
+
+Reproduced the exact reported `Unable to resolve module notes-engine` failure in
+`shared/hnoteEngine/src/sync/hydrate.ts` with a clean iOS Expo export before the fix. Clean
+production (Hermes bytecode) and development iOS exports both succeeded after it. Expo's
+existing Tamagui extraction fallback warnings occurred before and after the change; they do
+not prevent bundling. Exports went to `/tmp`; no dependencies were installed or `.env` created.
+Physical-device execution and an Xcode native build were not performed.
+
+Verification: desktop/mobile typechecks passed; Vitest passed 20 files / 164 tests; headless
+Electron passed all 19 tests with `VITE_API_URL=http://localhost:8080`; Go vet/tests passed.
+The initial Electron run inherited an existing remote API setting and failed three assertions
+because it pulled live data. Its 11 newly created test notes were identified by their timestamps
+and fixtures and soft-deleted through the API. One pre-existing note also had an update during
+that run (consistent with the app's automatic legacy wiki-link backfill); without a before
+snapshot, no speculative edit was made to that note. Subsequent E2E validation used the local
+stub explicitly. No environment files or existing user changes were modified.

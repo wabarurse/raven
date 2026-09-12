@@ -223,3 +223,8 @@ make run
   title preserve the stored value. Lists, search, wiki suggestions, graph labels and PDF names
   use title. Desktop/mobile note title inputs save locally on blur; wiki creation sets a title
   with an empty body. Hnote desktop remains view-only.
+- **Shared-package resolution in Metro (2026-09-12, WAB-216 follow-up)**: Babel rewrites
+  `@notes-engine` to `notes-engine`, but imports originating under `shared/` cannot find
+  `mobile/node_modules` through ancestor lookup. Metro's `extraNodeModules` maps `notes-engine`,
+  `hnote-engine`, and `graph` directly to their shared package roots. Validate cross-package
+  imports with a clean iOS Expo export; TypeScript paths do not exercise Metro resolution.
