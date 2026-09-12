@@ -29,6 +29,7 @@ type SyncBridge = {
 }
 declare global {
   interface Window {
+    testApiBaseUrl?: string
     sync: SyncBridge
   }
 }

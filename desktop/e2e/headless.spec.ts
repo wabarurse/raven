@@ -74,6 +74,10 @@ test('the app runs under test without appearing on screen', async () => {
   expect(v.focused).toEqual(v.focused.map(() => false))
   if (process.platform === 'darwin') expect(v.dockVisible).toBe(false)
 
+  // Even a build with a production URL must never upload the test profile.
+  const testApi = await page.evaluate(() => window.testApiBaseUrl)
+  expect(testApi).toMatch(/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/)
+
   expect(pageErrors).toEqual([])
   expect(consoleErrors.filter((e) => !EXPECTED_NETWORK_NOISE.test(e))).toEqual([])
 })

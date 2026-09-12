@@ -49,8 +49,13 @@ for (const bundle of ['graph', 'notes'] as const) test('mobile ' + bundle + ' bu
       const svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>')
       const mediaUrl = 'https://example.test/api/files/00000000-0000-0000-0000-000000000001/content'
       const content = '# Mobile\n\n**Bold** and ==highlight==\n\n- [ ] Task\n\n> [!info] Note\n> Callout body\n\nMath $E=mc^2$.\n\n[[Target]]\n\n| Name | Value |\n| --- | --- |\n| Row | One |' + '\n\n![photo](' + mediaUrl + ')'
-      const state = { type: 'state', noteId: 'a', content, notes: [{ id: 'a', title: 'Mobile', content }, { id: 'b', title: 'Target', content: '# Destination\nTarget body' }], mode: 'read', theme: 'dark', version: 0, media: { [mediaUrl]: svg } }
+      const state = { type: 'state', noteId: 'a', title: 'Mobile', content, notes: [{ id: 'a', title: 'Mobile', content }, { id: 'b', title: 'Target', content: '# Destination\nTarget body' }], mode: 'read', theme: 'dark', version: 0, media: { [mediaUrl]: svg } }
       await send(state)
+      const title = page.getByRole('textbox', { name: 'Note title', exact: true })
+      await expect(title).toHaveValue('Mobile')
+      await title.fill('Renamed mobile note')
+      await title.press('Enter')
+      await expect.poll(messages).toContainEqual({ type: 'rename', title: 'Renamed mobile note' })
       await expect(page.locator('.cm-content').first()).toContainText('highlight')
       await expect(page.locator('.cm-task-checkbox')).toHaveCount(1)
       await expect(page.locator('[data-wikilink-target="Target"]')).toBeVisible()
@@ -69,6 +74,9 @@ for (const bundle of ['graph', 'notes'] as const) test('mobile ' + bundle + ' bu
       await page.keyboard.press('ControlOrMeta+End')
       await page.keyboard.type('\nPersisted edit')
       await expect.poll(async () => (await messages()).filter(m => m.type === 'change').at(-1)?.content).toContain('Persisted edit')
+      await expect(page.locator('.cm-content').first()).toBeFocused()
+      await send({ type: 'blur' })
+      await expect(page.locator('.cm-content').first()).not.toBeFocused()
       await send({ ...state, mode: 'live', version: 0 })
       await expect(page.locator('.cm-content').first()).toContainText('Persisted edit')
       await expect(page.getByRole('textbox', { name: 'Table row 2 column 2' })).toBeVisible()

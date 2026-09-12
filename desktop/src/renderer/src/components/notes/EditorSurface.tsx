@@ -17,6 +17,7 @@ import { noteEmbedExtension } from './noteEmbeds'
 import { referenceDecorations } from './referenceDecorations'
 import { markdownLinkExtension } from '@notes-engine/linkExtension'
 import { editableTableExtension } from './editableTables'
+import { inlineTitle } from './inlineTitle'
 import { Bold, Italic, Strikethrough, Highlighter, Heading2, Quote, Code, FileCode, List, ListOrdered, ListTodo, Link2, ExternalLink, SquarePlus, Undo2, Redo2, Search } from 'lucide-react'
 import './notes.css'
 
@@ -30,6 +31,7 @@ type Props = {
   position?: EditorPosition; onPosition?: (position: EditorPosition) => void
   onEntityNavigate?: (type: string, id: string) => void; onQuickSwitch?: () => void
   toolbar?: boolean; theme?: 'dark' | 'light'; onExternal?: (url: string) => void
+  title?: string; onRename?: (title: string) => void
 }
 
 export const editorCommands = {
@@ -47,6 +49,7 @@ export function EditorSurface(props: Props) {
   index.current = useMemo(() => buildNoteIndex(props.notes.map(n => n.id === props.noteId ? { ...n, content: props.content } : n)), [props.notes, props.noteId, props.content])
   const modeExtras = useRef(new Compartment())
   const extras = useRef(new Compartment())
+  const titleExtension = useRef(new Compartment())
   const suppressChange = useRef(false)
   const viewModeExtensions = (mode: EditorMode) => [Prec.high(EditorView.editable.of(mode !== 'read')), ...(mode === 'source' ? [] : [markdownLinkExtension({ open: url => current.current.onExternal ? current.current.onExternal(url) : window.open(url, '_blank', 'noopener') }), taskCheckboxExtension(), codeLanguageBadgeExtension(), mode === 'read' ? tableExtension() : editableTableExtension()])]
   useEffect(() => {
@@ -100,6 +103,7 @@ export function EditorSurface(props: Props) {
       placeholder: 'Start writing…', doc: current.current.content, mode: current.current.mode, readOnly: current.current.mode === 'read',
       onChange: text => { if (!suppressChange.current) current.current.onChange(text) },
       extensions: [
+        titleExtension.current.of(current.current.title !== undefined ? inlineTitle(current.current.title, title => current.current.onRename?.(title)) : []),
         closeBrackets(), mathExtension(),
         referenceDecorations(() => index.current, () => current.current.noteId),
         modeExtras.current.of(viewModeExtensions(current.current.mode)),
@@ -185,6 +189,7 @@ export function EditorSurface(props: Props) {
     view.dispatch({ effects: modeExtras.current.reconfigure(viewModeExtensions(props.mode)) })
   }, [props.mode])
   useEffect(() => { viewRef.current?.dispatch({ effects: extras.current.reconfigure(props.extensions ?? []) }) }, [props.extensions])
+  useEffect(() => { viewRef.current?.dispatch({ effects: titleExtension.current.reconfigure(props.title !== undefined ? inlineTitle(props.title, title => current.current.onRename?.(title)) : []) }) }, [props.title])
   useEffect(() => { viewRef.current?.dispatch({}) }, [props.notes])
   const run = (name: keyof typeof editorCommands) => { const view = viewRef.current; if (view) { editorCommands[name](view); view.focus() } }
   return <div className={'notes-surface notes-theme-' + (props.theme ?? 'dark')} data-mode={props.mode} style={createThemeStyles({ mode: props.theme ?? 'dark', colors: { background: props.theme === 'light' ? '#fff' : '#1e1e1e', foreground: props.theme === 'light' ? '#222' : '#dadada', lineHighlight: 'transparent', selection: '#6c4db755' }, callouts: { info: { background: '#1b2638', border: 'transparent', header: '#448aff' } }, syntax: { code: props.theme === 'light' ? '#444' : '#ccc', highlightBackground: '#a1842055', link: '#a88bfa', listMarker: '#999', heading: props.theme === 'light' ? '#222' : '#dadada', codeBackground: props.theme === 'light' ? '#f2f2f2' : '#262626' } }) as React.CSSProperties}>

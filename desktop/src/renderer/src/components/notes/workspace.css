@@ -98,3 +98,11 @@
 .knowledge-quick-results button.is-active { background:var(--workspace-hover); }
 .knowledge-quick footer { display:flex; justify-content:space-between; gap:10px; padding:12px; color:var(--workspace-muted); font-size:11px; }
 .knowledge-quick-create { padding:12px 20px; color:var(--workspace-accent); }
+.knowledge-sync { display:inline-flex; align-items:center; justify-content:flex-end; gap:5px; min-width:0; color:var(--workspace-muted); font-size:10px; margin-left:auto; cursor:pointer; }
+.knowledge-sync span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.knowledge-sync:disabled { cursor:default; }
+.knowledge-resizer { position:absolute; top:0; right:-3px; bottom:0; width:6px; cursor:col-resize; z-index:5; touch-action:none; }
+.knowledge-resizer:hover,.knowledge-resizer:focus-visible { background:#a88bfa88; outline:0; }
+.knowledge-inspector,.knowledge-split { position:relative; }
+.knowledge-inspector>.knowledge-resizer,.knowledge-split>.knowledge-resizer { left:-3px; right:auto; }
+.knowledge-pane-group:has(>.knowledge-split)>.knowledge-note-pane { flex:0 0 var(--note-pane-width,50%); }

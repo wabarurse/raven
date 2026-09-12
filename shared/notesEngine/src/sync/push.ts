@@ -1,5 +1,5 @@
-import { apiFetch } from '../apiFetch'
-import { getBaseUrl, getBlobs, getSql, nowISO } from '../local/adapter'
+import { syncFetch } from './request'
+import { getBaseUrl, getBlobs, getSql, newUUID, notifyRemoteChange, nowISO, setSyncState } from '../local/adapter'
 import { originalRel } from '../local/repo'
 import { setSyncStatus } from './status'
 import type { PushRequest, PushResponse, SyncFilePushWire, SyncNoteWire } from './wire'
@@ -12,6 +12,7 @@ type DirtyNote = {
   is_deleted: number
   created_at: string
   updated_at: string
+  base_updated_at: string | null
 }
 
 type DirtyFile = {
@@ -70,7 +71,7 @@ async function doPush(): Promise<boolean> {
             rel,
             f.mime_type,
           )
-        }
+        } else throw new Error('An attachment is missing from local storage. Its upload is still pending.')
       }
     }
 
@@ -86,6 +87,7 @@ async function doPush(): Promise<boolean> {
           isDeleted: n.is_deleted === 1,
           createdAt: n.created_at,
           updatedAt: n.updated_at,
+          baseUpdatedAt: n.base_updated_at,
         }),
       ),
       files: files.map(
@@ -105,7 +107,7 @@ async function doPush(): Promise<boolean> {
       ),
     }
 
-    await apiFetch<PushResponse>(base, '/api/sync/push', {
+    const response = await syncFetch<PushResponse>(base, '/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(req),
     })
@@ -114,8 +116,22 @@ async function doPush(): Promise<boolean> {
     //    made mid-push keeps its dirty flag and rides the next push.
     const ops: { sql: string; params: (string | number)[] }[] = []
     for (const n of notes) {
+      const remote = response.notes?.find(row => row.id === n.id)
+      if (remote) {
+        // Keep the losing local text as a normal, syncable note. Never silently
+        // discard simultaneous/offline edits, including edits versus deletion.
+        if (!n.is_deleted && (remote.content !== n.content || (remote.title && remote.title !== n.title) || remote.isDeleted)) {
+          const ts = nowISO()
+          ops.push({ sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty)
+            SELECT ?, ?, content, 0, 0, ?, ?, 1 FROM notes WHERE id = ? AND updated_at = ?`,
+            params: [newUUID(), n.title + ' (conflict copy ' + ts.replace(/[:.]/g, '-') + ')', ts, ts, n.id, n.updated_at] })
+        }
+        ops.push({ sql: 'UPDATE notes SET title = ?, content = ?, is_pinned = ?, is_deleted = ?, updated_at = ?, base_updated_at = ?, dirty = 0 WHERE id = ? AND updated_at = ?',
+          params: [remote.title || n.title, remote.content, remote.isPinned ? 1 : 0, remote.isDeleted ? 1 : 0, remote.updatedAt, remote.updatedAt, n.id, n.updated_at] })
+        continue
+      }
       ops.push({
-        sql: 'UPDATE notes SET dirty = 0 WHERE id = ? AND updated_at = ?',
+        sql: 'UPDATE notes SET dirty = 0, base_updated_at = updated_at WHERE id = ? AND updated_at = ?',
         params: [n.id, n.updated_at],
       })
     }
@@ -126,8 +142,10 @@ async function doPush(): Promise<boolean> {
       })
     }
     if (ops.length > 0) await sql.batch(ops)
+    // Files (and legacy servers without canonical rows) need a replay when the
+    // server rejected a stale write that predates our current pull cursor.
+    if (response.applied?.files < files.length || (!response.notes && response.applied?.notes < notes.length)) await setSyncState('revision_cursor', '0')
+    notifyRemoteChange()
     return true
-  } finally {
-    setSyncStatus('idle')
-  }
+  } catch (err) { setSyncStatus('error'); throw err }
 }

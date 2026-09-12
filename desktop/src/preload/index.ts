@@ -28,6 +28,8 @@ const syncBridge = {
 export type SyncBridge = typeof syncBridge
 
 contextBridge.exposeInMainWorld('sync', syncBridge)
+const testApiBaseUrl = process.argv.find(argument => argument.startsWith('--twozero-test-api='))?.slice('--twozero-test-api='.length)
+if (testApiBaseUrl) contextBridge.exposeInMainWorld('testApiBaseUrl', testApiBaseUrl)
 
 // Bridge for exporting a note to a PDF file. Rendering + the save dialog run in the
 // main process (see src/main/pdf.ts); the renderer hands over a ready-to-print HTML

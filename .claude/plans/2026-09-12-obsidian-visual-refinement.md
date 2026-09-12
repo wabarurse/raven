@@ -55,3 +55,7 @@ TwoZero branding and access to the rest of the platform remain. This is a visual
 ## Remaining differences
 
 The Mac app now follows the observed Obsidian layout and styling, but is not certified pixel-identical. Its app ribbon retains TwoZero feature destinations; its inspector combines outline and references; inline title scrolling and all drag/resizing affordances are not full Obsidian replicas. File folders remain title paths rather than a filesystem vault. Mobile source is refined but the updated iPhone app cannot be installed or visually accepted while Mirroring is locked and no development device is connected.
+
+## Subsequent core delivery
+
+See [2026-09-12-obsidian-core-delivery.md](2026-09-12-obsidian-core-delivery.md) for scrolling inline titles, resizable panes, mobile Files/tabs/keyboard improvements, and cloud-sync correctness work. That record supersedes the related gaps and verification status above.

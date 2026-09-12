@@ -11,13 +11,14 @@ import "time"
 
 // SyncNote is a notes row on the wire (both directions).
 type SyncNote struct {
-	ID        string    `json:"id"`
-	Title     *string   `json:"title"`
-	Content   string    `json:"content"`
-	IsPinned  bool      `json:"isPinned"`
-	IsDeleted bool      `json:"isDeleted"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	BaseUpdatedAt *time.Time `json:"baseUpdatedAt,omitempty"`
+	ID            string     `json:"id"`
+	Title         *string    `json:"title"`
+	Content       string     `json:"content"`
+	IsPinned      bool       `json:"isPinned"`
+	IsDeleted     bool       `json:"isDeleted"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 // SyncFilePull is a files row sent to clients. URL/ThumbnailURL are the stable
@@ -55,6 +56,7 @@ type SyncFilePush struct {
 // PullResponse returns every row changed since the client's cursor (including
 // soft-deleted rows). ServerTime becomes the client's next cursor.
 type PullResponse struct {
+	Cursor     string         `json:"cursor"`
 	ServerTime time.Time      `json:"serverTime"`
 	Notes      []SyncNote     `json:"notes"`
 	Files      []SyncFilePull `json:"files"`
@@ -76,4 +78,6 @@ type Applied struct {
 type PushResponse struct {
 	ServerTime time.Time `json:"serverTime"`
 	Applied    Applied   `json:"applied"`
+	// Canonical rows let a client reconcile a rejected edit immediately.
+	Notes []SyncNote `json:"notes"`
 }

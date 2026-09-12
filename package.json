@@ -3,6 +3,7 @@
   "private": true,
   "description": "Root task runner for the twozero2 monorepo. No dependencies here — each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
   "scripts": {
+    "test:sync": "node scripts/verify-notes-sync.mjs",
     "pretypecheck": "node scripts/link-deps.mjs",
     "typecheck": "npm --prefix desktop run typecheck",
     "pretest": "node scripts/link-deps.mjs",

@@ -88,7 +88,8 @@ test('Settings flips to Connected by polling after Connect is clicked', async ()
   // in /api/connections only after the app has asked a few more times.
   const ROW_APPEARS_AFTER = requestsBeforeConnect + 2
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('Waiting for you to finish signing in')
+  const googleStatus = page.getByRole('status').filter({ hasText: 'Waiting for you to finish signing in' })
+  await expect(googleStatus).toBeVisible()
   await expect.poll(() => connectionRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(ROW_APPEARS_AFTER)
   googleConnected = true
 
@@ -97,7 +98,7 @@ test('Settings flips to Connected by polling after Connect is clicked', async ()
   await expect(page.getByText(`Scopes: ${GOOGLE_ROW.scopes.join(', ')}`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(googleStatus).toHaveCount(0)
 
   // ...and polling stops once connected: no steady 2s stream of requests.
   const requestsWhenConnected = connectionRequests

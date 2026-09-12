@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wabarurse/twozero2/internal/shared"
 )
@@ -16,7 +18,7 @@ type Storage interface {
 
 // Service is the generic delta-sync engine for notes and files.
 type Service interface {
-	Pull(ctx context.Context, since time.Time) (PullResponse, error)
+	Pull(ctx context.Context, since time.Time, cursor ...int64) (PullResponse, error)
 	Push(ctx context.Context, req PushRequest) (PushResponse, error)
 }
 
@@ -44,12 +46,34 @@ func fileThumbnailKey(id string) string {
 // Pull returns every notes/files row changed since `since` (soft-deleted rows
 // included, so clients can remove them locally). serverTime is the client's
 // next cursor. A zero `since` is a full hydration.
-func (s *service) Pull(ctx context.Context, since time.Time) (PullResponse, error) {
+func (s *service) Pull(ctx context.Context, since time.Time, cursor ...int64) (PullResponse, error) {
 	out := PullResponse{ServerTime: time.Now().UTC(), Notes: []SyncNote{}, Files: []SyncFilePull{}}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return PullResponse{}, shared.DBError(err)
+	}
+	defer tx.Rollback(ctx)
+	// Wait for writers to commit before observing the watermark, and keep the
+	// snapshot stable until both tables have been read. Sequence allocation alone
+	// is not commit ordering: without this, an in-flight write could be skipped.
+	if _, err = tx.Exec(ctx, `LOCK TABLE notes, files IN SHARE MODE`); err != nil {
+		return PullResponse{}, shared.DBError(err)
+	}
+	var revision int64
+	if err = tx.QueryRow(ctx, `SELECT GREATEST(COALESCE((SELECT MAX(sync_revision) FROM notes), 0), COALESCE((SELECT MAX(sync_revision) FROM files), 0))`).Scan(&revision); err != nil {
+		return PullResponse{}, shared.DBError(err)
+	}
+	out.Cursor = strconv.FormatInt(revision, 10)
+	filter := "updated_at > $1"
+	var after any = since
+	if len(cursor) > 0 {
+		filter = "sync_revision > $1"
+		after = cursor[0]
+	}
 
-	noteRows, err := s.pool.Query(ctx,
+	noteRows, err := tx.Query(ctx,
 		`SELECT id, title, content, is_pinned, deleted_at, created_at, updated_at
-		 FROM notes WHERE updated_at > $1 ORDER BY updated_at`, since)
+		 FROM notes WHERE `+filter+` ORDER BY sync_revision`, after)
 	if err != nil {
 		return PullResponse{}, shared.DBError(err)
 	}
@@ -66,10 +90,11 @@ func (s *service) Pull(ctx context.Context, since time.Time) (PullResponse, erro
 	if err := noteRows.Err(); err != nil {
 		return PullResponse{}, shared.DBError(err)
 	}
+	noteRows.Close()
 
-	fileRows, err := s.pool.Query(ctx,
+	fileRows, err := tx.Query(ctx,
 		`SELECT id, name, storage_key, thumbnail_key, mime_type, size_bytes, is_pinned, deleted_at, created_at, updated_at
-		 FROM files WHERE updated_at > $1 ORDER BY updated_at`, since)
+		 FROM files WHERE `+filter+` ORDER BY sync_revision`, after)
 	if err != nil {
 		return PullResponse{}, shared.DBError(err)
 	}
@@ -92,6 +117,10 @@ func (s *service) Pull(ctx context.Context, since time.Time) (PullResponse, erro
 		out.Files = append(out.Files, f)
 	}
 	if err := fileRows.Err(); err != nil {
+		return PullResponse{}, shared.DBError(err)
+	}
+	fileRows.Close()
+	if err := tx.Commit(ctx); err != nil {
 		return PullResponse{}, shared.DBError(err)
 	}
 
@@ -124,8 +153,24 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 	}
 
 	applied := Applied{}
+	canonical := []SyncNote{}
 
 	for _, n := range req.Notes {
+		// A newer incoming edit can still have been based on an older revision.
+		// Preserve the displaced server text before applying that concurrent edit.
+		// Lock the row so another push cannot replace it between comparison/write.
+		var oldTitle, oldContent string
+		var oldUpdated time.Time
+		var oldDeleted *time.Time
+		err := tx.QueryRow(ctx, `SELECT title, content, updated_at, deleted_at FROM notes WHERE id = $1 FOR UPDATE`, n.ID).Scan(&oldTitle, &oldContent, &oldUpdated, &oldDeleted)
+		if err != nil && err != pgx.ErrNoRows {
+			return PushResponse{}, shared.DBError(err)
+		}
+		if err == nil && n.BaseUpdatedAt != nil && !n.BaseUpdatedAt.Equal(oldUpdated) && n.UpdatedAt.After(oldUpdated) && oldDeleted == nil && (oldContent != n.Content || (n.Title != nil && oldTitle != *n.Title) || n.IsDeleted) {
+			if _, err := tx.Exec(ctx, `INSERT INTO notes (title, content) VALUES ($1, $2)`, oldTitle+" (conflict copy "+time.Now().UTC().Format("2006-01-02 15-04-05.000")+")", oldContent); err != nil {
+				return PushResponse{}, shared.DBError(err)
+			}
+		}
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO notes (id, content, is_pinned, deleted_at, created_at, updated_at, title)
 			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, (SELECT title FROM notes WHERE id = $1), ''))
@@ -142,6 +187,13 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 			return PushResponse{}, shared.DBError(err)
 		}
 		applied.Notes += int(tag.RowsAffected())
+		var saved SyncNote
+		var deletedAt *time.Time
+		if err := tx.QueryRow(ctx, `SELECT id, title, content, is_pinned, deleted_at, created_at, updated_at FROM notes WHERE id = $1`, n.ID).Scan(&saved.ID, &saved.Title, &saved.Content, &saved.IsPinned, &deletedAt, &saved.CreatedAt, &saved.UpdatedAt); err != nil {
+			return PushResponse{}, shared.DBError(err)
+		}
+		saved.IsDeleted = deletedAt != nil
+		canonical = append(canonical, saved)
 	}
 
 	for _, f := range req.Files {
@@ -177,5 +229,5 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 		return PushResponse{}, shared.DBError(err)
 	}
 
-	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied}, nil
+	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied, Notes: canonical}, nil
 }

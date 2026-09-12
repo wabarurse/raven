@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { useNoteDraft, useEngineBaseUrl, useUploadFile } from '@notes-engine'
 import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
 import { fileEmbedPreviewExtension } from '@notes-engine/fileEmbedPreviewExtension'
-import { useNotes, useCreateNote } from '../hooks/useNotes'
+import { useNotes, useCreateNote, useUpdateNote } from '../hooks/useNotes'
 import { useAppState } from '../lib/appState'
 import type { EntityType } from '../lib/api/types'
 import { EditorSurface, type EditorSurfaceHandle, type EditorPosition } from './notes/EditorSurface'
@@ -20,6 +20,8 @@ function NoteEditor(props: NotesEngineProps) {
   const { openEntity } = useAppState()
   const { data: notes = [] } = useNotes()
   const create = useCreateNote()
+  const update = useUpdateNote()
+  const [renameError, setRenameError] = useState('')
   const draft = useNoteDraft(props.noteId, props.initialContent)
   const base = useEngineBaseUrl()
   const upload = useUploadFile()
@@ -37,8 +39,11 @@ function NoteEditor(props: NotesEngineProps) {
     return () => { window.removeEventListener('blur', flush); window.removeEventListener('beforeunload', flush); document.removeEventListener('visibilitychange', visibility) }
   }, [draft.flush])
   return <>
+    {renameError && <p role="alert" className="px-4 py-2 text-sm text-red-300">{renameError}</p>}
     {draft.error && <button className="px-4 py-2 text-sm text-red-300" onClick={() => void draft.flush()}>{draft.error}</button>}
     <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} onChange={draft.change}
+      title={notes.find(note => note.id === props.noteId)?.title}
+      onRename={title => { const current = notes.find(note => note.id === props.noteId); if (!current) return; const next = (current.title.includes('/') ? current.title.slice(0, current.title.lastIndexOf('/') + 1) : '') + title; if (next !== current.title) void draft.flush().then(() => update.mutateAsync({ id: props.noteId, body: { title: next } })).then(() => setRenameError('')).catch(() => setRenameError('Could not rename this note. Please retry.')) }}
       mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme} toolbar={props.toolbar ?? false}
       extensions={extensions} onNavigate={props.onNavigateToNote} onEntityNavigate={(type, id) => { void draft.flush(); openEntity(type as EntityType, id) }}
       onCreate={title => create.mutateAsync({ title })}

@@ -31,6 +31,13 @@ if (process.env.TWOZERO_USER_DATA_DIR) app.setPath('userData', process.env.TWOZE
 // no window, no focus steal, no Dock icon. The renderer still loads and answers
 // CDP, so Playwright can click/type/read state exactly as before.
 const HEADLESS = resolveHeadless(process.env, (s) => app.commandLine.hasSwitch(s))
+let testApiBaseUrl: string | undefined
+if (HEADLESS && process.env.TWOZERO_USER_DATA_DIR) {
+  try {
+    const requested = new URL(process.env.TWOZERO_TEST_API_URL ?? process.env.VITE_API_URL ?? 'http://localhost:8080')
+    testApiBaseUrl = ['http:', 'https:'].includes(requested.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(requested.hostname) ? requested.origin : 'http://localhost:8080'
+  } catch { testApiBaseUrl = 'http://localhost:8080' }
+}
 if (HEADLESS && process.platform === 'darwin') app.dock?.hide()
 
 // WAB-179: own the `twozero://` scheme so the Google OAuth callback page can
@@ -103,6 +110,7 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
+      additionalArguments: testApiBaseUrl ? ['--twozero-test-api=' + testApiBaseUrl] : [],
       // A hidden window's renderer is throttled (rAF stalls); Playwright's
       // actionability checks wait on animation frames, so keep it ticking.
       backgroundThrottling: !HEADLESS,

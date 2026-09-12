@@ -8,13 +8,19 @@ import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from '@/hooks/useNotes'
 import Storage from 'expo-sqlite/kv-store'
 import { NoteIcon, type NoteIconName } from '@/components/NoteIcon'
+import { SyncStatusPill } from '@/components/SyncStatusPill'
+import { noteFileRows, type NoteFileRow } from '../../../../../shared/notesEngine/src/noteFiles'
 
-function NotesContent() {
+export function NotesBrowser({ onOpen, onClose }: { onOpen?: (id: string, offset?: number) => void; onClose?: () => void }) {
   const router = useRouter()
   const { data: notes = [] } = useNotes()
   const { data: trashed = [] } = useTrashedNotes()
   const create = useCreateNote(), update = useUpdateNote(), remove = useDeleteNote(), restore = useRestoreNote()
   const [query, setQuery] = useState('')
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  useEffect(() => { void Storage.getItem('twozero.notes.collapsed').then(raw => { if (raw) setCollapsed(new Set(JSON.parse(raw))) }).catch(() => {}) }, [])
+  const toggleFolder = (path: string) => setCollapsed(previous => { const next = new Set(previous); next.has(path) ? next.delete(path) : next.add(path); void Storage.setItem('twozero.notes.collapsed', JSON.stringify([...next])); return next })
+  const open = (id: string, offset?: number) => onOpen ? onOpen(id, offset) : router.push({ pathname: '/notes/[id]', params: { id, ...(offset !== undefined ? { offset: String(offset) } : {}) } })
   const [searching, setSearching] = useState(false)
   const [bookmarks, setBookmarks] = useState(false)
   const [trash, setTrash] = useState(false)
@@ -29,29 +35,34 @@ function NotesContent() {
     const first = (trash ? trashed : notes).find(n => n.id === a.note.id)!, second = (trash ? trashed : notes).find(n => n.id === b.note.id)!
     return Number(second.isPinned) - Number(first.isPinned) || (sort === 'title' ? first.title.localeCompare(second.title) : sort === 'created' ? second.createdAt.localeCompare(first.createdAt) : second.updatedAt.localeCompare(first.updatedAt))
   })
+  const rows: NoteFileRow[] = searching || bookmarks || trash ? results.map(result => ({ kind: 'note', note: result.note, depth: 0 })) : noteFileRows(results.map(result => result.note), collapsed)
   const folders = [...new Set(notes.flatMap(n => n.title.includes('/') ? [n.title.slice(0, n.title.lastIndexOf('/'))] : []))]
-  const createNote = () => create.mutate({ ...(folder ? { title: folder + '/Untitled' } : {}) }, { onSuccess: note => router.push('/notes/' + note.id) })
+  const createNote = () => create.mutate({ ...(folder ? { title: folder + '/Untitled' } : {}) }, { onSuccess: note => open(note.id) })
   const icon = (name: NoteIconName, label: string, onPress: () => void, active = false) => <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} style={[styles.iconButton, active && { backgroundColor: '#333' }]} onPress={onPress}><NoteIcon name={name} size={20} color={active ? '#ddd' : '#aaa'} /></TouchableOpacity>
-  return <SafeAreaView style={styles.container} edges={['top']}>
+  return <SafeAreaView style={styles.container} edges={onClose ? [] : ['top']}>
     <View style={styles.header}>
       {icon('files', 'Files', () => { setSearching(false); setBookmarks(false); setQuery(''); setTrash(false) }, !searching && !bookmarks)}
       {icon('search', 'Search notes', () => setSearching(!searching), searching)}
       {icon('bookmark', 'Bookmarks', () => { setBookmarks(!bookmarks); setSearching(false) }, bookmarks)}
       <View style={{ flex: 1 }} />
+      {onClose && icon('sidebar', 'Close files', onClose)}
       {icon('trash', trash ? 'Back to notes' : 'Trash', () => { setTrash(!trash); setFolder('') }, trash)}
     </View>
     <View style={styles.controls}>
       {icon('new', 'New note', createNote)}
+      {icon('folder', 'New folder', () => { setMoving('new-folder'); setDestination(folder) })}
       {icon('sort', 'Sort notes', () => Alert.alert('Sort order', undefined, (['title', 'updated', 'created'] as const).map(value => ({ text: value === 'title' ? 'File name (A to Z)' : value === 'updated' ? 'Modified time' : 'Created time', onPress: () => { setSort(value); void Storage.setItem('twozero.notes.sort', value) } }))))}
       {icon('files', 'Folders', () => Alert.alert('Folders', undefined, [{ text: 'All folders', onPress: () => setFolder('') }, ...folders.map(f => ({ text: f, onPress: () => setFolder(f) })), { text: 'Cancel', style: 'cancel' }]))}
     </View>
     {searching && <TextInput autoFocus accessibilityLabel="Search notes" placeholder="Search..." placeholderTextColor="#999" value={query} onChangeText={setQuery} style={styles.search} />}
     {(folder || trash || bookmarks) && <Text style={styles.folderLabel}>{trash ? 'Trash' : bookmarks ? 'Bookmarks' : folder}</Text>}
-    {moving && <View style={styles.move}><Text style={styles.label}>Move to folder</Text><TextInput autoFocus accessibilityLabel="Destination folder" placeholder="Projects/Ideas (empty for root)" placeholderTextColor="#999" value={destination} onChangeText={setDestination} style={styles.search} /><View style={styles.controls}><TouchableOpacity style={styles.button} onPress={() => { const note = notes.find(n => n.id === moving); if (note) update.mutate({ id: moving, body: { title: (destination.trim() ? destination.trim().replace(/^\/+|\/+$/g, '') + '/' : '') + note.title.split('/').at(-1) } }); setMoving(null) }}><Text style={styles.accent}>Move</Text></TouchableOpacity><TouchableOpacity style={styles.button} onPress={() => setMoving(null)}><Text style={styles.label}>Cancel</Text></TouchableOpacity></View></View>}
-    <FlatList data={results} keyExtractor={result => result.note.id} keyboardShouldPersistTaps="handled"
-      renderItem={({ item: result }) => {
+    {moving && <View style={styles.move}><Text style={styles.label}>{moving === 'new-folder' ? 'Create a note in a new folder' : 'Move to folder'}</Text><TextInput autoFocus accessibilityLabel="Destination folder" placeholder="Projects/Ideas (empty for root)" placeholderTextColor="#999" value={destination} onChangeText={setDestination} style={styles.search} /><View style={styles.controls}><TouchableOpacity style={styles.button} onPress={() => { const path = destination.trim().replace(/^\/+|\/+$/g, ''); if (moving === 'new-folder') { if (!path) return; create.mutate({ title: path + '/Untitled' }, { onSuccess: note => open(note.id) }); setMoving(null); return }; const note = notes.find(n => n.id === moving); if (note) update.mutate({ id: moving, body: { title: (destination.trim() ? destination.trim().replace(/^\/+|\/+$/g, '') + '/' : '') + note.title.split('/').at(-1) } }); setMoving(null) }}><Text style={styles.accent}>{moving === 'new-folder' ? 'Create' : 'Move'}</Text></TouchableOpacity><TouchableOpacity style={styles.button} onPress={() => setMoving(null)}><Text style={styles.label}>Cancel</Text></TouchableOpacity></View></View>}
+    <FlatList data={rows} keyExtractor={row => row.kind === 'folder' ? row.path : row.note.id} keyboardShouldPersistTaps="handled"
+      renderItem={({ item: row }) => {
+        if (row.kind === 'folder') return <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Folder ' + row.path} accessibilityState={{ expanded: row.expanded }} style={[styles.row, { paddingLeft: 8 + row.depth * 18, gap: 10 }]} onPress={() => toggleFolder(row.path)}><Text style={styles.muted}>{row.expanded ? '⌄' : '›'}</Text><NoteIcon name="files" size={16} /><Text style={styles.noteTitle}>{row.name}</Text></TouchableOpacity>
+        const result = results.find(result => result.note.id === row.note.id)!
         const note = (trash ? trashed : notes).find(n => n.id === result.note.id)!
-        return <View style={styles.row}><TouchableOpacity style={styles.rowContent} disabled={trash} onPress={() => router.push({ pathname: '/notes/[id]', params: { id: note.id, ...(query ? { offset: String(result.offset) } : {}) } })}>
+        return <View style={[styles.row, { paddingLeft: row.depth * 18 }]}><TouchableOpacity style={styles.rowContent} disabled={trash} onPress={() => open(note.id, query ? result.offset : undefined)}>
           <Text style={styles.noteTitle} numberOfLines={2}>{note.title.split('/').at(-1)}</Text>
           {query ? <Text style={styles.muted} numberOfLines={2}>{result.excerpt}</Text> : null}
         </TouchableOpacity>
@@ -61,12 +72,12 @@ function NotesContent() {
           { text: 'Move to Trash', style: 'destructive', onPress: () => remove.mutate(note.id) }, { text: 'Cancel', style: 'cancel' },
         ])}><Text style={styles.accent}>{trash ? 'Restore' : '⋯'}</Text></TouchableOpacity></View>
       }}
-      ListEmptyComponent={<Text style={styles.empty}>{query ? 'No matching notes' : trash ? 'Trash is empty' : 'Create your first note with + New.'}</Text>}
+      ListEmptyComponent={<Text style={styles.empty}>{query ? 'No matching notes' : trash ? 'Trash is empty' : 'Create your first note using the new note button.'}</Text>}
       contentContainerStyle={{ paddingBottom: 24, paddingHorizontal: 12 }} />
-    <View style={styles.vault}><Text style={styles.vaultText}>TwoZero</Text><Text style={styles.muted}>{notes.length} notes</Text></View>
+    <View style={styles.vault}><Text style={styles.vaultText}>TwoZero</Text><SyncStatusPill inline /></View>
   </SafeAreaView>
 }
-export default function NotesScreen() { return <ErrorBoundary FallbackComponent={ScreenErrorFallback}><NotesContent /></ErrorBoundary> }
+export default function NotesScreen() { return <ErrorBoundary FallbackComponent={ScreenErrorFallback}><NotesBrowser /></ErrorBoundary> }
 const styles = StyleSheet.create({
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 6 }, folderLabel: { color: '#bbb', fontSize: 13, padding: 16 }, vault: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 18, borderTopWidth: 1, borderColor: '#333' }, vaultText: { color: '#ddd', fontSize: 14, fontWeight: '500' },
   container: { flex: 1, backgroundColor: '#262626' }, header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 4, borderBottomColor: '#303030', borderBottomWidth: 1 }, title: { color: '#eee', fontWeight: '700', fontSize: 24, flex: 1 },

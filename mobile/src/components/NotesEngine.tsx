@@ -3,15 +3,15 @@ import { ActivityIndicator, AppState, Linking, StyleSheet, Text, TouchableOpacit
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { File } from 'expo-file-system'
 import Storage from 'expo-sqlite/kv-store'
-import { useCreateNote, useEngineBaseUrl, useFiles, useNoteDraft, useNotes } from '@notes-engine'
+import { useCreateNote, useEngineBaseUrl, useFiles, useNoteDraft, useNotes, useUpdateNote } from '@notes-engine'
 import { NOTES_HTML } from '@/generated/notesHtml'
 import type { EditorInbound, EditorOutbound, NoteMode, NotePosition } from '../../../shared/notesEngine/src/editorBridge'
 import { cachedOriginalRel } from '../../../shared/notesEngine/src/fileUrls'
 import { getBlobs } from '../../../shared/notesEngine/src/local/adapter'
 
-export type MobileEditorHandle = { insert: (text: string) => void; command: (name: string) => void; jump: (offset: number) => void; flush: () => Promise<void> }
+export type MobileEditorHandle = { insert: (text: string) => void; command: (name: string) => void; jump: (offset: number) => void; blur: () => void; flush: () => Promise<void> }
 export type NotesEngineProps = {
-  noteId: string; initialContent: string; mode: NoteMode; theme: 'dark' | 'light'
+  noteId: string; title: string; initialContent: string; mode: NoteMode; theme: 'dark' | 'light'
   onModeChange: (mode: NoteMode) => void; onNavigate: (id: string, offset?: number) => void
   onQuickSwitch?: () => void; onEntityNavigate?: (type: string, id: string) => void
   onReady?: (handle: MobileEditorHandle) => void
@@ -23,6 +23,7 @@ function MobileNoteEditor(props: NotesEngineProps) {
   const { data: files = [] } = useFiles()
   const baseUrl = useEngineBaseUrl()
   const create = useCreateNote()
+  const update = useUpdateNote()
   const web = useRef<WebView>(null)
   const ready = useRef(false)
   const version = useRef(0)
@@ -41,9 +42,9 @@ function MobileNoteEditor(props: NotesEngineProps) {
   const push = useCallback(() => {
     if (!ready.current) return
     const { props, draft, notes, media, baseUrl } = latest.current
-    send({ type: 'state', noteId: props.noteId, content: draft.value.current, notes, version: version.current, mode: props.mode, theme: props.theme, baseUrl, position: position.current, media })
+    send({ type: 'state', noteId: props.noteId, title: props.title, content: draft.value.current, notes, version: version.current, mode: props.mode, theme: props.theme, baseUrl, position: position.current, media })
   }, [send])
-  useEffect(push, [draft.content, notes, props.mode, props.theme, media, push])
+  useEffect(push, [draft.content, notes, props.title, props.mode, props.theme, media, push])
   useEffect(() => {
     let canceled = false
     positionLoad.current = Storage.getItem('twozero.notes.position.' + props.noteId).then(raw => {
@@ -84,7 +85,10 @@ function MobileNoteEditor(props: NotesEngineProps) {
       await positionLoad.current
       if (!mounted.current) return
       ready.current = true; setStatus('ready'); push()
-      props.onReady?.({ insert: text => send({ type: 'insert', text }), command: name => send({ type: 'command', name }), jump: offset => send({ type: 'jump', offset }), flush: draft.flush })
+      props.onReady?.({ insert: text => send({ type: 'insert', text }), command: name => send({ type: 'command', name }), jump: offset => send({ type: 'jump', offset }), blur: () => send({ type: 'blur' }), flush: draft.flush })
+    } else if (message.type === 'rename') {
+      const title = (props.title.includes('/') ? props.title.slice(0, props.title.lastIndexOf('/') + 1) : '') + message.title
+      if (title !== props.title) try { await draft.flush(); await update.mutateAsync({ id: props.noteId, body: { title } }) } catch { setError('Could not rename the note. Please retry.') }
     } else if (message.type === 'quickSwitch') props.onQuickSwitch?.()
     else if (message.type === 'entity') { await draft.flush(); props.onEntityNavigate?.(message.entityType, message.id) }
     else if (message.type === 'change' && message.noteId === props.noteId && message.version > version.current) {
@@ -101,6 +105,7 @@ function MobileNoteEditor(props: NotesEngineProps) {
     else if (message.type === 'error') { ready.current = false; setStatus('error'); setError('The editor could not load. Your saved note is still available.') }
   }, [push, send])
   return <View style={styles.container}>
+    {error && status === 'ready' && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     {draft.error && <TouchableOpacity onPress={() => void draft.flush()}><Text style={styles.error}>{draft.error}</Text></TouchableOpacity>}
     <WebView key={attempt} ref={web} source={{ html: NOTES_HTML }} originWhitelist={['*']}
       onMessage={handleMessage} javaScriptEnabled domStorageEnabled keyboardDisplayRequiresUserAction={false}

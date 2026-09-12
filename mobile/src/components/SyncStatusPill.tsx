@@ -1,5 +1,5 @@
-import { useSyncStatus } from '@notes-engine'
-import { Text, View } from 'react-native'
+import { syncNow, useSyncStatus } from '@notes-engine'
+import { Text, TouchableOpacity } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 /**
@@ -7,16 +7,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
  * visible while a pull/push is actually in flight — never an obstructive
  * spinner over the data.
  */
-export function SyncStatusPill() {
+export function SyncStatusPill({ inline = false }: { inline?: boolean }) {
   const status = useSyncStatus()
   const insets = useSafeAreaInsets()
-  if (status === 'idle') return null
-  const label = status === 'pulling' ? 'Pulling from cloud…' : 'Pushing to cloud…'
+  if (!inline && status !== 'error') return null
+  const busy = status === 'pulling' || status === 'pushing'
+  const label = busy ? 'Syncing…' : status === 'error' ? 'Saved locally · Retry sync' : status === 'pending' ? 'Waiting to sync' : 'Synced'
 
   return (
-    <View
-      pointerEvents="none"
-      style={{
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={busy ? 'Syncing notes' : 'Sync now'} disabled={busy} onPress={() => void syncNow()}
+      style={inline ? { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 } : {
         position: 'absolute',
         bottom: insets.bottom + 60,
         alignSelf: 'center',
@@ -27,6 +27,6 @@ export function SyncStatusPill() {
       }}
     >
       <Text style={{ color: '#a3a3a3', fontSize: 12 }}>{label}</Text>
-    </View>
+    </TouchableOpacity>
   )
 }

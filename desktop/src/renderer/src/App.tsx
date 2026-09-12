@@ -74,7 +74,7 @@ function AppFrame() {
 }
 
 export default function App() {
-  const apiUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
+  const apiUrl = window.testApiBaseUrl ?? (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
   return (
     <NotesEngineProvider baseUrl={apiUrl}>
     <HnoteEngineProvider baseUrl={apiUrl}>

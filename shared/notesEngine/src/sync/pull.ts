@@ -1,5 +1,5 @@
 import { nextTitleSql } from '../local/titles'
-import { apiFetch } from '../apiFetch'
+import { syncFetch } from './request'
 import {
   getBaseUrl,
   getBlobs,
@@ -12,7 +12,7 @@ import { originalRel, thumbnailRel } from '../local/repo'
 import { setSyncStatus } from './status'
 import type { PullResponse } from './wire'
 
-const CURSOR_KEY = 'delta_cursor'
+const CURSOR_KEY = 'revision_cursor'
 
 let inFlight: Promise<boolean> | null = null
 
@@ -31,12 +31,12 @@ async function localDirty(table: 'notes' | 'files', id: string): Promise<boolean
 }
 
 async function doPull(): Promise<boolean> {
-  const since = (await getSyncState(CURSOR_KEY)) ?? ''
+  const cursor = (await getSyncState(CURSOR_KEY)) ?? '0'
   setSyncStatus('pulling')
   try {
-    const resp = await apiFetch<PullResponse>(
+    const resp = await syncFetch<PullResponse>(
       getBaseUrl(),
-      `/api/sync/pull?since=${encodeURIComponent(since)}`,
+      `/api/sync/pull?cursor=${encodeURIComponent(cursor)}`,
     )
 
     const ops: { sql: string; params: (string | number | null)[] }[] = []
@@ -47,11 +47,12 @@ async function doPull(): Promise<boolean> {
       if (await localDirty('notes', n.id)) continue
       changed = true
       ops.push({
-        sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty)
-              VALUES (?, COALESCE(?, (SELECT title FROM notes WHERE id = ?), ${nextTitleSql('note')}), ?, ?, ?, ?, ?, 0)
+        sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, base_updated_at, dirty)
+              VALUES (?, COALESCE(?, (SELECT title FROM notes WHERE id = ?), ${nextTitleSql('note')}), ?, ?, ?, ?, ?, ?, 0)
               ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title, content = excluded.content, is_pinned = excluded.is_pinned,
-                is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, dirty = 0`,
+                is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, base_updated_at = excluded.base_updated_at, dirty = 0
+              WHERE notes.dirty = 0`,
         params: [
           n.id,
           n.title?.trim() || null,
@@ -60,6 +61,7 @@ async function doPull(): Promise<boolean> {
           n.isPinned ? 1 : 0,
           n.isDeleted ? 1 : 0,
           n.createdAt,
+          n.updatedAt,
           n.updatedAt,
         ],
       })
@@ -79,7 +81,8 @@ async function doPull(): Promise<boolean> {
                 name = excluded.name, ext = excluded.ext, mime_type = excluded.mime_type,
                 size_bytes = excluded.size_bytes, has_thumbnail = excluded.has_thumbnail,
                 is_pinned = excluded.is_pinned, is_deleted = excluded.is_deleted,
-                updated_at = excluded.updated_at, dirty = 0, blob_dirty = 0`,
+                updated_at = excluded.updated_at, dirty = 0, blob_dirty = 0
+              WHERE files.dirty = 0 AND files.blob_dirty = 0`,
         params: [
           f.id,
           f.name,
@@ -104,12 +107,18 @@ async function doPull(): Promise<boolean> {
 
     // Best-effort blob cache maintenance (failures just leave storage_cached=0,
     // so the UI falls back to the stable proxy URL — still works online).
+    // Retry uncached attachments even when there is no new server delta. A
+    // failed download must not be stranded behind an advanced metadata cursor.
+    const uncached = await getSql().all<{ id: string; ext: string; has_thumbnail: number }>('SELECT id, ext, has_thumbnail FROM files WHERE storage_cached = 0 AND is_deleted = 0 AND dirty = 0 AND blob_dirty = 0')
+    for (const file of uncached) if (!blobsToFetch.some(b => b.id === file.id)) blobsToFetch.push({ id: file.id, ext: file.ext, url: `${getBaseUrl()}/api/files/${file.id}/content`, thumbnailUrl: file.has_thumbnail ? `${getBaseUrl()}/api/files/${file.id}/thumbnail` : null })
     const blobs = getBlobs()
     for (const b of blobsToDrop) {
+      if (await localDirty('files', b.id)) continue
       await blobs.remove(originalRel(b.id, b.ext)).catch(() => {})
       await blobs.remove(thumbnailRel(b.id)).catch(() => {})
     }
     for (const b of blobsToFetch) {
+      if (await localDirty('files', b.id)) continue
       const originalPath = originalRel(b.id, b.ext)
       if (!(await blobs.has(originalPath))) {
         try {
@@ -124,12 +133,15 @@ async function doPull(): Promise<boolean> {
       }
     }
 
-    await setSyncState(CURSOR_KEY, resp.serverTime)
+    // A local edit may have arrived while the request or SQLite batch was in
+    // flight. Replay this delta after uploading it instead of losing its remote
+    // counterpart. Older servers omit cursor: request full hydration on retry.
+    const pending = await getSql().get<{ n: number }>('SELECT (SELECT COUNT(*) FROM notes WHERE dirty = 1) + (SELECT COUNT(*) FROM files WHERE dirty = 1 OR blob_dirty = 1) AS n')
+    if (!pending?.n && resp.cursor) await setSyncState(CURSOR_KEY, resp.cursor)
     if (changed) notifyRemoteChange()
     return changed
-  } finally {
-    setSyncStatus('idle')
   }
+  catch (err) { setSyncStatus('error'); throw err }
 }
 
 // The proxy content URL has no extension; recover it from a MinIO-style URL if

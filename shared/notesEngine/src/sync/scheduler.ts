@@ -1,7 +1,8 @@
 import { getBaseUrl, getSql } from '../local/adapter'
 import { migrate } from '../local/schema'
 import { pull } from './pull'
-import { push } from './push'
+import { countPending, push } from './push'
+import { setSyncStatus } from './status'
 
 /**
  * Bidirectional scheduler, deliberately timer-based (works identically in RN
@@ -9,7 +10,7 @@ import { push } from './push'
  * platform (mobile also wires AppState; desktop wires window focus).
  *
  * - initSyncEngine(): run local migrations once (call after configureSync).
- * - syncNow(): pull then push (used on launch, focus, and manual "Sync now").
+ * - syncNow(): push then pull (used on launch, focus, and manual "Sync now").
  * - kickPush(): debounced push after a local write.
  * - startAutoSync(): periodic syncNow; returns an uninstaller.
  */
@@ -32,14 +33,14 @@ export function syncNow(): Promise<void> {
   if (syncing) return syncing
   syncing = (async () => {
     try {
-      await pull()
-    } catch (err) {
-      console.error(`[sync] pull failed against ${getBaseUrl()}; will retry`, err)
-    }
-    try {
+      // Publish local edits before applying the remote delta. A final pull also
+      // reconciles writes the server rejected because another device was newer.
       await push()
+      await pull()
+      setSyncStatus(await countPending() ? 'pending' : 'idle')
     } catch (err) {
-      console.error(`[sync] push failed against ${getBaseUrl()}; will retry`, err)
+      setSyncStatus('error')
+      console.warn(`[sync] unavailable; local changes retained for retry`, err)
     }
   })().finally(() => {
     syncing = null
@@ -51,10 +52,11 @@ let pushTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Debounced push — call after each local write; coalesces bursts. */
 export function kickPush(): void {
+  if (!syncing) setSyncStatus('pending')
   if (pushTimer) clearTimeout(pushTimer)
   pushTimer = setTimeout(() => {
     pushTimer = null
-    push().catch((err) => console.error(`[sync] push failed against ${getBaseUrl()}; will retry`, err))
+    void syncNow()
   }, PUSH_DEBOUNCE_MS)
 }
 
@@ -63,5 +65,5 @@ export function startAutoSync(opts?: { intervalMs?: number }): () => void {
   const interval = opts?.intervalMs ?? DEFAULT_INTERVAL_MS
   void syncNow()
   const handle = setInterval(() => void syncNow(), interval)
-  return () => clearInterval(handle)
+  return () => { clearInterval(handle); if (pushTimer) clearTimeout(pushTimer); pushTimer = null }
 }

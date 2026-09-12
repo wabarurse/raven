@@ -147,9 +147,10 @@ export function ForceGraph({
   )
 
   const handleDragEnd = useCallback((node: FGNode) => {
-    // Pin the node where it was dropped.
-    node.fx = node.x
-    node.fy = node.y
+    // Return the node to the force simulation after dragging, as in Obsidian.
+    node.fx = undefined
+    node.fy = undefined
+    fgRef.current?.d3ReheatSimulation()
   }, [])
 
   return (

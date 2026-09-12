@@ -70,8 +70,10 @@ export const notifyRemoteChange = (): void => require_().onRemoteChange?.()
 export const getReadUriBytes = (): ((uri: string) => Promise<Uint8Array>) | undefined =>
   require_().readUriBytes
 
+let lastWriteTime = 0
 export function nowISO(): string {
-  return new Date().toISOString()
+  lastWriteTime = Math.max(Date.now(), lastWriteTime + 1)
+  return new Date(lastWriteTime).toISOString()
 }
 
 // --- sync_state key/value cursor -------------------------------------------

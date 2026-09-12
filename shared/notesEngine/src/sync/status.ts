@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
 /** Coarse sync status for the subtle, non-blocking "pushing/pulling" pill. */
-export type SyncStatus = 'idle' | 'pulling' | 'pushing'
+export type SyncStatus = 'idle' | 'pulling' | 'pushing' | 'pending' | 'error'
 
-let status: SyncStatus = 'idle'
+let status: SyncStatus = 'pending'
 const listeners = new Set<() => void>()
 
 export function setSyncStatus(next: SyncStatus): void {

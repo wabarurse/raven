@@ -9,7 +9,7 @@ import { bootstrapSync } from './lib/sync'
 import App from './App'
 import './styles/global.css'
 
-const apiUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
+const apiUrl = window.testApiBaseUrl ?? (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
 
 // Global renderer-process uncaught error handlers (Electron equivalent of RN's setJSExceptionHandler).
 window.onerror = (message, source, lineno, colno, error) => {

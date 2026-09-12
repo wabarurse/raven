@@ -2,6 +2,7 @@
 // step with backend/internal/sync/types.go.
 
 export type SyncNoteWire = {
+  baseUpdatedAt?: string | null
   id: string
   title: string
   content: string
@@ -38,6 +39,7 @@ export type SyncFilePushWire = {
 }
 
 export type PullResponse = {
+  cursor?: string
   serverTime: string
   notes: SyncNoteWire[]
   files: SyncFilePullWire[]
@@ -52,4 +54,5 @@ export type PushRequest = {
 export type PushResponse = {
   serverTime: string
   applied: { notes: number; files: number }
+  notes?: SyncNoteWire[]
 }

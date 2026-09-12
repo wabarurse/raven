@@ -52,6 +52,10 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT '';
    ${backfillTitlesSql('note')}
    DELETE FROM sync_state WHERE key = 'delta_cursor';`,
+  // v3 — the last acknowledged edit clock detects simultaneous device edits.
+  `ALTER TABLE notes ADD COLUMN base_updated_at TEXT;
+   UPDATE notes SET base_updated_at = updated_at WHERE dirty = 0;
+   DELETE FROM sync_state WHERE key = 'revision_cursor';`,
 ]
 
 export async function migrate(sql: SqlAdapter): Promise<void> {

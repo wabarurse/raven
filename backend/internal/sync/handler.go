@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -38,7 +39,15 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request) error {
 		}
 		since = t
 	}
-	resp, err := h.svc.Pull(r.Context(), since)
+	var cursor []int64
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			return shared.Validation("cursor must be a nonnegative revision")
+		}
+		cursor = []int64{n}
+	}
+	resp, err := h.svc.Pull(r.Context(), since, cursor...)
 	if err != nil {
 		return err
 	}

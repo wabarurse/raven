@@ -8,26 +8,15 @@ import { NotesEngine } from '../../components/NotesEngine'
 import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, List, MoreHorizontal, Network, PanelLeftOpen, PanelRightClose, Plus, Search, X } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
-import { useNotes, useUpdateNote } from '../../hooks/useNotes'
+import { useNotes } from '../../hooks/useNotes'
 import { useLinksForEntity } from '../../hooks/useLinks'
 import { exportNotePdf } from '../../lib/exportNotePdf'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
+import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
 
 const WORKSPACE_KEY = 'twozero.notes.workspace'
 function readJson<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
-
-function NoteTitle({ id, title, beforeSave }: { id: string; title: string; beforeSave: () => Promise<void> }) {
-  const [draft, setDraft] = useState(title.split('/').at(-1) ?? title)
-  const [editing, setEditing] = useState(false)
-  const [error, setError] = useState('')
-  const update = useUpdateNote()
-  useEffect(() => { if (!editing) setDraft(title.split('/').at(-1) ?? title) }, [title, editing])
-  return <><input aria-label="Note title" className="knowledge-note-title"
-    value={draft} placeholder="Note title" onFocus={() => setEditing(true)} onChange={event => setDraft(event.target.value)}
-    onBlur={async () => { try { const renamed = (title.includes('/') ? title.slice(0, title.lastIndexOf('/') + 1) : '') + draft; if (renamed !== title) { await beforeSave(); await update.mutateAsync({ id, body: { title: renamed } }) }; setEditing(false); setError('') } catch { setError('Could not rename this note. Please retry.') } }}
-    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />{error && <p role="alert" className="px-6 text-sm text-red-300">{error}</p>}</>
-}
 
 export function NoteScreen() {
   const { selectedByView, setSelected, setActiveView } = useAppState()
@@ -37,6 +26,8 @@ export function NoteScreen() {
   const [modes, setModes] = useState<Record<string, EditorMode>>(() => readJson('twozero.notes.modes', {}))
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('twozero.notes.theme') === 'light' ? 'light' : 'dark')
   const [inspector, setInspector] = useState(false)
+  const [inspectorWidth, setInspectorWidth] = useState(() => Math.max(220, Math.min(480, Number(localStorage.getItem('twozero.notes.inspectorWidth')) || 280)))
+  const [splitWidth, setSplitWidth] = useState(50)
   const [filesOpen, setFilesOpen] = useState(true)
   const [formatting, setFormatting] = useState(false)
   const [split, setSplit] = useState<string | undefined>()
@@ -71,6 +62,19 @@ export function NoteScreen() {
   }, [workspace])
   useEffect(() => { localStorage.setItem('twozero.notes.modes', JSON.stringify(modes)) }, [modes])
   useEffect(() => { localStorage.setItem('twozero.notes.theme', theme) }, [theme])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey
+      if (!mod || event.defaultPrevented) return
+      const key = event.key.toLowerCase()
+      if (key === 'w' && workspace.active) { event.preventDefault(); void flushAll(); setWorkspace(w => closeNote(w, w.active!)) }
+      else if (key === 'n') { event.preventDefault(); create.mutate({}, { onSuccess: note => navigate(note.id) }) }
+      else if (event.ctrlKey && event.key === 'Tab') { event.preventDefault(); const at = workspace.tabs.indexOf(workspace.active ?? ''); const id = workspace.tabs[(at + (event.shiftKey ? -1 : 1) + workspace.tabs.length) % workspace.tabs.length]; if (id) navigate(id) }
+      else if (key === '\\') { event.preventDefault(); setFilesOpen(value => !value) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [workspace, create])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
@@ -120,7 +124,6 @@ export function NoteScreen() {
         </DropdownMenu>
         {secondary && <button className="knowledge-icon" aria-label="Close split" onClick={() => { void splitFlush.current(); setSplit(undefined) }}><X size={16} /></button>}
       </div>
-      <NoteTitle key={id} id={id} title={note.title} beforeSave={flushAll} />
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container flex min-h-0 flex-1 flex-col">
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
@@ -149,10 +152,11 @@ export function NoteScreen() {
         <button className="knowledge-icon" aria-label="Local graph" title="Local graph" onClick={openGraph}><Network size={17} /></button>
         <button className="knowledge-icon" aria-label="Outline & links" title="Toggle right sidebar" aria-pressed={inspector} onClick={() => setInspector(!inspector)}><PanelRightClose size={17} /></button>
       </div>
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" style={split && split !== selectedNoteId ? { '--note-pane-width': splitWidth + '%' } as React.CSSProperties : undefined}>
         {selectedNote ? renderEditor(selectedNote.id) : <div className="knowledge-empty"><FileText size={40} strokeWidth={1} /><h2>No file is open</h2><button onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}>Create a new note</button><button onClick={() => { setQuick(true); setQuery('') }}>Open a note <kbd>⌘ O</kbd></button></div>}
-        {split && split !== selectedNoteId && <div className="flex min-w-0 flex-1 border-l border-neutral-700">{renderEditor(split, true)}</div>}
-        {inspector && selectedNote && <aside aria-label="Note inspector" className="knowledge-inspector">
+        {split && split !== selectedNoteId && <div className="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700"><PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onChange={setSplitWidth} />{renderEditor(split, true)}</div>}
+        {inspector && selectedNote && <aside aria-label="Note inspector" className="knowledge-inspector" style={{ width: inspectorWidth }}>
+          <PaneResizeHandle label="Resize note inspector" value={inspectorWidth} reverse onChange={next => { setInspectorWidth(next); localStorage.setItem('twozero.notes.inspectorWidth', String(next)) }} />
           <h3 className="mb-2 font-semibold text-neutral-200">Outline</h3>
           {(index.metadata.get(selectedNote.id)?.headings ?? []).map(h => <button key={h.from} className="block w-full py-1.5 text-left hover:text-neutral-100" style={{ paddingLeft: (h.level - 1) * 10 }} onClick={() => mainHandle.current?.jump(h.from)}>{h.title}</button>)}
           <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Tags</h3><p>{index.metadata.get(selectedNote.id)?.tags.map(t => '#' + t).join(' ') || 'No tags'}</p>
@@ -177,7 +181,7 @@ export function NoteScreen() {
         <div className="knowledge-quick-input"><input aria-label="Find or create a note" role="combobox" aria-expanded="true" aria-controls="note-suggestions" aria-activedescendant={'note-suggestion-' + quickIndex} autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Find or create a note..." onKeyDown={e => {
           const results = quickSwitchNotes(index, query).slice(0, 50)
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setQuickIndex(i => Math.max(0, Math.min(results.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))) }
-          if (e.key === 'Enter') { e.preventDefault(); const note = results[quickIndex]; if (e.shiftKey && query.trim()) create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) } }); else if (note) { navigate(note.id); setQuick(false) } }
+          if (e.key === 'Enter') { e.preventDefault(); const note = results[quickIndex]; if ((e.shiftKey || !note) && query.trim()) create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) } }); else if (note) { navigate(note.id); setQuick(false) } }
         }} /><button className="knowledge-icon" aria-label="Close quick switcher" onClick={() => setQuick(false)}><X size={15} /></button></div>
         <div id="note-suggestions" role="listbox" className="knowledge-quick-results">{quickSwitchNotes(index, query).slice(0, 50).map((note, i) => <button id={'note-suggestion-' + i} key={note.id} role="option" aria-selected={i === quickIndex} className={i === quickIndex ? 'is-active' : ''} ref={node => { if (i === quickIndex) node?.scrollIntoView({ block: 'nearest' }) }} onMouseMove={() => setQuickIndex(i)} onClick={() => { navigate(note.id); setQuick(false) }}>{note.title}</button>)}</div>
         {query.trim() && !quickSwitchNotes(index, query).length && <button className="knowledge-quick-create" onClick={() => create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) }, onError: () => setError('Could not create note. Please retry.') })}>Create “{query}”</button>}
