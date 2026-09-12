@@ -28,3 +28,5 @@ export { initSyncEngine, syncNow, kickPush, startAutoSync } from './sync/schedul
 export { useSyncStatus, getSyncStatus } from './sync/status'
 export type { SyncStatus } from './sync/status'
 export { countPending } from './sync/push'
+export * from './knowledge'
+export { useNoteDraft } from './useNoteDraft'

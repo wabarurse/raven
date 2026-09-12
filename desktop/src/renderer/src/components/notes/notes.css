@@ -1,0 +1,43 @@
+.notes-surface { color: var(--editor-text); background: var(--editor-bg); display: flex; flex: 1; flex-direction: column; min-height: 0; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; --notes-border: #34343b; --notes-panel: #232329; --notes-muted: #a8a8b3; --notes-accent: #b6a0fa; }
+.notes-theme-light { --notes-border: #d9d9e0; --notes-panel: #f4f4f7; --notes-muted: #5b5b66; --notes-accent: #6748bb; }
+.notes-editor { flex: 1; min-height: 0; }
+.notes-editor > .cm-editor { min-height: 240px; height: 100%; font-size: 16px; line-height: 1.65; }
+.notes-editor .cm-scroller { overflow: auto; font-family: inherit; }
+.notes-editor .cm-content { padding: 20px 20px 35vh; max-width: 850px; min-width: 0; width: auto; flex: 1 1 0; margin: 0 auto; caret-color: var(--notes-accent); }
+.notes-editor .cm-gutters { background: transparent; border: 0; color: var(--notes-muted); }
+.notes-editor .cm-foldGutter .cm-gutterElement { padding: 0 4px; cursor: pointer; }
+.notes-formatting { display: flex; gap: 3px; padding: 6px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
+.notes-formatting button, .notes-table-tools button { color: inherit; background: transparent; border: 0; border-radius: 5px; min-width: 32px; min-height: 32px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
+.notes-formatting button:hover, .notes-table-tools button:hover { background: var(--notes-panel); }
+.notes-formatting button:disabled { opacity: .35; cursor: default; }
+.notes-editor .cm-task-checkbox { cursor: pointer; width: 17px; height: 17px; margin-right: 5px; accent-color: var(--notes-accent); vertical-align: middle; }
+.notes-editor .cm-tooltip-autocomplete { color: var(--editor-text); background: var(--notes-panel); border: 1px solid var(--notes-border); border-radius: 8px; }
+.notes-editor .cm-tooltip-autocomplete ul li { padding: 8px 12px; }
+.notes-editor .cm-tooltip-autocomplete li[aria-selected] { background: #574575; color: white; }
+.notes-editor .cm-panels { color: var(--editor-text); background: var(--notes-panel); padding: 8px; }
+.notes-editor .cm-panels input, .notes-editor .cm-panels button { color: inherit; background: var(--editor-bg); border: 1px solid var(--notes-border); padding: 4px; border-radius: 4px; }
+.notes-editor .cm-search label { white-space: nowrap; margin-right: 8px; }
+.note-link-missing { opacity: .65; text-decoration: underline dashed; }
+.notes-transclusion { border: 1px solid var(--notes-border); border-left: 3px solid var(--notes-accent); padding: 8px 12px; margin: 12px 0; border-radius: 5px; overflow: hidden; }
+.notes-transclusion-title { color: var(--notes-accent); padding: 4px 0; border: 0; background: transparent; cursor: pointer; font-size: 13px; }
+.notes-transclusion .cm-content { padding: 0; }
+.notes-transclusion .cm-editor { min-height: 0; max-height: 400px; }
+.notes-table-widget { overflow-x: auto; margin: 12px 0; }
+.notes-table-widget table { border-collapse: collapse; width: 100%; }
+.notes-table-widget td, .notes-table-widget th { border: 1px solid var(--notes-border); min-width: 100px; }
+.notes-table-widget input { width: 100%; min-width: 100px; color: inherit; font: inherit; padding: 8px; background: transparent; border: 0; outline-color: var(--notes-accent); }
+.notes-table-widget th { background: var(--notes-panel); font-weight: 600; }
+.notes-table-tools { display: flex; flex-wrap: wrap; font-size: 11px; color: var(--notes-muted); }
+.notes-transclusion .cm-gutters { display: none; }
+@media (max-width: 600px) {
+  .notes-editor .cm-file-embed-resize { min-width: 28px; min-height: 28px; }
+  .notes-formatting { padding: 4px; order: 2; border-top: 1px solid var(--notes-border); border-bottom: 0; }
+  .notes-formatting button { min-width: 38px; min-height: 42px; font-size: 16px; }
+  .notes-editor .cm-content { padding: 16px 12px 100px; }
+  .notes-editor > .cm-editor { min-height: 150px; font-size: 17px; }
+}
+
+/* Strata includes KaTeX markup but no KaTeX stylesheet. Native MathML is
+   supported by both WKWebView and Electron and keeps math available offline. */
+.notes-editor .katex-html { display: none; }
+.notes-editor .katex-mathml math { font-size: 1.05em; }

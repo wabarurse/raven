@@ -7,8 +7,9 @@ export const habitKeys = {
   entries: (habitId: string) => ['habits', habitId, 'entries'] as const,
 }
 
-export function useHabits() {
+export function useHabits(options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   return useQuery({
+    ...options,
     queryKey: habitKeys.all,
     queryFn: () => apiFetch<Habit[]>('/api/habits'),
   })

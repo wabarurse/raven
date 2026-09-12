@@ -6,8 +6,9 @@ export const eventKeys = {
   all: ['events'] as const,
 }
 
-export function useEvents() {
+export function useEvents(options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   return useQuery({
+    ...options,
     queryKey: eventKeys.all,
     queryFn: () => apiFetch<Event[]>('/api/events'),
   })

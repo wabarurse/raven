@@ -56,7 +56,11 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "prebuild": "expo prebuild"
+    "prebuild": "expo prebuild",
+    "prestart": "node ../scripts/build-mobile-web.mjs",
+    "preios": "node ../scripts/build-mobile-web.mjs",
+    "preandroid": "node ../scripts/build-mobile-web.mjs",
+    "preweb": "node ../scripts/build-mobile-web.mjs"
   },
   "private": true
 }

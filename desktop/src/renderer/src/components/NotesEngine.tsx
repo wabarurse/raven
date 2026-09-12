@@ -1,52 +1,49 @@
-import { useMemo, useRef } from 'react'
-import { NotesEngine as SharedNotesEngine, type NotesEngineProps as SharedNotesEngineProps } from '@notes-engine/NotesEngine'
-import { compareByDegree, entityDegrees } from '@graph'
+import { useEffect, useMemo, useRef } from 'react'
+import type { EditorMode } from 'strata-editor'
+import { useNoteDraft, useEngineBaseUrl, useUploadFile } from '@notes-engine'
+import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
+import { fileEmbedPreviewExtension } from '@notes-engine/fileEmbedPreviewExtension'
 import { useNotes, useCreateNote } from '../hooks/useNotes'
-import { useLinks, useLinksForEntity, useCreateLink } from '../hooks/useLinks'
 import { useAppState } from '../lib/appState'
-import { wikiLinkExtension } from './wikiLinkExtension'
-import { noteSelectAll } from './noteSelectAll'
+import type { EntityType } from '../lib/api/types'
+import { EditorSurface, type EditorSurfaceHandle, type EditorPosition } from './notes/EditorSurface'
 
-export type NotesEngineProps = SharedNotesEngineProps & { onNavigateToNote: (id: string) => void }
+export type NotesEngineProps = {
+  noteId: string; initialContent: string; onNavigateToNote: (id: string, offset?: number) => void
+  mode?: EditorMode; onModeChange?: (mode: EditorMode) => void; theme?: 'dark' | 'light'
+  onReady?: (handle: EditorSurfaceHandle, flush: () => Promise<void>) => void
+  position?: EditorPosition; onPosition?: (position: EditorPosition) => void
+}
 
-export function NotesEngine(props: NotesEngineProps) {
+function NoteEditor(props: NotesEngineProps) {
   const { openEntity } = useAppState()
   const { data: notes = [] } = useNotes()
-  const { data: links = [] } = useLinks()
-  const { data: existing = [] } = useLinksForEntity('note', props.noteId)
-  const createLink = useCreateLink()
-  const createNote = useCreateNote()
-  const pending = useRef(new Set<string>())
-  const degrees = entityDegrees(links)
-  const targets = notes
-    .filter((note) => note.id !== props.noteId)
-    .map((note) => ({ type: 'note' as const, id: note.id, label: note.title }))
-    .sort((first, second) => compareByDegree(degrees, first, second))
-  const current = useRef({ targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity })
-  current.current = { targets, existing, createLink, createNote, navigate: props.onNavigateToNote, openEntity }
-  const extensions = useMemo(() => [props.extensions ?? [], noteSelectAll, wikiLinkExtension({
-    targets: () => current.current.targets,
-    create: async (name) => {
-      const note = await current.current.createNote.mutateAsync({ title: name })
-      return { type: 'note', id: note.id, label: note.title }
-    },
-    open: (type, id) => {
-      if (type === 'note') current.current.navigate(id)
-      else current.current.openEntity(type, id)
-    },
-    pick: (target) => {
-      const key = `${props.noteId}:${target.type}:${target.id}`
-      const linked = current.current.existing.some((link) =>
-        (link.entityAType === target.type && link.entityAId === target.id) ||
-        (link.entityBType === target.type && link.entityBId === target.id))
-      if (linked || pending.current.has(key)) return
-      pending.current.add(key)
-      current.current.createLink.mutate({
-        entity_a_type: 'note', entity_a_id: props.noteId,
-        entity_b_type: target.type, entity_b_id: target.id,
-      }, { onSettled: () => pending.current.delete(key) })
-    },
-  })], [props.noteId, props.extensions])
-
-  return <SharedNotesEngine {...props} extensions={extensions} />
+  const create = useCreateNote()
+  const draft = useNoteDraft(props.noteId, props.initialContent)
+  const base = useEngineBaseUrl()
+  const upload = useUploadFile()
+  const latest = useRef(upload.mutateAsync); latest.current = upload.mutateAsync
+  const mode = props.mode ?? 'live'
+  const extensions = useMemo(() => [
+    ...(mode === 'source' ? [] : [fileEmbedPreviewExtension(base)]),
+    fileEmbedExtension({ upload: file => latest.current(file) }),
+  ], [base, mode])
+  useEffect(() => {
+    const flush = () => { void draft.flush() }
+    const visibility = () => { if (document.visibilityState === 'hidden') flush() }
+    window.addEventListener('blur', flush); window.addEventListener('beforeunload', flush)
+    document.addEventListener('visibilitychange', visibility)
+    return () => { window.removeEventListener('blur', flush); window.removeEventListener('beforeunload', flush); document.removeEventListener('visibilitychange', visibility) }
+  }, [draft.flush])
+  return <>
+    {draft.error && <button className="px-4 py-2 text-sm text-red-300" onClick={() => void draft.flush()}>{draft.error}</button>}
+    <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} onChange={draft.change}
+      mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme}
+      extensions={extensions} onNavigate={props.onNavigateToNote} onEntityNavigate={(type, id) => { void draft.flush(); openEntity(type as EntityType, id) }}
+      onCreate={title => create.mutateAsync({ title })}
+      position={props.position} onPosition={props.onPosition}
+      onReady={handle => props.onReady?.(handle, draft.flush)}
+    />
+  </>
 }
+export function NotesEngine(props: NotesEngineProps) { return <NoteEditor key={props.noteId} {...props} /> }

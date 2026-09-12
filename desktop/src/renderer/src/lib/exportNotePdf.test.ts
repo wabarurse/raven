@@ -55,3 +55,23 @@ describe('buildNoteHtml — WAB-194', () => {
     expect(html).not.toContain('hello1 hello2')
   })
 })
+
+describe('core note export formatting', () => {
+  it('exports math, callouts, tables, comments, footnotes and heading embeds', () => {
+    const target = { id: 'target', title: 'Target', content: '# Destination\n\nEmbedded body.\n\n# Next\nExcluded section.' }
+    const html = markdownToHtml('Inline $E=mc^2$.\n\n> [!info] Details\n> ==Highlighted==\n\n| A | B |\n| --- | --- |\n| One | Two |\n\n![[Target#Destination]]\n\nA footnote[^1].\n[^1]: Footnote detail.\n\nBefore %%secret%% after\n\n`%%literal%%`', [target], 'source')
+    expect(html).toContain('<math')
+    expect(html).toContain('<aside class="callout">')
+    expect(html).toContain('<mark>Highlighted</mark>')
+    expect(html).toContain('<table>')
+    expect(html).toContain('Embedded body.')
+    expect(html).not.toContain('Excluded section.')
+    expect(html).toContain('id="fn-1"')
+    expect(html).toContain('Before  after')
+    expect(html).not.toContain('secret')
+    expect(html).toContain('<code>%%literal%%</code>')
+  })
+  it('keeps an existing PDF attachment as an export link', () => {
+    expect(markdownToHtml('![report.pdf](https://example.test/thumbnail "open:https://example.test/report.pdf")')).toContain('<a href="https://example.test/report.pdf">report.pdf</a>')
+  })
+})

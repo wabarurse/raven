@@ -41,7 +41,7 @@ test('note titles persist independently of the body and label graph nodes', asyn
     await title.fill('   ')
     await title.press('Enter')
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
-    await page.getByText(name, { exact: true }).click()
+    await page.getByText(name, { exact: true }).first().click()
     await expect(title).toHaveValue(name)
     // Graphs display only linked entities; keep this note connected to the Hnote fixture.
     const noteId = await page.evaluate(async (body) => {
@@ -52,7 +52,7 @@ test('note titles persist independently of the body and label graph nodes', asyn
       { id: 'title-graph-link', entityAType: 'note', entityAId: noteId, entityBType: 'hnote', entityBId: 'drawing' },
     ] } }))
     await page.reload()
-    await page.getByText(name, { exact: true }).click()
+    await page.getByText(name, { exact: true }).first().click()
     await expect(title).toHaveValue(name)
     await expect(editor).toContainText(content)
     await page.screenshot({ path: join(tmpdir(), 'wab216-note-title.png') })

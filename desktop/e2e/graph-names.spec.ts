@@ -38,14 +38,14 @@ test.afterAll(async () => {
 
 test('created graph names persist when the renderer reloads', async () => {
   const name = `saved-graph-${Date.now().toString(36)}`
-  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await page.getByRole('button', { name: '+ New graph' }).click()
   const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
   await nameField.fill(name)
   await nameField.press('Enter')
 
   await page.reload()
-  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
 })
 
@@ -85,7 +85,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
     }, label)).toBe(1)
   }
 
-  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await expect(page.locator('canvas')).toHaveCount(0)
   await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
 
@@ -94,11 +94,11 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type(`\n[[${name}`)
   await page.getByRole('option', { name, exact: true }).click()
-  await expect.poll(() => links.length).toBe(1)
-  await expect.poll(() => page.evaluate(async (id) => {
-    const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [id])
+  expect(links).toEqual([])
+  await expect.poll(() => page.evaluate(async (title) => {
+    const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [title])
     return rows[0]?.content
-  }, links[0].entityAId)).toContain(`[[note:${links[0].entityBId}|${name}]]`)
+  }, source)).toContain(`[[${name}]]`)
 
   await page.evaluate(() => {
     const labels: string[] = []
@@ -112,7 +112,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
     }
   })
 
-  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await expect
     .poll(() =>
@@ -126,10 +126,15 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   expect(labels).not.toContain(isolated)
   await page.screenshot({ path: join(tmpdir(), 'wab180-connected-graph.png') })
 
-  // Simulate the link being removed elsewhere, then refetch it on reload.
-  links = []
+  // Remove the actual Markdown reference, then rebuild the graph from persisted content.
+  await page.getByRole('button', { name: 'Notes', exact: true }).click()
+  await page.getByRole('combobox', { name: 'View mode', exact: true }).selectOption('source')
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.type(source)
+  await expect.poll(() => page.evaluate(async title => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [title]))[0]?.content, source)).toBe(source)
   await page.reload()
-  await page.getByRole('button', { name: 'Graph' }).click()
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await expect(page.locator('canvas')).toHaveCount(0)
   await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
   await page.screenshot({ path: join(tmpdir(), 'wab180-empty-graph.png') })

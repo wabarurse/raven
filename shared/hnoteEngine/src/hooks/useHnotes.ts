@@ -9,9 +9,10 @@ export const hnoteKeys = {
   pages: (hnoteId: string) => ['hnotes', 'pages', hnoteId] as const,
 }
 
-export function useHnotes() {
+export function useHnotes(options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   const base = useEngineBaseUrl()
   return useQuery({
+    ...options,
     queryKey: hnoteKeys.all,
     queryFn: () => apiFetch<Hnote[]>(base, '/api/hnotes'),
     // Desktop is a view-only mirror of the iPad's pushes. Keep it short so

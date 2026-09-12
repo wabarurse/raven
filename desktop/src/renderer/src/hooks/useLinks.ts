@@ -7,19 +7,21 @@ export const linkKeys = {
   forEntity: (type: EntityType, id: string) => ['links', type, id] as const,
 }
 
-export function useLinks() {
+export function useLinks(options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   return useQuery({
+    ...options,
     queryKey: linkKeys.all,
     queryFn: () => apiFetch<Link[]>('/api/links'),
   })
 }
 
-export function useLinksForEntity(entityType: EntityType, entityId: string) {
+export function useLinksForEntity(entityType: EntityType, entityId: string, options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   return useQuery({
     queryKey: linkKeys.forEntity(entityType, entityId),
     queryFn: () =>
       apiFetch<Link[]>(`/api/links?entity_type=${entityType}&entity_id=${entityId}`),
-    enabled: !!entityType && !!entityId,
+    ...options,
+    enabled: !!entityType && !!entityId && options.enabled !== false,
   })
 }
 

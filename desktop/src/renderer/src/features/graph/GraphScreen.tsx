@@ -1,216 +1,98 @@
 import { useEffect, useMemo, useState } from 'react'
-import ForceGraph2D from 'react-force-graph-2d'
-import { entityDegrees, graphLabelFontSize } from '@graph'
+import { Graph, buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph'
+import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } from '@notes-engine'
 import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
 import { useTodos } from '../../hooks/useTodos'
 import { useEvents } from '../../hooks/useEvents'
 import { useHabits } from '../../hooks/useHabits'
+import { useAppState } from '../../lib/appState'
 import type { EntityType } from '../../lib/api/types'
 
-type GraphNode = {
-  id: string
-  type: EntityType
-  label: string
-  degree?: number
-  x?: number
-  y?: number
+const KEY = 'twozero.saved-graphs'
+function loadSettings() {
+  let value: unknown
+  try { value = JSON.parse(localStorage.getItem('twozero.graph.settings') ?? 'null') } catch { value = null }
+  const settings = normalizeGraphSettings(value)
+  const focus = localStorage.getItem('twozero.graph.pending-focus')
+  return focus ? { ...settings, scope: 'notes' as const, focus, orphans: true, query: '' } : settings
 }
-type GraphLink = { source: string; target: string }
-type SavedGraph = { id: string; name: string }
-
-const SAVED_GRAPHS_KEY = 'twozero.saved-graphs'
-
-function loadSavedGraphs(): SavedGraph[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(SAVED_GRAPHS_KEY) ?? '[]')
-    if (!Array.isArray(value)) return []
-    return value.filter(
-      (graph): graph is SavedGraph =>
-        typeof graph === 'object' &&
-        graph !== null &&
-        typeof graph.id === 'string' &&
-        typeof graph.name === 'string',
-    )
-  } catch {
-    return []
-  }
-}
-
-const NODE_COLORS: Record<EntityType, string> = {
-  note: '#60a5fa',
-  hnote: '#fb923c',
-  todo: '#4ade80',
-  event: '#a78bfa',
-  habit: '#f472b6',
-  file: '#94a3b8',
-  email: '#22d3ee',
-}
-
-const GRAPH_LEGEND: { type: EntityType; label: string }[] = [
-  { type: 'note', label: 'Notes' },
-  { type: 'hnote', label: 'Handwritten' },
-  { type: 'todo', label: 'Todos' },
-  { type: 'event', label: 'Events' },
-  { type: 'habit', label: 'Habits' },
-]
-
-function nodeKey(type: EntityType, id: string): string {
-  return `${type}:${id}`
-}
-
 export function GraphScreen() {
-  const [savedGraphs, setSavedGraphs] = useState(loadSavedGraphs)
-  const [editingGraphId, setEditingGraphId] = useState<string | null>(null)
-  const { data: links = [] } = useLinks()
+  const [settings, setSettings] = useState(loadSettings)
+  const [saved, setSaved] = useState<SavedGraph[]>(() => parseGraphViews(localStorage.getItem(KEY)))
+  const [active, setActive] = useState<string | null>(null)
+  const [resetToken, setResetToken] = useState(0)
+  const { openEntity } = useAppState()
+  const create = useCreateNote()
+  const { data: links = [], isError: linksError } = useLinks({ enabled: settings.scope === 'all', throwOnError: false })
   const { data: notes = [] } = useNotes()
-  const { data: hnotes = [] } = useHnotes()
-  const { data: todos = [] } = useTodos()
-  const { data: events = [] } = useEvents()
-  const { data: habits = [] } = useHabits()
-
-  useEffect(() => {
-    localStorage.setItem(SAVED_GRAPHS_KEY, JSON.stringify(savedGraphs))
-  }, [savedGraphs])
-
-  function createGraph() {
-    const id = crypto.randomUUID()
-    setSavedGraphs((graphs) => [...graphs, { id, name: 'Untitled graph' }])
-    setEditingGraphId(id)
+  const { data: hnotes = [], isError: hnotesError } = useHnotes({ enabled: settings.scope === 'all', throwOnError: false })
+  const { data: todos = [], isError: todosError } = useTodos({ enabled: settings.scope === 'all', throwOnError: false })
+  const { data: events = [], isError: eventsError } = useEvents({ enabled: settings.scope === 'all', throwOnError: false })
+  const { data: habits = [], isError: habitsError } = useHabits({ enabled: settings.scope === 'all', throwOnError: false })
+  const { data: files = [] } = useFiles()
+  const index = useMemo(() => buildNoteIndex(notes), [notes])
+  const partial = settings.scope === 'all' && (linksError || hnotesError || todosError || eventsError || habitsError)
+  useEffect(() => { localStorage.removeItem('twozero.graph.pending-focus') }, [])
+  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(saved)) }, [saved])
+  useEffect(() => { localStorage.setItem('twozero.graph.settings', JSON.stringify(settings)) }, [settings])
+  const patch = (change: Partial<GraphSettings>) => {
+    const next = { ...settings, ...change }
+    setSettings(next)
+    if (active) setSaved(views => views.map(view => view.id === active ? { ...view, settings: next } : view))
   }
+  const graph = useMemo(() => buildGraph([
+    ...files.map(file => ({ type: 'file', id: file.id, label: file.name })),
+    ...notes.map(note => ({ type: 'note', id: note.id, label: note.title, tags: index.metadata.get(note.id)?.tags })),
+    ...hnotes.map(note => ({ type: 'hnote', id: note.id, label: note.title ?? 'Untitled' })),
+    ...todos.map(item => ({ type: 'todo', id: item.id, label: item.name || 'Untitled todo' })),
+    ...events.map(item => ({ type: 'event', id: item.id, label: item.name || 'Untitled event' })),
+    ...habits.map(item => ({ type: 'habit', id: item.id, label: item.name || 'Untitled habit' })),
+  ], links, [...index.references, ...noteAttachmentReferences(notes, files)], settings), [files, notes, hnotes, todos, events, habits, links, index, settings])
 
-  function renameGraph(id: string, name: string) {
-    setSavedGraphs((graphs) => graphs.map((graph) => (graph.id === id ? { ...graph, name } : graph)))
+  function open(id: string) {
+    const colon = id.indexOf(':'), type = id.slice(0, colon), target = id.slice(colon + 1)
+    if (type === 'tag') { patch({ query: 'tag:' + target }); return }
+    if (type === 'missing') { void create.mutateAsync({ title: target }).then(note => openEntity('note', note.id)); return }
+    openEntity(type as EntityType, target)
   }
+  const checkbox = (key: keyof GraphSettings, label: string) => <label className="flex items-center justify-between gap-3 py-1.5" key={key}>{label}<input type="checkbox" checked={!!settings[key]} onChange={e => patch({ [key]: e.target.checked })} /></label>
+  const slider = (key: 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel', label: string, min: number, max: number, step: number) => <label className="block py-1.5">{label}<input className="mt-1 w-full" type="range" aria-label={label} min={min} max={max} step={step} value={settings[key]} onChange={e => patch({ [key]: Number(e.target.value) })} /></label>
 
-  const graphData = useMemo(() => {
-    const nodes = new Map<string, GraphNode>()
-
-    for (const note of notes) {
-      nodes.set(nodeKey('note', note.id), {
-        id: nodeKey('note', note.id),
-        type: 'note',
-        label: note.title,
-      })
-    }
-    for (const hnote of hnotes) {
-      nodes.set(nodeKey('hnote', hnote.id), {
-        id: nodeKey('hnote', hnote.id),
-        type: 'hnote',
-        label: hnote.title ?? 'Untitled',
-      })
-    }
-    for (const todo of todos) {
-      nodes.set(nodeKey('todo', todo.id), {
-        id: nodeKey('todo', todo.id),
-        type: 'todo',
-        label: todo.name || 'Untitled todo',
-      })
-    }
-    for (const event of events) {
-      nodes.set(nodeKey('event', event.id), {
-        id: nodeKey('event', event.id),
-        type: 'event',
-        label: event.name || 'Untitled event',
-      })
-    }
-    for (const habit of habits) {
-      nodes.set(nodeKey('habit', habit.id), {
-        id: nodeKey('habit', habit.id),
-        type: 'habit',
-        label: habit.name || 'Untitled habit',
-      })
-    }
-
-    const graphLinks: GraphLink[] = links.map((link) => {
-      const aKey = nodeKey(link.entityAType, link.entityAId)
-      const bKey = nodeKey(link.entityBType, link.entityBId)
-
-      // Dangling links (entity deleted, no cascade) still render as a
-      // placeholder node rather than being silently dropped.
-      if (!nodes.has(aKey)) {
-        nodes.set(aKey, { id: aKey, type: link.entityAType, label: `${link.entityAType} (${link.entityAId.slice(0, 8)})` })
-      }
-      if (!nodes.has(bKey)) {
-        nodes.set(bKey, { id: bKey, type: link.entityBType, label: `${link.entityBType} (${link.entityBId.slice(0, 8)})` })
-      }
-
-      return { source: aKey, target: bKey }
-    })
-
-    const degrees = entityDegrees(links)
-    return {
-      nodes: Array.from(nodes.values(), (node) => ({
-        ...node,
-        degree: degrees.get(node.id) ?? 0,
-      })).filter((node) => node.degree > 0),
-      links: graphLinks,
-    }
-  }, [events, habits, hnotes, links, notes, todos])
-
-  return (
-    <div className="relative h-full flex-1">
-      <div className="absolute left-3 top-3 z-10 flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-neutral-950/80 px-3 py-2 text-xs text-neutral-400 backdrop-blur">
-        {GRAPH_LEGEND.map(({ type, label }) => (
-          <span key={type} className="flex items-center gap-1.5">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: NODE_COLORS[type] }}
-            />
-            {label}
-          </span>
-        ))}
+  return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-neutral-950">
+    {partial && <p role="status" className="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>}
+    <header className="flex items-center gap-3 border-b border-neutral-800 px-4 py-3 text-sm text-neutral-300">
+      <strong>{settings.focus ? 'Local graph' : 'Graph'}</strong><span className="text-xs text-neutral-500">{graph.nodes.length} items · {graph.links.length} links</span>
+      <button className="ml-auto rounded bg-neutral-800 px-3 py-1" onClick={() => setResetToken(value => value + 1)}>Recenter</button>
+      {settings.focus && <button className="rounded bg-neutral-800 px-3 py-1" onClick={() => patch({ focus: '' })}>Global graph</button>}
+    </header>
+    <div className="flex min-h-0 flex-1">
+      <div className="min-w-0 flex-1">
+        {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} /> : <div className="flex h-full items-center justify-center p-8 text-center text-sm text-neutral-500">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}
       </div>
-      <div className="absolute right-3 top-3 z-10 w-56 rounded-md border border-neutral-800 bg-neutral-950/90 p-2 backdrop-blur">
-        <button
-          type="button"
-          onClick={createGraph}
-          className="mb-2 w-full rounded bg-neutral-800 px-2 py-1.5 text-left text-sm text-neutral-200 hover:bg-neutral-700"
-        >
-          + New graph
-        </button>
-        <div className="space-y-1">
-          {savedGraphs.map((graph, index) => (
-            <input
-              key={graph.id}
-              autoFocus={graph.id === editingGraphId}
-              aria-label={`Graph name ${index + 1}`}
-              value={graph.name}
-              onChange={(event) => renameGraph(graph.id, event.target.value)}
-              onBlur={() => setEditingGraphId(null)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-              }}
-              className="w-full rounded bg-neutral-900 px-2 py-1 text-sm text-neutral-300 outline-none focus:ring-1 focus:ring-neutral-600"
-            />
-          ))}
-        </div>
-      </div>
-      {graphData.nodes.length === 0 ? (
-        <div className="flex h-full items-center justify-center">
-          <p className="text-sm text-neutral-600">No linked items yet. Link items to see them in the graph.</p>
-        </div>
-      ) : (
-        <ForceGraph2D
-          graphData={graphData}
-          nodeLabel="label"
-          nodeColor={(node) => NODE_COLORS[(node as GraphNode).type]}
-          nodeCanvasObjectMode={() => 'after'}
-          nodeCanvasObject={(node, ctx, globalScale) => {
-            const graphNode = node as GraphNode
-            const fontSize = graphLabelFontSize(graphNode.degree ?? 0) / globalScale
-            ctx.font = `600 ${fontSize}px sans-serif`
-            ctx.fillStyle = '#e5e5e5'
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'top'
-            ctx.fillText(graphNode.label, graphNode.x ?? 0, (graphNode.y ?? 0) + 6)
-          }}
-          backgroundColor="#0a0a0a"
-          linkColor={() => 'rgba(160,160,170,0.55)'}
-          linkWidth={1.5}
-        />
-      )}
+      <aside className="w-60 shrink-0 overflow-y-auto border-l border-neutral-800 p-3 text-xs text-neutral-300" aria-label="Graph settings">
+        <details open><summary className="cursor-pointer py-2 font-semibold">Filters</summary>
+          <select aria-label="Graph scope" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.scope} onChange={e => patch({ scope: e.target.value as GraphSettings['scope'], focus: '', orphans: e.target.value === 'notes' })}><option value="all">All TwoZero items</option><option value="notes">Notes</option></select>
+          <input aria-label="Search graph" placeholder="Search or tag:topic" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.query} onChange={e => patch({ query: e.target.value })} />
+          <select aria-label="Local graph focus" className="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.focus} onChange={e => patch({ focus: e.target.value })}><option value="">Global graph</option>{notes.map(n => <option key={n.id} value={'note:' + n.id}>{n.title}</option>)}</select>
+          {settings.focus && <>{slider('depth', 'Depth', 1, 5, 1)}{checkbox('incoming', 'Incoming links')}{checkbox('outgoing', 'Outgoing links')}{checkbox('neighbors', 'Neighbor links')}</>}
+          {checkbox('orphans', 'Orphans')}{checkbox('existingOnly', 'Existing notes only')}{checkbox('tags', 'Tags')}{checkbox('attachments', 'Attachments')}
+        </details>
+        <details><summary className="cursor-pointer py-2 font-semibold">Groups</summary>
+          {settings.groups.map((group, i) => <div key={i} className="mb-2 flex gap-1"><input aria-label={'Group query ' + (i + 1)} value={group.query} placeholder="Name or tag:topic" className="min-w-0 flex-1 rounded bg-neutral-800 p-1" onChange={e => patch({ groups: settings.groups.map((g, j) => j === i ? { ...g, query: e.target.value } : g) })} /><input aria-label={'Group color ' + (i + 1)} type="color" className="w-7" value={group.color} onChange={e => patch({ groups: settings.groups.map((g, j) => j === i ? { ...g, color: e.target.value } : g) })} /><button aria-label="Remove group" onClick={() => patch({ groups: settings.groups.filter((_, j) => i !== j) })}>×</button></div>)}
+          <button className="py-2 text-violet-300" onClick={() => patch({ groups: [...settings.groups, { query: '', color: '#a78bfa' }] })}>Add group</button>
+        </details>
+        <details><summary className="cursor-pointer py-2 font-semibold">Display</summary>{checkbox('arrows', 'Arrows')}{slider('labels', 'Labels', 0, 2, 0.1)}{slider('nodeSize', 'Node size', 0.5, 3, 0.1)}{slider('linkWidth', 'Link thickness', 0.5, 5, 0.5)}</details>
+        <details><summary className="cursor-pointer py-2 font-semibold">Forces</summary>{slider('repel', 'Repulsion', 20, 800, 10)}</details>
+        <hr className="my-3 border-neutral-800" />
+        <button className="w-full rounded bg-neutral-800 p-2 text-left" onClick={() => { const id = crypto.randomUUID(); setSaved(views => [...views, { id, name: 'Untitled graph', settings: structuredClone(settings) }]); setActive(id) }}>+ New graph</button>
+        {saved.map((view, i) => <div key={view.id} className={'mt-2 rounded p-1 ' + (active === view.id ? 'ring-1 ring-violet-500' : '')}>
+          <input aria-label={'Graph name ' + (i + 1)} className="w-full rounded bg-neutral-900 p-2" value={view.name} onChange={e => setSaved(views => views.map(v => v.id === view.id ? { ...v, name: e.target.value } : v))} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+          <button className="px-2 py-1 text-violet-300" onClick={() => { setActive(view.id); setSettings(view.settings); setResetToken(n => n + 1) }}>Open saved view</button>
+          <button aria-label={'Remove saved graph ' + view.name} className="float-right px-2 py-1" onClick={() => { setSaved(views => views.filter(v => v.id !== view.id)); if (active === view.id) setActive(null) }}>×</button>
+        </div>)}
+      </aside>
     </div>
-  )
+  </div>
 }

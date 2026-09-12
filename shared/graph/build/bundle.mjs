@@ -16,6 +16,8 @@ const result = await build({
   entryPoints: [entry],
   bundle: true,
   format: 'iife',
+  // The source uses the automatic JSX runtime (there is no global React).
+  jsx: 'automatic',
   minify: true,
   write: false,
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -37,6 +39,7 @@ const html = `<!doctype html>
 </head>
 <body>
 <div id="root"></div>
+<script>window.addEventListener('error',function(e){window.ReactNativeWebView?.postMessage(JSON.stringify({type:'error',message:e.message}))});window.addEventListener('unhandledrejection',function(e){window.ReactNativeWebView?.postMessage(JSON.stringify({type:'error',message:String(e.reason)}))});</script>
 <script>${safeJs}</script>
 </body>
 </html>`

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-2d'
 import type { GraphLink, GraphNode, GraphProps } from '../types'
 import { drawSymbol, symbolFor } from './symbols'
+import { graphLabelFontSize } from '../degree'
 
 const DIM_OPACITY = 0.2
 const REPEL_STRENGTH = -240
@@ -26,8 +27,12 @@ export function ForceGraph({
   onNodeClick,
   width,
   height,
+  display,
+  resetToken,
 }: GraphProps) {
   const fgRef = useRef<ForceGraphMethods<FGNode, GraphLink> | undefined>(undefined)
+  const fitting = useRef({ pending: true, ticks: 0 })
+  const previousNodes = useRef(new Map<string, FGNode>())
   const [hoverId, setHoverId] = useState<string | null>(null)
 
   // Adjacency built from the caller-supplied links (endpoints are ids here).
@@ -65,40 +70,57 @@ export function ForceGraph({
     return { highlighted: new Set<string>(), hasFocus: false }
   }, [query, hoverId, nodes, neighbors])
 
-  const graphData = useMemo(() => ({ nodes, links }), [nodes, links])
+  // The simulation mutates nodes and endpoints. Never mutate caller state.
+  const graphData = useMemo(() => {
+    const next = nodes.map(node => ({ ...previousNodes.current.get(node.id), ...node }))
+    previousNodes.current = new Map(next.map(node => [node.id, node]))
+    return { nodes: next, links: links.map(link => ({ ...link })) }
+  }, [nodes, links])
 
   // Tune physics once the graph is mounted: strong many-body repel + a center
   // force so the graph does not drift off-canvas.
   useEffect(() => {
     const fg = fgRef.current
     if (!fg) return
-    fg.d3Force('charge')?.strength(REPEL_STRENGTH)
+    fg.d3Force('charge')?.strength(-(display?.repel ?? -REPEL_STRENGTH))
     fg.d3Force('center')?.strength(1)
-  }, [])
+    fg.d3ReheatSimulation()
+  }, [display?.repel])
+
+  const fit = useCallback(() => {
+    const graph = fgRef.current
+    if (!graph || !graphData.nodes.length) return
+    // Fit only after the simulation has positions and the canvas has its size.
+    graph.zoomToFit(0, 55)
+    graph.zoom(Math.min(graph.zoom(), 2.5), 0)
+    fitting.current.pending = false
+  }, [graphData])
+  useEffect(() => { fitting.current = { pending: true, ticks: 0 }; fgRef.current?.d3ReheatSimulation() }, [graphData, resetToken, width, height])
 
   const nodeCanvasObject = useCallback(
     (node: FGNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
       const { color, shape } = symbolFor(node.type)
       const focused = !hasFocus || highlighted.has(node.id)
       const alpha = focused ? 1 : DIM_OPACITY
-      const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * 3)
+      const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * 3) * (display?.nodeSize ?? 1)
       const x = node.x ?? 0
       const y = node.y ?? 0
 
       ctx.save()
       ctx.globalAlpha = alpha
-      ctx.fillStyle = color
+      ctx.fillStyle = node.color ?? color
       drawSymbol(ctx, shape, x, y, r)
 
       // Label, sized inversely to zoom so it stays legible.
-      const fontSize = 12 / globalScale
+      const fontSize = graphLabelFontSize(node.degree ?? node.val - 1) / globalScale
       ctx.font = `${fontSize}px sans-serif`
+      ctx.fillStyle = '#e5e5e5'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'top'
-      ctx.fillText(node.label, x, y + r + fontSize * 0.3)
+      if ((display?.labels ?? 1) > 0 && globalScale >= 0.25 / (display?.labels ?? 1)) ctx.fillText(node.label, x, y + r + fontSize * 0.3)
       ctx.restore()
     },
-    [hasFocus, highlighted],
+    [hasFocus, highlighted, display?.nodeSize, display?.labels],
   )
 
   const linkColor = useCallback(
@@ -141,6 +163,17 @@ export function ForceGraph({
       onNodeHover={handleHover}
       onNodeClick={handleClick}
       onNodeDragEnd={handleDragEnd}
+      onEngineTick={() => { if (fitting.current.pending && ++fitting.current.ticks >= 8) fit() }}
+      onEngineStop={() => { if (fitting.current.pending) fit() }}
+      backgroundColor="#0a0a0a"
+      linkWidth={display?.linkWidth ?? 1.5}
+      linkDirectionalArrowLength={(link) => display?.arrows && link.directed ? 5 : 0}
+      nodePointerAreaPaint={(node, color, ctx) => {
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(node.x ?? 0, node.y ?? 0, Math.max(9, Math.sqrt(node.val) * 4), 0, Math.PI * 2)
+        ctx.fill()
+      }}
     />
   )
 }

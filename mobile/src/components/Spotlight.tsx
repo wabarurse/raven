@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router'
+import { usePathname, useRouter } from 'expo-router'
 import { useMemo, useState } from 'react'
 import {
   FlatList,
@@ -126,6 +126,8 @@ function SpotlightModal({ onClose }: { onClose: () => void }) {
 export function Spotlight() {
   const [open, setOpen] = useState(false)
   const insets = useSafeAreaInsets()
+  const pathname = usePathname()
+  if (pathname.startsWith('/notes/')) return null
 
   return (
     <>

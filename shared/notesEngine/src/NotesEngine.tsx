@@ -20,6 +20,16 @@ import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
 import { markdownLinkExtension } from './linkExtension'
+import { formattingCommands } from './formattingCommands'
+
+// Registered ahead of defaultKeymap: Mod-i otherwise selects parent syntax.
+export const formattingKeymap: KeyBinding[] = [
+  { key: 'Mod-b', run: formattingCommands.bold },
+  { key: 'Mod-i', run: formattingCommands.italic },
+  { key: 'Mod-k', run: formattingCommands.link },
+  { key: 'Mod-Shift-h', run: formattingCommands.highlight },
+  { key: 'Mod-/', run: formattingCommands.comment },
+]
 
 // strata already binds Mod-a inside the editor. The desktop can also route
 // select-all here when the note is open but focus is on non-editable app chrome.
@@ -27,20 +37,27 @@ export const noteSelectAllKeymap: KeyBinding[] = [
   { key: 'Mod-a', run: selectAll, scope: 'note' },
 ]
 
-function exitCodeBlock(view: EditorView): boolean {
+export function exitCodeBlock(view: EditorView): boolean {
+  if (view.state.readOnly) return false
   const pos = view.state.selection.main.head
+  let inside = false
+  for (let node = syntaxTree(view.state).resolveInner(pos, -1); node; node = node.parent!) if (node.name === 'FencedCode') inside = true
+  if (!inside) return false
   const text = view.state.doc.toString()
   const afterCursor = text.slice(pos)
   const match = afterCursor.match(/[\s\S]*?\n```[ \t]*(\n|$)/)
   if (!match) return false
+  const end = pos + match[0].length
+  const needsLine = end === text.length && !text.endsWith('\n')
   view.dispatch({
-    selection: { anchor: pos + match[0].length },
+    changes: needsLine ? { from: end, insert: '\n' } : undefined,
+    selection: { anchor: end + (needsLine ? 1 : 0) },
     scrollIntoView: true,
   })
   return true
 }
 
-function maybeAutoCloseFence(view: EditorView): void {
+export function maybeAutoCloseFence(view: EditorView): void {
   const { state } = view
   const sel = state.selection.main
   if (!sel.empty) return
@@ -112,7 +129,7 @@ function buildLangBadgeDecorations(view: EditorView): DecorationSet {
   return builder.finish()
 }
 
-function codeLanguageBadgeExtension() {
+export function codeLanguageBadgeExtension() {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet

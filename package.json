@@ -7,11 +7,12 @@
     "typecheck": "npm --prefix desktop run typecheck",
     "pretest": "node scripts/link-deps.mjs",
     "test": "npm --prefix desktop test",
-    "pretest:e2e": "node scripts/link-deps.mjs",
+    "pretest:e2e": "node scripts/link-deps.mjs && node scripts/build-mobile-web.mjs",
     "test:e2e": "npm --prefix desktop run test:e2e",
     "prebuild": "node scripts/link-deps.mjs",
     "build": "npm --prefix desktop run build:unpack",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md",
-    "link:deps": "node scripts/link-deps.mjs"
+    "link:deps": "node scripts/link-deps.mjs",
+    "build:mobile-web": "node scripts/build-mobile-web.mjs"
   }
 }

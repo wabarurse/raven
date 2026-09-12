@@ -102,15 +102,16 @@ type ResizeOptions = {
 }
 
 function addResizeHandle(view: EditorView, wrapper: HTMLElement, inner: HTMLElement, opts: ResizeOptions): void {
+  if (view.state.readOnly) return
   const handle = document.createElement('div')
   handle.className = 'cm-file-embed-resize'
   handle.title = 'Drag to resize'
   handle.style.cssText =
     `position:absolute;bottom:4px;right:4px;width:12px;height:12px;z-index:10;opacity:0.8;` +
-    `cursor:nwse-resize;` +
+    `cursor:nwse-resize;touch-action:none;` +
     `border-right:2px solid #737373;border-bottom:2px solid #737373;border-radius:0 0 2px 0;`
 
-  handle.addEventListener('mousedown', (e) => {
+  handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
@@ -139,9 +140,11 @@ function addResizeHandle(view: EditorView, wrapper: HTMLElement, inner: HTMLElem
     }
 
     const onUp = () => {
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onCancel)
       shield.remove()
+      if (!wrapper.isConnected) return
 
       // Persist the size into the markdown (`![alt|W](…)`), Obsidian-style.
       const match = matchAtWidget(view, opts.cache, wrapper)
@@ -152,8 +155,17 @@ function addResizeHandle(view: EditorView, wrapper: HTMLElement, inner: HTMLElem
       view.dispatch({ changes: { from: match.from, to: match.to, insert: after } })
     }
 
-    document.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseup', onUp)
+    const onCancel = () => {
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onCancel)
+      shield.remove()
+      wrapper.style.width = `${Math.round(startW)}px`
+      if (!opts.keepAspect) inner.style.height = `${Math.round(startH)}px`
+    }
+    document.addEventListener('pointercancel', onCancel)
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
   })
 
   wrapper.appendChild(handle)
@@ -211,12 +223,12 @@ function setPdfSource(iframe: HTMLIFrameElement, url: string, label: string): vo
   }
 }
 
-export function fileEmbedPreviewExtension(baseUrl: string) {
+export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: (url: string) => string } = {}) {
   // Notes may have absolute URLs (MinIO presigned, or a proxy URL from a
   // different environment such as http://localhost:8080/api/files/...) baked
   // into their markdown at upload time. `resolveFileUrl` rewrites both kinds to
   // the current API base so embeds work regardless of where they were created.
-  const resolve = (url: string): string => resolveFileUrl(url, baseUrl)
+  const resolve = (url: string): string => options.resolve?.(url) ?? resolveFileUrl(url, baseUrl)
 
   const fileEmbedCache = StateField.define<FileEmbedMatch[]>({
     create(state) {
@@ -337,7 +349,7 @@ export function fileEmbedPreviewExtension(baseUrl: string) {
       const builder = new RangeSetBuilder<Decoration>()
       for (const match of matches) {
         const line = doc.lineAt(match.from)
-        if (line.number === cursorLine) {
+        if (!state.readOnly && line.number === cursorLine) {
           // Active line: reveal the source, keep the rendered embed underneath.
           builder.add(
             line.to,

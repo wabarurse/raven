@@ -168,7 +168,7 @@ test('an attached image is text-width, resizes into the markdown, survives the c
   // 5. Reopening the note (switch away, come back) restores the saved size.
   await page.getByRole('button', { name: '+ New' }).click()
   await expect(page.locator('.cm-file-embed')).toHaveCount(0)
-  await page.getByText('new note (1)', { exact: true }).click()
+  await page.getByText('new note (1)', { exact: true }).first().click()
   await expect(page.locator('.cm-file-embed[data-embed-kind="image"]')).toBeVisible()
   await expect.poll(async () => Math.round((await widths()).embed)).toBe(expected)
   expect(await docText()).toContain(`![cat|${expected}](`)

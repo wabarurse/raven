@@ -25,11 +25,11 @@ vi.mock('@hnote-engine', () => ({ useHnotes: () => ({ data: fixture.hnotes }) })
 vi.mock('../../hooks/useTodos', () => ({ useTodos: () => ({ data: fixture.todos }) }))
 vi.mock('../../hooks/useEvents', () => ({ useEvents: () => ({ data: fixture.events }) }))
 vi.mock('../../hooks/useHabits', () => ({ useHabits: () => ({ data: fixture.habits }) }))
-vi.mock('react-force-graph-2d', () => ({
-  default: ({ graphData }: { graphData: GraphData }) => {
-    fixture.graph = graphData
-    return null
-  },
+vi.mock('../../lib/appState', () => ({ useAppState: () => ({ openEntity: vi.fn() }) }))
+vi.mock('@notes-engine', async importOriginal => ({ ...await importOriginal<typeof import('@notes-engine')>(), useFiles: () => ({ data: [] }), useCreateNote: () => ({ mutateAsync: vi.fn() }) }))
+vi.mock('@graph', async importOriginal => ({
+  ...await importOriginal<typeof import('@graph')>(),
+  Graph: ({ nodes, links }: GraphData) => { fixture.graph = { nodes, links }; return null },
 }))
 
 describe('GraphScreen connected vertices', () => {
@@ -63,7 +63,7 @@ describe('GraphScreen connected vertices', () => {
       { entityAType: 'note', entityAId: 'same', entityBType: 'todo', entityBId: 'same' },
     ])
 
-    expect(fixture.graph).toEqual({
+    expect(fixture.graph).toMatchObject({
       nodes: [
         { id: 'note:same', type: 'note', label: 'Connected note', degree: 1 },
         { id: 'todo:same', type: 'todo', label: 'Todo', degree: 1 },

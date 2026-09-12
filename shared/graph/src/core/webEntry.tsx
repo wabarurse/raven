@@ -9,6 +9,7 @@ import type {
   GraphLink,
   GraphNode,
   GraphOutboundMessage,
+  GraphProps,
 } from '../types'
 
 interface RNWebView {
@@ -31,6 +32,8 @@ function App() {
   // Explicit dimensions sent by the native wrapper; when absent the graph fills
   // the WebView viewport (which RN sizes via layout).
   const [dims, setDims] = useState<{ w?: number; h?: number }>({})
+  const [display, setDisplay] = useState<GraphProps['display']>()
+  const [resetToken, setResetToken] = useState(0)
   const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight })
 
   useEffect(() => {
@@ -51,6 +54,8 @@ function App() {
       setLinks(parsed.links ?? [])
       setSearchQuery(parsed.searchQuery)
       setDims({ w: parsed.width, h: parsed.height })
+      setDisplay(parsed.display)
+      setResetToken(parsed.resetToken ?? 0)
     }
     window.addEventListener('message', onMessage)
     document.addEventListener('message', onMessage as EventListener)
@@ -76,6 +81,8 @@ function App() {
       width={dims.w ?? viewport.w}
       height={dims.h ?? viewport.h}
       onNodeClick={(id) => emit({ type: 'nodeClick', id })}
+      display={display}
+      resetToken={resetToken}
     />
   )
 }

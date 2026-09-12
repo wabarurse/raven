@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { startStubApi, stopStubApi } from './stubApi'
 
-test('double brackets search entities, persist a graph link, and navigate', async () => {
+test('double brackets save readable local references and navigate without API edges', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'twozero-wiki-'))
   const server = await startStubApi()
   let app: ElectronApplication | undefined
@@ -47,18 +47,15 @@ test('double brackets search entities, persist a graph link, and navigate', asyn
     const option = page.getByRole('option', { name: token, exact: true })
     await expect(option).toBeVisible()
     await option.click()
-    await expect.poll(() => links.length).toBe(1)
-    expect(links[0].entityAType).toBe('note')
-    expect(links[0].entityBType).toBe('note')
-    expect(links[0].entityAId).not.toBe(links[0].entityBId)
     await page.keyboard.press('Enter')
     await page.keyboard.type('next')
     const reference = page.locator('.cm-content [data-wikilink-target]')
     await expect(reference).toHaveText(token)
-    await expect.poll(() => page.evaluate(async (id) => {
-      const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [id])
+    await expect.poll(() => page.evaluate(async () => {
+      const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', ['Source note'])
       return rows[0]?.content
-    }, links[0].entityAId)).toBe(`Source [[note:${links[0].entityBId}|${token}]]\nnext`)
+    })).toBe(`Source [[${token}]]\nnext`)
+    expect(links).toEqual([])
     await page.screenshot({ path: join(tmpdir(), 'wab200-wiki-link.png') })
     await reference.click()
     await expect(editor).toHaveText(token)
@@ -77,7 +74,7 @@ test('double brackets search entities, persist a graph link, and navigate', asyn
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(editor).toContainText('Source')
     await expect(editor).not.toContainText('return')
-    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeEnabled()
     expect(errors).toEqual([])
   } finally {
     await app?.close()
@@ -120,17 +117,17 @@ test('creates a local note from the wiki dropdown and inserts a navigable link',
     await expect(page.getByRole('option', { name: `Create new note: ${title}`, exact: true })).toBeVisible()
     await page.screenshot({ path: join(tmpdir(), 'wab200-create-note.png') })
     await page.getByRole('option', { name: `Create new note: ${title}`, exact: true }).click()
-    await expect.poll(() => links.length).toBe(1)
-    await expect.poll(() => page.evaluate(async (id) => {
-      const rows = await window.sync.db.all<{ title: string; content: string }>('SELECT title, content FROM notes WHERE id = ? AND is_deleted = 0', [id])
+    await expect.poll(() => page.evaluate(async (title) => {
+      const rows = await window.sync.db.all<{ title: string; content: string }>('SELECT title, content FROM notes WHERE title = ? AND is_deleted = 0', [title])
       return rows[0]
-    }, links[0].entityBId)).toEqual({ title, content: '' })
+    }, title)).toEqual({ title, content: '' })
+    expect(links).toEqual([])
     await page.keyboard.press('Enter')
     await page.keyboard.type('next')
-    await expect.poll(() => page.evaluate(async (id) => {
-      const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [id])
-      return rows[0]?.content
-    }, links[0].entityAId)).toBe(`Source [[note:${links[0].entityBId}|${title}]]\nnext`)
+    await expect.poll(() => page.evaluate(async (body) => {
+      const rows = await window.sync.db.all('SELECT id FROM notes WHERE content = ?', [body])
+      return rows.length
+    }, `Source [[${title}]]\nnext`)).toBe(1)
     await page.locator('.cm-content [data-wikilink-target]').click()
     await expect(editor.locator('.cm-placeholder')).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue(title)

@@ -5,7 +5,7 @@ import type { EditorView } from '@codemirror/view'
 import { wikilinkExtension } from 'strata-editor'
 import type { EntityType } from '../lib/api/types'
 
-export type WikiLinkTarget = { type: EntityType; id: string; label: string }
+export type WikiLinkTarget = { type: EntityType; id: string; label: string; target?: string }
 type Options = {
   targets: () => WikiLinkTarget[]
   pick: (target: WikiLinkTarget) => void
@@ -26,7 +26,7 @@ function isLiteral(state: EditorState, from: number, pos: number): boolean {
 function insertLink(view: EditorView, target: WikiLinkTarget, from: number, to: number, pick: Options['pick']) {
   const closers = view.state.sliceDoc(to, to + 2).match(/^\]{1,2}/)?.[0].length ?? 0
   const label = target.label.replace(/[\[\]|\r\n]/g, ' ')
-  const insert = `[[${target.type}:${target.id}|${label}]]`
+  const insert = target.target ? `[[${target.target}]]` : `[[${target.type}:${target.id}|${label}]]`
   view.dispatch({
     changes: { from, to: to + closers, insert },
     selection: { anchor: from + insert.length },

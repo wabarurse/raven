@@ -2,7 +2,19 @@
 // just render the shared core. Metro swaps this for Graph.native.tsx on mobile.
 import { ForceGraph } from './core/ForceGraph'
 import type { GraphProps } from './types'
+import { useEffect, useRef, useState } from 'react'
 
 export function Graph(props: GraphProps) {
-  return <ForceGraph {...props} />
+  const container = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const node = container.current
+    if (!node) return
+    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={container} style={{ height: '100%', width: '100%', minHeight: 0 }}>
+    {size.width > 0 && size.height > 0 && <ForceGraph {...props} width={props.width ?? size.width} height={props.height ?? size.height} />}
+  </div>
 }

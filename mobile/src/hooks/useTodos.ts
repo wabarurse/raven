@@ -7,8 +7,9 @@ export const todoKeys = {
   detail: (id: string) => ['todos', 'detail', id] as const,
 }
 
-export function useTodos() {
+export function useTodos(options: { enabled?: boolean; throwOnError?: boolean } = {}) {
   return useQuery({
+    ...options,
     queryKey: todoKeys.all,
     queryFn: () => apiFetch<Todo[]>('/api/todos'),
   })

@@ -13,6 +13,10 @@ export interface GraphNode {
   type: NodeType
   /** Node size (react-force-graph `val`). */
   val: number
+  degree?: number
+  missing?: boolean
+  tags?: string[]
+  color?: string
   // Physics fields written by the force simulation / drag pinning. Optional so
   // callers never provide them; present at render time.
   x?: number
@@ -24,6 +28,7 @@ export interface GraphNode {
 export interface GraphLink {
   source: string
   target: string
+  directed?: boolean
 }
 
 export interface GraphProps {
@@ -35,6 +40,8 @@ export interface GraphProps {
   /** Explicit canvas size; defaults to the container/viewport when omitted. */
   width?: number
   height?: number
+  display?: { arrows: boolean; labels: number; nodeSize: number; linkWidth: number; repel: number }
+  resetToken?: number
 }
 
 // ---- WebView bridge protocol (RN <-> bundled web core) ----
@@ -47,9 +54,12 @@ export interface GraphInboundMessage {
   searchQuery?: string
   width?: number
   height?: number
+  display?: GraphProps['display']
+  resetToken?: number
 }
 
 /** Events emitted FROM the WebView back to the native wrapper. */
 export type GraphOutboundMessage =
   | { type: 'ready' }
   | { type: 'nodeClick'; id: string }
+  | { type: 'error'; message: string }

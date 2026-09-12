@@ -84,7 +84,7 @@ function buildLinkDecorations(view: EditorView): DecorationSet {
   const ranges: Range<Decoration>[] = []
 
   const push = (span: LinkSpan) => {
-    const active = cursorLine >= doc.lineAt(span.from).number && cursorLine <= doc.lineAt(span.to).number
+    const active = !state.readOnly && cursorLine >= doc.lineAt(span.from).number && cursorLine <= doc.lineAt(span.to).number
     if (active) {
       // Raw source stays visible; keep it addressable for Cmd/Ctrl+click.
       ranges.push(
@@ -130,7 +130,7 @@ const linkPlugin = ViewPlugin.fromClass(
       this.decorations = buildLinkDecorations(view)
     }
     update(update: ViewUpdate): void {
-      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+      if (update.docChanged || update.viewportChanged || update.selectionSet || update.state.readOnly !== update.startState.readOnly) {
         this.decorations = buildLinkDecorations(update.view)
       }
     }

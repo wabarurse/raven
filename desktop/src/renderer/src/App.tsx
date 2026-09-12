@@ -23,6 +23,7 @@ function SpotlightLayer() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return
       const altSpace = e.altKey && (e.code === 'Space' || e.key === ' ')
       const cmdK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')
       if (altSpace || cmdK) {

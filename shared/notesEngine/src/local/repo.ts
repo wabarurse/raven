@@ -1,6 +1,7 @@
 import { nextTitleSql } from './titles'
 import type { FileAsset, Note } from '../types'
 import { getBaseUrl, getBlobs, getSql, newUUID, nowISO } from './adapter'
+import { buildNoteIndex, renameReferences } from '../knowledge'
 
 /**
  * Local-first repository: every read and write hits on-device SQLite (+ the
@@ -100,6 +101,20 @@ export async function updateNote(
   id: string,
   body: { title?: string | null; content?: string; is_pinned?: boolean },
 ): Promise<Note | null> {
+  const referenceWrites: { sql: string; params: (string | number | null)[] }[] = []
+  if (body.title !== undefined) {
+    const all = await listNotes()
+    const current = all.find(note => note.id === id)
+    const title = body.title?.trim() || (await getSql().get<{ title: string }>(`SELECT ${nextTitleSql('note')} AS title`))!.title
+    body = { ...body, title }
+    if (current && current.title !== title) {
+      const index = buildNoteIndex(all.map(note => note.id === id && body.content !== undefined ? { ...note, content: body.content } : note))
+      for (const change of renameReferences(index, id, title)) {
+        if (change.id === id) body.content = change.content
+        else referenceWrites.push({ sql: 'UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ? AND content = ? AND is_deleted = 0', params: [change.content, nowISO(), change.id, all.find(note => note.id === change.id)!.content] })
+      }
+    }
+  }
   const sets: string[] = []
   const args: (string | number | null)[] = []
   if (body.title !== undefined) {
@@ -115,11 +130,7 @@ export async function updateNote(
     args.push(body.is_pinned ? 1 : 0)
   }
   if (sets.length === 0) return getNote(id)
-  await getSql().run(`UPDATE notes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, [
-    ...args,
-    nowISO(),
-    id,
-  ])
+  await getSql().batch([{ sql: `UPDATE notes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, params: [...args, nowISO(), id] }, ...referenceWrites])
   return getNote(id)
 }
 

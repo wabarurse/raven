@@ -46,9 +46,9 @@ function fakeWidth(el: HTMLElement, width: number, height = 100): void {
 }
 
 function drag(handle: Element, dx: number, dy = 0): void {
-  mouse(handle, 'mousedown', { clientX: 500, clientY: 500, button: 0 })
-  mouse(document, 'mousemove', { clientX: 500 + dx, clientY: 500 + dy })
-  mouse(document, 'mouseup', { clientX: 500 + dx, clientY: 500 + dy })
+  mouse(handle, 'pointerdown', { clientX: 500, clientY: 500, button: 0 })
+  mouse(document, 'pointermove', { clientX: 500 + dx, clientY: 500 + dy })
+  mouse(document, 'pointerup', { clientX: 500 + dx, clientY: 500 + dy })
 }
 
 describe('image embeds (WAB-192)', () => {

@@ -54,7 +54,7 @@ test('select all stays inside the current note, including after a sidebar select
     await page.keyboard.type(other)
     await expect.poll(saved).toEqual([body, other])
     // Selecting a note from the list leaves focus outside CodeMirror.
-    await page.getByText(title, { exact: true }).click()
+    await page.getByText(title, { exact: true }).first().click()
     await expect(editor).toContainText('Second line')
     await page.keyboard.press('ControlOrMeta+A')
     await expect.poll(selected).toEqual({ text: body, inside: true })

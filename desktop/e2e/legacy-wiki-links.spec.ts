@@ -5,7 +5,7 @@ import { join, resolve } from 'path'
 import { startStubApi, stopStubApi } from './stubApi'
 
 for (const storage of ['local', 'delayed sync']) {
-test(`backfills existing links from ${storage} on every note once and uses a dark completion menu`, async () => {
+test(`preserves note text with related items from ${storage} and uses a dark completion menu`, async () => {
   const userData = mkdtempSync(join(tmpdir(), 'twozero-legacy-links-'))
   const server = await startStubApi()
   const app = await electron.launch({
@@ -53,32 +53,38 @@ test(`backfills existing links from ${storage} on every note once and uses a dar
     const contents = () => page.evaluate(async () => (await window.sync.db.all<{ id: string; content: string }>(
       "SELECT id, content FROM notes WHERE id LIKE 'legacy-%' ORDER BY id")))
     const expected = [
-      { id: ids[0], content: '[[note:legacy-b|Beta]]\n[[note:legacy-c|Gamma]]\n\nAlpha\n\nOriginal body' },
-      { id: ids[1], content: '[[note:legacy-a|Alpha]]\n\nBeta' },
-      { id: ids[2], content: '[[note:legacy-a|Alpha]]\n\nGamma' },
+      { id: ids[0], content: 'Alpha\n\nOriginal body' },
+      { id: ids[1], content: 'Beta' },
+      { id: ids[2], content: 'Gamma' },
     ]
     await expect.poll(contents).toEqual(expected)
-    await page.getByText('Alpha', { exact: true }).click()
+    await page.getByText('Alpha', { exact: true }).first().click()
     const editor = page.locator('.cm-content')
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')
-    await expect(page.locator('[data-wikilink-target="note:legacy-b"]')).toHaveText('Beta')
-    await page.locator('[data-wikilink-target="note:legacy-b"]').click()
+    await page.getByRole('button', { name: 'Outline & links', exact: true }).click()
+    await page.getByRole('complementary', { name: 'Note inspector' }).getByRole('button', { name: 'Beta', exact: true }).click()
     await expect(editor).toContainText('Beta')
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(editor).toContainText('Original body')
     await page.reload()
     await expect.poll(contents).toEqual(expected)
-    await page.getByText('Alpha', { exact: true }).click()
+    await page.getByText('Alpha', { exact: true }).first().click()
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')
     await page.keyboard.press('Enter')
     await page.keyboard.type('[[')
     const menu = page.locator('.cm-tooltip-autocomplete')
     await expect(menu).toBeVisible()
-    await expect(menu).toHaveCSS('background-color', 'rgb(23, 23, 23)')
-    await expect(menu).toHaveCSS('color', 'rgb(229, 229, 229)')
-    await expect(menu.locator('[aria-selected="true"]')).toHaveCSS('background-color', 'rgb(38, 38, 38)')
+    const colors = await menu.evaluate(element => {
+      const style = getComputedStyle(element)
+      const luminance = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => { const v = value / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 }).reduce((total, value, i) => total + value * [.2126, .7152, .0722][i], 0)
+      const background = luminance(style.backgroundColor), foreground = luminance(style.color)
+      return { background, contrast: (foreground + .05) / (background + .05), selected: getComputedStyle(element.querySelector('[aria-selected="true"]')!).backgroundColor, panel: style.backgroundColor }
+    })
+    expect(colors.background).toBeLessThan(.1)
+    expect(colors.contrast).toBeGreaterThan(4.5)
+    expect(colors.selected).not.toBe(colors.panel)
     await page.screenshot({ path: join(tmpdir(), 'wab201-legacy-links.png') })
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])

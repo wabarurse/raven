@@ -1,108 +1,148 @@
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { ErrorBoundary } from 'react-error-boundary'
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Storage from 'expo-sqlite/kv-store'
+import * as ImagePicker from 'expo-image-picker'
+import * as DocumentPicker from 'expo-document-picker'
+import Constants from 'expo-constants'
+import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote, useNotes, useUploadFile } from '@notes-engine'
+import type { NoteMode } from '../../../../shared/notesEngine/src/editorBridge'
 import { LinkPicker } from '@/components/LinkPicker'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import { useDeleteNote, useNote, useUpdateNote } from '@/hooks/useNotes'
-import { NotesEngine } from '@/components/NotesEngine'
-import { useState } from 'react'
+import { NotesEngine, type MobileEditorHandle } from '@/components/NotesEngine'
+import { useNotesWorkspace } from '@/lib/notesWorkspace'
+import { routeForGraphNode } from '@/features/graph/data'
+import { NOTES_BUILD_ID } from '@/generated/notesHtml'
 
 function NoteEditorContent() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, offset } = useLocalSearchParams<{ id: string; offset?: string }>()
   const router = useRouter()
   const { data: note, isLoading } = useNote(id)
-  const deleteNote = useDeleteNote()
-  const updateNote = useUpdateNote()
+  const { data: notes = [] } = useNotes()
+  const createNote = useCreateNote()
+  const deleteNote = useDeleteNote(), updateNote = useUpdateNote(), upload = useUploadFile()
+  const { workspace, visit, travel, close } = useNotesWorkspace()
+  const handle = useRef<MobileEditorHandle | null>(null)
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
-
-  function handleDelete() {
-    if (!id) return
-    deleteNote.mutate(id, { onSuccess: () => router.back() })
+  const [panel, setPanel] = useState<'menu' | 'outline' | 'switcher' | null>(null)
+  const [mode, setMode] = useState<NoteMode>('live')
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const [query, setQuery] = useState('')
+  const [title, setTitle] = useState(note?.title ?? '')
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [error, setError] = useState('')
+  const index = useMemo(() => buildNoteIndex(notes), [notes])
+  useEffect(() => {
+    let current = true
+    handle.current = null; setMode('live'); void visit(id)
+    void Storage.getItem('twozero.notes.mode.' + id).then(value => { if (current && (value === 'live' || value === 'source' || value === 'read')) setMode(value) }).catch(() => {})
+    void Storage.getItem('twozero.notes.theme').then(value => { if (current) setTheme(value === 'light' ? 'light' : 'dark') }).catch(() => {})
+    return () => { current = false }
+  }, [id])
+  useEffect(() => { if (!editingTitle) setTitle(note?.title ?? '') }, [note?.title, editingTitle])
+  const changeMode = (next: NoteMode) => { setMode(next); void Storage.setItem('twozero.notes.mode.' + id, next) }
+  const navigate = async (noteId: string, at?: number) => {
+    await handle.current?.flush()
+    setPanel(null)
+    if (noteId === id) { if (at !== undefined) handle.current?.jump(at); return }
+    router.push({ pathname: '/notes/[id]', params: { id: noteId, ...(at !== undefined ? { offset: String(at) } : {}) } })
   }
-
-  if (isLoading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color="#737373" />
-      </View>
-    )
+  const newNote = async () => { try { const note = await createNote.mutateAsync({ title: query.trim() || undefined }); await navigate(note.id) } catch { setError('Could not create note. Please retry.') } }
+  const back = async () => { await handle.current?.flush(); router.replace('/(tabs)/notes') }
+  const graph = async () => { await handle.current?.flush(); await Storage.setItem('twozero.graph.pending-focus', 'note:' + id); router.push('/(tabs)/graph') }
+  const travelTo = async (direction: 'back' | 'forward') => { await handle.current?.flush(); const next = travel(direction); if (next) router.replace({ pathname: '/notes/[id]', params: { id: next } }) }
+  async function attach(kind: 'photo' | 'file') {
+    setPanel(null)
+    try {
+      const result = kind === 'photo'
+        ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 })
+        : await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/*'], copyToCacheDirectory: true })
+      if (result.canceled || !result.assets[0]) return
+      const asset = result.assets[0]
+      const name = 'name' in asset ? asset.name : asset.fileName ?? 'photo.jpg'
+      const file = await upload.mutateAsync({ uri: asset.uri, name, type: asset.mimeType ?? 'image/jpeg' } as unknown as File)
+      const markdown = file.mimeType === 'application/pdf' ? '![📄 ' + file.name + '](' + file.url + ' \"open:' + file.url + '\")' : '![' + file.name + '](' + file.url + ')'
+      handle.current?.insert('\n' + markdown + '\n')
+    } catch { setError('Could not attach the file. Please retry.') }
   }
-
-  if (!note) return null
-
-  return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      {/* Toolbar */}
-      <View style={styles.toolbar}>
-        <TouchableOpacity onPress={() => setLinkPickerOpen(true)} style={styles.linkButton}>
-          <Text style={styles.linkButtonText}>Link...</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={handleDelete}
-          disabled={deleteNote.isPending}
-          style={styles.deleteButton}
-        >
-          <Text style={styles.deleteButtonText}>Delete</Text>
-        </TouchableOpacity>
+  const action = (label: string, onPress: () => void, disabled = false) => <TouchableOpacity key={label} accessibilityRole="button" accessibilityLabel={label === '←' ? 'Back' : label === '→' ? 'Forward' : label === '⌕' ? 'Quick switcher' : label === '⋯' ? 'Note actions' : label} disabled={disabled} style={[styles.action, disabled && { opacity: .35 }]} onPress={onPress}><Text style={styles.label}>{label}</Text></TouchableOpacity>
+  if (isLoading) return <ActivityIndicator color="#a78bfa" style={{ flex: 1 }} />
+  if (!note) return <View style={styles.center}><Text style={styles.label}>This note is in Trash or is unavailable.</Text>{action('Back to notes', () => router.replace('/(tabs)/notes'))}</View>
+  return <SafeAreaView style={[styles.container, theme === 'light' && { backgroundColor: '#fff' }]} edges={['top', 'bottom']}>
+    <Stack.Screen options={{ headerShown: false }} />
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={styles.header}>
+        {action('‹ Notes', () => void back())}
+        <View style={{ flex: 1 }} />
+        {action(mode === 'read' ? 'Reading' : mode === 'source' ? 'Source' : 'Live', () => changeMode(mode === 'read' ? 'live' : 'read'))}
+        {action('⋯', () => setPanel('menu'))}
       </View>
-
-      {linkPickerOpen && id && (
-        <LinkPicker entityType="note" entityId={id} onClose={() => setLinkPickerOpen(false)} />
-      )}
-
-      <TextInput
-        key={`${note.id}:${note.title}`}
-        accessibilityLabel="Note title"
-        defaultValue={note.title}
-        placeholder="Note title"
-        placeholderTextColor="#737373"
-        style={{ color: '#e5e5e5', fontSize: 24, fontWeight: '600', padding: 16 }}
-        returnKeyType="done"
-        onEndEditing={event => {
-          if (event.nativeEvent.text !== note.title) {
-            updateNote.mutate({ id: note.id, body: { title: event.nativeEvent.text } })
-          }
-        }}
-      />
-      <NotesEngine noteId={note.id} initialContent={note.content} />
-    </SafeAreaView>
-  )
+      <TextInput accessibilityLabel="Note title" value={title} onFocus={() => setEditingTitle(true)} onChangeText={setTitle} returnKeyType="done"
+        onEndEditing={async () => { try { await handle.current?.flush(); if (title !== note.title) await updateNote.mutateAsync({ id, body: { title } }); setEditingTitle(false) } catch { setError('Could not rename the note. Please retry.') } }}
+        style={[styles.title, theme === 'light' && { color: '#222' }]} />
+      {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} onModeChange={changeMode} onNavigate={(next, at) => void navigate(next, at)}
+        onQuickSwitch={() => { setQuery(''); setPanel('switcher') }}
+        onEntityNavigate={(type, noteId) => { const route = routeForGraphNode(type + ':' + noteId); if (route) router.push(route) }}
+        onReady={editor => { handle.current = editor; if (offset && Number.isFinite(Number(offset))) editor.jump(Number(offset)) }} />
+      <View style={styles.bottom}>
+        {action('←', () => void travelTo('back'), !workspace.back.length)}
+        {action('→', () => void travelTo('forward'), !workspace.forward.length)}
+        {action('⌕', () => { setQuery(''); setPanel('switcher') })}
+        {action(workspace.tabs.length + ' notes', () => { setQuery(''); setPanel('switcher') })}
+        {action('Outline', () => setPanel('outline'))}
+      </View>
+      {linkPickerOpen && <LinkPicker entityType="note" entityId={id} onClose={() => setLinkPickerOpen(false)} />}
+      <Modal visible={panel !== null} transparent animationType="slide" onRequestClose={() => setPanel(null)}>
+        <Pressable style={styles.backdrop} onPress={() => setPanel(null)}><Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+          <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{panel === 'outline' ? 'Outline & links' : panel === 'switcher' ? 'Find or switch notes' : 'Note actions'}</Text>{action('Done', () => setPanel(null))}</View>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            {panel === 'menu' && <>
+              {(['live', 'source', 'read'] as const).map(value => action(value === 'live' ? 'Live preview' : value === 'source' ? 'Source mode' : 'Reading view', () => { changeMode(value); setPanel(null) }))}
+              {action('Find in note', () => { setPanel(null); handle.current?.command('find') })}
+              {action('Photo', () => void attach('photo'), mode === 'read')}{action('File', () => void attach('file'), mode === 'read')}
+              {action('Local graph', () => void graph())}
+              {action('Related items', () => { setPanel(null); setLinkPickerOpen(true) })}
+              {action(note.isPinned ? 'Unpin note' : 'Pin note', () => updateNote.mutate({ id, body: { is_pinned: !note.isPinned } }))}
+              {action(theme === 'dark' ? 'Light theme' : 'Dark theme', () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void Storage.setItem('twozero.notes.theme', next); setPanel(null) })}
+              {action('Close this tab', () => { const next = close(id); if (next) router.replace({ pathname: '/notes/[id]', params: { id: next } }); else router.replace('/(tabs)/notes') })}
+              {action('Move to Trash', () => Alert.alert('Move note to Trash?', 'You can restore it from the Notes list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Move to Trash', style: 'destructive', onPress: async () => { await handle.current?.flush(); await deleteNote.mutateAsync(id); close(id); router.replace('/(tabs)/notes') } }]))}
+              <Text style={styles.build}>TwoZero {Constants.nativeAppVersion ?? 'development'} ({Constants.nativeBuildVersion ?? 'dev'}) · editor {NOTES_BUILD_ID}</Text>
+            </>}
+            {panel === 'switcher' && <>
+              <TextInput autoFocus accessibilityLabel="Find a note" placeholder="Find a note…" placeholderTextColor="#888" value={query} onChangeText={setQuery} style={styles.search} />
+              {action(query.trim() ? 'Create “' + query.trim() + '”' : 'New note', () => void newNote())}
+              {quickSwitchNotes(index, query).map(n => <TouchableOpacity key={n.id} style={styles.action} onPress={() => void navigate(n.id)}><Text style={styles.label}>{n.title}</Text><Text style={styles.muted}>{workspace.tabs.includes(n.id) ? 'Open' : 'Note'}</Text></TouchableOpacity>)}
+            </>}
+            {panel === 'outline' && <>
+              <Text style={styles.section}>Outline</Text>
+              {(index.metadata.get(id)?.headings ?? []).map(heading => <TouchableOpacity key={heading.from} style={[styles.action, { paddingLeft: 16 + (heading.level - 1) * 12 }]} onPress={() => { setPanel(null); handle.current?.jump(heading.from) }}><Text style={styles.label}>{heading.title}</Text></TouchableOpacity>)}
+              <Text style={styles.section}>Tags and aliases</Text><Text style={styles.excerpt}>{[...(index.metadata.get(id)?.tags.map(t => '#' + t) ?? []), ...(index.metadata.get(id)?.aliases ?? [])].join(' · ') || 'None'}</Text>
+              {(['Backlinks', 'Outgoing links'] as const).map(label => <View key={label}><Text style={styles.section}>{label}</Text>
+                {index.references.filter(ref => label === 'Backlinks' ? ref.targetId === id : ref.sourceId === id).map((ref, i) => {
+                  const target = label === 'Backlinks' ? ref.sourceId : ref.targetId
+                  const targetNote = notes.find(n => n.id === target)
+                  return <TouchableOpacity key={i} disabled={!target} style={styles.action} onPress={() => target && void navigate(target, label === 'Backlinks' ? ref.from : ref.destination)}><Text style={styles.label}>{targetNote?.title ?? ref.target}</Text><Text style={styles.excerpt}>{noteExcerpt(notes.find(n => n.id === ref.sourceId)?.content ?? '', ref.from)}</Text></TouchableOpacity>
+                })}</View>)}
+              <Text style={styles.section}>Unlinked mentions</Text>
+              {notes.filter(n => n.id !== id && n.content.toLocaleLowerCase().includes(note.title.toLocaleLowerCase()) && !index.references.some(ref => ref.sourceId === n.id && ref.targetId === id)).map(n => action(n.title, () => void navigate(n.id, n.content.toLocaleLowerCase().indexOf(note.title.toLocaleLowerCase()))))}
+              {action('Open local graph', () => void graph())}
+            </>}
+          </ScrollView>
+        </Pressable></Pressable>
+      </Modal>
+    </KeyboardAvoidingView>
+  </SafeAreaView>
 }
-
-export default function NoteEditorScreen() {
-  return (
-    <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
-      <NoteEditorContent />
-    </ErrorBoundary>
-  )
-}
-
+export default function NoteEditorScreen() { return <ErrorBoundary FallbackComponent={ScreenErrorFallback}><NoteEditorContent /></ErrorBoundary> }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a0a0a' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0a0a0a' },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#262626',
-    gap: 8,
-  },
-  linkButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: '#262626',
-    marginLeft: 'auto',
-  },
-  linkButtonText: { fontSize: 12, color: '#d4d4d4', fontWeight: '500' },
-  deleteButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: '#1a0000',
-  },
-  deleteButtonText: { fontSize: 12, color: '#f87171' },
+  container: { flex: 1, backgroundColor: '#1e1e24' }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1e1e24' },
+  header: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#35353d', backgroundColor: '#1e1e24' },
+  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#1e1e24', borderTopWidth: 1, borderTopColor: '#35353d' },
+  action: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 44, justifyContent: 'center' }, label: { color: '#e5e5eb', fontSize: 15 }, title: { color: '#ececf0', fontSize: 24, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 12 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'flex-end' }, sheet: { maxHeight: '85%', backgroundColor: '#25252d', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }, sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16 }, sheetTitle: { color: '#eee', fontSize: 18, fontWeight: '600' },
+  search: { color: '#eee', borderRadius: 10, backgroundColor: '#35353e', margin: 12, padding: 14, fontSize: 16 }, section: { color: '#b4a3dc', fontWeight: '600', padding: 14 }, excerpt: { color: '#9999a8', paddingHorizontal: 14, paddingBottom: 8, fontSize: 13 }, muted: { color: '#9292a0', fontSize: 12 }, build: { color: '#9292a0', padding: 16, fontSize: 11 }, error: { padding: 12, color: '#fca5a5' },
 })
