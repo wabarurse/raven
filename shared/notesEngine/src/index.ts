@@ -17,7 +17,8 @@ export {
   useRestoreNote,
   useHardDeleteNote,
 } from './hooks/useNotes'
-export { fileKeys, useFiles, useUploadFile, useDeleteFile } from './hooks/useFiles'
+export { fileKeys, useFiles, useUploadFile, useDeleteFile, useRenameFile } from './hooks/useFiles'
+export * from './attachments'
 
 // Local-first sync engine (plan 2026-07-10-local-first-notes-sync).
 export type { SqlAdapter, SqlParam, BlobStore, SyncConfig } from './local/adapter'

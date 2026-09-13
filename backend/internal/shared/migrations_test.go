@@ -201,7 +201,8 @@ func TestNoteTitlesMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT updated_at::text FROM notes WHERE content = '# Keep body'`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Up(); err != nil {
+	// 0015 lifts first lines into titles; this test covers 0013 alone.
+	if err := m.Migrate(14); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"notes", "hnotes"} {
@@ -233,6 +234,87 @@ func TestNoteTitlesMigration(t *testing.T) {
 	var count int
 	if err := db.QueryRow(`SELECT count(*) FROM hnotes WHERE title = 'Named sketchbook'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("lost named Hnote: %d / %v", count, err)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Migration 0015 lifts the pre-0013 convention (first text line = name) into
+// the stored title for rows still carrying a numbered default.
+func TestNoteTitlesFromContentMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(14); err != nil {
+		t.Fatal(err)
+	}
+	seed := []struct{ id, title, content string }{
+		{"00000000-0000-0000-0000-000000000001", "", "# serval\n\nLanguages: Python"},
+		{"00000000-0000-0000-0000-000000000002", "", "[[note:00000000-0000-0000-0000-000000000001|# serval]]\n\n# polymarket email\n\nHey"},
+		{"00000000-0000-0000-0000-000000000003", "", "testing this new doc"},
+		{"00000000-0000-0000-0000-000000000004", "", "- user defined type\n    - variables"},
+		{"00000000-0000-0000-0000-000000000005", "", "so we just implemented the files functionality (pdfs and images) in both the backend, desktop, and mobile."},
+		{"00000000-0000-0000-0000-000000000006", "", "![img](http://x/1.png)\n\n"},
+		{"00000000-0000-0000-0000-000000000007", "", ""},
+		{"00000000-0000-0000-0000-000000000008", "Handwritten name", "# not the title"},
+		{"00000000-0000-0000-0000-000000000009", "", "# serval"},
+		{"00000000-0000-0000-0000-000000000010", "", "# meeting 12/03\r\nbody\r\n"},
+	}
+	for _, s := range seed {
+		if _, err := db.Exec(`INSERT INTO notes (id, title, content) VALUES ($1, $2, $3)`, s.id, s.title, s.content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Trashed rows are renamed too; the trash list shows titles.
+	if _, err := db.Exec(`UPDATE notes SET deleted_at = NOW() WHERE id = $1`, seed[2].id); err != nil {
+		t.Fatal(err)
+	}
+	type snap struct{ updatedAt, title string }
+	before := map[string]snap{}
+	for _, s := range seed {
+		var v snap
+		if err := db.QueryRow(`SELECT updated_at::text, title FROM notes WHERE id = $1`, s.id).Scan(&v.updatedAt, &v.title); err != nil {
+			t.Fatal(err)
+		}
+		before[s.id] = v
+	}
+	var revisionBefore int64
+	if err := db.QueryRow(`SELECT MAX(sync_revision) FROM notes`).Scan(&revisionBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		seed[0].id: {"serval", "Languages: Python"},
+		seed[1].id: {"polymarket email", "[[note:00000000-0000-0000-0000-000000000001|# serval]]\n\nHey"},
+		seed[2].id: {"testing this new doc", ""},
+		seed[3].id: {"user defined type", "- user defined type\n    - variables"},
+		seed[4].id: {"so we just implemented the files functionality (pdfs and", seed[4].content},
+		seed[5].id: {before[seed[5].id].title, seed[5].content},
+		seed[6].id: {before[seed[6].id].title, ""},
+		seed[7].id: {"Handwritten name", "# not the title"},
+		seed[8].id: {"serval (2)", ""},
+		seed[9].id: {"meeting 12-03", "body\r\n"},
+	}
+	for id, w := range want {
+		var title, content, updatedAt string
+		var revision int64
+		if err := db.QueryRow(`SELECT title, content, updated_at::text, sync_revision FROM notes WHERE id = $1`, id).Scan(&title, &content, &updatedAt, &revision); err != nil {
+			t.Fatal(err)
+		}
+		if title != w[0] || content != w[1] {
+			t.Errorf("%s: got %q / %q, want %q / %q", id, title, content, w[0], w[1])
+		}
+		if updatedAt != before[id].updatedAt {
+			t.Errorf("%s: backfill must not overwrite the LWW edit clock", id)
+		}
+		if changed := title != before[id].title; changed != (revision > revisionBefore) {
+			t.Errorf("%s: renamed=%v but sync_revision advanced=%v", id, changed, revision > revisionBefore)
+		}
 	}
 	if err := m.Steps(-1); err != nil {
 		t.Fatal(err)

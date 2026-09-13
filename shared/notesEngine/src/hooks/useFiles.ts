@@ -21,7 +21,8 @@ type UploadInput = File | { uri: string; name: string; type?: string }
 
 function inferredMime(name: string, mime?: string): string {
   if (mime) return mime
-  return /\.pdf$/i.test(name) ? 'application/pdf' : 'application/octet-stream'
+  const types: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }
+  return types[name.split('.').at(-1)?.toLocaleLowerCase() ?? ''] ?? 'application/octet-stream'
 }
 
 async function toBytes(input: UploadInput): Promise<{ name: string; mime: string; bytes: Uint8Array }> {
@@ -36,12 +37,13 @@ async function toBytes(input: UploadInput): Promise<{ name: string; mime: string
 }
 
 export function useFiles() {
-  return useQuery({ queryKey: fileKeys.all, queryFn: () => repo.listFiles() })
+  return useQuery({ networkMode: 'always', queryKey: fileKeys.all, queryFn: () => repo.listFiles() })
 }
 
 export function useUploadFile() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: async (input: UploadInput): Promise<FileAsset> => {
       const { name, mime, bytes } = await toBytes(input)
       return repo.createFileFromBytes(name, mime, bytes)
@@ -56,10 +58,20 @@ export function useUploadFile() {
 export function useDeleteFile() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (id: string) => repo.deleteFile(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: fileKeys.all })
       kickPush()
     },
+  })
+}
+
+export function useRenameFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: ({ id, name }: { id: string; name: string }) => repo.renameFile(id, name),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: fileKeys.all }); kickPush() },
   })
 }

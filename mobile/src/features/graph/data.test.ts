@@ -82,9 +82,11 @@ describe('routeForGraphNode', () => {
     expect(routeForGraphNode('habit:h1')).toBe('/habits/h1')
   })
 
+  it('opens attachments from file graph nodes', () => { expect(routeForGraphNode('file:f1')).toBe('/files/f1') })
+
   it('ignores malformed and unsupported nodes', () => {
     expect(routeForGraphNode('missing-separator')).toBeNull()
-    expect(routeForGraphNode('file:f1')).toBeNull()
+    expect(routeForGraphNode('email:e1')).toBeNull()
   })
 })
 

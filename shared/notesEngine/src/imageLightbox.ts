@@ -6,9 +6,10 @@
 // the ✕ button or a click on the backdrop closes it. One overlay at a time.
 // DOM-only by nature; it is only ever imported by the CodeMirror widget.
 
-export type LightboxTarget =
+export type LightboxTarget = (
   | { kind: 'image'; src: string; label: string }
   | { kind: 'pdf'; src: string; label: string }
+) & { onClose?: () => void; share?: () => Promise<void> }
 
 const ZOOM_STEP = 1.25
 const MIN_SCALE = 0.25
@@ -122,6 +123,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   bar.appendChild(zoomLabel)
   button('cm-embed-lightbox-zoom-in', '+', 'Zoom in', () => zoomBy(ZOOM_STEP))
   button('cm-embed-lightbox-zoom-reset', '1:1', 'Reset zoom', reset)
+  if (target.share) button('cm-embed-lightbox-share', '↗', 'Save or share image', () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed' }) })
   button('cm-embed-lightbox-close', '✕', 'Close preview', () => close())
   root.appendChild(bar)
 
@@ -168,14 +170,60 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   root.addEventListener('click', (e) => {
     if (e.target === root) close()
   })
+  let ignoreDoubleClickUntil = 0
   content.addEventListener('dblclick', () => {
+    if (Date.now() < ignoreDoubleClickUntil) return
     if (scale === 1) zoomBy(2)
     else reset()
   })
+  // Touch gestures are independent of desktop mouse dragging. Native pinch
+  // must scale the image rather than the entire editor WebView.
+  content.style.touchAction = 'none'
+  let touchMoved = false, pinching = false
+  let lastTap: { at: number; x: number; y: number } | null = null
+  const touches = new Map<number, { x: number; y: number }>()
+  let touchStart: { distance: number; scale: number; x: number; y: number; tx: number; ty: number } | null = null
+  const touchBaseline = () => {
+    const points = [...touches.values()]
+    touchStart = points.length ? { distance: points.length > 1 ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) : 0, scale, x: points[0].x, y: points[0].y, tx, ty } : null
+  }
+  content.addEventListener('pointerdown', raw => {
+    const event = raw as PointerEvent
+    if (event.pointerType === 'mouse') return
+    if (!touches.size) { touchMoved = false; pinching = false } else pinching = true
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY }); content.setPointerCapture(event.pointerId); touchBaseline()
+  })
+  content.addEventListener('pointermove', raw => {
+    const event = raw as PointerEvent
+    if (!touches.has(event.pointerId) || !touchStart) return
+    if (Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) touchMoved = true
+    event.preventDefault(); touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const points = [...touches.values()]
+    if (points.length > 1 && touchStart.distance > 0) scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, touchStart.scale * Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) / touchStart.distance))
+    else { tx = touchStart.tx + points[0].x - touchStart.x; ty = touchStart.ty + points[0].y - touchStart.y }
+    apply()
+  })
+  const endTouch = (raw: Event) => {
+    const event = raw as PointerEvent
+    if (!touches.has(event.pointerId)) return
+    touches.delete(event.pointerId)
+    if (!touches.size && !pinching && !touchMoved && event.type === 'pointerup') {
+      const at = Date.now()
+      if (lastTap && at - lastTap.at < 350 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 24) { if (scale === 1) zoomBy(2); else reset(); lastTap = null; ignoreDoubleClickUntil = at + 500 }
+      else lastTap = { at, x: event.clientX, y: event.clientY }
+    }
+    touchBaseline()
+  }
+  content.addEventListener('pointerup', endTouch); content.addEventListener('pointercancel', endTouch)
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault()
       close()
+    } else if (e.key === 'Tab') {
+      const controls = Array.from(bar.querySelectorAll('button'))
+      const first = controls[0], last = controls.at(-1)
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) { e.preventDefault(); last?.focus() }
+      else if (!e.shiftKey && (document.activeElement === last || document.activeElement === root)) { e.preventDefault(); first?.focus() }
     } else if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
     else if (e.key === '-' || e.key === '_') zoomBy(1 / ZOOM_STEP)
     else if (e.key === '0') reset()
@@ -191,6 +239,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     document.removeEventListener('keydown', onKey)
     root.remove()
     current = null
+    target.onClose?.()
     previouslyFocused?.focus?.()
   }
 

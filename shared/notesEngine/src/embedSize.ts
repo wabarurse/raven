@@ -45,6 +45,8 @@ export function formatEmbedAlt(label: string, size: EmbedSize): string {
  * an embed is returned untouched; an empty size removes any existing suffix.
  */
 export function withEmbedSize(markdown: string, size: EmbedSize): string {
+  const wiki = /^!\[\[(file:[^\]|]+)(?:\|([^\]]*))?\]\]$/.exec(markdown)
+  if (wiki) return `![[${wiki[1]}|${formatEmbedAlt(parseEmbedAlt(wiki[2] ?? '').label, size)}]]`
   const m = EMBED_HEAD.exec(markdown)
   if (!m) return markdown
   const { label } = parseEmbedAlt(m[1])

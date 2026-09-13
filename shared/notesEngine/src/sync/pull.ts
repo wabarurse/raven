@@ -123,6 +123,7 @@ async function doPull(): Promise<boolean> {
       if (!(await blobs.has(originalPath))) {
         try {
           await blobs.downloadFromUrl(b.url, originalPath)
+          changed = true
           if (b.thumbnailUrl) await blobs.downloadFromUrl(b.thumbnailUrl, thumbnailRel(b.id))
           await getSql().run('UPDATE files SET storage_cached = 1 WHERE id = ? AND dirty = 0', [b.id])
         } catch {

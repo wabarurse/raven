@@ -215,3 +215,13 @@ export async function deleteFile(id: string): Promise<void> {
     id,
   ])
 }
+
+/** Renaming metadata does not move the original bytes or change its stable ID. */
+export async function renameFile(id: string, name: string): Promise<FileAsset> {
+  const trimmed = name.trim()
+  if (!trimmed || /[\x00-\x1f/\\]/.test(trimmed)) throw new Error('Use a file name without slashes or control characters.')
+  await getSql().run('UPDATE files SET name = ?, updated_at = ?, dirty = 1 WHERE id = ? AND is_deleted = 0', [trimmed, nowISO(), id])
+  const file = await getFile(id)
+  if (!file) throw new Error('This attachment is unavailable.')
+  return file
+}

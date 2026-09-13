@@ -71,6 +71,7 @@ export async function bootstrapSync(baseUrl: string): Promise<void> {
     baseUrl,
     randomUUID: () => crypto.randomUUID(),
     onRemoteChange: () => {
+      window.dispatchEvent(new Event('twozero:attachments-changed'))
       queryClient.invalidateQueries({ queryKey: ['notes'] })
       queryClient.invalidateQueries({ queryKey: ['files'] })
     },

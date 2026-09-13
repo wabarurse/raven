@@ -5,7 +5,7 @@
 // of collapsing the embed to its raw link. Runs the BUILT app (electron-vite
 // build → out/) with an isolated userData dir so it never touches real notes.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Server } from 'http'
@@ -184,13 +184,14 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
   await expect(editor).toBeVisible()
   await editor.click()
   await page.keyboard.type(`${TOKEN} pdf`)
-  await appendMarkdown(`\n\n![📄 report.pdf](${SVG} "open:${SVG}")\n`)
+  const pdf = 'data:application/pdf;base64,' + readFileSync(join(__dirname, 'fixtures/attachment.pdf')).toString('base64')
+  await appendMarkdown(`\n\n![📄 report.pdf](${pdf} "open:${pdf}")\n`)
 
   const embed = page.locator('.cm-file-embed[data-embed-kind="pdf"]')
   await expect(embed).toBeVisible()
   const initial = await widths()
   expect(Math.abs(initial.embed - initial.text)).toBeLessThan(2)
-  const frame = embed.locator('iframe.cm-file-embed-frame')
+  const frame = embed.locator('.attachment-pdf.cm-file-embed-frame')
   expect(Math.round((await frame.boundingBox())!.height)).toBe(600)
   await expect(embed.locator('.cm-file-embed-caption')).toHaveText('📄 report.pdf')
 
@@ -202,10 +203,11 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
     expect.arrayContaining([expect.stringContaining(`![📄 report.pdf|${w}x400](`)]),
   )
 
-  await embed.locator('.cm-file-embed-open').click()
+  await expect(frame).toHaveAttribute('data-ready', 'true')
+  await embed.getByRole('button', { name: 'Open preview', exact: true }).click()
   const lightbox = page.locator('.cm-embed-lightbox[data-embed-kind="pdf"]')
   await expect(lightbox).toBeVisible()
-  await expect(lightbox.locator('iframe.cm-embed-lightbox-frame')).toBeVisible()
+  await expect(lightbox.locator('.attachment-pdf')).toHaveAttribute('data-ready', 'true')
   expect(await editor.innerText()).not.toContain('![📄')
   await page.keyboard.press('Escape')
   await expect(lightbox).toHaveCount(0)

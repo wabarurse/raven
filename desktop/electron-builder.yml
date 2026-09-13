@@ -3,6 +3,10 @@ productName: TwoZero
 directories:
   buildResources: build
 files:
+  - '!e2e/**'
+  - '!test-results/**'
+  - '!playwright-report/**'
+  - '!playwright.config.*'
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'

@@ -22,6 +22,7 @@ export const SAVED_GRAPHS_KEY = 'twozero.saved-graphs'
 
 const ROUTE_SEGMENT: Partial<Record<EntityType, string>> = {
   note: 'notes',
+  file: 'files',
   hnote: 'hnotes',
   todo: 'todos',
   event: 'events',

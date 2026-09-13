@@ -1,3 +1,4 @@
+import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { useMemo, useState } from 'react'
 import { buildNoteIndex, searchNotes } from '@notes-engine'
 import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, MoreHorizontal, PanelLeftClose, Pin, RotateCcw, Search, Trash2 } from 'lucide-react'
@@ -69,7 +70,7 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
     </div>
     {section === 'search' && <div className="knowledge-search"><Search size={15} /><input autoFocus aria-label="Search notes" placeholder="Search..." value={query} onChange={e => setQuery(e.target.value)} /></div>}
     {(section === 'bookmarks' || section === 'trash') && <div className="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>}
-    <div className="knowledge-file-scroll">{section === 'files' ? tree() : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Pin a note to bookmark it.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}</div>
+    <div className="knowledge-file-scroll">{section === 'files' ? tree() : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Pin a note to bookmark it.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}{(section === 'files' || section === 'search') && <AttachmentCatalog query={section === 'search' ? query : ''} />}</div>
     <div className="knowledge-vault"><span>TwoZero</span><SyncStatusPill compact /><button className="knowledge-icon" title={'Trash (' + trashed.length + ')'} aria-label="Trash" onClick={() => setSection('trash')}><Trash2 size={15} /></button></div>
     {error && <p role="alert">{error}</p>}
     {moving && <div className="knowledge-dialog-backdrop" onMouseDown={() => setMoving(null)}><div role="dialog" aria-label={moving === 'new-folder' ? 'New folder' : 'Move note'} className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}>

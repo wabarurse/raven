@@ -5,6 +5,72 @@ import { join, resolve } from 'path'
 import { GRAPH_HTML } from '../../shared/graph/src/generated/graphHtml'
 import { NOTES_HTML } from '../../mobile/src/generated/notesHtml'
 
+test('mobile note reports editing focus and applies native toolbar commands without a software keyboard', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'twozero-mobile-toolbar-'))
+  const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
+  try {
+    const page = await app.firstWindow()
+    await page.goto('about:blank')
+    await page.setViewportSize({ width: 390, height: 720 })
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(String(error)))
+    await page.evaluate(() => {
+      const messages: Record<string, unknown>[] = []
+      Object.assign(window, { __messages: messages, ReactNativeWebView: { postMessage: (raw: string) => messages.push(JSON.parse(raw)) } })
+    })
+    await page.setContent(NOTES_HTML)
+    const messages = () => page.evaluate(() => (window as unknown as { __messages: Record<string, unknown>[] }).__messages)
+    const send = (message: unknown) => page.evaluate(payload => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(payload) })), message)
+    await expect.poll(messages).toContainEqual({ type: 'ready' })
+    const state = { type: 'state', noteId: 'toolbar', title: 'Toolbar audit', content: 'Select these words', notes: [], mode: 'live', theme: 'dark', version: 0 }
+    await send(state)
+    const editor = page.locator('.notes-editor > .cm-editor .cm-content').first()
+    const editing = async () => (await messages()).filter(message => message.type === 'editing').at(-1)?.editing
+    const changedContent = async () => (await messages()).filter(message => message.type === 'change').at(-1)?.content
+    await expect(editor).toBeVisible()
+    // All mobile footer controls are native; the WebView must never duplicate them.
+    await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeHidden()
+    await editor.click()
+    await expect.poll(editing).toBe(true)
+    await page.keyboard.press('ControlOrMeta+Home')
+    await page.keyboard.press('ControlOrMeta+Shift+End')
+    await send({ type: 'command', name: 'bold' })
+    await expect.poll(changedContent).toBe('**Select these words**')
+    await expect(editor).toBeFocused()
+    await send({ type: 'command', name: 'undo' })
+    await expect.poll(changedContent).toBe('Select these words')
+    await send({ type: 'command', name: 'redo' })
+    await expect.poll(changedContent).toBe('**Select these words**')
+    // Native keyboard layout changes must not end the editing session.
+    await page.setViewportSize({ width: 390, height: 380 })
+    await expect.poll(editing).toBe(true)
+    await send({ type: 'blur' })
+    await expect(editor).not.toBeFocused()
+    await expect.poll(editing).toBe(false)
+    await page.setViewportSize({ width: 390, height: 720 })
+    await send({ type: 'command', name: 'bold' })
+    await expect(editor).toBeFocused()
+    await expect.poll(editing).toBe(true)
+    await send({ type: 'blur' })
+    await expect.poll(editing).toBe(false)
+    const title = page.getByRole('textbox', { name: 'Note title', exact: true })
+    await title.focus()
+    await expect.poll(editing).toBe(true)
+    await title.press('Enter')
+    await expect.poll(editing).toBe(false)
+    await send({ ...state, mode: 'source', version: 20 })
+    await expect.poll(editing).toBe(false)
+    await editor.click()
+    await expect.poll(editing).toBe(true)
+    await send({ ...state, mode: 'read', version: 21 })
+    await expect.poll(editing).toBe(false)
+    await expect(editor).toHaveAttribute('contenteditable', 'false')
+    await send({ ...state, mode: 'live', noteId: 'next-note', version: 0 })
+    await expect(editor).not.toBeFocused()
+    expect(errors).toEqual([])
+  } finally { await app.close(); rmSync(userData, { recursive: true, force: true }) }
+})
+
 for (const bundle of ['graph', 'notes'] as const) test('mobile ' + bundle + ' bundle boots and handles the native bridge offline', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'twozero-mobile-bundle-'))
   const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
@@ -46,10 +112,11 @@ for (const bundle of ['graph', 'notes'] as const) test('mobile ' + bundle + ' bu
       }).toContainEqual({ type: 'nodeClick', id: 'note:a' })
     } else {
       await page.setViewportSize({ width: 390, height: 844 })
-      const svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>')
+      const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>')
       const mediaUrl = 'https://example.test/api/files/00000000-0000-0000-0000-000000000001/content'
       const content = '# Mobile\n\n**Bold** and ==highlight==\n\n- [ ] Task\n\n> [!info] Note\n> Callout body\n\nMath $E=mc^2$.\n\n[[Target]]\n\n| Name | Value |\n| --- | --- |\n| Row | One |' + '\n\n![photo](' + mediaUrl + ')'
-      const state = { type: 'state', noteId: 'a', title: 'Mobile', content, notes: [{ id: 'a', title: 'Mobile', content }, { id: 'b', title: 'Target', content: '# Destination\nTarget body' }], mode: 'read', theme: 'dark', version: 0, media: { [mediaUrl]: svg } }
+      await page.evaluate(base64 => { const bridge = window.ReactNativeWebView!; const original = bridge.postMessage; bridge.postMessage = message => { original(message); const request = JSON.parse(message); if (request.type === 'attachment-load') window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'attachment-result', requestId: request.requestId, base64, mime: 'image/svg+xml', name: 'photo.svg' }) })) } }, svg)
+      const state = { type: 'state', noteId: 'a', title: 'Mobile', content, notes: [{ id: 'a', title: 'Mobile', content }, { id: 'b', title: 'Target', content: '# Destination\nTarget body' }], mode: 'read', theme: 'dark', version: 0 }
       await send(state)
       const title = page.getByRole('textbox', { name: 'Note title', exact: true })
       await expect(title).toHaveValue('Mobile')

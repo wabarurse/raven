@@ -31,7 +31,7 @@ class NoteEmbed extends WidgetType {
 export function noteEmbedExtension(getIndex: () => NoteIndex, source: () => string, open: (id: string, offset?: number) => void, trail: string[] = []) {
   function build(state: EditorState) {
     if (getMode(state) === 'source') return Decoration.none
-    const decorations = parseNote(state.doc.toString()).references.filter(ref => ref.embed).flatMap(ref => {
+    const decorations = parseNote(state.doc.toString()).references.filter(ref => ref.embed && !ref.target.startsWith('file:')).flatMap(ref => {
       const line = state.doc.lineAt(ref.from)
       // Block widgets require a whole line. Inline embeds retain readable source.
       if (state.sliceDoc(line.from, ref.from).trim() || state.sliceDoc(ref.to, line.to).trim()) return []

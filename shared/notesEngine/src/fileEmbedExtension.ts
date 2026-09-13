@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
+import { attachmentMarkdown } from './attachments'
 
 export type UploadedFile = {
   name: string
@@ -22,13 +23,7 @@ export function isEmbeddable(file: Pick<globalThis.File, 'name' | 'type'>): bool
 // server-generated thumbnail as `src` and stashes the real file URL in the
 // title (`"open:<url>"`), which the preview widget opens on click.
 export function markdownFor(file: UploadedFile): string {
-  if (file.mimeType === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    // A local-first upload has no server-generated thumbnail until its first
-    // push. Keep the PDF marker even in that state so the preview extension
-    // can render the cached original immediately.
-    return `![📄 ${file.name}](${file.thumbnailUrl ?? file.url} "open:${file.url}")`
-  }
-  return `![${file.name}](${file.url})`
+  return attachmentMarkdown(file)
 }
 
 /**

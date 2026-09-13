@@ -1,8 +1,11 @@
-import { parseEmbedAlt, buildNoteIndex, embeddedContent, type NoteDocument } from '@notes-engine'
+import { parseEmbedAlt, withEmbedSize, parseNote, attachmentMarkdown, buildNoteIndex, embeddedContent, type NoteDocument } from '@notes-engine'
 import { createEditor, mathExtension } from 'strata-editor'
 import { findMarkdownTables } from '@notes-engine/tables'
 import { toast } from 'sonner'
 import type { Note } from './api/types'
+import { acquireAttachment } from '../components/attachments/runtime'
+import { loadPdf } from '../components/attachments/pdf'
+import { pdfPosition } from '../components/attachments/pdfReader'
 
 // window.pdf is exposed by the preload bridge (src/preload/index.ts). Declared
 // locally here, mirroring how lib/sync.ts types window.sync, because the renderer
@@ -44,7 +47,7 @@ function renderEmphasis(segment: string): string {
   // the PDF marker (`"open:<url>"` title) exports as a link to the file.
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;(.*?)&quot;)?\)/g, (_m, alt: string, url: string, title?: string) => {
     const { label, width, height } = parseEmbedAlt(alt)
-    if (title?.startsWith('open:')) return `<a href="${title.slice('open:'.length)}">${label}</a>`
+    if (title?.startsWith('open:') || /\.pdf(?:#|$)/i.test(label) || /\.pdf(?:#|$)/i.test(url)) { title = title?.startsWith('open:') ? title : 'open:' + url; return `<span data-pdf="${title.slice('open:'.length)}"${width ? ` data-width="${width}"` : ''}><a href="${title.slice('open:'.length)}">${label}</a></span>` }
     const size = (width ? ` width="${width}"` : '') + (height ? ` height="${height}"` : '')
     return `<img alt="${label}" src="${url}"${size} />`
   })
@@ -231,7 +234,7 @@ function sanitizeFileName(name: string): string {
   )
 }
 
-export function buildNoteHtml(note: Note, notes: readonly NoteDocument[] = []): string {
+export function buildNoteHtml(note: NoteDocument, notes: readonly NoteDocument[] = []): string {
   const title = note.title
   const body = markdownToHtml(note.content, notes, note.id, [note.id])
 
@@ -281,6 +284,58 @@ export function buildNoteHtml(note: Note, notes: readonly NoteDocument[] = []): 
 </html>`
 }
 
+/** Make export self-contained before handing it to either native print engine. */
+export async function prepareNoteHtml(note: NoteDocument, notes: readonly NoteDocument[] = []): Promise<string> {
+  const normalize = async (note: NoteDocument) => {
+    let content = note.content
+    for (const ref of parseNote(content).references.filter(ref => ref.embed && ref.target.startsWith('file:')).reverse()) {
+      const resource = await acquireAttachment({ src: ref.target, label: ref.alias ?? 'Attachment', kind: 'image' })
+      try {
+        const alt = parseEmbedAlt(ref.alias ?? resource.data?.name ?? 'Attachment')
+        const markdown = attachmentMarkdown({ name: alt.label, mimeType: resource.data?.mime ?? 'image/png', url: ref.target })
+        content = content.slice(0, ref.from) + withEmbedSize(markdown, alt) + content.slice(ref.to)
+      }
+      finally { resource.release() }
+    }
+    return { ...note, content }
+  }
+  const normalized = await normalize(note)
+  const index = buildNoteIndex(notes), converted = new Map([[note.id, normalized]])
+  const visit = async (source: NoteDocument, depth: number) => {
+    if (depth >= 4) return
+    for (const ref of parseNote(source.content).references.filter(ref => ref.embed && !ref.target.startsWith('file:'))) {
+      const target = embeddedContent(index, source.id, ref.target).note
+      if (target && !converted.has(target.id)) { converted.set(target.id, await normalize(target)); await visit(target, depth + 1) }
+    }
+  }
+  await visit(note, 0)
+  const embeddedNotes = notes.map(other => converted.get(other.id) ?? other)
+  const doc = new DOMParser().parseFromString(buildNoteHtml(normalized, embeddedNotes), 'text/html')
+  for (const image of doc.querySelectorAll<HTMLImageElement>('img')) {
+    const resource = await acquireAttachment({ src: image.getAttribute('src')!, label: image.alt, kind: 'image' })
+    try {
+      const blob = resource.data ? new Blob([new Uint8Array(resource.data.bytes)], { type: resource.data.mime }) : await (await fetch(resource.src)).blob()
+      image.src = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('Could not export image: ' + image.alt)); reader.readAsDataURL(blob) })
+    } finally { resource.release() }
+  }
+  for (const embed of doc.querySelectorAll<HTMLElement>('[data-pdf]')) {
+    const src = embed.dataset.pdf!, resource = await acquireAttachment({ src, label: embed.textContent ?? 'PDF', kind: 'pdf' })
+    const task = loadPdf(resource.data?.bytes ?? resource.src)
+    try {
+      const pdf = await task.promise, number = Math.max(1, Math.min(pdf.numPages, pdfPosition(src).page))
+      const page = await pdf.getPage(number), base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(2, 1400 / base.width) })
+      const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      const image = doc.createElement('img'); image.src = canvas.toDataURL('image/png'); image.alt = `${embed.textContent}, page ${number}`
+      image.style.display = 'block'; if (embed.dataset.width) image.width = Number(embed.dataset.width)
+      embed.prepend(image); canvas.width = canvas.height = 0
+      const link = embed.querySelector('a'); if (link) { link.href = src.split('#')[0] + '#page=' + number; link.textContent += ` · Page ${number} of ${pdf.numPages} · Open original PDF` }
+    } finally { await task.destroy(); resource.release() }
+  }
+  return '<!doctype html>' + doc.documentElement.outerHTML
+}
+
 // Builds a print-ready HTML document from a note and hands it to the main process,
 // which renders the PDF and prompts the user for a save location.
 export async function exportNotePdf(note: Note, notes: readonly NoteDocument[] = []): Promise<void> {
@@ -289,10 +344,10 @@ export async function exportNotePdf(note: Note, notes: readonly NoteDocument[] =
     return
   }
 
-  const html = buildNoteHtml(note, notes)
   const fileName = `${sanitizeFileName(note.title)}.pdf`
 
   try {
+    const html = await prepareNoteHtml(note, notes)
     const result = await window.pdf.exportNote(html, fileName)
     if (result.ok) {
       toast.success('Note exported as PDF')

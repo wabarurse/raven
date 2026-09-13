@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { buildNoteIndex, searchNotes, useTrashedNotes, useRestoreNote } from '@notes-engine'
+import { buildNoteIndex, searchNotes, useTrashedNotes, useRestoreNote, useFiles } from '@notes-engine'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from '@/hooks/useNotes'
 import Storage from 'expo-sqlite/kv-store'
@@ -11,9 +11,10 @@ import { NoteIcon, type NoteIconName } from '@/components/NoteIcon'
 import { SyncStatusPill } from '@/components/SyncStatusPill'
 import { noteFileRows, type NoteFileRow } from '../../../../../shared/notesEngine/src/noteFiles'
 
-export function NotesBrowser({ onOpen, onClose }: { onOpen?: (id: string, offset?: number) => void; onClose?: () => void }) {
+export function NotesBrowser({ onOpen, onClose, onOpenFile }: { onOpenFile?: (id: string) => void; onOpen?: (id: string, offset?: number) => void; onClose?: () => void }) {
   const router = useRouter()
   const { data: notes = [] } = useNotes()
+  const { data: attachments = [] } = useFiles()
   const { data: trashed = [] } = useTrashedNotes()
   const create = useCreateNote(), update = useUpdateNote(), remove = useDeleteNote(), restore = useRestoreNote()
   const [query, setQuery] = useState('')
@@ -72,6 +73,7 @@ export function NotesBrowser({ onOpen, onClose }: { onOpen?: (id: string, offset
           { text: 'Move to Trash', style: 'destructive', onPress: () => remove.mutate(note.id) }, { text: 'Cancel', style: 'cancel' },
         ])}><Text style={styles.accent}>{trash ? 'Restore' : '⋯'}</Text></TouchableOpacity></View>
       }}
+      ListFooterComponent={!trash && !bookmarks ? <View><Text style={styles.folderLabel}>Attachments</Text>{attachments.filter(file => (file.mimeType.startsWith('image/') || file.mimeType === 'application/pdf') && (!searching || file.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))).map(file => <TouchableOpacity key={file.id} accessibilityRole="button" accessibilityLabel={'Open attachment ' + file.name} style={styles.rowContent} onPress={() => onOpenFile ? onOpenFile(file.id) : router.push({ pathname: '/files/[id]', params: { id: file.id } })}><Text style={styles.noteTitle}>{file.mimeType === 'application/pdf' ? '▤ ' : '▧ '}{file.name}</Text><Text style={styles.muted}>{Math.ceil(file.sizeBytes / 1024)} KB</Text></TouchableOpacity>)}</View> : null}
       ListEmptyComponent={<Text style={styles.empty}>{query ? 'No matching notes' : trash ? 'Trash is empty' : 'Create your first note using the new note button.'}</Text>}
       contentContainerStyle={{ paddingBottom: 24, paddingHorizontal: 12 }} />
     <View style={styles.vault}><Text style={styles.vaultText}>TwoZero</Text><SyncStatusPill inline /></View>

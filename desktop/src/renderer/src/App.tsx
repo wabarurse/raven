@@ -4,6 +4,7 @@ import { AppSidebar } from './components/AppSidebar'
 import { Spotlight } from './components/Spotlight'
 import { SidebarInset, SidebarProvider } from './components/ui/sidebar'
 import { ScreenErrorFallback } from './components/ScreenErrorFallback'
+import { AttachmentScreen } from './components/attachments/AttachmentScreen'
 import { NoteScreen } from './features/notes/NoteScreen'
 import { HnoteScreen } from './features/hnotes/HnoteScreen'
 import { TodoScreen } from './features/todos/TodoScreen'
@@ -48,6 +49,7 @@ function DeepLinkLayer() {
 
 function Content() {
   const { activeView } = useAppState()
+  if (activeView === 'files') return <AttachmentScreen />
   if (activeView === 'notes') return <NoteScreen />
   if (activeView === 'hnotes') return <HnoteScreen />
   if (activeView === 'todos') return <TodoScreen />
@@ -59,7 +61,7 @@ function Content() {
 
 function AppFrame() {
   const { activeView } = useAppState()
-  if (activeView === 'notes' || activeView === 'graph') return <div className="knowledge-app">
+  if (activeView === 'notes' || activeView === 'files' || activeView === 'graph') return <div className="knowledge-app">
     <div className="knowledge-window-drag" />
     <AppSidebar compact />
     <ErrorBoundary FallbackComponent={ScreenErrorFallback}><Content /></ErrorBoundary>

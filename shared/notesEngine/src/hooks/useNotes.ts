@@ -17,6 +17,7 @@ export const noteKeys = {
 
 export function useNotes() {
   return useQuery({
+    networkMode: 'always',
     queryKey: noteKeys.all,
     queryFn: () => repo.listNotes(),
   })
@@ -24,6 +25,7 @@ export function useNotes() {
 
 export function useNote(id: string | undefined) {
   return useQuery({
+    networkMode: 'always',
     queryKey: noteKeys.detail(id ?? ''),
     queryFn: () => repo.getNote(id!),
     enabled: !!id,
@@ -33,6 +35,7 @@ export function useNote(id: string | undefined) {
 export function useCreateNote() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (body: { title?: string | null; content?: string; is_pinned?: boolean }) => repo.createNote(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: noteKeys.all })
@@ -44,6 +47,7 @@ export function useCreateNote() {
 export function useUpdateNote() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: ({ id, body }: { id: string; body: { title?: string | null; content?: string; is_pinned?: boolean } }) =>
       repo.updateNote(id, body),
     onSuccess: (_data, { id }) => {
@@ -57,6 +61,7 @@ export function useUpdateNote() {
 export function useDeleteNote() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (id: string) => repo.deleteNote(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: noteKeys.all })
@@ -68,6 +73,7 @@ export function useDeleteNote() {
 /** Soft-deleted notes, for the trash view. */
 export function useTrashedNotes() {
   return useQuery({
+    networkMode: 'always',
     queryKey: noteKeys.trash,
     queryFn: () => repo.listTrashedNotes(),
   })
@@ -76,6 +82,7 @@ export function useTrashedNotes() {
 export function useRestoreNote() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (id: string) => repo.restoreNote(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: noteKeys.all })
@@ -88,6 +95,7 @@ export function useRestoreNote() {
 export function useHardDeleteNote() {
   const qc = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (id: string) => repo.hardDeleteNote(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: noteKeys.all }),
   })

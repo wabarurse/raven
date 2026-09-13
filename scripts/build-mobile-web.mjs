@@ -1,6 +1,6 @@
 import { build } from '../desktop/node_modules/esbuild/lib/main.js'
 import { createHash } from 'node:crypto'
-import { writeFile, mkdir } from 'node:fs/promises'
+import { writeFile, mkdir, readFile } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -13,7 +13,8 @@ const result = await build({
   outdir: 'out', define: { 'process.env.NODE_ENV': '"production"' },
   alias: Object.fromEntries([['@notes-engine', resolve(root, 'shared/notesEngine/src')], ...dependencies.map(name => [name, resolve(desktop, 'node_modules', name)])]),
   nodePaths: [resolve(desktop, 'node_modules')],
-  loader: { '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' },
+  plugins: [{ name: 'raw-worker', setup(builder) { builder.onResolve({ filter: /\?raw$/ }, args => ({ path: resolve(desktop, 'node_modules', args.path.slice(0, -4)), namespace: 'raw' })); builder.onLoad({ filter: /.*/, namespace: 'raw' }, async args => ({ contents: await readFile(args.path, 'utf8'), loader: 'text' })) } }],
+  loader: { '.svg': 'dataurl', '.gif': 'dataurl', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' },
 })
 const js = result.outputFiles.find(file => file.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script')
 const css = result.outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n')

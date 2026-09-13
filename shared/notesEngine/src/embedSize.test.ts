@@ -87,3 +87,8 @@ describe('resizeEmbedInMarkdown', () => {
     expect(resizeEmbedInMarkdown(note, { alt: 'dog', src: 'http://x/cat.png' }, { width: 1 })).toBe(note)
   })
 })
+
+
+it('resizes a stable file embed without dropping its PDF page destination', () => {
+  expect(withEmbedSize('![[file:report#page=2|Report|500]]', { width: 320, height: 400 })).toBe('![[file:report#page=2|Report|320x400]]')
+})

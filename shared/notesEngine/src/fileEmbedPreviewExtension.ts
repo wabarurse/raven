@@ -6,6 +6,9 @@ import { parseEmbedAlt, withEmbedSize } from './embedSize'
 import { cachedOriginalRel, resolveFileUrl } from './fileUrls'
 import { openEmbedLightbox } from './imageLightbox'
 import { getBlobs } from './local/adapter'
+import type { FileAsset } from './types'
+import { attachmentId, attachmentTarget } from './attachments'
+import type { AttachmentTarget } from './attachments'
 
 // WAB-192 — image / PDF embeds follow Obsidian's live-preview strategy:
 //  • a fresh embed renders at the full text width (height follows the aspect
@@ -48,7 +51,7 @@ function isInsideCodeNode(from: number, to: number, state: EditorState): boolean
   return inside
 }
 
-function findFileEmbeds(doc: Text, state: EditorState): FileEmbedMatch[] {
+function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset[] = []): FileEmbedMatch[] {
   const text = doc.toString()
   const matches: FileEmbedMatch[] = []
   FILE_EMBED_REGEX.lastIndex = 0
@@ -67,10 +70,18 @@ function findFileEmbeds(doc: Text, state: EditorState): FileEmbedMatch[] {
       width,
       height,
       src: match[2],
-      openUrl: title?.startsWith('open:') ? title.slice('open:'.length) : null,
+      openUrl: title?.startsWith('open:') ? title.slice('open:'.length) : /\.pdf(?:#|$)/i.test(label) || files.find(file => file.id === attachmentId(match![2]))?.mimeType === 'application/pdf' ? match[2] : null,
     })
   }
-  return matches
+  for (const wiki of text.matchAll(/!\[\[(file:[^\]|]+)(?:\|([^\]]*))?\]\]/g)) {
+    const from = wiki.index!, to = from + wiki[0].length
+    if (isInsideCodeNode(from, to, state)) continue
+    const file = files.find(file => file.id === attachmentId(wiki[1]))
+    const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'Attachment')
+    const target = file ? attachmentTarget(file, wiki[1].includes('#') ? '#' + wiki[1].split('#')[1] : '') : null
+    matches.push({ from, to, alt: wiki[2] ?? label, label, width, height, src: target?.src ?? wiki[1], openUrl: target?.kind === 'pdf' ? target.src : null })
+  }
+  return matches.sort((a, b) => a.from - b.from)
 }
 
 /** Largest width an embed can take: the editor's text column. 0 when unknown (no layout). */
@@ -223,7 +234,8 @@ function setPdfSource(iframe: HTMLIFrameElement, url: string, label: string): vo
   }
 }
 
-export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: (url: string) => string } = {}) {
+export type EmbedRenderer = (target: AttachmentTarget) => { dom: HTMLElement; open: () => void; destroy: () => void }
+export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: (url: string) => string; render?: EmbedRenderer; files?: readonly FileAsset[] } = {}) {
   // Notes may have absolute URLs (MinIO presigned, or a proxy URL from a
   // different environment such as http://localhost:8080/api/files/...) baked
   // into their markdown at upload time. `resolveFileUrl` rewrites both kinds to
@@ -232,15 +244,16 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
 
   const fileEmbedCache = StateField.define<FileEmbedMatch[]>({
     create(state) {
-      return findFileEmbeds(state.doc, state)
+      return findFileEmbeds(state.doc, state, options.files)
     },
     update(matches, tr) {
       if (!tr.docChanged) return matches
-      return findFileEmbeds(tr.state.doc, tr.state)
+      return findFileEmbeds(tr.state.doc, tr.state, options.files)
     },
   })
 
   class FileEmbedWidget extends WidgetType {
+    private cleanup?: () => void
     constructor(
       readonly match: FileEmbedMatch,
       /** True when rendered as a block under the active line (source visible). */
@@ -259,10 +272,19 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       // Text width by default; an Obsidian `|W` suffix pins the width.
       wrapper.style.width = this.match.width ? `${this.match.width}px` : '100%'
 
-      if (this.match.openUrl) this._buildPdfEmbed(view, wrapper, resolve(this.match.openUrl))
+      if (options.render) {
+        const rendered = options.render({ kind: this.match.openUrl ? 'pdf' : 'image', src: resolve(this.match.openUrl ?? this.match.src), label: this.match.label.replace(/^📄\s*/, '') })
+        this.cleanup = rendered.destroy
+        if (this.match.openUrl) rendered.dom.style.height = `${this.match.height ?? DEFAULT_PDF_HEIGHT}px`
+        wrapper.append(rendered.dom)
+        this._caption(wrapper)
+        if (!this.match.openUrl) addOpenButton(wrapper, rendered.open)
+        addResizeHandle(view, wrapper, rendered.dom, { keepAspect: !this.match.openUrl, cache: fileEmbedCache })
+      } else if (this.match.openUrl) this._buildPdfEmbed(view, wrapper, resolve(this.match.openUrl))
       else this._buildImageEmbed(view, wrapper, resolve(this.match.src))
       return wrapper
     }
+    destroy(): void { this.cleanup?.() }
 
     private _caption(wrapper: HTMLElement): void {
       if (!this.match.label) return

@@ -233,3 +233,20 @@ make run
   `mobile/node_modules` through ancestor lookup. Metro's `extraNodeModules` maps `notes-engine`,
   `hnote-engine`, and `graph` directly to their shared package roots. Validate cross-package
   imports with a clean iOS Expo export; TypeScript paths do not exercise Metro resolution.
+- **First-line titles lifted (2026-09-13, plan `2026-09-13-note-titles-from-content.md`)**: migration
+  `0015` moves the pre-0013 first text line of each still-default-titled note into `notes.title`
+  (headings and short paragraphs leave the body; list items and long lines lend a 60-char excerpt),
+  preserving `updated_at` and relying on the `sync_revision` trigger for client delivery. Beware:
+  a PL/pgSQL `FOR i IN` counter is loop-local, and the 0013 test now migrates to 14, not `Up()`.
+
+### 2026-09-13 — image/PDF attachment audit
+
+Computer Use audit: `.claude/plans/2026-09-13-obsidian-attachments-audit.md`. Desktop installed build matches the latest packaged app. Verified desktop paste, image resize/preview, Chromium PDF viewing and PDF export differences. Mobile Files-based Obsidian image/PDF import and image preview verified; TwoZero File action failed before showing a picker. New TwoZero mobile attachment viewing and Obsidian mobile PDF navigation remain pending because Mirroring/then the Mac locked. Findings are an audit/plan, not implemented fixes; see the document for source hypotheses and evidence limits.
+
+### 2026-09-13 — image/PDF attachment implementation
+
+Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachments-delivery.md`. Desktop and mobile WebView now use the renderer's bundled PDF.js reader plus a common ref-counted attachment runtime. `shared/notesEngine/src/attachments.ts` resolves stable IDs through SQLite/cache metadata, not renamed labels. Native mobile requests bytes/share/copy/export through `mobile/src/lib/attachmentBridge.ts`; its picker starts from the note modal's iOS `onDismiss`. File **and note** hooks need `networkMode: 'always'` because they access local SQLite; the previous React Query default paused offline saves/renames/exports. Expo Clipboard/Print require the updated Pods/native build. Physical iPhone validation remains distinct from the headless mobile WebView harness; see delivery record.
+
+### 2026-09-13 — mobile note bottom bars
+
+`.claude/plans/2026-09-13-mobile-note-bottom-bars.md` records Obsidian/TwoZero comparison and installed iPhone acceptance. Both mobile footer bars are native: navigation while browsing, `MobileNoteToolbar` while editing. The WebView reports editable focus (including title/table/Find) through the typed `editing` message and disables its own formatting strip. Do not derive editing state from software-keyboard visibility: Mirroring/hardware keyboards can hide that keyboard while editing stays active. Native formatting uses the existing command bridge, preserving selection; keyboard-dismiss blurs the WebView. Actual phone checks cover the swap, Bold/Undo, dismissal, attachment menu and Reading view.

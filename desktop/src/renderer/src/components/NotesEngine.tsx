@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
-import { useNoteDraft, useEngineBaseUrl, useUploadFile } from '@notes-engine'
+import { useNoteDraft, useEngineBaseUrl, useUploadFile, useFiles } from '@notes-engine'
 import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
-import { fileEmbedPreviewExtension } from '@notes-engine/fileEmbedPreviewExtension'
+import { attachmentPreviewExtension } from './attachments/preview'
 import { useNotes, useCreateNote, useUpdateNote } from '../hooks/useNotes'
 import { useAppState } from '../lib/appState'
 import type { EntityType } from '../lib/api/types'
@@ -19,6 +19,7 @@ export type NotesEngineProps = {
 function NoteEditor(props: NotesEngineProps) {
   const { openEntity } = useAppState()
   const { data: notes = [] } = useNotes()
+  const { data: files = [] } = useFiles()
   const create = useCreateNote()
   const update = useUpdateNote()
   const [renameError, setRenameError] = useState('')
@@ -28,9 +29,9 @@ function NoteEditor(props: NotesEngineProps) {
   const latest = useRef(upload.mutateAsync); latest.current = upload.mutateAsync
   const mode = props.mode ?? 'live'
   const extensions = useMemo(() => [
-    ...(mode === 'source' ? [] : [fileEmbedPreviewExtension(base)]),
+    ...(mode === 'source' ? [] : [attachmentPreviewExtension(base, files)]),
     fileEmbedExtension({ upload: file => latest.current(file) }),
-  ], [base, mode])
+  ], [base, mode, files])
   useEffect(() => {
     const flush = () => { void draft.flush() }
     const visibility = () => { if (document.visibilityState === 'hidden') flush() }
@@ -41,7 +42,7 @@ function NoteEditor(props: NotesEngineProps) {
   return <>
     {renameError && <p role="alert" className="px-4 py-2 text-sm text-red-300">{renameError}</p>}
     {draft.error && <button className="px-4 py-2 text-sm text-red-300" onClick={() => void draft.flush()}>{draft.error}</button>}
-    <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} onChange={draft.change}
+    <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} files={files} onChange={draft.change}
       title={notes.find(note => note.id === props.noteId)?.title}
       onRename={title => { const current = notes.find(note => note.id === props.noteId); if (!current) return; const next = (current.title.includes('/') ? current.title.slice(0, current.title.lastIndexOf('/') + 1) : '') + title; if (next !== current.title) void draft.flush().then(() => update.mutateAsync({ id: props.noteId, body: { title: next } })).then(() => setRenameError('')).catch(() => setRenameError('Could not rename this note. Please retry.')) }}
       mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme} toolbar={props.toolbar ?? false}

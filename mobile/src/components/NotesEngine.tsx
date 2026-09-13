@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import { File } from 'expo-file-system'
 import Storage from 'expo-sqlite/kv-store'
 import { useCreateNote, useEngineBaseUrl, useFiles, useNoteDraft, useNotes, useUpdateNote } from '@notes-engine'
 import { NOTES_HTML } from '@/generated/notesHtml'
 import type { EditorInbound, EditorOutbound, NoteMode, NotePosition } from '../../../shared/notesEngine/src/editorBridge'
-import { cachedOriginalRel } from '../../../shared/notesEngine/src/fileUrls'
-import { getBlobs } from '../../../shared/notesEngine/src/local/adapter'
+import { handleAttachmentMessage } from '@/lib/attachmentBridge'
 
-export type MobileEditorHandle = { insert: (text: string) => void; command: (name: string) => void; jump: (offset: number) => void; blur: () => void; flush: () => Promise<void> }
+export type MobileEditorHandle = { insert: (text: string) => void; command: (name: string) => void; jump: (offset: number) => void; blur: () => void; flush: () => Promise<void>; exportPdf: () => void }
 export type NotesEngineProps = {
   noteId: string; title: string; initialContent: string; mode: NoteMode; theme: 'dark' | 'light'
   onModeChange: (mode: NoteMode) => void; onNavigate: (id: string, offset?: number) => void
   onQuickSwitch?: () => void; onEntityNavigate?: (type: string, id: string) => void
   onReady?: (handle: MobileEditorHandle) => void
+  onEditingChange?: (editing: boolean) => void
 }
 export function NotesEngine(props: NotesEngineProps) { return <MobileNoteEditor key={props.noteId} {...props} /> }
 function MobileNoteEditor(props: NotesEngineProps) {
@@ -30,21 +29,20 @@ function MobileNoteEditor(props: NotesEngineProps) {
   const mounted = useRef(true)
   const position = useRef<NotePosition | undefined>(undefined)
   const positionLoad = useRef<Promise<void>>(Promise.resolve())
-  const [media, setMedia] = useState<Record<string, string>>({})
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState('')
-  const latest = useRef({ props, draft, notes, create, media, baseUrl })
-  latest.current = { props, draft, notes, create, media, baseUrl }
+  const latest = useRef({ props, draft, notes, create, files, baseUrl })
+  latest.current = { props, draft, notes, create, files, baseUrl }
   const send = useCallback((message: EditorInbound) => {
     web.current?.injectJavaScript(`window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(JSON.stringify(message))}}));true;`)
   }, [])
   const push = useCallback(() => {
     if (!ready.current) return
-    const { props, draft, notes, media, baseUrl } = latest.current
-    send({ type: 'state', noteId: props.noteId, title: props.title, content: draft.value.current, notes, version: version.current, mode: props.mode, theme: props.theme, baseUrl, position: position.current, media })
+    const { props, draft, notes, files, baseUrl } = latest.current
+    send({ type: 'state', noteId: props.noteId, title: props.title, content: draft.value.current, notes, version: version.current, mode: props.mode, theme: props.theme, baseUrl, position: position.current, files })
   }, [send])
-  useEffect(push, [draft.content, notes, props.title, props.mode, props.theme, media, push])
+  useEffect(push, [draft.content, notes, props.title, props.mode, props.theme, files, push])
   useEffect(() => {
     let canceled = false
     positionLoad.current = Storage.getItem('twozero.notes.position.' + props.noteId).then(raw => {
@@ -53,23 +51,8 @@ function MobileNoteEditor(props: NotesEngineProps) {
     }).catch(() => {})
     return () => { canceled = true }
   }, [props.noteId, push])
-  const mediaKey = files.filter(file => draft.content.includes(file.url)).map(file => file.id).sort().join(',')
   useEffect(() => {
-    let canceled = false
-    void (async () => {
-      const next: Record<string, string> = {}
-      for (const file of files) {
-        if ((!file.mimeType.startsWith('image/') && file.mimeType !== 'application/pdf') || !draft.value.current.includes(file.url)) continue
-        const rel = cachedOriginalRel(file.url, file.name)
-        if (!rel || !await getBlobs().has(rel)) continue
-        next[file.url] = 'data:' + file.mimeType + ';base64,' + await new File(getBlobs().localUri(rel)).base64()
-      }
-      if (!canceled) setMedia(next)
-    })().catch(() => { /* Stable URLs remain usable when a cache entry is unavailable. */ })
-    return () => { canceled = true }
-  }, [files, props.noteId, mediaKey])
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', state => { if (state !== 'active') void draft.flush() })
+    const sub = AppState.addEventListener('change', state => { if (state !== 'active') { send({ type: 'blur' }); latest.current.props.onEditingChange?.(false); void draft.flush() } })
     return () => sub.remove()
   }, [draft.flush])
   useEffect(() => {
@@ -80,16 +63,18 @@ function MobileNoteEditor(props: NotesEngineProps) {
   const handleMessage = useCallback(async (event: WebViewMessageEvent) => {
     let message: EditorOutbound
     try { message = JSON.parse(event.nativeEvent.data) } catch { return }
+    if (await handleAttachmentMessage(message, reply => { if (mounted.current) send(reply) })) return
     const { props, draft, create } = latest.current
     if (message.type === 'ready') {
       await positionLoad.current
       if (!mounted.current) return
       ready.current = true; setStatus('ready'); push()
-      props.onReady?.({ insert: text => send({ type: 'insert', text }), command: name => send({ type: 'command', name }), jump: offset => send({ type: 'jump', offset }), blur: () => send({ type: 'blur' }), flush: draft.flush })
+      props.onReady?.({ insert: text => send({ type: 'insert', text }), command: name => send({ type: 'command', name }), jump: offset => send({ type: 'jump', offset }), blur: () => send({ type: 'blur' }), flush: draft.flush, exportPdf: () => send({ type: 'export-note' }) })
     } else if (message.type === 'rename') {
       const title = (props.title.includes('/') ? props.title.slice(0, props.title.lastIndexOf('/') + 1) : '') + message.title
       if (title !== props.title) try { await draft.flush(); await update.mutateAsync({ id: props.noteId, body: { title } }) } catch { setError('Could not rename the note. Please retry.') }
-    } else if (message.type === 'quickSwitch') props.onQuickSwitch?.()
+    } else if (message.type === 'editing' && message.noteId === props.noteId) props.onEditingChange?.(message.editing)
+    else if (message.type === 'quickSwitch') props.onQuickSwitch?.()
     else if (message.type === 'entity') { await draft.flush(); props.onEntityNavigate?.(message.entityType, message.id) }
     else if (message.type === 'change' && message.noteId === props.noteId && message.version > version.current) {
       version.current = message.version; draft.change(message.content)

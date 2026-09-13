@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { ErrorBoundary } from 'react-error-boundary'
-import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote } from '@notes-engine'
+import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote, useUploadFile, attachmentMarkdown } from '@notes-engine'
 import { closeNote, openNote, parseWorkspace, travelNote } from '@notes-engine/workspace'
+import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
 import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, List, MoreHorizontal, Network, PanelLeftOpen, PanelRightClose, Plus, Search, X } from 'lucide-react'
@@ -21,7 +22,21 @@ function readJson<T>(key: string, fallback: T): T { try { return JSON.parse(loca
 export function NoteScreen() {
   const { selectedByView, setSelected, setActiveView } = useAppState()
   const { data: notes = [], isSuccess } = useNotes()
-  const create = useCreateNote()
+  const create = useCreateNote(), upload = useUploadFile()
+  const input = useRef<HTMLInputElement>(null)
+  const attachmentEditor = useRef<EditorSurfaceHandle | null>(null)
+  const [reuse, setReuse] = useState(false), [attachmentQuery, setAttachmentQuery] = useState(''), [importing, setImporting] = useState(false)
+  const pickAttachments = (handle: EditorSurfaceHandle | null) => { attachmentEditor.current = handle; input.current?.click() }
+  const importFiles = async (files: File[]) => {
+    const editor = attachmentEditor.current
+    if (!editor || !files.length) return
+    setImporting(true); setError('')
+    const imported: string[] = [], failed: string[] = []
+    for (const file of files) { try { imported.push(attachmentMarkdown(await upload.mutateAsync(file))) } catch { failed.push(file.name) } }
+    if (editor.view.dom.isConnected && imported.length) editor.insert('\n' + imported.join('\n\n') + '\n')
+    if (failed.length) setError('Could not import: ' + failed.join(', ') + '. Use Attach files to retry.')
+    setImporting(false)
+  }
   const [workspace, setWorkspace] = useState(() => parseWorkspace(localStorage.getItem(WORKSPACE_KEY)))
   const [modes, setModes] = useState<Record<string, EditorMode>>(() => readJson('twozero.notes.modes', {}))
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('twozero.notes.theme') === 'light' ? 'light' : 'dark')
@@ -111,6 +126,8 @@ export function NoteScreen() {
         <DropdownMenu><DropdownMenuTrigger className="knowledge-icon" aria-label={secondary ? 'Split note options' : 'Note options'} title="More options"><MoreHorizontal size={18} /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="knowledge-menu">
             <label className="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onChange={e => changeMode(id, e.target.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
+            <DropdownMenuItem disabled={mode === 'read' || importing} onSelect={() => pickAttachments((secondary ? splitHandle : mainHandle).current)}>Attach files…</DropdownMenuItem>
+            <DropdownMenuItem disabled={mode === 'read'} onSelect={() => { attachmentEditor.current = (secondary ? splitHandle : mainHandle).current; setAttachmentQuery(''); setReuse(true) }}>Reuse attachment…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setFormatting(!formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</DropdownMenuItem>
             <DropdownMenuItem disabled={notes.length < 2} onSelect={() => setSplit(split ? undefined : notes.find(n => n.id !== selectedNoteId)?.id)}>Split right</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { setQuick(true); setQuery('') }}><Search size={15} />Quick switcher</DropdownMenuItem>
@@ -136,8 +153,11 @@ export function NoteScreen() {
   }
 
   return <div className={'knowledge-workspace knowledge-theme-' + theme}>
+    <input ref={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void importFiles(files) }} />
+    {reuse && <div className="knowledge-dialog-backdrop" onMouseDown={() => setReuse(false)}><div role="dialog" aria-label="Reuse attachment" className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}><h2>Reuse attachment</h2><input autoFocus aria-label="Search attachments" placeholder="Search attachments…" value={attachmentQuery} onChange={e => setAttachmentQuery(e.target.value)} /><AttachmentCatalog query={attachmentQuery} onInsert={file => { attachmentEditor.current?.insert('\n' + attachmentMarkdown(file) + '\n'); setReuse(false) }} /><button onClick={() => setReuse(false)}>Cancel</button></div></div>}
     {filesOpen && <NotesList selectedNoteId={selectedNoteId} onSelect={navigate} onCollapse={() => setFilesOpen(false)} />}
     <div className="knowledge-main">
+      {importing && <p role="status">Importing attachments…</p>}{error && !quick && <p role="alert">{error}</p>}
       <div className="knowledge-tab-bar">
         {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
         <div className="knowledge-tabs" role="tablist" aria-label="Open notes">
