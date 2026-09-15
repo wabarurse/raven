@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { realpathSync } from 'fs'
 import { resolve } from 'path'
 
 // Unit/integration tests for the desktop renderer and the shared engines.
@@ -10,7 +11,9 @@ const nm = (p: string) => resolve(__dirname, 'node_modules', p)
 
 export default defineConfig({
   // Test files live outside desktop/ (shared/, repo root); let vite serve them.
-  server: { fs: { allow: [resolve(__dirname, '..')] } },
+  // In a worktree node_modules is a symlink into the main checkout, and vite
+  // checks `?raw` imports (pdfjs' worker) against the real path — allow it too.
+  server: { fs: { allow: [resolve(__dirname, '..'), realpathSync(resolve(__dirname, 'node_modules'))] } },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src/renderer/src'),

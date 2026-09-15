@@ -72,3 +72,46 @@ test('a missing attachment leaves its metadata and blob queued instead of claimi
   expect(fetch).not.toHaveBeenCalled()
   expect(await countPending()).toBe(1)
 })
+
+// WAB-226: typing while an upload is in flight left base_updated_at at the
+// pulled revision, so the next push looked like a concurrent edit and the
+// server preserved this device's own earlier text as a "(conflict copy …)".
+test('an edit typed while an accepted push is in flight advances its base to the acknowledged revision', async () => {
+  const pulled = '2026-09-15T04:00:00.000Z'
+  const desktopNote = { id: 'desk', title: 'places in nyc to visit', content: 'Original', isPinned: false, isDeleted: false, createdAt: pulled, updatedAt: pulled }
+  vi.stubGlobal('fetch', vi.fn(async () => response({ cursor: '1', notes: [desktopNote], files: [] })))
+  await pull()
+  await updateNote('desk', { content: 'First phone edit' })
+  const pushes: { updatedAt: string; baseUpdatedAt: string | null }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+    const notes = JSON.parse(request.body).notes
+    pushes.push(notes[0])
+    if (pushes.length === 1) await updateNote('desk', { content: 'Typed during upload' })
+    return response({ applied: { notes: 1, files: 0 }, notes }) // the server applied the row verbatim
+  }))
+  await push()
+  expect(pushes[0].baseUpdatedAt).toBe(pulled)
+  expect(await countPending()).toBe(1)
+  await push()
+  expect(pushes[1].baseUpdatedAt).toBe(pushes[0].updatedAt)
+  expect((await getNote('desk'))?.content).toBe('Typed during upload')
+  expect(await countPending()).toBe(0)
+})
+
+test('an edit typed while a rejected push is in flight keeps its base so the server preserves the competing text', async () => {
+  const pulled = '2026-09-15T04:00:00.000Z'
+  vi.stubGlobal('fetch', vi.fn(async () => response({ cursor: '1', notes: [{ id: 'desk', title: 'A', content: 'Original', isPinned: false, isDeleted: false, createdAt: pulled, updatedAt: pulled }], files: [] })))
+  await pull()
+  await updateNote('desk', { content: 'Phone edit' })
+  const pushes: { baseUpdatedAt: string | null }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+    const note = JSON.parse(request.body).notes[0]
+    pushes.push(note)
+    if (pushes.length === 1) await updateNote('desk', { content: 'Typed during upload' })
+    return response({ applied: { notes: 0, files: 0 }, notes: [{ ...note, content: 'Newer desktop text', updatedAt: '2030-01-01T00:00:00.000Z' }] })
+  }))
+  await push()
+  expect((await getNote('desk'))?.content).toBe('Typed during upload')
+  await push()
+  expect(pushes[1].baseUpdatedAt).toBe(pulled)
+})
