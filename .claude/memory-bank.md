@@ -251,3 +251,7 @@ Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachm
 ### 2026-09-13 — mobile note bottom bars
 
 `.claude/plans/2026-09-13-mobile-note-bottom-bars.md` records Obsidian/TwoZero comparison and installed iPhone acceptance. Both mobile footer bars are native: navigation while browsing, `MobileNoteToolbar` while editing. The WebView reports editable focus (including title/table/Find) through the typed `editing` message and disables its own formatting strip. Do not derive editing state from software-keyboard visibility: Mirroring/hardware keyboards can hide that keyboard while editing stays active. Native formatting uses the existing command bridge, preserving selection; keyboard-dismiss blurs the WebView. Actual phone checks cover the swap, Bold/Undo, dismissal, attachment menu and Reading view.
+
+### 2026-09-13 — heading links
+
+`.claude/plans/2026-09-13-heading-links.md`: `[[Note#Heading]]` and `[[#Heading]]` use a single hash for any heading level. Completion scopes sections after `#`; rendered labels/tooltip/navigation resolve the full target. Strata stores its heading fragment in the widget title, so preserve it in `data-note-target` before replacing the tooltip. Heading metadata uses visible text from the original line so inline code words are retained. Split-pane links must pass their destination offset. Desktop package installed; iPhone build installation pending physical unlock.

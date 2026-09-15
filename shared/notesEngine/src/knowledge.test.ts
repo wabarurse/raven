@@ -5,6 +5,15 @@ const notes = [
   { id: 'b', title: 'Beta', content: '# Destination\nTarget text.\n\nAnother paragraph. ^target\n\n# Other\nOther text.' },
 ]
 describe('local note reference index', () => {
+  it('links all heading levels by visible text without treating code or the next line as a heading', () => {
+    const content = 'Preamble\n\n# Overview\n\n## **Plan**\n\n### Use `Cmd K`\n\n#### Fine details\n\n##### Five\n\n###### Six\n\n# \nNot a heading\n\n```md\n## Example only\n```'
+    const index = buildNoteIndex([{ id: 'sections', title: 'Project', content }])
+    expect(index.metadata.get('sections')!.headings.map(h => [h.title, h.level])).toEqual([['Overview', 1], ['Plan', 2], ['Use Cmd K', 3], ['Fine details', 4], ['Five', 5], ['Six', 6]])
+    for (const [title, marker] of [['Overview', '# Overview'], ['Plan', '## **Plan**'], ['Use Cmd K', '### Use `Cmd K`'], ['Fine details', '#### Fine details'], ['Five', '##### Five'], ['Six', '###### Six']]) {
+      expect(resolveTarget(index, 'sections', '#' + title).destination).toBe(content.indexOf(marker))
+      expect(resolveTarget(index, 'source', 'Project#' + title).destination).toBe(content.indexOf(marker))
+    }
+  })
   it('indexes only real links, tags, aliases and headings with source offsets', () => {
     const index = buildNoteIndex(notes)
     expect(index.references).toHaveLength(2)

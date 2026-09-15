@@ -57,6 +57,7 @@ export function NoteScreen() {
   const splitFlush = useRef<() => Promise<void>>(async () => {})
   const flushAll = () => Promise.all([flush.current(), splitFlush.current()]).then(() => {})
   const pendingJump = useRef<number | undefined>(undefined)
+  const pendingSplitJump = useRef<number | undefined>(undefined)
   const positions = useRef<Record<string, EditorPosition>>(readJson('twozero.notes.positions', {}))
   const selectedNoteId = workspace.active
   const selectedNote = notes.find(n => n.id === selectedNoteId)
@@ -102,8 +103,8 @@ export function NoteScreen() {
   const navigate = (id: string, offset?: number) => {
     if (!id) { setWorkspace(w => closeNote(w, w.active ?? '')); return }
     void flush.current()
-    pendingJump.current = offset
     if (id === workspace.active) { if (offset !== undefined) mainHandle.current?.jump(offset); return }
+    pendingJump.current = offset
     setWorkspace(w => openNote(w, id))
   }
   const travel = (direction: 'back' | 'forward') => { void flush.current(); setWorkspace(w => travelNote(w, direction)) }
@@ -145,8 +146,8 @@ export function NoteScreen() {
         <div className="note-scroll-container flex min-h-0 flex-1 flex-col">
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
-            onNavigateToNote={secondary ? (next) => setSplit(next) : navigate}
-            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle }; if (!secondary) { mainHandle.current = handle; flush.current = save; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } } }} />
+            onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}
+            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } } }} />
         </div>
       </ErrorBoundary>
     </div>
@@ -198,10 +199,10 @@ export function NoteScreen() {
     </div>
     {quick && <div className="knowledge-quick-backdrop" onMouseDown={() => setQuick(false)}>
       <div role="dialog" aria-label="Quick switcher" className="knowledge-quick" onMouseDown={e => e.stopPropagation()}>
-        <div className="knowledge-quick-input"><input aria-label="Find or create a note" role="combobox" aria-expanded="true" aria-controls="note-suggestions" aria-activedescendant={'note-suggestion-' + quickIndex} autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Find or create a note..." onKeyDown={e => {
+        <div className="knowledge-quick-input"><input aria-label="Find or create a note" role="combobox" aria-expanded="true" aria-controls="note-suggestions" aria-activedescendant={'note-suggestion-' + quickIndex} autoFocus value={query} onChange={e => { setQuickIndex(0); setQuery(e.target.value) }} placeholder="Find or create a note..." onKeyDown={e => {
           const results = quickSwitchNotes(index, query).slice(0, 50)
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setQuickIndex(i => Math.max(0, Math.min(results.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))) }
-          if (e.key === 'Enter') { e.preventDefault(); const note = results[quickIndex]; if ((e.shiftKey || !note) && query.trim()) create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) } }); else if (note) { navigate(note.id); setQuick(false) } }
+          if (e.key === 'Enter') { e.preventDefault(); const note = results[quickIndex] ?? results[0]; if ((e.shiftKey || !note) && query.trim()) create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) } }); else if (note) { navigate(note.id); setQuick(false) } }
         }} /><button className="knowledge-icon" aria-label="Close quick switcher" onClick={() => setQuick(false)}><X size={15} /></button></div>
         <div id="note-suggestions" role="listbox" className="knowledge-quick-results">{quickSwitchNotes(index, query).slice(0, 50).map((note, i) => <button id={'note-suggestion-' + i} key={note.id} role="option" aria-selected={i === quickIndex} className={i === quickIndex ? 'is-active' : ''} ref={node => { if (i === quickIndex) node?.scrollIntoView({ block: 'nearest' }) }} onMouseMove={() => setQuickIndex(i)} onClick={() => { navigate(note.id); setQuick(false) }}>{note.title}</button>)}</div>
         {query.trim() && !quickSwitchNotes(index, query).length && <button className="knowledge-quick-create" onClick={() => create.mutate({ title: query }, { onSuccess: note => { navigate(note.id); setQuick(false) }, onError: () => setError('Could not create note. Please retry.') })}>Create “{query}”</button>}

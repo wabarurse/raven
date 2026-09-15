@@ -93,21 +93,24 @@ export function EditorSurface(props: Props) {
       return [...data.notes.flatMap(note => {
         const unique = data.notes.filter(n => n.title.toLocaleLowerCase() === note.title.toLocaleLowerCase()).length === 1
         const target = unique ? note.title : 'note:' + note.id
+        const aliases = data.metadata.get(note.id)?.aliases ?? []
         return [
-          { type: 'note' as const, id: note.id, label: note.title, target },
-          ...(data.metadata.get(note.id)?.headings ?? []).map(h => ({ type: 'note' as const, id: note.id, label: note.title + '#' + h.title, target: target + '#' + h.title })),
-          ...(data.metadata.get(note.id)?.blocks ?? []).map(b => ({ type: 'note' as const, id: note.id, label: note.title + '#^' + b.id, target: target + '#^' + b.id })),
-          ...(note.id === current.current.noteId ? (data.metadata.get(note.id)?.headings ?? []).map(h => ({ type: 'note' as const, id: note.id, label: '#' + h.title, target: '#' + h.title })) : []),
+          { type: 'note' as const, id: note.id, label: note.title, target, aliases },
+          ...(data.metadata.get(note.id)?.headings ?? []).map(h => ({ type: 'note' as const, id: note.id, label: note.title + '#' + h.title, target: target + '#' + h.title, aliases, section: { name: h.title, level: h.level } })),
+          ...(data.metadata.get(note.id)?.blocks ?? []).map(b => ({ type: 'note' as const, id: note.id, label: note.title + '#^' + b.id, target: target + '#^' + b.id, aliases, section: { name: '^' + b.id } })),
+          ...(note.id === current.current.noteId ? (data.metadata.get(note.id)?.headings ?? []).map(h => ({ type: 'note' as const, id: note.id, label: '#' + h.title, target: '#' + h.title, section: { name: h.title, level: h.level } })) : []),
         ]
       }), ...(current.current.files ?? []).map(file => ({ type: 'file' as const, id: file.id, label: file.name }))]
     }
     const open = async (target: string) => {
       try {
+      setError('')
       if (openFile(target)) return
       const entity = /^(hnote|todo|event|habit|file|email):([^#]+)$/.exec(target)
       if (entity) { current.current.onEntityNavigate?.(entity[1], entity[2]); return }
       const resolved = resolveTarget(index.current, current.current.noteId, target)
-      if (resolved.note) current.current.onNavigate(resolved.note.id, resolved.destination)
+      if (resolved.note && resolved.section && resolved.destination === undefined) setError(`Section “${resolved.section}” was not found in “${resolved.note.title}”.`)
+      else if (resolved.note) current.current.onNavigate(resolved.note.id, resolved.destination)
       else if (!resolved.ambiguous && !/^[a-z]+:/.test(target)) {
         const title = target.split('#')[0].trim()
         if (title) { const note = await current.current.onCreate(title); current.current.onNavigate(note.id) }
@@ -131,12 +134,14 @@ export function EditorSurface(props: Props) {
             node.classList.toggle('note-link-missing', !file); node.title = file?.name ?? 'Attachment unavailable'
             node.setAttribute('role', 'link'); node.tabIndex = 0; continue
           }
-          const resolved = resolveTarget(index.current, current.current.noteId, raw)
-          if (!node.dataset.wikilinkAlias && resolved.note) node.textContent = resolved.note.title
           // Strata stores the heading in title rather than its target dataset.
           if (!node.dataset.noteTarget) node.dataset.noteTarget = node.title.startsWith(raw + '#') ? node.title : raw
-          node.classList.toggle('note-link-missing', !resolved.note)
-          node.title = resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'Several notes have this name. Use a specific note link.' : 'Create ' + raw
+          const target = node.dataset.noteTarget
+          const resolved = resolveTarget(index.current, current.current.noteId, target)
+          const missingSection = !!resolved.note && !!resolved.section && resolved.destination === undefined
+          if (!node.dataset.wikilinkAlias && resolved.note) node.textContent = target.startsWith('#') ? resolved.section : resolved.note.title + (resolved.section ? ' › ' + resolved.section : '')
+          node.classList.toggle('note-link-missing', !resolved.note || missingSection)
+          node.title = missingSection ? `Section “${resolved.section}” was not found in “${resolved.note!.title}”.` : resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'Several notes have this name. Use a specific note link.' : 'Create ' + raw
           node.setAttribute('role', 'link')
           node.tabIndex = 0
         }

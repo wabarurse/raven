@@ -5,7 +5,7 @@ import type { EditorView } from '@codemirror/view'
 import { wikilinkExtension } from 'strata-editor'
 import type { EntityType } from '../lib/api/types'
 
-export type WikiLinkTarget = { type: EntityType; id: string; label: string; target?: string }
+export type WikiLinkTarget = { type: EntityType; id: string; label: string; target?: string; aliases?: string[]; section?: { name: string; level?: number } }
 type Options = {
   targets: () => WikiLinkTarget[]
   pick: (target: WikiLinkTarget) => void
@@ -42,16 +42,27 @@ export function wikiLinkSource(options: Pick<Options, 'targets' | 'pick' | 'crea
     const match = context.matchBefore(/\[\[[^\[\]\n|]*$/)
     if (!match || isLiteral(context.state, match.from, context.pos)) return null
     const query = match.text.slice(2)
+    const hash = query.indexOf('#')
+    const normalize = (text: string) => text.trim().normalize('NFC').toLocaleLowerCase()
     const completions: Completion[] = options.targets()
-      .filter((target) => target.label.toLowerCase().includes(query.toLowerCase()))
+      .filter(target => {
+        if (hash < 0) return !target.section && [target.label, ...(target.aliases ?? [])].some(name => normalize(name).includes(normalize(query)))
+        if (!target.section) return false
+        const note = normalize(query.slice(0, hash)), section = normalize(query.slice(hash + 1))
+        const matchesNote = note
+          ? [target.label.split('#')[0], target.target?.split('#')[0] ?? '', ...(target.aliases ?? [])].some(name => normalize(name) === note)
+          : target.target?.startsWith('#')
+        return matchesNote && normalize(target.section.name).includes(section)
+      })
       .map((target) => ({
         label: target.label,
+        detail: target.section ? target.section.level ? `Heading ${target.section.level}` : 'Block' : undefined,
         apply(view, _completion, from, to) {
           insertLink(view, target, from, to, options.pick)
         },
       }))
     const create = options.create
-    if (create) {
+    if (create && hash < 0) {
       const name = query.trim()
       completions.push({
         label: query.trim() ? `Create new note: ${name}` : 'Create new note',

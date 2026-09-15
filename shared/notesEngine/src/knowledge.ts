@@ -10,6 +10,16 @@ export type NoteIndex = { notes: readonly NoteDocument[]; metadata: Map<string, 
 const normalize = (text: string) => text.trim().normalize('NFC').toLocaleLowerCase()
 const unquote = (text: string) => text.trim().replace(/^(['"])(.*)\1$/, '$2')
 
+/** Heading references use the visible text, including words inside inline code. */
+function headingText(text: string) {
+  return text.replace(/`+([^`]+)`+/g, '$1')
+    .replace(/\[\[([^|\]]+)(?:\|([^\]]+))?\]\]/g, (_match, target: string, alias?: string) => alias ?? target)
+    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/(\*\*|__|~~|==)(.*?)\1/g, '$2')
+    .replace(/(^|\W)([*_])(?=\S)(.+?)\2(?=\W|$)/g, '$1$3')
+    .replace(/\\([\\`*{}[\]()#+.!_>-])/g, '$1').trim()
+}
+
 /** Mask literal regions without changing offsets. All consumers share these source ranges. */
 export function proseMask(content: string): string {
   let fence = ''
@@ -47,8 +57,10 @@ export function parseNote(content: string): NoteMetadata {
     }
     mask = frontmatter[0].replace(/[^\n]/g, ' ') + mask.slice(frontmatter[0].length)
   }
-  for (const match of mask.matchAll(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/gm)) {
-    metadata.headings.push({ title: match[2].trim(), level: match[1].length, from: match.index!, to: match.index! + match[0].length })
+  for (const match of mask.matchAll(/^ {0,3}(#{1,6})[\t ]+[^\r\n]*/gm)) {
+    const raw = content.slice(match.index!, match.index! + match[0].length).replace(/^ {0,3}#{1,6}[\t ]+/, '').replace(/[\t ]+#+[\t ]*$/, '')
+    const title = headingText(raw)
+    if (title) metadata.headings.push({ title, level: match[1].length, from: match.index!, to: match.index! + match[0].length })
   }
   for (const match of mask.matchAll(/^.*\s\^([\w-]+)\s*$/gm)) {
     let from = match.index!
@@ -92,7 +104,7 @@ export function resolveTarget(index: Pick<NoteIndex, 'notes' | 'metadata'>, sour
   const note = matches.length === 1 ? matches[0] : undefined
   const metadata = note && index.metadata.get(note.id)
   const destination = section.startsWith('^') ? metadata?.blocks.find(block => block.id === section.slice(1))?.from
-    : section ? metadata?.headings.find(heading => normalize(heading.title) === normalize(section))?.from : 0
+    : section ? metadata?.headings.find(heading => normalize(heading.title) === normalize(headingText(section)))?.from : 0
   return { note, destination, ambiguous: matches.length > 1, section }
 }
 
