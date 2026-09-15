@@ -3,7 +3,11 @@
 .notes-editor { flex: 1; min-height: 0; }
 .notes-editor > .cm-editor { min-height: 240px; height: 100%; font-size: 16px; line-height: 1.6; }
 .notes-editor .cm-scroller { overflow: auto; font-family: inherit; }
-.notes-editor .cm-content { padding: 12px 0 35vh; max-width: 700px; min-width: 0; width: calc(100% - 64px); flex: 0 1 auto; margin: 0 auto; caret-color: var(--notes-accent); }
+/* The text column (≤700px, centred, 32px side gutters) is horizontal PADDING of
+   the full-width content element, not a narrower element. CodeMirror only
+   listens on `.cm-content`, so a click beside a soft-wrapped row — the natural
+   "end of this line" click — must land on it to move the cursor (WAB-224). */
+.notes-editor .cm-content { padding: 12px max(32px, calc((100% - 700px) / 2)) 35vh; width: 100%; max-width: none; min-width: 0; flex: 0 0 auto; margin: 0; caret-color: var(--notes-accent); }
 .notes-editor .cm-gutters { background: transparent; border: 0; color: var(--notes-muted); }
 .notes-editor .cm-foldGutter .cm-gutterElement { padding: 0 4px; cursor: pointer; }
 .notes-formatting { display: flex; gap: 3px; padding: 4px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
@@ -33,7 +37,7 @@
   .notes-editor .cm-file-embed-resize { min-width: 28px; min-height: 28px; }
   .notes-formatting { padding: 4px; order: 2; border-top: 1px solid var(--notes-border); border-bottom: 0; }
   .notes-formatting button { min-width: 38px; min-height: 42px; font-size: 16px; }
-  .notes-editor .cm-content { padding: 14px 0 100px; width: calc(100% - 40px); flex-basis: calc(100% - 40px); }
+  .notes-editor .cm-content { padding: 14px max(20px, calc((100% - 700px) / 2)) 100px; }
   .notes-editor > .cm-editor { min-height: 150px; font-size: 16px; }
 }
 
