@@ -214,7 +214,9 @@ test('compact workspace keeps folders, keyboard switching and optional formattin
     await page.getByRole('textbox', { name: 'Note title', exact: true }).focus()
     await page.screenshot({ path: join(tmpdir(), 'twozero-visual-workspace-final.png') })
     const title = await page.getByRole('textbox', { name: 'Note title', exact: true }).boundingBox()
-    const content = await editor.boundingBox()
+    // The title lines up with the text column (a `.cm-line`); `.cm-content` itself is
+    // full-width with the column as padding (WAB-224).
+    const content = await page.locator('.notes-editor .cm-line').first().boundingBox()
     expect(Math.abs(title!.x - content!.x)).toBeLessThan(3)
     const scroller = page.locator('.notes-editor .cm-scroller').first()
     await scroller.evaluate(element => { element.scrollTop = 200 })
