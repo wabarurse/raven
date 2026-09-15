@@ -120,7 +120,8 @@ async function doPush(): Promise<boolean> {
       if (remote) {
         // Keep the losing local text as a normal, syncable note. Never silently
         // discard simultaneous/offline edits, including edits versus deletion.
-        if (!n.is_deleted && (remote.content !== n.content || (remote.title && remote.title !== n.title) || remote.isDeleted)) {
+        const displaced = !n.is_deleted && (remote.content !== n.content || (remote.title && remote.title !== n.title) || remote.isDeleted)
+        if (displaced) {
           const ts = nowISO()
           ops.push({ sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty)
             SELECT ?, ?, content, 0, 0, ?, ?, 1 FROM notes WHERE id = ? AND updated_at = ?`,
@@ -128,6 +129,13 @@ async function doPush(): Promise<boolean> {
         }
         ops.push({ sql: 'UPDATE notes SET title = ?, content = ?, is_pinned = ?, is_deleted = ?, updated_at = ?, base_updated_at = ?, dirty = 0 WHERE id = ? AND updated_at = ?',
           params: [remote.title || n.title, remote.content, remote.isPinned ? 1 : 0, remote.isDeleted ? 1 : 0, remote.updatedAt, remote.updatedAt, n.id, n.updated_at] })
+        // The server now holds exactly what this device sent, so a keystroke made
+        // mid-flight builds on that revision — record it (the row stays dirty) or
+        // the next push would present the device's own text as a foreign
+        // concurrent edit and the server would keep it as a "(conflict copy …)".
+        // A displaced row keeps its old base: the competing text must still be
+        // preserved when the local edit is retried (WAB-226).
+        if (!displaced) ops.push({ sql: 'UPDATE notes SET base_updated_at = ? WHERE id = ? AND updated_at <> ?', params: [remote.updatedAt, n.id, n.updated_at] })
         continue
       }
       ops.push({

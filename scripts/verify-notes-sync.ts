@@ -69,6 +69,19 @@ try {
   assert((await listNotes()).some(n => n.title.startsWith(token) && n.title.includes('conflict copy') && n.content === 'Older desktop text'))
   console.log('PASS: rejected offline upload preserves local text as a synced conflict copy')
 
+  // WAB-226: a keystroke landing while an accepted upload is in flight builds on
+  // the acknowledged revision. Replaying it must not resurface the device's own
+  // earlier text as another conflict copy.
+  mobile.activate(); await updateNote(note.id, { content: 'Phone typing 1' })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => { const response = await realFetch(input, init); if (String(input).endsWith('/api/sync/push')) await updateNote(note.id, { content: 'Phone typing 2' }); return response }
+  try { await push() } finally { globalThis.fetch = realFetch }
+  assert.equal(await countPending(), 1)
+  await sync(mobile); await sync(desktop)
+  assert.equal((await getNote(note.id))?.content, 'Phone typing 2')
+  assert.equal((await listNotes()).filter(n => n.title.startsWith(token) && n.title.includes('conflict copy')).length, 2)
+  console.log('PASS: an edit typed during an accepted upload replays without a conflict copy')
+
   desktop.activate()
   const imageBytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
   const file = await createFileFromBytes(token + '.png', 'image/png', imageBytes)
