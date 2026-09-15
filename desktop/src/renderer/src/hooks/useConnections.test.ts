@@ -29,6 +29,7 @@ const googleRow: Connection = {
   scopes: ['https://www.googleapis.com/auth/calendar', 'https://www.googleapis.com/auth/tasks'],
   displayName: 'me@example.com',
   tokenExpiresAt: null,
+  workspace: null,
   createdAt: '2026-09-05T00:00:00Z',
   updatedAt: '2026-09-05T00:00:00Z',
 }

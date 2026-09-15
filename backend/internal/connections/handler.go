@@ -1,8 +1,10 @@
 package connections
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -23,6 +25,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Delete("/connections/{id}", shared.Handler(h.delete))
 	r.Get("/connections/google/start", shared.Handler(h.googleStart))
 	r.Get("/connections/google/callback", shared.Handler(h.googleCallback))
+	// WAB-217: Linear accounts + issue lookup for links pasted into notes.
+	r.Post("/connections/linear", shared.Handler(h.linearConnect))
+	r.Get("/connections/linear/issues/{identifier}", shared.Handler(h.linearIssue))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
@@ -39,6 +44,28 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return shared.WriteData(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (h *Handler) linearConnect(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		APIKey string `json:"apiKey"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.APIKey) == "" {
+		return shared.Validation("apiKey is required")
+	}
+	conn, err := h.svc.ConnectLinear(r.Context(), body.APIKey)
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusCreated, conn)
+}
+
+func (h *Handler) linearIssue(w http.ResponseWriter, r *http.Request) error {
+	issue, err := h.svc.LookupLinearIssue(r.Context(), chi.URLParam(r, "identifier"), r.URL.Query().Get("workspace"))
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, issue)
 }
 
 func (h *Handler) googleStart(w http.ResponseWriter, r *http.Request) error {

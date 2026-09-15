@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { useNoteDraft, useEngineBaseUrl, useUploadFile, useFiles } from '@notes-engine'
 import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
+import { linearLinkExtension } from '@notes-engine/linearLinks'
+import { resolveLinearIssue } from '../lib/linearIssues'
 import { attachmentPreviewExtension } from './attachments/preview'
 import { useNotes, useCreateNote, useUpdateNote } from '../hooks/useNotes'
 import { useAppState } from '../lib/appState'
@@ -31,6 +33,8 @@ function NoteEditor(props: NotesEngineProps) {
   const extensions = useMemo(() => [
     ...(mode === 'source' ? [] : [attachmentPreviewExtension(base, files)]),
     fileEmbedExtension({ upload: file => latest.current(file) }),
+    // WAB-217: a pasted Linear issue URL becomes `[WAB-217: title](url)`.
+    linearLinkExtension({ resolve: ref => resolveLinearIssue(base, ref) }),
   ], [base, mode, files])
   useEffect(() => {
     const flush = () => { void draft.flush() }

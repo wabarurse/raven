@@ -56,6 +56,8 @@ export type Connection = {
   scopes: string[]
   displayName: string | null
   tokenExpiresAt: string | null
+  /** WAB-217: Linear workspace URL key; null for other applications. */
+  workspace: string | null
   createdAt: string
   updatedAt: string
 }
