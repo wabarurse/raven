@@ -22,8 +22,11 @@ type ConnectionRow struct {
 	AccessTokenEnc  *string
 	RefreshTokenEnc *string
 	TokenExpiresAt  *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// WAB-217: Linear only — workspace URL key + Linear user id (unique pair).
+	Workspace *string
+	AccountID *string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // UpsertGoogleParams holds validated inputs for the Google connection upsert.
@@ -35,11 +38,21 @@ type UpsertGoogleParams struct {
 	TokenExpiresAt  *time.Time
 }
 
+// UpsertLinearParams holds validated inputs for a Linear account upsert
+// (WAB-217). AccessTokenEnc is the encrypted personal API key.
+type UpsertLinearParams struct {
+	Workspace      string
+	AccountID      string
+	DisplayName    *string
+	AccessTokenEnc string
+}
+
 // Repository defines the data access contract for connections.
 type Repository interface {
 	List(ctx context.Context) ([]ConnectionRow, error)
 	Delete(ctx context.Context, id string) (string, error)
 	UpsertGoogle(ctx context.Context, params UpsertGoogleParams) (ConnectionRow, error)
+	UpsertLinear(ctx context.Context, params UpsertLinearParams) (ConnectionRow, error)
 }
 
 type pgRepository struct {
@@ -50,13 +63,14 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const connectionColumns = "id, application, scopes, display_name, access_token, refresh_token, token_expires_at, created_at, updated_at"
+const connectionColumns = "id, application, scopes, display_name, access_token, refresh_token, token_expires_at, workspace, account_id, created_at, updated_at"
 
 func scanConnectionRow(row pgx.Row) (ConnectionRow, error) {
 	var c ConnectionRow
 	err := row.Scan(
 		&c.ID, &c.Application, &c.Scopes, &c.DisplayName,
 		&c.AccessTokenEnc, &c.RefreshTokenEnc, &c.TokenExpiresAt,
+		&c.Workspace, &c.AccountID,
 		&c.CreatedAt, &c.UpdatedAt,
 	)
 	return c, err
@@ -111,6 +125,28 @@ func (r *pgRepository) UpsertGoogle(ctx context.Context, params UpsertGooglePara
 			token_expires_at = EXCLUDED.token_expires_at
 		RETURNING `+connectionColumns,
 		params.Scopes, params.DisplayName, params.AccessTokenEnc, params.RefreshTokenEnc, params.TokenExpiresAt,
+	))
+	if err != nil {
+		return ConnectionRow{}, shared.DBError(err)
+	}
+	return c, nil
+}
+
+// UpsertLinear inserts a Linear account or, when the same workspace + user is
+// already connected, replaces its stored key and display name (partial unique
+// index `connections_linear_account_idx`, migration 0016). Different accounts
+// coexist as separate rows.
+func (r *pgRepository) UpsertLinear(ctx context.Context, params UpsertLinearParams) (ConnectionRow, error) {
+	c, err := scanConnectionRow(r.pool.QueryRow(ctx, `
+		INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+		VALUES ('linear', $1, $2, $3, $4, $5)
+		ON CONFLICT (workspace, account_id) WHERE application = 'linear'
+		DO UPDATE SET
+			scopes = EXCLUDED.scopes,
+			display_name = EXCLUDED.display_name,
+			access_token = EXCLUDED.access_token
+		RETURNING `+connectionColumns,
+		linearScopes, params.DisplayName, params.AccessTokenEnc, params.Workspace, params.AccountID,
 	))
 	if err != nil {
 		return ConnectionRow{}, shared.DBError(err)

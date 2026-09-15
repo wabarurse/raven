@@ -19,6 +19,9 @@ export {
 } from './hooks/useNotes'
 export { fileKeys, useFiles, useUploadFile, useDeleteFile, useRenameFile } from './hooks/useFiles'
 export * from './attachments'
+// WAB-217: Linear issue links.
+export type { LinearIssue, LinearIssueRef, LinearIssueResolver } from './linearLinks'
+export { parseLinearIssueUrl, formatLinearIssueLink, linearLinkExtension } from './linearLinks'
 
 // Local-first sync engine (plan 2026-07-10-local-first-notes-sync).
 export type { SqlAdapter, SqlParam, BlobStore, SyncConfig } from './local/adapter'

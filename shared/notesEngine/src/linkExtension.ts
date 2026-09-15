@@ -12,9 +12,10 @@
 //     which Electron's main process routes to the system browser).
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState, Range } from '@codemirror/state'
-import { Decoration, EditorView, ViewPlugin } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
+import { parseLinearIssueUrl } from './linearLinks'
 
 export type MarkdownLinkOptions = {
   /** Opens a link the user activated. Defaults to `window.open` in a new context. */
@@ -48,6 +49,35 @@ type LinkSpan = {
   textFrom: number
   textTo: number
   href: string
+  /** A bare GFM URL (no `[text]` / `<…>`): the URL itself is the visible text. */
+  bare?: boolean
+}
+
+// WAB-217: a bare Linear issue URL renders as its identifier ("WAB-217")
+// instead of the long address; the badge styling comes from `.cm-linear-link`.
+class LinearIssueWidget extends WidgetType {
+  constructor(
+    readonly href: string,
+    readonly identifier: string,
+  ) {
+    super()
+  }
+  eq(other: LinearIssueWidget): boolean {
+    return other.href === this.href && other.identifier === this.identifier
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement('span')
+    el.className = 'cm-link cm-md-link cm-linear-link'
+    el.dataset.href = this.href
+    el.dataset.linkRendered = '1'
+    el.dataset.linearIssue = this.identifier
+    el.title = this.href
+    el.textContent = this.identifier
+    return el
+  }
+  ignoreEvent(): boolean {
+    return false
+  }
 }
 
 function inlineLinkSpan(node: SyntaxNode, state: EditorState): LinkSpan | null {
@@ -74,7 +104,7 @@ function autolinkSpan(node: SyntaxNode, state: EditorState): LinkSpan | null {
 function bareUrlSpan(node: SyntaxNode, state: EditorState): LinkSpan | null {
   const href = normalizeLinkHref(state.sliceDoc(node.from, node.to))
   if (!href) return null
-  return { from: node.from, to: node.to, textFrom: node.from, textTo: node.to, href }
+  return { from: node.from, to: node.to, textFrom: node.from, textTo: node.to, href, bare: true }
 }
 
 function buildLinkDecorations(view: EditorView): DecorationSet {
@@ -95,11 +125,21 @@ function buildLinkDecorations(view: EditorView): DecorationSet {
       )
       return
     }
+    const linear = parseLinearIssueUrl(span.href)
+    if (linear && span.bare) {
+      ranges.push(Decoration.replace({ widget: new LinearIssueWidget(span.href, linear.identifier) }).range(span.from, span.to))
+      return
+    }
     if (span.textFrom > span.from) ranges.push(Decoration.replace({}).range(span.from, span.textFrom))
     ranges.push(
       Decoration.mark({
-        class: 'cm-link cm-md-link',
-        attributes: { 'data-href': span.href, 'data-link-rendered': '1', title: span.href },
+        class: linear ? 'cm-link cm-md-link cm-linear-link' : 'cm-link cm-md-link',
+        attributes: {
+          'data-href': span.href,
+          'data-link-rendered': '1',
+          title: span.href,
+          ...(linear ? { 'data-linear-issue': linear.identifier } : {}),
+        },
       }).range(span.textFrom, span.textTo),
     )
     if (span.to > span.textTo) ranges.push(Decoration.replace({}).range(span.textTo, span.to))

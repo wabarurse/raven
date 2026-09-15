@@ -323,3 +323,46 @@ func TestNoteTitlesFromContentMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// WAB-217: migration 0016 lets several Linear accounts coexist (one row per
+// workspace + Linear user) while the same account upserts instead of
+// duplicating, and rolls back cleanly.
+func TestLinearConnectionsMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(16); err != nil {
+		t.Fatalf("migrate to 0016: %v", err)
+	}
+	ctx := context.Background()
+	insert := `INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+	           VALUES ('linear', '{read}', $1, 'enc', $2, $3)`
+	for _, row := range [][3]string{
+		{"a@example.com", "wabarurse", "user-1"},
+		{"b@example.com", "client-co", "user-2"},
+		{"a@example.com", "client-co", "user-1"}, // same user, other workspace: distinct account
+	} {
+		if _, err := db.ExecContext(ctx, insert, row[0], row[1], row[2]); err != nil {
+			t.Fatalf("insert %v: %v", row, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, insert, "dup@example.com", "wabarurse", "user-1"); err == nil {
+		t.Fatal("the same workspace + account must not insert twice")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO connections (application, scopes) VALUES ('google', '{calendar}')`); err != nil {
+		t.Fatalf("google rows are unaffected by the linear index: %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM connections WHERE application = 'linear'`).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("linear rows = %d (%v), want 3", count, err)
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0016: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `SELECT workspace FROM connections`); err == nil {
+		t.Fatal("workspace column must be gone after the down migration")
+	}
+	if err := m.Migrate(16); err != nil {
+		t.Fatalf("re-apply 0016: %v", err)
+	}
+}

@@ -36,8 +36,10 @@ type Connection struct {
 	Scopes         []string   `json:"scopes"`
 	DisplayName    *string    `json:"displayName"`
 	TokenExpiresAt *time.Time `json:"tokenExpiresAt"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	// Workspace is the Linear workspace URL key (WAB-217); nil for other apps.
+	Workspace *string   `json:"workspace"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Service defines the business-logic contract for connections.
@@ -46,16 +48,20 @@ type Service interface {
 	Delete(ctx context.Context, id string) (string, error)
 	GoogleAuthURL(ctx context.Context) (string, error)
 	HandleGoogleCallback(ctx context.Context, code, state string) error
+	// WAB-217: Linear accounts (personal API keys, several allowed).
+	ConnectLinear(ctx context.Context, apiKey string) (Connection, error)
+	LookupLinearIssue(ctx context.Context, identifier, workspace string) (LinearIssue, error)
 }
 
 type service struct {
 	repo   Repository
 	cipher *shared.Cipher
 	cfg    *shared.Config
+	linear *linearClient
 }
 
 func NewService(repo Repository, cipher *shared.Cipher, cfg *shared.Config) Service {
-	return &service{repo: repo, cipher: cipher, cfg: cfg}
+	return &service{repo: repo, cipher: cipher, cfg: cfg, linear: newLinearClient()}
 }
 
 func toDTO(row ConnectionRow) Connection {
@@ -65,6 +71,7 @@ func toDTO(row ConnectionRow) Connection {
 		Scopes:         row.Scopes,
 		DisplayName:    row.DisplayName,
 		TokenExpiresAt: row.TokenExpiresAt,
+		Workspace:      row.Workspace,
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
 	}

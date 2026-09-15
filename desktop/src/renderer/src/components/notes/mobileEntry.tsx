@@ -7,6 +7,8 @@ import { attachmentPreviewExtension, openAttachment } from '../attachments/previ
 import { configureMobileAttachments, receiveAttachment, attachmentRequest, nextBridgeRequestId } from '../attachments/mobileBridge'
 import type { AttachmentTarget } from '@notes-engine/attachments'
 import { prepareNoteHtml } from '../../lib/exportNotePdf'
+import { linearLinkExtension } from '@notes-engine/linearLinks'
+import { resolveLinearIssue } from '../../lib/linearIssues'
 
 declare global { interface Window { ReactNativeWebView?: { postMessage: (message: string) => void } } }
 const send = (message: EditorOutbound) => window.ReactNativeWebView?.postMessage(JSON.stringify(message))
@@ -62,7 +64,12 @@ function App() {
     send({ type: 'ready' })
     return () => window.removeEventListener('message', listener)
   }, [])
-  const extensions = useMemo(() => state?.mode === 'source' ? [] : [attachmentPreviewExtension(state?.baseUrl ?? '', state?.files)], [state?.mode, state?.baseUrl, state?.files])
+  const baseUrl = state?.baseUrl
+  const extensions = useMemo(() => [
+    ...(state?.mode === 'source' ? [] : [attachmentPreviewExtension(baseUrl ?? '', state?.files)]),
+    // WAB-217: pasted Linear issue URLs become titled markdown links here too.
+    linearLinkExtension({ resolve: baseUrl ? ref => resolveLinearIssue(baseUrl, ref) : undefined }),
+  ], [state?.mode, baseUrl, state?.files])
   if (attachment) return <FileView target={attachment} />
   if (!state) return <div className="mobile-editor-loading">Opening note…</div>
   return <>{error && <p role="status" style={{ color: '#dadada', padding: 12 }}>{error}</p>}<EditorSurface key={state.noteId} noteId={state.noteId} content={state.content} notes={state.notes} files={state.files} mode={state.mode} theme={state.theme}

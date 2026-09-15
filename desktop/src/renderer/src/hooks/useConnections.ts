@@ -55,3 +55,14 @@ export function useDeleteConnection() {
     onSuccess: () => qc.invalidateQueries({ queryKey: connectionKeys.all }),
   })
 }
+
+// WAB-217: Linear accounts connect with a personal API key. Several can be
+// connected (one per workspace + user), so this never replaces existing rows.
+export function useConnectLinear() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (apiKey: string) =>
+      apiFetch<Connection>('/api/connections/linear', { method: 'POST', body: JSON.stringify({ apiKey }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: connectionKeys.all }),
+  })
+}

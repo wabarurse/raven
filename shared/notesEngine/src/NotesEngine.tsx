@@ -20,6 +20,8 @@ import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
 import { markdownLinkExtension } from './linkExtension'
+import { linearLinkExtension, type LinearIssue } from './linearLinks'
+import { apiFetch } from './apiFetch'
 import { formattingCommands } from './formattingCommands'
 
 // Registered ahead of defaultKeymap: Mod-i otherwise selects parent syntax.
@@ -326,6 +328,15 @@ function NotesEngineInner({ noteId, initialContent, extensions }: NotesEnginePro
       fileEmbedPreviewExtension(base),
       codeLanguageBadgeExtension(),
       taskCheckboxExtension(),
+      // WAB-217: a pasted Linear issue URL becomes `[WAB-217: title](url)`,
+      // resolved through the Linear accounts connected in Settings.
+      linearLinkExtension({
+        resolve: (ref) =>
+          apiFetch<LinearIssue>(
+            base,
+            `/api/connections/linear/issues/${encodeURIComponent(ref.identifier)}?workspace=${encodeURIComponent(ref.workspace)}`,
+          ),
+      }),
       // WAB-193: `[text](url)` renders as clickable text; click opens the system browser.
       markdownLinkExtension(),
       extensions ?? [],
