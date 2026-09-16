@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { ErrorBoundary } from 'react-error-boundary'
 import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote, useUploadFile, attachmentMarkdown } from '@notes-engine'
-import { closeNote, openNote, parseWorkspace, travelNote } from '@notes-engine/workspace'
+import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote } from '@notes-engine/workspace'
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
@@ -17,6 +17,8 @@ import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
 
 const WORKSPACE_KEY = 'twozero.notes.workspace'
+/** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
+const TAB_DRAG_TYPE = 'application/x-twozero-note-tab'
 function readJson<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 
 export function NoteScreen() {
@@ -46,6 +48,9 @@ export function NoteScreen() {
   const [filesOpen, setFilesOpen] = useState(true)
   const [formatting, setFormatting] = useState(false)
   const [split, setSplit] = useState<string | undefined>()
+  const [dragging, setDragging] = useState<string | undefined>()
+  const [dropTab, setDropTab] = useState<{ id: string; side: 'before' | 'after' } | undefined>()
+  const [overTabs, setOverTabs] = useState(false)
   const [quick, setQuick] = useState(false)
   const [query, setQuery] = useState('')
   const [quickIndex, setQuickIndex] = useState(0)
@@ -113,6 +118,39 @@ export function NoteScreen() {
     localStorage.setItem('twozero.graph.pending-focus', selectedNoteId ? 'note:' + selectedNoteId : '')
     setActiveView('graph')
   }
+  // WAB-228: tabs are HTML5 drag sources. `dragging` mirrors the DataTransfer payload because Chromium
+  // hides getData() until the drop; a drop event alone (no prior dragstart) still resolves through getData.
+  const draggedTab = (event: React.DragEvent) => event.dataTransfer.types.includes(TAB_DRAG_TYPE) ? dragging || event.dataTransfer.getData(TAB_DRAG_TYPE) || undefined : undefined
+  const endTabDrag = () => { setDragging(undefined); setDropTab(undefined); setOverTabs(false) }
+  // A dragged tab takes the slot of the tab it lands on; the target shifts toward the dragged tab's old position.
+  const slotSide = (id: string, target: string) => workspace.tabs.indexOf(id) > workspace.tabs.indexOf(target) ? 'before' as const : 'after' as const
+  const tabUnder = (event: React.DragEvent) => (event.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab
+  const dragOverTabs = (event: React.DragEvent) => {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setOverTabs(true)
+    const target = tabUnder(event)
+    const next = target && target !== id ? { id: target, side: slotSide(id, target) } : undefined
+    setDropTab(prev => prev?.id === next?.id && prev?.side === next?.side ? prev : next)
+  }
+  const dropOnTabs = (event: React.DragEvent) => {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.stopPropagation()
+    const target = tabUnder(event)
+    if (target && target !== id) setWorkspace(w => reorderTab(w, id, target, slotSide(id, target)))
+    endTabDrag()
+  }
+  const canSplitTab = (id: string) => workspace.tabs.length > 1 && id !== split
+  const dragOverPanes = (event: React.DragEvent) => { const id = draggedTab(event); if (!id) return; event.preventDefault(); event.dataTransfer.dropEffect = canSplitTab(id) ? 'move' : 'none'; setOverTabs(false) }
+  const dropOnPanes = (event: React.DragEvent) => {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.stopPropagation()
+    endTabDrag()
+    if (!canSplitTab(id)) return
+    void flushAll()
+    const result = splitFromTab(workspace, id, split)
+    if (result.workspace !== workspace) setWorkspace(result.workspace)
+    setSplit(result.split)
+  }
   const savePosition = (id: string, position: EditorPosition) => { positions.current[id] = position; localStorage.setItem('twozero.notes.positions', JSON.stringify(positions.current)) }
 
   const renderEditor = (id: string, secondary = false) => {
@@ -161,9 +199,10 @@ export function NoteScreen() {
       {importing && <p role="status">Importing attachments…</p>}{error && !quick && <p role="alert">{error}</p>}
       <div className="knowledge-tab-bar">
         {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
-        <div className="knowledge-tabs" role="tablist" aria-label="Open notes">
-          {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} className={'knowledge-tab ' + (note.id === selectedNoteId ? 'is-active' : '')}>
-            <button role="tab" aria-selected={note.id === selectedNoteId} onClick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
+        <div className="knowledge-tabs" role="tablist" aria-label="Open notes" onDragOver={dragOverTabs} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropTab(undefined); setOverTabs(false) } }} onDrop={dropOnTabs}>
+          {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} data-tab={note.id} draggable className={'knowledge-tab ' + (note.id === selectedNoteId ? 'is-active' : '') + (note.id === dragging ? ' is-dragging' : '') + (dropTab?.id === note.id ? ' is-drop-' + dropTab.side : '')}
+            onDragStart={event => { event.dataTransfer.setData(TAB_DRAG_TYPE, note.id); event.dataTransfer.effectAllowed = 'move'; setDragging(note.id) }} onDragEnd={endTabDrag}>
+            <button role="tab" aria-selected={note.id === selectedNoteId} draggable onClick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
             <button aria-label={'Close ' + note.title} className="knowledge-tab-close" onClick={() => { void flush.current(); setWorkspace(w => closeNote(w, note.id)) }}><X size={13} /></button>
           </div>)}
         </div>
@@ -173,7 +212,8 @@ export function NoteScreen() {
         <button className="knowledge-icon" aria-label="Local graph" title="Local graph" onClick={openGraph}><Network size={17} /></button>
         <button className="knowledge-icon" aria-label="Outline & links" title="Toggle right sidebar" aria-pressed={inspector} onClick={() => setInspector(!inspector)}><PanelRightClose size={17} /></button>
       </div>
-      <div className="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" style={split && split !== selectedNoteId ? { '--note-pane-width': splitWidth + '%' } as React.CSSProperties : undefined}>
+      <div className="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" style={split && split !== selectedNoteId ? { '--note-pane-width': splitWidth + '%' } as React.CSSProperties : undefined} onDragOver={dragOverPanes} onDrop={dropOnPanes}>
+        {dragging && !overTabs && selectedNote && canSplitTab(dragging) && <div className="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>}
         {selectedNote ? renderEditor(selectedNote.id) : <div className="knowledge-empty"><FileText size={40} strokeWidth={1} /><h2>No file is open</h2><button onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}>Create a new note</button><button onClick={() => { setQuick(true); setQuery('') }}>Open a note <kbd>⌘ O</kbd></button></div>}
         {split && split !== selectedNoteId && <div className="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700"><PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onChange={setSplitWidth} />{renderEditor(split, true)}</div>}
         {inspector && selectedNote && <aside aria-label="Note inspector" className="knowledge-inspector" style={{ width: inspectorWidth }}>

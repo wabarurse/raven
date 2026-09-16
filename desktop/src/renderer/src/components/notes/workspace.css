@@ -106,3 +106,15 @@
 .knowledge-inspector,.knowledge-split { position:relative; }
 .knowledge-inspector>.knowledge-resizer,.knowledge-split>.knowledge-resizer { left:-3px; right:auto; }
 .knowledge-pane-group:has(>.knowledge-split)>.knowledge-note-pane { flex:0 0 var(--note-pane-width,50%); }
+/* WAB-228: drag a tab onto another tab to reorder, or onto the editor to open it in the split pane. */
+.knowledge-pane-group { position:relative; }
+.knowledge-tab[draggable=true] { cursor:grab; }
+.knowledge-tab[draggable=true]>button[role=tab] { cursor:inherit; }
+.knowledge-tab.is-dragging { opacity:.45; }
+.knowledge-tab.is-drop-before::before,.knowledge-tab.is-drop-after::before { content:''; position:absolute; top:6px; bottom:0; width:2px; border-radius:1px; background:var(--workspace-accent); z-index:2; }
+.knowledge-tab.is-drop-before::before { left:-1px; }
+.knowledge-tab.is-drop-after::before { right:-1px; }
+.knowledge-drop-zone { position:absolute; inset:0; z-index:6; }
+.knowledge-drop-zone>div { position:absolute; top:0; right:0; bottom:0; width:50%; display:flex; align-items:center; justify-content:center; pointer-events:none; border-left:2px solid var(--workspace-accent); background:color-mix(in srgb,var(--workspace-accent),transparent 84%); color:var(--workspace-text); font-size:13px; font-weight:500; }
+.knowledge-drop-zone>div>span { padding:6px 12px; border-radius:6px; background:var(--workspace-panel); border:1px solid var(--workspace-border); }
+.knowledge-pane-group:has(>.knowledge-split)>.knowledge-drop-zone>div { width:calc(100% - var(--note-pane-width,50%)); }
