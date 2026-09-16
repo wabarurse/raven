@@ -19,6 +19,7 @@ import { fileEmbedPreviewExtension } from './fileEmbedPreviewExtension'
 import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
+import { listHangingIndent } from './listHangingIndent'
 import { markdownLinkExtension } from './linkExtension'
 import { linearLinkExtension, type LinearIssue } from './linearLinks'
 import { apiFetch } from './apiFetch'
@@ -342,6 +343,8 @@ function NotesEngineInner({ noteId, initialContent, extensions }: NotesEnginePro
       extensions ?? [],
       // WAB-44: Tab nests a bullet / inserts indent, Shift-Tab un-nests.
       listIndentKeymap(),
+      // WAB-229: a wrapped bullet continues under its text, not under the marker.
+      listHangingIndent(),
       search({ top: true, createPanel: simpleSearchPanel }),
       keymap.of([
         ...closeBracketsKeymap,
