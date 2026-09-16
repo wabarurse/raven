@@ -12,6 +12,14 @@ import { indentUnit } from '@codemirror/language'
 //   - Shift-Tab removes one indent unit from the line (un-nests)
 //   - with a multi-line selection every selected line is (un)indented
 // Both commands always return true so Tab never leaves the editor.
+//
+// WAB-227: the indent unit is four spaces. It is a constant rather than a
+// read of CodeMirror's `indentUnit` facet (default two spaces) so the commands
+// behave the same wherever they run; `listIndentKeymap()` also publishes it as
+// the editor's `indentUnit` so CodeMirror's own indentation agrees.
+
+/** One indentation level, as inserted by Tab and removed by Shift-Tab. */
+export const INDENT_UNIT = '    '
 
 // A list marker followed by whitespace or end of line. `---` (thematic break)
 // and `-5` (negative number) are deliberately not matched.
@@ -65,7 +73,7 @@ function dispatchIfChanged(
  * indent unit; on a plain single-line cursor/selection insert the unit instead.
  */
 export const indentListItemOrInsertTab: StateCommand = ({ state, dispatch }) => {
-  const unit = state.facet(indentUnit)
+  const unit = INDENT_UNIT
   const spec = state.changeByRange((range) => {
     const fromLine = state.doc.lineAt(range.from)
     const toLine = state.doc.lineAt(range.to)
@@ -102,7 +110,7 @@ export const indentListItemOrInsertTab: StateCommand = ({ state, dispatch }) => 
  * shorter run of leading spaces exists) from every line in the selection.
  */
 export const dedentListItem: StateCommand = ({ state, dispatch }) => {
-  const unit = state.facet(indentUnit)
+  const unit = INDENT_UNIT
   const spec = changeSelectedLines(state, (line, changes) => {
     const leading = /^[ \t]*/.exec(line.text)![0]
     if (!leading) return
@@ -110,7 +118,7 @@ export const dedentListItem: StateCommand = ({ state, dispatch }) => {
     if (leading[0] === '\t') remove = 1
     else {
       const spaces = /^ */.exec(leading)![0].length
-      remove = Math.min(spaces, unit === '\t' ? 4 : unit.length)
+      remove = Math.min(spaces, unit.length)
     }
     if (remove > 0) changes.push({ from: line.from, to: line.from + remove })
   })
@@ -118,12 +126,18 @@ export const dedentListItem: StateCommand = ({ state, dispatch }) => {
   return true
 }
 
-/** Keymap extension: Tab → indent/nest, Shift-Tab → dedent/un-nest. */
+/**
+ * Keymap extension: Tab → indent/nest, Shift-Tab → dedent/un-nest. Also sets
+ * the editor's indent unit to four spaces (WAB-227).
+ */
 export function listIndentKeymap() {
-  return Prec.high(
-    keymap.of([
-      { key: 'Tab', run: indentListItemOrInsertTab },
-      { key: 'Shift-Tab', run: dedentListItem },
-    ]),
-  )
+  return [
+    Prec.high(
+      keymap.of([
+        { key: 'Tab', run: indentListItemOrInsertTab },
+        { key: 'Shift-Tab', run: dedentListItem },
+      ]),
+    ),
+    indentUnit.of(INDENT_UNIT),
+  ]
 }

@@ -7,7 +7,8 @@ import type { Server } from 'http'
 import { startStubApi, stopStubApi } from './stubApi'
 
 // WAB-44: Tab on a markdown bullet nests it, Shift-Tab un-nests it, and focus
-// never leaves the editor. Drives the built desktop app end to end.
+// never leaves the editor. WAB-227: a tab is four spaces, both when inserted on
+// a plain line and when nesting a bullet. Drives the built desktop app end to end.
 
 const DESKTOP = resolve(__dirname, '..')
 const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
@@ -98,7 +99,7 @@ test('Tab nests a bullet, Shift-Tab un-nests it, focus stays in the editor', asy
   await page.keyboard.type('plain')
   await page.keyboard.press('Home')
   await page.keyboard.press('Tab')
-  expect(await editorLines()).toEqual(['  plain'])
+  expect(await editorLines()).toEqual(['    plain'])
   expect(await focusIsInsideEditor()).toBe(true)
 
   // Bullet line: Tab nests, Shift-Tab un-nests, focus never leaves the editor.
@@ -108,7 +109,7 @@ test('Tab nests a bullet, Shift-Tab un-nests it, focus stays in the editor', asy
   expect(await editorLines()).toEqual([`- ${item}`])
 
   await page.keyboard.press('Tab')
-  expect(await editorLines()).toEqual([`  - ${item}`])
+  expect(await editorLines()).toEqual([`    - ${item}`])
   expect(await focusIsInsideEditor()).toBe(true)
 
   await page.keyboard.press('Shift+Tab')
@@ -116,11 +117,18 @@ test('Tab nests a bullet, Shift-Tab un-nests it, focus stays in the editor', asy
   expect(await focusIsInsideEditor()).toBe(true)
 
   await page.keyboard.press('Tab')
-  expect(await editorLines()).toEqual([`  - ${item}`])
+  expect(await editorLines()).toEqual([`    - ${item}`])
+
+  // WAB-227: a second Tab nests one more four-space level; Shift-Tab takes
+  // exactly one level back.
+  await page.keyboard.press('Tab')
+  expect(await editorLines()).toEqual([`        - ${item}`])
+  await page.keyboard.press('Shift+Tab')
+  expect(await editorLines()).toEqual([`    - ${item}`])
 
   // The nested markdown is what gets persisted (debounced autosave into the
   // local SQLite mirror).
-  await expect.poll(() => savedNoteContent(item), { timeout: 15_000 }).toBe(`  - ${item}`)
+  await expect.poll(() => savedNoteContent(item), { timeout: 15_000 }).toBe(`    - ${item}`)
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors.filter((e) => !EXPECTED_NETWORK_NOISE.test(e))).toEqual([])
