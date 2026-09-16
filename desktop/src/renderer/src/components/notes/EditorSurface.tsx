@@ -9,6 +9,7 @@ import { undo, redo, selectAll } from '@codemirror/commands'
 import { taskCheckboxExtension, formattingKeymap, noteSelectAllKeymap, codeLanguageBadgeExtension, maybeAutoCloseFence, exitCodeBlock } from '@notes-engine/NotesEngine'
 import { taskListKeymap, toggleTaskListItem } from '@notes-engine/taskListShortcut'
 import { listIndentKeymap } from '@notes-engine/listIndentExtension'
+import { listHangingIndent } from '@notes-engine/listHangingIndent'
 import { formattingCommands } from '@notes-engine/formattingCommands'
 import { buildNoteIndex, resolveTarget, noteExcerpt, type NoteDocument, type NoteIndex } from '@notes-engine/knowledge'
 import { wikiLinkSource, type WikiLinkTarget } from '../wikiLinkExtension'
@@ -163,6 +164,8 @@ export function EditorSurface(props: Props) {
           { key: 'Mod-e', run: () => { current.current.onModeChange(current.current.mode === 'read' ? 'live' : 'read'); return true } },
         ])),
         listIndentKeymap(), noteSelectAll,
+        // WAB-229: a wrapped bullet continues under its text, not under the marker.
+        listHangingIndent(),
         autocompletion({ override: [wikiLinkSource({ targets, pick: () => {}, create: async title => {
           const note = await current.current.onCreate(title)
           return { type: 'note', id: note.id, label: note.title, target: note.title }
