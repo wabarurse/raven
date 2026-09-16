@@ -20,3 +20,19 @@ export function parseWorkspace(raw: string | null): NotesWorkspace {
     return { tabs: [...new Set<string>(value.tabs.filter((v: unknown) => typeof v === 'string'))], active: typeof value.active === 'string' ? value.active : undefined, back: Array.isArray(value.back) ? value.back.filter((v: unknown) => typeof v === 'string') : [], forward: Array.isArray(value.forward) ? value.forward.filter((v: unknown) => typeof v === 'string') : [] }
   } catch { return emptyWorkspace() }
 }
+/** Move tab `id` next to tab `target` (drag a tab onto another tab). Unknown ids leave the workspace untouched. */
+export function reorderTab(workspace: NotesWorkspace, id: string, target: string, side: 'before' | 'after' = 'before'): NotesWorkspace {
+  if (id === target || !workspace.tabs.includes(id) || !workspace.tabs.includes(target)) return workspace
+  const tabs = workspace.tabs.filter(tab => tab !== id)
+  tabs.splice(tabs.indexOf(target) + (side === 'after' ? 1 : 0), 0, id)
+  return { ...workspace, tabs }
+}
+/** Drop tab `id` onto the editor: it opens in the split pane. Dragging the active tab there hands the
+ *  main pane to the note already split (a swap) or to the nearest tab, so both panes stay distinct. */
+export function splitFromTab(workspace: NotesWorkspace, id: string, split?: string): { workspace: NotesWorkspace; split?: string } {
+  if (!workspace.tabs.includes(id) || workspace.tabs.length < 2 || id === split) return { workspace, split }
+  if (id !== workspace.active) return { workspace, split: id }
+  const at = workspace.tabs.indexOf(id)
+  const next = split && workspace.tabs.includes(split) ? split : workspace.tabs[at - 1] ?? workspace.tabs[at + 1]
+  return { workspace: openNote(workspace, next), split: id }
+}
