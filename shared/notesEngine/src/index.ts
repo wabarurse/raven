@@ -19,9 +19,11 @@ export {
 } from './hooks/useNotes'
 export { fileKeys, useFiles, useUploadFile, useDeleteFile, useRenameFile } from './hooks/useFiles'
 export * from './attachments'
-// WAB-217: Linear issue links.
-export type { LinearIssue, LinearIssueRef, LinearIssueResolver } from './linearLinks'
-export { parseLinearIssueUrl, formatLinearIssueLink, linearLinkExtension } from './linearLinks'
+// WAB-231: app links (Claude, ChatGPT, Gemini, Notion, Slack, Linear, GitHub, Google Drive, Gmail, Outlook) — one registry.
+export type { AppLink, AppLinkId, AppLinkMatch, AppLinkOptions, LinearIssue, LinearIssueRef, LinearIssueResolver } from './appLinks'
+export { APP_LINKS, appLink, matchAppLink, formatAppLink, appLinkExtension, parseLinearIssueUrl, formatLinearIssueLink } from './appLinks'
+// WAB-217 name kept for callers: the same paste handler.
+export { linearLinkExtension } from './linearLinks'
 
 // Local-first sync engine (plan 2026-07-10-local-first-notes-sync).
 export type { SqlAdapter, SqlParam, BlobStore, SyncConfig } from './local/adapter'

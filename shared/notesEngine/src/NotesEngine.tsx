@@ -21,7 +21,7 @@ import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
 import { listHangingIndent } from './listHangingIndent'
 import { markdownLinkExtension } from './linkExtension'
-import { linearLinkExtension, type LinearIssue } from './linearLinks'
+import { appLinkExtension, type LinearIssue } from './appLinks'
 import { apiFetch } from './apiFetch'
 import { formattingCommands } from './formattingCommands'
 
@@ -329,9 +329,9 @@ function NotesEngineInner({ noteId, initialContent, extensions }: NotesEnginePro
       fileEmbedPreviewExtension(base),
       codeLanguageBadgeExtension(),
       taskCheckboxExtension(),
-      // WAB-217: a pasted Linear issue URL becomes `[WAB-217: title](url)`,
-      // resolved through the Linear accounts connected in Settings.
-      linearLinkExtension({
+      // WAB-231: a pasted app URL becomes `[label](url)` (one registry, `appLinks.ts`);
+      // WAB-217: Linear links are resolved through the connected Linear accounts.
+      appLinkExtension({
         resolve: (ref) =>
           apiFetch<LinearIssue>(
             base,

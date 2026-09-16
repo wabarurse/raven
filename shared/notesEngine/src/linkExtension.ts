@@ -15,7 +15,7 @@ import type { EditorState, Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
-import { parseLinearIssueUrl } from './linearLinks'
+import { matchAppLink, type AppLinkMatch } from './appLinks'
 
 export type MarkdownLinkOptions = {
   /** Opens a link the user activated. Defaults to `window.open` in a new context. */
@@ -53,26 +53,42 @@ type LinkSpan = {
   bare?: boolean
 }
 
-// WAB-217: a bare Linear issue URL renders as its identifier ("WAB-217")
-// instead of the long address; the badge styling comes from `.cm-linear-link`.
-class LinearIssueWidget extends WidgetType {
+// WAB-231: app badges. A link into a registered app (`appLinks.ts`) is marked
+// `.cm-app-link` + `data-app=<id>` (icon + tint per app in `notes.css`); a bare
+// app URL renders as its label ("wabarurse/twozero2#41", "WAB-217", "Notion")
+// instead of the long address. Linear keeps its WAB-217 hooks
+// (`.cm-linear-link`, `data-linear-issue`).
+function appLinkAttributes(match: AppLinkMatch): Record<string, string> {
+  return {
+    'data-app': match.app,
+    ...(match.kind ? { 'data-app-kind': match.kind } : {}),
+    ...(match.linear ? { 'data-linear-issue': match.linear.identifier } : {}),
+  }
+}
+
+function appLinkClass(match: AppLinkMatch | null): string {
+  if (!match) return 'cm-link cm-md-link'
+  return `cm-link cm-md-link cm-app-link${match.app === 'linear' ? ' cm-linear-link' : ''}`
+}
+
+class AppLinkWidget extends WidgetType {
   constructor(
     readonly href: string,
-    readonly identifier: string,
+    readonly match: AppLinkMatch,
   ) {
     super()
   }
-  eq(other: LinearIssueWidget): boolean {
-    return other.href === this.href && other.identifier === this.identifier
+  eq(other: AppLinkWidget): boolean {
+    return other.href === this.href && other.match.app === this.match.app && other.match.label === this.match.label
   }
   toDOM(): HTMLElement {
     const el = document.createElement('span')
-    el.className = 'cm-link cm-md-link cm-linear-link'
+    el.className = appLinkClass(this.match)
     el.dataset.href = this.href
     el.dataset.linkRendered = '1'
-    el.dataset.linearIssue = this.identifier
+    for (const [k, v] of Object.entries(appLinkAttributes(this.match))) el.setAttribute(k, v)
     el.title = this.href
-    el.textContent = this.identifier
+    el.textContent = this.match.label
     return el
   }
   ignoreEvent(): boolean {
@@ -125,20 +141,20 @@ function buildLinkDecorations(view: EditorView): DecorationSet {
       )
       return
     }
-    const linear = parseLinearIssueUrl(span.href)
-    if (linear && span.bare) {
-      ranges.push(Decoration.replace({ widget: new LinearIssueWidget(span.href, linear.identifier) }).range(span.from, span.to))
+    const app = matchAppLink(span.href)
+    if (app && span.bare) {
+      ranges.push(Decoration.replace({ widget: new AppLinkWidget(span.href, app) }).range(span.from, span.to))
       return
     }
     if (span.textFrom > span.from) ranges.push(Decoration.replace({}).range(span.from, span.textFrom))
     ranges.push(
       Decoration.mark({
-        class: linear ? 'cm-link cm-md-link cm-linear-link' : 'cm-link cm-md-link',
+        class: appLinkClass(app),
         attributes: {
           'data-href': span.href,
           'data-link-rendered': '1',
           title: span.href,
-          ...(linear ? { 'data-linear-issue': linear.identifier } : {}),
+          ...(app ? appLinkAttributes(app) : {}),
         },
       }).range(span.textFrom, span.textTo),
     )

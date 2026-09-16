@@ -1,7 +1,7 @@
 // WAB-217: resolve a pasted Linear issue through the accounts connected in
 // Settings (`GET /api/connections/linear/issues/{identifier}?workspace=…`).
 import { apiFetch } from '@notes-engine/apiFetch'
-import type { LinearIssue, LinearIssueRef } from '@notes-engine/linearLinks'
+import type { LinearIssue, LinearIssueRef } from '@notes-engine/appLinks'
 
 export function resolveLinearIssue(baseUrl: string, ref: LinearIssueRef): Promise<LinearIssue> {
   return apiFetch<LinearIssue>(
