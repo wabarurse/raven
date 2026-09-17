@@ -8,7 +8,7 @@ export interface NodeSymbol {
 }
 
 // Registry mapping a node `type` to how it is drawn. Adding a new entity type
-// (event, task, habit, …) is a single entry here — no changes to the renderer.
+// is a single entry here — no changes to the renderer.
 export const NODE_SYMBOLS: Record<string, NodeSymbol> = {
   note: { color: '#6ea8fe', shape: 'circle' },
   hnote: { color: '#f7a072', shape: 'diamond' },

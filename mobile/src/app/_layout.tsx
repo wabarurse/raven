@@ -78,18 +78,6 @@ export default function RootLayout() {
                 options={{ title: 'Drawing', headerBackTitle: 'Handwritten' }}
               />
               <Stack.Screen
-                name="todos/[id]"
-                options={{ title: 'Todo', headerBackTitle: 'Todos' }}
-              />
-              <Stack.Screen
-                name="events/[id]"
-                options={{ title: 'Event', headerBackTitle: 'Events' }}
-              />
-              <Stack.Screen
-                name="habits/[id]"
-                options={{ title: 'Habit', headerBackTitle: 'Habits' }}
-              />
-              <Stack.Screen
                 name="files/[id]"
                 options={{ title: 'File', headerBackTitle: 'Files' }}
               />

@@ -12,7 +12,7 @@ import {
 } from './ui/sidebar'
 
 type Props = {
-  /** The per-feature list column (NotesList, TodosList, …). */
+  /** The per-feature list column (NotesList, HnotesList, …). */
   list: ReactNode
   /** The detail / editor pane. */
   children: ReactNode

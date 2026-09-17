@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useState } from 'react'
 import type { EntityType } from './api/types'
 
-export type View = 'notes' | 'files' | 'hnotes' | 'todos' | 'events' | 'habits' | 'graph' | 'settings'
+export type View = 'notes' | 'files' | 'hnotes' | 'graph' | 'settings'
 
 // Which feature screen owns each linkable entity type — lets the global
 // spotlight jump straight to (and select) an entity from anywhere. Partial:
@@ -10,9 +10,6 @@ const VIEW_FOR_ENTITY: Partial<Record<EntityType, View>> = {
   note: 'notes',
   file: 'files',
   hnote: 'hnotes',
-  todo: 'todos',
-  event: 'events',
-  habit: 'habits',
 }
 
 type SelectionMap = Partial<Record<View, string | undefined>>

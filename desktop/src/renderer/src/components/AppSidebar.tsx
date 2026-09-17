@@ -1,9 +1,6 @@
 import {
   FileText,
   PenLine,
-  ListTodo,
-  Calendar,
-  Activity,
   Network,
   Settings,
   type LucideIcon,
@@ -24,9 +21,6 @@ import {
 const VIEW_TABS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'notes', label: 'Notes', icon: FileText },
   { id: 'hnotes', label: 'Handwritten', icon: PenLine },
-  { id: 'todos', label: 'Todos', icon: ListTodo },
-  { id: 'events', label: 'Events', icon: Calendar },
-  { id: 'habits', label: 'Habits', icon: Activity },
   { id: 'graph', label: 'Graph', icon: Network },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]

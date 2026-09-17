@@ -76,21 +76,6 @@ services:
       timeout: 5s
       retries: 30
 
-  twozero-worker:
-    extends:
-      file: docker-compose.yml
-      service: twozero-worker
-    environment:
-      DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
-      S3_ACCESS_KEY: twozero
-      S3_SECRET_KEY: twozero123
-      S3_BUCKET: twozero2
-      ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-      GOOGLE_CLIENT_ID: ""
-      GOOGLE_CLIENT_SECRET: ""
-      GOOGLE_OAUTH_REDIRECT_URL: ""
-      GOOGLE_SYNC_INTERVAL: 1m
-
 networks:
   dokploy-network:
     external: false

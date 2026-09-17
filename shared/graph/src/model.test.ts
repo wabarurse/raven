@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { buildGraph, DEFAULT_GRAPH_SETTINGS, normalizeGraphSettings, parseGraphViews } from './model'
-const entities = [{ type: 'note', id: 'a', label: 'Alpha', tags: ['work'] }, { type: 'note', id: 'b', label: 'Beta' }, { type: 'note', id: 'c', label: 'Isolated' }, { type: 'todo', id: 't', label: 'Todo' }]
+const entities = [{ type: 'note', id: 'a', label: 'Alpha', tags: ['work'] }, { type: 'note', id: 'b', label: 'Beta' }, { type: 'note', id: 'c', label: 'Isolated' }, { type: 'hnote', id: 't', label: 'Sketch' }]
 const references = [{ sourceId: 'a', targetId: 'b', target: 'Beta' }]
 it('derives note edges, keeps unrelated isolated entities hidden and never mutates inputs', () => {
   const before = JSON.stringify({ entities, references })
@@ -11,7 +11,7 @@ it('derives note edges, keeps unrelated isolated entities hidden and never mutat
   expect(buildGraph(entities, [], [], DEFAULT_GRAPH_SETTINGS).nodes).toEqual([])
 })
 it('notes scope includes optional orphans and excludes explicit cross-entity relations', () => {
-  const graph = buildGraph(entities, [{ entityAType: 'note', entityAId: 'a', entityBType: 'todo', entityBId: 't' }], references, { ...DEFAULT_GRAPH_SETTINGS, scope: 'notes', orphans: true })
+  const graph = buildGraph(entities, [{ entityAType: 'note', entityAId: 'a', entityBType: 'hnote', entityBId: 't' }], references, { ...DEFAULT_GRAPH_SETTINGS, scope: 'notes', orphans: true })
   expect(graph.nodes.map(n => n.id)).toEqual(['note:a', 'note:b', 'note:c'])
 })
 it('follows directed local edges with depth and incoming/outgoing filters', () => {

@@ -6,9 +6,6 @@ import type { EntityType } from '../lib/api/types'
 const TYPE_LABEL: Partial<Record<EntityType, string>> = {
   note: 'Note',
   hnote: 'Handwritten',
-  todo: 'Todo',
-  event: 'Event',
-  habit: 'Habit',
 }
 
 /**
@@ -74,7 +71,7 @@ export function Spotlight() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search notes, handwritten notes, todos, events, habits..."
+            placeholder="Search notes and handwritten notes..."
             className="w-full bg-transparent text-base text-neutral-100 outline-none placeholder:text-neutral-600"
           />
         </div>

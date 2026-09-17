@@ -1,6 +1,6 @@
 # twozero2 — agent brief
 
-Self-hosted personal platform: Go API + worker (`backend/`), Electron/React desktop (`desktop/`),
+Self-hosted personal platform: Go API (`backend/`), Electron/React desktop (`desktop/`),
 Expo/RN mobile (`mobile/`), framework-agnostic engines shared by both apps (`shared/`).
 Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
 `.claude/plans/` (one file per ticket, YAML frontmatter, read the newest first). Don't paste either here.
@@ -25,7 +25,7 @@ make link-deps                                  # once per worktree; idempotent 
 npm run typecheck                               # desktop: tsc node + web projects. Bar: 0 errors.
 npm test                                        # vitest (jsdom) over desktop/ + shared/. Bar: all green, 0 unhandled errors.
 npm run test:e2e                                # electron-vite build, then Playwright drives the BUILT Electron app. Bar: all green — a skip is NOT a pass.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections + googlesync have tests; every other package prints "no test files".)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
 Measured on `feature/WAB-179-a` (2026-09-05): typecheck 0 errors · vitest 6 files / 61 tests ·
 Playwright 5 specs / 7 tests · go vet clean, 2 Go test packages green.
@@ -71,7 +71,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   hooks (`useNotes`/`useUpdateNote`) which write SQLite and let the sync scheduler push.
 - Backend: `updated_at` is set by DB trigger only; every list query filters `deleted_at IS NULL`;
   migrations are `.up.sql`/`.down.sql` pairs under `backend/internal/shared/migrations/` and run
-  from `twozero-api` only (never the worker).
+  from `twozero-api` only.
 - Editor keyboard shortcuts are CodeMirror `keymap` bindings registered in
   `shared/notesEngine/src/NotesEngine.tsx` (user extensions are appended after strata-editor's
   defaults). Check `@codemirror/commands` `defaultKeymap` before claiming a key. Already claimed:

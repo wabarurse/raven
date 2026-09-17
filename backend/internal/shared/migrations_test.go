@@ -366,3 +366,70 @@ func TestLinearConnectionsMigration(t *testing.T) {
 		t.Fatalf("re-apply 0016: %v", err)
 	}
 }
+
+// WAB-234: migration 0017 removes todos, events and habits. Links pointing at
+// them go with the tables, the CHECK constraints stop accepting those entity
+// types, and the down file restores a usable schema.
+func TestRemoveTodosEventsHabitsMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(16); err != nil {
+		t.Fatalf("migrate to 0016: %v", err)
+	}
+	ctx := context.Background()
+
+	var noteID, todoID string
+	if err := db.QueryRowContext(ctx, `INSERT INTO notes (content) VALUES ('body') RETURNING id`).Scan(&noteID); err != nil {
+		t.Fatalf("seed note: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `INSERT INTO todos (name) VALUES ('buy milk') RETURNING id`).Scan(&todoID); err != nil {
+		t.Fatalf("seed todo: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO links (entity_a_type, entity_a_id, entity_b_type, entity_b_id) VALUES ('note', $1, 'todo', $2)`,
+		noteID, todoID); err != nil {
+		t.Fatalf("seed link: %v", err)
+	}
+	// A link between surviving entity types must be left alone.
+	var hnoteID string
+	if err := db.QueryRowContext(ctx, `INSERT INTO hnotes DEFAULT VALUES RETURNING id`).Scan(&hnoteID); err != nil {
+		t.Fatalf("seed hnote: %v", err)
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO links (entity_a_type, entity_a_id, entity_b_type, entity_b_id) VALUES ('hnote', $1, 'note', $2)`,
+		hnoteID, noteID); err != nil {
+		t.Fatalf("seed surviving link: %v", err)
+	}
+
+	if err := m.Migrate(17); err != nil {
+		t.Fatalf("migrate to 0017: %v", err)
+	}
+
+	for _, table := range []string{"todos", "events", "habits", "habit_entries"} {
+		if _, err := db.ExecContext(ctx, "SELECT 1 FROM "+table); err == nil {
+			t.Errorf("%s must be dropped", table)
+		}
+	}
+	var links int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM links`).Scan(&links); err != nil {
+		t.Fatalf("count links: %v", err)
+	}
+	if links != 1 {
+		t.Errorf("links = %d, want only the hnote↔note link", links)
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO links (entity_a_type, entity_a_id, entity_b_type, entity_b_id) VALUES ('note', $1, 'todo', gen_random_uuid())`,
+		noteID); err == nil {
+		t.Error("a link to a todo must violate the narrowed CHECK constraint")
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0017: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO todos (name) VALUES ('back again')`); err != nil {
+		t.Fatalf("todos must exist again after the down migration: %v", err)
+	}
+	if err := m.Migrate(17); err != nil {
+		t.Fatalf("re-apply 0017: %v", err)
+	}
+}

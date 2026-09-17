@@ -1,4 +1,4 @@
-import { X, FileText, PenLine, CheckSquare, Calendar, Repeat } from 'lucide-react'
+import { X, FileText, PenLine } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useSearchableEntities, labelFor } from '../../hooks/useSearchableEntities'
 import { useLinksForEntity, useDeleteLink } from '../../hooks/useLinks'
@@ -7,9 +7,6 @@ import type { EntityType } from '../../lib/api/types'
 const ENTITY_ICON: Record<EntityType, LucideIcon> = {
   note: FileText,
   hnote: PenLine,
-  todo: CheckSquare,
-  event: Calendar,
-  habit: Repeat,
   file: FileText,
   email: FileText,
 }

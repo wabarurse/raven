@@ -27,8 +27,8 @@ it('leaves modern inline relationships in place, even after a rename', () => {
 
 it('preserves other entity types and sanitizes aliases without linking deleted notes', () => {
   const notes = [note('a', ''), note('b', 'A [bracket] | label\nSecond line')]
-  expect(legacyWikiLinkUpdates(notes, [link('a', 'b'), link('a', 'todo-id', 'todo'), link('a', 'deleted')])).toEqual([
-    { id: 'a', content: '[[note:b|A  bracket    label]]\n[[todo:todo-id|todo (todo-id)]]\n\n' },
+  expect(legacyWikiLinkUpdates(notes, [link('a', 'b'), link('a', 'file-id', 'file'), link('a', 'deleted')])).toEqual([
+    { id: 'a', content: '[[note:b|A  bracket    label]]\n[[file:file-id|file (file-id)]]\n\n' },
     { id: 'b', content: '[[note:a|Empty note]]\n\nA [bracket] | label\nSecond line' },
   ])
 })

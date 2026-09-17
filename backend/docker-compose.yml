@@ -108,33 +108,6 @@ services:
       - "traefik.http.services.twozero-api.loadbalancer.server.port=8080"
       # Domain/TLS configured via Dokploy Domains tab — no hardcoded Host() rule needed
 
-  # ─── Worker ─────────────────────────────────────────────────────────────────
-  twozero-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        CMD: worker
-    restart: on-failure
-    environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable}
-      S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-twozero}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-twozero123}
-      S3_BUCKET: ${S3_BUCKET:-twozero2}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
-      GOOGLE_SYNC_INTERVAL: ${GOOGLE_SYNC_INTERVAL:-1m}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    networks:
-      - dokploy-network
-
 volumes:
   postgres_data:
   minio_data:
