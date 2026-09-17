@@ -34,12 +34,18 @@ type FileRow = {
   updated_at: string
 }
 
+/**
+ * Write shape for a note. `is_bookmarked` is the WAB-233 name for what the
+ * table still stores in `is_pinned` (see Note.isBookmarked).
+ */
+export type NoteWrite = { title?: string | null; content?: string; is_bookmarked?: boolean }
+
 function toNote(row: NoteRow): Note {
   return {
     id: row.id,
     title: row.title,
     content: row.content,
-    isPinned: row.is_pinned === 1,
+    isBookmarked: row.is_pinned === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -64,7 +70,7 @@ function toFileAsset(row: FileRow): FileAsset {
     sizeBytes: row.size_bytes,
     url,
     thumbnailUrl,
-    isPinned: row.is_pinned === 1,
+    isBookmarked: row.is_pinned === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -87,20 +93,17 @@ export async function getNote(id: string): Promise<Note | null> {
   return row ? toNote(row) : null
 }
 
-export async function createNote(body: { title?: string | null; content?: string; is_pinned?: boolean }): Promise<Note> {
+export async function createNote(body: NoteWrite): Promise<Note> {
   const id = newUUID()
   const ts = nowISO()
   await getSql().run(
     `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, COALESCE(?, ${nextTitleSql('note')}), ?, ?, 0, ?, ?, 1)`,
-    [id, body.title?.trim() || null, body.content ?? '', body.is_pinned ? 1 : 0, ts, ts],
+    [id, body.title?.trim() || null, body.content ?? '', body.is_bookmarked ? 1 : 0, ts, ts],
   )
   return (await getNote(id))!
 }
 
-export async function updateNote(
-  id: string,
-  body: { title?: string | null; content?: string; is_pinned?: boolean },
-): Promise<Note | null> {
+export async function updateNote(id: string, body: NoteWrite): Promise<Note | null> {
   const referenceWrites: { sql: string; params: (string | number | null)[] }[] = []
   if (body.title !== undefined) {
     const all = await listNotes()
@@ -125,9 +128,9 @@ export async function updateNote(
     sets.push('content = ?')
     args.push(body.content)
   }
-  if ('is_pinned' in body && body.is_pinned !== undefined) {
+  if (body.is_bookmarked !== undefined) {
     sets.push('is_pinned = ?')
-    args.push(body.is_pinned ? 1 : 0)
+    args.push(body.is_bookmarked ? 1 : 0)
   }
   if (sets.length === 0) return getNote(id)
   await getSql().batch([{ sql: `UPDATE notes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, params: [...args, nowISO(), id] }, ...referenceWrites])

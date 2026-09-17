@@ -1,7 +1,7 @@
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { useMemo, useState } from 'react'
 import { buildNoteIndex, searchNotes } from '@notes-engine'
-import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, Pin, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { useNotes, useCreateNote, useUpdateNote, useDeleteNote, useTrashedNotes, useRestoreNote, useHardDeleteNote } from '../../hooks/useNotes'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '../../components/ui/dropdown-menu'
 import { RowActions } from '../../components/ui/row-actions'
@@ -23,22 +23,22 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
   const create = useCreateNote(), update = useUpdateNote(), remove = useDeleteNote(), restore = useRestoreNote(), hardDelete = useHardDeleteNote()
   const index = useMemo(() => buildNoteIndex(section === 'trash' ? trashed : notes), [notes, trashed, section])
   const matches = searchNotes(index, section === 'search' ? query : '')
-  const visible = matches.filter(r => section !== 'bookmarks' || notes.find(n => n.id === r.note.id)?.isPinned).sort((a, b) => {
+  const visible = matches.filter(r => section !== 'bookmarks' || notes.find(n => n.id === r.note.id)?.isBookmarked).sort((a, b) => {
     if (section === 'search' && query) return b.score - a.score
     const first = (section === 'trash' ? trashed : notes).find(n => n.id === a.note.id)!, second = (section === 'trash' ? trashed : notes).find(n => n.id === b.note.id)!
-    return Number(second.isPinned) - Number(first.isPinned) || (sort === 'title' ? first.title.localeCompare(second.title) : (sort === 'updated' ? second.updatedAt.localeCompare(first.updatedAt) : second.createdAt.localeCompare(first.createdAt)))
+    return Number(second.isBookmarked) - Number(first.isBookmarked) || (sort === 'title' ? first.title.localeCompare(second.title) : (sort === 'updated' ? second.updatedAt.localeCompare(first.updatedAt) : second.createdAt.localeCompare(first.createdAt)))
   })
   const createNote = () => create.mutate({}, { onSuccess: note => onSelect(note.id), onError: () => setError('Could not create note.') })
   const row = (result: typeof visible[number], depth = 0) => {
     const note = (section === 'trash' ? trashed : notes).find(n => n.id === result.note.id)!
     return <div key={note.id} className={'knowledge-file-row ' + (selectedNoteId === note.id ? 'is-selected' : '')} style={{ paddingLeft: 12 + depth * 14 }}>
       <button className="knowledge-file-name" title={note.title} onClick={() => section !== 'trash' && onSelect(note.id, section === 'search' ? result.offset : undefined)}>
-        {note.isPinned && <Pin size={11} />}<span>{section === 'search' ? note.title : note.title.split('/').at(-1)}</span>
+        {note.isBookmarked && <Bookmark size={11} fill="currentColor" />}<span>{section === 'search' ? note.title : note.title.split('/').at(-1)}</span>
         {section === 'search' && query && <small>{result.excerpt}</small>}
       </button>
       {section === 'trash' ? <><button aria-label={'Restore ' + note.title} className="knowledge-icon" onClick={() => restore.mutate(note.id)}><RotateCcw size={14} /></button><button aria-label={'Delete forever ' + note.title} className="knowledge-icon" onClick={() => hardDelete.mutate(note.id)}><Trash2 size={14} /></button></> :
         <RowActions name={note.title} actions={[
-          { label: note.isPinned ? 'Unpin' : 'Pin', icon: <Pin size={14} />, onSelect: () => update.mutate({ id: note.id, body: { is_pinned: !note.isPinned } }) },
+          { label: note.isBookmarked ? 'Remove bookmark' : 'Bookmark', icon: <Bookmark size={14} />, onSelect: () => update.mutate({ id: note.id, body: { is_bookmarked: !note.isBookmarked } }) },
           { label: 'Move to folder…', onSelect: () => { setMoving(note); setDestination(note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '') } },
           { label: 'Move to trash', icon: <Trash2 size={14} />, variant: 'destructive', separatorBefore: true, onSelect: () => { if (note.id === selectedNoteId) onSelect(''); remove.mutate(note.id) } },
         ]} />}
@@ -70,7 +70,7 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
     </div>
     {section === 'search' && <div className="knowledge-search"><Search size={15} /><input autoFocus aria-label="Search notes" placeholder="Search..." value={query} onChange={e => setQuery(e.target.value)} /></div>}
     {(section === 'bookmarks' || section === 'trash') && <div className="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>}
-    <div className="knowledge-file-scroll">{section === 'files' ? tree() : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Pin a note to bookmark it.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}{(section === 'files' || section === 'search') && <AttachmentCatalog query={section === 'search' ? query : ''} />}</div>
+    <div className="knowledge-file-scroll">{section === 'files' ? tree() : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}{(section === 'files' || section === 'search') && <AttachmentCatalog query={section === 'search' ? query : ''} />}</div>
     <div className="knowledge-vault"><span>TwoZero</span><SyncStatusPill compact /><button className="knowledge-icon" title={'Trash (' + trashed.length + ')'} aria-label="Trash" onClick={() => setSection('trash')}><Trash2 size={15} /></button></div>
     {error && <p role="alert">{error}</p>}
     {moving && <div className="knowledge-dialog-backdrop" onMouseDown={() => setMoving(null)}><div role="dialog" aria-label={moving === 'new-folder' ? 'New folder' : 'Move note'} className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}>

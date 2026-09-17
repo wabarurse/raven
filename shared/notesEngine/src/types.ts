@@ -7,7 +7,13 @@ export type Note = {
   id: string
   title: string
   content: string
-  isPinned: boolean
+  /**
+   * WAB-233: the user-facing concept is a BOOKMARK. The SQLite column and the
+   * server wire field are still named `is_pinned`/`isPinned` (renaming them
+   * would need a database migration and would break sync against a deployed
+   * backend), so the translation happens in local/repo.ts.
+   */
+  isBookmarked: boolean
   createdAt: string
   updatedAt: string
 }
@@ -19,7 +25,8 @@ export type FileAsset = {
   sizeBytes: number
   url: string
   thumbnailUrl: string | null
-  isPinned: boolean
+  /** See Note.isBookmarked — stored as `is_pinned`. */
+  isBookmarked: boolean
   createdAt: string
   updatedAt: string
 }

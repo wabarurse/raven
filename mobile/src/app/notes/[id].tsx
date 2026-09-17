@@ -153,7 +153,7 @@ function NoteEditorContent() {
               {action('Export PDF', () => dismissThen(() => handle.current?.exportPdf()))}
               {action('Local graph', () => void graph())}
               {action('Related items', () => { setPanel(null); setLinkPickerOpen(true) })}
-              {action(note.isPinned ? 'Unpin note' : 'Pin note', () => updateNote.mutate({ id, body: { is_pinned: !note.isPinned } }))}
+              {action(note.isBookmarked ? 'Remove bookmark' : 'Bookmark note', () => updateNote.mutate({ id, body: { is_bookmarked: !note.isBookmarked } }))}
               {action(theme === 'dark' ? 'Light theme' : 'Dark theme', () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void Storage.setItem('twozero.notes.theme', next); setPanel(null) })}
               {action('Close this tab', () => { const next = close(id); if (next) router.replace({ pathname: '/notes/[id]', params: { id: next } }); else router.replace('/(tabs)/notes') })}
               {action('Move to Trash', () => Alert.alert('Move note to Trash?', 'You can restore it from the Notes list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Move to Trash', style: 'destructive', onPress: async () => { await handle.current?.flush(); await deleteNote.mutateAsync(id); close(id); router.replace('/(tabs)/notes') } }]))}

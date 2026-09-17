@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { legacyWikiLinkUpdates } from './legacyWikiLinks'
 import type { Link, Note } from '../lib/api/types'
 
-const note = (id: string, content: string): Note => ({ id, title: content.split('\n')[0] || 'Empty note', content, isPinned: false, createdAt: '', updatedAt: '' })
+const note = (id: string, content: string): Note => ({ id, title: content.split('\n')[0] || 'Empty note', content, isBookmarked: false, createdAt: '', updatedAt: '' })
 const link = (a: string, b: string, type: Link['entityBType'] = 'note'): Link => ({
   id: `${a}-${b}`, entityAType: 'note', entityAId: a, entityBType: type, entityBId: b, createdAt: '',
 })
