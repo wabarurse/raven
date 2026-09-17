@@ -31,10 +31,10 @@ export function NotesBrowser({ onOpen, onClose, onOpenFile }: { onOpenFile?: (id
   const [moving, setMoving] = useState<string | null>(null)
   const [destination, setDestination] = useState('')
   const index = useMemo(() => buildNoteIndex(trash ? trashed : notes), [trash, trashed, notes])
-  const results = searchNotes(index, query).filter(r => (!folder || r.note.title.startsWith(folder + '/')) && (!bookmarks || notes.find(n => n.id === r.note.id)?.isPinned)).sort((a, b) => {
+  const results = searchNotes(index, query).filter(r => (!folder || r.note.title.startsWith(folder + '/')) && (!bookmarks || notes.find(n => n.id === r.note.id)?.isBookmarked)).sort((a, b) => {
     if (query) return b.score - a.score
     const first = (trash ? trashed : notes).find(n => n.id === a.note.id)!, second = (trash ? trashed : notes).find(n => n.id === b.note.id)!
-    return Number(second.isPinned) - Number(first.isPinned) || (sort === 'title' ? first.title.localeCompare(second.title) : sort === 'created' ? second.createdAt.localeCompare(first.createdAt) : second.updatedAt.localeCompare(first.updatedAt))
+    return Number(second.isBookmarked) - Number(first.isBookmarked) || (sort === 'title' ? first.title.localeCompare(second.title) : sort === 'created' ? second.createdAt.localeCompare(first.createdAt) : second.updatedAt.localeCompare(first.updatedAt))
   })
   const rows: NoteFileRow[] = searching || bookmarks || trash ? results.map(result => ({ kind: 'note', note: result.note, depth: 0 })) : noteFileRows(results.map(result => result.note), collapsed)
   const folders = [...new Set(notes.flatMap(n => n.title.includes('/') ? [n.title.slice(0, n.title.lastIndexOf('/'))] : []))]
@@ -68,7 +68,7 @@ export function NotesBrowser({ onOpen, onClose, onOpenFile }: { onOpenFile?: (id
           {query ? <Text style={styles.muted} numberOfLines={2}>{result.excerpt}</Text> : null}
         </TouchableOpacity>
         <TouchableOpacity accessibilityLabel={trash ? 'Restore ' + note.title : 'Actions for ' + note.title} style={styles.button} onPress={() => trash ? restore.mutate(note.id) : Alert.alert(note.title, undefined, [
-          { text: note.isPinned ? 'Unpin' : 'Pin', onPress: () => update.mutate({ id: note.id, body: { is_pinned: !note.isPinned } }) },
+          { text: note.isBookmarked ? 'Remove bookmark' : 'Bookmark', onPress: () => update.mutate({ id: note.id, body: { is_bookmarked: !note.isBookmarked } }) },
           { text: 'Move to folder', onPress: () => { setMoving(note.id); setDestination(note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '') } },
           { text: 'Move to Trash', style: 'destructive', onPress: () => remove.mutate(note.id) }, { text: 'Cancel', style: 'cancel' },
         ])}><Text style={styles.accent}>{trash ? 'Restore' : '⋯'}</Text></TouchableOpacity></View>
