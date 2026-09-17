@@ -39,6 +39,11 @@ export default defineConfig({
       '@lezer/markdown': nm('@lezer/markdown'),
     },
   },
+  // Shared packages carry no tsconfig of their own, so esbuild would fall back
+  // to the classic JSX transform and a shared .tsx would call a `React` that is
+  // never imported. The apps both compile these files with the automatic
+  // runtime; match it here.
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'jsdom',
     setupFiles: [resolve(__dirname, 'vitest.setup.ts')],
