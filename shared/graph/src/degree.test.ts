@@ -5,13 +5,13 @@ describe('graph degree metrics', () => {
   it('counts every incident link for both endpoints', () => {
     const degrees = entityDegrees([
       { entityAType: 'note', entityAId: 'one', entityBType: 'note', entityBId: 'two' },
-      { entityAType: 'note', entityAId: 'one', entityBType: 'habit', entityBId: 'three' },
+      { entityAType: 'note', entityAId: 'one', entityBType: 'file', entityBId: 'three' },
     ])
 
     expect(degreeFor(degrees, 'note', 'one')).toBe(2)
     expect(degreeFor(degrees, 'note', 'two')).toBe(1)
-    expect(degreeFor(degrees, 'habit', 'three')).toBe(1)
-    expect(degreeFor(degrees, 'event', 'missing')).toBe(0)
+    expect(degreeFor(degrees, 'file', 'three')).toBe(1)
+    expect(degreeFor(degrees, 'hnote', 'missing')).toBe(0)
   })
 
   it('gives higher-degree nodes larger labels', () => {

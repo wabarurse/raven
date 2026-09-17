@@ -32,9 +32,6 @@ type CreateParams struct {
 var validEntityTypes = map[string]bool{
 	"note":  true,
 	"hnote": true,
-	"todo":  true,
-	"event": true,
-	"habit": true,
 	"file":  true,
 	"email": true,
 }

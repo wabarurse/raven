@@ -6,9 +6,6 @@ import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } fro
 import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
-import { useTodos } from '../../hooks/useTodos'
-import { useEvents } from '../../hooks/useEvents'
-import { useHabits } from '../../hooks/useHabits'
 import { useAppState } from '../../lib/appState'
 import type { EntityType } from '../../lib/api/types'
 
@@ -32,12 +29,9 @@ export function GraphScreen() {
   const { data: links = [], isError: linksError } = useLinks({ enabled: settings.scope === 'all', throwOnError: false })
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [], isError: hnotesError } = useHnotes({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: todos = [], isError: todosError } = useTodos({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: events = [], isError: eventsError } = useEvents({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: habits = [], isError: habitsError } = useHabits({ enabled: settings.scope === 'all', throwOnError: false })
   const { data: files = [] } = useFiles()
   const index = useMemo(() => buildNoteIndex(notes), [notes])
-  const partial = settings.scope === 'all' && (linksError || hnotesError || todosError || eventsError || habitsError)
+  const partial = settings.scope === 'all' && (linksError || hnotesError)
   useEffect(() => { localStorage.removeItem('twozero.graph.pending-focus') }, [])
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(saved)) }, [saved])
   useEffect(() => { localStorage.setItem('twozero.graph.settings', JSON.stringify(settings)) }, [settings])
@@ -50,10 +44,7 @@ export function GraphScreen() {
     ...files.map(file => ({ type: 'file', id: file.id, label: file.name })),
     ...notes.map(note => ({ type: 'note', id: note.id, label: note.title, tags: index.metadata.get(note.id)?.tags })),
     ...hnotes.map(note => ({ type: 'hnote', id: note.id, label: note.title ?? 'Untitled' })),
-    ...todos.map(item => ({ type: 'todo', id: item.id, label: item.name || 'Untitled todo' })),
-    ...events.map(item => ({ type: 'event', id: item.id, label: item.name || 'Untitled event' })),
-    ...habits.map(item => ({ type: 'habit', id: item.id, label: item.name || 'Untitled habit' })),
-  ], links, [...index.references, ...noteAttachmentReferences(notes, files)], settings), [files, notes, hnotes, todos, events, habits, links, index, settings])
+  ], links, [...index.references, ...noteAttachmentReferences(notes, files)], settings), [files, notes, hnotes, links, index, settings])
 
   function open(id: string) {
     const colon = id.indexOf(':'), type = id.slice(0, colon), target = id.slice(colon + 1)

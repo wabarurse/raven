@@ -107,7 +107,7 @@ export function EditorSurface(props: Props) {
       try {
       setError('')
       if (openFile(target)) return
-      const entity = /^(hnote|todo|event|habit|file|email):([^#]+)$/.exec(target)
+      const entity = /^(hnote|file|email):([^#]+)$/.exec(target)
       if (entity) { current.current.onEntityNavigate?.(entity[1], entity[2]); return }
       const resolved = resolveTarget(index.current, current.current.noteId, target)
       if (resolved.note && resolved.section && resolved.destination === undefined) setError(`Section “${resolved.section}” was not found in “${resolved.note.title}”.`)

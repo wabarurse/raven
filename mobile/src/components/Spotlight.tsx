@@ -15,26 +15,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useHnotes } from '@hnote-engine'
 import { useNotes } from '@/hooks/useNotes'
-import { useTodos } from '@/hooks/useTodos'
-import { useEvents } from '@/hooks/useEvents'
-import { useHabits } from '@/hooks/useHabits'
 import type { EntityType } from '@/lib/api/types'
 
 const TYPE_LABEL: Partial<Record<EntityType, string>> = {
   note: 'Note',
   hnote: 'Handwritten',
-  todo: 'Todo',
-  event: 'Event',
-  habit: 'Habit',
 }
 
 // file/email have no dedicated screen yet, so they're absent from the routes.
 const ROUTE_FOR_ENTITY: Partial<Record<EntityType, string>> = {
   note: '/notes',
   hnote: '/hnotes',
-  todo: '/todos',
-  event: '/events',
-  habit: '/habits',
 }
 
 // Entities the global spotlight can find and jump to. Mirrors the LinkPicker's
@@ -42,18 +33,12 @@ const ROUTE_FOR_ENTITY: Partial<Record<EntityType, string>> = {
 function useSearchableEntities() {
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [] } = useHnotes()
-  const { data: todos = [] } = useTodos()
-  const { data: events = [] } = useEvents()
-  const { data: habits = [] } = useHabits()
   return useMemo(
     () => [
       { type: 'note' as const, items: notes.map((n) => ({ id: n.id, label: n.title })) },
       { type: 'hnote' as const, items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
-      { type: 'todo' as const, items: todos.map((t) => ({ id: t.id, label: t.name || 'Untitled todo' })) },
-      { type: 'event' as const, items: events.map((e) => ({ id: e.id, label: e.name || 'Untitled event' })) },
-      { type: 'habit' as const, items: habits.map((h) => ({ id: h.id, label: h.name || 'Untitled habit' })) },
     ],
-    [notes, hnotes, todos, events, habits],
+    [notes, hnotes],
   )
 }
 
@@ -90,7 +75,7 @@ function SpotlightModal({ onClose }: { onClose: () => void }) {
                 autoFocus
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Search notes, handwritten notes, todos, events, habits..."
+                placeholder="Search notes and handwritten notes..."
                 placeholderTextColor="#525252"
                 style={styles.searchInput}
               />

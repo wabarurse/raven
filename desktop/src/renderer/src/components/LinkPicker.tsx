@@ -59,7 +59,7 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search notes, handwritten notes, todos, events, habits..."
+            placeholder="Search notes and handwritten notes..."
             className="w-full rounded bg-neutral-800 px-3 py-1.5 text-sm text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600 placeholder:text-neutral-600"
           />
         </div>

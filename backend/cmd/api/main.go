@@ -14,15 +14,12 @@ import (
 	"github.com/go-chi/cors"
 
 	"github.com/wabarurse/twozero2/internal/connections"
-	"github.com/wabarurse/twozero2/internal/events"
 	"github.com/wabarurse/twozero2/internal/files"
-	"github.com/wabarurse/twozero2/internal/habits"
 	"github.com/wabarurse/twozero2/internal/hnotes"
 	"github.com/wabarurse/twozero2/internal/links"
 	"github.com/wabarurse/twozero2/internal/notes"
 	"github.com/wabarurse/twozero2/internal/shared"
 	syncpkg "github.com/wabarurse/twozero2/internal/sync"
-	"github.com/wabarurse/twozero2/internal/todos"
 )
 
 func main() {
@@ -88,9 +85,6 @@ func main() {
 		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
 		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
-		todos.NewHandler(todos.NewService(todos.NewRepository(pool))).RegisterRoutes(api)
-		events.NewHandler(events.NewService(events.NewRepository(pool))).RegisterRoutes(api)
-		habits.NewHandler(habits.NewService(habits.NewRepository(pool))).RegisterRoutes(api)
 		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
 		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.

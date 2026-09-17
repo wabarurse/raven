@@ -24,7 +24,7 @@ export type FileAsset = {
   updatedAt: string
 }
 
-export type EntityType = 'note' | 'hnote' | 'todo' | 'event' | 'habit' | 'file' | 'email'
+export type EntityType = 'note' | 'hnote' | 'file' | 'email'
 
 export type Link = {
   id: string

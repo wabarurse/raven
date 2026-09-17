@@ -24,9 +24,6 @@ const ROUTE_SEGMENT: Partial<Record<EntityType, string>> = {
   note: 'notes',
   file: 'files',
   hnote: 'hnotes',
-  todo: 'todos',
-  event: 'events',
-  habit: 'habits',
 }
 
 function placeholderLabel(type: string, id: string): string {

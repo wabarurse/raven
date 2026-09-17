@@ -31,30 +31,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="todos"
-        options={{
-          title: 'Todos',
-          tabBarLabel: 'Todos',
-          headerShown: false,
-        }}
-      />
-      <Tabs.Screen
-        name="events"
-        options={{
-          title: 'Events',
-          tabBarLabel: 'Events',
-          headerShown: false,
-        }}
-      />
-      <Tabs.Screen
-        name="habits"
-        options={{
-          title: 'Habits',
-          tabBarLabel: 'Habits',
-          headerShown: false,
-        }}
-      />
-      <Tabs.Screen
         name="graph"
         options={{
           title: 'Graph',

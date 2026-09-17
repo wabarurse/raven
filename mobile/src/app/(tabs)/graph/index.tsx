@@ -11,11 +11,8 @@ import Storage from 'expo-sqlite/kv-store'
 import { useHnotes } from '@hnote-engine'
 import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } from '@notes-engine'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
-import { useEvents } from '@/hooks/useEvents'
-import { useHabits } from '@/hooks/useHabits'
 import { useLinks } from '@/hooks/useLinks'
 import { useNotes } from '@/hooks/useNotes'
-import { useTodos } from '@/hooks/useTodos'
 import { routeForGraphNode } from '@/features/graph/data'
 
 function GraphContent() {
@@ -30,13 +27,10 @@ function GraphContent() {
   const { data: links = [], isError: linksError } = useLinks({ enabled: settings.scope === 'all', throwOnError: false })
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [], isError: hnotesError } = useHnotes({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: todos = [], isError: todosError } = useTodos({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: events = [], isError: eventsError } = useEvents({ enabled: settings.scope === 'all', throwOnError: false })
-  const { data: habits = [], isError: habitsError } = useHabits({ enabled: settings.scope === 'all', throwOnError: false })
   const create = useCreateNote()
   const { data: files = [] } = useFiles()
   const index = useMemo(() => buildNoteIndex(notes), [notes])
-  const partial = settings.scope === 'all' && (linksError || hnotesError || todosError || eventsError || habitsError)
+  const partial = settings.scope === 'all' && (linksError || hnotesError)
   useEffect(() => {
     let current = true
     void Promise.all([Storage.getItem('twozero.saved-graphs'), Storage.getItem('twozero.graph.settings')]).then(([views, state]) => {
@@ -63,10 +57,7 @@ function GraphContent() {
     ...files.map(file => ({ type: 'file', id: file.id, label: file.name })),
     ...notes.map(n => ({ type: 'note', id: n.id, label: n.title, tags: index.metadata.get(n.id)?.tags })),
     ...hnotes.map(n => ({ type: 'hnote', id: n.id, label: n.title ?? 'Untitled' })),
-    ...todos.map(n => ({ type: 'todo', id: n.id, label: n.name || 'Untitled todo' })),
-    ...events.map(n => ({ type: 'event', id: n.id, label: n.name || 'Untitled event' })),
-    ...habits.map(n => ({ type: 'habit', id: n.id, label: n.name || 'Untitled habit' })),
-  ], links, [...index.references, ...noteAttachmentReferences(notes, files)], settings), [files, notes, hnotes, todos, events, habits, links, index, settings])
+  ], links, [...index.references, ...noteAttachmentReferences(notes, files)], settings), [files, notes, hnotes, links, index, settings])
   const open = (id: string) => {
     if (id.startsWith('tag:')) { patch({ query: id }); return }
     if (id.startsWith('missing:')) { create.mutate({ title: id.slice(8) }, { onSuccess: note => router.push('/notes/' + note.id) }); return }

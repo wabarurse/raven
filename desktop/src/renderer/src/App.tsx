@@ -7,9 +7,6 @@ import { ScreenErrorFallback } from './components/ScreenErrorFallback'
 import { AttachmentScreen } from './components/attachments/AttachmentScreen'
 import { NoteScreen } from './features/notes/NoteScreen'
 import { HnoteScreen } from './features/hnotes/HnoteScreen'
-import { TodoScreen } from './features/todos/TodoScreen'
-import { EventScreen } from './features/events/EventScreen'
-import { HabitScreen } from './features/habits/HabitScreen'
 import { GraphScreen } from './features/graph/GraphScreen'
 import { SettingsScreen } from './features/settings/SettingsScreen'
 import { AppStateProvider, useAppState } from './lib/appState'
@@ -52,9 +49,6 @@ function Content() {
   if (activeView === 'files') return <AttachmentScreen />
   if (activeView === 'notes') return <NoteScreen />
   if (activeView === 'hnotes') return <HnoteScreen />
-  if (activeView === 'todos') return <TodoScreen />
-  if (activeView === 'events') return <EventScreen />
-  if (activeView === 'habits') return <HabitScreen />
   if (activeView === 'settings') return <SettingsScreen />
   return <GraphScreen />
 }

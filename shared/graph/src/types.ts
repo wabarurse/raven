@@ -3,8 +3,8 @@
 // React Native WebView wrapper, and the bundled web core.
 
 // Node type is an OPEN union: `note` and `hnote` are supported today, but the
-// `(string & {})` tail keeps autocomplete while allowing future entity types
-// (`event`, `task`, `habit`, …) to be added by extending NODE_SYMBOLS only.
+// `(string & {})` tail keeps autocomplete while allowing future entity types to
+// be added by extending NODE_SYMBOLS only.
 export type NodeType = 'note' | 'hnote' | (string & {})
 
 export interface GraphNode {

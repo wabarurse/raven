@@ -51,7 +51,7 @@ export function buildGraph(entities: readonly GraphEntity[], relationships: read
   }
   if (settings.scope === 'all') for (const edge of relationships) add(`${edge.entityAType}:${edge.entityAId}`, `${edge.entityBType}:${edge.entityBId}`, false)
   for (const ref of references) {
-    if (/^(hnote|todo|event|habit|file|email):/.test(ref.target)) {
+    if (/^(hnote|file|email):/.test(ref.target)) {
       if (settings.scope === 'all' || (ref.target.startsWith('file:') && settings.attachments)) add(`note:${ref.sourceId}`, ref.target.split('#')[0], true)
     } else add(`note:${ref.sourceId}`, ref.targetId ? `note:${ref.targetId}` : `missing:${ref.target.split('#')[0]}`, true)
   }

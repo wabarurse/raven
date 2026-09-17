@@ -14,9 +14,6 @@ import {
 import { useHnotes } from '@hnote-engine'
 import { compareByDegree, entityDegrees } from '@graph/degree'
 import { useNotes } from '@/hooks/useNotes'
-import { useTodos } from '@/hooks/useTodos'
-import { useEvents } from '@/hooks/useEvents'
-import { useHabits } from '@/hooks/useHabits'
 import { useCreateLink, useDeleteLink, useLinks, useLinksForEntity } from '@/hooks/useLinks'
 import type { EntityType } from '@/lib/api/types'
 
@@ -31,15 +28,9 @@ type Props = {
 function useSearchableEntities() {
   const { data: notes = [] } = useNotes()
   const { data: hnotes = [] } = useHnotes()
-  const { data: todos = [] } = useTodos()
-  const { data: events = [] } = useEvents()
-  const { data: habits = [] } = useHabits()
   return [
     { type: 'note' as const, items: notes.map((n) => ({ id: n.id, label: n.title })) },
     { type: 'hnote' as const, items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
-    { type: 'todo' as const, items: todos.map((t) => ({ id: t.id, label: t.name || 'Untitled todo' })) },
-    { type: 'event' as const, items: events.map((e) => ({ id: e.id, label: e.name || 'Untitled event' })) },
-    { type: 'habit' as const, items: habits.map((h) => ({ id: h.id, label: h.name || 'Untitled habit' })) },
   ]
 }
 
@@ -97,7 +88,7 @@ export function LinkPicker({ entityType, entityId, onClose }: Props) {
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Search notes, handwritten notes, todos, events, habits..."
+                placeholder="Search notes and handwritten notes..."
                 placeholderTextColor="#525252"
                 style={styles.searchInput}
               />
