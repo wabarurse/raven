@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { ErrorBoundary } from 'react-error-boundary'
-import { buildNoteIndex, noteExcerpt, quickSwitchNotes, useCreateNote, useUploadFile, attachmentMarkdown } from '@notes-engine'
+import { buildNoteIndex, quickSwitchNotes, useCreateNote, useUploadFile, attachmentMarkdown } from '@notes-engine'
 import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote } from '@notes-engine/workspace'
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
-import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, List, MoreHorizontal, Network, PanelLeftOpen, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes } from '../../hooks/useNotes'
-import { useLinksForEntity } from '../../hooks/useLinks'
 import { exportNotePdf } from '../../lib/exportNotePdf'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
@@ -42,8 +41,6 @@ export function NoteScreen() {
   const [workspace, setWorkspace] = useState(() => parseWorkspace(localStorage.getItem(WORKSPACE_KEY)))
   const [modes, setModes] = useState<Record<string, EditorMode>>(() => readJson('twozero.notes.modes', {}))
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('twozero.notes.theme') === 'light' ? 'light' : 'dark')
-  const [inspector, setInspector] = useState(false)
-  const [inspectorWidth, setInspectorWidth] = useState(() => Math.max(220, Math.min(480, Number(localStorage.getItem('twozero.notes.inspectorWidth')) || 280)))
   const [splitWidth, setSplitWidth] = useState(50)
   const [filesOpen, setFilesOpen] = useState(true)
   const [formatting, setFormatting] = useState(false)
@@ -67,7 +64,6 @@ export function NoteScreen() {
   const selectedNoteId = workspace.active
   const selectedNote = notes.find(n => n.id === selectedNoteId)
   const index = useMemo(() => buildNoteIndex(notes), [notes])
-  const related = useLinksForEntity('note', selectedNoteId ?? '', { enabled: inspector, throwOnError: false })
   const syncingSelection = useRef<string | undefined>(undefined)
 
   useEffect(() => {
@@ -172,7 +168,6 @@ export function NoteScreen() {
             <DropdownMenuItem onSelect={() => { setQuick(true); setQuery('') }}><Search size={15} />Quick switcher</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={openGraph}><Network size={15} />Open local graph</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setInspector(!inspector)}><List size={15} />Outline & links</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle).current?.view.state.doc.toString() ?? note.content }, notes)) }}>Export PDF</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</DropdownMenuItem>
@@ -210,30 +205,11 @@ export function NoteScreen() {
         <button className="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onClick={() => { setQuick(true); setQuery('') }}><ChevronDown size={16} /></button>
         <div className="knowledge-tab-space" />
         <button className="knowledge-icon" aria-label="Local graph" title="Local graph" onClick={openGraph}><Network size={17} /></button>
-        <button className="knowledge-icon" aria-label="Outline & links" title="Toggle right sidebar" aria-pressed={inspector} onClick={() => setInspector(!inspector)}><PanelRightClose size={17} /></button>
       </div>
       <div className="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" style={split && split !== selectedNoteId ? { '--note-pane-width': splitWidth + '%' } as React.CSSProperties : undefined} onDragOver={dragOverPanes} onDrop={dropOnPanes}>
         {dragging && !overTabs && selectedNote && canSplitTab(dragging) && <div className="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>}
         {selectedNote ? renderEditor(selectedNote.id) : <div className="knowledge-empty"><FileText size={40} strokeWidth={1} /><h2>No file is open</h2><button onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}>Create a new note</button><button onClick={() => { setQuick(true); setQuery('') }}>Open a note <kbd>⌘ O</kbd></button></div>}
         {split && split !== selectedNoteId && <div className="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700"><PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onChange={setSplitWidth} />{renderEditor(split, true)}</div>}
-        {inspector && selectedNote && <aside aria-label="Note inspector" className="knowledge-inspector" style={{ width: inspectorWidth }}>
-          <PaneResizeHandle label="Resize note inspector" value={inspectorWidth} reverse onChange={next => { setInspectorWidth(next); localStorage.setItem('twozero.notes.inspectorWidth', String(next)) }} />
-          <h3 className="mb-2 font-semibold text-neutral-200">Outline</h3>
-          {(index.metadata.get(selectedNote.id)?.headings ?? []).map(h => <button key={h.from} className="block w-full py-1.5 text-left hover:text-neutral-100" style={{ paddingLeft: (h.level - 1) * 10 }} onClick={() => mainHandle.current?.jump(h.from)}>{h.title}</button>)}
-          <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Tags</h3><p>{index.metadata.get(selectedNote.id)?.tags.map(t => '#' + t).join(' ') || 'No tags'}</p>
-          <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Aliases</h3><p>{index.metadata.get(selectedNote.id)?.aliases.join(', ') || 'No aliases'}</p>
-          {(['Backlinks', 'Outgoing links'] as const).map(label => <section key={label}><h3 className="mt-5 mb-2 font-semibold text-neutral-200">{label}</h3>
-            {index.references.filter(ref => label === 'Backlinks' ? ref.targetId === selectedNote.id : ref.sourceId === selectedNote.id).map((ref, i) => {
-              const id = label === 'Backlinks' ? ref.sourceId : ref.targetId, note = notes.find(n => n.id === id)
-              return <button key={i} disabled={!id} className="mb-2 block w-full rounded bg-neutral-800/40 p-2 text-left disabled:opacity-50" onClick={() => id && navigate(id, label === 'Backlinks' ? ref.from : ref.destination)}><strong>{note?.title ?? ref.target}</strong><p className="mt-1 text-neutral-500">{noteExcerpt(notes.find(n => n.id === ref.sourceId)?.content ?? '', ref.from)}</p></button>
-            })}
-          </section>)}
-          <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Unlinked mentions</h3>
-          {notes.filter(n => n.id !== selectedNote.id && n.content.toLocaleLowerCase().includes(selectedNote.title.toLocaleLowerCase()) && !index.references.some(r => r.sourceId === n.id && r.targetId === selectedNote.id)).map(n => <button key={n.id} onClick={() => navigate(n.id, n.content.toLocaleLowerCase().indexOf(selectedNote.title.toLocaleLowerCase()))} className="block py-1">{n.title}</button>)}
-          <h3 className="mt-5 mb-2 font-semibold text-neutral-200">Related items</h3>
-          {related.isError && <p role="status">Related items are unavailable offline.</p>}
-          {(related.data ?? []).map(link => { const id = link.entityAId === selectedNote.id ? link.entityBId : link.entityAId; const note = notes.find(n => n.id === id); return <button key={link.id} onClick={() => note && navigate(note.id)} className="block py-1">{note?.title ?? id.slice(0, 8)}</button> })}
-        </aside>}
       </div>
       <footer className="knowledge-status"><span>{selectedNote ? index.references.filter(ref => ref.targetId === selectedNote.id).length : 0} backlinks</span><span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span><span>{selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0} words</span><span>{selectedNote?.content.length ?? 0} characters</span></footer>
     </div>

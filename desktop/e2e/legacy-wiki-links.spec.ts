@@ -62,8 +62,8 @@ test(`preserves note text with related items from ${storage} and uses a dark com
     const editor = page.locator('.cm-content')
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')
-    await page.getByRole('button', { name: 'Outline & links', exact: true }).click()
-    await page.getByRole('complementary', { name: 'Note inspector' }).getByRole('button', { name: 'Beta', exact: true }).click()
+    // WAB-235: the outline/links right sidebar is gone; navigate away through the file explorer instead.
+    await page.getByRole('complementary', { name: 'Note files' }).getByRole('button', { name: 'Beta', exact: true }).click()
     await expect(editor).toContainText('Beta')
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(editor).toContainText('Original body')
