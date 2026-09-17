@@ -3,6 +3,7 @@ import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-for
 import type { GraphLink, GraphNode, GraphProps } from '../types'
 import { drawSymbol, symbolFor } from './symbols'
 import { graphLabelFontSize } from '../degree'
+import { cohesionStrength, createCohesionForce } from '../cohesion'
 
 const DIM_OPACITY = 0.2
 const REPEL_STRENGTH = -240
@@ -77,13 +78,17 @@ export function ForceGraph({
     return { nodes: next, links: links.map(link => ({ ...link })) }
   }, [nodes, links])
 
-  // Tune physics once the graph is mounted: strong many-body repel + a center
-  // force so the graph does not drift off-canvas.
+  // Tune physics once the graph is mounted: strong many-body repel, a center
+  // force so the graph does not drift off-canvas, and a gravity that balances
+  // the repel so unlinked subgraphs settle beside the rest of the graph
+  // instead of being pushed out of sight (see ../cohesion.ts).
   useEffect(() => {
     const fg = fgRef.current
     if (!fg) return
-    fg.d3Force('charge')?.strength(-(display?.repel ?? -REPEL_STRENGTH))
+    const repel = display?.repel ?? -REPEL_STRENGTH
+    fg.d3Force('charge')?.strength(-repel)
     fg.d3Force('center')?.strength(1)
+    fg.d3Force('cohesion', createCohesionForce(cohesionStrength(repel)))
     fg.d3ReheatSimulation()
   }, [display?.repel])
 
