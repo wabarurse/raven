@@ -16,7 +16,21 @@
 .attachment-dialog{position:fixed;inset:0;z-index:10000;background:#1e1e1e;display:flex;flex-direction:column;outline:none;color:#ddd;user-select:text}
 .attachment-dialog-header{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid #333;background:#252525;font:14px system-ui}.attachment-dialog-header span{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.attachment-dialog>.attachment-pdf{flex:1}
 .attachment-image img{display:block;width:100%;height:auto;object-fit:contain;cursor:zoom-in}.attachment-image img:not([src]){display:none}.attachment-image-loading-dialog{position:fixed;z-index:10001;inset:30% 15%;padding:24px;border:1px solid #555;border-radius:12px;background:#262626;color:white;font:14px system-ui}
-.attachment-file-row{display:flex;align-items:center;min-height:30px;gap:4px;padding:2px 12px}.attachment-file-row>button:first-child{min-width:0;flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.attachment-file-row small{font-size:10px;color:#888;margin-right:6px}.attachment-section{margin-top:14px;padding:4px 12px;color:#888;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.attachment-file-row{display:flex;align-items:center;min-height:30px;gap:4px;padding:2px 12px}.attachment-file-row>button:first-child{min-width:0;flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.attachment-file-row small{font-size:10px;color:#888;margin-right:6px}.attachment-section{margin-top:14px;padding:4px 0;color:var(--workspace-muted,#888);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
 @media(max-width:600px){.attachment-toolbar{gap:1px;padding:4px}.attachment-toolbar button,.attachment-toolbar summary{min-width:30px;min-height:36px;padding:4px}.attachment-toolbar .attachment-zoom{display:none}.attachment-outline{width:130px}.attachment-dialog-header{padding:8px}.cm-embed-lightbox-toolbar{gap:3px!important;right:8px!important;top:8px!important}.cm-embed-lightbox-toolbar button{min-width:36px!important;min-height:40px!important}}
 
 .attachment-file-name{display:flex;align-items:center;gap:8px}.attachment-file-name span:last-child{overflow:hidden;text-overflow:ellipsis}.attachment-file-row>button{border:0;background:transparent;color:inherit;cursor:pointer;min-height:28px}.attachment-file-row:hover{background:#ffffff08}.attachment-file-row>button:focus-visible{outline:2px solid #a88bfa}.attachment-catalog{max-height:50vh;overflow:auto}
+
+/* WAB-236: the catalog is a collapsible section with per-kind icons and the same
+   hover-revealed "…" menu the note rows use. */
+.attachment-section-toggle{display:flex;align-items:center;gap:4px;width:100%;min-height:26px;padding:0 12px;border:0;background:transparent;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
+.attachment-section-toggle:hover{color:var(--workspace-text,#dadada)}
+.attachment-section-toggle>span{flex:1;text-align:left}
+.attachment-section-toggle>small{font-size:10px;letter-spacing:0;opacity:.8}
+.attachment-section-toggle>svg{flex-shrink:0}
+.attachment-catalog[data-collapsed=true]{max-height:none;overflow:visible}
+.attachment-icon{flex-shrink:0;color:var(--attachment-icon,var(--workspace-muted,#999))}
+.attachment-file-row[data-kind=image]{--attachment-icon:#6aa9f5}
+.attachment-file-row[data-kind=pdf]{--attachment-icon:#e4655f}
+.attachment-file-row .knowledge-file-more{opacity:0}
+.attachment-file-row:hover .knowledge-file-more,.attachment-file-row .knowledge-file-more:focus-visible,.attachment-file-row .knowledge-file-more[data-state=open]{opacity:1}

@@ -1,9 +1,10 @@
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { useMemo, useState } from 'react'
 import { buildNoteIndex, searchNotes } from '@notes-engine'
-import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, MoreHorizontal, PanelLeftClose, Pin, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, Pin, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { useNotes, useCreateNote, useUpdateNote, useDeleteNote, useTrashedNotes, useRestoreNote, useHardDeleteNote } from '../../hooks/useNotes'
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '../../components/ui/dropdown-menu'
+import { RowActions } from '../../components/ui/row-actions'
 import type { Note } from '../../lib/api/types'
 import { SyncStatusPill } from '../../components/SyncStatusPill'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
@@ -36,12 +37,11 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
         {section === 'search' && query && <small>{result.excerpt}</small>}
       </button>
       {section === 'trash' ? <><button aria-label={'Restore ' + note.title} className="knowledge-icon" onClick={() => restore.mutate(note.id)}><RotateCcw size={14} /></button><button aria-label={'Delete forever ' + note.title} className="knowledge-icon" onClick={() => hardDelete.mutate(note.id)}><Trash2 size={14} /></button></> :
-        <DropdownMenu><DropdownMenuTrigger className="knowledge-icon knowledge-file-more" aria-label={'Actions for ' + note.title}><MoreHorizontal size={14} /></DropdownMenuTrigger>
-          <DropdownMenuContent><DropdownMenuItem onSelect={() => update.mutate({ id: note.id, body: { is_pinned: !note.isPinned } })}><Pin size={14} />{note.isPinned ? 'Unpin' : 'Pin'}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => { setMoving(note); setDestination(note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '') }}>Move to folder…</DropdownMenuItem><DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => { if (note.id === selectedNoteId) onSelect(''); remove.mutate(note.id) }}><Trash2 size={14} />Move to trash</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>}
+        <RowActions name={note.title} actions={[
+          { label: note.isPinned ? 'Unpin' : 'Pin', icon: <Pin size={14} />, onSelect: () => update.mutate({ id: note.id, body: { is_pinned: !note.isPinned } }) },
+          { label: 'Move to folder…', onSelect: () => { setMoving(note); setDestination(note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '') } },
+          { label: 'Move to trash', icon: <Trash2 size={14} />, variant: 'destructive', separatorBefore: true, onSelect: () => { if (note.id === selectedNoteId) onSelect(''); remove.mutate(note.id) } },
+        ]} />}
     </div>
   }
   const tree = (prefix = '', depth = 0): React.ReactNode => {
