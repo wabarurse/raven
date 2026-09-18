@@ -7,7 +7,7 @@ import { queryCache } from './query.svelte'
  * cache, run migrations, then start background sync. Call once, before the
  * first render, so queries find a migrated DB.
  */
-export async function bootstrapSync(bridge: Bridge, baseUrl: string): Promise<void> {
+export async function bootstrapSync(bridge: Bridge, baseUrl: string, autoSync = true): Promise<void> {
   const sql: SqlAdapter = {
     all: (s, p) => bridge.db.all(s, p),
     get: async (s, p) => (await bridge.db.get(s, p)) ?? undefined,
@@ -39,6 +39,7 @@ export async function bootstrapSync(bridge: Bridge, baseUrl: string): Promise<vo
   })
 
   await initSyncEngine()
+  if (!autoSync) return
   startAutoSync()
 
   // Catch up promptly when the window regains focus.

@@ -1,12 +1,38 @@
-// The API origin, fixed once at startup: the loopback override an automated
-// run passes (TWOZERO_TEST_API_URL, via the native `app_config`), else the
-// build-time VITE_API_URL, else the local dev backend.
-let base = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
+import { readString, removeKey, writeString } from './storage'
 
-export function setApiBaseUrl(url: string | null | undefined): void {
-  if (url) base = url
+// The API origin, fixed once at startup, first match wins:
+//  1. the loopback override an automated run passes (TWOZERO_TEST_API_URL);
+//  2. the server chosen in Settings → Server (this device only);
+//  3. VITE_API_URL baked in at build time (desktop/.env);
+//  4. the local dev backend.
+const SERVER_KEY = 'twozero.server'
+export const BUILD_API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
+let base = BUILD_API_URL
+let pinned = false
+
+export function setApiBaseUrl(testUrl: string | null | undefined): void {
+  if (testUrl) { base = testUrl; pinned = true; return }
+  base = readString(SERVER_KEY) || BUILD_API_URL
 }
 
 export function apiBaseUrl(): string {
   return base
+}
+
+/** True when an automated run fixed the URL (Settings can't change it). */
+export function apiBaseUrlPinned(): boolean {
+  return pinned
+}
+
+/** Normalise a typed server address to an origin, or throw a readable error. */
+export function parseServerUrl(input: string): string {
+  const url = new URL(input.trim())
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Use an http:// or https:// address.')
+  return url.origin
+}
+
+/** Save (or clear, with null) the per-device server override. Takes effect on reload. */
+export function saveServerUrl(url: string | null): void {
+  if (url && url !== BUILD_API_URL) writeString(SERVER_KEY, url)
+  else removeKey(SERVER_KEY)
 }

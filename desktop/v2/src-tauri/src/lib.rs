@@ -112,7 +112,8 @@ pub fn run() {
     let self_test = args.iter().any(|a| a == "--self-test");
     let headless = print_job.is_some() || self_test || headless::resolve(env_flag("TWOZERO_HEADLESS").as_deref());
     let is_dev = env_flag("IS_DEV").as_deref() == Some("true");
-    let test_api_base_url = (headless && env_flag("TWOZERO_USER_DATA_DIR").is_some())
+    // Self-test never syncs, so it keeps the configured server and can check it's reachable.
+    let test_api_base_url = (headless && !self_test && env_flag("TWOZERO_USER_DATA_DIR").is_some())
         .then(|| loopback_origin(&env_flag("TWOZERO_TEST_API_URL").or_else(|| env_flag("VITE_API_URL")).unwrap_or_else(|| "http://localhost:8080".into())));
 
     let mut builder = tauri::Builder::default();

@@ -1,6 +1,7 @@
 import './app.css'
 // v1's workspace chrome (ribbon, explorer, tabs, panes, dialogs, graph panel).
 import '@v1/components/notes/workspace.css'
+import './workspace-extras.css'
 import { mount } from 'svelte'
 import App from './App.svelte'
 import { initBridge, type AppConfig } from './lib/platform'
@@ -24,7 +25,7 @@ async function start(): Promise<void> {
   installNativeIntegration(bridge)
   // Migrate the on-device DB before the first render so queries find it
   // ready. Render regardless on failure — the UI works, sync just retries.
-  await bootstrapSync(bridge, apiBaseUrl()).catch((err) => console.error('[renderer] sync bootstrap failed', err))
+  await bootstrapSync(bridge, apiBaseUrl(), !config.selfTest).catch((err) => console.error('[renderer] sync bootstrap failed', err))
   mount(App, { target: document.getElementById('root')! })
   if (config.selfTest) void import('./lib/selfTest').then((m) => m.runSelfTest(bridge))
 }

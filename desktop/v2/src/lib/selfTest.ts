@@ -3,14 +3,16 @@
 // Loaded on demand, never in a normal launch.
 import { invoke } from '@tauri-apps/api/core'
 import { getSql } from '@notes-engine/local/adapter'
+import { apiBaseUrl } from './config'
 import type { Bridge } from './platform'
 
-type Check = { name: string; ok: boolean; detail?: string }
+/** `optional` checks are reported but never fail the run (the server may be down). */
+type Check = { name: string; ok: boolean; detail?: string; optional?: boolean }
 
 export async function runSelfTest(bridge: Bridge): Promise<void> {
   const checks: Check[] = []
-  const check = async (name: string, fn: () => Promise<string | void>) => {
-    try { checks.push({ name, ok: true, detail: (await fn()) ?? undefined }) } catch (error) { checks.push({ name, ok: false, detail: String(error) }) }
+  const check = async (name: string, fn: () => Promise<string | void>, optional = false) => {
+    try { checks.push({ name, ok: true, detail: (await fn()) ?? undefined, optional }) } catch (error) { checks.push({ name, ok: false, detail: String(error), optional }) }
   }
   const expect = (cond: boolean, message: string) => { if (!cond) throw new Error(message) }
 
@@ -48,8 +50,23 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
     expect(!(await bridge.blob.has(rel)), 'still there')
     expect((await bridge.blob.readBytes(rel)) === null, 'readBytes should be null')
   })
+  // The configured server, reached from inside the webview (CORS included).
+  // Status only; nothing is synced in self-test mode.
+  await check('server reachable', async () => {
+    const res = await fetch(apiBaseUrl() + '/health')
+    expect(res.ok, 'status ' + res.status)
+    return 'status ' + res.status + (/localhost|127\.0\.0\.1/.test(apiBaseUrl()) ? ' (local)' : ' (remote)')
+  }, true)
+  await check('sync endpoint reachable', async () => {
+    // "Changes since now": proves the sync API answers without downloading any notes.
+    const res = await fetch(apiBaseUrl() + '/api/sync/pull?since=' + encodeURIComponent(new Date().toISOString()))
+    expect(res.ok, 'status ' + res.status)
+    const body = await res.json()
+    expect(typeof body?.data?.serverTime === 'string', 'no serverTime in the pull envelope')
+    return 'status ' + res.status
+  }, true)
   await check('ui mounted', async () => {
     expect(!!document.querySelector('nav[aria-label="TwoZero"]'), 'no app shell')
   })
-  await invoke('self_test_report', { report: { ok: checks.every((c) => c.ok), checks } })
+  await invoke('self_test_report', { report: { ok: checks.every((c) => c.ok || c.optional), checks } })
 }

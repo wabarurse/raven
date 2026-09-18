@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
-import { realpathSync } from 'fs'
+import { existsSync, realpathSync } from 'fs'
+import { execSync } from 'child_process'
 import { resolve } from 'path'
 
 // v2 reuses, never forks, the framework-free code: the shared engines under
@@ -11,6 +12,18 @@ import { resolve } from 'path'
 // desktop/v2 would resolve its own copy of @codemirror/state and extensions
 // from two copies silently stop recognising each other.
 const nm = (p: string) => resolve(import.meta.dirname, 'node_modules', p)
+
+// A git worktree has no desktop/.env (see CLAUDE.md); like `make link-deps`,
+// fall back to the main checkout's so a worktree run talks to the same server.
+function envDir(): string {
+  const own = resolve(import.meta.dirname, '..')
+  if (existsSync(resolve(own, '.env'))) return own
+  try {
+    const main = /^worktree (.+)$/m.exec(execSync('git worktree list --porcelain', { cwd: own, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))?.[1]
+    if (main && existsSync(resolve(main, 'desktop', '.env'))) return resolve(main, 'desktop')
+  } catch { /* not a git checkout */ }
+  return own
+}
 
 export const aliases = [
   // The bare barrel resolves to the framework-free re-export (no React hooks).
@@ -61,7 +74,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ['pdfjs-dist'] },
   // Same env files as v1 (desktop/.env etc.): VITE_API_URL there is the
   // server the app talks to, and a build bakes it in.
-  envDir: resolve(import.meta.dirname, '..'),
+  envDir: envDir(),
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: { target: 'safari15', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 6000 },
 })

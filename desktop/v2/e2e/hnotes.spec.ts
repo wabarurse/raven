@@ -31,8 +31,8 @@ test('list, select, pages, ⌘J and the link picker', async () => {
   await seedNotes(app, [['n1', 'Linked note', 'body']])
   const p = app.page
   await p.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  const list = p.getByRole('region', { name: 'Handwritten notes' })
-  await expect(list.getByRole('button')).toHaveCount(2)
+  const list = p.getByRole('complementary', { name: 'Handwritten notes' })
+  await expect(list.locator('.knowledge-file-row')).toHaveCount(2)
   await expect(list.getByText('Whiteboard')).toBeVisible()
   await expect(list.getByText('Untitled')).toBeVisible()
   await expect(p.getByText('Select a handwritten note')).toBeVisible()
