@@ -177,7 +177,15 @@ class HangingIndentPlugin {
   }
 }
 
+// WAB-241: `text-indent` is inherited, and strata's `•` / `1.` widgets are
+// inline-blocks, so each one re-applied the line's negative indent to its own
+// first row and drew the glyph `hang` px left of its box — past the text
+// column's edge, and further the deeper the item. Descendants get their own 0.
+const hangingIndentTheme = EditorView.baseTheme({
+  '.cm-line.cm-list-hanging *': { textIndent: '0' },
+})
+
 /** Wrapped rows of a list item start under the item's text instead of under its marker. */
 export function listHangingIndent(): Extension {
-  return ViewPlugin.fromClass(HangingIndentPlugin, { decorations: (plugin) => plugin.decorations })
+  return [hangingIndentTheme, ViewPlugin.fromClass(HangingIndentPlugin, { decorations: (plugin) => plugin.decorations })]
 }
