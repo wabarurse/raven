@@ -52,7 +52,7 @@ dev-desktop:
 # WAB-238: the Svelte + Tauri desktop. Same IS_DEV isolation (twozero-dev.db,
 # blobs-dev) and the same local API as dev-desktop.
 dev-desktop-v2:
-	cd desktop/v2 && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
+	cd desktop/v2 && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
 
 dev-mobile: require-lan-ip
 	cd mobile && EXPO_PUBLIC_IS_DEV=true EXPO_PUBLIC_API_URL=http://$(LAN_IP):8080 npm run start

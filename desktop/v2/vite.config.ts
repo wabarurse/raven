@@ -54,6 +54,10 @@ export default defineConfig({
     // node_modules may be a symlink into the main checkout.
     fs: { allow: [resolve(import.meta.dirname, '../..'), realpathSync(resolve(import.meta.dirname, 'node_modules'))] },
   },
+  // Dev server only: pre-bundling rewrites pdf.js's `pdf.worker.mjs?raw`
+  // (imported by the reused v1 PDF reader) into a module with no default
+  // export, and the app dies at startup. Serve pdf.js as-is instead.
+  optimizeDeps: { exclude: ['pdfjs-dist'] },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: { target: 'safari15', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 6000 },
 })
