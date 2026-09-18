@@ -37,7 +37,10 @@ notes, settings, spotlight).
   Query, and `lib/editor/surface.ts` porting EditorSurface without React.
 - Reuse, not copies: shared engines + v1's plain-TS modules (`@v1/*`). Two shared refactors
   (statusStore, editorExtensions) keep v1 behaviour and its tests unchanged.
-- Style: terminal-dark-ui (skill's base.css verbatim in a layer, Svelte port of its select).
+- Style: first shipped in the terminal-dark-ui style; the user preferred v1's Obsidian-like UI,
+  so v2 now imports v1's global.css (Tailwind v4 tokens), workspace.css, notes.css and
+  attachments.css and reuses v1's markup/class names. Tauri ignores `-webkit-app-region`, so
+  drag areas carry `data-tauri-drag-region`.
 - Root: `npm run check:v2`, `npm run test:e2e:v2`, `make dev-desktop-v2`, link-deps covers
   `desktop/v2`, v1 vitest excludes `desktop/v2/**`.
 

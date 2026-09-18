@@ -222,13 +222,13 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
     }
   }, { apiUrl: api.url, blobBase: web.url + '/__blob/' })
   await page.goto(web.url + '/')
-  await page.locator('.app-shell').waitFor()
+  await page.locator('nav[aria-label="TwoZero"]').waitFor()
   return {
     page,
     native,
     api,
     errors,
-    reload: async () => { await page.reload(); await page.locator('.app-shell').waitFor() },
+    reload: async () => { await page.reload(); await page.locator('nav[aria-label="TwoZero"]').waitFor() },
     close: async () => {
       await context.close()
       native.db.close()
@@ -259,7 +259,10 @@ export async function noteContent(app: App, id: string): Promise<string | undefi
   return app.page.evaluate(async (noteId) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [noteId]))[0]?.content, id)
 }
 
-export async function setNoteMode(page: Page, mode: 'live preview' | 'source' | 'reading', menu = 'Note options') {
+/** v1's helper: pick the mode in the note menu's "View mode" select, then close the menu. */
+export async function setNoteMode(page: Page, mode: 'live' | 'source' | 'read' | 'live preview' | 'reading', menu = 'Note options') {
+  const value = mode === 'live preview' ? 'live' : mode === 'reading' ? 'read' : mode
   await page.getByRole('button', { name: menu, exact: true }).click()
-  await page.getByRole('menuitemradio', { name: mode, exact: true }).click()
+  await page.getByRole('combobox', { name: menu === 'Note options' ? 'View mode' : 'Split view mode', exact: true }).selectOption(value)
+  await page.keyboard.press('Escape')
 }

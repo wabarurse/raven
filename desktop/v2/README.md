@@ -2,7 +2,8 @@
 
 A rewrite of the Electron/React desktop app (`desktop/`) with the same features:
 Svelte 5 in the webview, Rust (Tauri 2) in place of the Electron main process, and
-the terminal-dark look (Geist Mono chrome, near-black grays, hairlines, lowercase).
+v1's Obsidian-like look, drawn with v1's own stylesheets (`global.css` Tailwind tokens,
+`workspace.css`, `notes.css`, `attachments.css`) and class names.
 
 ## Run it
 
@@ -64,10 +65,8 @@ strata-editor's unused wrapper. Dependency versions shared with v1 are pinned ex
 
 ## Differences from v1
 
-- Look: terminal-dark (one green accent, lowercase chrome). Views are tabs in the title
-  bar instead of a sidebar/ribbon; the explorer, tabs, split pane, menus and dialogs
-  keep v1's names, shortcuts and behaviour.
-- The note "light theme" switch recolours the editor; the chrome stays dark.
+- Look: the same as v1 (ribbon beside Notes/Graph, collapsible sidebar elsewhere). Window
+  dragging uses Tauri's `data-tauri-drag-region` where v1 used `-webkit-app-region`.
 - macOS only honours `twozero://` for a bundled build (`npm run build`), as with v1's
   packaged app. PDF export is implemented for macOS (v1's only packaged target); other
   platforms report "PDF export is unavailable".

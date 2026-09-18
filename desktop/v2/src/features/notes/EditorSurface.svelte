@@ -6,7 +6,7 @@
   import { Bold, Code, ExternalLink, FileCode, Heading2, Highlighter, Italic, Link2, List, ListOrdered, ListTodo, Quote, Redo2, Search, SquarePlus, Strikethrough, Undo2 } from '@lucide/svelte'
   import { EditorSurface, type EditorCommand, type SurfaceProps } from '../../lib/editor/surface'
   import { editorThemeStyle } from './editorTheme'
-  // v1's editor stylesheet (layout, WAB-224 click targets, app-link badges); app.css restyles it.
+  // v1's editor stylesheet: layout, WAB-224 click targets, app-link badges.
   import '@v1/components/notes/notes.css'
 
   type Props = Omit<SurfaceProps, 'onError'> & { toolbar?: boolean; theme?: 'dark' | 'light' }
@@ -42,11 +42,11 @@
 </script>
 
 <div bind:this={root} class="notes-surface notes-theme-{props.theme ?? 'dark'}" data-mode={mode} style={editorThemeStyle(props.theme ?? 'dark')}>
-  {#if error}<p class="notice error" role="alert">{error}</p>{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
   {#if props.toolbar !== false && mode !== 'read'}
     <div class="notes-formatting" role="toolbar" aria-label="Formatting">
       {#each TOOLS as [name, label, Icon] (name)}
-        <button type="button" class="icon-button" title={label} aria-label={label} onmousedown={(e) => e.preventDefault()} onclick={() => surface?.run(name)}><Icon size={15} /></button>
+        <button type="button" title={label} aria-label={label} onmousedown={(e) => e.preventDefault()} onclick={() => surface?.run(name)}><Icon size={18} strokeWidth={1.7} /></button>
       {/each}
     </div>
   {/if}

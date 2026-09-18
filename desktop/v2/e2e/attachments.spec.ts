@@ -27,7 +27,7 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   // Real multi-file input and shared upload path, no metadata/cache fixtures injected.
   await page.getByRole('button', { name: 'Note options', exact: true }).click()
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('menuitem', { name: 'attach files…', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Attach files…', exact: true }).click()
   await (await chooser).setFiles([fixture('png'), fixture('pdf')])
   await expect(page.locator('.attachment-image')).toHaveAttribute('data-ready', 'true')
   await expect.poll(() => page.locator('.attachment-image img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1200)
@@ -70,18 +70,18 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   const link = quote.split('\n').at(-1)!
   await dialog.getByRole('button', { name: 'Close preview', exact: true }).click()
 
-  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'reuse attachment…' }).click()
+  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'Reuse attachment…' }).click()
   await page.getByRole('dialog', { name: 'Reuse attachment', exact: true }).getByRole('button', { name: 'Insert attachment attachment.png', exact: true }).click()
   await expect(page.locator('.attachment-image[data-ready="true"]')).toHaveCount(2)
 
   // WAB-236: the sidebar catalog starts collapsed, marks each row image/pdf, and hides its actions behind "…".
   const catalog = page.locator('aside .attachment-catalog'), attachmentsHeader = catalog.getByRole('button', { name: 'Attachments', exact: true })
   await expect(attachmentsHeader).toHaveAttribute('aria-expanded', 'false')
-  await expect(catalog.locator('.attachment-row')).toHaveCount(0)
+  await expect(catalog.locator('.attachment-file-row')).toHaveCount(0)
   await attachmentsHeader.click()
   await expect(attachmentsHeader).toHaveAttribute('aria-expanded', 'true')
-  await expect(catalog.locator('.attachment-row[data-kind="image"]')).toHaveCount(1)
-  const pdfRow = catalog.locator('.attachment-row[data-kind="pdf"]')
+  await expect(catalog.locator('.attachment-file-row[data-kind="image"]')).toHaveCount(1)
+  const pdfRow = catalog.locator('.attachment-file-row[data-kind="pdf"]')
   await expect(pdfRow).toHaveCount(1)
   // (v1 asserted per-kind icon classes and colours; v2 draws both kinds in the monochrome sheet.)
   const pdfActions = pdfRow.getByRole('button', { name: 'Actions for attachment.pdf', exact: true })
@@ -89,10 +89,10 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   await pdfRow.hover()
   await expect(pdfActions).toHaveCSS('opacity', '1')
   await pdfActions.click()
-  await expect(page.getByRole('menuitem', { name: 'save original', exact: true })).toBeVisible()
-  await page.getByRole('menuitem', { name: 'rename', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Save original', exact: true })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
   await page.getByRole('textbox', { name: 'Attachment name', exact: true }).fill('Renamed report')
-  await page.getByRole('dialog', { name: 'Rename attachment', exact: true }).getByRole('button', { name: 'save', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Rename attachment', exact: true }).getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Rename attachment', exact: true })).toHaveCount(0)
 
   // A page link copied before the rename still resolves by ID.
@@ -104,7 +104,7 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   await dialog.getByRole('button', { name: 'Close preview', exact: true }).click()
 
   // Real export preparation; the harness records the HTML handed to the native side.
-  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'export pdf', exact: true }).click()
+  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'Export PDF', exact: true }).click()
   await expect.poll(() => app.native.pdfs.at(-1)?.html ?? '').toContain('Open original PDF')
   const exported = await page.evaluate(html => { const doc = new DOMParser().parseFromString(html, 'text/html'); return { images: [...doc.images].map(image => image.src), links: [...doc.querySelectorAll('[data-pdf] a')].map(a => a.textContent) } }, app.native.pdfs.at(-1)!.html)
   expect(exported.images).toHaveLength(3); expect(exported.images.every(src => src.startsWith('data:image/'))).toBe(true)

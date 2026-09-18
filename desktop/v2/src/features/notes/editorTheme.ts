@@ -1,22 +1,12 @@
 import { createThemeStyles } from 'strata-editor'
 
-// Strata's colors as CSS variables, in the sheet's neutral grays. Links and
-// wiki links read as underlined light text, never a hue.
+// v1's editor colours (EditorSurface.tsx), as a style attribute.
 export function editorThemeStyle(theme: 'dark' | 'light'): string {
-  const dark = theme === 'dark'
   const vars = createThemeStyles({
     mode: theme,
-    colors: { background: dark ? '#141414' : '#fafafa', foreground: dark ? '#d4d4d4' : '#222222', lineHighlight: 'transparent', selection: dark ? '#ffffff26' : '#0000001f', cursor: dark ? '#d4d4d4' : '#222222' },
-    callouts: { info: { background: dark ? '#1c1c1c' : '#f0f0f0', border: 'transparent', header: dark ? '#bdbdbd' : '#444444' } },
-    elements: { wikilink: dark ? '#ededed' : '#111111', wikilinkHover: dark ? '#ffffff' : '#000000', tag: dark ? '#bdbdbd' : '#444444', tagBackground: dark ? '#262626' : '#e6e6e6' },
-    syntax: {
-      code: dark ? '#cfcfcf' : '#444444',
-      codeBackground: dark ? '#1f1f1f' : '#efefef',
-      highlightBackground: dark ? '#ffffff26' : '#0000001a',
-      link: dark ? '#ededed' : '#111111',
-      listMarker: dark ? '#969696' : '#777777',
-      heading: dark ? '#ededed' : '#111111',
-    },
+    colors: { background: theme === 'light' ? '#fff' : '#1e1e1e', foreground: theme === 'light' ? '#222' : '#dadada', lineHighlight: 'transparent', selection: '#6c4db755' },
+    callouts: { info: { background: '#1b2638', border: 'transparent', header: '#448aff' } },
+    syntax: { code: theme === 'light' ? '#444' : '#ccc', highlightBackground: '#a1842055', link: '#a88bfa', listMarker: '#999', heading: theme === 'light' ? '#222' : '#dadada', codeBackground: theme === 'light' ? '#f2f2f2' : '#262626' },
   })
   return Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';')
 }

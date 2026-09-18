@@ -38,15 +38,13 @@ test('heading links show their section and open the correct position in main and
     await page.locator('[data-note-target="#Local checkpoint"]').click()
     await expect.poll(() => position(sourceId)).toBe(sourceBody.indexOf('## Local checkpoint'))
     await page.getByRole('button', { name: 'Note options', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'split right', exact: true }).click()
-    // v2's Split note control is the style's custom select (combobox → listbox), not a native <select>.
-    await page.getByRole('combobox', { name: 'Split note', exact: true }).click()
-    await page.getByRole('option', { name: sourceTitle + ' split', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Split right', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Split note', exact: true }).selectOption({ label: sourceTitle + ' split' })
     const secondary = page.locator('.notes-surface').nth(1)
     await secondary.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0 })
     await secondary.locator('[data-note-target]').filter({ hasText: targetTitle + ' › Plan' }).click()
     await expect(page.getByRole('tab', { name: sourceTitle, exact: true })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('combobox', { name: 'Split note', exact: true })).toHaveText(targetTitle)
+    await expect(page.getByRole('combobox', { name: 'Split note', exact: true }).locator('option:checked')).toHaveText(targetTitle)
     await expect.poll(() => position(targetId)).toBe(targetBody.indexOf('## **Plan**'))
     expect(errors).toEqual([])
   } finally {

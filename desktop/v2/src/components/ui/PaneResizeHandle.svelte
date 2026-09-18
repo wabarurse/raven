@@ -25,7 +25,7 @@
   aria-valuemin={min}
   aria-valuemax={max}
   tabindex="0"
-  class="resizer {className}"
+  class="knowledge-resizer {className}"
   onpointerdown={(event) => { event.preventDefault(); drag = { x: event.clientX, value }; event.currentTarget.setPointerCapture(event.pointerId) }}
   onpointermove={(event) => {
     if (!drag) return

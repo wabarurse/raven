@@ -10,17 +10,16 @@
   import { buildNoteIndex } from '@notes-engine/knowledge'
   import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
-  import Dialog from '../../components/ui/Dialog.svelte'
   import Menu from '../../components/ui/Menu.svelte'
   import MenuItem from '../../components/ui/MenuItem.svelte'
   import MenuSeparator from '../../components/ui/MenuSeparator.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
-  import Select from '../../components/ui/Select.svelte'
   import { app } from '../../lib/appState.svelte'
   import { createNote, uploadFile, useNotes } from '../../lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '../../lib/editor/surface'
   import { exportNotePdf } from '../../lib/exportNotePdf'
   import { readJson, readString, writeJson, writeString } from '../../lib/storage'
+  import ErrorFallback from '../../components/ErrorFallback.svelte'
   import NoteEditor from './NoteEditor.svelte'
   import NotesList from './NotesList.svelte'
   import QuickSwitcher from './QuickSwitcher.svelte'
@@ -28,13 +27,14 @@
   const WORKSPACE_KEY = 'twozero.notes.workspace'
   /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
   const TAB_DRAG_TYPE = 'application/x-twozero-note-tab'
-  const MODE_LABEL: Record<EditorMode, string> = { live: 'live preview', source: 'source', read: 'reading' }
 
   const notes = useNotes()
   const all = $derived(notes.data ?? [])
   let input: HTMLInputElement | undefined = $state()
   let attachmentEditor: EditorSurfaceHandle | null = null
   let reuse = $state(false)
+  let reuseInput: HTMLInputElement | undefined = $state()
+  $effect(() => { reuseInput?.focus() })
   let attachmentQuery = $state('')
   let importing = $state(false)
   let error = $state('')
@@ -207,7 +207,6 @@
 
   const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
   const splitOpen = $derived(!!split && split !== selectedNoteId)
-  const splitOptions = $derived(all.filter((n) => n.id !== selectedNoteId).map((n) => ({ value: n.id, label: n.title })))
   const words = $derived(selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0)
   const backlinks = $derived(selectedNote ? index.references.filter((ref) => ref.targetId === selectedNote.id).length : 0)
 </script>
@@ -216,42 +215,40 @@
   {@const note = all.find((n) => n.id === id)}
   {#if note}
     {@const mode = modes[id] ?? 'live'}
-    <div class="note-pane">
-      <div class="note-nav">
+    <div class="knowledge-note-pane">
+      <div class="knowledge-note-navigation">
         {#if !secondary}
-          <button type="button" class="icon-button" aria-label="Back" title="navigate back" disabled={!workspace.back.length} onclick={() => travel('back')}><ArrowLeft size={14} /></button>
-          <button type="button" class="icon-button" aria-label="Forward" title="navigate forward" disabled={!workspace.forward.length} onclick={() => travel('forward')}><ArrowRight size={14} /></button>
+          <button type="button" class="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onclick={() => travel('back')}><ArrowLeft size={16} /></button>
+          <button type="button" class="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onclick={() => travel('forward')}><ArrowRight size={16} /></button>
         {/if}
         {#if secondary}
-          <Select label="Split note" showLabel={false} class="note-breadcrumb" value={id} options={splitOptions} onchange={(value) => (split = value)} />
+          <select aria-label="Split note" class="knowledge-breadcrumb" value={id} onchange={(e) => (split = e.currentTarget.value)}>
+            {#each all.filter((n) => n.id !== selectedNoteId) as n (n.id)}<option value={n.id}>{n.title}</option>{/each}
+          </select>
         {:else}
-          <span class="note-breadcrumb">{#if note.title.includes('/')}<span class="muted">{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
+          <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
         {/if}
-        <button type="button" class="icon-button" title={mode === 'read' ? 'click to edit (⌘E)' : 'click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
-          {#if mode === 'read'}<FileText size={14} />{:else}<BookOpen size={14} />{/if}
+        <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
+          {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
         </button>
-        <Menu label={secondary ? 'Split note options' : 'Note options'} title="more options" align="end">
-          {#snippet trigger()}<Ellipsis size={15} />{/snippet}
-          <div class="menu-heading">view mode</div>
-          {#each ['live', 'source', 'read'] as const as value (value)}
-            <MenuItem checked={mode === value} onselect={() => changeMode(id, value)}>{MODE_LABEL[value]}</MenuItem>
-          {/each}
+        <Menu label={secondary ? 'Split note options' : 'Note options'} title="More options" class="knowledge-icon" contentClass="knowledge-menu">
+          {#snippet trigger()}<Ellipsis size={18} />{/snippet}
+          <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
+          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
+          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
+          <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
+          <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
+          <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
           <MenuSeparator />
-          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>attach files…</MenuItem>
-          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>reuse attachment…</MenuItem>
-          <MenuItem onselect={() => (formatting = !formatting)}><Braces size={13} />{formatting ? 'hide formatting toolbar' : 'show formatting toolbar'}</MenuItem>
-          <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>split right</MenuItem>
-          <MenuItem onselect={openQuick}><Search size={13} />quick switcher</MenuItem>
+          <MenuItem onselect={openGraph}><Network size={15} />Open local graph</MenuItem>
           <MenuSeparator />
-          <MenuItem onselect={openGraph}><Network size={13} />open local graph</MenuItem>
-          <MenuSeparator />
-          <MenuItem onselect={() => exportPdf(id, secondary)}>export pdf</MenuItem>
-          <MenuItem onselect={() => (theme = theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'light theme' : 'dark theme'}</MenuItem>
+          <MenuItem onselect={() => exportPdf(id, secondary)}>Export PDF</MenuItem>
+          <MenuItem onselect={() => (theme = theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</MenuItem>
         </Menu>
-        {#if secondary}<button type="button" class="icon-button" aria-label="Close split" title="close split" onclick={() => { void splitFlush(); split = undefined }}><X size={14} /></button>{/if}
+        {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
       </div>
       <svelte:boundary>
-        <div class="note-scroll">
+        <div class="note-scroll-container flex min-h-0 flex-1 flex-col">
           {#key id}
             <NoteEditor
               noteId={id}
@@ -267,24 +264,32 @@
             />
           {/key}
         </div>
-        {#snippet failed(e, reset)}
-          <div class="error-fallback"><p class="notice error" role="alert">{e instanceof Error ? e.message : 'An unexpected error occurred'}</p><button type="button" onclick={reset}>try again</button></div>
-        {/snippet}
+        {#snippet failed(e, reset)}<ErrorFallback error={e} {reset} />{/snippet}
       </svelte:boundary>
     </div>
   {/if}
 {/snippet}
 
-<div class="notes-screen notes-theme-{theme}">
+<div class="knowledge-workspace knowledge-theme-{theme}">
   <input bind:this={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
+  {#if reuse}
+    <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
+      <div role="dialog" tabindex="-1" aria-label="Reuse attachment" class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>
+        <h2>Reuse attachment</h2>
+        <input bind:this={reuseInput} aria-label="Search attachments" placeholder="Search attachments…" bind:value={attachmentQuery} />
+        <AttachmentCatalog query={attachmentQuery} oninsert={(file) => { attachmentEditor?.insert('\n' + attachmentMarkdown(file) + '\n'); reuse = false }} />
+        <button type="button" onclick={() => (reuse = false)}>Cancel</button>
+      </div>
+    </div>
+  {/if}
   {#if filesOpen}<NotesList {selectedNoteId} onselect={navigate} oncollapse={() => (filesOpen = false)} />{/if}
-  <div class="notes-main">
-    {#if importing}<p class="notice" role="status">importing attachments…</p>{/if}
-    {#if error && !quick}<p class="notice error" role="alert">{error}</p>{/if}
-    <div class="note-tab-bar">
-      {#if !filesOpen}<button type="button" class="icon-button" aria-label="Open file explorer" title="open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={14} /></button>{/if}
+  <div class="knowledge-main">
+    {#if importing}<p role="status">Importing attachments…</p>{/if}
+    {#if error && !quick}<p role="alert">{error}</p>{/if}
+    <div class="knowledge-tab-bar" data-tauri-drag-region>
+      {#if !filesOpen}<button type="button" class="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={17} /></button>{/if}
       <div
-        class="note-tabs"
+        class="knowledge-tabs"
         role="tablist"
         aria-label="Open notes"
         tabindex="-1"
@@ -297,61 +302,49 @@
             data-tab={note.id}
             draggable="true"
             role="presentation"
-            class="note-tab {dropTab?.id === note.id ? 'is-drop-' + dropTab.side : ''}"
-            class:is-active={note.id === selectedNoteId}
-            class:is-dragging={note.id === dragging}
+            class="knowledge-tab {note.id === selectedNoteId ? 'is-active' : ''}{note.id === dragging ? ' is-dragging' : ''}{dropTab?.id === note.id ? ' is-drop-' + dropTab.side : ''}"
             ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, note.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = note.id }}
             ondragend={endTabDrag}
           >
-            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}><span>{note.title.split('/').at(-1)}</span></button>
-            <button type="button" class="tab-close" aria-label={'Close ' + note.title} onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={12} /></button>
+            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
+            <button type="button" aria-label={'Close ' + note.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={13} /></button>
           </div>
         {/each}
       </div>
-      <button type="button" class="icon-button" aria-label="New tab" title="new note in a tab" onclick={newNote}><Plus size={14} /></button>
-      <button type="button" class="icon-button" aria-label="Quick switcher" title="quick switcher (⌘O)" onclick={openQuick}><ChevronDown size={14} /></button>
-      <div class="tab-space"></div>
-      <button type="button" class="icon-button" aria-label="Local graph" title="local graph" onclick={openGraph}><Network size={14} /></button>
+      <button type="button" class="knowledge-icon" aria-label="New tab" title="New note in a tab" onclick={newNote}><Plus size={18} /></button>
+      <button type="button" class="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onclick={openQuick}><ChevronDown size={16} /></button>
+      <div class="knowledge-tab-space" data-tauri-drag-region></div>
+      <button type="button" class="knowledge-icon" aria-label="Local graph" title="Local graph" onclick={openGraph}><Network size={17} /></button>
     </div>
-    <div class="pane-group" role="presentation" style={splitOpen ? `--note-pane-width: ${splitWidth}%` : undefined} ondragover={dragOverPanes} ondrop={dropOnPanes}>
+    <div class="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" role="presentation" style={splitOpen ? `--note-pane-width: ${splitWidth}%` : undefined} ondragover={dragOverPanes} ondrop={dropOnPanes}>
       {#if dragging && !overTabs && selectedNote && canSplitTab(dragging)}
-        <div class="drop-zone" data-testid="tab-drop-zone"><div><span>drop to open in split pane</span></div></div>
+        <div class="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>
       {/if}
       {#if selectedNote}
         {@render pane(selectedNote.id, false)}
-      {:else if notes.isSuccess}
-        <div class="empty-pane">
-          <FileText size={32} strokeWidth={1} />
-          <h2>no file is open</h2>
-          <button type="button" class="text-button" onclick={newNote}>create a new note</button>
-          <button type="button" class="text-button" onclick={openQuick}>open a note <kbd>⌘ O</kbd></button>
+      {:else}
+        <div class="knowledge-empty">
+          <FileText size={40} strokeWidth={1} />
+          <h2>No file is open</h2>
+          <button type="button" onclick={newNote}>Create a new note</button>
+          <button type="button" onclick={openQuick}>Open a note <kbd>⌘ O</kbd></button>
         </div>
       {/if}
       {#if splitOpen && split}
-        <div class="split-pane">
-          <PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} class="split-resizer" />
+        <div class="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700">
+          <PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} />
           {@render pane(split, true)}
         </div>
       {/if}
     </div>
-    <footer class="footer-bar status-bar">
+    <footer class="knowledge-status">
       <span>{backlinks} backlinks</span>
-      <span>{selectedNote ? MODE_LABEL[modes[selectedNote.id] ?? 'live'] : ''}</span>
+      <span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span>
       <span>{words} words</span>
       <span>{selectedNote?.content.length ?? 0} characters</span>
     </footer>
   </div>
+  {#if quick}
+    <QuickSwitcher {index} onclose={() => (quick = false)} onopen={(id) => { navigate(id); quick = false }} />
+  {/if}
 </div>
-
-{#if reuse}
-  <Dialog label="Reuse attachment" title="reuse attachment" onclose={() => (reuse = false)}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input autofocus aria-label="Search attachments" placeholder="search attachments…" bind:value={attachmentQuery} autocomplete="off" data-1p-ignore data-lpignore="true" />
-    <div class="reuse-list"><AttachmentCatalog query={attachmentQuery} oninsert={(file) => { attachmentEditor?.insert('\n' + attachmentMarkdown(file) + '\n'); reuse = false }} /></div>
-    {#snippet footer()}<button type="button" onclick={() => (reuse = false)}>cancel</button>{/snippet}
-  </Dialog>
-{/if}
-
-{#if quick}
-  <QuickSwitcher {index} onclose={() => (quick = false)} onopen={(id) => { navigate(id); quick = false }} />
-{/if}

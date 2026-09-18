@@ -38,7 +38,7 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
     await page.getByRole('button', { name: 'Graph', exact: true }).click()
     // Hide the settings panel so the whole canvas is visible.
     await page.getByRole('button', { name: 'Close graph settings' }).click()
-    const canvas = page.locator('.graph-host canvas').first()
+    const canvas = page.locator('.knowledge-graph-canvas canvas').first()
     await expect(canvas).toBeVisible()
     const box = (await canvas.boundingBox())!
     await page.waitForTimeout(12_000)

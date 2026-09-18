@@ -23,23 +23,22 @@ test('dragging a tab onto the editor splits the screen and dropping on a tab reo
     // Drag the inactive "alpha" tab onto the open editor: alpha opens on the right, gamma stays active.
     const editor = page.locator('.notes-editor .cm-content').first()
     await tabs.filter({ hasText: alpha }).dragTo(editor)
-    // v2's split selector is the style's custom combobox: its text is the chosen note.
-    await expect(splitNote).toHaveText(alpha)
+    await expect(splitNote.locator('option:checked')).toHaveText(alpha)
     await expect(page.locator('.notes-editor .cm-content')).toHaveCount(2)
     await expect(page.getByRole('textbox', { name: 'Note title', exact: true }).first()).toHaveValue(gamma)
     await expect(tabs.filter({ hasText: gamma })).toHaveAttribute('aria-selected', 'true')
     await expect(editor).not.toContainText(alphaId)
 
     // Drag the ACTIVE "gamma" tab into the split: gamma moves right, alpha takes the main pane.
-    await tabs.filter({ hasText: gamma }).dragTo(page.locator('.pane-group'))
-    await expect(splitNote).toHaveText(gamma)
+    await tabs.filter({ hasText: gamma }).dragTo(page.locator('.knowledge-pane-group'))
+    await expect(splitNote.locator('option:checked')).toHaveText(gamma)
     await expect(tabs.filter({ hasText: alpha })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('textbox', { name: 'Note title', exact: true }).first()).toHaveValue(alpha)
 
     // Drop "gamma" on the "alpha" tab: the tab bar reorders, nothing else changes.
     await tabs.filter({ hasText: gamma }).dragTo(tabs.filter({ hasText: alpha }))
     await expect(tabs).toHaveText([gamma, alpha, beta])
-    await expect(splitNote).toHaveText(gamma)
+    await expect(splitNote.locator('option:checked')).toHaveText(gamma)
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('twozero.notes.workspace') ?? '{}').tabs)).toEqual([gammaId, alphaId, betaId])
 
     await page.getByRole('button', { name: 'Close split', exact: true }).click()

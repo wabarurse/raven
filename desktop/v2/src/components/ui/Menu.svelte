@@ -7,22 +7,24 @@
 </script>
 
 <script lang="ts">
-  // A dropdown of actions (role=menu) drawn with the style's popover tokens.
-  // Arrow keys move between items, Escape closes and refocuses the trigger,
-  // Tab or a click outside closes it.
+  // v1's shadcn/Radix DropdownMenu, in Svelte: same trigger/content/item
+  // classes, aligned to the trigger's end by default, arrow keys move between
+  // items, Escape closes and refocuses the trigger, a click outside closes it.
   import { setContext, tick, type Snippet } from 'svelte'
 
   let {
     label,
     title,
-    class: className = 'icon-button',
-    align = 'start',
+    class: className = '',
+    contentClass = '',
+    align = 'end',
     trigger,
     children,
   }: {
     label: string
     title?: string
     class?: string
+    contentClass?: string
     align?: 'start' | 'end'
     trigger: Snippet
     children: Snippet
@@ -32,7 +34,7 @@
   let button: HTMLButtonElement | undefined = $state()
   let menu: HTMLDivElement | undefined = $state()
 
-  const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])]
+  const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? [])]
 
   function close(focusTrigger = false) {
     open = false
@@ -48,7 +50,7 @@
     const width = menu.offsetWidth
     const left = align === 'end' ? box.right - width : box.left
     menu.style.left = `${Math.max(4, Math.min(left, window.innerWidth - width - 4))}px`
-    menu.style.top = `${box.bottom + 2}px`
+    menu.style.top = `${box.bottom + 4}px`
     menu.style.maxHeight = `${Math.max(120, window.innerHeight - box.bottom - 16)}px`
     if (focusFirst) items()[0]?.focus()
     else menu.focus()
@@ -65,14 +67,14 @@
   })
 
   function onMenuKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return }
+    if ((event.target as HTMLElement).closest('select, input')) return
     const list = items()
     const at = list.indexOf(document.activeElement as HTMLElement)
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
-    else if (event.key === 'Tab') close()
+    if (event.key === 'Tab') close()
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      list[(at + step + list.length) % list.length]?.focus()
+      list[(at + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus()
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       list[event.key === 'Home' ? 0 : list.length - 1]?.focus()
@@ -93,7 +95,15 @@
   onkeydown={(event) => { if (!open && (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); void show(true) } }}
 >{@render trigger()}</button>
 {#if open}
-  <div bind:this={menu} class="menu" role="menu" tabindex="-1" aria-label={label} onkeydown={onMenuKey}>
+  <div
+    bind:this={menu}
+    class="fixed z-50 min-w-[10rem] overflow-y-auto rounded-md border border-neutral-800 bg-neutral-900 p-1 text-neutral-200 shadow-xl outline-none {contentClass}"
+    role="menu"
+    tabindex="-1"
+    aria-label={label}
+    data-state="open"
+    onkeydown={onMenuKey}
+  >
     {@render children()}
   </div>
 {/if}

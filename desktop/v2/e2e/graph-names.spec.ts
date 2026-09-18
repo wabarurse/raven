@@ -56,7 +56,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   }
 
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('.graph-host canvas')).toHaveCount(0)
+  await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
   await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
 
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
@@ -78,7 +78,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   })
 
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('.graph-host canvas').first()).toBeVisible()
+  await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)).toContain(name)
   const labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
   expect(labels.some((label) => label.startsWith(source))).toBe(true)
@@ -93,7 +93,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, source)).toBe(source)
   await app.reload()
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('.graph-host canvas')).toHaveCount(0)
+  await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
   await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
 
   // Filtering the view never deletes the underlying notes.

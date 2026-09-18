@@ -16,15 +16,15 @@ test('folders, moving, sorting and the trash', async () => {
   await seedNotes(app, [['e1', 'Zeta', 'z'], ['e2', 'Alpha', 'a']])
   const { page } = app
   const files = page.getByRole('complementary', { name: 'Note files' })
-  const titles = () => files.locator('.explorer-row .explorer-name > span').allTextContents()
+  const titles = () => files.locator('.knowledge-file-row .knowledge-file-name > span').allTextContents()
   await expect.poll(titles).toEqual(['Alpha', 'Zeta'])
 
   // Sort: modified time (new to old) puts the recently touched note first.
   await page.evaluate(async () => window.sync.db.run("UPDATE notes SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = 'e1'"))
   await app.reload()
   await files.getByRole('button', { name: 'Change sort order' }).click()
-  await expect(page.getByRole('menuitemradio', { name: 'file name (a to z)' })).toHaveAttribute('aria-checked', 'true')
-  await page.getByRole('menuitemradio', { name: 'modified time (new to old)' }).click()
+  await expect(page.getByRole('menuitem', { name: '✓ File name (A to Z)' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Modified time (new to old)', exact: true }).click()
   await expect.poll(titles).toEqual(['Zeta', 'Alpha'])
   await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe('updated')
 
@@ -32,7 +32,7 @@ test('folders, moving, sorting and the trash', async () => {
   await files.getByRole('button', { name: 'New folder' }).click()
   const dialog = page.getByRole('dialog', { name: 'New folder' })
   await dialog.getByRole('textbox', { name: 'Destination folder' }).fill('Projects/Ideas')
-  await dialog.getByRole('button', { name: 'create' }).click()
+  await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(async () => (await rows(app)).map((r) => r.title)).toContain('Projects/Ideas/Untitled')
   const folder = files.getByRole('button', { name: 'Projects', exact: true })
@@ -44,24 +44,24 @@ test('folders, moving, sorting and the trash', async () => {
 
   // Move Alpha into Projects.
   await files.getByRole('button', { name: 'Actions for Alpha' }).click()
-  await page.getByRole('menuitem', { name: 'move to folder…' }).click()
+  await page.getByRole('menuitem', { name: 'Move to folder…' }).click()
   const move = page.getByRole('dialog', { name: 'Move note' })
   await move.getByRole('textbox', { name: 'Destination folder' }).fill('/Projects/')
-  await move.getByRole('button', { name: 'move' }).click()
+  await move.getByRole('button', { name: 'Move' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e2')?.title).toBe('Projects/Alpha')
 
   // Trash → restore, then trash → delete forever.
   await files.getByRole('button', { name: 'Actions for Zeta' }).click()
-  await page.getByRole('menuitem', { name: 'move to trash' }).click()
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')?.is_deleted).toBe(1)
   await files.getByRole('button', { name: 'Trash', exact: true }).click()
-  await expect(files.locator('.list-heading')).toHaveText(/^trash\s*1$/)
+  await expect(files.locator('.knowledge-section-label')).toHaveText('Trash')
   await files.getByRole('button', { name: 'Restore Zeta' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')?.is_deleted).toBe(0)
-  await expect(files.getByText('trash is empty')).toBeVisible()
+  await expect(files.getByText('Trash is empty')).toBeVisible()
   await files.getByRole('button', { name: 'Back to files' }).click()
   await files.getByRole('button', { name: 'Actions for Zeta' }).click()
-  await page.getByRole('menuitem', { name: 'move to trash' }).click()
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click()
   await files.getByRole('button', { name: 'Trash', exact: true }).click()
   await files.getByRole('button', { name: 'Delete forever Zeta' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')).toBeUndefined()
@@ -78,7 +78,7 @@ test('quick switcher creates and opens notes; ⌘N and ⌘W', async () => {
   const input = page.getByRole('combobox', { name: 'Find or create a note' })
   await expect(input).toBeFocused()
   await input.fill('Brand new idea')
-  await expect(page.getByRole('button', { name: 'create “Brand new idea”' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create “Brand new idea”' })).toBeVisible()
   await input.press('Enter')
   await expect(input).toHaveCount(0)
   await expect(title).toHaveValue('Brand new idea')
@@ -97,7 +97,7 @@ test('quick switcher creates and opens notes; ⌘N and ⌘W', async () => {
   await expect(input).toHaveCount(0)
 
   // ⌘N creates and opens a note in a new tab; ⌘W closes the active tab.
-  await page.locator('.note-nav').first().click()
+  await page.locator('.knowledge-note-navigation').first().click()
   await page.keyboard.press('Meta+n')
   await expect(title).toHaveValue(/^new note \(\d+\)$/)
   await expect(tabs).toHaveCount(3)

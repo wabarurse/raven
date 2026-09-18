@@ -37,9 +37,9 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onmousedown={onclose}>
-  <div role="dialog" aria-label="Quick switcher" tabindex="-1" class="palette" onmousedown={(e) => e.stopPropagation()}>
-    <div class="palette-input">
+<div class="knowledge-quick-backdrop" role="presentation" onmousedown={onclose}>
+  <div role="dialog" aria-label="Quick switcher" tabindex="-1" class="knowledge-quick" onmousedown={(e) => e.stopPropagation()}>
+    <div class="knowledge-quick-input">
       <input
         bind:this={input}
         aria-label="Find or create a note"
@@ -49,23 +49,18 @@
         aria-activedescendant={'note-suggestion-' + active}
         value={query}
         oninput={(e) => { active = 0; query = e.currentTarget.value }}
-        placeholder="find or create a note…"
-        autocomplete="off"
-        data-1p-ignore
-        data-lpignore="true"
+        placeholder="Find or create a note..."
         {onkeydown}
       />
-      <button type="button" class="icon-button" aria-label="Close quick switcher" onclick={onclose}><X size={13} /></button>
+      <button type="button" class="knowledge-icon" aria-label="Close quick switcher" onclick={onclose}><X size={15} /></button>
     </div>
-    <div bind:this={list} id="note-suggestions" role="listbox" aria-label="Notes" class="palette-results">
+    <div bind:this={list} id="note-suggestions" role="listbox" aria-label="Notes" class="knowledge-quick-results">
       {#each results as note, i (note.id)}
-        <button type="button" id={'note-suggestion-' + i} role="option" aria-selected={i === active} class="palette-row" class:active={i === active} onmousemove={() => (active = i)} onclick={() => onopen(note.id)}><span class="path">{note.title}</span></button>
+        <button type="button" id={'note-suggestion-' + i} role="option" aria-selected={i === active} class={i === active ? 'is-active' : ''} onmousemove={() => (active = i)} onclick={() => onopen(note.id)}>{note.title}</button>
       {/each}
     </div>
-    {#if query.trim() && !results.length}
-      <button type="button" class="text-button palette-create" onclick={create}>create “{query}”</button>
-    {/if}
-    <div class="footer-bar"><span>↑↓ to navigate</span><span>↵ to open</span><span>shift ↵ to create</span><span>esc to dismiss</span></div>
-    {#if error}<p class="notice error" role="alert">{error}</p>{/if}
+    {#if query.trim() && !results.length}<button type="button" class="knowledge-quick-create" onclick={create}>Create “{query}”</button>{/if}
+    <footer><span>↑↓ to navigate</span><span>↵ to open</span><span>shift ↵ to create</span><span>esc to dismiss</span></footer>
+    {#if error}<p role="alert">{error}</p>{/if}
   </div>
 </div>

@@ -24,13 +24,13 @@ test('a note is bookmarked from its row menu and listed under Bookmarks', async 
 
     const sidebar = page.getByRole('complementary', { name: 'Note files' })
     await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await expect(page.getByRole('menuitem', { name: 'bookmark', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Bookmark', exact: true })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: /pin/i })).toHaveCount(0)
-    await page.getByRole('menuitem', { name: 'bookmark', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Bookmark', exact: true }).click()
 
     await expect.poll(stored, { timeout: 5_000 }).toEqual([1])
     await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await expect(page.getByRole('menuitem', { name: 'remove bookmark', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Remove bookmark', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
 
     const other = `Plain subject ${Date.now()}`
@@ -44,9 +44,9 @@ test('a note is bookmarked from its row menu and listed under Bookmarks', async 
     await expect(sidebar.getByText(/pin/i)).toHaveCount(0)
 
     await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await page.getByRole('menuitem', { name: 'remove bookmark', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Remove bookmark', exact: true }).click()
     await expect.poll(stored, { timeout: 5_000 }).toEqual([0])
-    await expect(sidebar.getByText('bookmark a note to see it here.')).toBeVisible()
+    await expect(sidebar.getByText('Bookmark a note to see it here.')).toBeVisible()
     expect(app.errors).toEqual([])
   } finally {
     await app.close()

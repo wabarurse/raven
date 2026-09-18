@@ -32,20 +32,20 @@ test('list, select, pages, ⌘J and the link picker', async () => {
   const p = app.page
   await p.getByRole('button', { name: 'Handwritten', exact: true }).click()
   const list = p.getByRole('region', { name: 'Handwritten notes' })
-  await expect(list.locator('.row')).toHaveCount(2)
+  await expect(list.getByRole('button')).toHaveCount(2)
   await expect(list.getByText('Whiteboard')).toBeVisible()
   await expect(list.getByText('Untitled')).toBeVisible()
-  await expect(p.getByText('select a handwritten note')).toBeVisible()
+  await expect(p.getByText('Select a handwritten note')).toBeVisible()
 
   await list.getByText('Whiteboard').click()
-  await expect(p.locator('.breadcrumb-current')).toHaveText('Whiteboard')
+  await expect(p.getByTestId('hnote-title')).toHaveText('Whiteboard')
   await expect(p.getByRole('img', { name: 'Page 1' })).toBeVisible()
-  await expect(p.getByText('page 2 — no preview yet')).toBeVisible()
+  await expect(p.getByText('Page 2 — no preview yet')).toBeVisible()
   // Pages render in position order.
-  await expect(p.locator('.pages > *').first()).toHaveAttribute('alt', 'Page 1')
+  await expect(p.getByTestId('hnote-pages').locator('img, div').first()).toHaveAttribute('alt', 'Page 1')
 
   await list.getByText('Untitled').click()
-  await expect(p.getByText('no drawing yet')).toBeVisible()
+  await expect(p.getByText('No drawing yet')).toBeVisible()
 
   await p.keyboard.press('Meta+j')
   await expect(list).toHaveCount(0)
@@ -53,7 +53,7 @@ test('list, select, pages, ⌘J and the link picker', async () => {
   await expect(list).toBeVisible()
 
   await list.getByText('Whiteboard').click()
-  await p.getByRole('button', { name: 'link…' }).click()
+  await p.getByRole('button', { name: 'Link...' }).click()
   const picker = p.getByRole('dialog', { name: 'Link picker' })
   await expect(picker).toBeVisible()
   await picker.getByRole('textbox').fill('Linked')
@@ -68,5 +68,5 @@ test('list, select, pages, ⌘J and the link picker', async () => {
 test('an empty mirror says where handwritten notes come from', async () => {
   hnotes = []
   await app.page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await expect(app.page.getByText('no handwritten notes yet. create one on your iPad.')).toBeVisible()
+  await expect(app.page.getByText('No handwritten notes yet. Create one on your iPad.')).toBeVisible()
 })

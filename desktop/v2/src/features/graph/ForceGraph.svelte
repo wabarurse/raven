@@ -3,11 +3,10 @@
   // react-force-graph-2d — with the same physics (charge from the repel
   // setting, a centre force, cohesion so unlinked islands stay in view), hover
   // and search dimming, fit-on-settle and drag-release. Port of
-  // shared/graph/src/core/ForceGraph.tsx, drawn in the sheet's grays: node
-  // kinds differ by shape, not hue.
+  // shared/graph/src/core/ForceGraph.tsx, with the same colours.
   import ForceGraphEngine, { type NodeObject } from 'force-graph'
   import { onMount, untrack } from 'svelte'
-  import { drawSymbol, type NodeShape } from '@graph/core/symbols'
+  import { drawSymbol, symbolFor } from '@graph/core/symbols'
   import { graphLabelFontSize } from '@graph/degree'
   import { cohesionStrength, createCohesionForce } from '@graph/cohesion'
   import type { GraphLink, GraphNode, GraphProps } from '@graph/types'
@@ -17,13 +16,6 @@
   type FGNode = NodeObject & GraphNode
   const DIM_OPACITY = 0.2
   const REPEL_STRENGTH = -240
-  const SHAPES: Record<string, { color: string; shape: NodeShape }> = {
-    note: { color: '#c4c4c4', shape: 'circle' },
-    hnote: { color: '#9a9a9a', shape: 'diamond' },
-    file: { color: '#8a8a8a', shape: 'square' },
-    tag: { color: '#7a7a7a', shape: 'triangle' },
-  }
-
   let container: HTMLDivElement | undefined = $state()
   let graph: ForceGraphEngine<FGNode, GraphLink> | undefined
   let hoverId = $state<string | null>(null)
@@ -60,7 +52,7 @@
 
   onMount(() => {
     const engine = new ForceGraphEngine<FGNode, GraphLink>(container!)
-      .backgroundColor('#141414')
+      .backgroundColor('#1e1e1e')
       .nodeRelSize(4)
       .onNodeHover((node) => (hoverId = node ? node.id : null))
       .onNodeClick((node) => onNodeClick?.(node.id))
@@ -122,17 +114,17 @@
     untrack(() => {
       graph
         ?.nodeCanvasObject((node, ctx, globalScale) => {
-          const kind = notesGraph ? (node.type === 'tag' ? SHAPES.tag : { color: node.missing ? '#5a5a5a' : '#c4c4c4', shape: 'circle' as const }) : SHAPES[node.type] ?? SHAPES.note
+          const kind = notesGraph ? { color: node.type === 'tag' ? '#a88bfa' : node.missing ? '#666666' : '#b3b3b3', shape: 'circle' as const } : symbolFor(node.type)
           const r = Math.max(2, Math.sqrt(Math.max(node.val, 1)) * (notesGraph ? 1.7 : 3)) * nodeSize
           const x = node.x ?? 0, y = node.y ?? 0
           ctx.save()
           ctx.globalAlpha = !hasFocus || highlighted.has(node.id) ? 1 : DIM_OPACITY
-          ctx.fillStyle = node.id === hovered ? '#ffffff' : node.color ?? kind.color
+          ctx.fillStyle = node.id === hovered ? '#a88bfa' : node.color ?? kind.color
           drawSymbol(ctx, kind.shape, x, y, r)
           // Label, sized inversely to zoom so it stays legible.
           const fontSize = (notesGraph ? 11 : graphLabelFontSize(node.degree ?? node.val - 1)) / globalScale
-          ctx.font = `${fontSize}px 'Geist Mono', monospace`
-          ctx.fillStyle = '#b4b4b4'
+          ctx.font = `${fontSize}px sans-serif`
+          ctx.fillStyle = '#bcbcbc'
           ctx.textAlign = 'center'
           ctx.textBaseline = 'top'
           if (labels > 0 && globalScale >= 0.25 / labels) ctx.fillText(node.label, x, y + r + fontSize * 0.3)
@@ -141,7 +133,7 @@
         .linkColor((link) => {
           if (!hasFocus) return 'rgba(150,150,150,0.22)'
           const on = highlighted.has(endpointId(link.source)) && highlighted.has(endpointId(link.target))
-          return on ? 'rgba(220,220,220,0.65)' : `rgba(150,150,150,${DIM_OPACITY})`
+          return on ? 'rgba(168,139,250,0.65)' : `rgba(150,150,150,${DIM_OPACITY})`
         })
         .linkWidth(linkWidth)
         .linkDirectionalArrowLength((link) => (arrows && link.directed ? 5 : 0))
@@ -149,4 +141,4 @@
   })
 </script>
 
-<div bind:this={container} class="graph-host"></div>
+<div bind:this={container} style="position:absolute;inset:0;overflow:hidden"></div>

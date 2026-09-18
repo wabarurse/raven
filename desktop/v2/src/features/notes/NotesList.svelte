@@ -2,11 +2,11 @@
   // The note explorer: a folder tree (titles with `/` are paths), full-text
   // search, bookmarks and trash, plus the attachment catalog. Port of v1's
   // features/notes/NotesList.tsx.
-  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsDownUp, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from '@lucide/svelte'
+  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from '@lucide/svelte'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import type { Note } from '@notes-engine/types'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
-  import Dialog from '../../components/ui/Dialog.svelte'
+  import SyncStatus from '../../components/SyncStatus.svelte'
   import Menu from '../../components/ui/Menu.svelte'
   import MenuItem from '../../components/ui/MenuItem.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
@@ -17,7 +17,7 @@
   let { selectedNoteId, onselect, oncollapse }: { selectedNoteId?: string; onselect: (id: string, offset?: number) => void; oncollapse?: () => void } = $props()
 
   type Section = 'files' | 'search' | 'bookmarks' | 'trash'
-  const SORTS = [['title', 'file name (a to z)'], ['updated', 'modified time (new to old)'], ['created', 'created time (new to old)']] as const
+  const SORTS = [['title', 'File name (A to Z)'], ['updated', 'Modified time (new to old)'], ['created', 'Created time (new to old)']] as const
 
   let section = $state<Section>('files')
   let query = $state('')
@@ -83,24 +83,27 @@
   }
 
   const TABS = [['files', Files, 'Files'], ['search', Search, 'Search notes'], ['bookmarks', Bookmark, 'Bookmarks']] as const
+  let searchInput: HTMLInputElement | undefined = $state()
+  let folderInput: HTMLInputElement | undefined = $state()
+  $effect(() => { searchInput?.focus() })
+  $effect(() => { folderInput?.focus() })
 </script>
 
 {#snippet row(result: Result, depth: number)}
   {@const note = byId.get(result.note.id)!}
-  <div class="explorer-row" class:selected={selectedNoteId === note.id} style="padding-left: {8 + depth * 14}px">
-    <button type="button" class="explorer-name" title={note.title} onclick={() => section !== 'trash' && onselect(note.id, section === 'search' ? result.offset : undefined)}>
-      {#if note.isBookmarked}<Bookmark size={11} fill="currentColor" aria-label="Bookmarked" />{/if}
-      <span>{section === 'search' ? note.title : note.title.split('/').at(-1)}</span>
+  <div class="knowledge-file-row {selectedNoteId === note.id ? 'is-selected' : ''}" style="padding-left: {12 + depth * 14}px">
+    <button type="button" class="knowledge-file-name" title={note.title} onclick={() => section !== 'trash' && onselect(note.id, section === 'search' ? result.offset : undefined)}>
+      {#if note.isBookmarked}<Bookmark size={11} fill="currentColor" />{/if}<span>{section === 'search' ? note.title : note.title.split('/').at(-1)}</span>
       {#if section === 'search' && query}<small>{result.excerpt}</small>{/if}
     </button>
     {#if section === 'trash'}
-      <button type="button" class="icon-button" aria-label={'Restore ' + note.title} title="restore" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={13} /></button>
-      <button type="button" class="icon-button" aria-label={'Delete forever ' + note.title} title="delete forever" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={13} /></button>
+      <button type="button" aria-label={'Restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
+      <button type="button" aria-label={'Delete forever ' + note.title} class="knowledge-icon" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={14} /></button>
     {:else}
       <RowActions name={note.title} actions={[
-        { label: note.isBookmarked ? 'remove bookmark' : 'bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
-        { label: 'move to folder…', onselect: () => { moving = note; destination = note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '' } },
-        { label: 'move to trash', icon: Trash2, danger: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
+        { label: note.isBookmarked ? 'Remove bookmark' : 'Bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
+        { label: 'Move to folder…', onselect: () => { moving = note; destination = note.title.includes('/') ? note.title.slice(0, note.title.lastIndexOf('/')) : '' } },
+        { label: 'Move to trash', icon: Trash2, destructive: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
       ]} />
     {/if}
   </div>
@@ -110,8 +113,8 @@
   {#each folders(prefix) as folder (prefix + folder)}
     {@const path = prefix + folder + '/'}
     <div>
-      <button type="button" class="explorer-folder" style="padding-left: {4 + depth * 14}px" aria-expanded={!collapsed.has(path)} onclick={() => toggleFolder(path)}>
-        {#if collapsed.has(path)}<ChevronRight size={12} />{:else}<ChevronDown size={12} />{/if}{folder}
+      <button type="button" class="knowledge-folder" style="padding-left: {7 + depth * 14}px" aria-expanded={!collapsed.has(path)} onclick={() => toggleFolder(path)}>
+        {#if collapsed.has(path)}<ChevronRight size={13} />{:else}<ChevronDown size={13} />{/if}{folder}
       </button>
       {#if !collapsed.has(path)}{@render tree(path, depth + 1)}{/if}
     </div>
@@ -119,62 +122,47 @@
   {#each leaves(prefix) as result (result.note.id)}{@render row(result, depth)}{/each}
 {/snippet}
 
-<aside class="explorer" aria-label="Note files" style="width: {width}px">
+<aside class="knowledge-files" aria-label="Note files" style="width: {width}px">
   <PaneResizeHandle label="Resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />
-  <div class="explorer-tabs">
+  <div class="knowledge-file-tabs" data-tauri-drag-region>
     {#each TABS as [id, Icon, label] (id)}
-      <button type="button" class="icon-button" aria-label={label} title={label.toLowerCase()} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={14} /></button>
+      <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
     {/each}
-    {#if oncollapse}<button type="button" class="icon-button push-right" aria-label="Collapse file explorer" title="collapse file explorer" onclick={oncollapse}><PanelLeftClose size={14} /></button>{/if}
+    {#if oncollapse}<button type="button" class="knowledge-icon knowledge-collapse" aria-label="Collapse file explorer" title="Collapse file explorer" onclick={oncollapse}><PanelLeftClose size={17} /></button>{/if}
   </div>
-  <div class="explorer-actions">
+  <div class="knowledge-file-actions">
     {#if section === 'trash'}
-      <button type="button" class="icon-button" aria-label="Back to files" title="back to files" onclick={() => (section = 'files')}><ArrowLeft size={14} /></button>
+      <button type="button" class="knowledge-icon" aria-label="Back to files" onclick={() => (section = 'files')}><ArrowLeft size={16} /></button>
     {:else}
-      <button type="button" class="icon-button" aria-label="+ New" title="new note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={14} /></button>
-      <button type="button" class="icon-button" aria-label="New folder" title="new folder" onclick={() => { moving = 'new-folder'; destination = '' }}><FolderPlus size={14} /></button>
+      <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
+      <button type="button" class="knowledge-icon" aria-label="New folder" title="New folder" onclick={() => { moving = 'new-folder'; destination = '' }}><FolderPlus size={17} /></button>
     {/if}
-    <Menu label="Change sort order" title="sort by">
-      {#snippet trigger()}<ArrowDownAZ size={14} />{/snippet}
+    <Menu label="Change sort order" class="knowledge-icon">
+      {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
       {#each SORTS as [value, label] (value)}
-        <MenuItem checked={sort === value} onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{label}</MenuItem>
+        <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
       {/each}
     </Menu>
-    <button type="button" class="icon-button" title="collapse all folders" aria-label="Collapse all folders" onclick={collapseAll}><ChevronsDownUp size={14} /></button>
+    <button type="button" class="knowledge-icon" title="Collapse all folders" aria-label="Collapse all folders" onclick={collapseAll}><ChevronsUpDown size={16} /></button>
   </div>
   {#if section === 'search'}
-    <div class="search-row explorer-search">
-      <Search size={12} />
-      <!-- svelte-ignore a11y_autofocus -->
-      <input autofocus aria-label="Search notes" placeholder="search…" bind:value={query} autocomplete="off" data-1p-ignore data-lpignore="true" />
-    </div>
+    <div class="knowledge-search"><Search size={15} /><input bind:this={searchInput} aria-label="Search notes" placeholder="Search..." bind:value={query} /></div>
   {/if}
-  {#if section === 'bookmarks' || section === 'trash'}
-    <div class="list-heading">{section} <span class="count">{visible.length}</span></div>
-  {/if}
-  <div class="explorer-scroll">
+  {#if section === 'bookmarks' || section === 'trash'}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
+  <div class="knowledge-file-scroll">
     {#if section === 'files'}{@render tree('', 0)}{:else}{#each visible as result (result.note.id)}{@render row(result, 0)}{/each}{/if}
-    {#if loaded && !visible.length}
-      <p class="empty-state">{section === 'search' ? 'no matching notes' : section === 'bookmarks' ? 'bookmark a note to see it here.' : section === 'trash' ? 'trash is empty' : 'no notes yet'}</p>
-    {/if}
+    {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
-  <div class="footer-bar explorer-footer">
-    <span>twozero</span>
-    <button type="button" class="text-button push-right" title={'trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={12} />{#if trashed.data?.length}<span>{trashed.data.length}</span>{/if}</button>
-  </div>
-  {#if error}<p class="notice error" role="alert">{error}</p>{/if}
+  <div class="knowledge-vault"><span>TwoZero</span><SyncStatus compact /><button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button></div>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if moving}
+    <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (moving = null)}>
+      <div role="dialog" tabindex="-1" aria-label={moving === 'new-folder' ? 'New folder' : 'Move note'} class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>
+        <h2>{moving === 'new-folder' ? 'Create a note in a new folder' : 'Move note'}</h2>
+        <input bind:this={folderInput} aria-label="Destination folder" placeholder="Projects/Ideas" bind:value={destination} onkeydown={(e) => { if (e.key === 'Enter') void saveFolder() }} />
+        <div class="knowledge-dialog-actions"><button type="button" onclick={() => (moving = null)}>Cancel</button><button type="button" onclick={() => void saveFolder()}>{moving === 'new-folder' ? 'Create' : 'Move'}</button></div>
+      </div>
+    </div>
+  {/if}
 </aside>
-
-{#if moving}
-  <Dialog label={moving === 'new-folder' ? 'New folder' : 'Move note'} title={moving === 'new-folder' ? 'create a note in a new folder' : 'move note'} onclose={() => (moving = null)}>
-    <form id="folder-form" onsubmit={(e) => { e.preventDefault(); void saveFolder() }}>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input autofocus aria-label="Destination folder" placeholder="Projects/Ideas" bind:value={destination} autocomplete="off" data-1p-ignore data-lpignore="true" />
-    </form>
-    {#snippet footer()}
-      <button type="button" onclick={() => (moving = null)}>cancel</button>
-      <button type="submit" form="folder-form" class="primary">{moving === 'new-folder' ? 'create' : 'move'}</button>
-    {/snippet}
-  </Dialog>
-{/if}

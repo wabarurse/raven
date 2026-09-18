@@ -28,36 +28,32 @@
   }
 </script>
 
-<div class="settings-screen">
-  <nav class="rail" aria-label="Settings sections">
-    <h2>settings</h2>
-    <button type="button" aria-current="page">connections</button>
-  </nav>
-  <section class="settings-content" aria-label="Connections">
-    <div class="list-heading">connections</div>
-    <div class="connection-row">
-      <div>
-        <h3>google</h3>
-        <p class="muted">calendar + tasks sync</p>
+<div class="flex-1 overflow-y-auto">
+  <div class="mx-auto flex max-w-xl flex-col gap-6 px-10 py-10">
+    <h1 class="text-xl font-medium text-neutral-100">Settings</h1>
+    <div class="flex flex-col gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium text-neutral-200">Google</p>
+          <p class="text-xs text-neutral-500">Calendar + Tasks sync</p>
+        </div>
+        {#if google}
+          <button type="button" onclick={() => deleteConnection.mutate(google.id)} class="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 transition-colors hover:bg-red-900/40 hover:text-red-300">Disconnect</button>
+        {:else}
+          <button type="button" onclick={connectGoogle} class="rounded-md bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 transition-colors hover:bg-neutral-700">Connect</button>
+        {/if}
       </div>
+      {#if !google && wait}<p class="text-xs text-neutral-500" role="status">Waiting for you to finish signing in with Google in your browser…</p>{/if}
       {#if google}
-        <button type="button" class="push-right" onclick={() => deleteConnection.mutate(google.id)}>disconnect</button>
-      {:else}
-        <button type="button" class="primary push-right" onclick={connectGoogle}>connect</button>
+        <div class="flex flex-col gap-1 border-t border-neutral-800 pt-3 text-xs text-neutral-500">
+          <p>Connected as {google.displayName ?? 'unknown account'}</p>
+          <p>Scopes: {google.scopes.join(', ')}</p>
+        </div>
+      {/if}
+      {#if connections.isError}
+        <p class="text-xs text-red-400" role="alert">{errorMessage(connections.error, 'Could not load connections.')}</p>
+        <button type="button" class="self-start text-xs text-neutral-400 hover:text-neutral-200" onclick={() => connections.refetch()}>Try again</button>
       {/if}
     </div>
-    {#if !google && wait}
-      <p class="hint" role="status"><span class="status-dot live spin-pulse"></span>waiting for you to finish signing in with Google in your browser…</p>
-    {/if}
-    {#if google}
-      <dl class="connection-meta">
-        <div><dt>connected as</dt><dd>{google.displayName ?? 'unknown account'}</dd></div>
-        <div><dt>scopes</dt><dd>{google.scopes.join(', ')}</dd></div>
-      </dl>
-    {/if}
-    {#if connections.isError}
-      <p class="notice error" role="alert">{errorMessage(connections.error, 'Could not load connections.')}</p>
-      <button type="button" class="text-button" onclick={() => connections.refetch()}>retry</button>
-    {/if}
-  </section>
+  </div>
 </div>

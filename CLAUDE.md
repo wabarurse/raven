@@ -81,7 +81,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `Prec.high`).
 
 ## Desktop v2 (Svelte + Tauri, `desktop/v2/`)
-- Same features as `desktop/`, terminal-dark look. Rust (`src-tauri/src`) replaces the Electron
+- Same features and look as `desktop/` (it imports v1's `global.css`/`workspace.css`/`notes.css`
+  and uses v1's class names; Tailwind v4 scans `desktop/v2/src`). Rust (`src-tauri/src`) replaces the Electron
   main process: `db.rs` (rusqlite), `blobs.rs` (+ `twozero-blob://`), `pdf.rs`, `deep_link.rs`,
   `headless.rs`. `src/lib/platform.ts` is the only bridge to it.
 - Reuse, don't fork: shared engines come from `shared/`, and plain-TS editor/attachment modules

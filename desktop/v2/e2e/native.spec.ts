@@ -36,7 +36,7 @@ test('right-clicking an image offers Copy Image, which copies PNG bytes', async 
   await expect.poll(async () => (await native(app)).copied.length).toBe(1)
   expect((await native(app)).copied[0]).toBeGreaterThan(8)
   // A right-click elsewhere shows no custom menu.
-  await page.locator('.breadcrumb').click({ button: 'right' })
+  await page.getByTestId('hnote-title').click({ button: 'right' })
   expect((await native(app)).menus).toHaveLength(1)
   expect(app.errors).toEqual([])
 })
@@ -50,7 +50,7 @@ test('web links and Google Connect open in the system browser', async () => {
   await expect.poll(async () => (await native(app)).opened).toEqual(['https://example.com'])
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'connect', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect.poll(async () => (await native(app)).opened).toEqual(['https://example.com', `${app.api.url}/api/connections/google/start`])
   expect(app.errors).toEqual([])
 })

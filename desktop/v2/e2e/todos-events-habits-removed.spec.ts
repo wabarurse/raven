@@ -20,16 +20,16 @@ test('the navigation offers no Todos, Events or Habits', async () => {
     await expect(nav.getByRole('button', { name: label, exact: true })).toHaveCount(1)
   }
   await nav.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'settings', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await nav.getByRole('button', { name: 'Notes', exact: true }).click()
 })
 
 test('spotlight searches notes only and never mentions the removed entities', async () => {
   const { page } = app
   await page.keyboard.press('Meta+k')
-  const search = page.getByPlaceholder(/^search notes/)
+  const search = page.getByPlaceholder(/^Search notes/)
   await expect(search).toBeVisible()
-  await expect(search).toHaveAttribute('placeholder', 'search notes and handwritten notes…')
+  await expect(search).toHaveAttribute('placeholder', 'Search notes and handwritten notes...')
   await search.fill('a')
   for (const label of ['Todo', 'Event', 'Habit', 'todo', 'event', 'habit']) {
     await expect(page.getByText(label, { exact: true })).toHaveCount(0)

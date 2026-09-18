@@ -16,9 +16,9 @@ test.afterAll(async () => { await app?.close(); await closeBrowser() })
 test('Settings has no Linear login, yet a pasted Linear URL still becomes an issue badge', async () => {
   const { page } = app
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'settings' })).toBeVisible()
-  await expect(page.getByText('google', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'connect', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByText('Google', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
 
   await expect(page.getByRole('region', { name: 'Linear' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /connect linear/i })).toHaveCount(0)

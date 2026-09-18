@@ -19,7 +19,7 @@
   })
 </script>
 
-<div class="empty-pane">
-  <p>{files.isLoading ? 'opening attachment…' : (file?.name ?? 'attachment unavailable. sync and retry.')}</p>
-  <button type="button" onclick={() => app.setActiveView('notes')}>back to notes</button>
+<div class="knowledge-empty">
+  <p>{files.isLoading ? 'Opening attachment…' : (file?.name ?? 'Attachment unavailable. Sync and retry.')}</p>
+  <button type="button" onclick={() => app.setActiveView('notes')}>Back to notes</button>
 </div>

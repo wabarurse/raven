@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+import tailwindcss from '@tailwindcss/vite'
 import { realpathSync } from 'fs'
 import { resolve } from 'path'
 
@@ -42,7 +43,7 @@ export const aliases = [
 ]
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [tailwindcss(), svelte()],
   // Tauri serves the built files from its own scheme; keep paths relative.
   base: './',
   clearScreen: false,

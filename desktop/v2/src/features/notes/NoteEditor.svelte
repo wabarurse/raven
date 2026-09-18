@@ -86,8 +86,8 @@
   }
 </script>
 
-{#if renameError}<p class="notice error" role="alert">{renameError}</p>{/if}
-{#if draft.error}<button type="button" class="notice error" onclick={() => void draft.flush()}>{draft.error}</button>{/if}
+{#if renameError}<p role="alert" class="px-4 py-2 text-sm text-red-300">{renameError}</p>{/if}
+{#if draft.error}<button type="button" class="px-4 py-2 text-sm text-red-300" onclick={() => void draft.flush()}>{draft.error}</button>{/if}
 <EditorSurface
   {noteId}
   content={draft.content}
