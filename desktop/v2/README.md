@@ -13,6 +13,12 @@ npm run tauri:dev           # dev window; or from the repo root: make dev-deskto
 npm run build               # release .app/.dmg in src-tauri/target/release/bundle
 ```
 
+**Which server.** The API URL is `VITE_API_URL`, read from `desktop/.env` (the same file v1
+uses) or the environment, and baked into the bundle at build time — a packaged app talks to
+whatever URL was set when you ran `npm run build`; unset means `http://localhost:8080`.
+`make dev-desktop-v2` forces the local backend; `make dev-desktop-v2-server` uses the
+`desktop/.env` URL (or `VITE_API_URL=https://… make dev-desktop-v2-server`).
+
 `IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`, as in v1. Data lives in the app
 data dir for `com.twozero.desktop.v2` (separate from v1's Electron userData).
 

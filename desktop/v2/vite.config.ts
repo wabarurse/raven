@@ -58,6 +58,9 @@ export default defineConfig({
   // (imported by the reused v1 PDF reader) into a module with no default
   // export, and the app dies at startup. Serve pdf.js as-is instead.
   optimizeDeps: { exclude: ['pdfjs-dist'] },
+  // Same env files as v1 (desktop/.env etc.): VITE_API_URL there is the
+  // server the app talks to, and a build bakes it in.
+  envDir: resolve(import.meta.dirname, '..'),
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: { target: 'safari15', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 6000 },
 })
