@@ -11,7 +11,7 @@ v1's Obsidian-like look, drawn with v1's own stylesheets (`global.css` Tailwind 
 cd desktop/v2
 npm install                 # once (a worktree can use `make link-deps` instead)
 npm run tauri:dev           # dev window (real server); or from the repo root: make dev-desktop-v2
-npm run build               # release .app/.dmg in src-tauri/target/release/bundle
+npm run build               # release .app/.dmg in src-tauri/target/release/bundle (needs Xcode 26+ for the icon, like v1)
 ```
 
 **Which server.** First match wins: Settings → Server (per device, applied on restart);
@@ -23,6 +23,11 @@ worktree without one falls back to the main checkout's) or the environment; else
 
 `IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`, as in v1. Data lives in the app
 data dir for `com.twozero.desktop.v2` (separate from v1's Electron userData).
+
+**Icon.** The macOS icon is v1's Icon Composer file (`desktop/build/icon.icon`), compiled by
+`scripts/mac-icon.mjs` (Tauri's beforeBundleCommand, `xcrun actool`) into `Assets.car` +
+`CFBundleIconName` (`src-tauri/Info.plist`); `src-tauri/icons/icon.icns` is actool's fallback
+rendering of the same file, and the PNG/ICO sizes are rendered from it.
 
 ## Checks
 

@@ -7,7 +7,8 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5174",
     "beforeBuildCommand": "npm run build:web",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "beforeBundleCommand": "node scripts/mac-icon.mjs"
   },
   "app": {
     "windows": [
@@ -30,13 +31,31 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "category": "Productivity"
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Productivity",
+    "macOS": {
+      "files": {
+        "Resources/Assets.car": "gen/mac-icon/Assets.car"
+      }
+    }
   },
   "plugins": {
     "deep-link": {
-      "desktop": { "schemes": ["twozero"] }
+      "desktop": {
+        "schemes": [
+          "twozero"
+        ]
+      }
     }
   }
 }
