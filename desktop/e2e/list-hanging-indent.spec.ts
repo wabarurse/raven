@@ -184,3 +184,48 @@ test('wrapped rows of a bullet start under its text, not under the marker', asyn
   expect(pageErrors).toEqual([])
   expect(consoleErrors.filter((e) => !EXPECTED_NETWORK_NOISE.test(e))).toEqual([])
 })
+
+// WAB-241: the hanging indent's negative `text-indent` is inherited by
+// strata's inline-block marker widgets (`.cm-list-bullet`, `.cm-list-number`),
+// which shifted the `•` / `1.` glyph left out of its own box — past the line's
+// edge, too far left of the item text. Each glyph must sit inside its widget
+// box, which itself starts at (or after) the line's content edge.
+test('list marker glyphs render inside their widget, not shifted left', async () => {
+  await page.getByRole('button', { name: '+ New' }).click()
+  const editor = page.locator('.cm-content')
+  await expect(editor).toBeVisible()
+  await editor.click()
+
+  const stamp = Date.now().toString(36)
+  const lines = [`- bullet-${stamp} ${LONG}`, `    - nested-${stamp} short`, `1. ordered-${stamp} ${LONG}`, `plain-${stamp}`]
+  for (const [i, line] of lines.entries()) {
+    if (i > 0) {
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Shift+Home')
+      await page.keyboard.press('Shift+Home')
+    }
+    await page.keyboard.type(line)
+  }
+  if (process.env.WAB241_SCREENSHOT) await page.screenshot({ path: process.env.WAB241_SCREENSHOT })
+
+  const markers = await page.evaluate((tokens) => tokens.map((tok) => {
+    const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-content .cm-line')).find((l) => (l.textContent ?? '').includes(tok))
+    const widget = line?.querySelector<HTMLElement>('.cm-list-bullet, .cm-list-number')
+    if (!line || !widget?.firstChild) return null
+    const range = document.createRange()
+    range.selectNodeContents(widget)
+    const glyph = range.getBoundingClientRect()
+    const box = widget.getBoundingClientRect()
+    const content = parseFloat(getComputedStyle(line).paddingLeft) + (parseFloat(getComputedStyle(line).textIndent) || 0)
+    return { tok, glyphLeft: glyph.left, glyphRight: glyph.right, boxLeft: box.left, boxRight: box.right, lineEdge: line.getBoundingClientRect().left + content }
+  }), [`bullet-${stamp}`, `nested-${stamp}`, `ordered-${stamp}`])
+
+  for (const m of markers) {
+    expect(m, 'marker widget rendered').not.toBeNull()
+    const { tok, glyphLeft, glyphRight, boxLeft, boxRight, lineEdge } = m!
+    expect(boxLeft, `${tok}: widget starts at the line edge`).toBeGreaterThanOrEqual(lineEdge - 1)
+    expect(glyphLeft, `${tok}: glyph at ${glyphLeft} left of its box ${boxLeft}`).toBeGreaterThanOrEqual(boxLeft - 1)
+    expect(glyphRight, `${tok}: glyph at ${glyphRight} right of its box ${boxRight}`).toBeLessThanOrEqual(boxRight + 1)
+  }
+  expect(pageErrors).toEqual([])
+})
