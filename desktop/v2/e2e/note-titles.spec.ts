@@ -18,6 +18,7 @@ test('note titles persist independently of the body and label graph nodes', asyn
     })
     await page.route('**/api/hnotes', route => route.fulfill({ json: { data: [
       { id: 'drawing', title: 'Named sketchbook', isPinned: false, previewUrl: null, createdAt: '2026', updatedAt: '2026' },
+      { id: 'drawing-2', title: 'Second sketchbook', isPinned: false, previewUrl: null, createdAt: '2026', updatedAt: '2026' },
     ] } }))
     const name = `Atlas project ${Date.now()}`
     const content = `Body for ${name}`
@@ -48,7 +49,10 @@ test('note titles persist independently of the body and label graph nodes', asyn
       return rows[0].id
     }, content)
     await page.route('**/api/links**', route => route.fulfill({ json: { data: [
+      // A triangle: v2 only names vertices with more than one link.
       { id: 'title-graph-link', entityAType: 'note', entityAId: noteId, entityBType: 'hnote', entityBId: 'drawing' },
+      { id: 'title-graph-link-2', entityAType: 'note', entityAId: noteId, entityBType: 'hnote', entityBId: 'drawing-2' },
+      { id: 'title-graph-link-3', entityAType: 'hnote', entityAId: 'drawing', entityBType: 'hnote', entityBId: 'drawing-2' },
     ] } }))
     await app.reload()
     await page.getByText(name, { exact: true }).first().click()

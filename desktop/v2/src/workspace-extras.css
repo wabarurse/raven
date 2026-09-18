@@ -49,3 +49,8 @@
 .knowledge-toast.is-error { border-left-color: #f87171; }
 .knowledge-toast > span { flex: 1; }
 .knowledge-toast > button { color: #999; font-size: 16px; line-height: 1; cursor: pointer; }
+
+/* Graph page: no tab bar, so its header is the window's top edge — keep the
+   back button clear of the macOS traffic lights (the ribbon is only 42px). */
+.knowledge-graph-header { height: 38px; min-height: 38px; padding-left: 48px; -webkit-app-region: drag; }
+.knowledge-graph-header > button { -webkit-app-region: no-drag; }

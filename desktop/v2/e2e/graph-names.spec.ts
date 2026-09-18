@@ -1,6 +1,7 @@
 // Port of v1 graph-names.spec.ts: saved graph names persist across reloads,
-// and the graph paints names only for linked notes (and hides them again once
-// the reference is removed).
+// and the graph paints a name only on a vertex with more than one link (v2
+// rule): one reference leaves both notes unnamed, a second names them, and
+// removing one hides the names again.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, setNoteMode, type App } from './harness'
 
@@ -27,6 +28,7 @@ test('created graph names persist when the renderer reloads', async () => {
   const { page } = app
   const name = `saved-graph-${Date.now().toString(36)}`
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
+  await page.getByRole('button', { name: 'Graph settings' }).click()
   await page.getByRole('button', { name: '+ new graph' }).click()
   const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
   await nameField.fill(name)
@@ -34,6 +36,7 @@ test('created graph names persist when the renderer reloads', async () => {
 
   await app.reload()
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
+  await page.getByRole('button', { name: 'Graph settings' }).click()
   await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
 })
 
@@ -59,42 +62,60 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
   await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Notes', exact: true }).click()
-  await editor.click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(`\n[[${name}`)
-  await page.getByRole('option', { name, exact: true }).click()
-  expect(links).toEqual([])
-  await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, source)).toContain(`[[${name}]]`)
-
+  const linkTo = async (from: string, to: string) => {
+    await page.getByRole('button', { name: 'Notes', exact: true }).click()
+    await page.getByRole('complementary', { name: 'Note files' }).getByText(from, { exact: true }).click()
+    await expect(title).toHaveValue(from)
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type(`\n[[${to}`)
+    await page.getByRole('option', { name: to, exact: true }).click()
+    await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, from)).toContain(`[[${to}]]`)
+  }
+  // Every label the graph paints from now on.
   await page.evaluate(() => {
-    const labels: string[] = []
-    ;(window as unknown as { __graphLabels: string[] }).__graphLabels = labels
+    const w = window as unknown as { __graphLabels: string[] }
+    w.__graphLabels = []
     const original = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
-      labels.push(String(text))
+      w.__graphLabels.push(String(text))
       return maxWidth === undefined ? original.call(this, text, x, y) : original.call(this, text, x, y, maxWidth)
     }
   })
+  const openGraph = async () => {
+    await page.evaluate(() => { (window as unknown as { __graphLabels: string[] }).__graphLabels = [] })
+    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
+    await page.waitForTimeout(1_500) // let the simulation paint a few frames
+    return page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
+  }
 
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)).toContain(name)
-  const labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
-  expect(labels.some((label) => label.startsWith(source))).toBe(true)
+  // One reference: both ends have a single link, so neither is named.
+  await linkTo(source, name)
+  expect(links).toEqual([])
+  let labels = await openGraph()
+  expect(labels.filter((l) => l.startsWith(source) || l.startsWith(name))).toEqual([])
   expect(labels).not.toContain(isolated)
 
-  // Remove the actual Markdown reference, then rebuild the graph from persisted content.
+  // A second reference back: both now have two links and are named.
+  await linkTo(name, source)
+  await openGraph()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)).toContain(name)
+  labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
+  expect(labels).toContain(source)
+  expect(labels).not.toContain(isolated)
+
+  // Remove the source's reference and rebuild from persisted content: back to one link each.
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
+  await page.getByRole('complementary', { name: 'Note files' }).getByText(source, { exact: true }).click()
   await setNoteMode(page, 'source')
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type(source)
   await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, source)).toBe(source)
   await app.reload()
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
-  await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
+  labels = await openGraph()
+  expect(labels.filter((l) => l.startsWith(source) || l.startsWith(name))).toEqual([])
 
   // Filtering the view never deletes the underlying notes.
   expect(await page.evaluate(async (label) => (await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [label])).length, isolated)).toBe(1)

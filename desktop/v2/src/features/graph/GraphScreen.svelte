@@ -3,14 +3,13 @@
   // (or the notes-only / local graph around one note), with Obsidian-style
   // filters, colour groups, display and force settings and saved views. Port
   // of v1's features/graph/GraphScreen.tsx.
-  import { ArrowLeft, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from '@lucide/svelte'
+  import { ArrowLeft, Maximize, RotateCcw, SlidersHorizontal, X } from '@lucide/svelte'
   import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
   import { buildNoteIndex, noteAttachmentReferences } from '@notes-engine/knowledge'
   import type { EntityType } from '@notes-engine/types'
   import { app } from '../../lib/appState.svelte'
   import { createNote, useFiles, useHnotes, useLinks, useNotes } from '../../lib/data.svelte'
   import { readString, removeKey, writeJson } from '../../lib/storage'
-  import NotesList from '../notes/NotesList.svelte'
   import ForceGraph from './ForceGraph.svelte'
 
   const KEY = 'twozero.saved-graphs'
@@ -23,8 +22,8 @@
   }
 
   let settings = $state(loadSettings())
-  let controls = $state(true)
-  let filesOpen = $state(true)
+  // The settings panel starts hidden; the sliders button opens it.
+  let controls = $state(false)
   let saved = $state<SavedGraph[]>(parseGraphViews(readString(KEY)))
   let active = $state<string | null>(null)
   let resetToken = $state(0)
@@ -72,14 +71,8 @@
 {/snippet}
 
 <div class="knowledge-workspace knowledge-theme-dark">
-  {#if filesOpen}<NotesList selectedNoteId={settings.focus.replace(/^note:/, '')} onselect={(id) => app.openEntity('note', id)} oncollapse={() => (filesOpen = false)} />{/if}
   <div class="knowledge-main">
-    <div class="knowledge-tab-bar" data-tauri-drag-region>
-      {#if !filesOpen}<button type="button" class="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={17} /></button>{/if}
-      <div class="knowledge-tab is-active"><button type="button" role="tab" aria-selected="true"><Network size={14} /><span>{title}</span></button><button type="button" class="knowledge-tab-close" aria-label="Close graph" onclick={() => app.setActiveView('notes')}><X size={13} /></button></div>
-      <div class="knowledge-tab-space" data-tauri-drag-region></div>
-    </div>
-    <header class="knowledge-note-navigation">
+    <header class="knowledge-note-navigation knowledge-graph-header" data-tauri-drag-region>
       <button type="button" class="knowledge-icon" aria-label="Back to note" onclick={() => app.setActiveView('notes')}><ArrowLeft size={16} /></button>
       <span class="knowledge-breadcrumb">{title}</span>
       <button type="button" class="knowledge-icon" title="Recenter" aria-label="Recenter" onclick={() => resetToken++}><Maximize size={16} /></button>

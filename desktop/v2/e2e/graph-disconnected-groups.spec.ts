@@ -14,9 +14,11 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
   const app = await launch()
   try {
     const { page } = app
-    const notes: [string, string, string][] = [['hub', 'Hub', Array.from({ length: SPOKES }, (_, i) => (i % 5 === 0 ? `[[Hub ${i}]]` : '')).join(' ')]]
-    for (let i = 0; i < SPOKES; i++) notes.push([`h${i}`, `Hub ${i}`, i + 1 < SPOKES && (i + 1) % 5 !== 0 ? `[[Hub ${i + 1}]]` : ''])
-    for (let p = 0; p < PAIRS; p++) notes.push([`p${p}a`, `Pair ${p} A`, `[[Pair ${p} B]]`], [`p${p}b`, `Pair ${p} B`, ''])
+    // Positions are read from painted labels, and v2 only names vertices with more than one
+    // link — so every edge here is a two-way reference (degree 2 on both ends).
+    const notes: [string, string, string][] = [['hub', 'Hub', Array.from({ length: SPOKES }, (_, i) => `[[Hub ${i}]]`).join(' ')]]
+    for (let i = 0; i < SPOKES; i++) notes.push([`h${i}`, `Hub ${i}`, '[[Hub]]'])
+    for (let p = 0; p < PAIRS; p++) notes.push([`p${p}a`, `Pair ${p} A`, `[[Pair ${p} B]]`], [`p${p}b`, `Pair ${p} B`, `[[Pair ${p} A]]`])
     await page.evaluate(() => localStorage.setItem('twozero.graph.settings', JSON.stringify({ scope: 'notes', orphans: false })))
     await seedNotes(app, notes)
     await page.evaluate(() => {
@@ -36,8 +38,8 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
       }
     })
     await page.getByRole('button', { name: 'Graph', exact: true }).click()
-    // Hide the settings panel so the whole canvas is visible.
-    await page.getByRole('button', { name: 'Close graph settings' }).click()
+    // The settings panel starts closed, so the whole canvas is visible.
+    await expect(page.getByRole('complementary', { name: 'Graph settings' })).toHaveCount(0)
     const canvas = page.locator('.knowledge-graph-canvas canvas').first()
     await expect(canvas).toBeVisible()
     const box = (await canvas.boundingBox())!

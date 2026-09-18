@@ -127,7 +127,8 @@
           ctx.fillStyle = '#bcbcbc'
           ctx.textAlign = 'center'
           ctx.textBaseline = 'top'
-          if (labels > 0 && globalScale >= 0.25 / labels) ctx.fillText(node.label, x, y + r + fontSize * 0.3)
+          // Only hubs are named: a vertex needs more than one link to get a label.
+          if ((node.degree ?? 0) > 1 && labels > 0 && globalScale >= 0.25 / labels) ctx.fillText(node.label, x, y + r + fontSize * 0.3)
           ctx.restore()
         })
         .linkColor((link) => {

@@ -59,7 +59,9 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await page.getByRole('textbox', { name: 'Search notes', exact: true }).fill('')
 
   await page.getByRole('button', { name: 'Local graph', exact: true }).click()
-  await expect(page.getByRole('tab', { name: 'Local graph' })).toBeVisible()
+  await expect(page.locator('.knowledge-graph-header')).toContainText('Local graph')
+  await expect(page.getByRole('tablist')).toHaveCount(0) // no tab bar on the graph page
+  await expect(page.getByRole('complementary', { name: 'Note files' })).toHaveCount(0) // nor the explorer
   await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
   await expect(page.locator('.knowledge-status')).toContainText(/[1-9]\d* items · [1-9]\d* links/)
   await page.getByRole('button', { name: 'Back to note', exact: true }).click()
