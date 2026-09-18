@@ -1,7 +1,8 @@
 # twozero2 — agent brief
 
 Self-hosted personal platform: Go API (`backend/`), Electron/React desktop (`desktop/`),
-Expo/RN mobile (`mobile/`), framework-agnostic engines shared by both apps (`shared/`).
+its Svelte + Tauri rewrite (`desktop/v2/`, WAB-238 — see "Desktop v2" below), Expo/RN
+mobile (`mobile/`), framework-agnostic engines shared by the apps (`shared/`).
 Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
 `.claude/plans/` (one file per ticket, YAML frontmatter, read the newest first). Don't paste either here.
 
@@ -74,9 +75,26 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   from `twozero-api` only.
 - Editor keyboard shortcuts are CodeMirror `keymap` bindings registered in
   `shared/notesEngine/src/NotesEngine.tsx` (user extensions are appended after strata-editor's
-  defaults). Check `@codemirror/commands` `defaultKeymap` before claiming a key. Already claimed:
-  `Mod-l` (task checkbox, `taskListShortcut.ts`), `Tab`/`Shift-Tab` (list nesting,
-  `listIndentExtension.ts`, `Prec.high`).
+  defaults; the React-free keymaps/extensions themselves live in `editorExtensions.ts`). Check
+  `@codemirror/commands` `defaultKeymap` before claiming a key. Already claimed: `Mod-l`
+  (task checkbox, `taskListShortcut.ts`), `Tab`/`Shift-Tab` (list nesting, `listIndentExtension.ts`,
+  `Prec.high`).
+
+## Desktop v2 (Svelte + Tauri, `desktop/v2/`)
+- Same features as `desktop/`, terminal-dark look. Rust (`src-tauri/src`) replaces the Electron
+  main process: `db.rs` (rusqlite), `blobs.rs` (+ `twozero-blob://`), `pdf.rs`, `deep_link.rs`,
+  `headless.rs`. `src/lib/platform.ts` is the only bridge to it.
+- Reuse, don't fork: shared engines come from `shared/`, and plain-TS editor/attachment modules
+  from v1 via the `@v1/*` alias. Keep `desktop/v2/vite.config.ts` aliases and `tsconfig.json`
+  paths in sync; the bare `@notes-engine` resolves to `src/lib/notesEngine.ts` (no React).
+  Shared code imported by v2 must not import React (`sync/statusStore.ts`, `editorExtensions.ts`
+  exist for that). Dependency versions shared with v1 are pinned exactly in its package.json.
+- Checks (from `desktop/v2`): `npm run typecheck` (svelte-check, 0/0) · `npm test` (vitest) ·
+  `npm run test:rust` (cargo) · `npm run test:e2e` (builds the debug app, then Playwright WebKit
+  over `e2e/harness.ts`, plus `--self-test` / `--print-pdf` on the real binary). A worktree needs
+  `npm install` in `desktop/v2` until the main checkout has its own `desktop/v2/node_modules`
+  for `make link-deps` to link. Root shortcuts: `npm run check:v2`, `npm run test:e2e:v2`.
+- The root `desktop/vitest.config.ts` excludes `desktop/v2/**` (it has its own config).
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts(x)` next to the code, anywhere under `desktop/`, `shared/` or the

@@ -2,7 +2,7 @@ import { getBaseUrl, getSql } from '../local/adapter'
 import { migrate } from '../local/schema'
 import { pull } from './pull'
 import { countPending, push } from './push'
-import { setSyncStatus } from './status'
+import { setSyncStatus } from './statusStore'
 
 /**
  * Bidirectional scheduler, deliberately timer-based (works identically in RN

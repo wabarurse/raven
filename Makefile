@@ -7,6 +7,7 @@
 #   make dev-infra      # just the local Postgres + MinIO
 #   make dev-backend    # Go API against local DB (IS_DEV=true)
 #   make dev-desktop    # Electron against local DB + localhost API
+#   make dev-desktop-v2 # v2 desktop (Svelte + Tauri, desktop/v2) against the same
 #   make dev-mobile     # Expo against local DB + LAN-IP API
 #   make dev-down       # stop infra (keeps data)   / dev-reset wipes it
 #   make link-deps      # worktree: symlink node_modules from the main checkout
@@ -32,7 +33,7 @@ LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2
 # (config.go yields to explicitly-exported vars — this guarantees isolation).
 DEV_BACKEND := env -u DATABASE_URL -u S3_ENDPOINT -u S3_PUBLIC_ENDPOINT -u S3_ACCESS_KEY -u S3_SECRET_KEY -u S3_BUCKET IS_DEV=true
 
-.PHONY: dev dev-infra dev-backend dev-desktop dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps
+.PHONY: dev dev-infra dev-backend dev-desktop dev-desktop-v2 dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps
 
 require-lan-ip:
 	@test -n "$(LAN_IP)" || { echo "ERROR: could not auto-detect LAN IP. Re-run with LAN_IP=<your-ip>, e.g. make dev-mobile LAN_IP=192.168.1.42"; exit 1; }
@@ -47,6 +48,11 @@ dev-backend: dev-infra
 # URL in desktop/.env (process env wins over .env files in Vite).
 dev-desktop:
 	cd desktop && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run dev
+
+# WAB-238: the Svelte + Tauri desktop. Same IS_DEV isolation (twozero-dev.db,
+# blobs-dev) and the same local API as dev-desktop.
+dev-desktop-v2:
+	cd desktop/v2 && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
 
 dev-mobile: require-lan-ip
 	cd mobile && EXPO_PUBLIC_IS_DEV=true EXPO_PUBLIC_API_URL=http://$(LAN_IP):8080 npm run start

@@ -4,7 +4,7 @@
 // themselves (`pretypecheck` / `pretest` / `pretest:e2e` / `prebuild`).
 //
 // A git worktree has no node_modules. Instead of reinstalling, symlink the
-// main checkout's `desktop/`, `shared/graph/` and `mobile/` node_modules
+// main checkout's `desktop/`, `desktop/v2/`, `shared/graph/` and `mobile/` node_modules
 // (same lockfile + host, better-sqlite3 already rebuilt for Electron there),
 // plus a root `node_modules` -> `desktop/node_modules` so specs under
 // `tests/` resolve `@playwright/test`. Idempotent; skips dirs that already
@@ -53,7 +53,7 @@ function link(target, source, label) {
 }
 
 const main = mainWorktree()
-for (const d of ['desktop', 'shared/graph', 'mobile']) {
+for (const d of ['desktop', 'desktop/v2', 'shared/graph', 'mobile']) {
   link(join(root, d, 'node_modules'), join(main, d, 'node_modules'), d)
 }
 link(join(root, 'node_modules'), join(root, 'desktop', 'node_modules'), 'root')
