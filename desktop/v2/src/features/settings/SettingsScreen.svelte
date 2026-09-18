@@ -77,7 +77,7 @@
         </div>
       {/each}
     </div>
-    <div class="knowledge-vault"><span>TwoZero</span><SyncStatus compact /></div>
+    <div class="knowledge-vault"><span>twozerov2</span><SyncStatus compact /></div>
   </aside>
   <div class="knowledge-main">
     <div class="knowledge-tab-bar" data-tauri-drag-region>

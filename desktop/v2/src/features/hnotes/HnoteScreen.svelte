@@ -61,7 +61,7 @@
           </div>
         {/each}
       </div>
-      <div class="knowledge-vault"><span>TwoZero</span><SyncStatus compact /></div>
+      <div class="knowledge-vault"><span>twozerov2</span><SyncStatus compact /></div>
     </aside>
   {/if}
   <div class="knowledge-main">

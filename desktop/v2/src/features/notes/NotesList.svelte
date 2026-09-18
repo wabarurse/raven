@@ -154,7 +154,7 @@
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
-  <div class="knowledge-vault"><span>TwoZero</span><SyncStatus compact /><button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button></div>
+  <div class="knowledge-vault"><span>twozerov2</span><SyncStatus compact /><button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button></div>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if moving}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (moving = null)}>
