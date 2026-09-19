@@ -9,7 +9,7 @@
 #   make dev-desktop    # Electron against local DB + localhost API
 #   make dev-desktop-v2 # v2 desktop (Svelte + Tauri) against the real server (desktop/.env)
 #   make dev-desktop-v2-local # v2 against the local stack (IS_DEV, localhost API)
-#   make dev-mobile     # Expo against local DB + LAN-IP API
+#   make dev-mobile     # Capacitor iOS app (simulator/device) against local DB + LAN-IP API
 #   make dev-down       # stop infra (keeps data)   / dev-reset wipes it
 #   make link-deps      # worktree: symlink node_modules from the main checkout
 #   make link-agents    # repair the AGENTS.md -> CLAUDE.md symlink
@@ -62,8 +62,10 @@ dev-desktop-v2-local:
 	cd desktop/v2 && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
 
 
+# WAB-243: the Capacitor app. The API URL and IS_DEV are baked in by `vite build`
+# (VITE_*), then `cap run ios` syncs, builds and launches it (it asks for a target).
 dev-mobile: require-lan-ip
-	cd mobile && EXPO_PUBLIC_IS_DEV=true EXPO_PUBLIC_API_URL=http://$(LAN_IP):8080 npm run start
+	cd mobile && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios
 
 # Run everything in one terminal; Ctrl-C tears down the child processes.
 # (Infra stays up so restarts are fast — use `make dev-down` to stop it.)
@@ -72,7 +74,7 @@ dev: require-lan-ip dev-infra
 	@trap 'kill 0' INT TERM; \
 	( cd backend && $(DEV_BACKEND) go run ./cmd/api/main.go ) & \
 	( cd desktop && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run dev ) & \
-	( cd mobile && EXPO_PUBLIC_IS_DEV=true EXPO_PUBLIC_API_URL=http://$(LAN_IP):8080 npm run start ) & \
+	( cd mobile && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios ) & \
 	wait
 
 dev-down:

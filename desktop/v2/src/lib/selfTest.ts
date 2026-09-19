@@ -3,8 +3,8 @@
 // Loaded on demand, never in a normal launch.
 import { invoke } from '@tauri-apps/api/core'
 import { getSql } from '@notes-engine/local/adapter'
-import { apiBaseUrl } from './config'
-import type { Bridge } from './platform'
+import { apiBaseUrl } from '@ui/lib/config'
+import type { Bridge } from '@ui/lib/platform'
 
 /** `optional` checks are reported but never fail the run (the server may be down). */
 type Check = { name: string; ok: boolean; detail?: string; optional?: boolean }

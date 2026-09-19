@@ -4,7 +4,7 @@ import type { SqlAdapter } from './adapter'
 /**
  * Local mirror schema. Bumping the array runs every migration whose index is
  * >= the DB's stored user_version (SQLite PRAGMA — identical semantics on
- * expo-sqlite and better-sqlite3).
+ * every platform's SQLite).
  *
  * Every synced row carries client-generated UUID `id`, `updated_at`, and a
  * boolean `is_deleted` (the server maps it to/from its `deleted_at` column).

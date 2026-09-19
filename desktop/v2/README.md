@@ -49,15 +49,18 @@ From the repo root: `npm run check:v2` (first three) and `npm run test:e2e:v2`.
 | `src/main/pdf.ts` `printToPDF` | `src-tauri/src/pdf.rs`: hidden webview → AppKit print-to-file (A4) |
 | `src/main/deepLink.ts`, single-instance lock | `src-tauri/src/deep_link.rs` + deep-link / single-instance plugins |
 | `src/main/headless.ts` | `src-tauri/src/headless.rs` (`TWOZERO_HEADLESS`) |
-| preload bridge (`window.sync`, …) | `src/lib/platform.ts` (typed `invoke`) |
-| React + TanStack Query | Svelte 5 runes + `src/lib/query.svelte.ts` |
+| preload bridge (`window.sync`, …) | `src/lib/tauriBridge.ts` (typed `invoke`), implementing the shared `Bridge` |
+| React + TanStack Query | Svelte 5 runes + `shared/ui/src/lib/query.svelte.ts` |
 
-The framework-free code is reused, never forked: the shared engines in `shared/`
+The screens, components and data layer live in `shared/ui` (WAB-243), shared with the
+Capacitor mobile app; this package holds the desktop shell (`src/App.svelte`, `src/main.ts`)
+and the Tauri bridge. The framework-free code is reused, never forked: the shared engines in `shared/`
 (sync, repo, knowledge index, workspace, CodeMirror extensions) and the plain-TypeScript
 editor/attachment modules of v1 (`@v1/…` → `desktop/src/renderer/src`). `vite.config.ts`
 pins every package those files import to this app's `node_modules`, resolves the bare
 `@notes-engine` barrel to the React-free `src/lib/notesEngine.ts`, and stubs React for
-strata-editor's unused wrapper. Dependency versions shared with v1 are pinned exactly.
+strata-editor's unused wrapper (those rules are `shared/ui/vite.ts`, used by both apps).
+Dependency versions shared with v1 are pinned exactly.
 
 ## Tests
 

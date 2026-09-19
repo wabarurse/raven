@@ -19,7 +19,7 @@ function endpointId(end: string | number | { id?: string | number } | undefined)
 
 /**
  * The core web force-directed graph. Runs in any DOM environment: rendered
- * directly by the Electron/web wrapper and bundled into the WebView for RN.
+ * directly by the Electron/web wrapper (desktop v1).
  */
 export function ForceGraph({
   nodes,

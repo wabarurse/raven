@@ -2,17 +2,17 @@
   // One Obsidian-style shell for every screen: the ribbon, then the screen's
   // own panes (explorer / list, tab bar, content, status bar).
   // Global keys: ⌥Space / ⌘K spotlight.
-  import AppSidebar from './components/AppSidebar.svelte'
-  import AttachmentScreen from './components/AttachmentScreen.svelte'
-  import ErrorFallback from './components/ErrorFallback.svelte'
-  import Spotlight from './components/Spotlight.svelte'
-  import Toaster from './components/Toaster.svelte'
-  import GraphScreen from './features/graph/GraphScreen.svelte'
-  import HnoteScreen from './features/hnotes/HnoteScreen.svelte'
-  import NoteScreen from './features/notes/NoteScreen.svelte'
-  import SettingsScreen from './features/settings/SettingsScreen.svelte'
-  import { app } from './lib/appState.svelte'
-  import { useDeepLinks } from './lib/deepLink.svelte'
+  import AppSidebar from '@ui/components/AppSidebar.svelte'
+  import AttachmentScreen from '@ui/components/AttachmentScreen.svelte'
+  import ErrorFallback from '@ui/components/ErrorFallback.svelte'
+  import Spotlight from '@ui/components/Spotlight.svelte'
+  import Toaster from '@ui/components/Toaster.svelte'
+  import GraphScreen from '@ui/features/graph/GraphScreen.svelte'
+  import HnoteScreen from '@ui/features/hnotes/HnoteScreen.svelte'
+  import NoteScreen from '@ui/features/notes/NoteScreen.svelte'
+  import SettingsScreen from '@ui/features/settings/SettingsScreen.svelte'
+  import { app } from '@ui/lib/appState.svelte'
+  import { useDeepLinks } from '@ui/lib/deepLink.svelte'
 
   useDeepLinks()
 

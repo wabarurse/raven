@@ -1,14 +1,5 @@
 {
   "name": "graph",
   "private": true,
-  "main": "src/index.ts",
-  "scripts": {
-    "build:html": "node build/bundle.mjs"
-  },
-  "devDependencies": {
-    "esbuild": "^0.25.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "react-force-graph-2d": "^1.27.0"
-  }
+  "main": "src/index.ts"
 }

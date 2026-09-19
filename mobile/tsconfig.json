@@ -1,68 +1,91 @@
 {
-  "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
-    "ignoreDeprecations": "6.0",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "types": [
+      "vite/client",
+      "node"
+    ],
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./src/*"
+      "@mobile/*": [
+        "src/*"
       ],
-      "@/assets/*": [
-        "./assets/*"
+      "@ui/*": [
+        "../shared/ui/src/*"
       ],
       "@notes-engine": [
-        "../shared/notesEngine/src/index.ts"
+        "../shared/ui/src/lib/notesEngine.ts"
+      ],
+      "@v1/*": [
+        "../desktop/src/renderer/src/*"
       ],
       "@notes-engine/*": [
         "../shared/notesEngine/src/*"
       ],
-      "@hnote-engine": [
-        "../shared/hnoteEngine/src/index.ts"
-      ],
-      "@hnote-engine/*": [
-        "../shared/hnoteEngine/src/*"
-      ],
-      "@graph": [
-        "../shared/graph/src/Graph.native.tsx"
-      ],
       "@graph/*": [
         "../shared/graph/src/*"
       ],
-      "react": ["./node_modules/@types/react"],
-      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
-      "react-native": ["./node_modules/react-native"],
-      "react-native-safe-area-context": ["./node_modules/react-native-safe-area-context"],
-      "react-native-webview": ["./node_modules/react-native-webview"],
-      "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
-      "expo": ["./node_modules/expo"],
-      "expo/fetch": ["./node_modules/expo/fetch"],
-      "expo-crypto": ["./node_modules/expo-crypto"],
-      "expo-document-picker": ["./node_modules/expo-document-picker"],
-      "expo-file-system": ["./node_modules/expo-file-system"],
-      "expo-image-picker": ["./node_modules/expo-image-picker"],
-      "expo-router": ["./node_modules/expo-router"],
-      "expo-sharing": ["./node_modules/expo-sharing"],
-      "expo-sqlite": ["./node_modules/expo-sqlite"],
-    }
+      "react": [
+        "../shared/ui/src/lib/stubs/react.ts"
+      ],
+      "react/jsx-runtime": [
+        "../shared/ui/src/lib/stubs/react.ts"
+      ],
+      "sonner": [
+        "../shared/ui/src/lib/toast.svelte.ts"
+      ],
+      "strata-editor": [
+        "node_modules/strata-editor"
+      ],
+      "@codemirror/*": [
+        "node_modules/@codemirror/*"
+      ],
+      "@lezer/*": [
+        "node_modules/@lezer/*"
+      ],
+      "svelte": [
+        "node_modules/svelte"
+      ],
+      "@lucide/svelte": [
+        "node_modules/@lucide/svelte"
+      ],
+      "force-graph": [
+        "node_modules/force-graph"
+      ],
+      "vitest": [
+        "node_modules/vitest"
+      ]
+    },
+    "noImplicitAny": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    ".expo/types/**/*.ts",
-    "expo-env.d.ts",
-    "../shared/notesEngine/src/**/*",
-    "../shared/hnoteEngine/src/**/*",
-    "../shared/graph/src/**/*"
-  ],
-  "exclude": [
-    "../shared/notesEngine/src/NotesEngine.tsx",
-    "../shared/notesEngine/src/simpleSearchPanel.ts",
-    "../shared/notesEngine/src/fileEmbedExtension.ts",
-    "../shared/notesEngine/src/fileEmbedPreviewExtension.ts",
-    "../shared/graph/src/index.ts",
-    "../shared/graph/src/Graph.tsx",
-    "../shared/graph/src/core/ForceGraph.tsx",
-    "../shared/graph/src/core/webEntry.tsx"
+    "src/**/*.ts",
+    "src/**/*.svelte",
+    "../shared/ui/src/**/*.ts",
+    "../shared/ui/src/**/*.svelte",
+    "e2e/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "capacitor.config.ts",
+    "scripts/**/*.mjs"
   ]
 }

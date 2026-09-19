@@ -1,0 +1,111 @@
+// `--twozero-self-test` (a launch argument; see scripts/ios.mjs): run inside
+// the real app on the simulator, check each native seam the Playwright
+// harness can only imitate, write Documents/self-test.json, and log it.
+// Loaded on demand, never in a normal launch.
+import { getSql } from '@notes-engine/local/adapter'
+import { apiBaseUrl } from '@ui/lib/config'
+import type { Bridge } from '@ui/lib/platform'
+import { hnoteStore } from '@mobile/hnotes/store'
+import * as repo from '@mobile/hnotes/repo'
+import { cacheUrl, fileUrl, webUrl } from './files'
+import { hnoteCanvas, twozeroNative } from './native'
+
+/** `optional` checks are reported but never fail the run (the server may be down). */
+type Check = { name: string; ok: boolean; detail?: string; optional?: boolean }
+
+export async function runSelfTest(bridge: Bridge): Promise<void> {
+  const checks: Check[] = []
+  const check = async (name: string, fn: () => Promise<string | void>, optional = false) => {
+    try { checks.push({ name, ok: true, detail: (await fn()) ?? undefined, optional }) } catch (error) { checks.push({ name, ok: false, detail: String(error), optional }) }
+  }
+  const expect = (cond: boolean, message: string) => { if (!cond) throw new Error(message) }
+  const native = twozeroNative()
+  const canvas = hnoteCanvas()
+
+  await check('notes schema migrated', async () => {
+    const names = (await bridge.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).map((t) => t.name)
+    expect(names.includes('notes') && names.includes('files') && names.includes('sync_state'), 'tables: ' + names.join(','))
+    return names.join(',')
+  })
+  await check('sql roundtrip + batch + integer binding', async () => {
+    await getSql().batch([
+      { sql: 'INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', params: ['self-test', 'one'] },
+      { sql: 'UPDATE sync_state SET value = ? WHERE key = ?', params: ['two', 'self-test'] },
+    ])
+    const row = await bridge.db.get<{ value: string; n: number; r: number }>("SELECT value, typeof(?) AS n, ? AS r FROM sync_state WHERE key = ?", [7, 1.5, 'self-test'])
+    expect(row?.value === 'two' && (row.n as unknown) === 'integer' && row.r === 1.5, 'got ' + JSON.stringify(row))
+  })
+  const bytes = new Uint8Array(256).map((_, i) => i)
+  const rel = 'files/self test/original.bin'
+  await check('blob raw bytes', async () => {
+    await bridge.blob.writeBytes(rel, bytes)
+    expect(await bridge.blob.has(rel), 'has() false after write')
+    const back = await bridge.blob.readBytes(rel)
+    expect(!!back && back.length === 256 && back.every((b, i) => b === i), 'read back differs')
+  })
+  await check('blob served to the webview', async () => {
+    const url = bridge.blob.localUri(rel)
+    const res = await fetch(url)
+    const got = new Uint8Array(await res.arrayBuffer())
+    expect(res.ok && got.length === 256 && got[255] === 255, `${url} → ${res.status} ${got.length}`)
+    return url
+  })
+  await check('blob remove', async () => {
+    await bridge.blob.remove(rel)
+    expect(!(await bridge.blob.has(rel)), 'still there')
+  })
+  await check('note PDF export (paginated)', async () => {
+    const html = '<html><body>' + Array.from({ length: 120 }, (_, i) => `<p>Self-test line ${i}</p>`).join('') + '</body></html>'
+    const result = await native.exportPdf({ html, fileName: 'self-test.pdf', share: false })
+    expect(result.ok && !!result.url, JSON.stringify(result))
+    const pages = await canvas.rasterizePdf({ path: result.url!, outputDir: cacheUrl('self-test-pdf'), dpi: 20 })
+    expect(pages.pageCount >= 2, 'pages: ' + pages.pageCount)
+    await native.fileRemove({ url: result.url! })
+    await native.fileRemove({ url: cacheUrl('self-test-pdf') })
+    return pages.pageCount + ' pages'
+  })
+  await check('hnote store migrated + transaction', async () => {
+    const { sql } = hnoteStore()
+    const version = (await sql.get<{ user_version: number }>('PRAGMA user_version'))?.user_version
+    expect(version === 3, 'user_version ' + version)
+    await sql.tx(async (tx) => { await tx.run("INSERT INTO sync_state (key, value) VALUES ('self-test', '1') ON CONFLICT(key) DO UPDATE SET value = '1'") }).catch(() => {})
+    await sql.tx(async (tx) => { await tx.run("UPDATE sync_state SET value = '2' WHERE key = 'self-test'"); throw new Error('rollback') }).catch(() => {})
+    const row = await sql.get<{ value: string }>("SELECT value FROM sync_state WHERE key = 'self-test'")
+    expect(row?.value === '1', 'rollback lost: ' + JSON.stringify(row))
+  })
+  await check('PencilKit canvas: mount, export, save, compose PDF', async () => {
+    const hnote = await repo.createHnote({ title: 'Self-test' })
+    try {
+      const page = await repo.createPage(hnote.id, undefined, 'grid')
+      await canvas.mount({ rect: { x: 0, y: 0, width: 320, height: 400 }, pages: [{ id: page.id, drawingUrl: '', backgroundUrl: '', template: 'grid', images: [] }], tool: 'pen', color: '#000000', strokeWidth: 5 })
+      await new Promise((r) => setTimeout(r, 500))
+      const drawing = cacheUrl('self-test-drawing.bin'), preview = cacheUrl('self-test-preview.png')
+      await canvas.exportDrawingToFile({ pageId: page.id, path: drawing })
+      await canvas.exportPreviewToFile({ pageId: page.id, scale: 1, path: preview })
+      await repo.savePageDrawing(page.id, drawing, preview)
+      const [saved] = await repo.listPages(hnote.id)
+      expect(!!saved.previewUrl && !!saved.drawingUrl, 'not saved: ' + JSON.stringify(saved))
+      const img = await fetch(webUrl(saved.previewUrl!))
+      expect(img.ok && (await img.arrayBuffer()).byteLength > 0, 'preview not served: ' + img.status)
+      const pdf = await canvas.exportPagesToPdf({ pages: [{ previewPath: fileUrl(`hnotes/${hnote.id}/pages/${page.id}/preview.png`), backgroundPath: '' }], outputPath: cacheUrl('self-test-pages.pdf') })
+      const composed = await canvas.rasterizePdf({ path: pdf.url, outputDir: cacheUrl('self-test-pages'), dpi: 20 })
+      expect(composed.pageCount === 1, 'composed pages ' + composed.pageCount)
+      await native.fileRemove({ url: pdf.url })
+      await native.fileRemove({ url: cacheUrl('self-test-pages') })
+    } finally {
+      await canvas.unmount().catch(() => {})
+      await repo.deleteHnote(hnote.id)
+      await hnoteStore().sql.run("DELETE FROM tombstones WHERE id = ?", [hnote.id])
+    }
+  })
+  await check('server reachable from the webview (/health)', async () => {
+    const res = await fetch(apiBaseUrl() + '/health')
+    expect(res.ok, `${apiBaseUrl()} → ${res.status}`)
+    return apiBaseUrl()
+  }, true)
+
+  const ok = checks.every((c) => c.ok || c.optional)
+  const json = JSON.stringify({ ok, checks }, null, 2)
+  console.log('[self-test] ' + json)
+  await native.writeReport({ json })
+}

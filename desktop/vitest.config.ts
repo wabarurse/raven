@@ -56,9 +56,11 @@ export default defineConfig({
       '**/.worktrees/**',
       '**/ios/**',
       '**/e2e/**',
-      // desktop/v2 (Svelte + Tauri) has its own vitest config and runner.
+      // The Svelte apps have their own vitest configs and runners: desktop/v2
+      // (which also runs shared/ui's tests) and mobile (Capacitor).
       'desktop/v2/**',
-      '**/*.native.test.{ts,tsx}',
+      'shared/ui/**',
+      'mobile/**',
     ],
   },
 })

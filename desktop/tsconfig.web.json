@@ -6,38 +6,58 @@
     "../shared/hnoteEngine/src/**/*",
     "../shared/graph/src/**/*"
   ],
-  "exclude": [
-    "../shared/graph/src/Graph.native.tsx",
-    "../shared/hnoteEngine/src/**/*.native.ts",
-    "../shared/hnoteEngine/src/**/*.native.tsx",
-    "../shared/hnoteEngine/src/HnoteGroundView.tsx",
-    "../shared/hnoteEngine/src/local/**/*",
-    "../shared/hnoteEngine/src/sync/push.ts",
-    "../shared/hnoteEngine/src/sync/hydrate.ts",
-    "../shared/hnoteEngine/src/sync/scheduler.ts",
-    "../shared/hnoteEngine/src/pageManager/**/*",
-    "../shared/hnoteEngine/src/nativeModule.ts"
-  ],
   "compilerOptions": {
     "composite": true,
     "baseUrl": ".",
-    "types": ["vite/client"],
+    "types": [
+      "vite/client"
+    ],
     "paths": {
-      "@renderer/*": ["src/renderer/src/*"],
-      "@/*": ["src/renderer/src/*"],
-      "@notes-engine": ["../shared/notesEngine/src/index.ts"],
-      "@notes-engine/*": ["../shared/notesEngine/src/*"],
-      "@hnote-engine": ["../shared/hnoteEngine/src/index.ts"],
-      "@hnote-engine/*": ["../shared/hnoteEngine/src/*"],
-      "@graph": ["../shared/graph/src/index.ts"],
-      "@graph/*": ["../shared/graph/src/*"],
-      "react": ["node_modules/@types/react"],
-      "react/jsx-runtime": ["node_modules/@types/react/jsx-runtime"],
-      "@tanstack/react-query": ["node_modules/@tanstack/react-query"],
-      "strata-editor": ["node_modules/strata-editor"],
-      "@codemirror/*": ["node_modules/@codemirror/*"],
-      "vitest": ["node_modules/vitest"],
-      "@lezer/*": ["node_modules/@lezer/*"]
+      "@renderer/*": [
+        "src/renderer/src/*"
+      ],
+      "@/*": [
+        "src/renderer/src/*"
+      ],
+      "@notes-engine": [
+        "../shared/notesEngine/src/index.ts"
+      ],
+      "@notes-engine/*": [
+        "../shared/notesEngine/src/*"
+      ],
+      "@hnote-engine": [
+        "../shared/hnoteEngine/src/index.ts"
+      ],
+      "@hnote-engine/*": [
+        "../shared/hnoteEngine/src/*"
+      ],
+      "@graph": [
+        "../shared/graph/src/index.ts"
+      ],
+      "@graph/*": [
+        "../shared/graph/src/*"
+      ],
+      "react": [
+        "node_modules/@types/react"
+      ],
+      "react/jsx-runtime": [
+        "node_modules/@types/react/jsx-runtime"
+      ],
+      "@tanstack/react-query": [
+        "node_modules/@tanstack/react-query"
+      ],
+      "strata-editor": [
+        "node_modules/strata-editor"
+      ],
+      "@codemirror/*": [
+        "node_modules/@codemirror/*"
+      ],
+      "vitest": [
+        "node_modules/vitest"
+      ],
+      "@lezer/*": [
+        "node_modules/@lezer/*"
+      ]
     }
   }
 }

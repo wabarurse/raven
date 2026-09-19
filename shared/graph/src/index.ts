@@ -1,13 +1,11 @@
-// Unified public API. Metro resolves `./Graph` to Graph.native.tsx on mobile
-// (WebView) and Vite/desktop-tsc resolve it to Graph.tsx (direct render).
+// Public API: the React graph for desktop v1 (Graph.tsx) plus the
+// framework-free model/degree/cohesion helpers every app shares.
 export { Graph } from './Graph'
 export type {
   GraphNode,
   GraphLink,
   GraphProps,
   NodeType,
-  GraphInboundMessage,
-  GraphOutboundMessage,
 } from './types'
 export { NODE_SYMBOLS, DEFAULT_SYMBOL, symbolFor } from './core/symbols'
 export type { NodeShape, NodeSymbol } from './core/symbols'
