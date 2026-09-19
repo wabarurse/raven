@@ -64,9 +64,9 @@
 
 <div class="mobile-screen mobile-safe-top mobile-file">
   <div bind:this={chrome}>
-    <header class="mobile-note-header">
-      <button type="button" class="mobile-text-button" aria-label="Back to notes" onclick={() => nav.back()}><ChevronLeft size={18} />Notes</button>
-      <span class="mobile-note-title">{file?.name ?? 'Attachment'}</span>
+    <header class="mobile-header">
+      <button type="button" class="mobile-text-button" aria-label="Back to notes" onclick={() => nav.back()}><ChevronLeft size={20} />Notes</button>
+      <span class="mobile-header-title">{file?.name ?? 'Attachment'}</span>
       <button type="button" class="mobile-text-button" aria-label="Rename attachment" onclick={() => { name = file?.name ?? ''; editing = true }}>Rename</button>
     </header>
     {#if editing}

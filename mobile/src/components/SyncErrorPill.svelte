@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The Expo app's floating SyncStatusPill: only visible when a sync failed,
-  // pinned above the tab bar; tapping retries. (Lists show the inline shared
-  // SyncStatus in their footer.)
+  // A floating "Retry sync" pill, only when a sync failed, on screens without
+  // a list footer (a note, an attachment, a notebook) — under their header.
+  // Tapping retries. The list screens show the same state in their footer.
   import { getSyncStatus, subscribeSyncStatus, syncNow } from '@notes-engine'
 
   let status = $state(getSyncStatus())

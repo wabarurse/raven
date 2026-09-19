@@ -1,6 +1,5 @@
-// Attachments on the phone: the Expo app's Photo / File / Reuse attachment
-// actions and its file screen (app/files/[id].tsx), now on the shared
-// attachment viewer. Ports the assertions of v1's "mobile attachment bridge"
+// Attachments on the phone: Photo / File from the formatting bar or the note's
+// actions, and the file screen, on the shared attachment viewer. Ports the assertions of v1's "mobile attachment bridge"
 // spec (desktop/e2e/attachments.spec.ts, which drove the old WebView bundle).
 import { expect, test } from '@playwright/test'
 import { closeBrowser, fixture, launch, noteContent, seedNotes, type App } from './harness'
@@ -10,7 +9,7 @@ test.beforeEach(async () => { app = await launch() })
 test.afterEach(async () => { await app.close() })
 test.afterAll(closeBrowser)
 
-test('Photo and File import into the note offline, then reuse, open, search, copy page links, share and rename', async () => {
+test('Photo and File import into the note offline, then open, search, copy page links, share and rename', async () => {
   const { page } = app
   // "Offline": the backend is unreachable; bytes can only come from the device's blob store.
   await page.route(app.api.url + '/**', (route) => route.abort())
@@ -22,17 +21,19 @@ test('Photo and File import into the note offline, then reuse, open, search, cop
   // Photo: the formatting bar's attach button → "Photo" → the system photo picker (image/*).
   const photo = page.waitForEvent('filechooser')
   await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Attach file' }).click()
-  await page.getByRole('dialog', { name: 'Attach to note' }).getByRole('button', { name: 'Photo', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'Photo', exact: true }).click()
   const photoChooser = await photo
   expect(await photoChooser.element().getAttribute('accept')).toBe('image/*')
   await photoChooser.setFiles(fixture('attachment.png'))
   await expect(page.locator('.attachment-image')).toHaveAttribute('data-ready', 'true')
   await expect.poll(() => page.locator('.attachment-image img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1200)
 
-  // File: the actions menu → "File" → Files (PDFs and images).
+  // File: the actions sheet → "Attach photo or file" → "File" → Files (PDFs and images).
   const file = page.waitForEvent('filechooser')
+  await page.locator('.mobile-header').getByRole('button', { name: 'Dismiss keyboard' }).click()
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await page.getByRole('button', { name: 'File', exact: true }).click()
+  await page.getByRole('button', { name: 'Attach photo or file' }).click()
+  await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'File', exact: true }).click()
   const fileChooser = await file
   expect(await fileChooser.element().getAttribute('accept')).toBe('application/pdf,image/*')
   await fileChooser.setFiles(fixture('attachment.pdf'))
@@ -43,19 +44,11 @@ test('Photo and File import into the note offline, then reuse, open, search, cop
   expect(files.map((f) => f.name)).toEqual(['attachment.pdf', 'attachment.png'])
   expect(app.native.list('files').some((path) => path.endsWith('original.pdf') || path.includes(files[0].id))).toBe(true)
 
-  // Reuse attachment: the catalog inserts another embed of the same file.
-  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await page.getByRole('button', { name: 'Reuse attachment', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Search attachments' }).fill('png')
-  await page.getByRole('button', { name: 'Insert attachment attachment.png', exact: true }).click()
-  await expect(page.locator('.attachment-image[data-ready="true"]')).toHaveCount(2)
-
   // The file screen: open the PDF from the Notes list's attachment catalog.
-  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await page.getByRole('button', { name: 'All features', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to notes' }).click()
   await page.getByRole('button', { name: 'Attachments', exact: true }).click()
   await page.getByRole('button', { name: 'Open attachment attachment.pdf', exact: true }).click()
-  await expect(page.locator('.mobile-file .mobile-note-title')).toHaveText('attachment.pdf')
+  await expect(page.locator('.mobile-file .mobile-header-title')).toHaveText('attachment.pdf')
   const dialog = page.getByRole('dialog', { name: 'PDF preview' })
   await expect(dialog.locator('.attachment-pdf')).toHaveAttribute('data-ready', 'true')
   await expect(dialog.locator('[data-page="2"] .textLayer')).toContainText('aurora-on-page-2')
@@ -78,7 +71,7 @@ test('Photo and File import into the note offline, then reuse, open, search, cop
   await page.getByRole('button', { name: 'Rename attachment' }).click()
   await page.getByRole('textbox', { name: 'Attachment name' }).fill('Quarterly report.pdf')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.locator('.mobile-file .mobile-note-title')).toHaveText('Quarterly report.pdf')
+  await expect(page.locator('.mobile-file .mobile-header-title')).toHaveText('Quarterly report.pdf')
   await expect.poll(() => page.evaluate(async (id) => (await window.sync.db.all<{ name: string }>('SELECT name FROM files WHERE id = ?', [id]))[0]?.name, files[0].id)).toBe('Quarterly report.pdf')
   await page.getByRole('button', { name: 'Back to notes' }).click()
   await expect(page.getByRole('dialog', { name: 'PDF preview' })).toHaveCount(0)
@@ -98,14 +91,14 @@ test('heading links: the picker inserts section links and they open at the headi
   await expect(page.getByRole('option', { name: /Create new note/ })).toHaveCount(0)
   await page.getByRole('option', { name: /Project#Plan/ }).click()
   await expect.poll(() => noteContent(app, 'src')).toMatch(/^\[\[Project#Plan\]\]/)
-  await page.locator('.mobile-note-header').getByRole('button', { name: 'Dismiss keyboard' }).click()
+  await page.locator('.mobile-header').getByRole('button', { name: 'Dismiss keyboard' }).click()
   await page.getByRole('button', { name: 'Reading view', exact: true }).click()
   await page.locator('[data-note-target="Project#Absent"]').click()
   await expect(page.getByRole('alert').filter({ hasText: 'Section “Absent” was not found' })).toBeVisible()
   const link = page.locator('[data-note-target="Project#Plan"]')
   await expect(link).toHaveText('Project › Plan')
   await link.click()
-  await expect(page.getByRole('button', { name: 'Find or switch notes' })).toHaveText('Project')
+  await expect(page.locator('.notes-editor .cm-content').first()).toContainText('Second.')
   // The note opened at the heading, not at the top.
   await expect.poll(() => page.locator('.notes-editor .cm-scroller').first().evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
   expect(app.errors).toEqual([])

@@ -53,6 +53,8 @@ export type SurfaceProps = {
   title?: string
   onRename?: (title: string) => void
   onError: (message: string) => void
+  /** Heading/list folding and its gutter (default on; the phone leaves it off). */
+  folding?: boolean
 }
 
 export const editorCommands = {
@@ -228,7 +230,7 @@ export class EditorSurface {
       closeBrackets(), mathExtension(),
       referenceDecorations(() => this.index, () => this.props.noteId),
       this.modeExtras.of(this.viewModeExtensions(this.props.mode)),
-      codeFolding(), foldGutter(),
+      ...(this.props.folding === false ? [] : [codeFolding(), foldGutter()]),
       search({ top: true }),
       Prec.high(keymap.of([...formattingKeymap, ...taskListKeymap, ...closeBracketsKeymap, ...searchKeymap, ...foldKeymap, ...noteSelectAllKeymap,
         { key: 'Escape', run: exitCodeBlock }, { key: 'Mod-Enter', run: exitCodeBlock },

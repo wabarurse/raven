@@ -1,14 +1,13 @@
 <script lang="ts">
   // One handwritten notebook — port of the Expo app's HnoteEngine.native.tsx.
   // The drawing surface is the native PencilKit view (HnoteCanvas plugin)
-  // laid over `host`; everything around it is Svelte: title, page counter,
-  // save state, link picker, tools, colours, widths, undo/redo, PDF import,
-  // images, page templates, the page manager and PDF export. Drawings save
-  // locally (debounced) and sync later.
+  // laid over `host`; everything around it is Svelte: title and save state,
+  // then two toolbar rows — tools, undo/redo and "⋯" (import PDF, add image,
+  // page template, pages, export PDF); colours, widths and the page counter.
+  // Drawings save locally (debounced) and sync automatically.
   import { onDestroy, onMount, tick } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
-  import { ChevronLeft } from '@lucide/svelte'
-  import LinkPicker from '@ui/components/LinkPicker.svelte'
+  import { ChevronLeft, Ellipsis, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
   import { toast } from '@ui/lib/toast.svelte'
   import PageManager from '../components/PageManager.svelte'
   import { actionSheet, confirmDestructive } from '../lib/actionSheet.svelte'
@@ -35,7 +34,6 @@
   let saveError = $state<string | null>(null)
   let editingTitle = $state(false)
   let titleDraft = $state('')
-  let linking = $state(false)
   let managing = $state(false)
   let exporting = $state(false)
   let host: HTMLDivElement | undefined = $state()
@@ -56,7 +54,7 @@
     template: p.template ?? 'blank',
     images: p.images.map(({ id, url, x, y, width, height, rotation }) => ({ id, url, x, y, width, height, rotation })),
   })))
-  const hidden = $derived(linking || managing || editingTitle || !!actionSheet.current)
+  const hidden = $derived(managing || editingTitle || !!actionSheet.current)
 
   function rect() {
     const box = host!.getBoundingClientRect()
@@ -226,6 +224,15 @@
     if (await confirmDestructive('Delete Page', 'Delete this page? This cannot be undone.', 'Delete')) deletePage.mutate(pageId)
   }
 
+  async function more() {
+    const index = await actionSheet.choose(undefined, [{ text: 'Import PDF' }, { text: 'Add image' }, { text: 'Page template' }, { text: 'Pages' }, { text: exporting ? 'Exporting…' : 'Export PDF', disabled: exporting }])
+    if (index === 0) pdfInput?.click()
+    else if (index === 1) imageInput?.click()
+    else if (index === 2) void pickTemplate()
+    else if (index === 3) managing = true
+    else if (index === 4) void exportPdf()
+  }
+
   async function pickTemplate() {
     if (!activePageId) return
     const pageId = activePageId
@@ -254,47 +261,36 @@
 <input bind:this={imageInput} type="file" aria-label="Choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
 
 <div class="mobile-screen mobile-safe-top mobile-hnote">
-  <header class="mobile-note-header">
-    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={18} />Handwritten</button>
+  <header class="mobile-header">
+    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />Handwritten</button>
     {#if editingTitle}
       <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
     {:else}
-      <button type="button" class="mobile-note-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
+      <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
     {/if}
+    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving.size ? 'Saving…' : 'Saved'}</span>
   </header>
+  {#if saveError}<p role="alert" class="mobile-error">{saveError}</p>{/if}
   <div class="mobile-hnote-toolbar">
     <div class="mobile-hnote-row">
-      {#if pageCount}<span class="mobile-muted mobile-grow">Page {activePageIndex + 1} of {pageCount}</span>{:else}<span class="mobile-grow"></span>{/if}
-      <span class="mobile-muted" class:mobile-error-text={!!saveError} role="status">{saveError ?? (saving.size ? 'Saving…' : 'Saved')}</span>
-      <button type="button" class="mobile-chip" onclick={() => (linking = true)}>Link...</button>
+      {#each [['pen', 'Pen', Pen], ['eraser', 'Eraser', Eraser], ['lasso', 'Lasso', Lasso]] as const as [value, label, Icon] (value)}
+        <button type="button" class="mobile-tool" aria-label={label} aria-pressed={tool === value} onclick={() => (tool = value)}><Icon size={19} /></button>
+      {/each}
+      <span class="mobile-grow"></span>
+      <button type="button" class="mobile-tool" aria-label="Undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="Redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
     </div>
-    <div class="mobile-hnote-row mobile-scroll-row">
-      <div class="mobile-tool-group">
-        {#each [['pen', '✏️ Pen'], ['eraser', '⌫ Eraser'], ['lasso', '◯ Lasso']] as const as [value, label] (value)}
-          <button type="button" class="mobile-chip" aria-pressed={tool === value} onclick={() => (tool = value)}>{label}</button>
-        {/each}
-      </div>
-      <div class="mobile-tool-group">
-        {#each COLORS as c (c.hex)}
-          <button type="button" class="mobile-swatch" aria-label={c.label} aria-pressed={color === c.hex} style="background: {c.hex}" onclick={() => (color = c.hex)}></button>
-        {/each}
-      </div>
-      <div class="mobile-tool-group">
-        {#each STROKE_WIDTHS as w (w.value)}
-          <button type="button" class="mobile-chip mobile-width" aria-label={w.label + ' stroke'} aria-pressed={strokeWidth === w.value} onclick={() => (strokeWidth = w.value)}><span style="width: {w.value + 4}px; height: {w.value + 4}px"></span></button>
-        {/each}
-      </div>
-      <div class="mobile-tool-group">
-        <button type="button" class="mobile-chip" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}>↩ Undo</button>
-        <button type="button" class="mobile-chip" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}>↪ Redo</button>
-      </div>
-      <div class="mobile-tool-group">
-        <button type="button" class="mobile-chip" onclick={() => pdfInput?.click()}>📄 Import PDF</button>
-        <button type="button" class="mobile-chip" onclick={() => imageInput?.click()}>🖼 Add Image</button>
-        <button type="button" class="mobile-chip" onclick={() => void pickTemplate()}>▦ Template</button>
-        <button type="button" class="mobile-chip" onclick={() => (managing = true)}>▦ Pages</button>
-        <button type="button" class="mobile-chip" disabled={exporting} onclick={() => void exportPdf()}>{exporting ? 'Exporting…' : '⇪ Export PDF'}</button>
-      </div>
+    <div class="mobile-hnote-row">
+      {#each COLORS as c (c.hex)}
+        <button type="button" class="mobile-swatch" aria-label={c.label} aria-pressed={color === c.hex} style="--swatch: {c.hex}" onclick={() => (color = c.hex)}></button>
+      {/each}
+      <span class="mobile-divider" aria-hidden="true"></span>
+      {#each STROKE_WIDTHS as w (w.value)}
+        <button type="button" class="mobile-tool mobile-width" aria-label={w.label + ' stroke'} aria-pressed={strokeWidth === w.value} onclick={() => (strokeWidth = w.value)}><span style="width: {w.value + 4}px; height: {w.value + 4}px"></span></button>
+      {/each}
+      <span class="mobile-grow"></span>
+      {#if pageCount}<span class="mobile-muted">Page {activePageIndex + 1} of {pageCount}</span>{/if}
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">
@@ -311,4 +307,3 @@
     onjump={(index) => void canvas.scrollToPage({ index, animated: true })}
   />
 {/if}
-{#if linking}<LinkPicker entityType="hnote" entityId={id} onclose={() => (linking = false)} />{/if}

@@ -2,15 +2,16 @@
   // The note explorer: a folder tree (titles with `/` are paths), full-text
   // search, bookmarks and trash, plus the attachment catalog. Port of v1's
   // features/notes/NotesList.tsx. `layout="full"` is the phone screen (mobile's
-  // Notes tab and files drawer): full width, no resize handle, plus a folder
-  // filter whose folder new notes are created in.
-  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderOpen, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from '@lucide/svelte'
+  // Notes tab): full width, one row of tabs + "new note" + a "⋯" menu (sort,
+  // Trash), and no resize handle, folder or collapse-all controls.
+  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, Ellipsis, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from '@lucide/svelte'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import type { Note } from '@notes-engine/types'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
   import SyncStatus from '../../components/SyncStatus.svelte'
   import Menu from '../../components/ui/Menu.svelte'
   import MenuItem from '../../components/ui/MenuItem.svelte'
+  import MenuSeparator from '../../components/ui/MenuSeparator.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
   import RowActions from '../../components/ui/RowActions.svelte'
   import { createNote, deleteNote, hardDeleteNote, restoreNote, updateNote, useNotes, useTrashedNotes } from '../../lib/data.svelte'
@@ -41,8 +42,6 @@
   let moving = $state<Note | 'new-folder' | null>(null)
   let destination = $state('')
   let error = $state('')
-  /** Full layout only: show one folder's notes (and create new notes in it). */
-  let folder = $state('')
 
   const notes = useNotes()
   const trashed = useTrashedNotes()
@@ -52,7 +51,6 @@
   const visible = $derived(
     searchNotes(index, section === 'search' ? query : '')
       .filter((r) => section !== 'bookmarks' || byId.get(r.note.id)?.isBookmarked)
-      .filter((r) => !folder || section === 'trash' || r.note.title.startsWith(folder + '/'))
       .sort((a, b) => {
         if (section === 'search' && query) return b.score - a.score
         const first = byId.get(a.note.id)!, second = byId.get(b.note.id)!
@@ -64,7 +62,7 @@
   const loaded = $derived(section === 'trash' ? trashed.isSuccess : notes.isSuccess)
 
   function newNote() {
-    createNote.run(folder ? { title: folder + '/Untitled' } : {}).then((note) => onselect(note.id), () => (error = 'Could not create note.'))
+    createNote.run({}).then((note) => onselect(note.id), () => (error = 'Could not create note.'))
   }
 
   function toggleFolder(path: string) {
@@ -81,7 +79,6 @@
   function folders(prefix: string): string[] {
     return [...new Set(visible.filter((r) => r.note.title.startsWith(prefix)).flatMap((r) => { const tail = r.note.title.slice(prefix.length); return tail.includes('/') ? [tail.split('/')[0]] : [] }))].sort()
   }
-  const allFolders = $derived([...new Set((notes.data ?? []).flatMap((n) => n.title.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))))].sort())
   const leaves = (prefix: string) => visible.filter((r) => r.note.title.startsWith(prefix) && !r.note.title.slice(prefix.length).includes('/'))
 
   async function saveFolder() {
@@ -142,6 +139,29 @@
 
 <aside class="knowledge-files" class:is-full={layout === 'full'} aria-label="Note files" style={layout === 'full' ? undefined : `width: ${width}px`}>
   {#if layout === 'pane'}<PaneResizeHandle label="Resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />{/if}
+  {#if layout === 'full'}
+    <div class="knowledge-file-tabs">
+      {#if section === 'trash'}
+        <button type="button" class="knowledge-icon" aria-label="Back to files" onclick={() => (section = 'files')}><ArrowLeft size={17} /></button>
+      {:else}
+        {#each TABS as [id, Icon, label] (id)}
+          <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
+        {/each}
+      {/if}
+      <span class="knowledge-tab-space"></span>
+      {#if section === 'files'}
+      <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
+      <Menu label="More" class="knowledge-icon">
+        {#snippet trigger()}<Ellipsis size={17} />{/snippet}
+        {#each SORTS as [value, label] (value)}
+          <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
+        {/each}
+        <MenuSeparator />
+        <MenuItem onselect={() => (section = 'trash')}><Trash2 size={14} />Trash ({trashed.data?.length ?? 0})</MenuItem>
+      </Menu>
+      {/if}
+    </div>
+  {:else}
   <div class="knowledge-file-tabs" data-tauri-drag-region>
     {#each TABS as [id, Icon, label] (id)}
       <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
@@ -153,7 +173,7 @@
       <button type="button" class="knowledge-icon" aria-label="Back to files" onclick={() => (section = 'files')}><ArrowLeft size={16} /></button>
     {:else}
       <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
-      <button type="button" class="knowledge-icon" aria-label="New folder" title="New folder" onclick={() => { moving = 'new-folder'; destination = folder }}><FolderPlus size={17} /></button>
+      <button type="button" class="knowledge-icon" aria-label="New folder" title="New folder" onclick={() => { moving = 'new-folder'; destination = '' }}><FolderPlus size={17} /></button>
     {/if}
     <Menu label="Change sort order" class="knowledge-icon">
       {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
@@ -162,25 +182,18 @@
       {/each}
     </Menu>
     <button type="button" class="knowledge-icon" title="Collapse all folders" aria-label="Collapse all folders" onclick={collapseAll}><ChevronsUpDown size={16} /></button>
-    {#if layout === 'full' && section !== 'trash'}
-      <Menu label="Folders" class="knowledge-icon">
-        {#snippet trigger()}<FolderOpen size={17} />{/snippet}
-        <MenuItem onselect={() => (folder = '')}>{folder ? '' : '✓ '}All folders</MenuItem>
-        {#each allFolders as f (f)}<MenuItem onselect={() => (folder = f)}>{folder === f ? '✓ ' : ''}{f}</MenuItem>{/each}
-      </Menu>
-    {/if}
   </div>
+  {/if}
   {#if section === 'search'}
     <div class="knowledge-search"><Search size={15} /><input bind:this={searchInput} aria-label="Search notes" placeholder="Search..." bind:value={query} /></div>
   {/if}
-  {#if section === 'bookmarks' || section === 'trash'}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>
-  {:else if folder}<div class="knowledge-section-label">{folder}</div>{/if}
+  {#if section === 'bookmarks' || section === 'trash'}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
   <div class="knowledge-file-scroll">
     {#if section === 'files'}{@render tree('', 0)}{:else}{#each visible as result (result.note.id)}{@render row(result, 0)}{/each}{/if}
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
-  <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact /><button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button></div>
+  <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact />{#if layout === 'pane'}<button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button>{/if}</div>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if moving}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (moving = null)}>

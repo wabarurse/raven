@@ -64,3 +64,27 @@ identical functionality." Follow-up from the user: the iOS build uses the deskto
   PDF, hnote migrations + rollback, PencilKit mount/export/save/compose, prod /health).
 - Not verified: a physical device, Apple Pencil input and the share sheet UI (simulator/harness
   only); upgrading an existing Expo install in place (same bundle id and paths by design).
+
+## Follow-up (same day): iPhone review → core features only
+Walking the installed build over iPhone Mirroring produced a cut/bug/polish list. Done:
+- Cut: Graph tab, floating spotlight, note tabs + back/forward bar, outline & links sheet,
+  source mode, light theme, "All features", "Sync now", "Related items", "Reuse attachment",
+  folder filter / new folder / collapse-all on the phone, the Handwritten "Sync" button and the
+  notebook "Link…". Note actions = Find, Attach (photo/file), Bookmark, Export PDF, Delete.
+- Handwritten notes now push by themselves (5 s after the last write, and on foreground when
+  anything is pending); the list footer shows Synced / Waiting / Syncing / Retry like notes.
+- Explicit back buttons replace the edge swipe (it selected text); the note header drops the
+  duplicate title; no fold gutter on the phone (`folding={false}`; the chevron sat on the wrong
+  line); formatting bar = undo, redo, heading, bold, checklist, attach (+ dismiss) and fits 390px.
+- One visual language and one accent (violet) for both lists; workspace variables defined on
+  `:root` so overlays on <body> aren't see-through (the review's transparent spotlight);
+  long-press opens row actions (the "…" stays in the DOM, invisible); search input padding;
+  tab bar contrast; sheet grab handles; notebook toolbar = icon tools + undo/redo + "⋯" on one
+  row, colours/widths/page counter on the next; the retry pill only on pushed screens.
+- Gotcha: after a long-press, swallow only a click on that same row within 400 ms and never one
+  inside its menu — iOS usually sends no click after a long-press, so a sticky flag ate the next tap.
+- B6 (notebook opening on Eraser) did not reproduce: a new notebook starts on Pen in the harness
+  and the canvas receives tool=pen; the tools are now unambiguous icons. Needs a device check.
+- B2 (outline listing a heading that isn't in the note) went with the outline sheet; not root-caused.
+- Checks: mobile svelte-check 0/0 · vitest 8 · Playwright 12/12 · `test:ios` 9/9 · desktop v2
+  svelte-check 0/0, vitest 24, cargo 22, Playwright 46/46.

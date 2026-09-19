@@ -107,16 +107,19 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `desktop/v2/src` in WAB-243; alias `@ui`). Each app supplies a `Bridge` (`desktop/v2/src/lib/
   tauriBridge.ts`, `mobile/src/lib/capacitorBridge.ts`) and its own shell. Mobile-only hooks:
   `app.navigator` (screen-stack navigation), `configureHnoteSource` (local handwritten notes),
-  `NotesList layout="full"`.
+  `NotesList layout="full"`, `NoteEditor folding={false}`.
 - `shared/ui/vite.ts` is the one alias list (`uiAliases(appRoot)`, `PINNED_PACKAGES`, `DEDUPE`)
   both apps' `vite.config.ts`/`vitest.config.ts` use; each app's `tsconfig.json` `paths` must match
   it. A new package imported by `shared/ui` goes in `PINNED_PACKAGES`, both apps' package.json
   (same pinned version) and both tsconfigs. Its unit tests run in desktop/v2's vitest.
 
 ## Mobile (Svelte + Capacitor, `mobile/`)
-- Same features as the Expo app it replaced (tabs Notes / Handwritten / Graph, spotlight, note
-  screen with formatting bar, bottom navigation and sheets, file screen, PencilKit notebooks with
-  page manager, local-first notes + handwritten sync), built from `shared/ui`. `src/screens` are the
+- Core features only (simplified after the 2026-09-19 iPhone review): two tabs (Notes =
+  shared explorer, Handwritten), a note screen (back, reading toggle, 6-button formatting bar,
+  one 5-item actions sheet), the attachment screen, PencilKit notebooks with the page manager,
+  and automatic sync for both. No graph, spotlight, tabs/history, outline or source mode on the
+  phone — keep it that way unless asked. Row actions open by long-press (`src/lib/longPress.ts`).
+  Built from `shared/ui`. `src/screens` are the
   phone layouts, `src/hnotes` the local-first handwritten store (async repo/hydrate/push over
   `hnotes.db`), `src/lib/native.ts` the two app-local plugins in `ios/App/App/Native/`:
   `TwozeroNative` (SQLite, Documents/ blobs, PDF → share sheet, clipboard, links) and `HnoteCanvas`

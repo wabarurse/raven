@@ -1,7 +1,8 @@
 // Reads and writes the handwritten-notes screens make, on the shared query
 // cache (shared/ui/src/lib/query.svelte.ts) — the Svelte counterpart of the
 // Expo app's hooks/useHnotes.native.ts. Everything is local (repo.ts); the
-// server is only touched by sync.ts. The list itself is the shared
+// server is only touched by sync.ts, which every write now kicks (debounced),
+// like notes — there is no manual Sync button. The list itself is the shared
 // `useHnotes` (spotlight, link picker and graph read it too), pointed at the
 // device in main.ts via configureHnoteSource.
 import { hnoteKeys } from '@ui/lib/data.svelte'
@@ -9,7 +10,7 @@ import { createQuery, Mutation, queryCache } from '@ui/lib/query.svelte'
 import { apiBaseUrl } from '@ui/lib/config'
 import * as repo from './repo'
 import { countPendingChanges, isPushing, lastPushAt, push } from './sync'
-import type { Hnote, HnotePage, HnotePageImage, SyncResult, SyncStatus } from './types'
+import type { Hnote, HnotePage, HnotePageImage, SyncStatus } from './types'
 
 // Local reads are cheap but not free — cache until a write invalidates.
 const LOCAL = { staleTime: Infinity } as const
@@ -23,10 +24,44 @@ export const useHnotePages = (id: () => string) =>
 /** Every hnote write refreshes the list (cover previews, updated_at order), details and pages. */
 export const hnotesChanged = () => queryCache.invalidate(hnoteKeys.all)
 
+// ── automatic sync ─────────────────────────────────────────────────────────
+
+/** Quiet period after the last write before pushing (a drawing session saves every second). */
+export const PUSH_DEBOUNCE_MS = 5_000
+
+class HnoteSync {
+  /** The last push attempt failed; edits are safe on the device and the next kick retries. */
+  failed = $state(false)
+  private timer: ReturnType<typeof setTimeout> | undefined
+
+  /** Push soon (debounced) — after every local write and when the app comes back. */
+  kick = (delay = PUSH_DEBOUNCE_MS): void => {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.now(), delay)
+  }
+
+  now = async (): Promise<void> => {
+    clearTimeout(this.timer)
+    void queryCache.invalidate(syncStatusKey)
+    try {
+      await push(apiBaseUrl())
+      this.failed = false
+    } catch (err) {
+      console.warn('Handwritten sync failed; will retry', err)
+      this.failed = true
+    } finally {
+      void queryCache.invalidate(syncStatusKey)
+    }
+  }
+}
+
+export const hnoteSync = new HnoteSync()
+
 const write = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
   new Mutation(async (...args: A) => {
     const result = await fn(...args)
     void hnotesChanged()
+    hnoteSync.kick()
     return result
   })
 
@@ -57,7 +92,7 @@ export const deletePageImage = write((imageId: string) => repo.deletePageImage(i
 export const duplicatePages = write((hnoteId: string, pageIds: string[]) => repo.duplicatePages(hnoteId, pageIds))
 export const movePages = write((pageIds: string[], targetHnoteId: string) => repo.movePages(pageIds, targetHnoteId))
 
-// ── sync status / manual sync ──────────────────────────────────────────────
+// ── sync status ────────────────────────────────────────────────────────────
 
 const syncStatusKey = ['hnotes', 'sync-status'] as const
 
@@ -70,4 +105,9 @@ export const useSyncStatus = () =>
     fn: async () => ({ lastPushAt: await lastPushAt(), pendingChanges: await countPendingChanges(), syncing: isPushing() }),
   }))
 
-export const syncHnotesNow = new Mutation((): Promise<SyncResult> => push(apiBaseUrl()).finally(() => void queryCache.invalidate(syncStatusKey)), { toastErrors: false })
+/** One line for the list footer, worded like the notes SyncStatus. */
+export function syncLabel(status: SyncStatus | undefined, failed: boolean): string {
+  if (status?.syncing) return 'Syncing…'
+  if (failed) return 'Saved locally · Retry sync'
+  return status && status.pendingChanges > 0 ? 'Waiting to sync' : 'Synced'
+}

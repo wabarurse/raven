@@ -29,6 +29,7 @@
     toolbar = false,
     onEditingChange,
     onQuickSwitch,
+    folding = true,
   }: {
     noteId: string
     initialContent: string
@@ -44,6 +45,8 @@
     onEditingChange?: (editing: boolean) => void
     /** ⌘O inside the editor; the parent shows its quick switcher. */
     onQuickSwitch?: () => void
+    /** Heading/list folding with its gutter chevrons. */
+    folding?: boolean
   } = $props()
 
   const notes = useNotes()
@@ -114,5 +117,6 @@
   {onPosition}
   {onEditingChange}
   {onQuickSwitch}
+  {folding}
   onReady={(handle) => onReady?.(handle, draft.flush)}
 />

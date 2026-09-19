@@ -1,12 +1,11 @@
-// Mobile navigation: three tabs (the Expo app's Notes / Handwritten / Graph
-// tab bar) and a stack of full-screen routes pushed over them (a note, an
-// attachment, a handwritten note). The shared UI navigates through
-// `app.openEntity` / `app.setActiveView` (spotlight, graph, links); main.ts
-// installs `navigator` below as their handler.
+// Mobile navigation: two tabs (Notes / Handwritten) and a stack of
+// full-screen routes pushed over them (a note, an attachment, a handwritten
+// note). The shared UI navigates through `app.openEntity` / `app.setActiveView`
+// (links inside notes); main.ts installs `navigator` below as their handler.
 import type { EntityType } from '@notes-engine/types'
 import type { Navigator, View } from '@ui/lib/appState.svelte'
 
-export type Tab = 'notes' | 'hnotes' | 'graph'
+export type Tab = 'notes' | 'hnotes'
 export type Route =
   | { kind: 'note'; id: string; offset?: number }
   | { kind: 'file'; id: string }
@@ -37,7 +36,7 @@ class Nav {
 
 export const nav = new Nav()
 
-const TAB_FOR_VIEW: Partial<Record<View, Tab>> = { notes: 'notes', files: 'notes', hnotes: 'hnotes', graph: 'graph' }
+const TAB_FOR_VIEW: Partial<Record<View, Tab>> = { notes: 'notes', files: 'notes', hnotes: 'hnotes' }
 
 export const navigator: Navigator = {
   showView: (view) => { const tab = TAB_FOR_VIEW[view]; if (tab) nav.goTab(tab) },

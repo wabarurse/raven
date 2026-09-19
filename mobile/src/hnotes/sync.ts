@@ -251,11 +251,11 @@ async function doPush(baseUrl: string): Promise<SyncResult> {
 //
 // Deliberately without background tasks: every edit is already durable
 // on-device, so the server mirror only needs to catch up when the app is used:
-//  - on foreground: hydrate if never hydrated, then push if the last
-//    successful push is older than PUSH_INTERVAL_MS (daily);
+//  - after every local write: a debounced push (data.svelte.ts, hnoteSync);
+//  - on foreground: hydrate if never hydrated, then push if anything is
+//    pending or the last successful push is older than PUSH_INTERVAL_MS;
 //  - on background: fire-and-forget push (iOS may kill it mid-flight —
-//    harmless, the protocol is idempotent and the foreground rule catches up);
-//  - manual "Sync now" bypasses the interval check entirely.
+//    harmless, the protocol is idempotent and the foreground rule catches up).
 
 export const PUSH_INTERVAL_MS = 24 * 60 * 60 * 1000
 
@@ -271,7 +271,7 @@ export async function onAppState(active: boolean, baseUrl: string, onHydrated?: 
       const wasHydrated = await isHydrated()
       const hydrated = await hydrate(baseUrl)
       if (hydrated && !wasHydrated) onHydrated?.()
-      if (await pushIsDue()) await push(baseUrl)
+      if ((await countPendingChanges()) > 0 || (await pushIsDue())) await push(baseUrl)
     } else {
       await push(baseUrl)
     }

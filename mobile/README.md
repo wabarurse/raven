@@ -1,8 +1,9 @@
 # TwoZero mobile — Svelte + Capacitor
 
 The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components desktop v2
-renders — in a Capacitor shell, with phone layouts in `src/screens`. It replaces the
-Expo/React Native app feature for feature and ships under the same bundle id
+renders — in a Capacitor shell, with phone layouts in `src/screens`. It keeps to the core:
+write and read notes, find a note, handwritten notes, sync. It replaces the Expo/React Native
+app and ships under the same bundle id
 (`com.wabarurse.twozero2`), reading the same on-device databases and files, so an update
 keeps unsynced notes and handwritten pages.
 
@@ -32,7 +33,7 @@ npm run test:ios            # build + cap sync + simulator build, then the app's
 
 | Piece | Where |
 | --- | --- |
-| Screens (Notes, note, file, Handwritten, notebook, Graph) | `src/screens`, built from `shared/ui` components |
+| Screens (Notes, note, file, Handwritten, notebook) | `src/screens`, built from `shared/ui` components |
 | Platform bridge (SQLite, blobs, PDF, share, links) | `src/lib/capacitorBridge.ts` → `ios/App/App/Native/TwozeroNativePlugin.swift` |
 | Handwritten notes store + sync (local-first) | `src/hnotes` (`hnotes.db`, `Documents/hnotes/…`) |
 | PencilKit canvas | `ios/App/App/Hnote/` (the Expo module's views) via `Native/HnoteCanvasPlugin.swift` |
