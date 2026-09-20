@@ -38,14 +38,18 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Eraser', exact: true })).toHaveAttribute('aria-pressed', 'false')
   expect(canvas.props).toMatchObject({ tool: 'pen', color: '#000000', strokeWidth: 5, pageAspectRatio: 8.5 / 11, pageMargin: 16, pageGap: 24, minZoom: 0.5, maxZoom: 5 })
+  // The native view sits over the host — measured where the host settles, not
+  // where the push animation had it a moment earlier.
+  await expect.poll(async () => (await page.getByTestId('hnote-canvas').boundingBox())!.x).toBe(0)
   const box = (await page.getByTestId('hnote-canvas').boundingBox())!
-  expect(canvas.props.rect).toEqual({ x: box.x, y: box.y, width: box.width, height: box.height })
+  await expect.poll(async () => (await app.canvas()).props.rect).toEqual({ x: box.x, y: box.y, width: box.width, height: box.height })
   const [first] = pages(hnote.id)
 
   // Tools, colours and widths reach the native view; an eraser lift asks for the pen back.
   await page.getByRole('button', { name: 'Eraser', exact: true }).click()
   await page.getByRole('button', { name: 'Red', exact: true }).click()
-  await page.getByRole('button', { name: 'Thick stroke' }).click()
+  // Stroke width is one stepper now, not three unlabelled dots: Medium → Thick.
+  await page.getByRole('button', { name: /^Stroke width/ }).click()
   await expect.poll(async () => (await app.canvas()).props).toMatchObject({ tool: 'eraser', color: '#E11D2E', strokeWidth: 10 })
   await app.canvasEmit('requestPenTool', {})
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -77,7 +81,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await app.canvasEmit('requestCreatePage', {})
   await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['grid', 'grid'])
   await app.canvasEmit('activePageChange', { pageId: pages(hnote.id)[1].id, index: 1 })
-  await expect(page.getByText('Page 2 of 2')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Page 2 of 2 — open pages' })).toBeVisible()
 
   // Add Image → an image layer on the current page, centred, 40% wide.
   const imageChooser = page.waitForEvent('filechooser')
@@ -192,7 +196,8 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
   await expect(page.getByRole('button', { name: 'From the iPad' })).toBeVisible()
   expect(hnoteRows(app, "SELECT dirty FROM hnotes WHERE id = 'server-hnote'")).toEqual([{ dirty: 0 }])
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText('Synced')
+  // The footer now says when, too ("Synced · 1d ago" for a day-old push).
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
 
   await page.getByRole('button', { name: '+ New', exact: true }).click()
   const [hnote] = hnoteRows<{ id: string }>(app, "SELECT id FROM hnotes WHERE id != 'server-hnote'")
@@ -209,7 +214,8 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
     'POST /api/hnotes/sync/push',
   ])
   expect(JSON.parse(calls.at(-1)!.body).hnotes.map((h: { id: string }) => h.id).sort()).toEqual([hnote.id, 'server-hnote'].sort())
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText('Synced')
+  // The footer now says when, too ("Synced · 1d ago" for a day-old push).
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
 
   // Long-press a row → Delete → confirm.
   await page.locator('.knowledge-file-row:has-text("From the iPad")').evaluate(async (row) => {

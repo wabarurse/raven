@@ -15,6 +15,7 @@ test('Photo and File import into the note offline, then open, search, copy page 
   await page.route(app.api.url + '/**', (route) => route.abort())
   await seedNotes(app, [['att', 'Attachment note', 'Start\n']])
   await page.getByText('Attachment note', { exact: true }).click()
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click()
   await page.locator('.notes-editor .cm-content').click()
   await page.keyboard.press('ControlOrMeta+End')
 
@@ -32,7 +33,7 @@ test('Photo and File import into the note offline, then open, search, copy page 
   const file = page.waitForEvent('filechooser')
   await page.locator('.mobile-header').getByRole('button', { name: 'Dismiss keyboard' }).click()
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await page.getByRole('button', { name: 'Attach photo or file' }).click()
+  await page.getByRole('button', { name: 'Attach photo or file', exact: true }).click()
   await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'File', exact: true }).click()
   const fileChooser = await file
   expect(await fileChooser.element().getAttribute('accept')).toBe('application/pdf,image/*')
@@ -84,6 +85,7 @@ test('heading links: the picker inserts section links and they open at the headi
   await seedNotes(app, [['src', 'Source', '\n\n## Local checkpoint\n\n[[Project#Absent]]'], ['tgt', 'Project', targetBody]])
   await page.getByText('Source', { exact: true }).click()
   const editor = page.locator('.notes-editor .cm-content').first()
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click()
   await editor.click()
   await page.keyboard.press('ControlOrMeta+Home')
   await page.keyboard.type('[[Project#')

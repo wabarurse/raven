@@ -2,19 +2,23 @@
   // One handwritten notebook — port of the Expo app's HnoteEngine.native.tsx.
   // The drawing surface is the native PencilKit view (HnoteCanvas plugin)
   // laid over `host`; everything around it is Svelte: title and save state,
-  // then two toolbar rows — tools, undo/redo and "⋯" (import PDF, add image,
-  // page template, pages, export PDF); colours, widths and the page counter.
-  // Drawings save locally (debounced) and sync automatically.
+  // then ONE toolbar row — tools, colours and stroke width on the left, then
+  // undo/redo, the page indicator (tap to jump) and "⋯" (import PDF, add
+  // image, page template, pages, export PDF) on the right. Two rows ate ~15%
+  // of the phone's screen. Drawings save locally (debounced) and sync
+  // automatically.
   import { onDestroy, onMount, tick } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
   import { ChevronLeft, Ellipsis, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
   import { toast } from '@ui/lib/toast.svelte'
   import PageManager from '../components/PageManager.svelte'
   import { actionSheet, confirmDestructive } from '../lib/actionSheet.svelte'
-  import { cacheUrl } from '../lib/files'
+  import { cacheUrl, webUrl } from '../lib/files'
+  import { impact, notify } from '../lib/haptics'
   import { hnoteCanvas, twozeroNative, type CanvasPage, type CanvasProps, type HnoteCanvasTool } from '../lib/native'
   import { onAppState } from '../lib/device.svelte'
   import { nav } from '../lib/nav.svelte'
+  import { SCREEN_MS } from '../lib/screenTransition'
   import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
   import { addPageImage, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, setPageTemplate, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
   import { fileToTemp, imageSize, sharePagesAsPdf } from '../hnotes/files'
@@ -55,10 +59,18 @@
     images: p.images.map(({ id, url, x, y, width, height, rotation }) => ({ id, url, x, y, width, height, rotation })),
   })))
   const hidden = $derived(managing || editingTitle || !!actionSheet.current)
+  // The canvas is a native view over the webview, so a web sheet can only be
+  // seen if it is hidden — which left a black rectangle behind the sheet.
+  // Show the page's own saved preview in its place while that is true.
+  const still = $derived(hidden && !managing ? (pages.data ?? []).find((p) => p.id === activePageId)?.previewUrl : null)
 
   function rect() {
     const box = host!.getBoundingClientRect()
-    return { x: box.left, y: box.top, width: box.width, height: box.height }
+    // The screen may be mid-push, or following a back-swipe: take the layer's
+    // own slide back out so the native view lands where the host will settle.
+    const layer = host!.closest<HTMLElement>('.mobile-layer')
+    const slide = layer ? new DOMMatrixReadOnly(getComputedStyle(layer).transform).m41 : 0
+    return { x: box.left - slide, y: box.top, width: box.width, height: box.height }
   }
 
   // A brand-new notebook has zero pages — give it one automatically; then default to page 1.
@@ -86,6 +98,9 @@
     const observer = new ResizeObserver(relayout)
     observer.observe(host!)
     window.addEventListener('resize', relayout)
+    // The screen slides in over the list, so the rect it first reports is
+    // mid-transform. Place the native view again once the push has settled.
+    const settled = setTimeout(relayout, SCREEN_MS + 20)
     listeners = [
       canvas.addListener('drawingChanged', ({ pageId }) => scheduleSave(pageId)),
       canvas.addListener('activePageChange', ({ index }) => activePageChange(index)),
@@ -102,7 +117,7 @@
     ]
     // Backgrounding doesn't leave this screen; flush so debounced saves aren't lost.
     const offLifecycle = onAppState((active) => { if (!active) void flushAll() })
-    return () => { observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
+    return () => { clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
   })
   onDestroy(() => {
     for (const l of listeners) void l.then((h) => h.remove())
@@ -221,6 +236,7 @@
   }
 
   async function removePage(pageId: string) {
+    notify('warning')
     if (await confirmDestructive('Delete Page', 'Delete this page? This cannot be undone.', 'Delete')) deletePage.mutate(pageId)
   }
 
@@ -255,6 +271,11 @@
     if (file) void fn(file)
   }
   const pageCount = $derived(pages.data?.length ?? 0)
+  const stroke = $derived(STROKE_WIDTHS.find((w) => w.value === strokeWidth) ?? STROKE_WIDTHS[1])
+  function stepWidth() {
+    impact('light')
+    strokeWidth = STROKE_WIDTHS[(STROKE_WIDTHS.indexOf(stroke) + 1) % STROKE_WIDTHS.length].value
+  }
 </script>
 
 <input bind:this={pdfInput} type="file" aria-label="Choose a PDF to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
@@ -274,27 +295,29 @@
   <div class="mobile-hnote-toolbar">
     <div class="mobile-hnote-row">
       {#each [['pen', 'Pen', Pen], ['eraser', 'Eraser', Eraser], ['lasso', 'Lasso', Lasso]] as const as [value, label, Icon] (value)}
-        <button type="button" class="mobile-tool" aria-label={label} aria-pressed={tool === value} onclick={() => (tool = value)}><Icon size={19} /></button>
+        <button type="button" class="mobile-tool" aria-label={label} aria-pressed={tool === value} onclick={() => { impact('light'); tool = value }}><Icon size={19} /></button>
       {/each}
+      <span class="mobile-divider" aria-hidden="true"></span>
+      {#each COLORS as c (c.hex)}
+        <button type="button" class="mobile-swatch" aria-label={c.label} aria-pressed={color === c.hex} style="--swatch: {c.hex}" onclick={() => { impact('light'); color = c.hex }}></button>
+      {/each}
+      <!-- One stepper instead of three unlabelled dots: it shows the current
+           size and its initial, and tapping steps to the next one. -->
+      <button type="button" class="mobile-tool mobile-width" aria-label={'Stroke width: ' + stroke.label + ' (tap to change)'} onclick={stepWidth}>
+        <span style="width: {stroke.value + 4}px; height: {stroke.value + 4}px"></span><small>{stroke.label[0]}</small>
+      </button>
       <span class="mobile-grow"></span>
       <button type="button" class="mobile-tool" aria-label="Undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
       <button type="button" class="mobile-tool" aria-label="Redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
+      {#if pageCount}
+        <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
+      {/if}
       <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
-    </div>
-    <div class="mobile-hnote-row">
-      {#each COLORS as c (c.hex)}
-        <button type="button" class="mobile-swatch" aria-label={c.label} aria-pressed={color === c.hex} style="--swatch: {c.hex}" onclick={() => (color = c.hex)}></button>
-      {/each}
-      <span class="mobile-divider" aria-hidden="true"></span>
-      {#each STROKE_WIDTHS as w (w.value)}
-        <button type="button" class="mobile-tool mobile-width" aria-label={w.label + ' stroke'} aria-pressed={strokeWidth === w.value} onclick={() => (strokeWidth = w.value)}><span style="width: {w.value + 4}px; height: {w.value + 4}px"></span></button>
-      {/each}
-      <span class="mobile-grow"></span>
-      {#if pageCount}<span class="mobile-muted">Page {activePageIndex + 1} of {pageCount}</span>{/if}
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">
     {#if !pages.isSuccess}<p class="mobile-center"><span class="mobile-spinner" aria-hidden="true"></span></p>{/if}
+    {#if still}<img class="mobile-hnote-still" src={webUrl(still)} alt="" aria-hidden="true" />{/if}
   </div>
 </div>
 

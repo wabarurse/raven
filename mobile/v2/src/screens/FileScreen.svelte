@@ -9,6 +9,7 @@
   import { renameFile, useFiles } from '@ui/lib/data.svelte'
   import { errorMessage } from '@ui/lib/query.svelte'
   import { nav } from '../lib/nav.svelte'
+  import { SCREEN_MS } from '../lib/screenTransition'
 
   let { id }: { id: string } = $props()
 
@@ -37,7 +38,10 @@
     let frame = 0
     const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place) })
     if (chrome) observer.observe(chrome)
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); root.classList.remove('mobile-file-open'); root.style.removeProperty('--mobile-file-top') }
+    // The screen slides in over the list, so its first measurement is taken
+    // mid-transform. Measure again once the push has settled.
+    const settled = setTimeout(place, SCREEN_MS + 20)
+    return () => { clearTimeout(settled); cancelAnimationFrame(frame); observer.disconnect(); root.classList.remove('mobile-file-open'); root.style.removeProperty('--mobile-file-top') }
   })
 
   // Re-open only when the file (or a retry) changes, not when a refetch returns a new object.
@@ -64,8 +68,8 @@
 
 <div class="mobile-screen mobile-safe-top mobile-file">
   <div bind:this={chrome}>
-    <header class="mobile-header">
-      <button type="button" class="mobile-text-button" aria-label="Back to notes" onclick={() => nav.back()}><ChevronLeft size={20} />Notes</button>
+    <header class="mobile-header is-sticky">
+      <button type="button" class="mobile-text-button" aria-label="Back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => nav.back()}><ChevronLeft size={20} />Notes</button>
       <span class="mobile-header-title">{file?.name ?? 'Attachment'}</span>
       <button type="button" class="mobile-text-button" aria-label="Rename attachment" onclick={() => { name = file?.name ?? ''; editing = true }}>Rename</button>
     </header>

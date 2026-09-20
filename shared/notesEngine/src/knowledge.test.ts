@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildNoteIndex, embeddedContent, parseNote, quickSwitchNotes, renameReferences, resolveTarget, searchNotes } from './knowledge'
+import { buildNoteIndex, embeddedContent, noteExcerpt, parseNote, quickSwitchNotes, renameReferences, resolveTarget, searchNotes } from './knowledge'
 const notes = [
   { id: 'a', title: 'Alpha', content: '---\ntags: [work, audit]\naliases:\n  - First note\n---\n# Intro\nA body-only needle.\n\n[[Beta#Destination|Explicit alias]]\n![[Beta#Destination]]\n\n`[[Fake]]`\n\n```md\n[[Code]]\n```\n%%[[Hidden]]%%\n\\[[Escaped]]' },
   { id: 'b', title: 'Beta', content: '# Destination\nTarget text.\n\nAnother paragraph. ^target\n\n# Other\nOther text.' },
@@ -81,4 +81,31 @@ describe('local note reference index', () => {
 })
 it('keeps links after literal comment markers in inline code', () => {
   expect(parseNote('`%%literal` then [[Beta]]').references.map(ref => ref.target)).toEqual(['Beta'])
+})
+
+describe('noteExcerpt', () => {
+  it('strips markdown and link ids so a search preview reads as prose', () => {
+    const content = 'Intro line\nSee [[note:7ed6d20b-1111-2222-3333-444444444444]] and [tau3 bench](https://example.com/x) for **numbers**.'
+    const excerpt = noteExcerpt(content, content.indexOf('tau3'))
+    expect(excerpt).not.toContain('7ed6d20b')
+    expect(excerpt).not.toContain('https://')
+    expect(excerpt).not.toContain('**')
+    expect(excerpt).toContain('tau3 bench')
+    expect(excerpt).toContain('numbers')
+  })
+
+  it('centres on a match far into a long line instead of cutting it off', () => {
+    const content = 'x'.repeat(400) + ' needle ' + 'y'.repeat(400)
+    const excerpt = noteExcerpt(content, content.indexOf('needle'))
+    expect(excerpt).toContain('needle')
+    expect(excerpt.startsWith('…')).toBe(true)
+  })
+
+  it('cuts on a word boundary and marks the cut', () => {
+    const content = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo'
+    const excerpt = noteExcerpt(content, 0, 40)
+    expect(excerpt.endsWith('…')).toBe(true)
+    // No word is left half-written before the ellipsis.
+    expect(content).toContain(excerpt.slice(0, -1).trim())
+  })
 })

@@ -66,6 +66,13 @@
     return () => document.removeEventListener('mousedown', dismiss)
   })
 
+  /** The tap that dismisses the menu must not also reach the row behind it. */
+  function swallow(event: MouseEvent) {
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+  }
+
   function onMenuKey(event: KeyboardEvent) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return }
     if ((event.target as HTMLElement).closest('select, input')) return
@@ -95,6 +102,7 @@
   onkeydown={(event) => { if (!open && (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); void show(true) } }}
 >{@render trigger()}</button>
 {#if open}
+  <div class="fixed inset-0 z-40" role="presentation" onmousedown={swallow} onclick={swallow} ontouchend={(e) => e.preventDefault()}></div>
   <div
     bind:this={menu}
     class="fixed z-50 min-w-[10rem] overflow-y-auto rounded-md border border-neutral-800 bg-neutral-900 p-1 text-neutral-200 shadow-xl outline-none {contentClass}"

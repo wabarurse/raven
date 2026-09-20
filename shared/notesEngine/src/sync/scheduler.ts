@@ -2,7 +2,7 @@ import { getBaseUrl, getSql } from '../local/adapter'
 import { migrate } from '../local/schema'
 import { pull } from './pull'
 import { countPending, push } from './push'
-import { setSyncStatus } from './statusStore'
+import { markSynced, setSyncStatus } from './statusStore'
 
 /**
  * Bidirectional scheduler, deliberately timer-based (works identically in RN
@@ -37,6 +37,7 @@ export function syncNow(): Promise<void> {
       // reconciles writes the server rejected because another device was newer.
       await push()
       await pull()
+      markSynced()
       setSyncStatus(await countPending() ? 'pending' : 'idle')
     } catch (err) {
       setSyncStatus('error')

@@ -17,16 +17,20 @@ test('folders, moving, sorting and the trash', async () => {
   const { page } = app
   const files = page.getByRole('complementary', { name: 'Note files' })
   const titles = () => files.locator('.knowledge-file-row .knowledge-file-name > span').allTextContents()
-  await expect.poll(titles).toEqual(['Alpha', 'Zeta'])
-
-  // Sort: modified time (new to old) puts the recently touched note first.
+  // Modified time (new to old) is the default: editing a note moves it up,
+  // rather than leaving the list in an order that looks arbitrary.
+  await expect.poll(titles).toHaveLength(2)
   await page.evaluate(async () => window.sync.db.run("UPDATE notes SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = 'e1'"))
+  // Don't reload on top of the launch sync: the in-flight request would be
+  // torn down with the page and surface as an unhandled rejection.
+  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^Syncing/)
   await app.reload()
-  await files.getByRole('button', { name: 'Change sort order' }).click()
-  await expect(page.getByRole('menuitem', { name: '✓ File name (A to Z)' })).toBeVisible()
-  await page.getByRole('menuitem', { name: 'Modified time (new to old)', exact: true }).click()
   await expect.poll(titles).toEqual(['Zeta', 'Alpha'])
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe('updated')
+  await files.getByRole('button', { name: 'Change sort order' }).click()
+  await expect(page.getByRole('menuitem', { name: '✓ Modified time (new to old)' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
+  await expect.poll(titles).toEqual(['Alpha', 'Zeta'])
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe('title')
 
   // New folder → a note inside it, shown under a collapsible folder row.
   await files.getByRole('button', { name: 'New folder' }).click()
@@ -58,7 +62,7 @@ test('folders, moving, sorting and the trash', async () => {
   await expect(files.locator('.knowledge-section-label')).toHaveText('Trash')
   await files.getByRole('button', { name: 'Restore Zeta' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')?.is_deleted).toBe(0)
-  await expect(files.getByText('Trash is empty')).toBeVisible()
+  await expect(files.getByText('Nothing in Trash.')).toBeVisible()
   await files.getByRole('button', { name: 'Back to files' }).click()
   await files.getByRole('button', { name: 'Actions for Zeta' }).click()
   await page.getByRole('menuitem', { name: 'Move to trash' }).click()

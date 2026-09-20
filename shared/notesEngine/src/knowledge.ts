@@ -117,9 +117,42 @@ export function buildNoteIndex(notes: readonly NoteDocument[]): NoteIndex {
   return index
 }
 
+/**
+ * A readable one-liner around `offset`: markdown syntax and link ids stripped
+ * (a search result reading `[[note:7ed6d20b-…]] [tau3 bench](https://…)` is
+ * noise), the window centred on the match and cut on a word boundary.
+ */
 export function noteExcerpt(content: string, offset: number, length = 150): string {
-  const from = Math.max(0, content.lastIndexOf('\n', Math.max(0, offset - 1)) + 1)
-  return content.slice(from, from + length).replace(/\s+/g, ' ').trim()
+  const lineStart = Math.max(0, content.lastIndexOf('\n', Math.max(0, offset - 1)) + 1)
+  // Start at the line, unless the match is far into it — then a little before it.
+  const from = offset - lineStart > 60 ? wordBoundary(content, offset - 40) : lineStart
+  const text = stripMarkdown(content.slice(from, from + length * 3))
+  const lead = from > lineStart ? '…' : ''
+  if (text.length <= length) return lead + text
+  const cut = text.lastIndexOf(' ', length)
+  return lead + text.slice(0, cut > length * 0.6 ? cut : length).trimEnd() + '…'
+}
+
+/** Nearest space at or before `at`, so a snippet never starts mid-word. */
+function wordBoundary(content: string, at: number): number {
+  const space = content.lastIndexOf(' ', at)
+  return space > at - 20 ? space + 1 : at
+}
+
+/** Markdown → the words a human reads. Deliberately lossy: previews only. */
+export function stripMarkdown(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/!?\[\[[a-z]+:[^\]|]+(?:\|([^\]]+))?\]\]/gi, (_, alias: string | undefined) => alias ?? ' ')
+    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) => alias ?? target)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, (_, label: string) => label)
+    .replace(/<[^>\s][^>]*>/g, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/[*_~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 export function embeddedContent(index: NoteIndex, sourceId: string, target: string): { note?: NoteDocument; content: string } {
