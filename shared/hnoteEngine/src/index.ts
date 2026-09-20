@@ -28,11 +28,9 @@ export {
   useUpdatePageImage,
   useDeletePageImage,
 } from './hooks/useHnotes'
-// Sync status/trigger hooks: Metro resolves useSync.native.ts (real, local-
-// first); Vite resolves useSync.ts (inert desktop stub). The scheduler is NOT
-// exported here — it imports react-native, so mobile installs it via
-// '@hnote-engine/sync/scheduler' directly.
+// Sync status/trigger hooks: inert on desktop (the phone is the only writer;
+// its local-first store and sync live in mobile/src/hnotes).
 export { useSyncNow, useSyncStatus } from './sync/useSync'
 export type { SyncResult, SyncStatus } from './sync/types'
-// HnoteEngine: Metro resolves to HnoteEngine.native.tsx (mobile), Vite resolves to HnoteEngine.tsx (desktop)
+// HnoteEngine: desktop v1's view-only notebook (the mobile editor is mobile/src/screens/HnoteScreen.svelte)
 export { HnoteEngine } from './HnoteEngine'

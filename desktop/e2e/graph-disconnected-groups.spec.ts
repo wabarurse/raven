@@ -1,14 +1,17 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { build } from 'esbuild'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
-import { GRAPH_HTML } from '../../shared/graph/src/generated/graphHtml'
 
 // WAB-237: nothing in a force simulation attracts two subgraphs that share no
 // link, so the repel used to push every unlinked group out of the viewport —
 // the graph settled several times larger than the view it had been fitted to.
-// This drives the real canvas: a hub cluster plus six unlinked pairs, and every
-// node has to end up inside the canvas with its own spacing intact.
+// This drives the real canvas of v1's React ForceGraph core (shared/graph):
+// a hub cluster plus six unlinked pairs, and every node has to end up inside
+// the canvas with its own spacing intact. The core used to reach this spec
+// through the Expo app's WebView graph bundle; since WAB-243 removed that, the
+// spec bundles the same component itself (e2e/fixtures/graphCore.tsx).
 const WIDTH = 900
 const HEIGHT = 700
 const PAIRS = 6
@@ -28,7 +31,22 @@ function graph() {
   return { nodes, links }
 }
 
+/** The ForceGraph core as one inline script (React and the graph libs from desktop/node_modules). */
+async function graphPage(): Promise<string> {
+  const desktop = resolve(__dirname, '..')
+  const result = await build({
+    entryPoints: [join(__dirname, 'fixtures', 'graphCore.tsx')],
+    bundle: true, format: 'iife', jsx: 'automatic', write: false, minify: true,
+    nodePaths: [join(desktop, 'node_modules')],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    logLevel: 'silent',
+  })
+  const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#1e1e1e}</style></head><body><div id="root"></div><script>${js}</script></body></html>`
+}
+
 test('unlinked groups settle beside the rest of the graph instead of off-canvas', async () => {
+  const html = await graphPage()
   const userData = mkdtempSync(join(tmpdir(), 'twozero-graph-groups-'))
   const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
   try {
@@ -38,12 +56,10 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
     const errors: string[] = []
     page.on('pageerror', error => errors.push(String(error)))
     // Labels are painted on the canvas, so node screen positions are recovered
-    // from the arc + fillText pair, as in mobile-web-bundles.spec.ts.
+    // from the arc + fillText pair.
     await page.evaluate(() => {
-      const w = window as unknown as { ReactNativeWebView: { postMessage: (message: string) => void }; __messages: Record<string, unknown>[]; __positions: Record<string, { x: number; y: number }> }
-      w.__messages = []
+      const w = window as unknown as { __positions: Record<string, { x: number; y: number }> }
       w.__positions = {}
-      w.ReactNativeWebView = { postMessage: message => w.__messages.push(JSON.parse(message)) }
       const arcs = new WeakMap<CanvasRenderingContext2D, { x: number; y: number }>()
       const arc = CanvasRenderingContext2D.prototype.arc
       CanvasRenderingContext2D.prototype.arc = function (x, y, radius, start, end, counter) { arcs.set(this, { x, y }); arc.call(this, x, y, radius, start, end, counter) }
@@ -57,10 +73,9 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
         if (maxWidth === undefined) fillText.call(this, text, x, y); else fillText.call(this, text, x, y, maxWidth)
       }
     })
-    await page.setContent(GRAPH_HTML)
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __messages: Record<string, unknown>[] }).__messages)).toContainEqual({ type: 'ready' })
-    await page.evaluate(payload => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(payload) })), {
-      type: 'props', ...graph(), width: WIDTH, height: HEIGHT,
+    await page.setContent(html)
+    await page.evaluate(props => (window as unknown as { renderGraph: (p: unknown) => void }).renderGraph(props), {
+      ...graph(), width: WIDTH, height: HEIGHT,
       display: { scope: 'notes', arrows: false, labels: 1, nodeSize: 1, linkWidth: 1.5, repel: 240 },
     })
     await expect(page.locator('canvas').first()).toBeVisible()

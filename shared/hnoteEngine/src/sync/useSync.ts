@@ -3,7 +3,7 @@ import type { SyncResult, SyncStatus } from './types'
 /**
  * Desktop stub. Sync is a mobile concern (the iPad is the only writer;
  * desktop reads the server directly) — these exist so `index.ts` can export
- * the hooks unconditionally. Metro resolves `useSync.native.ts` instead.
+ * the hooks unconditionally. The real local-first sync is mobile/src/hnotes/sync.ts.
  */
 
 export function useSyncNow(): { syncNow: () => Promise<SyncResult>; syncing: boolean } {

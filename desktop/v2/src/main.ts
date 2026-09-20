@@ -1,13 +1,14 @@
 import './app.css'
 // v1's workspace chrome (ribbon, explorer, tabs, panes, dialogs, graph panel).
 import '@v1/components/notes/workspace.css'
-import './workspace-extras.css'
+import '@ui/workspace-extras.css'
 import { mount } from 'svelte'
 import App from './App.svelte'
-import { initBridge, type AppConfig } from './lib/platform'
-import { apiBaseUrl, setApiBaseUrl } from './lib/config'
-import { installNativeIntegration } from './lib/nativeIntegration'
-import { bootstrapSync } from './lib/sync'
+import { initBridge, type AppConfig } from '@ui/lib/platform'
+import { apiBaseUrl, setApiBaseUrl } from '@ui/lib/config'
+import { installNativeIntegration } from '@ui/lib/nativeIntegration'
+import { bootstrapSync } from '@ui/lib/sync'
+import { tauriBridge } from './lib/tauriBridge'
 
 window.onerror = (message, source, lineno, colno, error) => {
   console.error('[renderer] uncaughtError', { message, source, lineno, colno, error })
@@ -19,7 +20,7 @@ window.addEventListener('unhandledrejection', (event) => {
 if (/Mac/.test(navigator.platform)) document.documentElement.dataset.platform = 'mac'
 
 async function start(): Promise<void> {
-  const bridge = await initBridge()
+  const bridge = await initBridge(tauriBridge)
   const config: AppConfig = await bridge.config().catch(() => ({ testApiBaseUrl: null }))
   setApiBaseUrl(config.testApiBaseUrl)
   installNativeIntegration(bridge)

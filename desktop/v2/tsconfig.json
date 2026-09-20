@@ -19,11 +19,14 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@v1/*": [
-        "../src/renderer/src/*"
+      "@ui/*": [
+        "../../shared/ui/src/*"
       ],
       "@notes-engine": [
-        "src/lib/notesEngine.ts"
+        "../../shared/ui/src/lib/notesEngine.ts"
+      ],
+      "@v1/*": [
+        "../src/renderer/src/*"
       ],
       "@notes-engine/*": [
         "../../shared/notesEngine/src/*"
@@ -32,13 +35,13 @@
         "../../shared/graph/src/*"
       ],
       "react": [
-        "src/lib/stubs/react.ts"
+        "../../shared/ui/src/lib/stubs/react.ts"
       ],
       "react/jsx-runtime": [
-        "src/lib/stubs/react.ts"
+        "../../shared/ui/src/lib/stubs/react.ts"
       ],
       "sonner": [
-        "src/lib/toast.svelte.ts"
+        "../../shared/ui/src/lib/toast.svelte.ts"
       ],
       "strata-editor": [
         "node_modules/strata-editor"
@@ -48,6 +51,18 @@
       ],
       "@lezer/*": [
         "node_modules/@lezer/*"
+      ],
+      "svelte": [
+        "node_modules/svelte"
+      ],
+      "@lucide/svelte": [
+        "node_modules/@lucide/svelte"
+      ],
+      "force-graph": [
+        "node_modules/force-graph"
+      ],
+      "vitest": [
+        "node_modules/vitest"
       ]
     },
     "noImplicitAny": false,
@@ -61,6 +76,8 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.svelte",
+    "../../shared/ui/src/**/*.ts",
+    "../../shared/ui/src/**/*.svelte",
     "e2e/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
