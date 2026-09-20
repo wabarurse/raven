@@ -9,7 +9,7 @@ import {
   setSyncState,
 } from '../local/adapter'
 import { originalRel, thumbnailRel } from '../local/repo'
-import { setSyncStatus } from './statusStore'
+import { setSyncProgress, setSyncStatus } from './statusStore'
 import type { PullResponse } from './wire'
 
 const CURSOR_KEY = 'revision_cursor'
@@ -38,6 +38,11 @@ async function doPull(): Promise<boolean> {
       getBaseUrl(),
       `/api/sync/pull?cursor=${encodeURIComponent(cursor)}`,
     )
+
+    // Publish how big this delta is so the UI can show "Syncing… 24/126"
+    // instead of an unqualified spinner over an empty list.
+    const metaTotal = resp.notes.length + resp.files.length
+    setSyncProgress({ done: 0, total: metaTotal })
 
     const ops: { sql: string; params: (string | number | null)[] }[] = []
     let changed = false
@@ -106,6 +111,7 @@ async function doPull(): Promise<boolean> {
     }
 
     if (ops.length > 0) await getSql().batch(ops)
+    setSyncProgress({ done: metaTotal, total: metaTotal })
 
     // Best-effort blob cache maintenance (failures just leave storage_cached=0,
     // so the UI falls back to the stable proxy URL — still works online).
@@ -114,12 +120,17 @@ async function doPull(): Promise<boolean> {
     const uncached = await getSql().all<{ id: string; ext: string; has_thumbnail: number }>('SELECT id, ext, has_thumbnail FROM files WHERE storage_cached = 0 AND is_deleted = 0 AND dirty = 0 AND blob_dirty = 0')
     for (const file of uncached) if (!blobsToFetch.some(b => b.id === file.id)) blobsToFetch.push({ id: file.id, ext: file.ext, url: `${getBaseUrl()}/api/files/${file.id}/content`, thumbnailUrl: file.has_thumbnail ? `${getBaseUrl()}/api/files/${file.id}/thumbnail` : null })
     const blobs = getBlobs()
+    // Blob downloads dominate a cold start; count each one.
+    let done = metaTotal
+    const total = metaTotal + blobsToFetch.length
+    setSyncProgress({ done, total })
     for (const b of blobsToDrop) {
       if (await localDirty('files', b.id)) continue
       await blobs.remove(originalRel(b.id, b.ext)).catch(() => {})
       await blobs.remove(thumbnailRel(b.id)).catch(() => {})
     }
     for (const b of blobsToFetch) {
+      setSyncProgress({ done: done++, total })
       if (await localDirty('files', b.id)) continue
       const originalPath = originalRel(b.id, b.ext)
       if (!(await blobs.has(originalPath))) {
@@ -141,6 +152,7 @@ async function doPull(): Promise<boolean> {
     // counterpart. Older servers omit cursor: request full hydration on retry.
     const pending = await getSql().get<{ n: number }>('SELECT (SELECT COUNT(*) FROM notes WHERE dirty = 1) + (SELECT COUNT(*) FROM files WHERE dirty = 1 OR blob_dirty = 1) AS n')
     if (!pending?.n && resp.cursor) await setSyncState(CURSOR_KEY, resp.cursor)
+    setSyncProgress({ done: total, total })
     if (changed) notifyRemoteChange()
     return changed
   }

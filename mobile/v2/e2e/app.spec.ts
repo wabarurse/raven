@@ -19,6 +19,8 @@ test('two tabs, each keeping its own screen; notes and attachments open over the
   await tabs.getByRole('button', { name: 'Notes' }).click()
   await expect(page.getByRole('complementary', { name: 'Note files' })).toBeVisible()
   await page.getByRole('button', { name: '+ New', exact: true }).click()
+  // The tab shell stays mounted under the pushed screen but is inert, so it
+  // is out of the accessibility tree entirely.
   await expect(tabs).toHaveCount(0)
   await page.getByRole('button', { name: 'Back to notes' }).click()
   await expect(tabs).toBeVisible()
@@ -37,6 +39,8 @@ test('notes sync: remote notes arrive, local edits push by themselves, and a fai
   const { page } = app
   await expect(page.getByText('From desktop', { exact: true })).toBeVisible()
   await page.getByText('From desktop', { exact: true }).click()
+  // A note tapped in the list opens in reading view; edit is one tap away.
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click()
   await page.locator('.notes-editor .cm-content').click()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type(' + phone edit')

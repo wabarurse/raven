@@ -4,6 +4,7 @@
   // actions sheet — find, attach, bookmark, publish, open the web page, export
   // PDF, delete.
   import { tick, untrack } from 'svelte'
+  import { fade } from 'svelte/transition'
   import type { EditorMode } from 'strata-editor'
   import { BookOpen, ChevronLeft, Ellipsis, Pencil } from '@lucide/svelte'
   import { attachmentMarkdown } from '@notes-engine/attachments'
@@ -17,9 +18,17 @@
   import Sheet from '../components/Sheet.svelte'
   import { confirmDestructive } from '../lib/actionSheet.svelte'
   import { dismissKeyboard, onAppState } from '../lib/device.svelte'
+  import { impact, notify } from '../lib/haptics'
   import { nav } from '../lib/nav.svelte'
 
-  let { id, offset }: { id: string; offset?: number } = $props()
+  let { id, offset, initialMode, focusBody = false }: {
+    id: string
+    offset?: number
+    /** What a fresh open starts in — reading for a list tap, editing for a new note. */
+    initialMode?: 'read' | 'live'
+    /** Put the caret at the end of the body and raise the keyboard (a new note). */
+    focusBody?: boolean
+  } = $props()
 
   const notes = useNotes()
   const all = $derived(notes.data ?? [])
@@ -30,8 +39,15 @@
   let attaching = $state(false)
   let retryAttachment = $state<'photo' | 'file' | null>(null)
   // Reading view is the only other mode on the phone (source mode is desktop-only).
+  // A note you tapped in the list opens in reading view: tapping a row should
+  // never drop a caret mid-word in the title with the keyboard up.
   let modes = $state<Record<string, EditorMode>>(readJson('twozero.notes.modes', {}))
-  const mode = $derived<EditorMode>(modes[id] === 'read' ? 'read' : 'live')
+  const stored = $derived(modes[id])
+  const mode = $derived<EditorMode>((stored ?? initialMode ?? 'read') === 'read' ? 'read' : 'live')
+  /** Briefly dimmed while reading ⇄ edit swaps, so it is a fade and not a cut. */
+  let swapping = $state(false)
+  /** The H1 has scrolled out of the editor, so the header says the title instead. */
+  let scrolled = $state(false)
   const positions: Record<string, EditorPosition> = readJson('twozero.notes.positions', {})
   let handle: EditorSurfaceHandle | null = null
   let flush: () => Promise<void> = async () => {}
@@ -39,15 +55,41 @@
   let fileInput: HTMLInputElement | undefined = $state()
 
   function blurEditor() { dismissKeyboard(); editing = false }
+  /** Offset of the first character after the note's title line. */
+  const bodyStart = (doc: string) => { const nl = doc.indexOf('\n'); return nl < 0 ? doc.length : Math.min(doc.length, nl + 1) }
   $effect(() => { if (panel) untrack(blurEditor) })
   // Leaving the app ends editing and saves.
   $effect(() => onAppState((active) => { if (!active) { blurEditor(); void flush() } }))
 
   function setMode(next: EditorMode) {
+    if (next === mode) return
     if (next === 'read') blurEditor()
+    swapping = true
+    setTimeout(() => (swapping = false), 120)
     modes = { ...modes, [id]: next }
     writeJson('twozero.notes.modes', modes)
   }
+  function toggleMode() {
+    impact('light')
+    blurEditor()
+    setMode(mode === 'read' ? 'live' : 'read')
+  }
+  function openMenu() {
+    impact('light')
+    blurEditor()
+    panel = 'menu'
+  }
+
+  // The title only appears in the header once the note's own H1 has scrolled
+  // past it (the header is opaque, so a clipped title underneath looks broken).
+  let body: HTMLDivElement | undefined = $state()
+  $effect(() => {
+    const node = body
+    if (!node) return
+    const onScroll = (event: Event) => { scrolled = ((event.target as HTMLElement).scrollTop ?? 0) > 44 }
+    node.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    return () => node.removeEventListener('scroll', onScroll, { capture: true })
+  })
   const savePosition = (position: EditorPosition) => { positions[id] = position; writeJson('twozero.notes.positions', positions) }
 
   async function back() { await flush(); nav.back() }
@@ -59,6 +101,7 @@
   }
   async function remove() {
     panel = null
+    notify('warning')
     if (!(await confirmDestructive('Delete this note?', 'It moves to Trash; restore it from the Notes list.', 'Delete'))) return
     await flush()
     await deleteNote.run(id).catch(() => {})
@@ -103,7 +146,13 @@
 <input bind:this={fileInput} type="file" aria-label="Choose files" accept="application/pdf,image/*" multiple hidden onchange={picked('file')} />
 
 {#if notes.isLoading}
-  <div class="mobile-screen mobile-center"><p>Opening note…</p></div>
+  <div class="mobile-screen mobile-safe-top mobile-note">
+    <header class="mobile-header is-sticky"><span class="mobile-text-button">Notes</span></header>
+    <div class="mobile-skeleton" aria-label="Opening note…" role="status">
+      <span class="mobile-skeleton-line is-title"></span>
+      {#each [70, 95, 88, 60, 92, 45] as width, i (i)}<span class="mobile-skeleton-line" style="width: {width}%"></span>{/each}
+    </div>
+  </div>
 {:else if !note}
   <div class="mobile-screen mobile-center mobile-safe-top">
     <p>This note is in Trash or is unavailable.</p>
@@ -111,22 +160,28 @@
   </div>
 {:else}
   <div class="mobile-screen mobile-note mobile-safe-top">
-    <header class="mobile-header">
-      <button type="button" class="mobile-text-button" aria-label="Back to notes" onclick={() => void back()}><ChevronLeft size={20} />Notes</button>
-      <span class="mobile-grow"></span>
-      {#if editing}
-        <button type="button" class="mobile-text-button" aria-label="Dismiss keyboard" onclick={blurEditor}>Done</button>
+    <!-- onpointerdown is swallowed so a tap while the keyboard is up activates
+         the button instead of only dismissing the keyboard (the handlers blur). -->
+    <header class="mobile-header is-sticky">
+      <button type="button" class="mobile-text-button" aria-label="Back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => void back()}><ChevronLeft size={20} />Notes</button>
+      {#if scrolled}
+        <span class="mobile-header-title" transition:fade={{ duration: 160 }}>{note.title.split('/').at(-1)}</span>
       {:else}
-        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => setMode(mode === 'read' ? 'live' : 'read')}>
+        <span class="mobile-grow"></span>
+      {/if}
+      {#if editing}
+        <button type="button" class="mobile-text-button" aria-label="Dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onclick={blurEditor}>Done</button>
+      {:else}
+        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onpointerdown={(e) => e.preventDefault()} onclick={toggleMode}>
           {#if mode === 'read'}<Pencil size={20} />{:else}<BookOpen size={20} />{/if}
         </button>
       {/if}
-      <button type="button" class="mobile-icon" aria-label="Note actions" onclick={() => (panel = 'menu')}><Ellipsis size={21} /></button>
+      <button type="button" class="mobile-icon" aria-label="Note actions" onpointerdown={(e) => e.preventDefault()} onclick={openMenu}><Ellipsis size={21} /></button>
     </header>
     {#if error}<p role="alert" class="mobile-error">{error}</p>{/if}
     {#if retryAttachment}<button type="button" class="mobile-text-button" onclick={() => attach(retryAttachment!)}>Retry attachment</button>{/if}
     {#if attaching}<p role="progressbar" class="mobile-muted mobile-padded">Importing attachments…</p>{/if}
-    <div class="mobile-note-body">
+    <div bind:this={body} class="mobile-note-body" class:is-swapping={swapping}>
       <NoteEditor
         noteId={id}
         initialContent={note.content}
@@ -137,7 +192,13 @@
         onPosition={savePosition}
         onNavigateToNote={(next, at) => void navigate(next, at)}
         onEditingChange={(value) => (editing = value)}
-        onReady={(h, save) => { handle = h; flush = save; if (offset !== undefined && Number.isFinite(offset)) h.jump(offset) }}
+        onReady={(h, save) => {
+          handle = h
+          flush = save
+          if (offset !== undefined && Number.isFinite(offset)) h.jump(offset)
+          // A new note opens ready to type, with the caret after the title line.
+          else if (focusBody) h.jump(bodyStart(h.view.state.doc.toString()))
+        }}
       />
     </div>
     {#if editing}
@@ -148,10 +209,15 @@
   {#if panel === 'menu'}
     <Sheet title="Note actions" onclose={() => (panel = null)}>
       <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>Find in note</button>
-      <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>Attach photo or file</button>
-      <button type="button" class="mobile-row" onclick={() => { updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
-      <button type="button" class="mobile-row" onclick={() => { updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
-      <button type="button" class="mobile-row" disabled={!note.isPublic} onclick={() => { panel = null; void openNoteLink(note) }}>Open in browser</button>
+      <!-- A greyed-out row says why it is greyed out; a bare one reads as broken. -->
+      <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>
+        Attach photo or file{#if mode === 'read'}<small>Switch to editing first</small>{/if}
+      </button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
+      <button type="button" class="mobile-row" disabled={!note.isPublic} onclick={() => { panel = null; void openNoteLink(note) }}>
+        Open in browser{#if !note.isPublic}<small>Make the note public first</small>{/if}
+      </button>
       <button type="button" class="mobile-row" onclick={exportPdf}>Export PDF</button>
       <button type="button" class="mobile-row is-destructive" onclick={() => void remove()}>Delete</button>
     </Sheet>

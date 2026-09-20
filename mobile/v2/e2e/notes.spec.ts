@@ -1,5 +1,5 @@
 // The Notes tab and a note on the phone: the shared explorer at phone width
-// (tabs, new note, "⋯" with sort + Trash, long-press row actions), and a note
+// (tabs, new note, sort, Trash, long-press row actions), and a note
 // with back, reading toggle, the formatting bar and one actions sheet.
 import { expect, test, type Page } from '@playwright/test'
 import { closeBrowser, launch, noteContent, seedNotes, type App } from './harness'
@@ -44,8 +44,12 @@ test('create a note from the list, type into it, go back and find it', async () 
   await page.getByRole('button', { name: 'Search notes', exact: true }).click()
   // Search shows only the search field: no new-note or "⋯" controls.
   await expect(page.getByRole('button', { name: '+ New', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
-  await page.getByRole('textbox', { name: 'Search notes', exact: true }).fill('oat milk')
+  await expect(page.getByRole('button', { name: 'Change sort order' })).toHaveCount(0)
+  // A real search field: iOS shows a Search key and leaves the text alone.
+  const search = page.getByRole('searchbox', { name: 'Search notes', exact: true })
+  expect(await search.getAttribute('autocapitalize')).toBe('none')
+  expect(await search.getAttribute('autocorrect')).toBe('off')
+  await search.fill('oat milk')
   await page.locator('.knowledge-file-scroll').getByText('Groceries', { exact: true }).click()
   await expect(title(page)).toHaveValue('Groceries')
   expect(app.errors).toEqual([])
@@ -60,6 +64,7 @@ test('the formatting bar shows while editing, fits the screen, and applies comma
   await expect(bar).toHaveCount(0)
   // No fold chevrons on the phone.
   await expect(page.locator('.cm-foldGutter')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click()
   await editor.click()
   await expect(bar).toBeVisible()
   await expect(bar.getByRole('button')).toHaveText(['', '', '', '', '', '', ''])
@@ -105,7 +110,11 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   await page.getByText('Printable', { exact: true }).click()
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Note actions' })
-  await expect(sheet.locator('.mobile-row')).toHaveText(['Find in note', 'Attach photo or file', 'Bookmark', 'Make public', 'Open in browser', 'Export PDF', 'Delete'])
+  // A disabled row explains itself rather than being silently greyed out.
+  await expect(sheet.locator('.mobile-row')).toHaveText([
+    'Find in note', 'Attach photo or fileSwitch to editing first', 'Bookmark',
+    'Make public', 'Open in browserMake the note public first', 'Export PDF', 'Delete',
+  ])
   await sheet.getByRole('button', { name: 'Find in note' }).click()
   await expect(page.getByRole('textbox', { name: 'Find in note' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -122,8 +131,7 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   expect(app.native.pdfs[0].html).toContain('Line one')
   await expect(page.getByRole('status').filter({ hasText: 'Note exported as PDF' })).toBeVisible()
 
-  // Web links leave the app.
-  await page.getByRole('button', { name: 'Reading view', exact: true }).click()
+  // Web links leave the app (the note is already in reading view).
   await page.locator('.cm-content [data-href]').filter({ hasText: 'site' }).click()
   await expect.poll(() => app.native.opened).toEqual(['https://example.com/page'])
 
@@ -132,9 +140,8 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   await page.getByRole('dialog', { name: 'Delete this note?' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect.poll(() => page.evaluate(async () => (await window.sync.db.all<{ is_deleted: number }>("SELECT is_deleted FROM notes WHERE id = 'pdf'"))[0]?.is_deleted)).toBe(1)
-  // Trash lives in the list's "⋯" menu.
-  await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('menuitem', { name: /Trash \(1\)/ }).click()
+  // Trash is its own entry on the list, not hidden inside a *sort* menu.
+  await page.getByRole('button', { name: 'Trash (1)' }).click()
   await page.getByRole('button', { name: 'Restore Printable' }).click()
   await expect.poll(() => page.evaluate(async () => (await window.sync.db.all<{ is_deleted: number }>("SELECT is_deleted FROM notes WHERE id = 'pdf'"))[0]?.is_deleted)).toBe(0)
   await page.getByRole('button', { name: 'Back to files' }).click()
@@ -146,7 +153,6 @@ test('wiki links open the linked note; back returns to the list', async () => {
   const { page } = app
   await seedNotes(app, [['src', 'Source', 'See [[Target]] here'], ['tgt', 'Target', 'Target body']])
   await page.getByText('Source', { exact: true }).click()
-  await page.getByRole('button', { name: 'Reading view', exact: true }).click()
   await page.locator('[data-wikilink-target="Target"]').click()
   await expect(title(page)).toHaveValue('Target')
   await page.getByRole('button', { name: 'Back to notes' }).click()
@@ -170,7 +176,10 @@ test('explorer: long-press row actions (bookmark, move), sort, and folders', asy
   await page.getByRole('textbox', { name: 'Destination folder' }).fill('Projects')
   await page.getByRole('button', { name: 'Move', exact: true }).click()
   await expect.poll(() => page.evaluate(async () => (await window.sync.db.all<{ title: string }>("SELECT title FROM notes WHERE id = 'b'"))[0]?.title)).toBe('Projects/Beta')
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  // Modified (new to old) is the default; the menu holds only the sorts.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe(null)
+  await page.getByRole('button', { name: 'Change sort order' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['File name (A to Z)', '✓ Modified time (new to old)', 'Created time (new to old)'])
   await page.getByRole('menuitem', { name: 'Created time (new to old)' }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe('created')
   expect(app.errors).toEqual([])
@@ -186,13 +195,13 @@ test('a note is private until published, and only then opens in the browser (WAB
   // A seeded note is private, so there is no web page to open.
   await expect.poll(isPublic).toBe(0)
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: 'Open in browser' })).toBeDisabled()
+  await expect(sheet.getByRole('button', { name: /Open in browser/ })).toBeDisabled()
 
   await sheet.getByRole('button', { name: 'Make public', exact: true }).click()
   await expect.poll(isPublic, { timeout: 5_000 }).toBe(1)
 
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await sheet.getByRole('button', { name: 'Open in browser' }).click()
+  await sheet.getByRole('button', { name: 'Open in browser', exact: true }).click()
   await expect.poll(() => app.native.opened).toEqual([`${app.api.url}/share/note/shared`])
 
   // Un-publishing takes the page away again.
@@ -200,7 +209,7 @@ test('a note is private until published, and only then opens in the browser (WAB
   await sheet.getByRole('button', { name: 'Make private', exact: true }).click()
   await expect.poll(isPublic, { timeout: 5_000 }).toBe(0)
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: 'Open in browser' })).toBeDisabled()
+  await expect(sheet.getByRole('button', { name: /Open in browser/ })).toBeDisabled()
 
   expect(app.errors).toEqual([])
 })

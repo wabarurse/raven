@@ -65,18 +65,15 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 
 /* Bottom sheets and the action sheet. */
 .mobile-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; justify-content: flex-end; }
-.mobile-sheet { max-height: 85%; display: flex; flex-direction: column; background: var(--workspace-panel); border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); outline: 0; }
+.mobile-sheet { max-height: 85%; display: flex; flex-direction: column; background: var(--workspace-panel); border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); outline: 0; will-change: transform; transition: transform 220ms cubic-bezier(.32, .72, 0, 1); }
+.mobile-sheet.is-dragging { transition: none; }
+.mobile-sheet-grip { flex-shrink: 0; touch-action: none; }
 .mobile-sheet-grab { width: 36px; height: 5px; border-radius: 3px; background: #555; margin: 8px auto 0; flex-shrink: 0; }
-.mobile-sheet-header { display: flex; align-items: center; justify-content: space-between; padding-left: 20px; flex-shrink: 0; }
-.mobile-sheet-header h2 { color: var(--workspace-text); font-size: 17px; font-weight: 600; }
-.mobile-sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; flex: 1; min-height: 0; padding-bottom: 8px; }
-.mobile-action-sheet { margin: 8px; margin-bottom: calc(env(safe-area-inset-bottom) + 8px); display: flex; flex-direction: column; gap: 1px; border-radius: 14px; overflow: hidden; background: #3a3a3c; outline: 0; }
-.mobile-action-sheet-head { padding: 14px 16px; text-align: center; background: #2c2c2e; color: #aaa; font-size: 13px; }
-.mobile-action-sheet-head strong { display: block; color: #ddd; font-size: 14px; }
-.mobile-action-sheet button { min-height: 56px; background: #2c2c2e; color: var(--workspace-accent); font-size: 18px; border: 0; }
-.mobile-action-sheet button:disabled { color: #666; }
-.mobile-action-sheet button.is-destructive { color: #ff453a; }
-.mobile-action-sheet button.is-cancel { margin-top: 8px; font-weight: 600; }
+.mobile-sheet-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 20px; flex-shrink: 0; }
+.mobile-sheet-header h2 { color: var(--workspace-text); font-size: 17px; font-weight: 600; line-height: 44px; }
+.mobile-sheet-header p { margin: -8px 0 8px; font-size: 13px; }
+.mobile-sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; flex: 1; min-height: 0; padding-bottom: 8px; }
+.mobile-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--workspace-muted); font-weight: 400; }
 
 /* Shared dialogs, menus and toasts sized for a phone. */
 .knowledge-dialog { width: calc(100vw - 32px) !important; }
@@ -136,3 +133,122 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-check.is-on { background: var(--workspace-accent); border-color: var(--workspace-accent); }
 .mobile-page-actions { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--workspace-border); overflow-x: auto; }
 .mobile-page-actions > span { flex: 1; color: #a3a3a3; font-size: 13px; white-space: nowrap; }
+
+
+/* ── The screen stack ──────────────────────────────────────────────────────
+   Every pushed screen is a layer over the tab shell, so a push can slide in
+   over what it came from and an edge-swipe can drag between the two
+   (src/lib/screenTransition.ts). --drag is the live swipe progress, 0…1. */
+.mobile-stack { position: relative; flex: 1; min-height: 0; --drag: 0; }
+.mobile-layer {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  background: var(--workspace-bg); overflow: hidden;
+  transition: transform 300ms cubic-bezier(.32, .72, 0, 1);
+}
+/* The screen underneath parallaxes a third of the way, as iOS does. */
+.mobile-layer.is-under { transform: translate3d(-30%, 0, 0); }
+.mobile-layer.is-top { box-shadow: -8px 0 24px rgba(0, 0, 0, .45); }
+.mobile-stack.is-dragging .mobile-layer { transition: none; }
+.mobile-stack.is-dragging .mobile-layer.is-top { transform: translate3d(calc(var(--drag) * 100%), 0, 0); }
+.mobile-stack.is-dragging .mobile-layer.is-under { transform: translate3d(calc(-30% + var(--drag) * 30%), 0, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-layer { transition: none; }
+}
+
+/* Tabs cross-fade; the tab bar itself never moves. */
+.mobile-tab-content { position: relative; }
+.mobile-tab-pane { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+/* ── Press feedback ────────────────────────────────────────────────────────
+   A tap has to look acknowledged, and hover styling must not stick to a
+   finger that merely dragged past a row. */
+@media (hover: none) {
+  .knowledge-file-row:hover, .attachment-file-row:hover, .knowledge-folder:hover { background: transparent; }
+}
+.knowledge-file-row, .attachment-file-row, .knowledge-folder {
+  transition: background-color 100ms ease-out, transform 160ms cubic-bezier(.32, .72, 0, 1);
+}
+.knowledge-file-row:active, .attachment-file-row:active, .knowledge-folder:active,
+.knowledge-file-row.is-pressing, .attachment-file-row.is-pressing {
+  background: var(--workspace-hover);
+}
+/* The long-press fills the row in as the hold builds, so the gesture is visible. */
+.knowledge-file-row.is-pressing, .attachment-file-row.is-pressing { animation: mobile-press 500ms ease-out forwards; }
+@keyframes mobile-press { from { background: color-mix(in srgb, var(--workspace-hover), transparent 70%); } to { background: var(--workspace-hover); transform: scale(.985); } }
+/* Swipe left on a row → the same actions, with the row following the finger. */
+.knowledge-file-row.is-swiping, .attachment-file-row.is-swiping { transform: translate3d(var(--swipe, 0), 0, 0); transition: none; background: var(--workspace-hover); }
+.mobile-row:active:not(:disabled), .mobile-tab-bar button:active, .mobile-tool:active, .mobile-chip:active:not(:disabled) { background: var(--workspace-hover); }
+.mobile-icon:active:not(:disabled), .mobile-text-button:active { opacity: .55; }
+
+/* ── Scrolling stays inside the list ───────────────────────────────────── */
+.knowledge-file-scroll, .mobile-note-body .cm-scroller, .mobile-page-grid {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ── Pull to refresh ───────────────────────────────────────────────────── */
+.mobile-refresh {
+  position: absolute; top: calc(env(safe-area-inset-top) + 4px); left: 0; right: 0; z-index: 5;
+  display: flex; justify-content: center; pointer-events: none;
+  opacity: min(1, var(--pull, 0)); transform: translate3d(0, calc(min(1, var(--pull, 0)) * 18px), 0);
+}
+.mobile-refresh.is-active { opacity: 1; transform: translate3d(0, 18px, 0); }
+.mobile-refresh .mobile-spinner.is-static { animation: none; transform: rotate(calc(var(--pull, 0) * 360deg)); }
+
+/* ── Sync: the thin bar above a list footer ────────────────────────────── */
+.knowledge-vault { position: relative; }
+.knowledge-sync-bar { position: absolute; left: 0; right: 0; top: -1px; height: 2px; overflow: hidden; background: color-mix(in srgb, var(--workspace-accent), transparent 80%); }
+.knowledge-sync-bar > span { display: block; height: 100%; background: var(--workspace-accent); transition: width 200ms ease-out; }
+.knowledge-sync-bar.is-indeterminate > span { width: 35%; animation: mobile-sweep 1.1s ease-in-out infinite; }
+@keyframes mobile-sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+
+/* ── First run: a cold start has nothing to list yet ───────────────────── */
+.mobile-first-run { align-items: center; justify-content: center; gap: 14px; padding: 32px; text-align: center; background: var(--workspace-bg); }
+.mobile-first-run-mark { width: 76px; height: 76px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: var(--workspace-accent); color: #14121a; }
+.mobile-first-run h1 { font-size: 19px; font-weight: 600; color: var(--workspace-text); }
+.mobile-progress { width: min(240px, 70%); height: 3px; border-radius: 2px; overflow: hidden; background: var(--workspace-hover); }
+.mobile-progress > span { display: block; height: 100%; background: var(--workspace-accent); transition: width 240ms ease-out; }
+.mobile-progress.is-indeterminate > span { width: 35%; animation: mobile-sweep 1.1s ease-in-out infinite; }
+
+/* ── Skeletons: a note whose body is still arriving ────────────────────── */
+.mobile-skeleton { display: flex; flex-direction: column; gap: 12px; padding: 28px 20px; }
+.mobile-skeleton-line { height: 13px; width: 100%; border-radius: 4px; background: linear-gradient(90deg, #2a2a2a 25%, #333 50%, #2a2a2a 75%) 0 0 / 300% 100%; animation: mobile-shimmer 1.4s linear infinite; }
+.mobile-skeleton-line.is-title { height: 26px; width: 65%; margin-bottom: 10px; }
+@keyframes mobile-shimmer { to { background-position: -300% 0; } }
+
+/* Rows that arrive mid-sync fade in rather than pop. */
+.knowledge-files.is-full .knowledge-file-row { animation: mobile-row-in 180ms ease-out; }
+@keyframes mobile-row-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ── Note header: opaque and blurred, with the title once the H1 leaves ── */
+.mobile-header.is-sticky { background: color-mix(in srgb, var(--workspace-bg), transparent 15%); -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); z-index: 4; }
+.mobile-note-body { transition: opacity 120ms ease-out; }
+.mobile-note-body.is-swapping { opacity: 0; }
+
+/* ── Search field ──────────────────────────────────────────────────────── */
+.knowledge-files.is-full .knowledge-search input { padding-left: 4px; }
+.knowledge-search-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -4px; border: 0; background: transparent; color: var(--workspace-muted); flex-shrink: 0; }
+.knowledge-search input::-webkit-search-cancel-button { display: none; }
+.knowledge-file-name mark { background: color-mix(in srgb, var(--workspace-accent), transparent 70%); color: var(--workspace-text); border-radius: 2px; padding: 0 1px; }
+
+/* ── One rhythm for header, rows and footer (16px gutter, 16px text) ───── */
+.knowledge-files.is-full .knowledge-file-tabs { padding: 4px 12px; }
+.knowledge-files.is-full .knowledge-file-scroll { padding: 0 8px 24px; }
+.knowledge-files.is-full .knowledge-file-meta { font-size: 12px; color: var(--workspace-muted); padding-right: 8px; flex-shrink: 0; }
+.knowledge-files.is-full .knowledge-vault { font-size: 13px; }
+.mobile-pane-title { font-size: 20px !important; }
+
+/* ── Notebook: one toolbar row ─────────────────────────────────────────── */
+.mobile-hnote-toolbar { padding: 2px 6px; }
+.mobile-hnote-row { gap: 1px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.mobile-hnote-row::-webkit-scrollbar { display: none; }
+.mobile-hnote-row > * { flex-shrink: 0; }
+.mobile-tool { width: 36px; height: 40px; }
+.mobile-swatch { width: 26px; height: 26px; margin: 0 2px; border-radius: 13px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.mobile-swatch[aria-pressed=true] { border-color: #fff; box-shadow: 0 0 0 2px var(--workspace-accent), inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.mobile-width { position: relative; }
+.mobile-width small { position: absolute; right: 2px; bottom: 2px; font-size: 9px; line-height: 1; color: var(--workspace-muted); }
+.mobile-page-indicator { min-width: 42px; height: 34px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: 8px; background: var(--workspace-hover); color: var(--workspace-text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mobile-divider { margin: 0 4px; }
+/* The native canvas has to hide behind a web sheet; show the page, not black. */
+.mobile-hnote-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }

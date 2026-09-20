@@ -48,6 +48,9 @@
   $effect(() => { if (editing) nameInput?.focus() })
 </script>
 
+<!-- Searching hides this section entirely when nothing matches: "ATTACHMENTS 0"
+     under a list of note hits is noise. -->
+{#if !(query && !visible.length)}
 <section class="attachment-catalog" aria-label="Attachments" data-collapsed={collapsed ? 'true' : 'false'}>
   <h3 class="attachment-section">
     {#if oninsert}Attachments{:else}
@@ -86,3 +89,4 @@
   {/if}
   {#if error && !editing}<p role="alert">{error}</p>{/if}
 </section>
+{/if}

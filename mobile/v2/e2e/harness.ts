@@ -27,7 +27,7 @@ export const fixture = (name: string) => join(root, 'e2e', 'fixtures', name)
 type SqlParam = string | number | null
 type Row = Record<string, unknown>
 export type ApiCall = { method: string; url: string; body: string }
-export type ApiHandler = (req: ApiCall) => unknown | undefined
+export type ApiHandler = (req: ApiCall) => unknown | Promise<unknown> | undefined
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.json': 'application/json', '.mjs': 'text/javascript' }
 
@@ -42,7 +42,7 @@ async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string
     let body = ''
     req.setEncoding('latin1')
     req.on('data', (chunk) => (body += chunk))
-    req.on('end', () => {
+    req.on('end', () => void (async () => {
       const url = req.url ?? '/'
       const call = { method: req.method ?? 'GET', url, body }
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -50,7 +50,7 @@ async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string
       if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return }
       calls.push(call)
       const now = new Date().toISOString()
-      let data = api?.(call)
+      let data = await api?.(call)
       if (data === undefined) {
         if (url.startsWith('/api/sync/pull')) data = { serverTime: now, notes: [], files: [] }
         else if (url.startsWith('/api/sync/push')) data = { serverTime: now, applied: { notes: 0, files: 0 } }
@@ -61,7 +61,7 @@ async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string
       }
       res.writeHead(200, { 'content-type': 'application/json', ...cors })
       res.end(JSON.stringify({ data }))
-    })
+    })())
   })
   const port = await listen(server)
   return { server, url: `http://127.0.0.1:${port}`, calls }

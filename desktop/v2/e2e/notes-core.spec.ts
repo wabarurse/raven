@@ -53,10 +53,10 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await expect(page.locator('.knowledge-split')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Search notes', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Search notes', exact: true }).fill('Body-only needle')
+  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('Body-only needle')
   await expect(page.locator('.knowledge-file-scroll').getByText('TZ Reference', { exact: true })).toBeVisible()
   await expect(page.locator('.knowledge-file-scroll').getByText('TZ Isolated', { exact: true })).toHaveCount(0)
-  await page.getByRole('textbox', { name: 'Search notes', exact: true }).fill('')
+  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('')
 
   await page.getByRole('button', { name: 'Local graph', exact: true }).click()
   await expect(page.locator('.knowledge-graph-header')).toContainText('Local graph')
