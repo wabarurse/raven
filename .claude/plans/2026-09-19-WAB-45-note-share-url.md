@@ -9,6 +9,8 @@ gotchas:
   - "Math is the one deliberate divergence from the desktop exporter: it borrows the editor's parser to emit MathML, which needs a DOM. Server-side `$x$` renders the literal formula in a code span."
   - "The share route must live OUTSIDE `/api`: every handler under `/api` writes the `{data}` JSON envelope, and a browser following a pasted link needs HTML, including for its errors."
   - "No auth exists anywhere in this API, so a note link resolving `[[wikilinks]]` to other notes' share pages opens no door the API did not already leave open."
+  - "The shared graph must hide names in the PAYLOAD, not just on the canvas: it ships node counts and index pairs only. Sending uuids would have let a viewer paste one into /share/note/{id}."
+  - "d3's many-body form is `w = strength * alpha / distanceSquared` then `vx += dx * w` with dx pointing at the OTHER node. Writing `vx -= dx * w` inverts the repel into an attraction and every node collapses into one clump — how the first graph render looked."
 ---
 
 # WAB-45 — notes url
@@ -42,17 +44,40 @@ is already the externally reachable origin, so the link is just that origin plus
 - Desktop: `lib/shareLinks.ts` (`shareNoteUrl`, `copyNoteLink`) and a **Copy link** item in the note
   options dropdown, next to Export PDF. It flushes the editor first, then copies and toasts.
 
+### The graph link (follow-up in the same ticket)
+`GET /share/graph` shows the shape of the whole vault with every note name hidden.
+- `share/graph.go` reduces the notes to `{notes, missing, edges}` — node COUNTS and index pairs,
+  nothing else. There is no title, no uuid and no text in the payload, so there is nothing on the
+  page to read a name out of and no id to paste back into `/share/note/{id}`.
+- It mirrors the desktop graph's Notes scope at the defaults (`shared/graph/src/model.ts`):
+  note-to-note references only (tags, attachments and `links`-table relationships are out of scope),
+  unresolved link targets kept as their own dimmer nodes, self-links and duplicate edges dropped,
+  and orphans hidden — the desktop default hides them too.
+- `assets/graph.js` (go:embed, inlined) is a ~150-line hand-rolled port of what
+  `shared/graph/src/core/ForceGraph.tsx` draws over react-force-graph/d3-force: the same force
+  constants (repel 240, link distance 30, velocityDecay .4, 300-tick alpha decay, the
+  `cohesion.ts` gravity), the same palette (`#b3b3b3` note, `#666` missing, `#a88bfa` hover),
+  the same `max(2, sqrt(val) * 1.7)` radius, link colours, hover dimming, drag, zoom and
+  zoom-to-fit. Hand-rolling it keeps a megabyte of bundled React out of the Go binary; the
+  alternative was committing `graphHtml.ts`-style output into `backend/`.
+- Desktop: a **Copy link** button in the graph header (`GraphScreen`), `copyGraphLink()`.
+
 ## Outcome
-typecheck 0 errors · vitest 35 files / 437 tests green · Playwright 45/45 green (new spec
-`note-copy-link.spec.ts`; inverted once to prove it fails) · `go vet ./...` clean, `go test ./...`
-green with the new `internal/share` package (34 cases).
+typecheck 0 errors · vitest 35 files / 439 tests green · Playwright 46/46 green (new spec
+`note-copy-link.spec.ts`, two tests; the note one inverted once to prove it fails) · `go vet ./...`
+clean, `go test ./...` green with the new `internal/share` package.
 
 Proven live against `docker-compose.local.yml`: created notes over the API, fetched
 `/share/note/{uuid}` and got the styled read-only page with resolved wikilinks, an inlined embed,
 a rendered table and callout, `<script>` escaped; unknown and malformed ids both 404 with the
-styled error page. Screenshotted the page in Electron to confirm it reads as the desktop app.
+styled error page. Seeded 17 cross-linked notes plus one orphan and fetched `/share/graph`: the
+payload was `{"notes":16,"missing":1,"edges":[…]}` with no title or uuid anywhere in the response,
+the orphan gone. Screenshotted both pages in Electron — the note reads as the desktop app, and the
+graph settles into the same spread, degree-sized, label-free layout the desktop draws.
 
 ## Not done
+- The graph link has no settings: it is the global notes graph at the desktop defaults. Focus,
+  depth, groups, tags and attachments stay in the app.
 - Hnotes (`/share/hnote/{uuid}`) — cut from scope. The pieces are in place if it comes back: the
   hnote page previews already stream from `/api/hnotes/{id}/pages/{pageId}/blobs/preview`, so the
   page would be a stack of those images.

@@ -23,10 +23,20 @@ func NewHandler(svc Service) *Handler {
 // RegisterRoutes mounts the share routes onto the given (root) router.
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/share/note/{id}", h.note)
+	r.Get(GraphPath, h.graph)
 }
 
 func (h *Handler) note(w http.ResponseWriter, r *http.Request) {
 	page, err := h.svc.NotePage(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writePage(w, errorStatus(err), errorPage(err))
+		return
+	}
+	writePage(w, http.StatusOK, page)
+}
+
+func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.GraphPage(r.Context())
 	if err != nil {
 		writePage(w, errorStatus(err), errorPage(err))
 		return

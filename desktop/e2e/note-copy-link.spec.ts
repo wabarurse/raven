@@ -1,7 +1,8 @@
 // WAB-45 — "notes url": every note already has a uuid, so Note options → Copy
 // link puts that uuid on the API's public origin, where the backend serves a
-// read-only web view. Drives the BUILT app: creates a note, copies its link,
-// and reads the real system clipboard back through the main process.
+// read-only web view. The graph header copies its own link, to a page that
+// shows the shape with every note name hidden. Drives the BUILT app and reads
+// the real system clipboard back through the main process.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, rmSync } from 'fs'
 import type { Server } from 'http'
@@ -84,4 +85,19 @@ test('Copy link puts the note’s share URL on the clipboard', async () => {
   expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
   const fatalConsole = consoleErrors.filter((m) => !/sync|fetch|ECONNREFUSED|Failed to load resource|net::ERR/i.test(m))
   expect(fatalConsole, `console.error(s): ${fatalConsole.join('\n')}`).toEqual([])
+})
+
+test('the graph header copies a link to the anonymous graph', async () => {
+  await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+  await page.getByRole('button', { name: 'Graph', exact: true }).click()
+  await page.getByRole('button', { name: 'Copy link', exact: true }).click()
+
+  await expect(page.getByText('names are hidden', { exact: false })).toBeVisible()
+  // One link for the whole graph — it carries no note id, because the page it
+  // opens carries no note names or ids either.
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()), { timeout: 5_000 })
+    .toBe('http://localhost:8080/share/graph')
+
+  expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
 })

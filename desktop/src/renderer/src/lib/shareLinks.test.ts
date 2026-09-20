@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { copyNoteLink, shareNotePath, shareNoteUrl } from './shareLinks'
+import { copyGraphLink, copyNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl } from './shareLinks'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
@@ -26,6 +26,21 @@ describe('share links', () => {
     expect(writeText).toHaveBeenCalledWith('https://twozero.example/share/note/abc')
     expect(toast.success).toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('builds the graph link the backend serves', () => {
+    expect(shareGraphUrl('https://twozero.example')).toBe('https://twozero.example/share/graph')
+    expect(shareGraphUrl('https://twozero.example/')).toBe('https://twozero.example/share/graph')
+  })
+
+  it('copies the graph link and says the names are hidden', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+
+    await copyGraphLink('https://twozero.example')
+
+    expect(writeText).toHaveBeenCalledWith('https://twozero.example/share/graph')
+    expect(toast.success.mock.calls[0][0]).toMatch(/names are hidden/i)
   })
 
   it('reports a clipboard failure instead of throwing', async () => {

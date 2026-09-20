@@ -17,9 +17,10 @@ type NoteReader interface {
 	List(ctx context.Context) ([]notes.Note, error)
 }
 
-// Service renders the read-only web view of a note.
+// Service renders the read-only web views.
 type Service interface {
 	NotePage(ctx context.Context, id string) (string, error)
+	GraphPage(ctx context.Context) (string, error)
 }
 
 type service struct {
@@ -52,6 +53,20 @@ func (s *service) NotePage(ctx context.Context, id string) (string, error) {
 		documents = append(documents, Document{ID: note.ID, Title: note.Title, Content: note.Content})
 	}
 	return renderNotePage(documents, note.ID, s.base), nil
+}
+
+// GraphPage renders the anonymous shape of the whole note graph: no titles and
+// no ids reach the browser, only how the notes are connected.
+func (s *service) GraphPage(ctx context.Context) (string, error) {
+	all, err := s.notes.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	documents := make([]Document, 0, len(all))
+	for _, n := range all {
+		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content})
+	}
+	return renderGraphPage(documents), nil
 }
 
 // renderNotePage builds the whole HTML document for one note.
