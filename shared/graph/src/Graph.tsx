@@ -1,5 +1,6 @@
 // Electron / web wrapper: the DOM can host react-force-graph-2d directly, so we
-// just render the shared core. Metro swaps this for Graph.native.tsx on mobile.
+// just render the shared core. (desktop/v2 and mobile draw the same core in
+// Svelte: shared/ui/src/features/graph/ForceGraph.svelte.)
 import { ForceGraph } from './core/ForceGraph'
 import type { GraphProps } from './types'
 import { useEffect, useRef, useState } from 'react'

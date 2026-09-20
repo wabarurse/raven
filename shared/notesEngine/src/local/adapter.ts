@@ -3,15 +3,14 @@
  *
  * The engine reads/writes an on-device SQLite mirror and a blob cache through
  * these injected interfaces, so the same notes/files logic runs on mobile
- * (expo-sqlite + expo-file-system) and desktop (better-sqlite3 in Electron main
- * over IPC + a userData blob dir). Nothing here imports a platform module — the
+ * (TwozeroNative over Capacitor), desktop v2 (rusqlite over Tauri) and desktop
+ * v1 (better-sqlite3 in Electron main over IPC + a userData blob dir). Nothing here imports a platform module — the
  * app calls `configureSync(...)` once at startup with concrete implementations.
  */
 
 export type SqlParam = string | number | null
 
-/** Minimal async SQLite surface. Async is the common denominator: desktop calls
- *  cross an IPC boundary; mobile's synchronous expo-sqlite is trivially wrapped. */
+/** Minimal async SQLite surface: every platform's calls cross an IPC or plugin boundary. */
 export interface SqlAdapter {
   all<T>(sql: string, params?: SqlParam[]): Promise<T[]>
   get<T>(sql: string, params?: SqlParam[]): Promise<T | undefined>

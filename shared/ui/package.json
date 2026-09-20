@@ -1,0 +1,6 @@
+{
+  "name": "twozero-ui",
+  "private": true,
+  "description": "The Svelte UI shared by desktop/v2 (Tauri) and mobile (Capacitor). No dependencies of its own: each app pins what it imports (see vite.ts).",
+  "type": "module"
+}

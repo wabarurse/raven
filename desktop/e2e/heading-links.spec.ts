@@ -4,7 +4,6 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { startStubApi, stopStubApi } from './stubApi'
 import { setNoteMode } from './noteActions'
-import { NOTES_HTML } from '../../mobile/src/generated/notesHtml'
 
 const targetBody = 'Introductory paragraph.\n\n'.repeat(60) + '# Overview\n\nTop checkpoint.\n\n' + 'More detail.\n\n'.repeat(30) + '## **Plan**\n\nSecond checkpoint.\n\n' + 'Further detail.\n\n'.repeat(30) + '### Use `Cmd K`\n\nThird checkpoint.'
 const headings = [['Overview', '# Overview'], ['Plan', '## **Plan**'], ['Use Cmd K', '### Use `Cmd K`']] as const
@@ -50,49 +49,4 @@ test('heading links show their section and open the correct position in main and
     await expect.poll(() => position(targetId)).toBe(targetBody.indexOf('## **Plan**'))
     expect(errors).toEqual([])
   } finally { await app.close(); await stopStubApi(server); rmSync(userData, { recursive: true, force: true }) }
-})
-
-test('mobile heading picker inserts section links and the bridge preserves their destinations', async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-mobile-headings-'))
-  const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
-  try {
-    const page = await app.firstWindow()
-    await page.goto('about:blank')
-    await page.setViewportSize({ width: 390, height: 720 })
-    const errors: string[] = []
-    page.on('pageerror', error => errors.push(String(error)))
-    await page.evaluate(() => { const messages: Record<string, unknown>[] = []; Object.assign(window, { __messages: messages, ReactNativeWebView: { postMessage: (raw: string) => messages.push(JSON.parse(raw)) } }) })
-    await page.setContent(NOTES_HTML)
-    const messages = () => page.evaluate(() => (window as unknown as { __messages: Record<string, unknown>[] }).__messages)
-    const send = (payload: unknown) => page.evaluate(message => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })), payload)
-    await expect.poll(messages).toContainEqual({ type: 'ready' })
-    const source = { id: 'source', title: 'Source', content: '\n\n## Local checkpoint\n\n' + headings.map(([label]) => `[[Project#${label}]]`).join('\n\n') + '\n\n[[Project#Absent]]' }
-    const target = { id: 'target', title: 'Project', content: targetBody }
-    const state = { type: 'state', noteId: source.id, title: source.title, content: source.content, notes: [source, target], mode: 'live', theme: 'dark', version: 0 }
-    await send(state)
-    const editor = page.locator('.notes-editor .cm-content').first()
-    await editor.click()
-    await page.keyboard.press('ControlOrMeta+Home')
-    await page.keyboard.type('[[Project#')
-    await expect(page.getByRole('option', { name: /Project#Plan/ })).toBeVisible()
-    await expect(page.getByRole('option', { name: /Create new note/ })).toHaveCount(0)
-    await page.getByRole('option', { name: /Project#Plan/ }).click()
-    await expect.poll(async () => (await messages()).filter(m => m.type === 'change').at(-1)?.content).toMatch(/^\[\[Project#Plan\]\]/)
-    await send({ ...state, version: 100, mode: 'read' })
-    for (const [label, marker] of headings) {
-      const link = page.locator(`[data-note-target="Project#${label}"]`)
-      await expect(link).toHaveText('Project › ' + label)
-      await link.click()
-      await expect.poll(messages).toContainEqual({ type: 'navigate', noteId: target.id, offset: targetBody.indexOf(marker) })
-    }
-    await page.locator('[data-note-target="Project#Absent"]').click()
-    await expect(page.getByRole('alert')).toContainText('Section “Absent” was not found')
-    await send({ ...state, content: '[[#Local checkpoint]]\n\n## Local checkpoint', version: 101, mode: 'live' })
-    await editor.click()
-    await page.keyboard.press('ControlOrMeta+Home')
-    await page.keyboard.type('[[#')
-    await expect(page.getByRole('option', { name: /#Local checkpoint/ })).toHaveCount(1)
-    await expect(page.getByRole('option', { name: /Project#/ })).toHaveCount(0)
-    expect(errors).toEqual([])
-  } finally { await app.close(); rmSync(userData, { recursive: true, force: true }) }
 })

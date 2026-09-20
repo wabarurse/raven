@@ -1,9 +1,8 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startStubApi, stopStubApi } from './stubApi'
-import { NOTES_HTML } from '../../mobile/src/generated/notesHtml'
 
 const fixture = (name: string) => join(__dirname, 'fixtures', 'attachment.' + name)
 
@@ -101,58 +100,4 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
     await dialog.getByRole('button', { name: 'Close preview', exact: true }).click()
     expect(errors).toEqual([])
   } finally { await app.close(); await stopStubApi(api); rmSync(data, { recursive: true, force: true }) }
-})
-
-test('mobile attachment bridge renders and searches PDFs offline, shares originals, copies page links, and releases previews', async () => {
-  const data = mkdtempSync(join(tmpdir(), 'twozero-mobile-attachments-'))
-  const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, TWOZERO_USER_DATA_DIR: data, ELECTRON_RENDERER_URL: '' } })
-  try {
-    const page = await app.firstWindow(); await page.goto('about:blank'); await page.setViewportSize({ width: 390, height: 844 })
-    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
-    await page.evaluate(bytes => {
-      const w = window as any; w.__requests = []
-      w.ReactNativeWebView = { postMessage: (text: string) => {
-        const request = JSON.parse(text); w.__requests.push(request)
-        if (request.type.startsWith('attachment-')) setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'attachment-result', requestId: request.requestId, ...(request.type === 'attachment-load' ? request.target.kind === 'pdf' ? { base64: bytes.pdf, mime: 'application/pdf', name: 'Mobile report.pdf' } : { base64: bytes.image, mime: 'image/png', name: 'Mobile image.png' } : {}) }) })), 0)
-      } }
-    }, { pdf: readFileSync(fixture('pdf')).toString('base64'), image: readFileSync(fixture('png')).toString('base64') })
-    await page.context().setOffline(true)
-    await page.setContent(NOTES_HTML)
-    await expect.poll(() => page.evaluate(() => (window as any).__requests)).toContainEqual({ type: 'ready' })
-    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'view-attachment', target: { src: 'file:mobile-pdf#page=2', label: 'Mobile report.pdf', kind: 'pdf' } }) })))
-    const dialog = page.getByRole('dialog', { name: 'PDF preview' })
-    await expect(dialog.locator('.attachment-pdf')).toHaveAttribute('data-ready', 'true')
-    await expect(dialog.getByRole('spinbutton')).toHaveValue('2')
-    await expect(dialog.locator('[data-page="2"] .textLayer')).toContainText('aurora-on-page-2')
-    await dialog.getByRole('button', { name: 'Find in PDF' }).click(); await dialog.getByRole('searchbox', { name: 'Search PDF' }).fill('aurora-on-page-1')
-    await expect(dialog.getByRole('spinbutton')).toHaveValue('1')
-    await dialog.getByRole('button', { name: 'Close PDF search' }).click()
-    await dialog.locator('summary').click(); await dialog.getByRole('button', { name: 'Copy link to page or selection' }).click()
-    await expect.poll(() => page.evaluate(() => (window as any).__requests.filter((r: any) => r.type === 'attachment-copy').at(-1)?.text)).toContain('[[file:mobile-pdf#page=1|')
-    await dialog.locator('summary').click(); await dialog.getByRole('button', { name: 'Share PDF' }).click()
-    await expect.poll(() => page.evaluate(() => (window as any).__requests.filter((r: any) => r.type === 'attachment-share').length)).toBe(1)
-    expect(await page.evaluate(() => (window as any).__requests.filter((r: any) => r.type === 'attachment-load').length)).toBe(1)
-    await page.screenshot({ path: test.info().outputPath('mobile-pdf.png') })
-    await dialog.getByRole('button', { name: 'Close preview' }).click(); await expect(dialog).toHaveCount(0)
-    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'view-attachment', target: { src: 'file:mobile-image', label: 'Mobile image.png', kind: 'image' } }) })))
-    const imageDialog = page.getByRole('dialog', { name: 'Image preview' })
-    await expect(imageDialog.locator('img')).toBeVisible()
-    const box = (await imageDialog.locator('img').boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
-    const cdp = await page.context().newCDPSession(page)
-    const touch = async (type: string, points: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points })
-    await touch('touchStart', [{ x: x - 35, y, id: 1 }, { x: x + 35, y, id: 2 }])
-    await touch('touchMove', [{ x: x - 70, y, id: 1 }, { x: x + 70, y, id: 2 }]); await touch('touchEnd', [])
-    await expect.poll(() => imageDialog.getAttribute('data-scale')).toBe('2')
-    const before = await imageDialog.locator('img').getAttribute('style')
-    await touch('touchStart', [{ x, y, id: 1 }]); await touch('touchMove', [{ x: x + 40, y: y + 25, id: 1 }]); await touch('touchEnd', [])
-    expect(await imageDialog.locator('img').getAttribute('style')).not.toBe(before)
-    await imageDialog.getByRole('button', { name: 'Reset zoom' }).click()
-    for (let i = 0; i < 2; i++) { await touch('touchStart', [{ x, y, id: 1 }]); await touch('touchEnd', []) }
-    await expect(imageDialog).toHaveAttribute('data-scale', '2')
-    await imageDialog.getByRole('button', { name: 'Save or share image' }).click()
-    await expect.poll(() => page.evaluate(() => (window as any).__requests.filter((r: any) => r.type === 'attachment-share').length)).toBe(2)
-    await imageDialog.getByRole('button', { name: 'Close preview' }).click()
-    await cdp.detach()
-    expect(errors).toEqual([])
-  } finally { await app.close(); rmSync(data, { recursive: true, force: true }) }
 })

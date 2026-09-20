@@ -1,56 +1,46 @@
-# Welcome to your Expo app 👋
+# TwoZero mobile — Svelte + Capacitor
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components desktop v2
+renders — in a Capacitor shell, with phone layouts in `src/screens`. It keeps to the core:
+write and read notes, find a note, handwritten notes, sync. It replaces the Expo/React Native
+app and ships under the same bundle id
+(`com.wabarurse.twozero2`), reading the same on-device databases and files, so an update
+keeps unsynced notes and handwritten pages.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Run it
 
 ```bash
-npm run reset-project
+cd mobile
+npm install                 # once per checkout
+npm run ios                 # vite build → cap sync → build + run on a simulator/device (asks for a target)
+npm run open                # the Xcode project (ios/App/App.xcodeproj; Swift Package Manager)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+From the repo root, `make dev-mobile` builds against the local stack
+(`VITE_IS_DEV=true`, `VITE_API_URL=http://<LAN IP>:8080`). Without `VITE_API_URL` a build talks
+to production. Both are baked in by `vite build` (see `.env.example`).
 
-### Other setup steps
+## Checks
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npm run typecheck           # svelte-check, 0 errors / 0 warnings
+npm test                    # vitest: the local-first handwritten store + sync on node:sqlite
+npm run test:e2e            # build, then Playwright WebKit at 390×844 over e2e/harness.ts
+npm run test:ios            # build + cap sync + simulator build, then the app's native self-test
+```
 
-## Learn more
+## How it fits together
 
-To learn more about developing your project with Expo, look at the following resources:
+| Piece | Where |
+| --- | --- |
+| Screens (Notes, note, file, Handwritten, notebook) | `src/screens`, built from `shared/ui` components |
+| Platform bridge (SQLite, blobs, PDF, share, links) | `src/lib/capacitorBridge.ts` → `ios/App/App/Native/TwozeroNativePlugin.swift` |
+| Handwritten notes store + sync (local-first) | `src/hnotes` (`hnotes.db`, `Documents/hnotes/…`) |
+| PencilKit canvas | `ios/App/App/Hnote/` (the Expo module's views) via `Native/HnoteCanvasPlugin.swift` |
+| App icon | `desktop/build/icon.icon` (the desktop app's Icon Composer file), referenced by the Xcode project |
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+The PencilKit view is native, so it can't live in the DOM: `HnoteScreen.svelte` measures a
+placeholder and the plugin lays the view over the webview there, hiding it while a web sheet
+is open. `--twozero-self-test` (a launch argument, used by `scripts/ios.mjs`) makes the real app
+check SQLite, the blob store and its webview URLs, paginated PDF export and the canvas, then
+write `Documents/self-test.json`.

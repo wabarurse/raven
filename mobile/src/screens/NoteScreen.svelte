@@ -1,0 +1,160 @@
+<script lang="ts">
+  // One note on the phone: back to the list, the shared editor (live preview,
+  // with a reading-view toggle), the formatting bar while editing, and one
+  // actions sheet — find, attach, bookmark, export PDF, delete.
+  import { tick, untrack } from 'svelte'
+  import type { EditorMode } from 'strata-editor'
+  import { BookOpen, ChevronLeft, Ellipsis, Pencil } from '@lucide/svelte'
+  import { attachmentMarkdown } from '@notes-engine/attachments'
+  import NoteEditor from '@ui/features/notes/NoteEditor.svelte'
+  import { deleteNote, updateNote, uploadFile, useNotes } from '@ui/lib/data.svelte'
+  import type { EditorPosition, EditorSurfaceHandle } from '@ui/lib/editor/surface'
+  import { exportNotePdf } from '@ui/lib/exportNotePdf'
+  import { readJson, writeJson } from '@ui/lib/storage'
+  import FormattingBar from '../components/FormattingBar.svelte'
+  import Sheet from '../components/Sheet.svelte'
+  import { confirmDestructive } from '../lib/actionSheet.svelte'
+  import { dismissKeyboard, onAppState } from '../lib/device.svelte'
+  import { nav } from '../lib/nav.svelte'
+
+  let { id, offset }: { id: string; offset?: number } = $props()
+
+  const notes = useNotes()
+  const all = $derived(notes.data ?? [])
+  const note = $derived(all.find((n) => n.id === id))
+  let panel = $state<'menu' | 'attach' | null>(null)
+  let editing = $state(false)
+  let error = $state('')
+  let attaching = $state(false)
+  let retryAttachment = $state<'photo' | 'file' | null>(null)
+  // Reading view is the only other mode on the phone (source mode is desktop-only).
+  let modes = $state<Record<string, EditorMode>>(readJson('twozero.notes.modes', {}))
+  const mode = $derived<EditorMode>(modes[id] === 'read' ? 'read' : 'live')
+  const positions: Record<string, EditorPosition> = readJson('twozero.notes.positions', {})
+  let handle: EditorSurfaceHandle | null = null
+  let flush: () => Promise<void> = async () => {}
+  let photoInput: HTMLInputElement | undefined = $state()
+  let fileInput: HTMLInputElement | undefined = $state()
+
+  function blurEditor() { dismissKeyboard(); editing = false }
+  $effect(() => { if (panel) untrack(blurEditor) })
+  // Leaving the app ends editing and saves.
+  $effect(() => onAppState((active) => { if (!active) { blurEditor(); void flush() } }))
+
+  function setMode(next: EditorMode) {
+    if (next === 'read') blurEditor()
+    modes = { ...modes, [id]: next }
+    writeJson('twozero.notes.modes', modes)
+  }
+  const savePosition = (position: EditorPosition) => { positions[id] = position; writeJson('twozero.notes.positions', positions) }
+
+  async function back() { await flush(); nav.back() }
+  async function navigate(noteId: string, at?: number) {
+    await flush()
+    panel = null
+    if (noteId === id) { if (at !== undefined) handle?.jump(at); return }
+    nav.openNote(noteId, at)
+  }
+  async function remove() {
+    panel = null
+    if (!(await confirmDestructive('Delete this note?', 'It moves to Trash; restore it from the Notes list.', 'Delete'))) return
+    await flush()
+    await deleteNote.run(id).catch(() => {})
+    nav.back()
+  }
+  function exportPdf() {
+    panel = null
+    const current = note
+    if (!current) return
+    void flush().then(() => exportNotePdf({ ...current, content: handle?.view.state.doc.toString() ?? current.content }, all))
+  }
+
+  // ── attachments: the system photo picker or Files ──
+  function attach(kind: 'photo' | 'file') {
+    if (attaching) return
+    panel = null
+    retryAttachment = null
+    void tick().then(() => (kind === 'photo' ? photoInput : fileInput)?.click())
+  }
+  async function importFiles(kind: 'photo' | 'file', files: File[]) {
+    if (!files.length) return
+    const target = handle
+    attaching = true
+    error = ''
+    const imported: string[] = [], failed: string[] = []
+    for (const file of files) {
+      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch { failed.push(file.name) }
+    }
+    if (target && target.view.dom.isConnected && imported.length) target.insert('\n' + imported.join('\n\n') + '\n')
+    if (failed.length) { error = 'Could not import: ' + failed.join(', ') + '. Retry to select these files again.'; retryAttachment = kind }
+    attaching = false
+  }
+  const picked = (kind: 'photo' | 'file') => (event: Event & { currentTarget: HTMLInputElement }) => {
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    void importFiles(kind, files)
+  }
+</script>
+
+<input bind:this={photoInput} type="file" aria-label="Choose photos" accept="image/*" multiple hidden onchange={picked('photo')} />
+<input bind:this={fileInput} type="file" aria-label="Choose files" accept="application/pdf,image/*" multiple hidden onchange={picked('file')} />
+
+{#if notes.isLoading}
+  <div class="mobile-screen mobile-center"><p>Opening note…</p></div>
+{:else if !note}
+  <div class="mobile-screen mobile-center mobile-safe-top">
+    <p>This note is in Trash or is unavailable.</p>
+    <button type="button" class="mobile-text-button" onclick={() => nav.back()}>Back to notes</button>
+  </div>
+{:else}
+  <div class="mobile-screen mobile-note mobile-safe-top">
+    <header class="mobile-header">
+      <button type="button" class="mobile-text-button" aria-label="Back to notes" onclick={() => void back()}><ChevronLeft size={20} />Notes</button>
+      <span class="mobile-grow"></span>
+      {#if editing}
+        <button type="button" class="mobile-text-button" aria-label="Dismiss keyboard" onclick={blurEditor}>Done</button>
+      {:else}
+        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => setMode(mode === 'read' ? 'live' : 'read')}>
+          {#if mode === 'read'}<Pencil size={20} />{:else}<BookOpen size={20} />{/if}
+        </button>
+      {/if}
+      <button type="button" class="mobile-icon" aria-label="Note actions" onclick={() => (panel = 'menu')}><Ellipsis size={21} /></button>
+    </header>
+    {#if error}<p role="alert" class="mobile-error">{error}</p>{/if}
+    {#if retryAttachment}<button type="button" class="mobile-text-button" onclick={() => attach(retryAttachment!)}>Retry attachment</button>{/if}
+    {#if attaching}<p role="progressbar" class="mobile-muted mobile-padded">Importing attachments…</p>{/if}
+    <div class="mobile-note-body">
+      <NoteEditor
+        noteId={id}
+        initialContent={note.content}
+        {mode}
+        folding={false}
+        onModeChange={(next) => setMode(next === 'read' ? 'read' : 'live')}
+        position={positions[id]}
+        onPosition={savePosition}
+        onNavigateToNote={(next, at) => void navigate(next, at)}
+        onEditingChange={(value) => (editing = value)}
+        onReady={(h, save) => { handle = h; flush = save; if (offset !== undefined && Number.isFinite(offset)) h.jump(offset) }}
+      />
+    </div>
+    {#if editing}
+      <FormattingBar oncommand={(name) => handle?.command(name)} onattach={() => (panel = 'attach')} ondismiss={blurEditor} />
+    {/if}
+  </div>
+
+  {#if panel === 'menu'}
+    <Sheet title="Note actions" onclose={() => (panel = null)}>
+      <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>Find in note</button>
+      <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>Attach photo or file</button>
+      <button type="button" class="mobile-row" onclick={() => { updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
+      <button type="button" class="mobile-row" onclick={exportPdf}>Export PDF</button>
+      <button type="button" class="mobile-row is-destructive" onclick={() => void remove()}>Delete</button>
+    </Sheet>
+  {:else if panel === 'attach'}
+    <Sheet title="Attach" onclose={() => (panel = null)}>
+      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('photo')}>Photo</button>
+      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('file')}>File</button>
+    </Sheet>
+  {/if}
+{/if}
