@@ -6,12 +6,12 @@ import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNo
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
-import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, Link2, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
-import { useNotes } from '../../hooks/useNotes'
+import { useNotes, useUpdateNote } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
-import { copyNoteLink } from '../../lib/copyShareLink'
+import { openNoteLink } from '../../lib/openShareLink'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
@@ -24,7 +24,7 @@ function readJson<T>(key: string, fallback: T): T { try { return JSON.parse(loca
 export function NoteScreen() {
   const { selectedByView, setSelected, setActiveView } = useAppState()
   const { data: notes = [], isSuccess } = useNotes()
-  const create = useCreateNote(), upload = useUploadFile()
+  const create = useCreateNote(), upload = useUploadFile(), update = useUpdateNote()
   const input = useRef<HTMLInputElement>(null)
   const attachmentEditor = useRef<EditorSurfaceHandle | null>(null)
   const [reuse, setReuse] = useState(false), [attachmentQuery, setAttachmentQuery] = useState(''), [importing, setImporting] = useState(false)
@@ -170,7 +170,8 @@ export function NoteScreen() {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={openGraph}><Network size={15} />Open local graph</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => copyNoteLink(note.id)) }}><Link2 size={15} />Copy link</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { update.mutate({ id: note.id, body: { is_public: !note.isPublic } }) }}><Globe size={15} />{note.isPublic ? 'Make private' : 'Make public'}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!note.isPublic} onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => openNoteLink(note)) }}><ExternalLink size={15} />Open in browser</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle).current?.view.state.doc.toString() ?? note.content }, notes)) }}>Export PDF</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</DropdownMenuItem>
           </DropdownMenuContent>

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wabarurse/twozero2/internal/notes"
+	"github.com/wabarurse/twozero2/internal/shared"
 )
 
 // NoteReader is the slice of notes.Service the share pages need: the note being
@@ -37,22 +38,30 @@ func (s *service) NotePage(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A private note has no web page. Same answer as an id that does not exist,
+	// so a link cannot be used to tell "never existed" from "not shared".
+	if !note.IsPublic {
+		return "", shared.NotFound("note " + id + " is not shared")
+	}
 	// A missing or failing list only costs link resolution, never the page:
 	// the note itself is what the reader followed the link for.
 	all, err := s.notes.List(ctx)
 	if err != nil {
 		all = []notes.Note{note}
 	}
+	// Only public notes are visible to this page: an unresolved `[[link]]`
+	// renders as inert text and an `![[embed]]` of a private note inlines
+	// nothing, so one shared note can never expose another.
 	documents := make([]Document, 0, len(all)+1)
 	seen := false
 	for _, n := range all {
-		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content})
+		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 		seen = seen || n.ID == note.ID
 	}
 	if !seen {
-		documents = append(documents, Document{ID: note.ID, Title: note.Title, Content: note.Content})
+		documents = append(documents, Document{ID: note.ID, Title: note.Title, Content: note.Content, IsPublic: true})
 	}
-	return renderNotePage(documents, note.ID, s.base), nil
+	return renderNotePage(publicOnly(documents), note.ID, s.base), nil
 }
 
 // GraphPage renders the anonymous shape of the whole note graph: no titles and
@@ -62,9 +71,11 @@ func (s *service) GraphPage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The graph is anonymous — counts and index pairs, no titles or ids — so it
+	// shows the whole shape, public notes and private alike.
 	documents := make([]Document, 0, len(all))
 	for _, n := range all {
-		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content})
+		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 	}
 	return renderGraphPage(documents), nil
 }

@@ -9,6 +9,7 @@ type DirtyNote = {
   title: string
   content: string
   is_pinned: number
+  is_public: number
   is_deleted: number
   created_at: string
   updated_at: string
@@ -84,6 +85,7 @@ async function doPush(): Promise<boolean> {
           title: n.title,
           content: n.content,
           isPinned: n.is_pinned === 1,
+          isPublic: n.is_public === 1,
           isDeleted: n.is_deleted === 1,
           createdAt: n.created_at,
           updatedAt: n.updated_at,
@@ -123,12 +125,14 @@ async function doPush(): Promise<boolean> {
         const displaced = !n.is_deleted && (remote.content !== n.content || (remote.title && remote.title !== n.title) || remote.isDeleted)
         if (displaced) {
           const ts = nowISO()
-          ops.push({ sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty)
-            SELECT ?, ?, content, 0, 0, ?, ?, 1 FROM notes WHERE id = ? AND updated_at = ?`,
+          // is_public stays 0: a conflict copy is a new note and must not
+          // inherit the original's public web page.
+          ops.push({ sql: `INSERT INTO notes (id, title, content, is_pinned, is_public, is_deleted, created_at, updated_at, dirty)
+            SELECT ?, ?, content, 0, 0, 0, ?, ?, 1 FROM notes WHERE id = ? AND updated_at = ?`,
             params: [newUUID(), n.title + ' (conflict copy ' + ts.replace(/[:.]/g, '-') + ')', ts, ts, n.id, n.updated_at] })
         }
-        ops.push({ sql: 'UPDATE notes SET title = ?, content = ?, is_pinned = ?, is_deleted = ?, updated_at = ?, base_updated_at = ?, dirty = 0 WHERE id = ? AND updated_at = ?',
-          params: [remote.title || n.title, remote.content, remote.isPinned ? 1 : 0, remote.isDeleted ? 1 : 0, remote.updatedAt, remote.updatedAt, n.id, n.updated_at] })
+        ops.push({ sql: 'UPDATE notes SET title = ?, content = ?, is_pinned = ?, is_public = ?, is_deleted = ?, updated_at = ?, base_updated_at = ?, dirty = 0 WHERE id = ? AND updated_at = ?',
+          params: [remote.title || n.title, remote.content, remote.isPinned ? 1 : 0, remote.isPublic ? 1 : 0, remote.isDeleted ? 1 : 0, remote.updatedAt, remote.updatedAt, n.id, n.updated_at] })
         // The server now holds exactly what this device sent, so a keystroke made
         // mid-flight builds on that revision — record it (the row stays dirty) or
         // the next push would present the device's own text as a foreign

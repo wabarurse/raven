@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyGraphLink, copyNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl } from './shareLinks'
+import { openGraphLink, openNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl } from './shareLinks'
 import { toasts } from './toast.svelte'
 
-const copyText = vi.hoisted(() => vi.fn())
-vi.mock('./platform', () => ({ platform: () => ({ copyText }) }))
+const openExternal = vi.hoisted(() => vi.fn())
+vi.mock('./platform', () => ({ platform: () => ({ openExternal }) }))
 
 describe('share links', () => {
   beforeEach(() => {
-    copyText.mockReset().mockResolvedValue(undefined)
+    openExternal.mockReset().mockResolvedValue(undefined)
     toasts.items = []
   })
 
@@ -17,24 +17,31 @@ describe('share links', () => {
     expect(shareGraphUrl('https://twozero.example')).toBe('https://twozero.example/share/graph')
   })
 
-  it('copies a note link through the native clipboard', async () => {
-    await copyNoteLink('abc', 'https://twozero.example')
+  it('opens a public note through the platform bridge', async () => {
+    await openNoteLink({ id: 'abc', isPublic: true }, 'https://twozero.example')
 
-    expect(copyText).toHaveBeenCalledWith('https://twozero.example/share/note/abc')
-    expect(toasts.items[0]).toMatchObject({ kind: 'success' })
+    expect(openExternal).toHaveBeenCalledWith('https://twozero.example/share/note/abc')
+    expect(toasts.items).toEqual([])
   })
 
-  it('copies the graph link and says the names are hidden', async () => {
-    await copyGraphLink('https://twozero.example')
+  it('refuses to open a private note, because the server would 404', async () => {
+    await openNoteLink({ id: 'abc', isPublic: false }, 'https://twozero.example')
 
-    expect(copyText).toHaveBeenCalledWith('https://twozero.example/share/graph')
-    expect(toasts.items[0].message).toMatch(/names are hidden/i)
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(toasts.items[0]).toMatchObject({ kind: 'error' })
+    expect(toasts.items[0].message).toMatch(/private/i)
   })
 
-  it('reports a clipboard failure instead of throwing', async () => {
-    copyText.mockRejectedValue(new Error('denied'))
+  it('opens the graph, which needs no note to be public', async () => {
+    await openGraphLink('https://twozero.example')
 
-    await expect(copyNoteLink('abc', 'https://twozero.example')).resolves.toBeUndefined()
+    expect(openExternal).toHaveBeenCalledWith('https://twozero.example/share/graph')
+  })
+
+  it('reports a failure to reach the browser instead of throwing', async () => {
+    openExternal.mockRejectedValue(new Error('no opener'))
+
+    await expect(openGraphLink('https://twozero.example')).resolves.toBeUndefined()
 
     expect(toasts.items[0]).toMatchObject({ kind: 'error' })
   })

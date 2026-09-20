@@ -16,9 +16,12 @@ type SyncNote struct {
 	Title         *string    `json:"title"`
 	Content       string     `json:"content"`
 	IsPinned      bool       `json:"isPinned"`
-	IsDeleted     bool       `json:"isDeleted"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// IsPublic gates the note's read-only web page (WAB-45). An older client
+	// omits it, which decodes to false — the safe side: private.
+	IsPublic  bool      `json:"isPublic"`
+	IsDeleted bool      `json:"isDeleted"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // SyncFilePull is a files row sent to clients. URL/ThumbnailURL are the stable
