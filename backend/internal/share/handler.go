@@ -1,0 +1,87 @@
+package share
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/wabarurse/twozero2/internal/shared"
+)
+
+// Handler serves the public, read-only web view of a note. It is the only part
+// of the server that answers with HTML rather than the JSON envelope, so it
+// mounts outside /api and renders its errors as pages too.
+type Handler struct {
+	svc Service
+}
+
+func NewHandler(svc Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+// RegisterRoutes mounts the share routes onto the given (root) router.
+func (h *Handler) RegisterRoutes(r chi.Router) {
+	r.Get("/share/note/{id}", h.note)
+	r.Get(GraphPath, h.graph)
+}
+
+func (h *Handler) note(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.NotePage(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writePage(w, errorStatus(err), errorPage(err))
+		return
+	}
+	writePage(w, http.StatusOK, page)
+}
+
+func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.GraphPage(r.Context())
+	if err != nil {
+		writePage(w, errorStatus(err), errorPage(err))
+		return
+	}
+	writePage(w, http.StatusOK, page)
+}
+
+func errorStatus(err error) int {
+	var appErr *shared.AppError
+	if errors.As(err, &appErr) {
+		// A malformed id in a pasted link is a dead link, not a bad request.
+		if appErr.Status == http.StatusBadRequest {
+			return http.StatusNotFound
+		}
+		return appErr.Status
+	}
+	slog.Error("share page error", "err", err)
+	return http.StatusInternalServerError
+}
+
+func writePage(w http.ResponseWriter, status int, page string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Shared links are read live; a stale copy would show edits that were
+	// already synced away.
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.WriteHeader(status)
+	if _, err := w.Write([]byte(page)); err != nil {
+		slog.Error("share page write failed", "err", err)
+	}
+}
+
+func errorPage(err error) string {
+	message := "This note could not be loaded."
+	var appErr *shared.AppError
+	if errors.As(err, &appErr) && appErr.Status != http.StatusInternalServerError {
+		message = "This note is not available. The link may be wrong, or the note may have been deleted."
+	}
+	return "<!doctype html>\n<html lang=\"en\">\n<head>" +
+		`<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />` +
+		`<meta name="robots" content="noindex, nofollow" /><title>Note not available</title>` +
+		"<style>" + pageCSS + "</style></head>\n<body>" +
+		`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
+		`<span class="share-breadcrumb">Note not available</span><span class="share-badge">TwoZero</span></div>` +
+		`<div class="share-scroll"><h1 class="share-title">Note not available</h1>` +
+		`<main><p class="share-empty">` + escape(message) + "</p></main></div>" +
+		"</body>\n</html>"
+}
