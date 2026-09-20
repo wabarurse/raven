@@ -14,6 +14,11 @@ export type Note = {
    * backend), so the translation happens in local/repo.ts.
    */
   isBookmarked: boolean
+  /**
+   * WAB-45: false until the user publishes the note. Only a public note has a
+   * read-only web page at /share/note/{id}; the server 404s every other id.
+   */
+  isPublic: boolean
   createdAt: string
   updatedAt: string
 }

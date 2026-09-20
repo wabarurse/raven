@@ -17,7 +17,7 @@ import { apiBaseUrl } from './config'
 export const noteKeys = { all: ['notes'] as const, trash: ['notes', 'trash'] as const }
 export const fileKeys = { all: ['files'] as const }
 
-export type NoteBody = { title?: string | null; content?: string; is_bookmarked?: boolean }
+export type NoteBody = { title?: string | null; content?: string; is_bookmarked?: boolean; is_public?: boolean }
 
 export const useNotes = () => createQuery<Note[]>(() => ({ key: noteKeys.all, fn: () => repo.listNotes() }))
 export const useTrashedNotes = () => createQuery<Note[]>(() => ({ key: noteKeys.trash, fn: () => repo.listTrashedNotes() }))

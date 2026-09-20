@@ -48,7 +48,7 @@ export function useUpdateNote() {
   const qc = useQueryClient()
   return useMutation({
     networkMode: 'always',
-    mutationFn: ({ id, body }: { id: string; body: { title?: string | null; content?: string; is_bookmarked?: boolean } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { title?: string | null; content?: string; is_bookmarked?: boolean; is_public?: boolean } }) =>
       repo.updateNote(id, body),
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: noteKeys.all })

@@ -7,6 +7,8 @@ export type SyncNoteWire = {
   title: string
   content: string
   isPinned: boolean
+  /** WAB-45 — the note's web page is served only while this is true. */
+  isPublic: boolean
   isDeleted: boolean
   createdAt: string
   updatedAt: string

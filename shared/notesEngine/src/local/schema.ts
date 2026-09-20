@@ -56,6 +56,10 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE notes ADD COLUMN base_updated_at TEXT;
    UPDATE notes SET base_updated_at = updated_at WHERE dirty = 0;
    DELETE FROM sync_state WHERE key = 'revision_cursor';`,
+  // v4 (WAB-45) — a note is private until published. Dropping the cursor
+  // re-pulls every row so the server's flag lands on this device.
+  `ALTER TABLE notes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;
+   DELETE FROM sync_state WHERE key = 'revision_cursor';`,
 ]
 
 export async function migrate(sql: SqlAdapter): Promise<void> {

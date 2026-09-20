@@ -47,10 +47,11 @@ async function doPull(): Promise<boolean> {
       if (await localDirty('notes', n.id)) continue
       changed = true
       ops.push({
-        sql: `INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, base_updated_at, dirty)
-              VALUES (?, COALESCE(?, (SELECT title FROM notes WHERE id = ?), ${nextTitleSql('note')}), ?, ?, ?, ?, ?, ?, 0)
+        sql: `INSERT INTO notes (id, title, content, is_pinned, is_public, is_deleted, created_at, updated_at, base_updated_at, dirty)
+              VALUES (?, COALESCE(?, (SELECT title FROM notes WHERE id = ?), ${nextTitleSql('note')}), ?, ?, ?, ?, ?, ?, ?, 0)
               ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title, content = excluded.content, is_pinned = excluded.is_pinned,
+                is_public = excluded.is_public,
                 is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, base_updated_at = excluded.base_updated_at, dirty = 0
               WHERE notes.dirty = 0`,
         params: [
@@ -59,6 +60,7 @@ async function doPull(): Promise<boolean> {
           n.id,
           n.content,
           n.isPinned ? 1 : 0,
+          n.isPublic ? 1 : 0,
           n.isDeleted ? 1 : 0,
           n.createdAt,
           n.updatedAt,

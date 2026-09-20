@@ -10,10 +10,13 @@ import (
 
 // Note is the API DTO.
 type Note struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Content   string    `json:"content"`
-	IsPinned  bool      `json:"isPinned"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Content  string `json:"content"`
+	IsPinned bool   `json:"isPinned"`
+	// IsPublic gates the read-only web page at /share/note/{id} (WAB-45).
+	// False by default: a note is private until the user publishes it.
+	IsPublic  bool      `json:"isPublic"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -30,6 +33,7 @@ var patchAllowList = map[string]string{
 	"title":     "title",
 	"content":   "content",
 	"is_pinned": "is_pinned",
+	"is_public": "is_public",
 }
 
 // Service defines the business-logic contract for notes.
