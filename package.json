@@ -17,10 +17,10 @@
     "pretest:e2e:v2": "node scripts/link-deps.mjs",
     "test:e2e:v2": "npm --prefix desktop/v2 run test:e2e",
     "precheck:mobile": "node scripts/link-deps.mjs",
-    "check:mobile": "npm --prefix mobile run typecheck && npm --prefix mobile test",
+    "check:mobile": "npm --prefix mobile/v2 run typecheck && npm --prefix mobile/v2 test",
     "pretest:e2e:mobile": "node scripts/link-deps.mjs",
-    "test:e2e:mobile": "npm --prefix mobile run test:e2e",
-    "test:ios": "npm --prefix mobile run test:ios",
+    "test:e2e:mobile": "npm --prefix mobile/v2 run test:e2e",
+    "test:ios": "npm --prefix mobile/v2 run test:ios",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md",
     "link:deps": "node scripts/link-deps.mjs"
   }
