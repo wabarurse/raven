@@ -10,6 +10,8 @@ gotchas:
   - "The share route must live OUTSIDE `/api`: every handler under `/api` writes the `{data}` JSON envelope, and a browser following a pasted link needs HTML, including for its errors."
   - "No auth exists anywhere in this API, so a note link resolving `[[wikilinks]]` to other notes' share pages opens no door the API did not already leave open."
   - "The shared graph must hide names in the PAYLOAD, not just on the canvas: it ships node counts and index pairs only. Sending uuids would have let a viewer paste one into /share/note/{id}."
+  - "`desktop/v2` (Svelte + Tauri) landed on main AFTER this branch was cut, so the first pass only wired v1. Porting it needed `git merge origin/main` into `Feat/url` first."
+  - "A v2 file importing `@v1/lib/*` drags in that module's whole import graph. Importing the copy actions pulled v1's `api/client.ts`, whose `window.testApiBaseUrl` global is not declared in v2's tsconfig — svelte-check failed. The shared module has to be dependency-free; the clipboard half lives per app."
   - "d3's many-body form is `w = strength * alpha / distanceSquared` then `vx += dx * w` with dx pointing at the OTHER node. Writing `vx -= dx * w` inverts the repel into an attraction and every node collapses into one clump — how the first graph render looked."
 ---
 
@@ -41,8 +43,15 @@ is already the externally reachable origin, so the link is just that origin plus
   - `handler.go` — `GET /share/note/{id}`, mounted at the root. `no-cache`, `noindex`, and an HTML
     error page (a malformed id in a pasted link is a dead link → 404, not a 400).
   - Frontmatter is stripped; the note body is escaped before any inline rule runs.
-- Desktop: `lib/shareLinks.ts` (`shareNoteUrl`, `copyNoteLink`) and a **Copy link** item in the note
-  options dropdown, next to Export PDF. It flushes the editor first, then copies and toasts.
+- Desktop, both apps. `desktop/src/renderer/src/lib/shareLinks.ts` is the whole shared contract and
+  is **dependency-free** (paths, URL builders and the three user-facing messages), because v2
+  imports it through `@v1/*` and anything it imports comes along. The clipboard half is per app:
+  v1's `lib/copyShareLink.ts` (`navigator.clipboard` + sonner) and v2's `src/lib/shareLinks.ts`
+  (`platform().copyText` + v2's toaster, base from `apiBaseUrl()` so Settings → Server wins) —
+  the same split as `exportNotePdf`.
+- **Copy link** sits next to Export PDF in the note options menu and beside Recenter in the graph
+  header, in v1 (`NoteScreen.tsx`, `GraphScreen.tsx`) and v2 (`NoteScreen.svelte`,
+  `GraphScreen.svelte`). It flushes the editor first, then copies and toasts.
 
 ### The graph link (follow-up in the same ticket)
 `GET /share/graph` shows the shape of the whole vault with every note name hidden.
@@ -63,9 +72,12 @@ is already the externally reachable origin, so the link is just that origin plus
 - Desktop: a **Copy link** button in the graph header (`GraphScreen`), `copyGraphLink()`.
 
 ## Outcome
-typecheck 0 errors · vitest 35 files / 439 tests green · Playwright 46/46 green (new spec
-`note-copy-link.spec.ts`, two tests; the note one inverted once to prove it fails) · `go vet ./...`
-clean, `go test ./...` green with the new `internal/share` package.
+Root: typecheck 0 errors · vitest 35 files / 439 tests · Playwright 46/46 (new
+`desktop/e2e/note-copy-link.spec.ts`, two tests).
+v2 (`desktop/v2`): svelte-check 0/0 · vitest 6 files / 28 tests (new `src/lib/shareLinks.test.ts`) ·
+`cargo test` 22 passed · Playwright 48/48 (new `e2e/note-copy-link.spec.ts`, two tests, inverted
+once to prove it fails).
+Backend: `go vet ./...` clean, `go test ./...` green with the new `internal/share` package.
 
 Proven live against `docker-compose.local.yml`: created notes over the API, fetched
 `/share/note/{uuid}` and got the styled read-only page with resolved wikilinks, an inlined embed,

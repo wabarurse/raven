@@ -7,7 +7,7 @@ import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
 import { useAppState } from '../../lib/appState'
-import { copyGraphLink } from '../../lib/shareLinks'
+import { copyGraphLink } from '../../lib/copyShareLink'
 import type { EntityType } from '../../lib/api/types'
 
 const KEY = 'twozero.saved-graphs'
