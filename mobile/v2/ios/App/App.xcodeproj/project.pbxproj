@@ -30,7 +30,7 @@
 /* Begin PBXFileReference section */
 		00314D54E232369BF3478D43 /* SQLiteDatabase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SQLiteDatabase.swift; sourceTree = "<group>"; };
 		0ED225C32284C788F3C60713 /* HnotePageView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HnotePageView.swift; sourceTree = "<group>"; };
-		1E9C6F1FCE0BD2A55D10FF38 /* icon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = icon.icon; path = ../../../../desktop/build/icon.icon; sourceTree = "<group>"; };
+		1E9C6F1FCE0BD2A55D10FF38 /* icon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = icon.icon; path = ../../../../../desktop/build/icon.icon; sourceTree = "<group>"; };
 		210C3C5BECB701374543689D /* TwozeroHnoteGroundView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TwozeroHnoteGroundView.swift; sourceTree = "<group>"; };
 		213AF85A0EC837199315792F /* ExpoCompat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExpoCompat.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };

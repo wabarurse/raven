@@ -60,7 +60,7 @@ export default defineConfig({
       // (which also runs shared/ui's tests) and mobile (Capacitor).
       'desktop/v2/**',
       'shared/ui/**',
-      'mobile/**',
+      'mobile/v2/**',
     ],
   },
 })

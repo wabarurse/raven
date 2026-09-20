@@ -6,7 +6,7 @@ import { resolve } from 'path'
 // The screens and data layer are shared/ui (the same components desktop v2
 // renders); its resolution rules pin every package it imports to THIS app's
 // node_modules. See shared/ui/vite.ts.
-import { DEDUPE, uiAliases, uiServeRoots } from '../shared/ui/vite.ts'
+import { DEDUPE, uiAliases, uiServeRoots } from '../../shared/ui/vite.ts'
 
 /** The mobile app talks to production unless a build says otherwise (as the Expo app did). */
 export const PROD_API_URL = 'https://twozero-api.wq0x2e82a.com'

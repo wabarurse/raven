@@ -65,7 +65,7 @@ dev-desktop-v2-local:
 # WAB-243: the Capacitor app. The API URL and IS_DEV are baked in by `vite build`
 # (VITE_*), then `cap run ios` syncs, builds and launches it (it asks for a target).
 dev-mobile: require-lan-ip
-	cd mobile && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios
+	cd mobile/v2 && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios
 
 # Run everything in one terminal; Ctrl-C tears down the child processes.
 # (Infra stays up so restarts are fast — use `make dev-down` to stop it.)
@@ -74,7 +74,7 @@ dev: require-lan-ip dev-infra
 	@trap 'kill 0' INT TERM; \
 	( cd backend && $(DEV_BACKEND) go run ./cmd/api/main.go ) & \
 	( cd desktop && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run dev ) & \
-	( cd mobile && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios ) & \
+	( cd mobile/v2 && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios ) & \
 	wait
 
 dev-down:

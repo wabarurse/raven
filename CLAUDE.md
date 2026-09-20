@@ -2,7 +2,7 @@
 
 Self-hosted personal platform: Go API (`backend/`), Electron/React desktop (`desktop/`),
 its Svelte + Tauri rewrite (`desktop/v2/`, WAB-238 — see "Desktop v2" below), the Svelte +
-Capacitor iOS app (`mobile/`, WAB-243 — see "Mobile" below), the Svelte UI both of those render
+Capacitor iOS app (`mobile/v2/`, WAB-243 — see "Mobile" below), the Svelte UI both of those render
 (`shared/ui/`), and framework-agnostic engines shared by every app (`shared/`).
 Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
 `.claude/plans/` (one file per ticket, YAML frontmatter, read the newest first). Don't paste either here.
@@ -12,7 +12,7 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
   `IS_DEV=true` switches the backend/desktop to the throwaway `docker-compose.dev.yml` stack, and
   `backend/docker-compose.local.yml` carries local-only credentials for the prod compose file.
 - A git worktree has no `node_modules`. `make link-deps` / `npm run link:deps` (both run
-  `scripts/link-deps.mjs`) symlink the main checkout's `desktop/`, `desktop/v2/`, `mobile/`
+  `scripts/link-deps.mjs`) symlink the main checkout's `desktop/`, `desktop/v2/`, `mobile/v2/`
   node_modules, plus a root `node_modules` → `desktop/`'s so specs under `tests/` resolve
   `@playwright/test`; dirs that already have their own are skipped. The root `typecheck`, `test`,
   `test:e2e` and `build` scripts run it themselves via npm `pre*` hooks (WAB-179 repair: the
@@ -61,7 +61,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `TWOZERO_HEADLESS=1` hides it for any other launcher. Playwright clicks/types work hidden because
   `backgroundThrottling` is off in that mode — don't reintroduce a `show()` on `ready-to-show`.
 - Mobile's headless proxy is `cd mobile && npm run test:e2e` (Playwright WebKit at a phone
-  viewport over `mobile/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the
+  viewport over `mobile/v2/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the
   simulator and runs its native self-test there (see "Mobile" below).
 
 ## Invariants (break these and review/build fails)
@@ -105,7 +105,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 ## Shared UI (`shared/ui/`)
 - The Svelte components, screens and data layer desktop v2 and mobile both render (moved out of
   `desktop/v2/src` in WAB-243; alias `@ui`). Each app supplies a `Bridge` (`desktop/v2/src/lib/
-  tauriBridge.ts`, `mobile/src/lib/capacitorBridge.ts`) and its own shell. Mobile-only hooks:
+  tauriBridge.ts`, `mobile/v2/src/lib/capacitorBridge.ts`) and its own shell. Mobile-only hooks:
   `app.navigator` (screen-stack navigation), `configureHnoteSource` (local handwritten notes),
   `NotesList layout="full"`, `NoteEditor folding={false}`.
 - `shared/ui/vite.ts` is the one alias list (`uiAliases(appRoot)`, `PINNED_PACKAGES`, `DEDUPE`)
@@ -113,7 +113,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   it. A new package imported by `shared/ui` goes in `PINNED_PACKAGES`, both apps' package.json
   (same pinned version) and both tsconfigs. Its unit tests run in desktop/v2's vitest.
 
-## Mobile (Svelte + Capacitor, `mobile/`)
+## Mobile (Svelte + Capacitor, `mobile/v2/`)
 - Core features only (simplified after the 2026-09-19 iPhone review): two tabs (Notes =
   shared explorer, Handwritten), a note screen (back, reading toggle, 6-button formatting bar,
   one 5-item actions sheet), the attachment screen, PencilKit notebooks with the page manager,
@@ -128,12 +128,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Keeps the Expo app's bundle id and on-device paths (`Documents/SQLite/*.db`, `Documents/files|
   hnotes/…`) so updates keep unsynced data — don't move them. App icon: `desktop/build/icon.icon`,
   referenced by the Xcode project. `VITE_API_URL` (default prod) and `VITE_IS_DEV` are baked in at build.
-- Checks (from `mobile`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
+- Checks (from `mobile/v2`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--twozero-self-test`:
   SQLite, blobs, PDF, PencilKit). Root shortcuts: `npm run check:mobile`, `npm run test:e2e:mobile`,
-  `npm run test:ios`. A worktree needs `npm install` in `mobile` until the main checkout's
-  `mobile/node_modules` is the Capacitor one. The root vitest excludes `mobile/**` and `shared/ui/**`.
+  `npm run test:ios`. A worktree needs `npm install` in `mobile/v2` until the main checkout's
+  `mobile/v2/node_modules` is the Capacitor one. The root vitest excludes `mobile/v2/**` and `shared/ui/**`.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts(x)` next to the code, anywhere under `desktop/`, `shared/` or the
