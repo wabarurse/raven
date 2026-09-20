@@ -6,11 +6,12 @@ import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNo
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
-import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, FileText, Link2, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
+import { copyNoteLink } from '../../lib/shareLinks'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
@@ -169,6 +170,7 @@ export function NoteScreen() {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={openGraph}><Network size={15} />Open local graph</DropdownMenuItem>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => copyNoteLink(note.id)) }}><Link2 size={15} />Copy link</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle).current?.view.state.doc.toString() ?? note.content }, notes)) }}>Export PDF</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</DropdownMenuItem>
           </DropdownMenuContent>
