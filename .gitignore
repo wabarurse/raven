@@ -15,5 +15,6 @@ node_modules
 # Per-worktree dependency links (make link-deps) — symlinks, so the dir-only
 # `node_modules/` rules above and in desktop/.gitignore do not match them.
 desktop/node_modules
+desktop/v2/node_modules
 shared/graph/node_modules
 mobile/node_modules

@@ -56,6 +56,8 @@ export default defineConfig({
       '**/.worktrees/**',
       '**/ios/**',
       '**/e2e/**',
+      // desktop/v2 (Svelte + Tauri) has its own vitest config and runner.
+      'desktop/v2/**',
       '**/*.native.test.{ts,tsx}',
     ],
   },

@@ -1,0 +1,350 @@
+<script lang="ts">
+  // The notes workspace: explorer, note tabs (reorder by drag, drag onto the
+  // editor to split), back/forward history, a split pane, the quick switcher,
+  // attachment import/reuse, PDF export and the per-note view mode. Port of
+  // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
+  import { untrack } from 'svelte'
+  import type { EditorMode } from 'strata-editor'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, FileText, Network, PanelLeftOpen, Plus, Search, X } from '@lucide/svelte'
+  import { attachmentMarkdown } from '@notes-engine/attachments'
+  import { buildNoteIndex } from '@notes-engine/knowledge'
+  import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
+  import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
+  import Menu from '../../components/ui/Menu.svelte'
+  import MenuItem from '../../components/ui/MenuItem.svelte'
+  import MenuSeparator from '../../components/ui/MenuSeparator.svelte'
+  import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
+  import { app } from '../../lib/appState.svelte'
+  import { createNote, uploadFile, useNotes } from '../../lib/data.svelte'
+  import type { EditorPosition, EditorSurfaceHandle } from '../../lib/editor/surface'
+  import { exportNotePdf } from '../../lib/exportNotePdf'
+  import { readJson, readString, writeJson, writeString } from '../../lib/storage'
+  import ErrorFallback from '../../components/ErrorFallback.svelte'
+  import NoteEditor from './NoteEditor.svelte'
+  import NotesList from './NotesList.svelte'
+  import QuickSwitcher from './QuickSwitcher.svelte'
+
+  const WORKSPACE_KEY = 'twozero.notes.workspace'
+  /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
+  const TAB_DRAG_TYPE = 'application/x-twozero-note-tab'
+
+  const notes = useNotes()
+  const all = $derived(notes.data ?? [])
+  let input: HTMLInputElement | undefined = $state()
+  let attachmentEditor: EditorSurfaceHandle | null = null
+  let reuse = $state(false)
+  let reuseInput: HTMLInputElement | undefined = $state()
+  $effect(() => { reuseInput?.focus() })
+  let attachmentQuery = $state('')
+  let importing = $state(false)
+  let error = $state('')
+  let workspace = $state<NotesWorkspace>(parseWorkspace(readString(WORKSPACE_KEY)))
+  let modes = $state<Record<string, EditorMode>>(readJson('twozero.notes.modes', {}))
+  let theme = $state<'dark' | 'light'>(readString('twozero.notes.theme') === 'light' ? 'light' : 'dark')
+  let splitWidth = $state(50)
+  let filesOpen = $state(true)
+  let formatting = $state(false)
+  let split = $state<string | undefined>()
+  let dragging = $state<string | undefined>()
+  let dropTab = $state<{ id: string; side: 'before' | 'after' } | undefined>()
+  let overTabs = $state(false)
+  let quick = $state(false)
+  let mainHandle: EditorSurfaceHandle | null = null
+  let splitHandle: EditorSurfaceHandle | null = null
+  let flush: () => Promise<void> = async () => {}
+  let splitFlush: () => Promise<void> = async () => {}
+  const flushAll = () => Promise.all([flush(), splitFlush()]).then(() => {})
+  let pendingJump: number | undefined
+  let pendingSplitJump: number | undefined
+  const positions: Record<string, EditorPosition> = readJson('twozero.notes.positions', {})
+  const selectedNoteId = $derived(workspace.active)
+  const selectedNote = $derived(all.find((n) => n.id === selectedNoteId))
+  const index = $derived(buildNoteIndex(all))
+  let syncingSelection: string | undefined
+
+  // Spotlight/graph select a note from outside → open it here; otherwise publish ours.
+  $effect(() => {
+    const external = app.selectedByView.notes
+    if (!notes.isSuccess) return
+    untrack(() => {
+      if (external && external !== workspace.active && external !== syncingSelection && all.some((n) => n.id === external)) workspace = openNote(workspace, external)
+      else if (!external && workspace.active && all.some((n) => n.id === workspace.active)) app.setSelected('notes', workspace.active)
+    })
+  })
+  $effect(() => {
+    writeJson(WORKSPACE_KEY, workspace)
+    syncingSelection = workspace.active
+    const active = workspace.active
+    untrack(() => app.setSelected('notes', active))
+  })
+  $effect(() => writeJson('twozero.notes.modes', modes))
+  $effect(() => writeString('twozero.notes.theme', theme))
+
+  function newNote() {
+    createNote.run({}).then((note) => navigate(note.id), () => {})
+  }
+
+  function openQuick() {
+    quick = true
+  }
+
+  $effect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      const mod = event.metaKey || event.ctrlKey
+      if (mod && event.key.toLowerCase() === 'o') { event.preventDefault(); openQuick(); return }
+      if (event.key === 'Escape' && quick) { quick = false; return }
+      if (!mod) return
+      const key = event.key.toLowerCase()
+      if (key === 'w' && workspace.active) { event.preventDefault(); void flushAll(); workspace = closeNote(workspace, workspace.active) }
+      else if (key === 'n') { event.preventDefault(); newNote() }
+      else if (event.ctrlKey && event.key === 'Tab') {
+        event.preventDefault()
+        const at = workspace.tabs.indexOf(workspace.active ?? '')
+        const id = workspace.tabs[(at + (event.shiftKey ? -1 : 1) + workspace.tabs.length) % workspace.tabs.length]
+        if (id) navigate(id)
+      } else if (key === '\\') { event.preventDefault(); filesOpen = !filesOpen }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  function navigate(id: string, offset?: number) {
+    if (!id) { workspace = closeNote(workspace, workspace.active ?? ''); return }
+    void flush()
+    if (id === workspace.active) { if (offset !== undefined) mainHandle?.jump(offset); return }
+    pendingJump = offset
+    workspace = openNote(workspace, id)
+  }
+  function travel(direction: 'back' | 'forward') {
+    void flush()
+    workspace = travelNote(workspace, direction)
+  }
+  const changeMode = (id: string, mode: EditorMode) => { modes = { ...modes, [id]: mode } }
+  function openGraph() {
+    writeString('twozero.graph.pending-focus', selectedNoteId ? 'note:' + selectedNoteId : '')
+    app.setActiveView('graph')
+  }
+  const savePosition = (id: string, position: EditorPosition) => { positions[id] = position; writeJson('twozero.notes.positions', positions) }
+
+  // ── attachments ─────────────────────────────────────────────────────────
+  function pickAttachments(handle: EditorSurfaceHandle | null) {
+    attachmentEditor = handle
+    input?.click()
+  }
+  async function importFiles(files: File[]) {
+    const editor = attachmentEditor
+    if (!editor || !files.length) return
+    importing = true
+    error = ''
+    const imported: string[] = [], failed: string[] = []
+    for (const file of files) {
+      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch { failed.push(file.name) }
+    }
+    if (editor.view.dom.isConnected && imported.length) editor.insert('\n' + imported.join('\n\n') + '\n')
+    if (failed.length) error = 'Could not import: ' + failed.join(', ') + '. Use Attach files to retry.'
+    importing = false
+  }
+
+  // ── WAB-228: tab drag → reorder, or drop on the editor to split ─────────
+  // `dragging` mirrors the DataTransfer payload because the engine hides getData() until drop.
+  const draggedTab = (event: DragEvent) => event.dataTransfer?.types.includes(TAB_DRAG_TYPE) ? dragging || event.dataTransfer.getData(TAB_DRAG_TYPE) || undefined : undefined
+  const endTabDrag = () => { dragging = undefined; dropTab = undefined; overTabs = false }
+  // A dragged tab takes the slot of the tab it lands on; the target shifts toward the dragged tab's old position.
+  const slotSide = (id: string, target: string) => workspace.tabs.indexOf(id) > workspace.tabs.indexOf(target) ? 'before' as const : 'after' as const
+  const tabUnder = (event: DragEvent) => (event.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab
+  function dragOverTabs(event: DragEvent) {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.dataTransfer!.dropEffect = 'move'; overTabs = true
+    const target = tabUnder(event)
+    const next = target && target !== id ? { id: target, side: slotSide(id, target) } : undefined
+    if (dropTab?.id !== next?.id || dropTab?.side !== next?.side) dropTab = next
+  }
+  function dropOnTabs(event: DragEvent) {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.stopPropagation()
+    const target = tabUnder(event)
+    if (target && target !== id) workspace = reorderTab(workspace, id, target, slotSide(id, target))
+    endTabDrag()
+  }
+  const canSplitTab = (id: string) => workspace.tabs.length > 1 && id !== split
+  function dragOverPanes(event: DragEvent) {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.dataTransfer!.dropEffect = canSplitTab(id) ? 'move' : 'none'; overTabs = false
+  }
+  function dropOnPanes(event: DragEvent) {
+    const id = draggedTab(event); if (!id) return
+    event.preventDefault(); event.stopPropagation()
+    endTabDrag()
+    if (!canSplitTab(id)) return
+    void flushAll()
+    const result = splitFromTab(workspace, id, split)
+    if (result.workspace !== workspace) workspace = result.workspace
+    split = result.split
+  }
+
+  function exportPdf(id: string, secondary: boolean) {
+    const note = all.find((n) => n.id === id)
+    if (!note) return
+    void (secondary ? splitFlush() : flush()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle)?.view.state.doc.toString() ?? note.content }, all))
+  }
+
+  function onReady(secondary: boolean, handle: EditorSurfaceHandle, save: () => Promise<void>) {
+    if (secondary) {
+      splitFlush = save; splitHandle = handle
+      if (pendingSplitJump !== undefined) { handle.jump(pendingSplitJump); pendingSplitJump = undefined }
+    } else {
+      mainHandle = handle; flush = save
+      if (pendingJump !== undefined) { handle.jump(pendingJump); pendingJump = undefined }
+    }
+  }
+
+  function navigateSplit(next: string, offset?: number) {
+    void splitFlush()
+    if (next === split) { if (offset !== undefined) splitHandle?.jump(offset) }
+    else { pendingSplitJump = offset; split = next }
+  }
+
+  const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
+  const splitOpen = $derived(!!split && split !== selectedNoteId)
+  const words = $derived(selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0)
+  const backlinks = $derived(selectedNote ? index.references.filter((ref) => ref.targetId === selectedNote.id).length : 0)
+</script>
+
+{#snippet pane(id: string, secondary: boolean)}
+  {@const note = all.find((n) => n.id === id)}
+  {#if note}
+    {@const mode = modes[id] ?? 'live'}
+    <div class="knowledge-note-pane">
+      <div class="knowledge-note-navigation">
+        {#if !secondary}
+          <button type="button" class="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onclick={() => travel('back')}><ArrowLeft size={16} /></button>
+          <button type="button" class="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onclick={() => travel('forward')}><ArrowRight size={16} /></button>
+        {/if}
+        {#if secondary}
+          <select aria-label="Split note" class="knowledge-breadcrumb" value={id} onchange={(e) => (split = e.currentTarget.value)}>
+            {#each all.filter((n) => n.id !== selectedNoteId) as n (n.id)}<option value={n.id}>{n.title}</option>{/each}
+          </select>
+        {:else}
+          <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
+        {/if}
+        <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
+          {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
+        </button>
+        <Menu label={secondary ? 'Split note options' : 'Note options'} title="More options" class="knowledge-icon" contentClass="knowledge-menu">
+          {#snippet trigger()}<Ellipsis size={18} />{/snippet}
+          <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
+          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
+          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
+          <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
+          <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
+          <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
+          <MenuSeparator />
+          <MenuItem onselect={openGraph}><Network size={15} />Open local graph</MenuItem>
+          <MenuSeparator />
+          <MenuItem onselect={() => exportPdf(id, secondary)}>Export PDF</MenuItem>
+          <MenuItem onselect={() => (theme = theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</MenuItem>
+        </Menu>
+        {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
+      </div>
+      <svelte:boundary>
+        <div class="note-scroll-container flex min-h-0 flex-1 flex-col">
+          {#key id}
+            <NoteEditor
+              noteId={id}
+              initialContent={note.content}
+              {mode}
+              {theme}
+              toolbar={formatting}
+              onModeChange={(next) => changeMode(id, next)}
+              position={positions[id]}
+              onPosition={(position) => savePosition(id, position)}
+              onNavigateToNote={secondary ? navigateSplit : navigate}
+              onReady={(handle, save) => onReady(secondary, handle, save)}
+            />
+          {/key}
+        </div>
+        {#snippet failed(e, reset)}<ErrorFallback error={e} {reset} />{/snippet}
+      </svelte:boundary>
+    </div>
+  {/if}
+{/snippet}
+
+<div class="knowledge-workspace knowledge-theme-{theme}">
+  <input bind:this={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
+  {#if reuse}
+    <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
+      <div role="dialog" tabindex="-1" aria-label="Reuse attachment" class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>
+        <h2>Reuse attachment</h2>
+        <input bind:this={reuseInput} aria-label="Search attachments" placeholder="Search attachments…" bind:value={attachmentQuery} />
+        <AttachmentCatalog query={attachmentQuery} oninsert={(file) => { attachmentEditor?.insert('\n' + attachmentMarkdown(file) + '\n'); reuse = false }} />
+        <button type="button" onclick={() => (reuse = false)}>Cancel</button>
+      </div>
+    </div>
+  {/if}
+  {#if filesOpen}<NotesList {selectedNoteId} onselect={navigate} oncollapse={() => (filesOpen = false)} />{/if}
+  <div class="knowledge-main">
+    {#if importing}<p role="status">Importing attachments…</p>{/if}
+    {#if error && !quick}<p role="alert">{error}</p>{/if}
+    <div class="knowledge-tab-bar" data-tauri-drag-region>
+      {#if !filesOpen}<button type="button" class="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={17} /></button>{/if}
+      <div
+        class="knowledge-tabs"
+        role="tablist"
+        aria-label="Open notes"
+        tabindex="-1"
+        ondragover={dragOverTabs}
+        ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { dropTab = undefined; overTabs = false } }}
+        ondrop={dropOnTabs}
+      >
+        {#each tabNotes as note (note.id)}
+          <div
+            data-tab={note.id}
+            draggable="true"
+            role="presentation"
+            class="knowledge-tab {note.id === selectedNoteId ? 'is-active' : ''}{note.id === dragging ? ' is-dragging' : ''}{dropTab?.id === note.id ? ' is-drop-' + dropTab.side : ''}"
+            ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, note.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = note.id }}
+            ondragend={endTabDrag}
+          >
+            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
+            <button type="button" aria-label={'Close ' + note.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={13} /></button>
+          </div>
+        {/each}
+      </div>
+      <button type="button" class="knowledge-icon" aria-label="New tab" title="New note in a tab" onclick={newNote}><Plus size={18} /></button>
+      <button type="button" class="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onclick={openQuick}><ChevronDown size={16} /></button>
+      <div class="knowledge-tab-space" data-tauri-drag-region></div>
+      <button type="button" class="knowledge-icon" aria-label="Local graph" title="Local graph" onclick={openGraph}><Network size={17} /></button>
+    </div>
+    <div class="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" role="presentation" style={splitOpen ? `--note-pane-width: ${splitWidth}%` : undefined} ondragover={dragOverPanes} ondrop={dropOnPanes}>
+      {#if dragging && !overTabs && selectedNote && canSplitTab(dragging)}
+        <div class="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>
+      {/if}
+      {#if selectedNote}
+        {@render pane(selectedNote.id, false)}
+      {:else}
+        <div class="knowledge-empty">
+          <FileText size={40} strokeWidth={1} />
+          <h2>No file is open</h2>
+          <button type="button" onclick={newNote}>Create a new note</button>
+          <button type="button" onclick={openQuick}>Open a note <kbd>⌘ O</kbd></button>
+        </div>
+      {/if}
+      {#if splitOpen && split}
+        <div class="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700">
+          <PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} />
+          {@render pane(split, true)}
+        </div>
+      {/if}
+    </div>
+    <footer class="knowledge-status">
+      <span>{backlinks} backlinks</span>
+      <span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span>
+      <span>{words} words</span>
+      <span>{selectedNote?.content.length ?? 0} characters</span>
+    </footer>
+  </div>
+  {#if quick}
+    <QuickSwitcher {index} onclose={() => (quick = false)} onopen={(id) => { navigate(id); quick = false }} />
+  {/if}
+</div>

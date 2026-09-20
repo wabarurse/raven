@@ -1,0 +1,4 @@
+/* v1's stylesheet, verbatim: Tailwind v4 + the shadcn-style tokens the Obsidian-like UI is
+   drawn with. `@source` adds this app's Svelte files to Tailwind's class scan. */
+@import '../../src/renderer/src/styles/global.css';
+@source './';

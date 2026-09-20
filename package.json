@@ -1,7 +1,7 @@
 {
   "name": "twozero2",
   "private": true,
-  "description": "Root task runner for the twozero2 monorepo. No dependencies here — each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
+  "description": "Root task runner for the twozero2 monorepo. No dependencies here \u2014 each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
   "scripts": {
     "test:sync": "node scripts/verify-notes-sync.mjs",
     "pretypecheck": "node scripts/link-deps.mjs",
@@ -12,6 +12,10 @@
     "test:e2e": "npm --prefix desktop run test:e2e",
     "prebuild": "node scripts/link-deps.mjs",
     "build": "npm --prefix desktop run build:unpack",
+    "precheck:v2": "node scripts/link-deps.mjs",
+    "check:v2": "npm --prefix desktop/v2 run typecheck && npm --prefix desktop/v2 test && npm --prefix desktop/v2 run test:rust",
+    "pretest:e2e:v2": "node scripts/link-deps.mjs",
+    "test:e2e:v2": "npm --prefix desktop/v2 run test:e2e",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md",
     "link:deps": "node scripts/link-deps.mjs",
     "build:mobile-web": "node scripts/build-mobile-web.mjs"

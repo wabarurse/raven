@@ -1,0 +1,130 @@
+// Port of desktop/e2e/wiki-link.spec.ts to the v2 harness (WebKit + built frontend).
+import { expect, test } from '@playwright/test'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { closeBrowser, launch, type App } from './harness'
+
+test.afterAll(closeBrowser)
+
+test('double brackets save readable local references and navigate without API edges', async () => {
+  let app: App | undefined
+  try {
+    app = await launch()
+    const page = app.page
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(String(error)))
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !/sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i.test(message.text())) errors.push(message.text())
+    })
+    const links: Record<string, string>[] = []
+    await page.route('**/api/links**', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON()
+        const link = { id: `link-${links.length}`, entityAType: body.entity_a_type, entityAId: body.entity_a_id, entityBType: body.entity_b_type, entityBId: body.entity_b_id }
+        links.push(link)
+        await route.fulfill({ json: { data: link } })
+      } else await route.fulfill({ json: { data: links } })
+    })
+    const token = `wiki-${Date.now()}`
+    const editor = page.locator('.cm-content')
+    await page.getByRole('button', { name: '+ New' }).click()
+    await expect(page.getByRole('button', { name: 'Link...', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
+    await editor.click()
+    await page.keyboard.type(token)
+    await page.getByRole('textbox', { name: 'Note title' }).fill(token)
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
+    await page.getByRole('button', { name: '+ New' }).click()
+    await editor.click()
+    await page.getByRole('textbox', { name: 'Note title' }).fill('Source note')
+    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
+    await editor.click()
+    await page.keyboard.type('Source [[')
+    await page.keyboard.type(token)
+    const option = page.getByRole('option', { name: token, exact: true })
+    await expect(option).toBeVisible()
+    await option.click()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('next')
+    const reference = page.locator('.cm-content [data-wikilink-target]')
+    await expect(reference).toHaveText(token)
+    await expect.poll(() => page.evaluate(async () => {
+      const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', ['Source note'])
+      return rows[0]?.content
+    })).toBe(`Source [[${token}]]\nnext`)
+    expect(links).toEqual([])
+    await page.screenshot({ path: join(tmpdir(), 'wab200-wiki-link.png') })
+    await reference.click()
+    await expect(editor).toHaveText(token)
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeEnabled()
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('[[Source')
+    await page.getByRole('option', { name: /^Source / }).click()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('return')
+    await reference.click()
+    await expect(editor).toContainText('Source')
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(editor).toContainText('return')
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(editor).toContainText('Source')
+    await expect(editor).not.toContainText('return')
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeEnabled()
+    expect(errors).toEqual([])
+  } finally {
+    await app?.close()
+  }
+})
+
+test('creates a local note from the wiki dropdown and inserts a navigable link', async () => {
+  let app: App | undefined
+  try {
+    app = await launch()
+    const page = app.page
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(String(error)))
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !/sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i.test(message.text())) errors.push(message.text())
+    })
+    const links: Record<string, string>[] = []
+    await page.route('**/api/links**', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON()
+        const link = { id: `link-${links.length}`, entityAType: body.entity_a_type, entityAId: body.entity_a_id, entityBType: body.entity_b_type, entityBId: body.entity_b_id }
+        links.push(link)
+        await route.fulfill({ json: { data: link } })
+      } else await route.fulfill({ json: { data: links } })
+    })
+    const title = `New project ${Date.now()}`
+    await page.getByRole('button', { name: '+ New' }).click()
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await page.keyboard.type('Source [[')
+    await expect(page.getByRole('option', { name: 'Create new note', exact: true })).toBeVisible()
+    await page.keyboard.type(title)
+    await expect(page.getByRole('option', { name: `Create new note: ${title}`, exact: true })).toBeVisible()
+    await page.screenshot({ path: join(tmpdir(), 'wab200-create-note.png') })
+    await page.getByRole('option', { name: `Create new note: ${title}`, exact: true }).click()
+    await expect.poll(() => page.evaluate(async (title) => {
+      const rows = await window.sync.db.all<{ title: string; content: string }>('SELECT title, content FROM notes WHERE title = ? AND is_deleted = 0', [title])
+      return rows[0]
+    }, title)).toEqual({ title, content: '' })
+    expect(links).toEqual([])
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('next')
+    await expect.poll(() => page.evaluate(async (body) => {
+      const rows = await window.sync.db.all('SELECT id FROM notes WHERE content = ?', [body])
+      return rows.length
+    }, `Source [[${title}]]\nnext`)).toBe(1)
+    await page.locator('.cm-content [data-wikilink-target]').click()
+    await expect(editor.locator('.cm-placeholder')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue(title)
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(editor).toContainText('Source')
+    expect(errors).toEqual([])
+  } finally {
+    await app?.close()
+  }
+})

@@ -1,0 +1,69 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "@v1/*": [
+        "../src/renderer/src/*"
+      ],
+      "@notes-engine": [
+        "src/lib/notesEngine.ts"
+      ],
+      "@notes-engine/*": [
+        "../../shared/notesEngine/src/*"
+      ],
+      "@graph/*": [
+        "../../shared/graph/src/*"
+      ],
+      "react": [
+        "src/lib/stubs/react.ts"
+      ],
+      "react/jsx-runtime": [
+        "src/lib/stubs/react.ts"
+      ],
+      "sonner": [
+        "src/lib/toast.svelte.ts"
+      ],
+      "strata-editor": [
+        "node_modules/strata-editor"
+      ],
+      "@codemirror/*": [
+        "node_modules/@codemirror/*"
+      ],
+      "@lezer/*": [
+        "node_modules/@lezer/*"
+      ]
+    },
+    "noImplicitAny": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.svelte",
+    "e2e/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
+}

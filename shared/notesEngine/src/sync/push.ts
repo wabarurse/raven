@@ -1,7 +1,7 @@
 import { syncFetch } from './request'
 import { getBaseUrl, getBlobs, getSql, newUUID, notifyRemoteChange, nowISO, setSyncState } from '../local/adapter'
 import { originalRel } from '../local/repo'
-import { setSyncStatus } from './status'
+import { setSyncStatus } from './statusStore'
 import type { PushRequest, PushResponse, SyncFilePushWire, SyncNoteWire } from './wire'
 
 type DirtyNote = {

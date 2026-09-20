@@ -9,7 +9,7 @@ import {
   setSyncState,
 } from '../local/adapter'
 import { originalRel, thumbnailRel } from '../local/repo'
-import { setSyncStatus } from './status'
+import { setSyncStatus } from './statusStore'
 import type { PullResponse } from './wire'
 
 const CURSOR_KEY = 'revision_cursor'

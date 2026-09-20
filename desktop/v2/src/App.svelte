@@ -1,0 +1,44 @@
+<script lang="ts">
+  // One Obsidian-style shell for every screen: the ribbon, then the screen's
+  // own panes (explorer / list, tab bar, content, status bar).
+  // Global keys: ⌥Space / ⌘K spotlight.
+  import AppSidebar from './components/AppSidebar.svelte'
+  import AttachmentScreen from './components/AttachmentScreen.svelte'
+  import ErrorFallback from './components/ErrorFallback.svelte'
+  import Spotlight from './components/Spotlight.svelte'
+  import Toaster from './components/Toaster.svelte'
+  import GraphScreen from './features/graph/GraphScreen.svelte'
+  import HnoteScreen from './features/hnotes/HnoteScreen.svelte'
+  import NoteScreen from './features/notes/NoteScreen.svelte'
+  import SettingsScreen from './features/settings/SettingsScreen.svelte'
+  import { app } from './lib/appState.svelte'
+  import { useDeepLinks } from './lib/deepLink.svelte'
+
+  useDeepLinks()
+
+  $effect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return
+      const altSpace = e.altKey && (e.code === 'Space' || e.key === ' ')
+      const cmdK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')
+      if (altSpace || cmdK) { e.preventDefault(); app.spotlightOpen = !app.spotlightOpen }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+</script>
+
+<div class="knowledge-app">
+  <div class="knowledge-window-drag" data-tauri-drag-region></div>
+  <AppSidebar />
+  <svelte:boundary>
+    {#if app.activeView === 'files'}<AttachmentScreen />
+    {:else if app.activeView === 'notes'}<NoteScreen />
+    {:else if app.activeView === 'hnotes'}<HnoteScreen />
+    {:else if app.activeView === 'settings'}<SettingsScreen />
+    {:else}<GraphScreen />{/if}
+    {#snippet failed(error, reset)}<ErrorFallback {error} {reset} />{/snippet}
+  </svelte:boundary>
+</div>
+{#if app.spotlightOpen}<Spotlight />{/if}
+<Toaster />
