@@ -11,3 +11,9 @@ ios/App/App/config.xml
 ios/DerivedData/
 ios/build/
 xcuserdata/
+
+# Left over from the Expo app this replaced (WAB-243); nothing in the Capacitor
+# build reads them.
+.expo/
+ios/Pods/
+ios/.xcode.env.local

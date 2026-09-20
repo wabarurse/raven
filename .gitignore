@@ -17,3 +17,9 @@ node_modules
 desktop/node_modules
 desktop/v2/node_modules
 mobile/v2/node_modules
+
+# Parallel agent worktrees (git checkouts under .worktrees/) and scratch output.
+# Untracked but unignored, they show up in every `git status` and a `git add -A`
+# would commit whole nested repos.
+.worktrees/
+tmp/
