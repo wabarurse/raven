@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes } from '../../hooks/useNotes'
 import { exportNotePdf } from '../../lib/exportNotePdf'
-import { copyNoteLink } from '../../lib/shareLinks'
+import { copyNoteLink } from '../../lib/copyShareLink'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'

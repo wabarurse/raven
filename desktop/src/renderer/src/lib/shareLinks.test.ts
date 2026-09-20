@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { copyGraphLink, copyNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl } from './shareLinks'
+import { shareGraphUrl, shareNotePath, shareNoteUrl } from './shareLinks'
+import { copyGraphLink, copyNoteLink } from './copyShareLink'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
