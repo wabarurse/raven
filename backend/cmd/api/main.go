@@ -18,6 +18,7 @@ import (
 	"github.com/wabarurse/twozero2/internal/hnotes"
 	"github.com/wabarurse/twozero2/internal/links"
 	"github.com/wabarurse/twozero2/internal/notes"
+	sharepkg "github.com/wabarurse/twozero2/internal/share"
 	"github.com/wabarurse/twozero2/internal/shared"
 	syncpkg "github.com/wabarurse/twozero2/internal/sync"
 )
@@ -79,8 +80,14 @@ func main() {
 		return shared.WriteData(w, http.StatusOK, map[string]string{"status": "ok"})
 	}))
 
+	notesService := notes.NewService(notes.NewRepository(pool))
+
+	// Public, read-only web view of a note ("copy link" in the desktop app).
+	// Outside /api because it answers with HTML, not the JSON envelope.
+	sharepkg.NewHandler(sharepkg.NewService(notesService, cfg.APIPublicBaseURL)).RegisterRoutes(r)
+
 	r.Route("/api", func(api chi.Router) {
-		notes.NewHandler(notes.NewService(notes.NewRepository(pool))).RegisterRoutes(api)
+		notes.NewHandler(notesService).RegisterRoutes(api)
 		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
 		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
 		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
