@@ -1,7 +1,8 @@
 <script lang="ts">
   // One note on the phone: back to the list, the shared editor (live preview,
   // with a reading-view toggle), the formatting bar while editing, and one
-  // actions sheet — find, attach, bookmark, export PDF, delete.
+  // actions sheet — find, attach, bookmark, publish, open the web page, export
+  // PDF, delete.
   import { tick, untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
   import { BookOpen, ChevronLeft, Ellipsis, Pencil } from '@lucide/svelte'
@@ -10,6 +11,7 @@
   import { deleteNote, updateNote, uploadFile, useNotes } from '@ui/lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '@ui/lib/editor/surface'
   import { exportNotePdf } from '@ui/lib/exportNotePdf'
+  import { openNoteLink } from '@ui/lib/shareLinks'
   import { readJson, writeJson } from '@ui/lib/storage'
   import FormattingBar from '../components/FormattingBar.svelte'
   import Sheet from '../components/Sheet.svelte'
@@ -148,6 +150,8 @@
       <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>Find in note</button>
       <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>Attach photo or file</button>
       <button type="button" class="mobile-row" onclick={() => { updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
+      <button type="button" class="mobile-row" onclick={() => { updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
+      <button type="button" class="mobile-row" disabled={!note.isPublic} onclick={() => { panel = null; void openNoteLink(note) }}>Open in browser</button>
       <button type="button" class="mobile-row" onclick={exportPdf}>Export PDF</button>
       <button type="button" class="mobile-row is-destructive" onclick={() => void remove()}>Delete</button>
     </Sheet>

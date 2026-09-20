@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Link2, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
 import { NotesList } from '../notes/NotesList'
 import { Graph, buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph'
 import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } from '@notes-engine'
@@ -7,7 +7,7 @@ import { useLinks } from '../../hooks/useLinks'
 import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
 import { useAppState } from '../../lib/appState'
-import { copyGraphLink } from '../../lib/copyShareLink'
+import { openGraphLink } from '../../lib/openShareLink'
 import type { EntityType } from '../../lib/api/types'
 
 const KEY = 'twozero.saved-graphs'
@@ -63,7 +63,7 @@ export function GraphScreen() {
         {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
         <div className="knowledge-tab is-active"><button role="tab" aria-selected="true"><Network size={14} /><span>{settings.focus ? 'Local graph' : 'Graph view'}</span></button><button className="knowledge-tab-close" aria-label="Close graph" onClick={() => setActiveView('notes')}><X size={13} /></button></div><div className="knowledge-tab-space" />
       </div>
-      <header className="knowledge-note-navigation"><button className="knowledge-icon" aria-label="Back to note" onClick={() => setActiveView('notes')}><ArrowLeft size={16} /></button><span className="knowledge-breadcrumb">{settings.focus ? 'Local graph' : 'Graph view'}</span><button className="knowledge-icon" title="Recenter" aria-label="Recenter" onClick={() => setResetToken(value => value + 1)}><Maximize size={16} /></button><button className="knowledge-icon" title="Copy a read-only link — note names are hidden" aria-label="Copy link" onClick={() => void copyGraphLink()}><Link2 size={16} /></button><button className="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onClick={() => setControls(!controls)}><SlidersHorizontal size={16} /></button></header>
+      <header className="knowledge-note-navigation"><button className="knowledge-icon" aria-label="Back to note" onClick={() => setActiveView('notes')}><ArrowLeft size={16} /></button><span className="knowledge-breadcrumb">{settings.focus ? 'Local graph' : 'Graph view'}</span><button className="knowledge-icon" title="Recenter" aria-label="Recenter" onClick={() => setResetToken(value => value + 1)}><Maximize size={16} /></button><button className="knowledge-icon" title="Open the read-only graph — note names are hidden" aria-label="Open in browser" onClick={() => openGraphLink()}><ExternalLink size={16} /></button><button className="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onClick={() => setControls(!controls)}><SlidersHorizontal size={16} /></button></header>
       {partial && <p role="status" className="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>}
       <div className="knowledge-graph-canvas">
         {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} /> : <div className="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}

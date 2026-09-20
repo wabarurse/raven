@@ -27,11 +27,11 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const noteColumns = "id, title, content, is_pinned, created_at, updated_at"
+const noteColumns = "id, title, content, is_pinned, is_public, created_at, updated_at"
 
 func scanNote(row pgx.Row) (Note, error) {
 	var n Note
-	err := row.Scan(&n.ID, &n.Title, &n.Content, &n.IsPinned, &n.CreatedAt, &n.UpdatedAt)
+	err := row.Scan(&n.ID, &n.Title, &n.Content, &n.IsPinned, &n.IsPublic, &n.CreatedAt, &n.UpdatedAt)
 	return n, err
 }
 

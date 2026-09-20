@@ -173,7 +173,7 @@ func serve(t *testing.T, reader NoteReader, path string) *httptest.ResponseRecor
 }
 
 func TestNotePageServesReadOnlyHTML(t *testing.T) {
-	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Meeting/Kickoff", Content: "# Agenda\n- one"}}}
+	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Meeting/Kickoff", Content: "# Agenda\n- one", IsPublic: true}}}
 	res := serve(t, reader, "/share/note/abc")
 
 	if res.Code != http.StatusOK {
@@ -199,7 +199,7 @@ func TestNotePageServesReadOnlyHTML(t *testing.T) {
 }
 
 func TestNotePageHidesFrontmatter(t *testing.T) {
-	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Subject", Content: "---\ntags: [x]\n---\nbody"}}}
+	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Subject", Content: "---\ntags: [x]\n---\nbody", IsPublic: true}}}
 	body := serve(t, reader, "/share/note/abc").Body.String()
 	contains(t, body, "body")
 	if strings.Contains(body, "tags: [x]") {
@@ -209,7 +209,7 @@ func TestNotePageHidesFrontmatter(t *testing.T) {
 
 func TestNotePageStillRendersWhenTheListFails(t *testing.T) {
 	reader := &fakeNotes{
-		notes:   []notes.Note{{ID: "abc", Title: "Subject", Content: "body"}},
+		notes:   []notes.Note{{ID: "abc", Title: "Subject", Content: "body", IsPublic: true}},
 		listErr: errors.New("boom"),
 	}
 	res := serve(t, reader, "/share/note/abc")
@@ -228,4 +228,74 @@ func TestMissingNoteRendersAnErrorPage(t *testing.T) {
 	if strings.Contains(res.Body.String(), `"code"`) {
 		t.Errorf("the share route answered with the JSON envelope:\n%s", res.Body.String())
 	}
+}
+
+// ── the public toggle ──────────────────────────────────────────────────────
+
+func TestPrivateNoteHasNoPage(t *testing.T) {
+	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Private thoughts", Content: "secret", IsPublic: false}}}
+	res := serve(t, reader, "/share/note/abc")
+
+	if res.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", res.Code)
+	}
+	body := res.Body.String()
+	for _, secret := range []string{"Private thoughts", "secret"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("the 404 page leaked %q", secret)
+		}
+	}
+	// Indistinguishable from a note that never existed, so a link cannot be
+	// used to probe which ids are real.
+	missing := serve(t, reader, "/share/note/11111111-1111-1111-1111-111111111111")
+	if missing.Body.String() != body {
+		t.Error("an unshared note answers differently from an unknown one")
+	}
+}
+
+func TestUnpublishingBreaksTheLink(t *testing.T) {
+	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Subject", Content: "body", IsPublic: true}}}
+	if got := serve(t, reader, "/share/note/abc").Code; got != http.StatusOK {
+		t.Fatalf("published status = %d", got)
+	}
+	reader.notes[0].IsPublic = false
+	if got := serve(t, reader, "/share/note/abc").Code; got != http.StatusNotFound {
+		t.Fatalf("unpublished status = %d, want 404", got)
+	}
+}
+
+func TestAPublicPageNeverExposesAPrivateNote(t *testing.T) {
+	reader := &fakeNotes{notes: []notes.Note{
+		{ID: "pub", Title: "Public", Content: "link [[Private]] and embed:\n\n![[Private]]", IsPublic: true},
+		{ID: "priv", Title: "Private", Content: "the private body", IsPublic: false},
+	}}
+	body := serve(t, reader, "/share/note/pub").Body.String()
+
+	// The embed must inline nothing …
+	if strings.Contains(body, "the private body") {
+		t.Errorf("an embed leaked the private note's content:\n%s", body)
+	}
+	// … and the link must not offer a way in.
+	if strings.Contains(body, `href="/share/note/priv"`) {
+		t.Errorf("a wikilink pointed at the private note:\n%s", body)
+	}
+	// The link text the author typed stays, as inert text.
+	contains(t, body, `<span class="note-reference is-unresolved">Private</span>`)
+}
+
+func TestAPublicPageStillLinksPublicNotes(t *testing.T) {
+	reader := &fakeNotes{notes: []notes.Note{
+		{ID: "a", Title: "Alpha", Content: "see [[Beta]]", IsPublic: true},
+		{ID: "b", Title: "Beta", Content: "beta body", IsPublic: true},
+	}}
+	contains(t, serve(t, reader, "/share/note/a").Body.String(), `href="/share/note/b">Beta</a>`)
+}
+
+func TestTheGraphStillShowsPrivateNotes(t *testing.T) {
+	// The graph carries no titles or ids, so it is the whole shape either way.
+	reader := &fakeNotes{notes: []notes.Note{
+		{ID: "a", Title: "Alpha", Content: "see [[Beta]]", IsPublic: false},
+		{ID: "b", Title: "Beta", Content: "back to [[Alpha]]", IsPublic: false},
+	}}
+	contains(t, serve(t, reader, GraphPath).Body.String(), `{"notes":2,"missing":0,"edges":[[0,1]]}`)
 }

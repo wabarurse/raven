@@ -5,7 +5,7 @@
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
-  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, FileText, Link2, Network, PanelLeftOpen, Plus, Search, X } from '@lucide/svelte'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, X } from '@lucide/svelte'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import { buildNoteIndex } from '@notes-engine/knowledge'
   import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
@@ -15,10 +15,10 @@
   import MenuSeparator from '../../components/ui/MenuSeparator.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
   import { app } from '../../lib/appState.svelte'
-  import { createNote, uploadFile, useNotes } from '../../lib/data.svelte'
+  import { createNote, updateNote, uploadFile, useNotes } from '../../lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '../../lib/editor/surface'
   import { exportNotePdf } from '../../lib/exportNotePdf'
-  import { copyNoteLink } from '../../lib/shareLinks'
+  import { openNoteLink } from '../../lib/shareLinks'
   import { readJson, readString, writeJson, writeString } from '../../lib/storage'
   import ErrorFallback from '../../components/ErrorFallback.svelte'
   import NoteEditor from './NoteEditor.svelte'
@@ -243,7 +243,8 @@
           <MenuSeparator />
           <MenuItem onselect={openGraph}><Network size={15} />Open local graph</MenuItem>
           <MenuSeparator />
-          <MenuItem onselect={() => void (secondary ? splitFlush() : flush()).then(() => copyNoteLink(id))}><Link2 size={15} />Copy link</MenuItem>
+          <MenuItem onselect={() => updateNote.mutate(note.id, { is_public: !note.isPublic })}><Globe size={15} />{note.isPublic ? 'Make private' : 'Make public'}</MenuItem>
+          <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={15} />Open in browser</MenuItem>
           <MenuItem onselect={() => exportPdf(id, secondary)}>Export PDF</MenuItem>
           <MenuItem onselect={() => (theme = theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</MenuItem>
         </Menu>

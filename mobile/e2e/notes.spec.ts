@@ -105,7 +105,7 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   await page.getByText('Printable', { exact: true }).click()
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Note actions' })
-  await expect(sheet.locator('.mobile-row')).toHaveText(['Find in note', 'Attach photo or file', 'Bookmark', 'Export PDF', 'Delete'])
+  await expect(sheet.locator('.mobile-row')).toHaveText(['Find in note', 'Attach photo or file', 'Bookmark', 'Make public', 'Open in browser', 'Export PDF', 'Delete'])
   await sheet.getByRole('button', { name: 'Find in note' }).click()
   await expect(page.getByRole('textbox', { name: 'Find in note' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -173,5 +173,34 @@ test('explorer: long-press row actions (bookmark, move), sort, and folders', asy
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Created time (new to old)' }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe('created')
+  expect(app.errors).toEqual([])
+})
+
+test('a note is private until published, and only then opens in the browser (WAB-45)', async () => {
+  const { page } = app
+  await seedNotes(app, [['shared', 'Shareable', 'body']])
+  await page.getByText('Shareable', { exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Note actions' })
+  const isPublic = () => page.evaluate(async () => (await window.sync.db.all<{ is_public: number }>("SELECT is_public FROM notes WHERE id = 'shared'"))[0]?.is_public)
+
+  // A seeded note is private, so there is no web page to open.
+  await expect.poll(isPublic).toBe(0)
+  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Open in browser' })).toBeDisabled()
+
+  await sheet.getByRole('button', { name: 'Make public', exact: true }).click()
+  await expect.poll(isPublic, { timeout: 5_000 }).toBe(1)
+
+  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Open in browser' }).click()
+  await expect.poll(() => app.native.opened).toEqual([`${app.api.url}/share/note/shared`])
+
+  // Un-publishing takes the page away again.
+  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Make private', exact: true }).click()
+  await expect.poll(isPublic, { timeout: 5_000 }).toBe(0)
+  await page.getByRole('button', { name: 'Note actions', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Open in browser' })).toBeDisabled()
+
   expect(app.errors).toEqual([])
 })

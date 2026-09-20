@@ -11,6 +11,23 @@ type Document struct {
 	ID      string
 	Title   string
 	Content string
+	// IsPublic is the note's share toggle. The index itself does not read it —
+	// each caller decides which notes it may see, because the two pages differ:
+	// a note page is built from public notes only (a `[[link]]` must not resolve
+	// to a private note, and an `![[embed]]` must not inline one), while the
+	// graph is anonymous and shows the whole shape.
+	IsPublic bool
+}
+
+// publicOnly is the document set a shared note page may resolve against.
+func publicOnly(documents []Document) []Document {
+	out := make([]Document, 0, len(documents))
+	for _, doc := range documents {
+		if doc.IsPublic {
+			out = append(out, doc)
+		}
+	}
+	return out
 }
 
 type heading struct {

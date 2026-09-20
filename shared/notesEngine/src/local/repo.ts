@@ -15,6 +15,7 @@ type NoteRow = {
   title: string
   content: string
   is_pinned: number
+  is_public: number
   is_deleted: number
   created_at: string
   updated_at: string
@@ -38,7 +39,7 @@ type FileRow = {
  * Write shape for a note. `is_bookmarked` is the WAB-233 name for what the
  * table still stores in `is_pinned` (see Note.isBookmarked).
  */
-export type NoteWrite = { title?: string | null; content?: string; is_bookmarked?: boolean }
+export type NoteWrite = { title?: string | null; content?: string; is_bookmarked?: boolean; is_public?: boolean }
 
 function toNote(row: NoteRow): Note {
   return {
@@ -46,6 +47,7 @@ function toNote(row: NoteRow): Note {
     title: row.title,
     content: row.content,
     isBookmarked: row.is_pinned === 1,
+    isPublic: row.is_public === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -131,6 +133,10 @@ export async function updateNote(id: string, body: NoteWrite): Promise<Note | nu
   if (body.is_bookmarked !== undefined) {
     sets.push('is_pinned = ?')
     args.push(body.is_bookmarked ? 1 : 0)
+  }
+  if (body.is_public !== undefined) {
+    sets.push('is_public = ?')
+    args.push(body.is_public ? 1 : 0)
   }
   if (sets.length === 0) return getNote(id)
   await getSql().batch([{ sql: `UPDATE notes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, params: [...args, nowISO(), id] }, ...referenceWrites])

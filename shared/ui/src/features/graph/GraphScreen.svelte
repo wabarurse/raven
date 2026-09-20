@@ -3,13 +3,13 @@
   // (or the notes-only / local graph around one note), with Obsidian-style
   // filters, colour groups, display and force settings and saved views. Port
   // of v1's features/graph/GraphScreen.tsx.
-  import { ArrowLeft, Link2, Maximize, RotateCcw, SlidersHorizontal, X } from '@lucide/svelte'
+  import { ArrowLeft, ExternalLink, Maximize, RotateCcw, SlidersHorizontal, X } from '@lucide/svelte'
   import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
   import { buildNoteIndex, noteAttachmentReferences } from '@notes-engine/knowledge'
   import type { EntityType } from '@notes-engine/types'
   import { app } from '../../lib/appState.svelte'
   import { createNote, useFiles, useHnotes, useLinks, useNotes } from '../../lib/data.svelte'
-  import { copyGraphLink } from '../../lib/shareLinks'
+  import { openGraphLink } from '../../lib/shareLinks'
   import { readString, removeKey, writeJson } from '../../lib/storage'
   import ForceGraph from './ForceGraph.svelte'
 
@@ -77,7 +77,7 @@
       <button type="button" class="knowledge-icon" aria-label="Back to note" onclick={() => app.setActiveView('notes')}><ArrowLeft size={16} /></button>
       <span class="knowledge-breadcrumb">{title}</span>
       <button type="button" class="knowledge-icon" title="Recenter" aria-label="Recenter" onclick={() => resetToken++}><Maximize size={16} /></button>
-      <button type="button" class="knowledge-icon" title="Copy a read-only link — note names are hidden" aria-label="Copy link" onclick={() => void copyGraphLink()}><Link2 size={16} /></button>
+      <button type="button" class="knowledge-icon" title="Open the read-only graph — note names are hidden" aria-label="Open in browser" onclick={() => void openGraphLink()}><ExternalLink size={16} /></button>
       <button type="button" class="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onclick={() => (controls = !controls)}><SlidersHorizontal size={16} /></button>
     </header>
     {#if partial}<p role="status" class="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>{/if}
