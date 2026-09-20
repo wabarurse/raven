@@ -12,6 +12,8 @@ gotchas:
   - "The shared graph must hide names in the PAYLOAD, not just on the canvas: it ships node counts and index pairs only. Sending uuids would have let a viewer paste one into /share/note/{id}."
   - "`desktop/v2` (Svelte + Tauri) landed on main AFTER this branch was cut, so the first pass only wired v1. Porting it needed `git merge origin/main` into `Feat/url` first."
   - "A v2 file importing `@v1/lib/*` drags in that module's whole import graph. Importing the copy actions pulled v1's `api/client.ts`, whose `window.testApiBaseUrl` global is not declared in v2's tsconfig — svelte-check failed. The shared module has to be dependency-free; the clipboard half lives per app."
+  - "Main moved again mid-PR (WAB-243, #50): the v2 screens became `shared/ui/src/features/**` shared with the new Capacitor mobile app. Git's rename detection carried the Copy link edits across, but `shareLinks.ts` was left behind in `desktop/v2/src/lib/` while its neighbours (config/platform/toast) moved — it had to be moved to `shared/ui/src/lib/` by hand or the screens' `../../lib/shareLinks` import resolved to nothing."
+  - "A worktree's `mobile/node_modules` symlink points at the main checkout's PRE-Capacitor install (no svelte-check). Replace the symlink with a local `npm install`; never `npm install` THROUGH it, that writes into the user's main checkout."
   - "d3's many-body form is `w = strength * alpha / distanceSquared` then `vx += dx * w` with dx pointing at the OTHER node. Writing `vx -= dx * w` inverts the repel into an attraction and every node collapses into one clump — how the first graph render looked."
 ---
 
@@ -50,8 +52,11 @@ is already the externally reachable origin, so the link is just that origin plus
   (`platform().copyText` + v2's toaster, base from `apiBaseUrl()` so Settings → Server wins) —
   the same split as `exportNotePdf`.
 - **Copy link** sits next to Export PDF in the note options menu and beside Recenter in the graph
-  header, in v1 (`NoteScreen.tsx`, `GraphScreen.tsx`) and v2 (`NoteScreen.svelte`,
-  `GraphScreen.svelte`). It flushes the editor first, then copies and toasts.
+  header, in v1 (`NoteScreen.tsx`, `GraphScreen.tsx`) and in the shared Svelte UI
+  (`shared/ui/src/features/notes/NoteScreen.svelte`, `.../graph/GraphScreen.svelte`, rendered by
+  desktop v2). It flushes the editor first, then copies and toasts. The Svelte half lives at
+  `shared/ui/src/lib/shareLinks.ts`, so the Capacitor mobile app can reach it — mobile has its own
+  screens and no Copy link entry yet.
 
 ### The graph link (follow-up in the same ticket)
 `GET /share/graph` shows the shape of the whole vault with every note name hidden.
@@ -72,11 +77,12 @@ is already the externally reachable origin, so the link is just that origin plus
 - Desktop: a **Copy link** button in the graph header (`GraphScreen`), `copyGraphLink()`.
 
 ## Outcome
-Root: typecheck 0 errors · vitest 35 files / 439 tests · Playwright 46/46 (new
-`desktop/e2e/note-copy-link.spec.ts`, two tests).
-v2 (`desktop/v2`): svelte-check 0/0 · vitest 6 files / 28 tests (new `src/lib/shareLinks.test.ts`) ·
-`cargo test` 22 passed · Playwright 48/48 (new `e2e/note-copy-link.spec.ts`, two tests, inverted
-once to prove it fails).
+Root: typecheck 0 errors · vitest 32 files / 421 tests · Playwright 41/41 (new
+`desktop/e2e/note-copy-link.spec.ts`, two tests; the counts dropped when #50 moved specs out).
+v2 (`desktop/v2` + `shared/ui`): svelte-check 0/0 · vitest 6 files / 28 tests (new
+`shared/ui/src/lib/shareLinks.test.ts`) · `cargo test` 22 passed · Playwright 48/48 (new
+`desktop/v2/e2e/note-copy-link.spec.ts`, two tests, inverted once to prove it fails).
+Mobile (Capacitor, after the #50 merge): svelte-check 0/0 · vitest 8 tests · Playwright 12/12.
 Backend: `go vet ./...` clean, `go test ./...` green with the new `internal/share` package.
 
 Proven live against `docker-compose.local.yml`: created notes over the API, fetched

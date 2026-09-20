@@ -1,8 +1,8 @@
 // Copy a read-only web link (WAB-45). The paths and the wording come from the
-// dependency-free `@v1/lib/shareLinks`, so both desktops copy exactly the same
-// URL and say the same thing; only the clipboard differs — v1 has
-// `navigator.clipboard`, this app goes through the Tauri bridge. Same split as
-// lib/exportNotePdf.ts.
+// dependency-free `@v1/lib/shareLinks`, so every app copies exactly the same
+// URL and says the same thing; only the clipboard differs — v1 (Electron) has
+// `navigator.clipboard`, this one goes through the platform bridge. Same split
+// as lib/exportNotePdf.ts.
 import {
   GRAPH_LINK_COPIED,
   LINK_COPY_FAILED,
