@@ -203,6 +203,7 @@ export function polishMarkdown(markdown: string, source = ''): string {
       // right under a line of text would turn that line into a heading.
       if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
       line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
+      if (/^#{1,6} /.test(line)) line = line.replace(/\s*:$/, '')
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
       const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
       const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
@@ -217,7 +218,35 @@ export function polishMarkdown(markdown: string, source = ''): string {
     }
     lines.push(line)
   }
-  return dropEmptyHeadings(lines).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^(\s*---\s*\n)+/, '').trim()
+  return tightenBlankLines(dropEmptyHeadings(lines)).join('\n').replace(/^(\s*---\s*\n)+/, '').trim()
+}
+
+/** A plain paragraph line: not a heading, list item, quote, table row, separator or code fence. */
+const isParagraphLine = (line: string) => !!line.trim() && !/^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||---\s*$|`{3,}|~{3,})/.test(line)
+
+/**
+ * The editor's live view shows every blank line as an empty line, and the
+ * model puts one after every heading, between list items and around every
+ * separator. Keep a blank line only where Markdown needs one: before a
+ * paragraph that follows a paragraph, list, quote or table (it would join
+ * them), and before a separator or table that follows a paragraph (a "---"
+ * right under a paragraph would make that paragraph a heading).
+ */
+function tightenBlankLines(lines: string[]): string[] {
+  const out: string[] = []
+  let fence = false
+  for (const [at, line] of lines.entries()) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
+    if (fence || line.trim()) { out.push(line); continue }
+    const prev = out.filter((l) => l.trim()).at(-1)
+    const next = lines.slice(at + 1).find((l) => l.trim())
+    if (prev === undefined || next === undefined || out.at(-1)?.trim() === '') continue
+    // A paragraph after anything but a heading or separator would otherwise be swallowed by it
+    // (a list item's or quote's lazy continuation, a table row, the previous paragraph).
+    const opensBlock = !/^\s*(#{1,6} |---\s*$)/.test(prev)
+    if ((isParagraphLine(next) && opensBlock) || (isParagraphLine(prev) && /^\s*(---\s*$|\|)/.test(next))) out.push('')
+  }
+  return out
 }
 
 /** A heading with nothing under it — only a same-or-higher heading, a separator or the end follows — goes, with its separator. */

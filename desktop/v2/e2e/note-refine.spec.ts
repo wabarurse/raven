@@ -56,8 +56,8 @@ const A = '24824824-8248-4248-8248-24824824824a'
 const B = '24824824-8248-4248-8248-24824824824b'
 const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
-// What lands in the note: polishMarkdown puts a separator between the main sections.
-const kept = refined.replace('\n\n## To do', '\n\n---\n\n## To do')
+// What lands in the note: polishMarkdown puts a separator between the main sections and drops the blank lines.
+const kept = '## Roadmap meeting with Sam\n- We need to ship **sync** first.\n---\n## To do\n- [ ] Ask Jess about settings.\n'
 
 test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
   const { page } = app
@@ -146,6 +146,7 @@ test('an unformatted first answer gets a second try; the structured one lands in
   const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
   const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
+  const structuredKept = '## Market\n- Went to the market and bought apples and pears.\n---\n## Party\n- Called Mom about the party on Saturday; we decided on the park near her place.\n'
   await seedNotes(app, [[A, 'Saturday', blob]])
   await scriptModel(page, { installed: true, replies: [plain, structured], gateLoad: false })
 
@@ -154,7 +155,7 @@ test('an unformatted first answer gets a second try; the structured one lands in
   const done = page.getByRole('group', { name: 'Refined' })
   await expect(done).toBeVisible()
   expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
-  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
+  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structuredKept)
 
   // Refine again, then Revert: the note is back to what it was.
   await scriptModel(page, { installed: true, replies: ['## Something else\n\n- other'], gateLoad: false })
@@ -162,7 +163,7 @@ test('an unformatted first answer gets a second try; the structured one lands in
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
   await done.getByRole('button', { name: 'Revert' }).click()
   await expect(done).toHaveCount(0)
-  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
+  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structuredKept)
 
   expect(app.errors, app.errors.join('\n')).toEqual([])
 })

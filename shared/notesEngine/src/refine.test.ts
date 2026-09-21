@@ -110,7 +110,7 @@ describe('refineMarkdown', () => {
 describe('polishMarkdown', () => {
   it('turns bold-only lines into headings and evens out the markdown', () => {
     const raw = '# Trip\n\n**Flights**\n* $1400 before Feb\n+ check [[Aeroplan]]\n\n\n**Food:**\n- ramen\n##  \n'
-    expect(polishMarkdown(raw, 'flights 1400 before feb, check aeroplan, ramen')).toBe('## Trip\n\n### Flights\n- $1400 before Feb\n- check Aeroplan\n\n### Food\n- ramen')
+    expect(polishMarkdown(raw, 'flights 1400 before feb, check aeroplan, ramen')).toBe('## Trip\n### Flights\n- $1400 before Feb\n- check Aeroplan\n### Food\n- ramen')
   })
 
   it('makes a short "Label:" line above a list a sub-heading, but not a sentence', () => {
@@ -118,16 +118,22 @@ describe('polishMarkdown', () => {
   })
 
   it('puts a separator between main sections, once', () => {
-    expect(polishMarkdown('## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb')).toBe('## One\ntext\n\n---\n\n## Two\n- a\n\n---\n\n## Three\nb')
+    expect(polishMarkdown('## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb')).toBe('## One\ntext\n\n---\n## Two\n- a\n---\n## Three\nb')
   })
 
   it('places separators itself and drops empty headings, whatever the model did', () => {
     const model = '---\n## Feeling Burnt Out\n\n---\n\n## Causes\n- meetings\n---\n---\n## Solutions\n\n---\n## Addressing All Hands\n- talk to Dana\n\n---\n'
-    expect(polishMarkdown(model)).toBe('## Causes\n- meetings\n\n---\n\n## Addressing All Hands\n- talk to Dana')
+    expect(polishMarkdown(model)).toBe('## Causes\n- meetings\n---\n## Addressing All Hands\n- talk to Dana')
   })
 
   it('keeps a table and a heading that has sub-headings under it', () => {
     expect(polishMarkdown('## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |')).toBe('## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('keeps blank lines only where Markdown needs them', () => {
+    const model = '## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote.'
+    // Between paragraphs, and before a paragraph that would otherwise join a list, table or quote — nowhere else.
+    expect(polishMarkdown(model)).toBe('## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote.')
   })
 
   it('drops a closing separator and an empty last heading', () => {
@@ -135,7 +141,8 @@ describe('polishMarkdown', () => {
   })
 
   it('tidies a heading with extra spaces after the hashes', () => {
-    expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n\n### Why\ntext')
+    expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n### Why\ntext')
+    expect(polishMarkdown('## Things that help:\n- walking')).toBe('## Things that help\n- walking')
   })
 
   it('keeps wiki links the author wrote and leaves code blocks alone', () => {
