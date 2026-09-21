@@ -222,7 +222,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       contextMenu: async (items) => { record.menus.push(items.map((i) => i.text)); (window as unknown as { __menuItems: typeof items }).__menuItems = items },
       // WAB-248: no 1.4 GB model in e2e — a spec scripts one on window.__TWOZERO_REFINE_MODEL__.
       refineModel: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
-        ?? { load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
+        ?? { isInstalled: async () => false, remove: async () => {}, load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
     }
   }, { apiUrl: api.url, blobBase: web.url + '/__blob/' })
   await page.goto(web.url + '/')

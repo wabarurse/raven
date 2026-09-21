@@ -9,6 +9,7 @@ import { NoteScreen } from './features/notes/NoteScreen'
 import { HnoteScreen } from './features/hnotes/HnoteScreen'
 import { GraphScreen } from './features/graph/GraphScreen'
 import { SettingsScreen } from './features/settings/SettingsScreen'
+import { RefineSetup } from './components/notes/RefineSetup'
 import { AppStateProvider, useAppState } from './lib/appState'
 import { useDeepLinks } from './lib/deepLink'
 import { NotesEngineProvider } from '@notes-engine'
@@ -79,6 +80,7 @@ export default function App() {
         <AppFrame />
         <SpotlightLayer />
         <DeepLinkLayer />
+        <RefineSetup />
       </SidebarProvider>
     </AppStateProvider>
     </HnoteEngineProvider>

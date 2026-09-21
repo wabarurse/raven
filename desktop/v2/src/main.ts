@@ -8,6 +8,7 @@ import { initBridge, type AppConfig } from '@ui/lib/platform'
 import { apiBaseUrl, setApiBaseUrl } from '@ui/lib/config'
 import { installNativeIntegration } from '@ui/lib/nativeIntegration'
 import { bootstrapSync } from '@ui/lib/sync'
+import { startRefineServices } from '@ui/lib/refine.svelte'
 import { tauriBridge } from './lib/tauriBridge'
 
 window.onerror = (message, source, lineno, colno, error) => {
@@ -29,6 +30,8 @@ async function start(): Promise<void> {
   await bootstrapSync(bridge, apiBaseUrl(), !config.selfTest).catch((err) => console.error('[renderer] sync bootstrap failed', err))
   mount(App, { target: document.getElementById('root')! })
   if (config.selfTest) void import('./lib/selfTest').then((m) => m.runSelfTest(bridge))
+  // WAB-248: is the refine model installed? The first launch without it asks to install it.
+  else void startRefineServices({ headless: config.headless })
 }
 
 void start()

@@ -7,6 +7,7 @@
   import ErrorFallback from '@ui/components/ErrorFallback.svelte'
   import Spotlight from '@ui/components/Spotlight.svelte'
   import Toaster from '@ui/components/Toaster.svelte'
+  import RefineSetup from '@ui/components/RefineSetup.svelte'
   import GraphScreen from '@ui/features/graph/GraphScreen.svelte'
   import HnoteScreen from '@ui/features/hnotes/HnoteScreen.svelte'
   import NoteScreen from '@ui/features/notes/NoteScreen.svelte'
@@ -41,4 +42,5 @@
   </svelte:boundary>
 </div>
 {#if app.spotlightOpen}<Spotlight />{/if}
+<RefineSetup />
 <Toaster />

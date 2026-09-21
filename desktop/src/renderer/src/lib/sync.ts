@@ -30,6 +30,7 @@ type SyncBridge = {
 declare global {
   interface Window {
     testApiBaseUrl?: string
+    twozeroHeadless?: boolean
     sync: SyncBridge
   }
 }

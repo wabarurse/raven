@@ -1,8 +1,9 @@
 // WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B, 4-bit) on
 // WebGPU through WebLLM, inside the app's own renderer (a web worker). The
-// weights (~1.4 GB) download from Hugging Face on the first refine and are
-// cached in IndexedDB — the Cache API is not reliable on v1's file:// or
-// v2's tauri:// origin. v2 reuses this module through its bridge.
+// weights (~1.4 GB) download from Hugging Face once — from the first-run
+// prompt, Settings, or the first refine — and are cached in IndexedDB (the
+// Cache API is not reliable on v1's file:// or v2's tauri:// origin). v2
+// reuses this module through its bridge.
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
 import type { ChatMessage, RefineLoadProgress, RefineModel } from '@notes-engine/refine'
 
@@ -17,21 +18,26 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined
 
 function scheduleUnload() {
   clearTimeout(idleTimer)
-  idleTimer = setTimeout(() => {
-    worker?.terminate()
-    worker = undefined
-    engine = undefined
-  }, IDLE_UNLOAD_MS)
+  idleTimer = setTimeout(stop, IDLE_UNLOAD_MS)
+}
+
+const appConfig = async () => { const webllm = await import('@mlc-ai/web-llm'); return { webllm, config: { ...webllm.prebuiltAppConfig, cacheBackend: 'indexeddb' as const } } }
+
+function stop() {
+  clearTimeout(idleTimer)
+  worker?.terminate()
+  worker = undefined
+  engine = undefined
 }
 
 async function start(): Promise<WebWorkerMLCEngine> {
   if (!('gpu' in navigator) || !(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter())) {
     throw new Error('Refine needs WebGPU, which this device does not offer.')
   }
-  const webllm = await import('@mlc-ai/web-llm')
+  const { webllm, config } = await appConfig()
   worker = new Worker(new URL('./refine.worker.ts', import.meta.url), { type: 'module' })
   return webllm.CreateWebWorkerMLCEngine(worker, REFINE_MODEL_ID, {
-    appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: 'indexeddb' },
+    appConfig: config,
     initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(report.text, report.progress) }),
   })
 }
@@ -44,21 +50,30 @@ function loadText(text: string, progress: number): string {
 }
 
 export const webLlmRefineModel: RefineModel = {
+  async isInstalled() {
+    const { webllm, config } = await appConfig()
+    return webllm.hasModelInCache(REFINE_MODEL_ID, config)
+  },
+  async remove() {
+    stop()
+    const { webllm, config } = await appConfig()
+    await webllm.deleteModelAllInfoInCache(REFINE_MODEL_ID, config)
+  },
   async load(onProgress) {
     clearTimeout(idleTimer)
     progressListener = onProgress
     engine ??= start()
-    try { await engine } catch (error) { engine = undefined; worker?.terminate(); worker = undefined; throw error }
-    finally { progressListener = undefined }
+    try { await engine } catch (error) { stop(); throw error }
+    finally { progressListener = undefined; scheduleUnload() }
   },
-  async complete(messages: ChatMessage[], onDelta, signal) {
+  async complete(messages: ChatMessage[], onDelta, signal, options) {
     const ready = await (engine ?? Promise.reject(new Error('Refine model is not loaded')))
     clearTimeout(idleTimer)
     const stop = () => ready.interruptGenerate()
     signal.addEventListener('abort', stop)
     try {
       await ready.resetChat()
-      const stream = await ready.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 3072 })
+      const stream = await ready.chat.completions.create({ messages, stream: true, temperature: options?.temperature ?? 0.2, max_tokens: 3072 })
       let reply = ''
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta?.content ?? ''

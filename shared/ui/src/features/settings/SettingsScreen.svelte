@@ -7,14 +7,18 @@
   //    browser and polls /api/connections until the row appears; the
   //    twozero://connected/google deep link also lands here).
   //    WAB-230: no Linear login; Linear issue links still work.
-  import { Link2, Server } from '@lucide/svelte'
+  //  - Local AI (WAB-248): the refine model — install, progress, remove. Only
+  //    in apps that have one (desktop).
+  import { Link2, Server, Sparkles } from '@lucide/svelte'
   import SyncStatus from '../../components/SyncStatus.svelte'
   import { apiBaseUrl, apiBaseUrlPinned, BUILD_API_URL, parseServerUrl, saveServerUrl } from '../../lib/config'
   import { CONNECT_POLL_TIMEOUT_MS, deleteConnection, useConnections, type ConnectionWait } from '../../lib/data.svelte'
   import { errorMessage } from '../../lib/query.svelte'
+  import { refineManager } from '../../lib/refine.svelte'
+  import RefineModelSetting from './RefineModelSetting.svelte'
 
-  type Section = 'server' | 'connections'
-  const SECTIONS = [['server', Server, 'Server'], ['connections', Link2, 'Connections']] as const
+  type Section = 'server' | 'connections' | 'ai'
+  const SECTIONS = [['server', Server, 'Server'], ['connections', Link2, 'Connections'], ...(refineManager() ? [['ai', Sparkles, 'Local AI'] as const] : [])] as const
   let section = $state<Section>('connections')
 
   let wait = $state<ConnectionWait | null>(null)
@@ -114,6 +118,9 @@
           <p class="knowledge-setting-note is-error" role="alert">{errorMessage(connections.error, 'Could not load connections.')}</p>
           <button type="button" class="knowledge-button" onclick={() => connections.refetch()}>Try again</button>
         {/if}
+      {:else if section === 'ai'}
+        <h1>Settings</h1>
+        <RefineModelSetting />
       {:else}
         <h1>Settings</h1>
         <h2>Server</h2>

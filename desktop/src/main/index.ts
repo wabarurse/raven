@@ -110,7 +110,7 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
-      additionalArguments: testApiBaseUrl ? ['--twozero-test-api=' + testApiBaseUrl] : [],
+      additionalArguments: [...(testApiBaseUrl ? ['--twozero-test-api=' + testApiBaseUrl] : []), ...(HEADLESS ? ['--twozero-headless'] : [])],
       // A hidden window's renderer is throttled (rAF stalls); Playwright's
       // actionability checks wait on animation frames, so keep it ticking.
       backgroundThrottling: !HEADLESS,

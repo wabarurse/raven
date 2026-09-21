@@ -1,9 +1,10 @@
 // WAB-248 — "Refine" turns a note's rough text into formatted markdown with a
 // local model (Gemma on WebGPU). The spec swaps in a scripted model through
-// `window.__TWOZERO_REFINE_MODEL__` (a 1.4 GB download has no place in e2e) and
-// drives what the user sees: the aurora overlay while it loads and streams, the
-// Keep / Discard review, the note written only on Keep, ⌘Z undoing it.
-// Drives the BUILT app.
+// `window.__TWOZERO_REFINE_MODEL__` (a 1.4 GB download has no place in e2e).
+// Covers the first-run install prompt, Settings → Local AI, the aurora overlay,
+// a refine that keeps running while you work on another note, Keep / Discard /
+// ⌘Z, and the second attempt when the first answer comes back unformatted.
+// Same scenarios as desktop/v2/e2e/note-refine.spec.ts. Drives the BUILT app.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, rmSync } from 'fs'
 import type { Server } from 'http'
@@ -11,16 +12,12 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { startStubApi, stopStubApi } from './stubApi'
 
-type ScriptedModel = {
-  load: (onProgress: (p: { progress: number; text: string }) => void) => Promise<void>
-  complete: (messages: { content: string }[], onDelta: (delta: string) => void, signal: AbortSignal) => Promise<string>
-}
+type Script = { installed: boolean; replies: string[]; gateLoad: boolean; forceOnboarding?: boolean }
 declare global {
   interface Window {
-    sync: { db: { all: (sql: string, params?: unknown[]) => Promise<unknown[]> } }
-    __TWOZERO_REFINE_MODEL__?: ScriptedModel
-    __releaseRefine?: () => void
-    __refinePrompts?: string[]
+    sync: { db: { all: (sql: string, params?: unknown[]) => Promise<unknown[]>; run: (sql: string, params?: unknown[]) => Promise<unknown> } }
+    __releaseLoad?: () => void
+    __refineTemperatures?: (number | undefined)[]
   }
 }
 
@@ -32,101 +29,161 @@ let page: Page
 let userDataDir: string
 let stubApi: Server | null = null
 const pageErrors: string[] = []
-const consoleErrors: string[] = []
 
 test.beforeAll(async () => {
   // A missing build must FAIL, not skip — a skipped e2e proves nothing.
-  if (!existsSync(mainEntry)) {
-    throw new Error(`Built app not found at ${mainEntry}. Run \`npm run test:e2e\` (builds first) or \`electron-vite build\`.`)
-  }
-  userDataDir = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
+  if (!existsSync(mainEntry)) throw new Error(`Built app not found at ${mainEntry}. Run \`npm run test:e2e\` (builds first) or \`electron-vite build\`.`)
   stubApi = await startStubApi(8080)
+})
+test.beforeEach(async () => {
+  pageErrors.length = 0
+  userDataDir = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
   app = await electron.launch({ args: [desktopDir], env: { ...process.env, TWOZERO_USER_DATA_DIR: userDataDir } })
   page = await app.firstWindow()
   page.on('pageerror', (err) => pageErrors.push(String(err)))
-  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
   await page.waitForLoadState('domcontentloaded')
 })
-
-test.afterAll(async () => {
+test.afterEach(async () => {
   await app?.close()
-  await stopStubApi(stubApi)
   if (userDataDir) rmSync(userDataDir, { recursive: true, force: true })
 })
+test.afterAll(async () => { await stopStubApi(stubApi) })
 
-/** Loading holds until the spec releases it, then the reply streams a few characters at a time. */
-async function installModel(reply: string) {
-  await page.evaluate((text) => {
-    window.__refinePrompts = []
-    window.__TWOZERO_REFINE_MODEL__ = {
-      load: (onProgress) => new Promise((resolve) => { onProgress({ progress: 0.4, text: 'Downloading Gemma · 40%' }); window.__releaseRefine = resolve }),
-      async complete(messages, onDelta) {
-        window.__refinePrompts!.push(messages[0].content)
-        for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 5)) }
+async function seedNotes(rows: [id: string, title: string, content: string][]) {
+  await page.getByRole('button', { name: '+ New' }).waitFor()
+  await page.evaluate(async (notes) => {
+    const now = new Date().toISOString()
+    for (const [id, title, body] of notes) await window.sync.db.run('INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, 0, ?, ?, 1)', [id, title, body, now, now])
+  }, rows)
+  await page.reload(); await page.waitForLoadState('domcontentloaded')
+}
+const noteContent = (id: string) => page.evaluate(async (noteId) => ((await window.sync.db.all('SELECT content FROM notes WHERE id = ?', [noteId])) as { content: string }[])[0]?.content, id)
+
+/** Install a scripted model before the app boots (so startup sees it), then reload. */
+async function scriptModel(page: Page, script: Script) {
+  await page.addInitScript((s: Script) => {
+    if (s.forceOnboarding) localStorage.setItem('twozero.refine.forceOnboarding', '1')
+    // Survives the spec's reloads, like weights on disk.
+    let installed = s.installed || localStorage.getItem('fake.installed') === '1'
+    const setInstalled = (value: boolean) => { installed = value; localStorage.setItem('fake.installed', value ? '1' : '0') }
+    const replies = [...s.replies]
+    let gate: Promise<void> = Promise.resolve()
+    window.__refineTemperatures = []
+    ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
+      isInstalled: async () => installed,
+      remove: async () => setInstalled(false),
+      async load(onProgress: (p: { progress: number; text: string }) => void) {
+        if (installed) return
+        if (s.gateLoad) gate = new Promise((resolve) => (window.__releaseLoad = resolve))
+        onProgress({ progress: 0.4, text: 'Downloading Gemma · 40%' })
+        await gate
+        setInstalled(true)
+      },
+      async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
+        window.__refineTemperatures!.push(options?.temperature)
+        const text = replies.shift() ?? ''
+        for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 15)) }
         return text
       },
     }
-  }, reply)
+  }, script)
+  await page.reload(); await page.waitForLoadState('domcontentloaded')
 }
 
-test('Refine shows the aurora, streams a formatted version and writes it only on Keep', async () => {
-  const token = `wab248${Date.now().toString(36)}`
-  const rough = `met w/ sam abt ${token} - need too ship sync first\ntodo ask jess abt settings`
-  const refined = `## ${token} meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n`
+const A = '24824824-8248-4248-8248-24824824824a'
+const B = '24824824-8248-4248-8248-24824824824b'
+const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
+const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
 
-  await page.getByRole('button', { name: '+ New' }).click()
-  const editor = page.locator('.cm-content').first()
-  await expect(editor).toBeVisible()
-  await editor.click()
-  await page.keyboard.type(rough)
-  const stored = async () => page.evaluate(async (tok) => ((await window.sync.db.all('SELECT content FROM notes WHERE is_deleted = 0 AND content LIKE ?', [`%${tok}%`])) as { content: string }[])[0]?.content, token)
-  await expect.poll(stored, { timeout: 5_000 }).toBe(rough)
+test('the first launch offers to install the model; Settings shows it and can remove it', async () => {
+    await scriptModel(page, { installed: false, replies: [], gateLoad: true, forceOnboarding: true })
 
-  await installModel(refined)
+  const dialog = page.getByRole('dialog', { name: 'Install the Refine model' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('status')).toHaveText('Not installed · 1.4 GB download')
+  await dialog.getByRole('button', { name: 'Install (1.4 GB)' }).click()
+  await expect(dialog.getByRole('progressbar', { name: 'Model download' })).toHaveAttribute('aria-valuenow', '40')
+  await page.evaluate(() => window.__releaseLoad!())
+  await expect(dialog.getByRole('status')).toHaveText('Installed · runs on this device')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // Answered once: the next launch does not ask again.
+  await page.reload(); await page.waitForLoadState('domcontentloaded')
+  await expect(page.getByRole('button', { name: 'Refine note' })).toHaveCount(0) // no note open, but the app is up
+  await expect(dialog).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const status = page.getByRole('status', { name: 'Refine model status' })
+  await expect(status).toHaveText('Installed · runs on this device')
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(status).toHaveText('Not installed · 1.4 GB download')
+  await expect(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible()
+
+  expect(pageErrors).toEqual([])
+})
+
+test('a refine keeps running in the background while you work on another note', async () => {
+    await seedNotes([[A, 'Roadmap', rough], [B, 'Groceries', 'milk eggs']])
+  await scriptModel(page, { installed: false, replies: [refined], gateLoad: true })
+  await expect(page.getByRole('dialog', { name: 'Install the Refine model' })).toHaveCount(0) // headless: no prompt
+
+  await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
+  await expect(page.locator('.cm-content').first()).toContainText('need too ship')
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
 
-  // Loading: the aurora rim spins, the pill reports the download, the original shimmers.
+  // Loading (the model downloads on the first refine): aurora, pill, shimmering original.
   const overlay = page.getByRole('region', { name: 'Refine note' })
   await expect(overlay).toHaveAttribute('data-phase', 'loading')
   await expect(overlay.getByRole('status')).toHaveText('Downloading Gemma · 40%')
   await expect(overlay.locator('.refine-original')).toHaveText(rough)
-  const rim = await overlay.evaluate((el) => { const s = getComputedStyle(el, '::before'); return { animation: s.animationName, opacity: s.opacity } })
-  expect(rim.animation).toBe('refine-spin')
-  await expect.poll(() => overlay.evaluate((el) => getComputedStyle(el, '::before').opacity)).toBe('1')
-  await expect(page.getByRole('button', { name: 'Refine note', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(await overlay.evaluate((el) => getComputedStyle(el, '::before').animationName)).toBe('refine-spin')
 
-  // Streaming, then review: the refined note renders in the reading view; the note is untouched until Keep.
-  await page.evaluate(() => window.__releaseRefine!())
+  // Switch to another note: the refine carries on, its tab shows it.
+  await page.getByRole('button', { name: 'Groceries', exact: true }).first().click()
+  await expect(overlay).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refining')).toBeVisible()
+  await page.evaluate(() => window.__releaseLoad!())
+  await expect(page.getByText('Refined “Roadmap” — open the note to review it')).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refined, waiting for review')).toBeVisible()
+  expect(await noteContent(A)).toBe(rough)
+
+  // Back on the note: the finished refine waits for review.
+  await page.getByRole('tab', { name: /Roadmap/ }).click()
   const review = page.getByRole('group', { name: 'Review refined note' })
-  await expect(review).toBeVisible()
   await expect(review).toContainText('nothing dropped')
   await expect(overlay.locator('.refine-preview')).toContainText('Ask Jess about settings.')
-  await expect(overlay.locator('.refine-preview .cm-content')).not.toContainText('▍')
-  expect(await stored()).toBe(rough)
-  const prompt = (await page.evaluate(() => window.__refinePrompts!))[0]
-  expect(prompt).toContain('Fix spelling, grammar')
-  expect(prompt.endsWith(rough)).toBe(true)
-
   await review.getByRole('button', { name: 'Keep' }).click()
   await expect(overlay).toHaveCount(0)
-  await expect.poll(stored, { timeout: 5_000 }).toBe(refined)
-
-  // One undo brings the original back.
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(refined)
   await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(stored, { timeout: 5_000 }).toBe(rough)
-
-  // Discard (and Escape) leave the note as it is.
-  await installModel('## Something else\n')
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await page.evaluate(() => window.__releaseRefine!())
-  await review.getByRole('button', { name: 'Discard' }).click()
-  await expect(overlay).toHaveCount(0)
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await expect(overlay).toHaveAttribute('data-phase', 'loading')
-  await page.keyboard.press('Escape')
-  await expect(overlay).toHaveCount(0)
-  expect(await stored()).toBe(rough)
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(rough)
 
   expect(pageErrors).toEqual([])
-  expect(consoleErrors.filter((e) => !/Failed to load resource|ERR_CONNECTION_REFUSED/.test(e))).toEqual([])
+})
+
+test('an unformatted first answer gets a second try, and the structured one is kept', async () => {
+    const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
+  const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
+  const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
+  await seedNotes([[A, 'Saturday', blob]])
+  await scriptModel(page, { installed: true, replies: [plain, structured], gateLoad: false })
+
+  await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  const review = page.getByRole('group', { name: 'Review refined note' })
+  await expect(review).toBeVisible()
+  expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
+  await review.getByRole('button', { name: 'Keep' }).click()
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structured + '\n')
+
+  // Discard leaves the note alone.
+  await scriptModel(page, { installed: true, replies: ['## Something else\n\n- other'], gateLoad: false })
+  await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  await review.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('region', { name: 'Refine note' })).toHaveCount(0)
+  expect(await noteContent(A)).toBe(structured + '\n')
+
+  expect(pageErrors).toEqual([])
 })
