@@ -65,6 +65,15 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
     expect(typeof body?.data?.serverTime === 'string', 'no serverTime in the pull envelope')
     return 'status ' + res.status
   }, true)
+  // WAB-248: Refine runs Gemma on WebGPU inside this webview. Optional: without it the
+  // button reports the missing GPU instead of refining, everything else works.
+  await check('webgpu for refine', async () => {
+    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string } } | null> } }).gpu
+    expect(!!gpu, 'navigator.gpu is missing')
+    const adapter = await gpu!.requestAdapter()
+    expect(!!adapter, 'no WebGPU adapter')
+    return [adapter!.info?.vendor, adapter!.info?.architecture].filter(Boolean).join(' ') || 'adapter'
+  }, true)
   await check('ui mounted', async () => {
     expect(!!document.querySelector('nav[aria-label="TwoZero"]'), 'no app shell')
   })

@@ -8,6 +8,8 @@
 // mobile/e2e/harness.ts), exactly the seam Playwright's `_electron` gave v1
 // through the real preload.
 
+import type { RefineModel } from '@notes-engine/refine'
+
 export type SqlParam = string | number | null
 export type DeepLink = { kind: 'connected'; application: string }
 export type ExportPdfResult = { ok: boolean; canceled?: boolean; path?: string; error?: string }
@@ -47,6 +49,8 @@ export type Bridge = {
   saveFile: (bytes: Uint8Array, name: string, mime?: string) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>
   /** Show a native context menu with the given items at the pointer. */
   contextMenu: (items: { text: string; enabled?: boolean; action: () => void }[]) => Promise<void>
+  /** WAB-248: the local model behind a note's Refine button. Absent (mobile) hides the button. */
+  refineModel?: () => RefineModel
 }
 
 declare global {

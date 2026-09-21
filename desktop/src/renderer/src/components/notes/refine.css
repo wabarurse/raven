@@ -1,0 +1,49 @@
+/* WAB-248 "Refine" — the aurora edge (picked from six mockups): while the local
+   model loads and writes, a rotating rainbow rim and an inner glow wrap the
+   note, the original text shimmers, then the refined markdown streams in over
+   it. Shared by v1 (RefineOverlay.tsx) and the shared UI (RefineOverlay.svelte). */
+@property --refine-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+.refine-host { position: relative; }
+.refine-overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; min-height: 0; background: var(--workspace-bg, #1e1e1e); animation: refine-fade .25s ease-out; }
+.refine-overlay::before { content: ''; position: absolute; inset: 0; z-index: 2; padding: 2px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity .6s;
+  background: conic-gradient(from var(--refine-spin), #a88bfa, #60a5fa, #f472b6, #fbbf24, #a88bfa);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: refine-spin 3s linear infinite; }
+.refine-overlay::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .6s;
+  box-shadow: inset 0 0 70px -12px color-mix(in srgb, var(--workspace-accent, #a88bfa), transparent 50%); }
+.refine-overlay[data-phase=loading]::before, .refine-overlay[data-phase=refining]::before,
+.refine-overlay[data-phase=loading]::after, .refine-overlay[data-phase=refining]::after { opacity: 1; }
+@keyframes refine-spin { to { --refine-spin: 360deg; } }
+@keyframes refine-fade { from { opacity: 0; } }
+
+.refine-pill { position: absolute; top: 10px; left: 50%; z-index: 3; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); padding: 3px 12px; border: 1px solid var(--workspace-border, #303030); border-radius: 999px; background: var(--workspace-panel, #262626); color: var(--workspace-text, #dadada); font-size: 12px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.refine-pill svg { color: var(--workspace-accent, #a88bfa); animation: refine-twinkle 1.6s ease-in-out infinite; flex-shrink: 0; }
+.refine-pill span { overflow: hidden; text-overflow: ellipsis; }
+@keyframes refine-twinkle { 50% { transform: scale(.75) rotate(20deg); opacity: .6; } }
+
+/* Loading: the note as it is, shimmering. */
+.refine-original { flex: 1; min-height: 0; overflow: hidden; padding: 56px max(24px, calc((100% - 700px) / 2)) 24px; white-space: pre-wrap; font-size: 16px; line-height: 1.6;
+  background: linear-gradient(90deg, var(--workspace-muted, #999) 35%, var(--workspace-text, #fff) 50%, var(--workspace-muted, #999) 65%); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: refine-shimmer 2.2s linear infinite; }
+@keyframes refine-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* Refining / review: the streamed markdown in the note's own reading view. */
+.refine-preview { flex: 1; min-height: 0; }
+.refine-preview[hidden] { display: none; }
+.refine-preview .cm-scroller { padding-top: 32px; padding-bottom: 72px; }
+
+.refine-review { position: absolute; left: 50%; bottom: 16px; z-index: 3; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 6px 8px 6px 12px; border: 1px solid var(--workspace-border, #303030); border-radius: 8px; background: var(--workspace-panel, #262626); color: var(--workspace-muted, #999); font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: refine-rise .25s ease-out; }
+.refine-review p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refine-review p b { color: var(--workspace-text, #dadada); font-weight: 500; }
+.refine-review.is-warning p { color: #fbbf24; }
+.refine-review button { flex-shrink: 0; padding: 4px 10px; border: 0; border-radius: 5px; background: var(--workspace-hover, #333); color: var(--workspace-text, #dadada); font: inherit; cursor: pointer; }
+.refine-review button.is-primary { background: var(--workspace-accent, #a88bfa); color: #1a1033; }
+.refine-review button:focus-visible { outline: 2px solid var(--workspace-accent, #a88bfa); outline-offset: 1px; }
+@keyframes refine-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+.knowledge-icon.is-refining { color: var(--workspace-accent, #a88bfa); background: color-mix(in srgb, var(--workspace-accent, #a88bfa), transparent 85%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .refine-overlay::before, .refine-original, .refine-pill svg { animation: none; }
+}

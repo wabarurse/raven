@@ -5,7 +5,8 @@
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
-  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, X } from '@lucide/svelte'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
+  import { RefineSession } from '@notes-engine/refine'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import { buildNoteIndex } from '@notes-engine/knowledge'
   import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
@@ -18,12 +19,14 @@
   import { createNote, updateNote, uploadFile, useNotes } from '../../lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '../../lib/editor/surface'
   import { exportNotePdf } from '../../lib/exportNotePdf'
+  import { platform } from '../../lib/platform'
   import { openNoteLink } from '../../lib/shareLinks'
   import { readJson, readString, writeJson, writeString } from '../../lib/storage'
   import ErrorFallback from '../../components/ErrorFallback.svelte'
   import NoteEditor from './NoteEditor.svelte'
   import NotesList from './NotesList.svelte'
   import QuickSwitcher from './QuickSwitcher.svelte'
+  import RefineOverlay from './RefineOverlay.svelte'
 
   const WORKSPACE_KEY = 'twozero.notes.workspace'
   /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
@@ -206,6 +209,32 @@
     else { pendingSplitJump = offset; split = next }
   }
 
+  // ── WAB-248: Refine — one run at a time (one local model), over the pane holding that note ──
+  const refineModel = platform().refineModel
+  let refine = $state<{ noteId: string; secondary: boolean; source: string; session: RefineSession } | undefined>()
+  async function startRefine(id: string, secondary: boolean) {
+    const handle = secondary ? splitHandle : mainHandle
+    const note = all.find((n) => n.id === id)
+    if (!refineModel || !handle || !note || refine) return
+    await (secondary ? splitFlush() : flush())
+    const source = handle.view.state.doc.toString()
+    if (!source.trim()) { error = 'Write something first — Refine formats the text already in the note.'; return }
+    if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
+    const session = new RefineSession(refineModel())
+    session.subscribe((state) => { if (state.phase === 'idle' && refine?.session === session) refine = undefined })
+    refine = { noteId: id, secondary, source, session }
+    void session.start(source, note.title)
+  }
+  function keepRefined(markdown: string) {
+    if (!refine) return
+    const view = (refine.secondary ? splitHandle : mainHandle)?.view
+    // One undoable edit: ⌘Z brings the original back.
+    if (view) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: markdown }, userEvent: 'input.refine' }); view.focus() }
+    refine.session.dismiss()
+  }
+  // Leaving the note (tab switch, close, split change) cancels its refine.
+  $effect(() => { if (refine && (refine.secondary ? split : selectedNoteId) !== refine.noteId) untrack(() => refine?.session.dismiss()) })
+
   const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
   const splitOpen = $derived(!!split && split !== selectedNoteId)
   const words = $derived(selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0)
@@ -229,6 +258,9 @@
         {:else}
           <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
         {/if}
+        {#if refineModel}
+          <button type="button" class="knowledge-icon" class:is-refining={refine?.noteId === id} aria-label="Refine note" aria-pressed={refine?.noteId === id} title="Refine — tidy into formatted markdown and fix spelling, with a local model" disabled={!!refine && refine.noteId !== id} onclick={() => (refine?.noteId === id ? refine.session.dismiss() : void startRefine(id, secondary))}><Sparkles size={16} /></button>
+        {/if}
         <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
         </button>
@@ -237,6 +269,7 @@
           <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
           <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
           <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
+          {#if refineModel}<MenuItem disabled={!!refine} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</MenuItem>{/if}
           <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
           <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
           <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
@@ -251,7 +284,10 @@
         {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
       </div>
       <svelte:boundary>
-        <div class="note-scroll-container flex min-h-0 flex-1 flex-col">
+        <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
+          {#if refine && refine.noteId === id && refine.secondary === secondary}
+            <RefineOverlay session={refine.session} original={refine.source} {theme} onkeep={keepRefined} />
+          {/if}
           {#key id}
             <NoteEditor
               noteId={id}

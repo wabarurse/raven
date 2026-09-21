@@ -1,0 +1,84 @@
+// WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B, 4-bit) on
+// WebGPU through WebLLM, inside the app's own renderer (a web worker). The
+// weights (~1.4 GB) download from Hugging Face on the first refine and are
+// cached in IndexedDB — the Cache API is not reliable on v1's file:// or
+// v2's tauri:// origin. v2 reuses this module through its bridge.
+import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
+import type { ChatMessage, RefineLoadProgress, RefineModel } from '@notes-engine/refine'
+
+export const REFINE_MODEL_ID = 'gemma-2-2b-it-q4f16_1-MLC'
+/** Free the ~2 GB of GPU memory once refine has been idle this long. */
+const IDLE_UNLOAD_MS = 10 * 60_000
+
+let engine: Promise<WebWorkerMLCEngine> | undefined
+let worker: Worker | undefined
+let progressListener: ((progress: RefineLoadProgress) => void) | undefined
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+function scheduleUnload() {
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    worker?.terminate()
+    worker = undefined
+    engine = undefined
+  }, IDLE_UNLOAD_MS)
+}
+
+async function start(): Promise<WebWorkerMLCEngine> {
+  if (!('gpu' in navigator) || !(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter())) {
+    throw new Error('Refine needs WebGPU, which this device does not offer.')
+  }
+  const webllm = await import('@mlc-ai/web-llm')
+  worker = new Worker(new URL('./refine.worker.ts', import.meta.url), { type: 'module' })
+  return webllm.CreateWebWorkerMLCEngine(worker, REFINE_MODEL_ID, {
+    appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: 'indexeddb' },
+    initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(report.text, report.progress) }),
+  })
+}
+
+/** WebLLM's own progress lines are long and technical; the pill only needs the gist. */
+function loadText(text: string, progress: number): string {
+  if (/fetching/i.test(text)) return `Downloading Gemma · ${Math.round(progress * 100)}%`
+  if (/shader|finish/i.test(text)) return 'Warming up Gemma…'
+  return `Loading Gemma · ${Math.round(progress * 100)}%`
+}
+
+export const webLlmRefineModel: RefineModel = {
+  async load(onProgress) {
+    clearTimeout(idleTimer)
+    progressListener = onProgress
+    engine ??= start()
+    try { await engine } catch (error) { engine = undefined; worker?.terminate(); worker = undefined; throw error }
+    finally { progressListener = undefined }
+  },
+  async complete(messages: ChatMessage[], onDelta, signal) {
+    const ready = await (engine ?? Promise.reject(new Error('Refine model is not loaded')))
+    clearTimeout(idleTimer)
+    const stop = () => ready.interruptGenerate()
+    signal.addEventListener('abort', stop)
+    try {
+      await ready.resetChat()
+      const stream = await ready.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 3072 })
+      let reply = ''
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta?.content ?? ''
+        if (delta) { reply += delta; onDelta(delta) }
+      }
+      if (signal.aborted) throw new DOMException('Refine was cancelled', 'AbortError')
+      return reply
+    } finally {
+      signal.removeEventListener('abort', stop)
+      scheduleUnload()
+    }
+  },
+}
+
+declare global {
+  interface Window {
+    /** e2e seam: specs swap in a scripted model instead of downloading Gemma. */
+    __TWOZERO_REFINE_MODEL__?: RefineModel
+  }
+}
+
+/** The model a refine run uses: the e2e stand-in when a spec installed one, Gemma otherwise. */
+export const refineModel = (): RefineModel => window.__TWOZERO_REFINE_MODEL__ ?? webLlmRefineModel

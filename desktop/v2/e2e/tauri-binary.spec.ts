@@ -18,8 +18,9 @@ test('the Tauri binary passes its native self-test', async () => {
     const { stdout } = await promisify(execFile)(binary, ['--self-test'], { env: { ...process.env, TWOZERO_USER_DATA_DIR: dir, IS_DEV: 'true' }, timeout: 45_000 })
     const report = JSON.parse(stdout.slice(stdout.indexOf('{')))
     expect(report.checks.filter((c: { ok: boolean; optional?: boolean }) => !c.ok && !c.optional)).toEqual([])
-    expect(report.checks.map((c: { name: string }) => c.name)).toEqual(['migrated schema', 'sql roundtrip + batch', 'blob raw bytes', 'blob scheme in the webview', 'blob remove', 'server reachable', 'sync endpoint reachable', 'ui mounted'])
+    expect(report.checks.map((c: { name: string }) => c.name)).toEqual(['migrated schema', 'sql roundtrip + batch', 'blob raw bytes', 'blob scheme in the webview', 'blob remove', 'server reachable', 'sync endpoint reachable', 'webgpu for refine', 'ui mounted'])
     expect(report.ok).toBe(true)
+    console.log('[self-test] webgpu for refine:', JSON.stringify(report.checks.find((c: { name: string }) => c.name === 'webgpu for refine')))
     // It ran against the throwaway dir with IS_DEV isolation, never real data.
     expect(existsSync(join(dir, 'twozero-dev.db'))).toBe(true)
     expect(existsSync(join(dir, 'twozero.db'))).toBe(false)
