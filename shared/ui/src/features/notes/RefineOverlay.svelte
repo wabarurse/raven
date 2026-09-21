@@ -52,7 +52,6 @@
   <div class="refine-overlay" data-phase={job.state.phase} role="region" aria-label="Refine note" aria-busy={phase === 'queued' || phase === 'loading' || phase === 'refining'}>
     {#if job.state.phase === 'queued' || job.state.phase === 'loading' || job.state.phase === 'refining'}
       <div class="refine-pill" role="status"><Sparkles size={13} /><span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>
-      <p class="refine-hint">Keeps going in the background — switch notes any time.</p>
     {/if}
     {#if job.state.phase === 'queued' || job.state.phase === 'loading'}<div class="refine-original" aria-hidden="true">{job.source}</div>{/if}
     <div bind:this={host} hidden={output === undefined} class="refine-preview notes-surface notes-theme-{theme}" data-mode="read" style={themeStyle}></div>

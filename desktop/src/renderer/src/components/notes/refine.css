@@ -48,8 +48,7 @@
   .refine-overlay::before, .refine-original, .refine-pill svg { animation: none; }
 }
 
-/* Background refines: a hint under the pill, and a sparkle on the note's tab. */
-.refine-hint { position: absolute; top: 40px; left: 50%; z-index: 3; transform: translateX(-50%); margin: 0; white-space: nowrap; font-size: 11px; color: var(--workspace-muted, #999); }
+/* Background refines: a sparkle on the note's tab. */
 .refine-overlay[data-phase=queued]::before, .refine-overlay[data-phase=queued]::after { opacity: .5; }
 .refine-tab-mark { color: var(--workspace-accent, #a88bfa); flex-shrink: 0; }
 .refine-tab-mark.is-busy { animation: refine-twinkle 1.6s ease-in-out infinite; }

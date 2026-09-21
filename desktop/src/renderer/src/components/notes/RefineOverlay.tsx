@@ -43,10 +43,7 @@ export function RefineOverlay({ noteId, theme, current, onKeep }: { noteId: stri
   const busy = state.phase === 'queued' || state.phase === 'loading' || state.phase === 'refining'
   const changed = state.phase === 'review' && current !== job.source
   return <div className="refine-overlay" data-phase={state.phase} role="region" aria-label="Refine note" aria-busy={busy}>
-    {busy && <>
-      <div className="refine-pill" role="status"><Sparkles size={13} /><span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>
-      <p className="refine-hint">Keeps going in the background — switch notes any time.</p>
-    </>}
+    {busy && <div className="refine-pill" role="status"><Sparkles size={13} /><span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>}
     {(state.phase === 'queued' || state.phase === 'loading') && <div className="refine-original" aria-hidden>{job.source}</div>}
     <div ref={host} hidden={output === undefined} className={'refine-preview notes-surface notes-theme-' + theme} data-mode="read" style={refineThemeVars(theme) as React.CSSProperties} />
     {state.phase === 'review' && <div className={'refine-review' + (changed || refineNeedsCheck(state.report) ? ' is-warning' : '')} role="group" aria-label="Review refined note">
