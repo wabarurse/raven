@@ -94,18 +94,20 @@ const A = '24824824-8248-4248-8248-24824824824a'
 const B = '24824824-8248-4248-8248-24824824824b'
 const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
+// What Keep writes: polishMarkdown puts a separator between the main sections.
+const kept = refined.replace('\n\n## To do', '\n\n---\n\n## To do')
 
-test('the first launch offers to install the model; Settings shows it and can remove it', async () => {
+test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
     await scriptModel(page, { installed: false, replies: [], gateLoad: true, forceOnboarding: true })
 
-  const dialog = page.getByRole('dialog', { name: 'Install the Refine model' })
+  const dialog = page.getByRole('dialog', { name: 'Set up Refine' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('status')).toHaveText('Not installed · 1.4 GB download')
-  await dialog.getByRole('button', { name: 'Install (1.4 GB)' }).click()
+  await dialog.getByRole('button', { name: 'Download (1.4 GB)' }).click()
   await expect(dialog.getByRole('progressbar', { name: 'Model download' })).toHaveAttribute('aria-valuenow', '40')
   await page.evaluate(() => window.__releaseLoad!())
   await expect(dialog.getByRole('status')).toHaveText('Installed · runs on this device')
-  await dialog.getByRole('button', { name: 'Done' }).click()
+  await dialog.getByRole('button', { name: 'Get started' }).click()
   await expect(dialog).toHaveCount(0)
 
   // Answered once: the next launch does not ask again.
@@ -126,7 +128,7 @@ test('the first launch offers to install the model; Settings shows it and can re
 test('a refine keeps running in the background while you work on another note', async () => {
     await seedNotes([[A, 'Roadmap', rough], [B, 'Groceries', 'milk eggs']])
   await scriptModel(page, { installed: false, replies: [refined], gateLoad: true })
-  await expect(page.getByRole('dialog', { name: 'Install the Refine model' })).toHaveCount(0) // headless: no prompt
+  await expect(page.getByRole('dialog', { name: 'Set up Refine' })).toHaveCount(0) // headless: no prompt
 
   await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
   await expect(page.locator('.cm-content').first()).toContainText('need too ship')
@@ -155,7 +157,7 @@ test('a refine keeps running in the background while you work on another note', 
   await expect(overlay.locator('.refine-preview')).toContainText('Ask Jess about settings.')
   await review.getByRole('button', { name: 'Keep' }).click()
   await expect(overlay).toHaveCount(0)
-  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(refined)
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(kept)
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(rough)
 
@@ -175,7 +177,7 @@ test('an unformatted first answer gets a second try, and the structured one is k
   await expect(review).toBeVisible()
   expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
   await review.getByRole('button', { name: 'Keep' }).click()
-  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structured + '\n')
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
 
   // Discard leaves the note alone.
   await scriptModel(page, { installed: true, replies: ['## Something else\n\n- other'], gateLoad: false })
@@ -183,7 +185,7 @@ test('an unformatted first answer gets a second try, and the structured one is k
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
   await review.getByRole('button', { name: 'Discard' }).click()
   await expect(page.getByRole('region', { name: 'Refine note' })).toHaveCount(0)
-  expect(await noteContent(A)).toBe(structured + '\n')
+  expect(await noteContent(A)).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
 
   expect(pageErrors).toEqual([])
 })

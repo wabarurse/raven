@@ -146,7 +146,7 @@ const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 /**
  * Make the model's markdown consistent: a line that is only bold text is a
  * heading it did not mark as one, so is a short "Label:" line right above a
- * list, `*`/`+` bullets become `-`, a `# ` title
+ * list, a `---` separator goes between main (`## `) sections, `*`/`+` bullets become `-`, a `# ` title
  * (the note already has one) steps down to `## `, empty headings go, and a
  * [[wiki link]] the author never wrote is unwrapped to plain text.
  */
@@ -167,7 +167,11 @@ export function polishMarkdown(markdown: string, source = ''): string {
       const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
       const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
       if (bold) line = (seenH2 ? '### ' : '## ') + bold[1].replace(/:$/, '').trim()
-      if (/^## /.test(line)) seenH2 = true
+      if (/^## /.test(line)) {
+        // A separator between main sections (blank lines around it, or "---" under text is a setext heading).
+        if (seenH2 && lines.filter((l) => l.trim()).at(-1) !== '---') lines.push('', '---', '')
+        seenH2 = true
+      }
       line = line.replace(/^(\s*)[*+] (?!\[)/, '$1- ').replace(/^(\s*)[*+] \[/, '$1- [')
       line = line.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (link, bang, target) => source.includes(link) ? link : bang ? link : target)
     }

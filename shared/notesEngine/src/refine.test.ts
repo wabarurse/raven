@@ -116,6 +116,10 @@ describe('polishMarkdown', () => {
     expect(polishMarkdown('## Burnout\nThings that help:\n- walking\n\nI think it is because of this: meetings.\n- x')).toBe('## Burnout\n### Things that help\n- walking\n\nI think it is because of this: meetings.\n- x')
   })
 
+  it('puts a separator between main sections, once', () => {
+    expect(polishMarkdown('## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb')).toBe('## One\ntext\n\n---\n\n## Two\n- a\n\n---\n\n## Three\nb')
+  })
+
   it('tidies a heading with extra spaces after the hashes', () => {
     expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n\n### Why\ntext')
   })
