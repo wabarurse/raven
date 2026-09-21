@@ -151,7 +151,7 @@ test('a refine keeps running in the background while you work on another note', 
   // Back on the note: the finished refine waits for review.
   await page.getByRole('tab', { name: /Roadmap/ }).click()
   const review = page.getByRole('group', { name: 'Review refined note' })
-  await expect(review).toContainText('nothing dropped')
+  await expect(review).toContainText('links and numbers kept')
   await expect(overlay.locator('.refine-preview')).toContainText('Ask Jess about settings.')
   await review.getByRole('button', { name: 'Keep' }).click()
   await expect(overlay).toHaveCount(0)

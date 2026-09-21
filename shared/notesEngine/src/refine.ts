@@ -38,23 +38,22 @@ export const REFINE_MODEL_SIZE = '1.4 GB'
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
-// Gemma has no system role, so the instructions lead the user turn. Measured
-// against rough brain-dump notes on Gemma 2 2B: stricter or few-shot prompts
-// made it drop details or skip headings; this one structures best. Naming the
-// note's title in the prompt made it echo the note back under that title,
-// unedited, every time — so the title stays out of the prompt (cleanModelOutput
-// still drops a heading that repeats it). Whatever the model still gets wrong,
-// polishMarkdown and the retry in refineChunk clean up.
+// Gemma has no system role, so the instructions lead the user turn. Short on
+// purpose: the goal is readable notes — topics and sub-ideas as "##"/"###",
+// whatever form suits each part — not a word-for-word transcript. Measured on
+// brain-dump notes (2026-09-21 bake-off vs Qwen 3.5 2B, Llama 3.2 3B, Qwen 2.5
+// 3B): Gemma 2 2B with this prompt kept every idea and detail and invented
+// nothing; without the "only use what is in the notes" line every model added
+// advice of its own. Never name the note's title here: it made Gemma echo the
+// note back unedited under it. polishMarkdown and refineChunk's retry clean up
+// the rest.
 function instructions(part: number, parts: number): string {
-  return `You are a careful copy editor. Rewrite the rough notes below as clean, well-structured Markdown.
-Rules:
-- Keep ALL of the information: every fact, name, number, date, link, idea and to-do. Never summarize, shorten, drop or invent anything.
-- Fix spelling, grammar and punctuation. Otherwise keep the author's own wording and voice.
-- Structure it: "## " headings to group related points, bullet lists, numbered lists for steps, "- [ ] " for to-dos, **bold** for key terms, a table only when the notes compare several things.
-- Do not add a "# " title. Do not repeat points in a summary, and do not add to-dos, sections or links that are not in the notes.
-- Keep existing Markdown, [[wiki links]], ![[embeds]], URLs, \`code\` and #tags exactly as written.
-- Write in the same language as the notes.
-- Reply with the Markdown only: no preamble, no explanation, no code fence around it.${parts > 1 ? `\nThis is part ${part} of ${parts} of one note; format just this part.` : ''}
+  return `Organize these notes into clean, nicely formatted Markdown that is easy to read.
+- Use "## " headings for the main topics and "### " subheadings for the ideas within them.
+- Pick whatever fits each part: short paragraphs, bullet or numbered lists, "- [ ] " to-dos, **bold**, tables.
+- Fix spelling and grammar and reword freely, but keep every idea and detail (names, numbers, links).
+- Only use what is in the notes: do not add explanations, advice, examples or next steps of your own.
+- No "# " title. Reply with only the Markdown.${parts > 1 ? `\n- This is part ${part} of ${parts} of one note; organize just this part.` : ''}
 
 Notes:
 `
@@ -163,6 +162,7 @@ export function polishMarkdown(markdown: string, source = ''): string {
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
     if (!fence) {
       if (/^#{1,6}\s*$/.test(line)) continue
+      line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
       const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
       const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
@@ -194,8 +194,11 @@ const PROTECTED = [
   /(?<![\p{L}\p{N}.])\d+(?:[.,:/]\d+)*(?![\p{L}\p{N}])/gu, // numbers, times, dates
 ]
 
-/** Below this share of the original's words, the review asks the user to check before keeping. */
-export const REFINE_MIN_COVERAGE = 0.8
+/**
+ * Below this share of the original's words, the review asks the user to check
+ * before keeping. Low on purpose: rewording is welcome, only a gutted note is not.
+ */
+export const REFINE_MIN_COVERAGE = 0.6
 
 /** Whether the review should warn: something protected went missing, or too many words did. */
 export const refineNeedsCheck = (report: RefineReport) => report.missing.length > 0 || report.coverage < REFINE_MIN_COVERAGE
@@ -250,7 +253,7 @@ const ECHO_SHARE = 0.6
 /** A chunk this long that comes back as plain paragraphs was not refined — try again. */
 const STRUCTURE_MIN_CHARS = 120
 /** Below this share of a chunk's words kept, the first answer gets a second try. */
-const RETRY_COVERAGE = 0.85
+const RETRY_COVERAGE = REFINE_MIN_COVERAGE
 
 /**
  * One chunk through the model. Small models vary run to run, so an answer with

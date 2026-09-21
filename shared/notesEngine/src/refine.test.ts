@@ -98,10 +98,11 @@ describe('refineMarkdown', () => {
     expect(model.prompts[0].endsWith('ship teh sync rewrite')).toBe(true)
   })
 
-  it('asks the model to keep everything and fix spelling', () => {
+  it('asks for topics and sub-ideas, free rewording, nothing added', () => {
     const prompt = refineMessages('x')[0].content
-    expect(prompt).toMatch(/Keep ALL of the information/)
-    expect(prompt).toMatch(/Fix spelling, grammar/)
+    expect(prompt).toMatch(/"## " headings for the main topics and "### " subheadings/)
+    expect(prompt).toMatch(/reword freely, but keep every idea and detail/)
+    expect(prompt).toMatch(/do not add explanations, advice/)
   })
 })
 
@@ -113,6 +114,10 @@ describe('polishMarkdown', () => {
 
   it('makes a short "Label:" line above a list a sub-heading, but not a sentence', () => {
     expect(polishMarkdown('## Burnout\nThings that help:\n- walking\n\nI think it is because of this: meetings.\n- x')).toBe('## Burnout\n### Things that help\n- walking\n\nI think it is because of this: meetings.\n- x')
+  })
+
+  it('tidies a heading with extra spaces after the hashes', () => {
+    expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n\n### Why\ntext')
   })
 
   it('keeps wiki links the author wrote and leaves code blocks alone', () => {

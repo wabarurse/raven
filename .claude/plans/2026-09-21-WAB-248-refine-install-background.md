@@ -53,3 +53,29 @@ Branch: `Feat/refine-install` (from main after #56)
   going on another note → tab mark → toast → back → Keep → ⌘Z; unformatted first answer retried.
 - Real Gemma in the built Electron app: brain-dump samples formatted (Japan 13 s, Burnout 9 s);
   fresh profile → prompt + "Not installed"; cached profile → no prompt + "Installed".
+
+## Model bake-off and a looser prompt (same day, user feedback)
+The user wants readable notes, not a transcript: `##` topics with `###` sub-ideas, paragraphs where
+they fit, free rewording, the main ideas kept. Constraint: the model must also fit an iPhone 15
+(6 GB RAM, no Apple Intelligence) → ≤ ~2.5 GB at 4-bit.
+
+Bake-off (WebLLM, Chrome, M5 Pro, 3 brain-dump notes × 2 runs, the app's scoring):
+| model | GPU mem | kept words | numbers/links lost | s/note | tok/s | notes |
+|---|---|---|---|---|---|---|
+| Gemma 2 2B | 1.9 GB | 82% | 0 | 3.5 | 53 | faithful, one heading per point |
+| Qwen 3.5 2B | 2.2 GB | 79% | 5 | 6.2 | 61 | richest structure, but echoed the note + invented a section, "Lina" |
+| Llama 3.2 3B | 2.3 GB | 83% | 0 | 3.7 | 45 | best grouping with the strict prompt |
+| Qwen 2.5 3B | 2.5 GB | 75% | 0 | 6.3 | 30 | hallucinated causes and owners |
+
+With a loose prompt ("organize nicely… reword freely") every model invented content (Llama added
+Japan travel tips, a budget breakdown, "next steps"). Adding "only use what is in the notes: no
+explanations, advice, examples or next steps" fixed Gemma completely (## topic / ### sub-ideas,
+every detail kept, nothing added) while Llama still mixed heading levels and wrote "not
+mentioned" for things that were. **Decision: stay on Gemma 2 2B** (also the smallest for the
+phone) with that prompt. Rewording is welcome now, so the coverage warning/retry threshold
+dropped from 0.8/0.85 to 0.6; links, numbers and echo checks are unchanged.
+
+Gotcha: this worktree's HEAD said `refs/heads/Feat/refine-install` but the branch is stored as
+`feat/refine-install` (a `feat/` ref dir already existed; macOS is case-insensitive). Once git
+packed the refs, the case-sensitive lookup failed and every file showed as newly added. Fix:
+`git symbolic-ref HEAD refs/heads/feat/refine-install`. Name branches `feat/…` here.
