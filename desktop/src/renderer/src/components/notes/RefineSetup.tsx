@@ -51,7 +51,7 @@ export function RefineSetup() {
       phases.current.set(job.noteId, job.state.phase)
       if (before === job.state.phase || (job.state.phase !== 'review' && job.state.phase !== 'error')) continue
       if (activeView === 'notes' && selectedByView.notes === job.noteId) continue
-      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — open the note to review it`)
+      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — it’s in the note`)
       else toast.error(`Refine of “${job.title || 'Untitled'}” failed`)
     }
     for (const id of phases.current.keys()) if (!jobs[id]) phases.current.delete(id)

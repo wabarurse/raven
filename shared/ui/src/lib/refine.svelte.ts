@@ -62,7 +62,7 @@ export async function startRefineServices(options: { headless?: boolean; memoryG
       if (before === job.state.phase || (job.state.phase !== 'review' && job.state.phase !== 'error')) continue
       const onScreen = app.activeView === 'notes' && app.selectedByView.notes === job.noteId
       if (onScreen) continue
-      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — open the note to review it`)
+      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — it’s in the note`)
       else toast.error(`Refine of “${job.title || 'Untitled'}” failed`)
     }
     for (const id of phases.keys()) if (!snapshot.jobs[id]) phases.delete(id)

@@ -377,10 +377,17 @@ export type RefineState =
   | { phase: 'queued' }
   | { phase: 'loading'; progress: number; text: string }
   | { phase: 'refining'; output: string }
+  /** Finished; written into the note the next time it is on screen. */
   | { phase: 'review'; output: string; report: RefineReport }
+  /** Written into the note; `before` is what Revert puts back. */
+  | { phase: 'applied'; before: string; report: RefineReport }
   | { phase: 'error'; message: string }
 
-/** One note's refine. It lives in the manager, not in a screen, so it keeps going while you work elsewhere. */
+/**
+ * One note's refine. It lives in the manager, not in a screen, so it keeps
+ * going while you work elsewhere; the result lands in the note as soon as the
+ * note is on screen (no Keep step), with Revert available until dismissed.
+ */
 export type RefineJob = { noteId: string; title: string; source: string; state: RefineState }
 
 export type ModelStatus =
@@ -484,6 +491,12 @@ export class RefineManager {
     if (this.snapshot.jobs[noteId]) return
     this.setJob({ noteId, title, source, state: { phase: 'queued' } })
     void this.pump()
+  }
+
+  /** The finished refine was written into the note; remember what it replaced for Revert. */
+  applied(noteId: string, before: string): void {
+    const job = this.snapshot.jobs[noteId]
+    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, report: job.state.report } })
   }
 
   /** Cancel a note's refine, or close its review/error. The note is untouched either way. */

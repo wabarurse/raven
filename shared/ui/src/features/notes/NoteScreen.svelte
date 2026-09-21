@@ -193,14 +193,15 @@
     void (secondary ? splitFlush() : flush()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle)?.view.state.doc.toString() ?? note.content }, all))
   }
 
-  function onReady(secondary: boolean, handle: EditorSurfaceHandle, save: () => Promise<void>) {
+  function onReady(secondary: boolean, handle: EditorSurfaceHandle, save: () => Promise<void>, id: string) {
     if (secondary) {
-      splitFlush = save; splitHandle = handle
+      splitFlush = save; splitHandle = handle; splitNoteId = id
       if (pendingSplitJump !== undefined) { handle.jump(pendingSplitJump); pendingSplitJump = undefined }
     } else {
-      mainHandle = handle; flush = save
+      mainHandle = handle; flush = save; mainNoteId = id
       if (pendingJump !== undefined) { handle.jump(pendingJump); pendingJump = undefined }
     }
+    applyRefined(id)
   }
 
   function navigateSplit(next: string, offset?: number) {
@@ -216,21 +217,46 @@
     const handle = secondary ? splitHandle : mainHandle
     const note = all.find((n) => n.id === id)
     if (!refine || !handle || !note) return
-    if (refineJobs[id]) { refine.dismiss(id); return }
+    // ✦ on a running refine cancels it; on a finished one it refines again.
+    if (refineJobs[id]) { const again = refineJobs[id].state.phase === 'applied'; refine.dismiss(id); if (!again) return }
     await (secondary ? splitFlush() : flush())
     const source = handle.view.state.doc.toString()
     if (!source.trim()) { error = 'Write something first — Refine formats the text already in the note.'; return }
     if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
     refine.refine(id, source, note.title)
   }
+  // Which note each pane's editor holds (set when it is ready — the handle lags a navigation).
+  let mainNoteId: string | undefined
+  let splitNoteId: string | undefined
   /** The editor showing this note right now, if any (main pane first). */
-  const viewOf = (id: string) => (selectedNoteId === id ? mainHandle : split === id ? splitHandle : null)?.view
-  function keepRefined(id: string, markdown: string) {
+  const viewOf = (id: string) => (selectedNoteId === id && mainNoteId === id ? mainHandle : split === id && splitNoteId === id ? splitHandle : null)?.view
+  /** A finished refine goes straight into the note — one undoable edit, editable at once; Revert puts `before` back. */
+  function applyRefined(id: string) {
+    const job = refine?.job(id)
     const view = viewOf(id)
-    // One undoable edit: ⌘Z brings the original back.
-    if (view) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: markdown }, userEvent: 'input.refine' }); view.focus() }
-    refine?.dismiss(id)
+    if (job?.state.phase !== 'review' || !view) return
+    const before = view.state.doc.toString()
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.output }, userEvent: 'input.refine' })
+    refine!.applied(id, before)
+    view.focus()
   }
+  function revertRefined(id: string) {
+    const job = refine?.job(id)
+    const view = viewOf(id)
+    if (job?.state.phase !== 'applied') return
+    if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.before }, userEvent: 'input.refine.revert' })
+    refine!.dismiss(id)
+  }
+  $effect(() => {
+    const jobs = Object.values(refineJobs), main = selectedNoteId, side = split
+    untrack(() => {
+      for (const job of jobs) {
+        if (job.state.phase === 'review') applyRefined(job.noteId)
+        // The Refined · Revert bar belongs to the moment: it goes once you leave the note.
+        else if (job.state.phase === 'applied' && job.noteId !== main && job.noteId !== side) refine?.dismiss(job.noteId)
+      }
+    })
+  })
 
   const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
   const splitOpen = $derived(!!split && split !== selectedNoteId)
@@ -256,7 +282,7 @@
           <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
         {/if}
         {#if refine}
-          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Close refine') : 'Refine — organize into headings and lists and fix spelling, with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
+          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize into headings and lists and fix spelling, with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         {/if}
         <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
@@ -266,7 +292,7 @@
           <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
           <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
           <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
-          {#if refine}<MenuItem disabled={!!refineJobs[id]} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</MenuItem>{/if}
+          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</MenuItem>{/if}
           <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
           <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
           <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
@@ -283,7 +309,7 @@
       <svelte:boundary>
         <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
           {#if refineJobs[id]}
-            <RefineOverlay noteId={id} {theme} current={() => note.content} onkeep={(markdown) => keepRefined(id, markdown)} />
+            <RefineOverlay noteId={id} {theme} onrevert={() => revertRefined(id)} />
           {/if}
           {#key id}
             <NoteEditor
@@ -296,7 +322,7 @@
               position={positions[id]}
               onPosition={(position) => savePosition(id, position)}
               onNavigateToNote={secondary ? navigateSplit : navigate}
-              onReady={(handle, save) => onReady(secondary, handle, save)}
+              onReady={(handle, save) => onReady(secondary, handle, save, id)}
             />
           {/key}
         </div>
@@ -342,7 +368,7 @@
             ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, note.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = note.id }}
             ondragend={endTabDrag}
           >
-            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}>{#if refineJobs[note.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[note.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined, waiting for review'} />{:else}<FileText size={13} />{/if}<span>{note.title.split('/').at(-1)}</span></button>
+            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}>{#if refineJobs[note.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[note.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} />{:else}<FileText size={13} />{/if}<span>{note.title.split('/').at(-1)}</span></button>
             <button type="button" aria-label={'Close ' + note.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={13} /></button>
           </div>
         {/each}

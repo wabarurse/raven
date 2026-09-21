@@ -93,3 +93,22 @@
 .refine-model-name { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--workspace-text, #dadada); }
 .refine-model-name em { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; color: #1a1033; background: var(--workspace-accent, #a88bfa); }
 .refine-model-meta { font-size: 12px; line-height: 1.4; color: var(--workspace-muted, #999); }
+
+/* Done: the refined text is already in the note; a small bar offers Revert. */
+.refine-done { z-index: 6; padding: 4px 4px 4px 12px; }
+.refine-done p { display: inline-flex; align-items: center; gap: 6px; }
+.refine-done p svg { color: var(--workspace-accent, #a88bfa); }
+.refine-done.is-warning p svg { color: #fbbf24; }
+.refine-done button { display: inline-flex; align-items: center; gap: 5px; }
+.refine-done .refine-done-close { padding: 4px 6px; background: transparent; color: var(--workspace-muted, #999); }
+.refine-done .refine-done-close:hover { color: var(--workspace-text, #dadada); }
+
+/* Done: the refined text is already in the note; a small bar offers Revert. */
+.refine-done { z-index: 6; padding: 4px 4px 4px 12px; }
+.refine-done p { display: inline-flex; align-items: center; gap: 6px; }
+.refine-done p svg { color: var(--workspace-accent, #a88bfa); }
+.refine-done.is-warning p { color: var(--workspace-muted, #999); }
+.refine-done.is-warning p svg { color: #fbbf24; }
+.refine-done button { display: inline-flex; align-items: center; gap: 5px; }
+.refine-done .refine-done-close { padding: 4px 6px; background: transparent; color: var(--workspace-muted, #999); }
+.refine-done .refine-done-close:hover { color: var(--workspace-text, #dadada); }

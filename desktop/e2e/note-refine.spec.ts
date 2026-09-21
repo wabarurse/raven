@@ -95,7 +95,7 @@ const A = '24824824-8248-4248-8248-24824824824a'
 const B = '24824824-8248-4248-8248-24824824824b'
 const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
-// What Keep writes: polishMarkdown puts a separator between the main sections.
+// What lands in the note: polishMarkdown puts a separator between the main sections.
 const kept = refined.replace('\n\n## To do', '\n\n---\n\n## To do')
 
 test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
@@ -156,25 +156,28 @@ test('a refine keeps running in the background while you work on another note', 
   await expect(overlay).toHaveCount(0)
   await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refining')).toBeVisible()
   await page.evaluate(() => window.__releaseLoad!())
-  await expect(page.getByText('Refined “Roadmap” — open the note to review it')).toBeVisible()
-  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refined, waiting for review')).toBeVisible()
+  await expect(page.getByText('Refined “Roadmap” — it’s in the note')).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refined', { exact: true })).toBeVisible()
   expect(await noteContent(A)).toBe(rough)
 
-  // Back on the note: the finished refine waits for review.
+  // Back on the note: the refined text is already in it, editable at once; Revert puts the original back.
   await page.getByRole('tab', { name: /Roadmap/ }).click()
-  const review = page.getByRole('group', { name: 'Review refined note' })
-  await expect(review).toContainText('links and numbers kept')
-  await expect(overlay.locator('.refine-preview')).toContainText('Ask Jess about settings.')
-  await review.getByRole('button', { name: 'Keep' }).click()
+  const done = page.getByRole('group', { name: 'Refined' })
+  await expect(done).toBeVisible()
+  await expect(done.getByRole('button', { name: 'Keep' })).toHaveCount(0)
   await expect(overlay).toHaveCount(0)
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(kept)
-  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' now')
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(kept + ' now')
+  await done.getByRole('button', { name: 'Revert' }).click()
+  await expect(done).toHaveCount(0)
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(rough)
 
   expect(pageErrors).toEqual([])
 })
 
-test('an unformatted first answer gets a second try, and the structured one is kept', async () => {
+test('an unformatted first answer gets a second try; the structured one lands in the note', async () => {
     const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
   const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
@@ -183,19 +186,18 @@ test('an unformatted first answer gets a second try, and the structured one is k
 
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  const review = page.getByRole('group', { name: 'Review refined note' })
-  await expect(review).toBeVisible()
+  const done = page.getByRole('group', { name: 'Refined' })
+  await expect(done).toBeVisible()
   expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
-  await review.getByRole('button', { name: 'Keep' }).click()
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
 
-  // Discard leaves the note alone.
+  // Refine again, then Revert: the note is back to what it was.
   await scriptModel(page, { installed: true, replies: ['## Something else\n\n- other'], gateLoad: false })
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await review.getByRole('button', { name: 'Discard' }).click()
-  await expect(page.getByRole('region', { name: 'Refine note' })).toHaveCount(0)
-  expect(await noteContent(A)).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
+  await done.getByRole('button', { name: 'Revert' }).click()
+  await expect(done).toHaveCount(0)
+  await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structured.replace('\n\n## Party', '\n\n---\n\n## Party') + '\n')
 
   expect(pageErrors).toEqual([])
 })

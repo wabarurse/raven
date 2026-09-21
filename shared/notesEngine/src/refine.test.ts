@@ -248,6 +248,8 @@ describe('RefineManager', () => {
     await until(() => manager.job('a')?.state.phase === 'review')
     expect(phases).toEqual(['queued', 'loading', 'refining', 'review'])
     expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- Received the notes.\n', report: { missing: [], coverage: 1 } } })
+    manager.applied('a', 'recieved the notes')
+    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes' })
     manager.dismiss('a')
     expect(manager.job('a')).toBeUndefined()
   })
