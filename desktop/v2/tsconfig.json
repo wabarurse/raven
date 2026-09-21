@@ -61,6 +61,9 @@
       "force-graph": [
         "node_modules/force-graph"
       ],
+      "@mlc-ai/web-llm": [
+        "node_modules/@mlc-ai/web-llm"
+      ],
       "vitest": [
         "node_modules/vitest"
       ]

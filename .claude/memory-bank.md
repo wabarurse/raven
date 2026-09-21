@@ -266,3 +266,7 @@ Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachm
 ### 2026-09-13 — heading links
 
 `.claude/plans/2026-09-13-heading-links.md`: `[[Note#Heading]]` and `[[#Heading]]` use a single hash for any heading level. Completion scopes sections after `#`; rendered labels/tooltip/navigation resolve the full target. Strata stores its heading fragment in the widget title, so preserve it in `data-note-target` before replacing the tooltip. Heading metadata uses visible text from the original line so inline code words are retained. Split-pane links must pass their destination offset. Desktop package installed; iPhone build installation pending physical unlock.
+
+### 2026-09-21 — WAB-248 Refine (local LLM)
+
+`.claude/plans/2026-09-21-WAB-248-refine-button.md`. A ✦ Refine button rewrites a note as formatted markdown (same content, spelling/grammar fixed) with Gemma 2 2B on WebGPU via `@mlc-ai/web-llm`, in a web worker inside the renderer (v1) / webview (v2). One fixed model, no picker. Weights (~1.4 GB) download on first use into IndexedDB (not the Cache API: file:// and tauri:// origins). Logic + `RefineSession` state machine are framework-free in `shared/notesEngine/src/refine.ts`; the model is injected (`RefineModel`; v2 via optional `Bridge.refineModel`, absent on mobile → no button). UI is the "aurora edge" overlay (picked from 6 mockups): covers one pane, note untouched until Keep, Keep is a single undoable transaction. e2e scripts the model (`window.__TWOZERO_REFINE_MODEL__`).

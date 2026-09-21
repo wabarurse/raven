@@ -11,6 +11,7 @@
 //    spec can assert on them.
 // The Rust commands themselves are covered by `cargo test` (src-tauri).
 import { webkit, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import type { RefineModel } from '@notes-engine/refine'
 import { execFile } from 'child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server } from 'http'
@@ -219,6 +220,9 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       copyText: async (text) => { record.copiedText.push(text) },
       saveFile: async (bytes, name) => { record.saved.push({ name, size: bytes.length }); return { ok: true, path: name } },
       contextMenu: async (items) => { record.menus.push(items.map((i) => i.text)); (window as unknown as { __menuItems: typeof items }).__menuItems = items },
+      // WAB-248: no 1.4 GB model in e2e — a spec scripts one on window.__TWOZERO_REFINE_MODEL__.
+      refineModel: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
+        ?? { load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
     }
   }, { apiUrl: api.url, blobBase: web.url + '/__blob/' })
   await page.goto(web.url + '/')

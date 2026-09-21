@@ -3,6 +3,7 @@
 // (desktop/src/preload/index.ts). SQLite, the blob cache, PDF export and deep
 // links live in Rust (src-tauri/src); everything here is a thin typed `invoke`.
 import type { AppConfig, Bridge, DeepLink, SqlParam } from '@ui/lib/platform'
+import { webLlmRefineModel } from '@v1/lib/refine/webLlmModel'
 
 declare global {
   interface Window {
@@ -56,5 +57,7 @@ export async function tauriBridge(): Promise<Bridge> {
       const menu = await Menu.new({ items: items.map((item) => ({ text: item.text, enabled: item.enabled ?? true, action: item.action })) })
       await menu.popup()
     },
+    // Gemma on WebGPU inside the webview, same module as v1.
+    refineModel: () => webLlmRefineModel,
   }
 }
