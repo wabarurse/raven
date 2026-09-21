@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
+import { canRunRefineModel, cleanModelOutput, copiedShare, GEMMA_2B, GEMMA_9B, hasStructure, inventedContent, recommendRefineModel, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
-function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
+function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: string[]; installed: Set<string> } {
   const prompts: string[] = []
   const temperatures: (number | undefined)[] = []
-  let installed = options.installed ?? false
+  const installed = new Set<string>(options.installed ? [GEMMA_2B.id] : [])
   const model = {
     prompts,
     temperatures,
-    loads: 0,
-    async isInstalled() { return installed },
-    async remove() { installed = false },
-    async load(onProgress: (p: { progress: number; text: string }) => void) {
-      model.loads++
+    installed,
+    loads: [] as string[],
+    async isInstalled(spec: { id: string }) { return installed.has(spec.id) },
+    async remove(spec: { id: string }) { installed.delete(spec.id) },
+    async load(spec: { id: string }, onProgress: (p: { progress: number; text: string }) => void) {
+      model.loads.push(spec.id)
       onProgress({ progress: 0.5, text: 'Downloading Gemma · 50%' })
       await options.gate
       if (options.failLoad) throw new Error(options.failLoad)
-      installed = true
+      installed.add(spec.id)
     },
     async complete(messages: { content: string }[], onDelta: (d: string) => void, signal: AbortSignal, opts?: { temperature?: number }) {
       prompts.push(messages.at(-1)!.content)
@@ -196,6 +197,30 @@ describe('inventedContent', () => {
   })
 })
 
+describe('choosing a model', () => {
+  it('recommends the 2B on phones and small machines, the 9B with 16 GB or more', () => {
+    expect(recommendRefineModel({ phone: true, memoryGB: 8 })).toBe(GEMMA_2B)
+    expect(recommendRefineModel({ memoryGB: 8 })).toBe(GEMMA_2B)
+    expect(recommendRefineModel({})).toBe(GEMMA_2B)
+    expect(recommendRefineModel({ memoryGB: 16 })).toBe(GEMMA_9B)
+    expect(recommendRefineModel({ memoryGB: 48 })).toBe(GEMMA_9B)
+    expect(canRunRefineModel(GEMMA_9B, 8)).toBe(false)
+    expect(canRunRefineModel(GEMMA_2B, undefined)).toBe(true)
+  })
+
+  it('switching models installs the new one and deletes the old one', async () => {
+    const model = scriptedModel([], { installed: true })
+    const manager = new RefineManager(model)
+    await manager.checkModel()
+    expect(manager.snapshot).toMatchObject({ spec: GEMMA_2B, model: { state: 'ready' } })
+    await manager.select(GEMMA_9B)
+    expect(manager.snapshot).toMatchObject({ spec: GEMMA_9B, model: { state: 'missing' } })
+    await manager.install()
+    expect(model.loads).toEqual([GEMMA_9B.id])
+    expect([...model.installed]).toEqual([GEMMA_9B.id])
+  })
+})
+
 describe('RefineManager', () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
   const until = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await settle() }
@@ -208,7 +233,7 @@ describe('RefineManager', () => {
     const states: string[] = []
     manager.subscribe((s) => { if (states.at(-1) !== s.model.state) states.push(s.model.state) })
     await Promise.all([manager.install(), manager.install()])
-    expect(model.loads).toBe(1)
+    expect(model.loads).toEqual([GEMMA_2B.id])
     expect(states).toEqual(['installing', 'ready'])
     await manager.remove()
     expect(manager.snapshot.model).toEqual({ state: 'missing' })

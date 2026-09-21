@@ -193,7 +193,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
     ;(window as unknown as { __native: typeof record }).__native = record
     ;(window as unknown as { __emitDeepLink: (link: unknown) => void }).__emitDeepLink = (link) => { record.pending.push(link); for (const cb of listeners) cb(link) }
     window.__TWOZERO_BRIDGE__ = {
-      config: async () => ({ testApiBaseUrl: apiUrl, headless: true }),
+      config: async () => ({ testApiBaseUrl: apiUrl, headless: true, memoryGb: 32 }),
       db: {
         all: (sql, params) => call('db.all', sql, params ?? []) as never,
         get: async (sql, params) => ((await call('db.get', sql, params ?? [])) ?? undefined) as never,

@@ -38,7 +38,7 @@ test.beforeAll(async () => {
 test.beforeEach(async () => {
   pageErrors.length = 0
   userDataDir = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
-  app = await electron.launch({ args: [desktopDir], env: { ...process.env, TWOZERO_USER_DATA_DIR: userDataDir } })
+  app = await electron.launch({ args: [desktopDir], env: { ...process.env, TWOZERO_USER_DATA_DIR: userDataDir, TWOZERO_MEMORY_GB: '32' } })
   page = await app.firstWindow()
   page.on('pageerror', (err) => pageErrors.push(String(err)))
   await page.waitForLoadState('domcontentloaded')
@@ -63,21 +63,22 @@ const noteContent = (id: string) => page.evaluate(async (noteId) => ((await wind
 async function scriptModel(page: Page, script: Script) {
   await page.addInitScript((s: Script) => {
     if (s.forceOnboarding) localStorage.setItem('twozero.refine.forceOnboarding', '1')
-    // Survives the spec's reloads, like weights on disk.
-    let installed = s.installed || localStorage.getItem('fake.installed') === '1'
-    const setInstalled = (value: boolean) => { installed = value; localStorage.setItem('fake.installed', value ? '1' : '0') }
+    // Which models are "on disk"; survives the spec's reloads, like weights would.
+    const disk = new Set<string>(JSON.parse(localStorage.getItem('fake.installed') ?? '[]'))
+    if (s.installed) disk.add('gemma-2-9b-it-q4f16_1-MLC')
+    const save = () => localStorage.setItem('fake.installed', JSON.stringify([...disk]))
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
     window.__refineTemperatures = []
     ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
-      isInstalled: async () => installed,
-      remove: async () => setInstalled(false),
-      async load(onProgress: (p: { progress: number; text: string }) => void) {
-        if (installed) return
+      isInstalled: async (spec: { id: string }) => disk.has(spec.id),
+      remove: async (spec: { id: string }) => { disk.delete(spec.id); save() },
+      async load(spec: { id: string }, onProgress: (p: { progress: number; text: string }) => void) {
+        if (disk.has(spec.id)) return
         if (s.gateLoad) gate = new Promise((resolve) => (window.__releaseLoad = resolve))
         onProgress({ progress: 0.4, text: 'Downloading Gemma · 40%' })
         await gate
-        setInstalled(true)
+        disk.add(spec.id); save()
       },
       async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
         window.__refineTemperatures!.push(options?.temperature)
@@ -102,8 +103,17 @@ test('first-launch onboarding offers the model download; Settings shows it and c
 
   const dialog = page.getByRole('dialog', { name: 'Set up Refine' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('status')).toHaveText('Not installed · 1.4 GB download')
-  await dialog.getByRole('button', { name: 'Download (1.4 GB)' }).click()
+  // The device (32 GB here) gets the 9B recommended and preselected; the 2B is the lighter option.
+  const models = dialog.getByRole('radiogroup', { name: 'Refine model' })
+  await expect(models.getByRole('radio', { name: /Gemma 2 9B/ })).toBeChecked()
+  await expect(models.getByText('Recommended')).toHaveCount(1)
+  await expect(models.locator('.refine-model.is-chosen')).toContainText('Gemma 2 9B')
+  await expect(dialog.getByRole('status')).toHaveText('Not installed · 5.2 GB download')
+  await models.getByRole('radio', { name: /Gemma 2 2B/ }).check()
+  await expect(dialog.getByRole('status')).toHaveText('Not installed · 1.5 GB download')
+  await models.getByRole('radio', { name: /Gemma 2 9B/ }).check()
+  await dialog.getByRole('button', { name: 'Download Gemma 2 9B (5.2 GB)' }).click()
+  await expect(models.getByRole('radio', { name: /Gemma 2 2B/ })).toBeDisabled() // no switching mid-download
   await expect(dialog.getByRole('progressbar', { name: 'Model download' })).toHaveAttribute('aria-valuenow', '40')
   await page.evaluate(() => window.__releaseLoad!())
   await expect(dialog.getByRole('status')).toHaveText('Installed · runs on this device')
@@ -119,8 +129,8 @@ test('first-launch onboarding offers the model download; Settings shows it and c
   const status = page.getByRole('status', { name: 'Refine model status' })
   await expect(status).toHaveText('Installed · runs on this device')
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(status).toHaveText('Not installed · 1.4 GB download')
-  await expect(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible()
+  await expect(status).toHaveText('Not installed · 5.2 GB download')
+  await expect(page.getByRole('button', { name: 'Install Gemma 2 9B', exact: true })).toBeVisible()
 
   expect(pageErrors).toEqual([])
 })

@@ -79,3 +79,22 @@ Gotcha: this worktree's HEAD said `refs/heads/Feat/refine-install` but the branc
 `feat/refine-install` (a `feat/` ref dir already existed; macOS is case-insensitive). Once git
 packed the refs, the case-sensitive lookup failed and every file showed as newly added. Fix:
 `git symbolic-ref HEAD refs/heads/feat/refine-install`. Name branches `feat/…` here.
+
+## Gemma 2B or 9B, chosen in onboarding (same day)
+After a second bake-off on a terse structured note ("plays: stats at the top…, for each case…"),
+only the 8–9B models kept the nesting; every ≤3B model invented content or mis-nested it. Gemma 2 9B
+was the most faithful (3.6–6.3 s/note, 5.2 GB, ~6.4 GB GPU memory). The user wanted Gemma per device:
+2B on the iPhone, bigger on laptops — picked in onboarding.
+
+- `REFINE_MODELS` = Gemma 2 2B (1.5 GB, anywhere) and Gemma 2 9B (5.2 GB, needs ≥ 16 GB memory).
+  `recommendRefineModel({ memoryGB, phone })`: phones and < 16 GB → 2B, else 9B. The 9B is disabled
+  (not hidden) where it cannot run.
+- `RefineModel` methods take the spec; the manager holds the chosen `spec` in its snapshot,
+  `select(spec)` re-checks install state, and a successful install deletes the other model.
+- Memory: v1 preload `window.twozeroMemoryGB` (os.totalmem), v2 `AppConfig.memoryGb` (Rust:
+  sysctl hw.memsize / /proc/meminfo). `TWOZERO_MEMORY_GB` overrides both (e2e pins 32).
+- Startup choice: saved (`twozero.refine.model`) → a model already on disk (an update must not
+  start a surprise 5 GB download) → the recommendation.
+- Onboarding and Settings → Local AI show the same card picker (Recommended badge), the download
+  button names the model. Verified with the real 9B in the built Electron app: 2.7 min download from
+  onboarding, the queued refine then organized "plays" with the right nesting and nothing invented.

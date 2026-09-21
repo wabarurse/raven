@@ -1,17 +1,19 @@
-// WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B, 4-bit) on
+// WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B or 9B,
+// 4-bit; the user picks in onboarding/Settings, the device recommends) on
 // WebGPU through WebLLM, inside the app's own renderer (a web worker). The
-// weights (~1.4 GB) download from Hugging Face once — from the first-run
-// prompt, Settings, or the first refine — and are cached in IndexedDB (the
+// weights download from Hugging Face once — from onboarding, Settings, or the
+// first refine — and are cached in IndexedDB (the
 // Cache API is not reliable on v1's file:// or v2's tauri:// origin). v2
 // reuses this module through its bridge.
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
-import type { ChatMessage, RefineLoadProgress, RefineModel } from '@notes-engine/refine'
+import type { ChatMessage, RefineLoadProgress, RefineModel, RefineModelSpec } from '@notes-engine/refine'
 
-export const REFINE_MODEL_ID = 'gemma-2-2b-it-q4f16_1-MLC'
-/** Free the ~2 GB of GPU memory once refine has been idle this long. */
+/** Free the model's GPU memory (2–6 GB) once refine has been idle this long. */
 const IDLE_UNLOAD_MS = 10 * 60_000
 
 let engine: Promise<WebWorkerMLCEngine> | undefined
+/** Which model `engine` holds. */
+let loaded: RefineModelSpec | undefined
 let worker: Worker | undefined
 let progressListener: ((progress: RefineLoadProgress) => void) | undefined
 let idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -28,41 +30,44 @@ function stop() {
   worker?.terminate()
   worker = undefined
   engine = undefined
+  loaded = undefined
 }
 
-async function start(): Promise<WebWorkerMLCEngine> {
+async function start(spec: RefineModelSpec): Promise<WebWorkerMLCEngine> {
   if (!('gpu' in navigator) || !(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter())) {
     throw new Error('Refine needs WebGPU, which this device does not offer.')
   }
   const { webllm, config } = await appConfig()
   worker = new Worker(new URL('./refine.worker.ts', import.meta.url), { type: 'module' })
-  return webllm.CreateWebWorkerMLCEngine(worker, REFINE_MODEL_ID, {
+  return webllm.CreateWebWorkerMLCEngine(worker, spec.id, {
     appConfig: config,
-    initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(report.text, report.progress) }),
+    initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(spec, report.text, report.progress) }),
   })
 }
 
 /** WebLLM's own progress lines are long and technical; the pill only needs the gist. */
-function loadText(text: string, progress: number): string {
-  if (/fetching/i.test(text)) return `Downloading Gemma · ${Math.round(progress * 100)}%`
-  if (/shader|finish/i.test(text)) return 'Warming up Gemma…'
-  return `Loading Gemma · ${Math.round(progress * 100)}%`
+function loadText(spec: RefineModelSpec, text: string, progress: number): string {
+  if (/fetching/i.test(text)) return `Downloading ${spec.name} · ${Math.round(progress * 100)}%`
+  if (/shader|finish/i.test(text)) return `Warming up ${spec.name}…`
+  return `Loading ${spec.name} · ${Math.round(progress * 100)}%`
 }
 
 export const webLlmRefineModel: RefineModel = {
-  async isInstalled() {
+  async isInstalled(spec) {
     const { webllm, config } = await appConfig()
-    return webllm.hasModelInCache(REFINE_MODEL_ID, config)
+    return webllm.hasModelInCache(spec.id, config)
   },
-  async remove() {
-    stop()
+  async remove(spec) {
+    if (loaded?.id === spec.id) stop()
     const { webllm, config } = await appConfig()
-    await webllm.deleteModelAllInfoInCache(REFINE_MODEL_ID, config)
+    await webllm.deleteModelAllInfoInCache(spec.id, config)
   },
-  async load(onProgress) {
+  async load(spec, onProgress) {
     clearTimeout(idleTimer)
+    if (loaded && loaded.id !== spec.id) stop()
     progressListener = onProgress
-    engine ??= start()
+    loaded = spec
+    engine ??= start(spec)
     try { await engine } catch (error) { stop(); throw error }
     finally { progressListener = undefined; scheduleUnload() }
   },

@@ -6,7 +6,7 @@
   // wherever it got to. Port of v1's components/notes/RefineOverlay.tsx.
   import { onDestroy } from 'svelte'
   import { Sparkles } from '@lucide/svelte'
-  import { refineNeedsCheck, REFINE_MODEL_NAME } from '@notes-engine/refine'
+  import { refineNeedsCheck } from '@notes-engine/refine'
   import { mountRefinePreview, refineSummary, refineThemeVars, type RefinePreview } from '@v1/components/notes/refinePreview'
   import '@v1/components/notes/refine.css'
   import { refineManager, refineView } from '../../lib/refine.svelte'
@@ -51,7 +51,7 @@
 {#if job}
   <div class="refine-overlay" data-phase={job.state.phase} role="region" aria-label="Refine note" aria-busy={phase === 'queued' || phase === 'loading' || phase === 'refining'}>
     {#if job.state.phase === 'queued' || job.state.phase === 'loading' || job.state.phase === 'refining'}
-      <div class="refine-pill" role="status"><Sparkles size={13} /><span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>
+      <div class="refine-pill" role="status"><Sparkles size={13} /><span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${refineView.snapshot.spec.name}…`}</span></div>
     {/if}
     {#if job.state.phase === 'queued' || job.state.phase === 'loading'}<div class="refine-original" aria-hidden="true">{job.source}</div>{/if}
     <div bind:this={host} hidden={output === undefined} class="refine-preview notes-surface notes-theme-{theme}" data-mode="read" style={themeStyle}></div>

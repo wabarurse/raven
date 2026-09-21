@@ -30,9 +30,35 @@ struct AppConfig {
     /// `--self-test`: the renderer checks the native bridge end to end
     /// (SQLite, raw-byte blobs, the blob scheme) and reports back.
     self_test: bool,
+    /// Installed memory in GB (0 = unknown). WAB-248: Refine recommends the
+    /// larger Gemma only where it fits. TWOZERO_MEMORY_GB overrides it.
+    memory_gb: f64,
 }
 
 struct Config(AppConfig);
+
+/// Total physical memory, in GB; 0 when it cannot be read.
+fn memory_gb() -> f64 {
+    if let Some(gb) = env_flag("TWOZERO_MEMORY_GB").and_then(|v| v.parse::<f64>().ok()) {
+        return gb;
+    }
+    let bytes: Option<f64> = if cfg!(target_os = "macos") {
+        std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .and_then(|text| text.trim().parse().ok())
+    } else if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/proc/meminfo").ok().and_then(|info| {
+            let kb = info.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse::<f64>().ok()?;
+            Some(kb * 1024.0)
+        })
+    } else {
+        None
+    };
+    bytes.map(|b| (b / 1_073_741_824.0).round()).unwrap_or(0.0)
+}
 
 fn env_flag(name: &str) -> Option<String> {
     std::env::var(name).ok()
@@ -131,7 +157,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(Config(AppConfig { test_api_base_url, headless, self_test }))
+        .manage(Config(AppConfig { test_api_base_url, headless, self_test, memory_gb: memory_gb() }))
         .manage(PendingDeepLink::default())
         .manage(pdf::PrintJobs::default())
         .register_uri_scheme_protocol(blobs::SCHEME, |ctx, request| blobs::serve(&ctx.app_handle().state::<blobs::Blobs>(), request.uri().path()))

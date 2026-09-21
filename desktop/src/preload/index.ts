@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { DeepLink } from '../main/deepLink'
+import { totalmem } from 'os'
 
 // Bridge for the renderer-side local-first sync engine. SQLite + the blob cache
 // live in the main process (SQLite can't run in the renderer); the engine's
@@ -30,6 +31,8 @@ export type SyncBridge = typeof syncBridge
 contextBridge.exposeInMainWorld('sync', syncBridge)
 const testApiBaseUrl = process.argv.find(argument => argument.startsWith('--twozero-test-api='))?.slice('--twozero-test-api='.length)
 if (testApiBaseUrl) contextBridge.exposeInMainWorld('testApiBaseUrl', testApiBaseUrl)
+// WAB-248: installed memory decides which Gemma Refine recommends (TWOZERO_MEMORY_GB overrides it for tests).
+contextBridge.exposeInMainWorld('twozeroMemoryGB', Number(process.env.TWOZERO_MEMORY_GB) || Math.round(totalmem() / 1073741824))
 // WAB-248: a headless (e2e) run skips first-run prompts such as installing the refine model.
 if (process.argv.includes('--twozero-headless')) contextBridge.exposeInMainWorld('twozeroHeadless', true)
 

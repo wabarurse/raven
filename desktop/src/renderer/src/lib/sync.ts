@@ -31,6 +31,8 @@ declare global {
   interface Window {
     testApiBaseUrl?: string
     twozeroHeadless?: boolean
+    /** Installed memory in GB (preload). */
+    twozeroMemoryGB?: number
     sync: SyncBridge
   }
 }

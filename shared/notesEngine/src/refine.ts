@@ -9,31 +9,58 @@
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 export type RefineLoadProgress = { progress: number; text: string }
 
-/** The one door to the model. Implementations keep it loaded between runs. */
+/** One of the Gemma builds Refine can run. Onboarding and Settings offer them; the device decides which is recommended. */
+export type RefineModelSpec = {
+  /** WebLLM model id. */
+  id: string
+  name: string
+  /** Download size, as shown to the user. */
+  size: string
+  blurb: string
+  /** Below this much device memory (GB) the model will not run well; 0 = anywhere. */
+  minMemoryGB: number
+}
+
+export const GEMMA_2B: RefineModelSpec = { id: 'gemma-2-2b-it-q4f16_1-MLC', name: 'Gemma 2 2B', size: '1.5 GB', blurb: 'Small and fast. Fine for lists and short notes.', minMemoryGB: 0 }
+export const GEMMA_9B: RefineModelSpec = { id: 'gemma-2-9b-it-q4f16_1-MLC', name: 'Gemma 2 9B', size: '5.2 GB', blurb: 'Much better at organizing messy or structured notes.', minMemoryGB: 16 }
+export const REFINE_MODELS: readonly RefineModelSpec[] = [GEMMA_2B, GEMMA_9B]
+
+export const refineModelById = (id: string | null | undefined) => REFINE_MODELS.find((m) => m.id === id)
+
+/**
+ * Phones get the 2B (an iPhone 15 has 6 GB, and iOS allows an app far less).
+ * Laptops and desktops with enough memory get the 9B — it needs ~6.4 GB of GPU
+ * memory, which Apple silicon shares with RAM — and the 2B otherwise.
+ */
+export function recommendRefineModel(device: { memoryGB?: number; phone?: boolean }): RefineModelSpec {
+  if (device.phone) return GEMMA_2B
+  return REFINE_MODELS.filter((m) => (device.memoryGB ?? 0) >= m.minMemoryGB).at(-1) ?? GEMMA_2B
+}
+
+/** Whether this device can run the model at all (offered, not disabled). */
+export const canRunRefineModel = (spec: RefineModelSpec, memoryGB: number | undefined) => spec.minMemoryGB === 0 || (memoryGB ?? 0) >= spec.minMemoryGB
+
+/** The one door to the models. Implementations keep the loaded one between runs. */
 export interface RefineModel {
-  /** Whether the weights are already on this device (no download needed). */
-  isInstalled(): Promise<boolean>
-  /** Download the weights if needed and start the model; resolves once it can generate. */
-  load(onProgress: (progress: RefineLoadProgress) => void): Promise<void>
-  /** Unload the model and delete its weights from this device. */
-  remove(): Promise<void>
-  /** Stream one completion. Resolves with the whole reply; rejects with an AbortError when `signal` fires. */
+  /** Whether this model's weights are already on this device (no download needed). */
+  isInstalled(spec: RefineModelSpec): Promise<boolean>
+  /** Download the weights if needed and start this model (unloading any other); resolves once it can generate. */
+  load(spec: RefineModelSpec, onProgress: (progress: RefineLoadProgress) => void): Promise<void>
+  /** Unload this model if running and delete its weights from this device. */
+  remove(spec: RefineModelSpec): Promise<void>
+  /** Stream one completion from the loaded model. Resolves with the whole reply; rejects with an AbortError when `signal` fires. */
   complete(messages: ChatMessage[], onDelta: (delta: string) => void, signal: AbortSignal, options?: { temperature?: number }): Promise<string>
 }
 
 /** A model resolved on every call — lets tests swap the real one after startup. */
 export function lazyModel(get: () => RefineModel): RefineModel {
   return {
-    isInstalled: () => get().isInstalled(),
-    load: (onProgress) => get().load(onProgress),
-    remove: () => get().remove(),
+    isInstalled: (spec) => get().isInstalled(spec),
+    load: (spec, onProgress) => get().load(spec, onProgress),
+    remove: (spec) => get().remove(spec),
     complete: (messages, onDelta, signal, options) => get().complete(messages, onDelta, signal, options),
   }
 }
-
-/** What Settings and the first-run prompt show: the local model's install state. */
-export const REFINE_MODEL_NAME = 'Gemma 2 2B'
-export const REFINE_MODEL_SIZE = '1.4 GB'
 
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
@@ -363,13 +390,18 @@ export type ModelStatus =
   | { state: 'ready' }
   | { state: 'error'; message: string }
 
-export type RefineSnapshot = { model: ModelStatus; jobs: Readonly<Record<string, RefineJob>> }
+export type RefineSnapshot = {
+  /** The chosen model (onboarding / Settings), and its install state. */
+  spec: RefineModelSpec
+  model: ModelStatus
+  jobs: Readonly<Record<string, RefineJob>>
+}
 
 /** One line for Settings and the first-run prompt. */
-export function describeModel(status: ModelStatus): string {
+export function describeModel(status: ModelStatus, spec: RefineModelSpec): string {
   switch (status.state) {
     case 'checking': return 'Checking…'
-    case 'missing': return `Not installed · ${REFINE_MODEL_SIZE} download`
+    case 'missing': return `Not installed · ${spec.size} download`
     case 'installing': return status.text || `Downloading · ${Math.round(status.progress * 100)}%`
     case 'ready': return 'Installed · runs on this device'
     case 'error': return 'Could not install: ' + status.message
@@ -388,7 +420,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
  * React's useSyncExternalStore and Svelte can both watch it cheaply.
  */
 export class RefineManager {
-  snapshot: RefineSnapshot = { model: { state: 'checking' }, jobs: {} }
+  snapshot: RefineSnapshot = { spec: GEMMA_2B, model: { state: 'checking' }, jobs: {} }
   private listeners = new Set<(snapshot: RefineSnapshot) => void>()
   private aborts = new Map<string, AbortController>()
   private installing?: Promise<void>
@@ -403,19 +435,33 @@ export class RefineManager {
 
   job(noteId: string): RefineJob | undefined { return this.snapshot.jobs[noteId] }
 
-  /** Ask the model whether its weights are on this device. */
+  /** Ask whether the chosen model's weights are on this device. */
   async checkModel(): Promise<void> {
     if (this.snapshot.model.state === 'installing' || this.snapshot.model.state === 'ready') return
-    try { this.setModel((await this.model.isInstalled()) ? { state: 'ready' } : { state: 'missing' }) } catch (error) { this.setModel({ state: 'error', message: message(error) }) }
+    const spec = this.snapshot.spec
+    try {
+      const installed = await this.model.isInstalled(spec)
+      if (this.snapshot.spec === spec) this.setModel(installed ? { state: 'ready' } : { state: 'missing' })
+    } catch (error) { this.setModel({ state: 'error', message: message(error) }) }
   }
 
-  /** Download (if needed) and start the model. Concurrent callers share one install. */
+  /** Choose which model Refine uses (onboarding, Settings). Not while one is downloading. */
+  async select(spec: RefineModelSpec): Promise<void> {
+    if (spec.id === this.snapshot.spec.id || this.installing) return
+    this.set({ ...this.snapshot, spec, model: { state: 'checking' } })
+    await this.checkModel()
+  }
+
+  /** Download (if needed) and start the chosen model. Concurrent callers share one install. Other models' weights are deleted after. */
   install(): Promise<void> {
     this.installing ??= (async () => {
-      this.setModel({ state: 'installing', progress: 0, text: `Downloading ${REFINE_MODEL_NAME}…` })
+      const spec = this.snapshot.spec
+      this.setModel({ state: 'installing', progress: 0, text: `Downloading ${spec.name}…` })
       try {
-        await this.model.load((p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
+        await this.model.load(spec, (p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
         this.setModel({ state: 'ready' })
+        // One model on disk: switching frees the other's space.
+        for (const other of REFINE_MODELS) if (other.id !== spec.id) await this.model.isInstalled(other).then(async (has) => { if (has) await this.model.remove(other) }).catch(() => {})
       } catch (error) {
         this.setModel({ state: 'error', message: message(error) })
         throw error
@@ -429,7 +475,7 @@ export class RefineManager {
   /** Delete the weights from this device; Refine downloads them again next time. */
   async remove(): Promise<void> {
     for (const job of Object.values(this.snapshot.jobs)) if (isRefineBusy(job)) this.dismiss(job.noteId)
-    await this.model.remove()
+    await this.model.remove(this.snapshot.spec)
     this.setModel({ state: 'missing' })
   }
 
@@ -480,8 +526,8 @@ export class RefineManager {
         try { await this.install() } finally { unwatch() }
       } else {
         // Installed but maybe not loaded yet (fresh launch): loading from disk takes a few seconds.
-        update({ phase: 'loading', progress: 0, text: `Starting ${REFINE_MODEL_NAME}…` })
-        await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
+        update({ phase: 'loading', progress: 0, text: `Starting ${this.snapshot.spec.name}…` })
+        await this.model.load(this.snapshot.spec, (p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return
       update({ phase: 'refining', output: '' })
