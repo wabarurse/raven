@@ -7,7 +7,7 @@ import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalo
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
 import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from 'lucide-react'
-import { RefineSession } from '@notes-engine/refine'
+import { isRefineBusy } from '@notes-engine/refine'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes, useUpdateNote } from '../../hooks/useNotes'
@@ -17,7 +17,7 @@ import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
 import { RefineOverlay } from '../../components/notes/RefineOverlay'
-import { refineModel } from '../../lib/refine/webLlmModel'
+import { refineManager, useRefine } from '../../lib/refine/manager'
 
 const WORKSPACE_KEY = 'twozero.notes.workspace'
 /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
@@ -69,30 +69,25 @@ export function NoteScreen() {
   const selectedNote = notes.find(n => n.id === selectedNoteId)
   const index = useMemo(() => buildNoteIndex(notes), [notes])
   const syncingSelection = useRef<string | undefined>(undefined)
-  // WAB-248: one refine at a time (one local model), shown over the pane holding that note.
-  const [refine, setRefine] = useState<{ noteId: string; secondary: boolean; source: string; session: RefineSession } | undefined>()
+  // WAB-248: refines run in the background (RefineManager); the overlay shows one on whichever pane holds its note.
+  const refineJobs = useRefine().jobs
   const startRefine = async (id: string, secondary: boolean) => {
     const handle = (secondary ? splitHandle : mainHandle).current
     const note = notes.find(n => n.id === id)
-    if (!handle || !note || refine) return
+    if (!handle || !note) return
+    if (refineManager.job(id)) { refineManager.dismiss(id); return }
     await (secondary ? splitFlush.current() : flush.current())
     const source = handle.view.state.doc.toString()
     if (!source.trim()) { setError('Write something first — Refine formats the text already in the note.'); return }
     if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
-    const session = new RefineSession(refineModel())
-    session.subscribe(state => { if (state.phase === 'idle') setRefine(current => current?.session === session ? undefined : current) })
-    setRefine({ noteId: id, secondary, source, session })
-    void session.start(source, note.title)
+    refineManager.refine(id, source, note.title)
   }
-  const keepRefined = (markdown: string) => {
-    if (!refine) return
-    const view = (refine.secondary ? splitHandle : mainHandle).current?.view
+  const keepRefined = (id: string, markdown: string) => {
+    const view = (selectedNoteId === id ? mainHandle : split === id ? splitHandle : null)?.current?.view
     // One undoable edit: ⌘Z brings the original back.
     if (view) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: markdown }, userEvent: 'input.refine' }); view.focus() }
-    refine.session.dismiss()
+    refineManager.dismiss(id)
   }
-  // Leaving the note (tab switch, close, split change) cancels its refine.
-  useEffect(() => { if (refine && (refine.secondary ? split : selectedNoteId) !== refine.noteId) refine.session.dismiss() }, [refine, split, selectedNoteId])
 
   useEffect(() => {
     if (!isSuccess) return
@@ -185,14 +180,14 @@ export function NoteScreen() {
       <div className="knowledge-note-navigation">
         {!secondary && <><button className="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onClick={() => travel('back')}><ArrowLeft size={16} /></button><button className="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onClick={() => travel('forward')}><ArrowRight size={16} /></button></>}
         {secondary ? <select aria-label="Split note" className="knowledge-breadcrumb" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select> : <span className="knowledge-breadcrumb">{note.title.includes('/') && <span>{note.title.slice(0, note.title.lastIndexOf('/'))} / </span>}{note.title.split('/').at(-1)}</span>}
-        <button className={'knowledge-icon' + (refine?.noteId === id ? ' is-refining' : '')} aria-label="Refine note" aria-pressed={refine?.noteId === id} title="Refine — tidy into formatted markdown and fix spelling, with a local model" disabled={!!refine && refine.noteId !== id} onClick={() => refine?.noteId === id ? refine.session.dismiss() : void startRefine(id, secondary)}><Sparkles size={16} /></button>
+        <button className={'knowledge-icon' + (refineJobs[id] ? ' is-refining' : '')} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Close refine') : 'Refine — organize into headings and lists and fix spelling, with a local model'} onClick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         <button className="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onClick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>{mode === 'read' ? <FileText size={17} /> : <BookOpen size={17} />}</button>
         <DropdownMenu><DropdownMenuTrigger className="knowledge-icon" aria-label={secondary ? 'Split note options' : 'Note options'} title="More options"><MoreHorizontal size={18} /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="knowledge-menu">
             <label className="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onChange={e => changeMode(id, e.target.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
             <DropdownMenuItem disabled={mode === 'read' || importing} onSelect={() => pickAttachments((secondary ? splitHandle : mainHandle).current)}>Attach files…</DropdownMenuItem>
             <DropdownMenuItem disabled={mode === 'read'} onSelect={() => { attachmentEditor.current = (secondary ? splitHandle : mainHandle).current; setAttachmentQuery(''); setReuse(true) }}>Reuse attachment…</DropdownMenuItem>
-            <DropdownMenuItem disabled={!!refine} onSelect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</DropdownMenuItem>
+            <DropdownMenuItem disabled={!!refineJobs[id]} onSelect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setFormatting(!formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</DropdownMenuItem>
             <DropdownMenuItem disabled={notes.length < 2} onSelect={() => setSplit(split ? undefined : notes.find(n => n.id !== selectedNoteId)?.id)}>Split right</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { setQuick(true); setQuery('') }}><Search size={15} />Quick switcher</DropdownMenuItem>
@@ -209,7 +204,7 @@ export function NoteScreen() {
       </div>
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
-          {refine?.noteId === id && refine.secondary === secondary && <RefineOverlay session={refine.session} original={refine.source} theme={theme} onKeep={keepRefined} />}
+          {refineJobs[id] && <RefineOverlay noteId={id} theme={theme} current={note.content} onKeep={markdown => keepRefined(id, markdown)} />}
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}
@@ -230,7 +225,7 @@ export function NoteScreen() {
         <div className="knowledge-tabs" role="tablist" aria-label="Open notes" onDragOver={dragOverTabs} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropTab(undefined); setOverTabs(false) } }} onDrop={dropOnTabs}>
           {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} data-tab={note.id} draggable className={'knowledge-tab ' + (note.id === selectedNoteId ? 'is-active' : '') + (note.id === dragging ? ' is-dragging' : '') + (dropTab?.id === note.id ? ' is-drop-' + dropTab.side : '')}
             onDragStart={event => { event.dataTransfer.setData(TAB_DRAG_TYPE, note.id); event.dataTransfer.effectAllowed = 'move'; setDragging(note.id) }} onDragEnd={endTabDrag}>
-            <button role="tab" aria-selected={note.id === selectedNoteId} draggable onClick={() => navigate(note.id)}><FileText size={13} /><span>{note.title.split('/').at(-1)}</span></button>
+            <button role="tab" aria-selected={note.id === selectedNoteId} draggable onClick={() => navigate(note.id)}>{refineJobs[note.id] ? <Sparkles size={13} className={'refine-tab-mark' + (isRefineBusy(refineJobs[note.id]) ? ' is-busy' : '')} aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined, waiting for review'} /> : <FileText size={13} />}<span>{note.title.split('/').at(-1)}</span></button>
             <button aria-label={'Close ' + note.title} className="knowledge-tab-close" onClick={() => { void flush.current(); setWorkspace(w => closeNote(w, note.id)) }}><X size={13} /></button>
           </div>)}
         </div>

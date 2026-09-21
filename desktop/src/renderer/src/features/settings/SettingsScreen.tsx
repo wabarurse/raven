@@ -6,6 +6,7 @@ import {
   useDeleteConnection,
   type ConnectionWait,
 } from '../../hooks/useConnections'
+import { RefineModelSetting } from '../../components/notes/RefineSetup'
 
 export function SettingsScreen() {
   // WAB-179: while a Google consent flow is in progress in the browser, poll the
@@ -79,6 +80,9 @@ export function SettingsScreen() {
             </div>
           )}
         </div>
+
+        <h2 className="text-sm font-medium text-neutral-300">Local AI</h2>
+        <RefineModelSetting />
       </div>
     </div>
   )

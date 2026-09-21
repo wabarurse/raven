@@ -2,31 +2,56 @@
 // structured markdown — same content, spelling and grammar fixed. Everything
 // here is framework- and platform-free: the model itself comes in through the
 // `RefineModel` adapter (desktop runs Gemma on WebGPU, see v1's
-// lib/refine/webLlmModel.ts), and `RefineSession` is the state machine both
-// UIs (React v1, Svelte v2) render.
+// lib/refine/webLlmModel.ts), and `RefineManager` — the model's install state
+// plus a background queue of refines, one per note — is what both UIs
+// (React v1, Svelte v2) render.
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 export type RefineLoadProgress = { progress: number; text: string }
 
 /** The one door to the model. Implementations keep it loaded between runs. */
 export interface RefineModel {
-  /** Download (first run only) and start the model; resolves once it can generate. */
+  /** Whether the weights are already on this device (no download needed). */
+  isInstalled(): Promise<boolean>
+  /** Download the weights if needed and start the model; resolves once it can generate. */
   load(onProgress: (progress: RefineLoadProgress) => void): Promise<void>
+  /** Unload the model and delete its weights from this device. */
+  remove(): Promise<void>
   /** Stream one completion. Resolves with the whole reply; rejects with an AbortError when `signal` fires. */
-  complete(messages: ChatMessage[], onDelta: (delta: string) => void, signal: AbortSignal): Promise<string>
+  complete(messages: ChatMessage[], onDelta: (delta: string) => void, signal: AbortSignal, options?: { temperature?: number }): Promise<string>
 }
+
+/** A model resolved on every call — lets tests swap the real one after startup. */
+export function lazyModel(get: () => RefineModel): RefineModel {
+  return {
+    isInstalled: () => get().isInstalled(),
+    load: (onProgress) => get().load(onProgress),
+    remove: () => get().remove(),
+    complete: (messages, onDelta, signal, options) => get().complete(messages, onDelta, signal, options),
+  }
+}
+
+/** What Settings and the first-run prompt show: the local model's install state. */
+export const REFINE_MODEL_NAME = 'Gemma 2 2B'
+export const REFINE_MODEL_SIZE = '1.4 GB'
 
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
-// Gemma has no system role, so the instructions lead the user turn.
-function instructions(title: string, part: number, parts: number): string {
+// Gemma has no system role, so the instructions lead the user turn. Measured
+// against rough brain-dump notes on Gemma 2 2B: stricter or few-shot prompts
+// made it drop details or skip headings; this one structures best. Naming the
+// note's title in the prompt made it echo the note back under that title,
+// unedited, every time — so the title stays out of the prompt (cleanModelOutput
+// still drops a heading that repeats it). Whatever the model still gets wrong,
+// polishMarkdown and the retry in refineChunk clean up.
+function instructions(part: number, parts: number): string {
   return `You are a careful copy editor. Rewrite the rough notes below as clean, well-structured Markdown.
 Rules:
 - Keep ALL of the information: every fact, name, number, date, link, idea and to-do. Never summarize, shorten, drop or invent anything.
 - Fix spelling, grammar and punctuation. Otherwise keep the author's own wording and voice.
 - Structure it: "## " headings to group related points, bullet lists, numbered lists for steps, "- [ ] " for to-dos, **bold** for key terms, a table only when the notes compare several things.
-- The note is already titled "${title || 'Untitled'}": do not add a "# " title.
+- Do not add a "# " title. Do not repeat points in a summary, and do not add to-dos, sections or links that are not in the notes.
 - Keep existing Markdown, [[wiki links]], ![[embeds]], URLs, \`code\` and #tags exactly as written.
 - Write in the same language as the notes.
 - Reply with the Markdown only: no preamble, no explanation, no code fence around it.${parts > 1 ? `\nThis is part ${part} of ${parts} of one note; format just this part.` : ''}
@@ -35,8 +60,8 @@ Notes:
 `
 }
 
-export function refineMessages(text: string, title = '', part = 1, parts = 1): ChatMessage[] {
-  return [{ role: 'user', content: instructions(title, part, parts) + text }]
+export function refineMessages(text: string, part = 1, parts = 1): ChatMessage[] {
+  return [{ role: 'user', content: instructions(part, parts) + text }]
 }
 
 export type RefineSegment = { kind: 'text' | 'verbatim'; text: string }
@@ -119,6 +144,41 @@ export function cleanModelOutput(output: string, title = ''): string {
 
 const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
+/**
+ * Make the model's markdown consistent: a line that is only bold text is a
+ * heading it did not mark as one, so is a short "Label:" line right above a
+ * list, `*`/`+` bullets become `-`, a `# ` title
+ * (the note already has one) steps down to `## `, empty headings go, and a
+ * [[wiki link]] the author never wrote is unwrapped to plain text.
+ */
+export function polishMarkdown(markdown: string, source = ''): string {
+  const sourceHasH1 = /^# /m.test(source)
+  let seenH2 = false
+  const lines: string[] = []
+  let fence = false
+  const all = markdown.split('\n')
+  const nextLine = (at: number) => all.slice(at + 1).find((l) => l.trim()) ?? ''
+  for (const [at, raw] of all.entries()) {
+    let line = raw.replace(/\s+$/, '')
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
+    if (!fence) {
+      if (/^#{1,6}\s*$/.test(line)) continue
+      if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
+      const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
+      const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
+      if (bold) line = (seenH2 ? '### ' : '## ') + bold[1].replace(/:$/, '').trim()
+      if (/^## /.test(line)) seenH2 = true
+      line = line.replace(/^(\s*)[*+] (?!\[)/, '$1- ').replace(/^(\s*)[*+] \[/, '$1- [')
+      line = line.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (link, bang, target) => source.includes(link) ? link : bang ? link : target)
+    }
+    lines.push(line)
+  }
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/** Headings, lists or a table — something that makes the note scannable. */
+export const hasStructure = (markdown: string) => /^(#{2,6} |\s*[-*+] |\s*\d+\. |\|)/m.test(markdown)
+
 export type RefineReport = {
   /** Links, embeds, URLs, tags, code and numbers from the original that the refined text lost. */
   missing: string[]
@@ -171,6 +231,50 @@ function editDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
+/**
+ * Share (0–1) of the original's 6-word runs that appear verbatim — casing and
+ * typos included — in the output. A model that echoes rough notes back
+ * unedited scores near 1; a real edit fixes capitals and spelling as it goes.
+ */
+export function copiedShare(original: string, output: string): number {
+  const words = original.split(/\s+/).filter(Boolean)
+  if (words.length < 12) return 0
+  const flat = output.replace(/\s+/g, ' ')
+  let runs = 0, copied = 0
+  for (let at = 0; at + 6 <= words.length; at += 3) { runs++; if (flat.includes(words.slice(at, at + 6).join(' '))) copied++ }
+  return runs ? copied / runs : 0
+}
+/** Above this share copied verbatim, the answer is an echo, not an edit. */
+const ECHO_SHARE = 0.6
+
+/** A chunk this long that comes back as plain paragraphs was not refined — try again. */
+const STRUCTURE_MIN_CHARS = 120
+/** Below this share of a chunk's words kept, the first answer gets a second try. */
+const RETRY_COVERAGE = 0.85
+
+/**
+ * One chunk through the model. Small models vary run to run, so an answer with
+ * no structure or with missing content gets one more try at a higher
+ * temperature, and the better of the two is kept.
+ */
+async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+  const attempt = async (temperature: number) => {
+    let streamed = ''
+    const reply = await model.complete(messages, (delta) => { streamed += delta; onText(polishMarkdown(cleanModelOutput(streamed, title), text)) }, signal, { temperature })
+    const output = polishMarkdown(cleanModelOutput(reply, title), text)
+    const report = refineReport(text, output)
+    const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
+    const echo = copiedShare(text, output) > ECHO_SHARE
+    return { output, structured, echo, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) + report.coverage - report.missing.length * 0.05 }
+  }
+  const first = await attempt(0.2)
+  if (first.structured && !first.echo && first.coverage >= RETRY_COVERAGE) return first.output
+  const second = await attempt(0.6)
+  const best = second.score > first.score ? second : first
+  onText(best.output)
+  return best.output
+}
+
 /** Run the whole note through the model, reporting the growing result after every token. */
 export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; signal: AbortSignal; onOutput: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
@@ -180,12 +284,8 @@ export async function refineMarkdown(model: RefineModel, source: string, options
   for (const segment of segments) {
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput(done.join('\n\n')); continue }
     part++
-    let streamed = ''
-    const reply = await model.complete(refineMessages(segment.text, options.title, part, parts), (delta) => {
-      streamed += delta
-      options.onOutput([...done, cleanModelOutput(streamed, options.title)].filter(Boolean).join('\n\n'))
-    }, options.signal)
-    done.push(cleanModelOutput(reply, options.title))
+    const messages = refineMessages(segment.text, part, parts)
+    done.push(await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput([...done, text].filter(Boolean).join('\n\n'))))
   }
   const result = done.filter(Boolean).join('\n\n') + '\n'
   options.onOutput(result)
@@ -193,53 +293,157 @@ export async function refineMarkdown(model: RefineModel, source: string, options
 }
 
 export type RefineState =
-  | { phase: 'idle' }
+  | { phase: 'queued' }
   | { phase: 'loading'; progress: number; text: string }
   | { phase: 'refining'; output: string }
   | { phase: 'review'; output: string; report: RefineReport }
   | { phase: 'error'; message: string }
 
-/** One refine at a time for one note: load → stream → review. The UIs subscribe and render `state`. */
-export class RefineSession {
-  state: RefineState = { phase: 'idle' }
-  private listeners = new Set<(state: RefineState) => void>()
-  private abort?: AbortController
+/** One note's refine. It lives in the manager, not in a screen, so it keeps going while you work elsewhere. */
+export type RefineJob = { noteId: string; title: string; source: string; state: RefineState }
+
+export type ModelStatus =
+  | { state: 'checking' }
+  | { state: 'missing' }
+  | { state: 'installing'; progress: number; text: string }
+  | { state: 'ready' }
+  | { state: 'error'; message: string }
+
+export type RefineSnapshot = { model: ModelStatus; jobs: Readonly<Record<string, RefineJob>> }
+
+/** One line for Settings and the first-run prompt. */
+export function describeModel(status: ModelStatus): string {
+  switch (status.state) {
+    case 'checking': return 'Checking…'
+    case 'missing': return `Not installed · ${REFINE_MODEL_SIZE} download`
+    case 'installing': return status.text || `Downloading · ${Math.round(status.progress * 100)}%`
+    case 'ready': return 'Installed · runs on this device'
+    case 'error': return 'Could not install: ' + status.message
+  }
+}
+
+export const isRefineBusy = (job: RefineJob | undefined) => !!job && (job.state.phase === 'queued' || job.state.phase === 'loading' || job.state.phase === 'refining')
+
+const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/**
+ * The app's one refine engine: whether the model is installed (Settings, the
+ * first-run prompt) and a queue of refines keyed by note. Jobs run one at a
+ * time (one model) in the background; a finished job waits in `review` until
+ * the user keeps or discards it. `snapshot` is replaced on every change, so
+ * React's useSyncExternalStore and Svelte can both watch it cheaply.
+ */
+export class RefineManager {
+  snapshot: RefineSnapshot = { model: { state: 'checking' }, jobs: {} }
+  private listeners = new Set<(snapshot: RefineSnapshot) => void>()
+  private aborts = new Map<string, AbortController>()
+  private installing?: Promise<void>
+  private running = false
 
   constructor(private readonly model: RefineModel) {}
 
-  subscribe(listener: (state: RefineState) => void): () => void {
+  subscribe(listener: (snapshot: RefineSnapshot) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
 
-  get busy(): boolean { return this.state.phase === 'loading' || this.state.phase === 'refining' }
+  job(noteId: string): RefineJob | undefined { return this.snapshot.jobs[noteId] }
 
-  async start(source: string, title = ''): Promise<void> {
-    if (this.busy) return
-    const abort = new AbortController()
-    this.abort = abort
-    const live = () => this.abort === abort && !abort.signal.aborted
+  /** Ask the model whether its weights are on this device. */
+  async checkModel(): Promise<void> {
+    if (this.snapshot.model.state === 'installing' || this.snapshot.model.state === 'ready') return
+    try { this.setModel((await this.model.isInstalled()) ? { state: 'ready' } : { state: 'missing' }) } catch (error) { this.setModel({ state: 'error', message: message(error) }) }
+  }
+
+  /** Download (if needed) and start the model. Concurrent callers share one install. */
+  install(): Promise<void> {
+    this.installing ??= (async () => {
+      this.setModel({ state: 'installing', progress: 0, text: `Downloading ${REFINE_MODEL_NAME}…` })
+      try {
+        await this.model.load((p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
+        this.setModel({ state: 'ready' })
+      } catch (error) {
+        this.setModel({ state: 'error', message: message(error) })
+        throw error
+      } finally {
+        this.installing = undefined
+      }
+    })()
+    return this.installing
+  }
+
+  /** Delete the weights from this device; Refine downloads them again next time. */
+  async remove(): Promise<void> {
+    for (const job of Object.values(this.snapshot.jobs)) if (isRefineBusy(job)) this.dismiss(job.noteId)
+    await this.model.remove()
+    this.setModel({ state: 'missing' })
+  }
+
+  /** Queue a refine of this note's text. A note already refining (or awaiting review) is left alone. */
+  refine(noteId: string, source: string, title = ''): void {
+    if (this.snapshot.jobs[noteId]) return
+    this.setJob({ noteId, title, source, state: { phase: 'queued' } })
+    void this.pump()
+  }
+
+  /** Cancel a note's refine, or close its review/error. The note is untouched either way. */
+  dismiss(noteId: string): void {
+    this.aborts.get(noteId)?.abort()
+    this.aborts.delete(noteId)
+    const { [noteId]: _gone, ...jobs } = this.snapshot.jobs
+    this.set({ ...this.snapshot, jobs })
+  }
+
+  private async pump(): Promise<void> {
+    if (this.running) return
+    this.running = true
     try {
-      this.set({ phase: 'loading', progress: 0, text: 'Starting the local model…' })
-      await this.model.load((p) => { if (live()) this.set({ phase: 'loading', progress: p.progress, text: p.text }) })
-      if (!live()) return
-      this.set({ phase: 'refining', output: '' })
-      const output = await refineMarkdown(this.model, source, { title, signal: abort.signal, onOutput: (text) => { if (live()) this.set({ phase: 'refining', output: text }) } })
-      if (live()) this.set({ phase: 'review', output, report: refineReport(source, output) })
-    } catch (error) {
-      if (live()) this.set({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
+      for (;;) {
+        const next = Object.values(this.snapshot.jobs).find((job) => job.state.phase === 'queued')
+        if (!next) return
+        await this.run(next)
+      }
+    } finally {
+      this.running = false
     }
   }
 
-  /** Stop a run, or close the review/error. The note is untouched either way. */
-  dismiss(): void {
-    this.abort?.abort()
-    this.abort = undefined
-    this.set({ phase: 'idle' })
+  private async run(job: RefineJob): Promise<void> {
+    const abort = new AbortController()
+    this.aborts.set(job.noteId, abort)
+    const live = () => !abort.signal.aborted && this.snapshot.jobs[job.noteId]?.source === job.source
+    const update = (state: RefineState) => { if (live()) this.setJob({ ...job, state }) }
+    try {
+      if (this.snapshot.model.state !== 'ready') {
+        update({ phase: 'loading', progress: 0, text: 'Starting the local model…' })
+        // Mirror the install's progress onto the job (only when the model changed, not on our own job updates).
+        let seen: ModelStatus = this.snapshot.model
+        const unwatch = this.subscribe((s) => {
+          if (s.model === seen) return
+          seen = s.model
+          if (s.model.state === 'installing') update({ phase: 'loading', progress: s.model.progress, text: s.model.text })
+        })
+        try { await this.install() } finally { unwatch() }
+      } else {
+        // Installed but maybe not loaded yet (fresh launch): loading from disk takes a few seconds.
+        update({ phase: 'loading', progress: 0, text: `Starting ${REFINE_MODEL_NAME}…` })
+        await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
+      }
+      if (!live()) return
+      update({ phase: 'refining', output: '' })
+      const output = await refineMarkdown(this.model, job.source, { title: job.title, signal: abort.signal, onOutput: (text) => update({ phase: 'refining', output: text }) })
+      update({ phase: 'review', output, report: refineReport(job.source, output) })
+    } catch (error) {
+      update({ phase: 'error', message: message(error) })
+    } finally {
+      if (this.aborts.get(job.noteId) === abort) this.aborts.delete(job.noteId)
+    }
   }
 
-  private set(state: RefineState) {
-    this.state = state
-    for (const listener of this.listeners) listener(state)
+  private setModel(model: ModelStatus) { this.set({ ...this.snapshot, model }) }
+  private setJob(job: RefineJob) { this.set({ ...this.snapshot, jobs: { ...this.snapshot.jobs, [job.noteId]: job } }) }
+  private set(snapshot: RefineSnapshot) {
+    this.snapshot = snapshot
+    for (const listener of this.listeners) listener(snapshot)
   }
 }

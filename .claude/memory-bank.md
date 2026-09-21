@@ -270,3 +270,7 @@ Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachm
 ### 2026-09-21 — WAB-248 Refine (local LLM)
 
 `.claude/plans/2026-09-21-WAB-248-refine-button.md`. A ✦ Refine button rewrites a note as formatted markdown (same content, spelling/grammar fixed) with Gemma 2 2B on WebGPU via `@mlc-ai/web-llm`, in a web worker inside the renderer (v1) / webview (v2). One fixed model, no picker. Weights (~1.4 GB) download on first use into IndexedDB (not the Cache API: file:// and tauri:// origins). Logic + `RefineSession` state machine are framework-free in `shared/notesEngine/src/refine.ts`; the model is injected (`RefineModel`; v2 via optional `Bridge.refineModel`, absent on mobile → no button). UI is the "aurora edge" overlay (picked from 6 mockups): covers one pane, note untouched until Keep, Keep is a single undoable transaction. e2e scripts the model (`window.__TWOZERO_REFINE_MODEL__`).
+
+### 2026-09-21 — WAB-248 follow-up: refine install, background, formatting
+
+`.claude/plans/2026-09-21-WAB-248-refine-install-background.md`. `RefineManager` (shared/notesEngine/src/refine.ts) owns the model's install state and a per-note background queue; the first launch asks to install Gemma (skipped headless unless `twozero.refine.forceOnboarding=1`), Settings → Local AI installs/removes it, and switching notes never cancels a refine. Never put the note title in the refine prompt — it makes Gemma 2 2B echo the note unedited; `copiedShare` + one retry guard against echoes and unstructured answers.

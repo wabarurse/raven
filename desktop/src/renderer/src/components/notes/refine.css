@@ -47,3 +47,18 @@
 @media (prefers-reduced-motion: reduce) {
   .refine-overlay::before, .refine-original, .refine-pill svg { animation: none; }
 }
+
+/* Background refines: a hint under the pill, and a sparkle on the note's tab. */
+.refine-hint { position: absolute; top: 40px; left: 50%; z-index: 3; transform: translateX(-50%); margin: 0; white-space: nowrap; font-size: 11px; color: var(--workspace-muted, #999); }
+.refine-overlay[data-phase=queued]::before, .refine-overlay[data-phase=queued]::after { opacity: .5; }
+.refine-tab-mark { color: var(--workspace-accent, #a88bfa); flex-shrink: 0; }
+.refine-tab-mark.is-busy { animation: refine-twinkle 1.6s ease-in-out infinite; }
+
+/* The model download: first-run prompt and Settings → Local AI. */
+.refine-progress { height: 4px; margin: 10px 0 4px; border-radius: 999px; background: var(--workspace-hover, #333); overflow: hidden; }
+.refine-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a88bfa, #60a5fa, #f472b6); transition: width .3s; }
+/* Rendered at the app root, outside .knowledge-app, so it brings the workspace palette with it. */
+.refine-setup { text-align: left; --workspace-bg:#1e1e1e; --workspace-panel:#262626; --workspace-hover:#333; --workspace-text:#dadada; --workspace-muted:#999; --workspace-border:#303030; --workspace-accent:#a88bfa; background: var(--workspace-panel); color: var(--workspace-text); }
+.refine-setup p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--workspace-text, #dadada); }
+.refine-setup .refine-setup-muted, .refine-setup .refine-setup-status { color: var(--workspace-muted, #999); font-size: 12px; }
+.refine-setup-icon { display: inline-flex; padding: 8px; margin-bottom: 10px; border-radius: 10px; color: var(--workspace-accent, #a88bfa); background: color-mix(in srgb, var(--workspace-accent, #a88bfa), transparent 85%); }
