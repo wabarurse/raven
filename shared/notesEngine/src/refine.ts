@@ -38,22 +38,32 @@ export const REFINE_MODEL_SIZE = '1.4 GB'
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
-// Gemma has no system role, so the instructions lead the user turn. Short on
-// purpose: the goal is readable notes — topics and sub-ideas as "##"/"###",
-// whatever form suits each part — not a word-for-word transcript. Measured on
-// brain-dump notes (2026-09-21 bake-off vs Qwen 3.5 2B, Llama 3.2 3B, Qwen 2.5
-// 3B): Gemma 2 2B with this prompt kept every idea and detail and invented
-// nothing; without the "only use what is in the notes" line every model added
-// advice of its own. Never name the note's title here: it made Gemma echo the
-// note back unedited under it. polishMarkdown and refineChunk's retry clean up
-// the rest.
+// Gemma has no system role, so the instructions lead the user turn. The
+// user's call: tell it to organize the notes into well-structured Markdown,
+// hand it the Markdown it can use, and let it choose. One guardrail line
+// ("use only what is in the notes") — without it every model tested padded
+// notes with advice of its own. Never name the note's title here: it made
+// Gemma echo the note back unedited under it. What it still gets wrong —
+// template placeholders, padding, no structure, echoes — refineChunk's retry
+// and polishMarkdown catch.
+const MARKDOWN_RULES = `Markdown you can use:
+- # Heading, ## Subheading, ### Sub-subheading — nest headings to show how ideas relate
+- Paragraphs: plain text separated by a blank line
+- "- item" bullet lists, nested with two-space indents; "1. item" numbered lists
+- "- [ ] task" for to-dos
+- **bold** and *italic* for emphasis
+- "> quote" for callouts or key takeaways
+- "---" on its own line to separate sections
+- | a | b | tables (header row, then |---|---|)
+- \`code\` for code, file names and commands
+- [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
+
 function instructions(part: number, parts: number): string {
-  return `Organize these notes into clean, nicely formatted Markdown that is easy to read.
-- Use "## " headings for the main topics and "### " subheadings for the ideas within them.
-- Pick whatever fits each part: short paragraphs, bullet or numbered lists, "- [ ] " to-dos, **bold**, tables.
-- Fix spelling and grammar and reword freely, but keep every idea and detail (names, numbers, links).
-- Only use what is in the notes: do not add explanations, advice, examples or next steps of your own.
-- No "# " title. Reply with only the Markdown.${parts > 1 ? `\n- This is part ${part} of ${parts} of one note; organize just this part.` : ''}
+  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling and grammar. Use only what is in the notes.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
+
+${MARKDOWN_RULES}
+
+Reply with only the Markdown.
 
 Notes:
 `
@@ -162,6 +172,9 @@ export function polishMarkdown(markdown: string, source = ''): string {
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
     if (!fence) {
       if (/^#{1,6}\s*$/.test(line)) continue
+      // Separators are ours to place (below): the model scatters them, stacks them, and a "---"
+      // right under a line of text would turn that line into a heading.
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
       line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
       const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
@@ -177,7 +190,28 @@ export function polishMarkdown(markdown: string, source = ''): string {
     }
     lines.push(line)
   }
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return dropEmptyHeadings(lines).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^(\s*---\s*\n)+/, '').trim()
+}
+
+/** A heading with nothing under it — only a same-or-higher heading, a separator or the end follows — goes, with its separator. */
+function dropEmptyHeadings(lines: string[]): string[] {
+  const out = [...lines]
+  const level = (line: string) => line.match(/^(#{1,6}) /)?.[1].length
+  for (let at = out.length - 1; at >= 0; at--) {
+    const own = level(out[at])
+    if (!own) continue
+    const next = out.slice(at + 1).find((line) => line.trim() && line !== '---')
+    const nextLevel = next === undefined ? 0 : level(next)
+    if (next === undefined || (nextLevel && nextLevel <= own)) out.splice(at, 1)
+  }
+  // A separator only between two sections: none at the start, the end, or twice in a row.
+  const kept: string[] = []
+  for (const line of out) {
+    if (line === '---' && (!kept.some((l) => l.trim()) || kept.filter((l) => l.trim()).at(-1) === '---')) continue
+    kept.push(line)
+  }
+  while (kept.length && (!kept.at(-1)!.trim() || kept.at(-1) === '---')) kept.pop()
+  return kept
 }
 
 /** Headings, lists or a table — something that makes the note scannable. */
@@ -251,6 +285,18 @@ export function copiedShare(original: string, output: string): number {
   for (let at = 0; at + 6 <= words.length; at += 3) { runs++; if (flat.includes(words.slice(at, at + 6).join(' '))) copied++ }
   return runs ? copied / runs : 0
 }
+/**
+ * Signs the model made things up instead of organizing: template placeholders
+ * ("[Insert stats here]", "[Total Runs]") the author never wrote, or an answer
+ * far longer than the note (padding, examples, advice).
+ */
+export function inventedContent(original: string, output: string): boolean {
+  const placeholders = (output.match(/\[(?:insert|add|your|example|todo|tbd)[^\]\n]*\]|\[[A-Z][A-Za-z ]{2,30}\](?!\()/gi) ?? []).filter((p) => !original.includes(p))
+  const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
+  const source = words(original)
+  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(2.5 * source, source + 40))
+}
+
 /** Above this share copied verbatim, the answer is an echo, not an edit. */
 const ECHO_SHARE = 0.6
 
@@ -261,8 +307,8 @@ const RETRY_COVERAGE = REFINE_MIN_COVERAGE
 
 /**
  * One chunk through the model. Small models vary run to run, so an answer with
- * no structure or with missing content gets one more try at a higher
- * temperature, and the better of the two is kept.
+ * no structure, missing content, an echo of the note or invented content gets
+ * one more try at a higher temperature, and the better of the two is kept.
  */
 async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
   const attempt = async (temperature: number) => {
@@ -272,10 +318,11 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
     const report = refineReport(text, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
-    return { output, structured, echo, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) + report.coverage - report.missing.length * 0.05 }
+    const invented = inventedContent(text, output)
+    return { output, structured, echo, invented, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) - (invented ? 0.7 : 0) + report.coverage - report.missing.length * 0.05 }
   }
   const first = await attempt(0.2)
-  if (first.structured && !first.echo && first.coverage >= RETRY_COVERAGE) return first.output
+  if (first.structured && !first.echo && !first.invented && first.coverage >= RETRY_COVERAGE) return first.output
   const second = await attempt(0.6)
   const best = second.score > first.score ? second : first
   onText(best.output)
