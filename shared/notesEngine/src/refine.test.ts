@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, hasStructure, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
 function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
@@ -98,21 +98,50 @@ describe('refineMarkdown', () => {
     expect(model.prompts[0].endsWith('ship teh sync rewrite')).toBe(true)
   })
 
-  it('asks the model to keep everything and fix spelling', () => {
+  it('asks for organized Markdown, lists the Markdown it can use, nothing added', () => {
     const prompt = refineMessages('x')[0].content
-    expect(prompt).toMatch(/Keep ALL of the information/)
-    expect(prompt).toMatch(/Fix spelling, grammar/)
+    expect(prompt).toMatch(/Organize these notes into a well-structured, easy-to-read Markdown document/)
+    expect(prompt).toMatch(/Markdown you can use:/)
+    expect(prompt).toMatch(/Use only what is in the notes/)
   })
 })
 
 describe('polishMarkdown', () => {
   it('turns bold-only lines into headings and evens out the markdown', () => {
     const raw = '# Trip\n\n**Flights**\n* $1400 before Feb\n+ check [[Aeroplan]]\n\n\n**Food:**\n- ramen\n##  \n'
-    expect(polishMarkdown(raw, 'flights 1400 before feb, check aeroplan, ramen')).toBe('## Trip\n\n### Flights\n- $1400 before Feb\n- check Aeroplan\n\n### Food\n- ramen')
+    expect(polishMarkdown(raw, 'flights 1400 before feb, check aeroplan, ramen')).toBe('## Trip\n### Flights\n- $1400 before Feb\n- check Aeroplan\n### Food\n- ramen')
   })
 
   it('makes a short "Label:" line above a list a sub-heading, but not a sentence', () => {
     expect(polishMarkdown('## Burnout\nThings that help:\n- walking\n\nI think it is because of this: meetings.\n- x')).toBe('## Burnout\n### Things that help\n- walking\n\nI think it is because of this: meetings.\n- x')
+  })
+
+  it('puts a separator between main sections, once', () => {
+    expect(polishMarkdown('## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb')).toBe('## One\ntext\n\n---\n## Two\n- a\n---\n## Three\nb')
+  })
+
+  it('places separators itself and drops empty headings, whatever the model did', () => {
+    const model = '---\n## Feeling Burnt Out\n\n---\n\n## Causes\n- meetings\n---\n---\n## Solutions\n\n---\n## Addressing All Hands\n- talk to Dana\n\n---\n'
+    expect(polishMarkdown(model)).toBe('## Causes\n- meetings\n---\n## Addressing All Hands\n- talk to Dana')
+  })
+
+  it('keeps a table and a heading that has sub-headings under it', () => {
+    expect(polishMarkdown('## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |')).toBe('## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('keeps blank lines only where Markdown needs them', () => {
+    const model = '## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote.'
+    // Between paragraphs, and before a paragraph that would otherwise join a list, table or quote — nowhere else.
+    expect(polishMarkdown(model)).toBe('## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote.')
+  })
+
+  it('drops a closing separator and an empty last heading', () => {
+    expect(polishMarkdown('## A\n- x\n\n---\n\n## Notes\n\n---\n')).toBe('## A\n- x')
+  })
+
+  it('tidies a heading with extra spaces after the hashes', () => {
+    expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n### Why\ntext')
+    expect(polishMarkdown('## Things that help:\n- walking')).toBe('## Things that help\n- walking')
   })
 
   it('keeps wiki links the author wrote and leaves code blocks alone', () => {
@@ -145,10 +174,32 @@ describe('refineMarkdown retries', () => {
     expect(result).toContain('## Party')
   })
 
+  it('asks again when the answer fills in a template instead of organizing', async () => {
+    const note = 'plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case stats, description, rubric info'
+    const model = scriptedModel(['## Plays\n- **Case 1:** [Insert stats here]', '## Plays\n- Stats at the top (summation of all runs)\n- Description\n- Cases (auto collapsed): for each case stats, description, rubric info'])
+    const result = await refineMarkdown(model, note, { signal: new AbortController().signal, onOutput: () => {} })
+    expect(model.prompts).toHaveLength(2)
+    expect(result).not.toContain('[Insert')
+  })
+
   it('keeps a structured first answer that kept the content', async () => {
     const model = scriptedModel(['## Market\n- Went to the market and bought apples and pears.\n\n## Party\n- Then called Mom about the party on Saturday, and we decided on the park.'])
     await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.prompts).toHaveLength(1)
+  })
+})
+
+describe('inventedContent', () => {
+  const plays = 'plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info'
+  it('flags template placeholders the author never wrote', () => {
+    expect(inventedContent(plays, '## Plays\n- **Stats:** [Insert stats here]')).toBe(true)
+    expect(inventedContent(plays, '## Stats\n- **Total Runs:** [Total Runs]')).toBe(true)
+    expect(inventedContent('see [[Graph perf]] and [link](https://x.dev)', '- See [[Graph perf]] and [link](https://x.dev)')).toBe(false)
+  })
+
+  it('flags an answer padded far beyond the note, not a faithful one', () => {
+    expect(inventedContent(plays, '## Plays\n### Stats\n- Summation of all runs\n### Description\n### Cases\n- Auto collapsed\n  - For each case: stats (summation of all runs), description, rubric info')).toBe(false)
+    expect(inventedContent(plays, '## Plays\n' + '- The stats include runs, hits, errors and many other useful numbers for the team.\n'.repeat(8))).toBe(true)
   })
 })
 
@@ -179,6 +230,8 @@ describe('RefineManager', () => {
     await until(() => manager.job('a')?.state.phase === 'review')
     expect(phases).toEqual(['queued', 'loading', 'refining', 'review'])
     expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- Received the notes.\n', report: { missing: [], coverage: 1 } } })
+    manager.applied('a', 'recieved the notes')
+    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes' })
     manager.dismiss('a')
     expect(manager.job('a')).toBeUndefined()
   })

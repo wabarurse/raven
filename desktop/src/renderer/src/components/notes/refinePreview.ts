@@ -40,5 +40,5 @@ export function refineThemeVars(theme: 'dark' | 'light'): Record<string, string>
 export function refineSummary(report: RefineReport): string {
   const kept = Math.round(report.coverage * 100)
   if (report.missing.length) return `${report.missing.length} item${report.missing.length === 1 ? '' : 's'} may be missing: ${report.missing.slice(0, 3).join(', ')}${report.missing.length > 3 ? '…' : ''}`
-  return report.coverage >= REFINE_MIN_COVERAGE ? 'Formatted · spelling and grammar fixed · nothing dropped' : `Only ${kept}% of the original words remain — check before keeping`
+  return report.coverage >= REFINE_MIN_COVERAGE ? 'Organized · spelling fixed · links and numbers kept' : `Only ${kept}% of the original wording is left — check nothing important was lost`
 }

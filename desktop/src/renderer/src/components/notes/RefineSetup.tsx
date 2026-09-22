@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Check, Lock, Settings, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { describeModel, REFINE_MODEL_NAME, REFINE_MODEL_SIZE } from '@notes-engine/refine'
 import { useAppState } from '../../lib/appState'
@@ -9,10 +9,10 @@ import './refine.css'
 const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
 
 /**
- * WAB-248: app-level refine services. The first time the app opens without
- * the refine model it offers to install it (a one-time download; "Not now" is
- * remembered and Settings keeps the button), and a refine that finishes in the
- * background says so with a toast.
+ * WAB-248: app-level refine services. First-launch onboarding: the first time
+ * the app opens without the refine model, a full-window welcome asks to
+ * download it (one-time; "Skip for now" is remembered and Settings keeps the
+ * button). And a refine that finishes in the background says so with a toast.
  */
 export function RefineSetup() {
   const { model, jobs } = useRefine()
@@ -33,7 +33,7 @@ export function RefineSetup() {
       phases.current.set(job.noteId, job.state.phase)
       if (before === job.state.phase || (job.state.phase !== 'review' && job.state.phase !== 'error')) continue
       if (activeView === 'notes' && selectedByView.notes === job.noteId) continue
-      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — open the note to review it`)
+      if (job.state.phase === 'review') toast.success(`Refined “${job.title || 'Untitled'}” — it’s in the note`)
       else toast.error(`Refine of “${job.title || 'Untitled'}” failed`)
     }
     for (const id of phases.current.keys()) if (!jobs[id]) phases.current.delete(id)
@@ -42,18 +42,23 @@ export function RefineSetup() {
   const finish = () => { try { localStorage.setItem(ONBOARDED_KEY, '1') } catch { /* best-effort */ } setOpen(false) }
   if (!open) return null
   const percent = model.state === 'installing' ? Math.round(model.progress * 100) : 0
-  return <div className="knowledge-dialog-backdrop">
-    <div role="dialog" aria-modal="true" aria-labelledby="refine-setup-title" className="knowledge-dialog refine-setup">
-      <div className="refine-setup-icon"><Sparkles size={22} /></div>
-      <h2 id="refine-setup-title">Install the Refine model</h2>
-      <p>Refine turns a quick brain-dump into an organized note — headings, bullet points, to-dos — and fixes spelling and grammar, without changing what you wrote.</p>
-      <p className="refine-setup-muted">It uses {REFINE_MODEL_NAME}, a small AI model from Google that runs privately on this device. One-time {REFINE_MODEL_SIZE} download; you can remove it any time in Settings.</p>
+  return <div className="refine-onboarding" role="dialog" aria-modal="true" aria-labelledby="refine-onboarding-title">
+    <div className="refine-onboarding-card">
+      <div className="refine-onboarding-mark"><Sparkles size={26} /></div>
+      <p className="refine-onboarding-eyebrow">Welcome to TwoZero</p>
+      <h1 id="refine-onboarding-title">Set up Refine</h1>
+      <p className="refine-onboarding-lede">Refine turns a quick brain-dump into an organized note — topics, sub-ideas, lists and to-dos — and fixes spelling and grammar along the way.</p>
+      <ul className="refine-onboarding-points">
+        <li><Lock size={14} /><span>Runs privately on this device with {REFINE_MODEL_NAME} by Google — your notes never leave it.</span></li>
+        <li><Sparkles size={14} /><span>One-time {REFINE_MODEL_SIZE} download, then it works offline.</span></li>
+        <li><Settings size={14} /><span>Install or remove it any time in Settings → Local AI.</span></li>
+      </ul>
       {model.state === 'installing' && <div className="refine-progress" role="progressbar" aria-label="Model download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: percent + '%' }} /></div>}
-      <p className="refine-setup-status" role="status">{describeModel(model)}</p>
-      <div className="knowledge-dialog-actions">
-        {model.state === 'ready' ? <button onClick={finish}>Done</button>
-          : model.state === 'installing' ? <button onClick={finish}>Continue in background</button>
-          : <><button onClick={finish}>Not now</button><button onClick={() => void refineManager.install().catch(() => {})}>{model.state === 'error' ? 'Try again' : `Install (${REFINE_MODEL_SIZE})`}</button></>}
+      <p className={'refine-onboarding-status' + (model.state === 'error' ? ' is-error' : '')} role="status">{model.state === 'ready' && <Check size={13} />}{describeModel(model)}</p>
+      <div className="refine-onboarding-actions">
+        {model.state === 'ready' ? <button className="is-primary" onClick={finish}>Get started</button>
+          : model.state === 'installing' ? <button onClick={finish}>Continue while it downloads</button>
+          : <><button onClick={finish}>Skip for now</button><button className="is-primary" onClick={() => void refineManager.install().catch(() => {})}>{model.state === 'error' ? 'Try again' : `Download (${REFINE_MODEL_SIZE})`}</button></>}
       </div>
     </div>
   </div>

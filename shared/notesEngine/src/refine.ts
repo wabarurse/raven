@@ -33,28 +33,37 @@ export function lazyModel(get: () => RefineModel): RefineModel {
 
 /** What Settings and the first-run prompt show: the local model's install state. */
 export const REFINE_MODEL_NAME = 'Gemma 2 2B'
-export const REFINE_MODEL_SIZE = '1.4 GB'
+export const REFINE_MODEL_SIZE = '1.5 GB'
 
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
-// Gemma has no system role, so the instructions lead the user turn. Measured
-// against rough brain-dump notes on Gemma 2 2B: stricter or few-shot prompts
-// made it drop details or skip headings; this one structures best. Naming the
-// note's title in the prompt made it echo the note back under that title,
-// unedited, every time — so the title stays out of the prompt (cleanModelOutput
-// still drops a heading that repeats it). Whatever the model still gets wrong,
-// polishMarkdown and the retry in refineChunk clean up.
+// Gemma has no system role, so the instructions lead the user turn. The
+// user's call: tell it to organize the notes into well-structured Markdown,
+// hand it the Markdown it can use, and let it choose. One guardrail line
+// ("use only what is in the notes") — without it every model tested padded
+// notes with advice of its own. Never name the note's title here: it made
+// Gemma echo the note back unedited under it. What it still gets wrong —
+// template placeholders, padding, no structure, echoes — refineChunk's retry
+// and polishMarkdown catch.
+const MARKDOWN_RULES = `Markdown you can use:
+- # Heading, ## Subheading, ### Sub-subheading — nest headings to show how ideas relate
+- Paragraphs: plain text separated by a blank line
+- "- item" bullet lists, nested with two-space indents; "1. item" numbered lists
+- "- [ ] task" for to-dos
+- **bold** and *italic* for emphasis
+- "> quote" for callouts or key takeaways
+- "---" on its own line to separate sections
+- | a | b | tables (header row, then |---|---|)
+- \`code\` for code, file names and commands
+- [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
+
 function instructions(part: number, parts: number): string {
-  return `You are a careful copy editor. Rewrite the rough notes below as clean, well-structured Markdown.
-Rules:
-- Keep ALL of the information: every fact, name, number, date, link, idea and to-do. Never summarize, shorten, drop or invent anything.
-- Fix spelling, grammar and punctuation. Otherwise keep the author's own wording and voice.
-- Structure it: "## " headings to group related points, bullet lists, numbered lists for steps, "- [ ] " for to-dos, **bold** for key terms, a table only when the notes compare several things.
-- Do not add a "# " title. Do not repeat points in a summary, and do not add to-dos, sections or links that are not in the notes.
-- Keep existing Markdown, [[wiki links]], ![[embeds]], URLs, \`code\` and #tags exactly as written.
-- Write in the same language as the notes.
-- Reply with the Markdown only: no preamble, no explanation, no code fence around it.${parts > 1 ? `\nThis is part ${part} of ${parts} of one note; format just this part.` : ''}
+  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling and grammar. Use only what is in the notes.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
+
+${MARKDOWN_RULES}
+
+Reply with only the Markdown.
 
 Notes:
 `
@@ -147,7 +156,7 @@ const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 /**
  * Make the model's markdown consistent: a line that is only bold text is a
  * heading it did not mark as one, so is a short "Label:" line right above a
- * list, `*`/`+` bullets become `-`, a `# ` title
+ * list, a `---` separator goes between main (`## `) sections, `*`/`+` bullets become `-`, a `# ` title
  * (the note already has one) steps down to `## `, empty headings go, and a
  * [[wiki link]] the author never wrote is unwrapped to plain text.
  */
@@ -163,17 +172,75 @@ export function polishMarkdown(markdown: string, source = ''): string {
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
     if (!fence) {
       if (/^#{1,6}\s*$/.test(line)) continue
+      // Separators are ours to place (below): the model scatters them, stacks them, and a "---"
+      // right under a line of text would turn that line into a heading.
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
+      line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
+      if (/^#{1,6} /.test(line)) line = line.replace(/\s*:$/, '')
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
       const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
       const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
       if (bold) line = (seenH2 ? '### ' : '## ') + bold[1].replace(/:$/, '').trim()
-      if (/^## /.test(line)) seenH2 = true
+      if (/^## /.test(line)) {
+        // A separator between main sections (blank lines around it, or "---" under text is a setext heading).
+        if (seenH2 && lines.filter((l) => l.trim()).at(-1) !== '---') lines.push('', '---', '')
+        seenH2 = true
+      }
       line = line.replace(/^(\s*)[*+] (?!\[)/, '$1- ').replace(/^(\s*)[*+] \[/, '$1- [')
       line = line.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (link, bang, target) => source.includes(link) ? link : bang ? link : target)
     }
     lines.push(line)
   }
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return tightenBlankLines(dropEmptyHeadings(lines)).join('\n').replace(/^(\s*---\s*\n)+/, '').trim()
+}
+
+/** A plain paragraph line: not a heading, list item, quote, table row, separator or code fence. */
+const isParagraphLine = (line: string) => !!line.trim() && !/^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||---\s*$|`{3,}|~{3,})/.test(line)
+
+/**
+ * The editor's live view shows every blank line as an empty line, and the
+ * model puts one after every heading, between list items and around every
+ * separator. Keep a blank line only where Markdown needs one: before a
+ * paragraph that follows a paragraph, list, quote or table (it would join
+ * them), and before a separator or table that follows a paragraph (a "---"
+ * right under a paragraph would make that paragraph a heading).
+ */
+function tightenBlankLines(lines: string[]): string[] {
+  const out: string[] = []
+  let fence = false
+  for (const [at, line] of lines.entries()) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
+    if (fence || line.trim()) { out.push(line); continue }
+    const prev = out.filter((l) => l.trim()).at(-1)
+    const next = lines.slice(at + 1).find((l) => l.trim())
+    if (prev === undefined || next === undefined || out.at(-1)?.trim() === '') continue
+    // A paragraph after anything but a heading or separator would otherwise be swallowed by it
+    // (a list item's or quote's lazy continuation, a table row, the previous paragraph).
+    const opensBlock = !/^\s*(#{1,6} |---\s*$)/.test(prev)
+    if ((isParagraphLine(next) && opensBlock) || (isParagraphLine(prev) && /^\s*(---\s*$|\|)/.test(next))) out.push('')
+  }
+  return out
+}
+
+/** A heading with nothing under it — only a same-or-higher heading, a separator or the end follows — goes, with its separator. */
+function dropEmptyHeadings(lines: string[]): string[] {
+  const out = [...lines]
+  const level = (line: string) => line.match(/^(#{1,6}) /)?.[1].length
+  for (let at = out.length - 1; at >= 0; at--) {
+    const own = level(out[at])
+    if (!own) continue
+    const next = out.slice(at + 1).find((line) => line.trim() && line !== '---')
+    const nextLevel = next === undefined ? 0 : level(next)
+    if (next === undefined || (nextLevel && nextLevel <= own)) out.splice(at, 1)
+  }
+  // A separator only between two sections: none at the start, the end, or twice in a row.
+  const kept: string[] = []
+  for (const line of out) {
+    if (line === '---' && (!kept.some((l) => l.trim()) || kept.filter((l) => l.trim()).at(-1) === '---')) continue
+    kept.push(line)
+  }
+  while (kept.length && (!kept.at(-1)!.trim() || kept.at(-1) === '---')) kept.pop()
+  return kept
 }
 
 /** Headings, lists or a table — something that makes the note scannable. */
@@ -194,8 +261,11 @@ const PROTECTED = [
   /(?<![\p{L}\p{N}.])\d+(?:[.,:/]\d+)*(?![\p{L}\p{N}])/gu, // numbers, times, dates
 ]
 
-/** Below this share of the original's words, the review asks the user to check before keeping. */
-export const REFINE_MIN_COVERAGE = 0.8
+/**
+ * Below this share of the original's words, the review asks the user to check
+ * before keeping. Low on purpose: rewording is welcome, only a gutted note is not.
+ */
+export const REFINE_MIN_COVERAGE = 0.6
 
 /** Whether the review should warn: something protected went missing, or too many words did. */
 export const refineNeedsCheck = (report: RefineReport) => report.missing.length > 0 || report.coverage < REFINE_MIN_COVERAGE
@@ -244,18 +314,30 @@ export function copiedShare(original: string, output: string): number {
   for (let at = 0; at + 6 <= words.length; at += 3) { runs++; if (flat.includes(words.slice(at, at + 6).join(' '))) copied++ }
   return runs ? copied / runs : 0
 }
+/**
+ * Signs the model made things up instead of organizing: template placeholders
+ * ("[Insert stats here]", "[Total Runs]") the author never wrote, or an answer
+ * far longer than the note (padding, examples, advice).
+ */
+export function inventedContent(original: string, output: string): boolean {
+  const placeholders = (output.match(/\[(?:insert|add|your|example|todo|tbd)[^\]\n]*\]|\[[A-Z][A-Za-z ]{2,30}\](?!\()/gi) ?? []).filter((p) => !original.includes(p))
+  const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
+  const source = words(original)
+  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(2.5 * source, source + 40))
+}
+
 /** Above this share copied verbatim, the answer is an echo, not an edit. */
 const ECHO_SHARE = 0.6
 
 /** A chunk this long that comes back as plain paragraphs was not refined — try again. */
 const STRUCTURE_MIN_CHARS = 120
 /** Below this share of a chunk's words kept, the first answer gets a second try. */
-const RETRY_COVERAGE = 0.85
+const RETRY_COVERAGE = REFINE_MIN_COVERAGE
 
 /**
  * One chunk through the model. Small models vary run to run, so an answer with
- * no structure or with missing content gets one more try at a higher
- * temperature, and the better of the two is kept.
+ * no structure, missing content, an echo of the note or invented content gets
+ * one more try at a higher temperature, and the better of the two is kept.
  */
 async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
   const attempt = async (temperature: number) => {
@@ -265,10 +347,11 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
     const report = refineReport(text, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
-    return { output, structured, echo, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) + report.coverage - report.missing.length * 0.05 }
+    const invented = inventedContent(text, output)
+    return { output, structured, echo, invented, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) - (invented ? 0.7 : 0) + report.coverage - report.missing.length * 0.05 }
   }
   const first = await attempt(0.2)
-  if (first.structured && !first.echo && first.coverage >= RETRY_COVERAGE) return first.output
+  if (first.structured && !first.echo && !first.invented && first.coverage >= RETRY_COVERAGE) return first.output
   const second = await attempt(0.6)
   const best = second.score > first.score ? second : first
   onText(best.output)
@@ -296,10 +379,17 @@ export type RefineState =
   | { phase: 'queued' }
   | { phase: 'loading'; progress: number; text: string }
   | { phase: 'refining'; output: string }
+  /** Finished; written into the note the next time it is on screen. */
   | { phase: 'review'; output: string; report: RefineReport }
+  /** Written into the note; `before` is what Revert puts back. */
+  | { phase: 'applied'; before: string; report: RefineReport }
   | { phase: 'error'; message: string }
 
-/** One note's refine. It lives in the manager, not in a screen, so it keeps going while you work elsewhere. */
+/**
+ * One note's refine. It lives in the manager, not in a screen, so it keeps
+ * going while you work elsewhere; the result lands in the note as soon as the
+ * note is on screen (no Keep step), with Revert available until dismissed.
+ */
 export type RefineJob = { noteId: string; title: string; source: string; state: RefineState }
 
 export type ModelStatus =
@@ -384,6 +474,12 @@ export class RefineManager {
     if (this.snapshot.jobs[noteId]) return
     this.setJob({ noteId, title, source, state: { phase: 'queued' } })
     void this.pump()
+  }
+
+  /** The finished refine was written into the note; remember what it replaced for Revert. */
+  applied(noteId: string, before: string): void {
+    const job = this.snapshot.jobs[noteId]
+    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, report: job.state.report } })
   }
 
   /** Cancel a note's refine, or close its review/error. The note is untouched either way. */

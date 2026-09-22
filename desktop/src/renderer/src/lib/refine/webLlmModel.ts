@@ -1,6 +1,6 @@
 // WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B, 4-bit) on
 // WebGPU through WebLLM, inside the app's own renderer (a web worker). The
-// weights (~1.4 GB) download from Hugging Face once — from the first-run
+// weights (~1.5 GB) download from Hugging Face once — from the first-run
 // prompt, Settings, or the first refine — and are cached in IndexedDB (the
 // Cache API is not reliable on v1's file:// or v2's tauri:// origin). v2
 // reuses this module through its bridge.
@@ -8,6 +8,8 @@ import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
 import type { ChatMessage, RefineLoadProgress, RefineModel } from '@notes-engine/refine'
 
 export const REFINE_MODEL_ID = 'gemma-2-2b-it-q4f16_1-MLC'
+/** Weights earlier builds could download (a 9B option, since dropped); deleted once the 2B runs. */
+const RETIRED_MODEL_IDS = ['gemma-2-9b-it-q4f16_1-MLC']
 /** Free the ~2 GB of GPU memory once refine has been idle this long. */
 const IDLE_UNLOAD_MS = 10 * 60_000
 
@@ -49,6 +51,11 @@ function loadText(text: string, progress: number): string {
   return `Loading Gemma · ${Math.round(progress * 100)}%`
 }
 
+async function deleteRetiredModels() {
+  const { webllm, config } = await appConfig()
+  for (const id of RETIRED_MODEL_IDS) if (await webllm.hasModelInCache(id, config).catch(() => false)) await webllm.deleteModelAllInfoInCache(id, config).catch(() => {})
+}
+
 export const webLlmRefineModel: RefineModel = {
   async isInstalled() {
     const { webllm, config } = await appConfig()
@@ -65,6 +72,7 @@ export const webLlmRefineModel: RefineModel = {
     engine ??= start()
     try { await engine } catch (error) { stop(); throw error }
     finally { progressListener = undefined; scheduleUnload() }
+    void deleteRetiredModels()
   },
   async complete(messages: ChatMessage[], onDelta, signal, options) {
     const ready = await (engine ?? Promise.reject(new Error('Refine model is not loaded')))

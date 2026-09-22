@@ -1,35 +1,42 @@
 <script lang="ts">
-  // WAB-248: the first time the app opens without the refine model, offer to
-  // install it (a one-time download). "Not now" is remembered; Settings → Local
-  // AI keeps the same button. The download carries on if this is closed.
-  import { Sparkles } from '@lucide/svelte'
+  // WAB-248: first-launch onboarding. The first time the app opens without the
+  // refine model, a full-window welcome asks to download it (a one-time
+  // download). "Skip for now" is remembered; Settings → Local AI keeps the
+  // same button, and the download carries on if you continue before it ends.
+  import { Check, Lock, Settings, Sparkles } from '@lucide/svelte'
   import { describeModel, REFINE_MODEL_NAME, REFINE_MODEL_SIZE } from '@notes-engine/refine'
   import { finishOnboarding, refineManager, refineView } from '../lib/refine.svelte'
   import '@v1/components/notes/refine.css'
 
   const model = $derived(refineView.snapshot.model)
+  const percent = $derived(model.state === 'installing' ? Math.round(model.progress * 100) : 0)
   const install = () => void refineManager()?.install().catch(() => {})
 </script>
 
 {#if refineView.onboarding}
-  <div class="knowledge-dialog-backdrop" role="presentation">
-    <div role="dialog" aria-modal="true" aria-labelledby="refine-setup-title" class="knowledge-dialog refine-setup">
-      <div class="refine-setup-icon"><Sparkles size={22} /></div>
-      <h2 id="refine-setup-title">Install the Refine model</h2>
-      <p>Refine turns a quick brain-dump into an organized note — headings, bullet points, to-dos — and fixes spelling and grammar, without changing what you wrote.</p>
-      <p class="refine-setup-muted">It uses {REFINE_MODEL_NAME}, a small AI model from Google that runs privately on this device. One-time {REFINE_MODEL_SIZE} download; you can remove it any time in Settings.</p>
+  <div class="refine-onboarding" role="dialog" aria-modal="true" aria-labelledby="refine-onboarding-title" data-tauri-drag-region>
+    <div class="refine-onboarding-card">
+      <div class="refine-onboarding-mark"><Sparkles size={26} /></div>
+      <p class="refine-onboarding-eyebrow">Welcome to TwoZero</p>
+      <h1 id="refine-onboarding-title">Set up Refine</h1>
+      <p class="refine-onboarding-lede">Refine turns a quick brain-dump into an organized note — topics, sub-ideas, lists and to-dos — and fixes spelling and grammar along the way.</p>
+      <ul class="refine-onboarding-points">
+        <li><Lock size={14} /><span>Runs privately on this device with {REFINE_MODEL_NAME} by Google — your notes never leave it.</span></li>
+        <li><Sparkles size={14} /><span>One-time {REFINE_MODEL_SIZE} download, then it works offline.</span></li>
+        <li><Settings size={14} /><span>Install or remove it any time in Settings → Local AI.</span></li>
+      </ul>
       {#if model.state === 'installing'}
-        <div class="refine-progress" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(model.progress * 100)}><i style="width: {Math.round(model.progress * 100)}%"></i></div>
+        <div class="refine-progress" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}><i style="width: {percent}%"></i></div>
       {/if}
-      <p class="refine-setup-status" role="status">{describeModel(model)}</p>
-      <div class="knowledge-dialog-actions">
+      <p class="refine-onboarding-status" class:is-error={model.state === 'error'} role="status">{#if model.state === 'ready'}<Check size={13} />{/if}{describeModel(model)}</p>
+      <div class="refine-onboarding-actions">
         {#if model.state === 'ready'}
-          <button type="button" onclick={finishOnboarding}>Done</button>
+          <button type="button" class="is-primary" onclick={finishOnboarding}>Get started</button>
         {:else if model.state === 'installing'}
-          <button type="button" onclick={finishOnboarding}>Continue in background</button>
+          <button type="button" onclick={finishOnboarding}>Continue while it downloads</button>
         {:else}
-          <button type="button" onclick={finishOnboarding}>Not now</button>
-          <button type="button" onclick={install}>{model.state === 'error' ? 'Try again' : `Install (${REFINE_MODEL_SIZE})`}</button>
+          <button type="button" onclick={finishOnboarding}>Skip for now</button>
+          <button type="button" class="is-primary" onclick={install}>{model.state === 'error' ? 'Try again' : `Download (${REFINE_MODEL_SIZE})`}</button>
         {/if}
       </div>
     </div>
