@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Sparkles, Undo2, X } from 'lucide-react'
-import { refineNeedsCheck } from '@notes-engine/refine'
+import { refineNeedsCheck, REFINE_MODEL_NAME } from '@notes-engine/refine'
 import { refineManager, useRefine } from '../../lib/refine/manager'
 import { mountRefinePreview, refineSummary, refineThemeVars, type RefinePreview } from './refinePreview'
 import './refine.css'
@@ -14,8 +14,7 @@ import './refine.css'
  * running when the pane shows another note.
  */
 export function RefineOverlay({ noteId, theme, onRevert }: { noteId: string; theme: 'dark' | 'light'; onRevert: () => void }) {
-  const { jobs, spec } = useRefine()
-  const job = jobs[noteId]
+  const job = useRefine().jobs[noteId]
   const host = useRef<HTMLDivElement>(null)
   const preview = useRef<RefinePreview | null>(null)
   const phase = job?.state.phase
@@ -48,7 +47,7 @@ export function RefineOverlay({ noteId, theme, onRevert }: { noteId: string; the
     </div>
   }
   return <div className="refine-overlay" data-phase={state.phase} role="region" aria-label="Refine note" aria-busy={working}>
-    {(state.phase === 'queued' || state.phase === 'loading' || state.phase === 'refining') && <div className="refine-pill" role="status"><Sparkles size={13} /><span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${spec.name}…`}</span></div>}
+    {(state.phase === 'queued' || state.phase === 'loading' || state.phase === 'refining') && <div className="refine-pill" role="status"><Sparkles size={13} /><span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>}
     {(state.phase === 'queued' || state.phase === 'loading') && <div className="refine-original" aria-hidden>{job.source}</div>}
     <div ref={host} hidden={output === undefined} className={'refine-preview notes-surface notes-theme-' + theme} data-mode="read" style={refineThemeVars(theme) as React.CSSProperties} />
     {state.phase === 'error' && <div className="refine-review is-warning" role="alert">

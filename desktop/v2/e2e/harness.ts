@@ -193,7 +193,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
     ;(window as unknown as { __native: typeof record }).__native = record
     ;(window as unknown as { __emitDeepLink: (link: unknown) => void }).__emitDeepLink = (link) => { record.pending.push(link); for (const cb of listeners) cb(link) }
     window.__TWOZERO_BRIDGE__ = {
-      config: async () => ({ testApiBaseUrl: apiUrl, headless: true, memoryGb: 32 }),
+      config: async () => ({ testApiBaseUrl: apiUrl, headless: true }),
       db: {
         all: (sql, params) => call('db.all', sql, params ?? []) as never,
         get: async (sql, params) => ((await call('db.get', sql, params ?? [])) ?? undefined) as never,
@@ -220,7 +220,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       copyText: async (text) => { record.copiedText.push(text) },
       saveFile: async (bytes, name) => { record.saved.push({ name, size: bytes.length }); return { ok: true, path: name } },
       contextMenu: async (items) => { record.menus.push(items.map((i) => i.text)); (window as unknown as { __menuItems: typeof items }).__menuItems = items },
-      // WAB-248: no 1.4 GB model in e2e — a spec scripts one on window.__TWOZERO_REFINE_MODEL__.
+      // WAB-248: no 1.5 GB model in e2e — a spec scripts one on window.__TWOZERO_REFINE_MODEL__.
       refineModel: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
         ?? { isInstalled: async () => false, remove: async () => {}, load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
     }

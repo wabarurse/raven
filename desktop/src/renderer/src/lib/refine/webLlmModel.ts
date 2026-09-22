@@ -1,19 +1,19 @@
-// WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B or 9B,
-// 4-bit; the user picks in onboarding/Settings, the device recommends) on
+// WAB-248: the local model behind "Refine" — Google's Gemma 2 (2B, 4-bit) on
 // WebGPU through WebLLM, inside the app's own renderer (a web worker). The
-// weights download from Hugging Face once — from onboarding, Settings, or the
-// first refine — and are cached in IndexedDB (the
+// weights (~1.5 GB) download from Hugging Face once — from the first-run
+// prompt, Settings, or the first refine — and are cached in IndexedDB (the
 // Cache API is not reliable on v1's file:// or v2's tauri:// origin). v2
 // reuses this module through its bridge.
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
-import type { ChatMessage, RefineLoadProgress, RefineModel, RefineModelSpec } from '@notes-engine/refine'
+import type { ChatMessage, RefineLoadProgress, RefineModel } from '@notes-engine/refine'
 
-/** Free the model's GPU memory (2–6 GB) once refine has been idle this long. */
+export const REFINE_MODEL_ID = 'gemma-2-2b-it-q4f16_1-MLC'
+/** Weights earlier builds could download (a 9B option, since dropped); deleted once the 2B runs. */
+const RETIRED_MODEL_IDS = ['gemma-2-9b-it-q4f16_1-MLC']
+/** Free the ~2 GB of GPU memory once refine has been idle this long. */
 const IDLE_UNLOAD_MS = 10 * 60_000
 
 let engine: Promise<WebWorkerMLCEngine> | undefined
-/** Which model `engine` holds. */
-let loaded: RefineModelSpec | undefined
 let worker: Worker | undefined
 let progressListener: ((progress: RefineLoadProgress) => void) | undefined
 let idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -30,46 +30,49 @@ function stop() {
   worker?.terminate()
   worker = undefined
   engine = undefined
-  loaded = undefined
 }
 
-async function start(spec: RefineModelSpec): Promise<WebWorkerMLCEngine> {
+async function start(): Promise<WebWorkerMLCEngine> {
   if (!('gpu' in navigator) || !(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter())) {
     throw new Error('Refine needs WebGPU, which this device does not offer.')
   }
   const { webllm, config } = await appConfig()
   worker = new Worker(new URL('./refine.worker.ts', import.meta.url), { type: 'module' })
-  return webllm.CreateWebWorkerMLCEngine(worker, spec.id, {
+  return webllm.CreateWebWorkerMLCEngine(worker, REFINE_MODEL_ID, {
     appConfig: config,
-    initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(spec, report.text, report.progress) }),
+    initProgressCallback: (report) => progressListener?.({ progress: report.progress, text: loadText(report.text, report.progress) }),
   })
 }
 
 /** WebLLM's own progress lines are long and technical; the pill only needs the gist. */
-function loadText(spec: RefineModelSpec, text: string, progress: number): string {
-  if (/fetching/i.test(text)) return `Downloading ${spec.name} · ${Math.round(progress * 100)}%`
-  if (/shader|finish/i.test(text)) return `Warming up ${spec.name}…`
-  return `Loading ${spec.name} · ${Math.round(progress * 100)}%`
+function loadText(text: string, progress: number): string {
+  if (/fetching/i.test(text)) return `Downloading Gemma · ${Math.round(progress * 100)}%`
+  if (/shader|finish/i.test(text)) return 'Warming up Gemma…'
+  return `Loading Gemma · ${Math.round(progress * 100)}%`
+}
+
+async function deleteRetiredModels() {
+  const { webllm, config } = await appConfig()
+  for (const id of RETIRED_MODEL_IDS) if (await webllm.hasModelInCache(id, config).catch(() => false)) await webllm.deleteModelAllInfoInCache(id, config).catch(() => {})
 }
 
 export const webLlmRefineModel: RefineModel = {
-  async isInstalled(spec) {
+  async isInstalled() {
     const { webllm, config } = await appConfig()
-    return webllm.hasModelInCache(spec.id, config)
+    return webllm.hasModelInCache(REFINE_MODEL_ID, config)
   },
-  async remove(spec) {
-    if (loaded?.id === spec.id) stop()
+  async remove() {
+    stop()
     const { webllm, config } = await appConfig()
-    await webllm.deleteModelAllInfoInCache(spec.id, config)
+    await webllm.deleteModelAllInfoInCache(REFINE_MODEL_ID, config)
   },
-  async load(spec, onProgress) {
+  async load(onProgress) {
     clearTimeout(idleTimer)
-    if (loaded && loaded.id !== spec.id) stop()
     progressListener = onProgress
-    loaded = spec
-    engine ??= start(spec)
+    engine ??= start()
     try { await engine } catch (error) { stop(); throw error }
     finally { progressListener = undefined; scheduleUnload() }
+    void deleteRetiredModels()
   },
   async complete(messages: ChatMessage[], onDelta, signal, options) {
     const ready = await (engine ?? Promise.reject(new Error('Refine model is not loaded')))

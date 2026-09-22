@@ -38,7 +38,6 @@
 .refine-review p b { color: var(--workspace-text, #dadada); font-weight: 500; }
 .refine-review.is-warning p { color: #fbbf24; }
 .refine-review button { flex-shrink: 0; padding: 4px 10px; border: 0; border-radius: 5px; background: var(--workspace-hover, #333); color: var(--workspace-text, #dadada); font: inherit; cursor: pointer; }
-.refine-review button.is-primary { background: var(--workspace-accent, #a88bfa); color: #1a1033; }
 .refine-review button:focus-visible { outline: 2px solid var(--workspace-accent, #a88bfa); outline-offset: 1px; }
 @keyframes refine-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
@@ -82,17 +81,6 @@
 .refine-onboarding-actions button.is-primary { border-color: transparent; background: var(--workspace-accent); color: #1a1033; font-weight: 500; }
 .refine-onboarding-actions button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
 
-/* Which Gemma: one card per model (onboarding, Settings → Local AI). */
-.refine-models { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 0 0 16px; }
-.refine-model { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--workspace-border, #303030); border-radius: 8px; background: var(--workspace-panel, #262626); cursor: pointer; transition: border-color .15s, background .15s; }
-.refine-model:hover { background: var(--workspace-hover, #333); }
-.refine-model.is-chosen { border-color: var(--workspace-accent, #a88bfa); background: color-mix(in srgb, var(--workspace-accent, #a88bfa), var(--workspace-panel, #262626) 90%); }
-.refine-model.is-unavailable { opacity: .5; cursor: not-allowed; }
-.refine-model input { margin: 3px 0 0; accent-color: var(--workspace-accent, #a88bfa); }
-.refine-model-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.refine-model-name { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--workspace-text, #dadada); }
-.refine-model-name em { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; color: #1a1033; background: var(--workspace-accent, #a88bfa); }
-.refine-model-meta { font-size: 12px; line-height: 1.4; color: var(--workspace-muted, #999); }
 
 /* Done: the refined text is already in the note; a small bar offers Revert. */
 .refine-done { z-index: 6; padding: 4px 4px 4px 12px; }

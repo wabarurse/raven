@@ -13,7 +13,7 @@ import type { RefineModel } from '@notes-engine/refine'
 export type SqlParam = string | number | null
 export type DeepLink = { kind: 'connected'; application: string }
 export type ExportPdfResult = { ok: boolean; canceled?: boolean; path?: string; error?: string }
-export type AppConfig = { testApiBaseUrl?: string | null; headless?: boolean; selfTest?: boolean; /** Installed memory in GB (0/absent = unknown). */ memoryGb?: number }
+export type AppConfig = { testApiBaseUrl?: string | null; headless?: boolean; selfTest?: boolean }
 
 export type Bridge = {
   config: () => Promise<AppConfig>
