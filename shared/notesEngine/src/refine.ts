@@ -35,6 +35,9 @@ export function lazyModel(get: () => RefineModel): RefineModel {
 export const REFINE_MODEL_NAME = 'Gemma 2 2B'
 export const REFINE_MODEL_SIZE = '1.5 GB'
 
+/** A highlighted piece shorter than this gives the model too little: it invents a document around it. */
+export const REFINE_MIN_SELECTION = 40
+
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
@@ -58,8 +61,18 @@ const MARKDOWN_RULES = `Markdown you can use:
 - \`code\` for code, file names and commands
 - [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
 
-function instructions(part: number, parts: number): string {
-  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling and grammar. Use only what is in the notes.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
+function instructions(part: number, parts: number, selection: boolean): string {
+  if (selection) {
+    return `Organize this highlighted piece of a note into clean, easy-to-read Markdown. Group related ideas, structure them however works best, and fix spelling. Use only what is in the text. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase. It is part of a longer note, so do not add headings — bullets, numbered lists, to-dos and short paragraphs only.
+
+${MARKDOWN_RULES}
+
+Reply with only the Markdown.
+
+Text:
+`
+  }
+  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
 
 ${MARKDOWN_RULES}
 
@@ -69,8 +82,8 @@ Notes:
 `
 }
 
-export function refineMessages(text: string, part = 1, parts = 1): ChatMessage[] {
-  return [{ role: 'user', content: instructions(part, parts) + text }]
+export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
+  return [{ role: 'user', content: instructions(part, parts, selection) + text }]
 }
 
 export type RefineSegment = { kind: 'text' | 'verbatim'; text: string }
@@ -243,6 +256,30 @@ function dropEmptyHeadings(lines: string[]): string[] {
   return kept
 }
 
+/**
+ * The author writes in lowercase, so the model's "Things That Help" reads as
+ * someone else's note. Any word the model capitalized that the author only
+ * ever wrote in lowercase goes back to lowercase; names they did capitalize
+ * (Dana, Slack) and words they never wrote are left alone. Only for notes
+ * written in lowercase to begin with.
+ */
+export function restoreCasing(markdown: string, source: string): string {
+  const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
+  const sourceWords = words(source)
+  const first = sourceWords[0]
+  if (sourceWords.length < 6 || !first) return markdown
+  // A note written in sentence case (it starts with a capital, or capitals are common) is left alone.
+  if (first[0] !== first[0].toLowerCase()) return markdown
+  const capitalized = sourceWords.filter((w) => w[0] !== w[0].toLowerCase())
+  if (capitalized.length > sourceWords.length * 0.25) return markdown
+  const lower = new Set(sourceWords.filter((w) => w[0] === w[0].toLowerCase()).map((w) => w.toLowerCase()))
+  for (const w of capitalized) lower.delete(w.toLowerCase())
+  return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => (word[0] !== word[0].toLowerCase() && lower.has(word.toLowerCase()) ? word[0].toLowerCase() + word.slice(1) : word))
+}
+
+/** Block markdown (a list, heading, quote, table) has to start its own line, or it reads as part of the line before. */
+export const startsBlock = (markdown: string) => /^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||---)/.test(markdown)
+
 /** Headings, lists or a table — something that makes the note scannable. */
 export const hasStructure = (markdown: string) => /^(#{2,6} |\s*[-*+] |\s*\d+\. |\|)/m.test(markdown)
 
@@ -338,12 +375,13 @@ const RETRY_COVERAGE = REFINE_MIN_COVERAGE
  * One chunk through the model. Small models vary run to run, so an answer with
  * no structure, missing content, an echo of the note or invented content gets
  * one more try at a higher temperature, and the better of the two is kept.
+ * Only the first try is streamed to the screen.
  */
 async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
-  const attempt = async (temperature: number) => {
+  const attempt = async (temperature: number, show = true) => {
     let streamed = ''
-    const reply = await model.complete(messages, (delta) => { streamed += delta; onText(polishMarkdown(cleanModelOutput(streamed, title), text)) }, signal, { temperature })
-    const output = polishMarkdown(cleanModelOutput(reply, title), text)
+    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), text), text)) }, signal, { temperature })
+    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text), text)
     const report = refineReport(text, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
@@ -352,24 +390,31 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
   }
   const first = await attempt(0.2)
   if (first.structured && !first.echo && !first.invented && first.coverage >= RETRY_COVERAGE) return first.output
-  const second = await attempt(0.6)
+  // The second try is not streamed: the first answer stays on screen, so the text is not written out twice.
+  const second = await attempt(0.6, false)
   const best = second.score > first.score ? second : first
-  onText(best.output)
-  return best.output
+  // Both tries made things up (a short selection invites a whole invented document): keep what the author wrote.
+  const output = first.invented && second.invented ? text : best.output
+  onText(output)
+  return output
 }
 
 /** Run the whole note through the model, reporting the growing result after every token. */
-export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; signal: AbortSignal; onOutput: (text: string) => void }): Promise<string> {
+export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
   const parts = segments.filter((s) => s.kind === 'text').length
   const done: string[] = []
   let part = 0
+  let kept = 0
   for (const segment of segments) {
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput(done.join('\n\n')); continue }
     part++
-    const messages = refineMessages(segment.text, part, parts)
-    done.push(await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput([...done, text].filter(Boolean).join('\n\n'))))
+    const messages = refineMessages(segment.text, part, parts, options.selection)
+    const output = await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput([...done, text].filter(Boolean).join('\n\n')))
+    if (output === segment.text) kept++
+    done.push(output)
   }
+  if (parts > 0 && kept === parts) throw new Error('Refine kept making things up, so the text is unchanged. Try a longer piece of text.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
   options.onOutput(result)
   return result
@@ -381,8 +426,8 @@ export type RefineState =
   | { phase: 'refining'; output: string }
   /** Finished; written into the note the next time it is on screen. */
   | { phase: 'review'; output: string; report: RefineReport }
-  /** Written into the note; `before` is what Revert puts back. */
-  | { phase: 'applied'; before: string; report: RefineReport }
+  /** Written into the note; Revert puts `before` back over `range`. */
+  | { phase: 'applied'; before: string; range: RefineRange; report: RefineReport }
   | { phase: 'error'; message: string }
 
 /**
@@ -390,7 +435,10 @@ export type RefineState =
  * going while you work elsewhere; the result lands in the note as soon as the
  * note is on screen (no Keep step), with Revert available until dismissed.
  */
-export type RefineJob = { noteId: string; title: string; source: string; state: RefineState }
+/** The part of the note being refined: a highlighted range, or the whole note. */
+export type RefineRange = { from: number; to: number }
+
+export type RefineJob = { noteId: string; title: string; source: string; range?: RefineRange; state: RefineState }
 
 export type ModelStatus =
   | { state: 'checking' }
@@ -470,16 +518,16 @@ export class RefineManager {
   }
 
   /** Queue a refine of this note's text. A note already refining (or awaiting review) is left alone. */
-  refine(noteId: string, source: string, title = ''): void {
+  refine(noteId: string, source: string, title = '', range?: RefineRange): void {
     if (this.snapshot.jobs[noteId]) return
-    this.setJob({ noteId, title, source, state: { phase: 'queued' } })
+    this.setJob({ noteId, title, source, range, state: { phase: 'queued' } })
     void this.pump()
   }
 
   /** The finished refine was written into the note; remember what it replaced for Revert. */
-  applied(noteId: string, before: string): void {
+  applied(noteId: string, before: string, range: RefineRange): void {
     const job = this.snapshot.jobs[noteId]
-    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, report: job.state.report } })
+    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, range, report: job.state.report } })
   }
 
   /** Cancel a note's refine, or close its review/error. The note is untouched either way. */
@@ -527,7 +575,7 @@ export class RefineManager {
       }
       if (!live()) return
       update({ phase: 'refining', output: '' })
-      const output = await refineMarkdown(this.model, job.source, { title: job.title, signal: abort.signal, onOutput: (text) => update({ phase: 'refining', output: text }) })
+      const output = await refineMarkdown(this.model, job.source, { title: job.title, selection: !!job.range, signal: abort.signal, onOutput: (text) => update({ phase: 'refining', output: text }) })
       update({ phase: 'review', output, report: refineReport(job.source, output) })
     } catch (error) {
       update({ phase: 'error', message: message(error) })

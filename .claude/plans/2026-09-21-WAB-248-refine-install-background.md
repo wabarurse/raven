@@ -87,3 +87,17 @@ beside the 2B, recommended per device. After the prompt, separator and blank-lin
 found the 2B good enough and asked for one model again: the picker, the memory detection (preload /
 Rust AppConfig) and per-spec model API were reverted (ebd000d). webLlmModel deletes a leftover 9B
 download (`RETIRED_MODEL_IDS`) once the 2B has loaded.
+
+## Selection refine, lowercase, one animation (2026-09-23)
+- **Why the animation ran twice**: a failed guard (no structure / lost content / echo / invented)
+  triggers the second try, which streamed from empty again. The retry is no longer streamed — the
+  first answer stays on screen until the better one replaces it.
+- **Highlighted text**: a selection refines on its own (`RefineJob.range`), with its own prompt
+  ("part of a longer note, do not add headings"), and is written back over that range; Revert puts
+  the selection back (a whole-note refine still reverts the whole note). Two guards came from real
+  runs: a selection under `REFINE_MIN_SELECTION` (40 chars) is refused — a 24-char fragment made
+  Gemma invent a whole meeting agenda — and when both tries invent, the text is left as it was and
+  the job errors instead of pasting nonsense. Block markdown inserted mid-line gets its own line.
+- **Capitalization**: the prompt asks it to keep the author's casing, and `restoreCasing` puts back
+  any word the model capitalized that the author only ever wrote in lowercase (names they did
+  capitalize are kept). Notes already written in sentence case are left alone.

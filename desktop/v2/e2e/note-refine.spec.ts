@@ -12,6 +12,7 @@ declare global {
   interface Window {
     __releaseLoad?: () => void
     __refineTemperatures?: (number | undefined)[]
+    __refinePrompt?: string
   }
 }
 
@@ -30,6 +31,7 @@ async function scriptModel(page: Page, script: Script) {
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
     window.__refineTemperatures = []
+    window.__refinePrompt = ''
     ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
       isInstalled: async () => installed,
       remove: async () => setInstalled(false),
@@ -42,6 +44,7 @@ async function scriptModel(page: Page, script: Script) {
       },
       async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
         window.__refineTemperatures!.push(options?.temperature)
+        window.__refinePrompt = (_messages as { content: string }[])[0].content
         const text = replies.shift() ?? ''
         for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 15)) }
         return text
@@ -56,7 +59,8 @@ const B = '24824824-8248-4248-8248-24824824824b'
 const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
 // What lands in the note: polishMarkdown puts a separator between the main sections and drops the blank lines.
-const kept = '## Roadmap meeting with Sam\n- We need to ship **sync** first.\n---\n## To do\n- [ ] Ask Jess about settings.\n'
+// (lowercase notes stay lowercase: restoreCasing puts back the author's casing)
+const kept = '## roadmap meeting with sam\n- We need to ship **sync** first.\n---\n## To do\n- [ ] ask jess about settings.\n'
 
 test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
   const { page } = app
@@ -136,7 +140,7 @@ test('an unformatted first answer gets a second try; the structured one lands in
   const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
   const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
-  const structuredKept = '## Market\n- Went to the market and bought apples and pears.\n---\n## Party\n- Called Mom about the party on Saturday; we decided on the park near her place.\n'
+  const structuredKept = '## market\n- went to the market and bought apples and pears.\n---\n## party\n- called mom about the party on saturday; we decided on the park near her place.\n'
   await seedNotes(app, [[A, 'Saturday', blob]])
   await scriptModel(page, { installed: true, replies: [plain, structured], gateLoad: false })
 
@@ -154,6 +158,35 @@ test('an unformatted first answer gets a second try; the structured one lands in
   await done.getByRole('button', { name: 'Revert' }).click()
   await expect(done).toHaveCount(0)
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structuredKept)
+
+  expect(app.errors, app.errors.join('\n')).toEqual([])
+})
+
+test('highlighted text refines on its own; the rest of the note is untouched', async () => {
+  const { page } = app
+  const list = 'milk eggs bread and also call the dentist tomorrow about the appointment'
+  const refinedList = '- milk\n- eggs\n- bread\n- [ ] call the dentist tomorrow about the appointment'
+  await seedNotes(app, [[A, 'Errands', 'keep this line\n' + list]])
+  await scriptModel(page, { installed: true, replies: [refinedList], gateLoad: false })
+
+  await page.getByRole('button', { name: 'Errands', exact: true }).first().click()
+  const editor = page.locator('.cm-content').first()
+  await expect(editor).toContainText('milk eggs bread')
+  // Highlight the last line only.
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.press('Shift+Home')
+  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+
+  const done = page.getByRole('group', { name: 'Refined' })
+  await expect(done).toBeVisible()
+  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + refinedList)
+  // Only the highlighted text went to the model.
+  expect(await page.evaluate(() => window.__refinePrompt)).toContain(list)
+  expect(await page.evaluate(() => window.__refinePrompt)).not.toContain('keep this line')
+
+  await done.getByRole('button', { name: 'Revert' }).click()
+  await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + list)
 
   expect(app.errors, app.errors.join('\n')).toEqual([])
 })

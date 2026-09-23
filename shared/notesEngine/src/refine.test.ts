@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
 function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
@@ -98,6 +98,12 @@ describe('refineMarkdown', () => {
     expect(model.prompts[0].endsWith('ship teh sync rewrite')).toBe(true)
   })
 
+  it('tells the model a highlighted excerpt gets no headings', () => {
+    const prompt = refineMessages('x', 1, 1, true)[0].content
+    expect(prompt).toMatch(/highlighted piece of a note/)
+    expect(prompt).toMatch(/do not add headings/)
+  })
+
   it('asks for organized Markdown, lists the Markdown it can use, nothing added', () => {
     const prompt = refineMessages('x')[0].content
     expect(prompt).toMatch(/Organize these notes into a well-structured, easy-to-read Markdown document/)
@@ -155,14 +161,32 @@ describe('polishMarkdown', () => {
   })
 })
 
+describe('restoreCasing', () => {
+  const note = 'things that help: walking in the morning without my phone, and talking to dana about slack at night'
+  it('puts back the lowercase the author writes in, keeping the names they capitalized', () => {
+    const note2 = note + ', and Jess said the same'
+    expect(restoreCasing('## Things That Help\n- Walking in the morning without my phone\n- Talking to Dana about Slack, like Jess said', note2))
+      .toBe('## things that help\n- walking in the morning without my phone\n- talking to dana about slack, like Jess said')
+  })
+
+  it('leaves a note that is already written in sentence case alone', () => {
+    const proper = 'Met with Sam about the roadmap. We need to ship sync first, then mobile follows.'
+    expect(restoreCasing('## Roadmap\n- Met with Sam about the roadmap.', proper)).toBe('## Roadmap\n- Met with Sam about the roadmap.')
+  })
+})
+
 describe('refineMarkdown retries', () => {
   const rough = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park'
-  it('asks again when the answer has no structure, and keeps the better one', async () => {
+  it('asks again when the answer has no structure, and keeps the better one — without streaming the second try', async () => {
     const model = scriptedModel(['Went to the market and bought apples and pears.', '## Market\n- Bought apples and pears.\n\n## Party\n- Called Mom about the party on Saturday; we decided on the park.'])
-    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
+    const streamed: string[] = []
+    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: (text) => streamed.push(text) })
+    // The first answer streams in; the second only appears once it has won (no second write-out on screen).
+    // Every frame showing the second answer is the whole thing — it was never typed out.
+    expect(streamed.filter((text) => text.includes('## market')).every((text) => text.trim() === result.trim())).toBe(true)
     expect(model.prompts).toHaveLength(2)
     expect(model.temperatures).toEqual([0.2, 0.6])
-    expect(result).toContain('## Party')
+    expect(result).toContain('## party')
   })
 
   it('asks again when the answer only echoes the rough notes under a heading', async () => {
@@ -171,7 +195,7 @@ describe('refineMarkdown retries', () => {
     expect(copiedShare(rough, echo)).toBe(1)
     const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.prompts).toHaveLength(2)
-    expect(result).toContain('## Party')
+    expect(result).toContain('## party')
   })
 
   it('asks again when the answer fills in a template instead of organizing', async () => {
@@ -180,6 +204,15 @@ describe('refineMarkdown retries', () => {
     const result = await refineMarkdown(model, note, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.prompts).toHaveLength(2)
     expect(result).not.toContain('[Insert')
+  })
+
+  it('leaves the text alone when both tries invent a document around it', async () => {
+    const fragment = 'and talk to dana about shortening the all hands to 45 min'
+    const invented = '## Agenda\n> The all hands is 45 minutes.\n## Topics\n' + '- Review of Q2 performance and the sales figures for the team.\n'.repeat(6)
+    const model = scriptedModel([invented, invented])
+    await expect(refineMarkdown(model, fragment, { signal: new AbortController().signal, onOutput: () => {} }))
+      .rejects.toThrow(/kept making things up/)
+    expect(model.prompts).toHaveLength(2)
   })
 
   it('keeps a structured first answer that kept the content', async () => {
@@ -230,8 +263,8 @@ describe('RefineManager', () => {
     await until(() => manager.job('a')?.state.phase === 'review')
     expect(phases).toEqual(['queued', 'loading', 'refining', 'review'])
     expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- Received the notes.\n', report: { missing: [], coverage: 1 } } })
-    manager.applied('a', 'recieved the notes')
-    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes' })
+    manager.applied('a', 'recieved the notes', { from: 0, to: 21 })
+    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes', range: { from: 0, to: 21 } })
     manager.dismiss('a')
     expect(manager.job('a')).toBeUndefined()
   })
