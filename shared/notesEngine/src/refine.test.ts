@@ -162,16 +162,24 @@ describe('polishMarkdown', () => {
 })
 
 describe('restoreCasing', () => {
-  const note = 'things that help: walking in the morning without my phone, and talking to dana about slack at night'
-  it('puts back the lowercase the author writes in, keeping the names they capitalized', () => {
-    const note2 = note + ', and Jess said the same'
-    expect(restoreCasing('## Things That Help\n- Walking in the morning without my phone\n- Talking to Dana about Slack, like Jess said', note2))
-      .toBe('## things that help\n- walking in the morning without my phone\n- talking to dana about slack, like Jess said')
+  const note = 'things that help: walking in the morning without my phone. talking to dana about slack at night. and export the PDF on friday'
+  it('lowercases what the model capitalized, including headings it invented', () => {
+    expect(restoreCasing('## Things That Help\n### Action Items\n- Walking in the morning without my phone', note))
+      .toBe('## things that help\n### action items\n- walking in the morning without my phone')
+  })
+
+  it('keeps the names the author capitalized and acronyms', () => {
+    expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
+      .toBe('- talking to Dana about slack\n- export the PDF')
   })
 
   it('leaves a note that is already written in sentence case alone', () => {
-    const proper = 'Met with Sam about the roadmap. We need to ship sync first, then mobile follows.'
+    const proper = 'Met with Sam about the roadmap. We need to ship sync first. Mobile follows after that.'
     expect(restoreCasing('## Roadmap\n- Met with Sam about the roadmap.', proper)).toBe('## Roadmap\n- Met with Sam about the roadmap.')
+  })
+
+  it('reads the style from how sentences start, not from the first word', () => {
+    expect(restoreCasing('## Notes', 'Dana said this: ' + note)).toBe('## notes')
   })
 })
 

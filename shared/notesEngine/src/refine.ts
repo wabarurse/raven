@@ -257,24 +257,29 @@ function dropEmptyHeadings(lines: string[]): string[] {
 }
 
 /**
- * The author writes in lowercase, so the model's "Things That Help" reads as
- * someone else's note. Any word the model capitalized that the author only
- * ever wrote in lowercase goes back to lowercase; names they did capitalize
- * (Dana, Slack) and words they never wrote are left alone. Only for notes
- * written in lowercase to begin with.
+ * The author writes in lowercase, so the model's "Things That Help" and its
+ * invented "## Action Items" read as someone else's note. When the note is
+ * written in lowercase — most of its sentences start with one — every
+ * capitalized word in the answer goes back to lowercase, except the ones the
+ * author capitalized themselves (Dana, Slack) and acronyms (PDF, SOC2).
  */
 export function restoreCasing(markdown: string, source: string): string {
   const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
   const sourceWords = words(source)
-  const first = sourceWords[0]
-  if (sourceWords.length < 6 || !first) return markdown
-  // A note written in sentence case (it starts with a capital, or capitals are common) is left alone.
-  if (first[0] !== first[0].toLowerCase()) return markdown
-  const capitalized = sourceWords.filter((w) => w[0] !== w[0].toLowerCase())
-  if (capitalized.length > sourceWords.length * 0.25) return markdown
-  const lower = new Set(sourceWords.filter((w) => w[0] === w[0].toLowerCase()).map((w) => w.toLowerCase()))
-  for (const w of capitalized) lower.delete(w.toLowerCase())
-  return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => (word[0] !== word[0].toLowerCase() && lower.has(word.toLowerCase()) ? word[0].toLowerCase() + word.slice(1) : word))
+  if (sourceWords.length < 6 || !lowercaseStyle(source)) return markdown
+  const asWritten = new Set(sourceWords.filter((word) => word[0] !== word[0].toLowerCase()).map((word) => word.toLowerCase()))
+  return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => {
+    const acronym = word.length > 1 && word === word.toUpperCase()
+    if (word[0] === word[0].toLowerCase() || acronym || asWritten.has(word.toLowerCase())) return word
+    return word[0].toLowerCase() + word.slice(1)
+  })
+}
+
+/** Does the author write in lowercase? Most of their sentences start with a lowercase letter. */
+function lowercaseStyle(source: string): boolean {
+  const starts = source.split(/(?:[.!?]\s+|\n+)/).map((sentence) => sentence.trim().match(/[\p{L}]/u)?.[0]).filter((letter): letter is string => !!letter)
+  if (!starts.length) return false
+  return starts.filter((letter) => letter === letter.toLowerCase()).length >= starts.length / 2
 }
 
 /** Block markdown (a list, heading, quote, table) has to start its own line, or it reads as part of the line before. */
