@@ -79,9 +79,11 @@ export function NoteScreen() {
     // ✦ on a running refine cancels it; on a finished one it refines again.
     const existing = refineManager.job(id)
     if (existing) { refineManager.dismiss(id); if (existing.state.phase !== 'applied') return }
-    // Highlighted text refines on its own; otherwise the whole note.
+    // Highlighted text refines on its own; otherwise the whole note. The highlight grows to whole
+    // lines, so a half-sentence never goes to the model on its own.
     const selection = handle.view.state.selection.main
-    const range = selection.empty ? undefined : { from: selection.from, to: selection.to }
+    const doc = handle.view.state.doc
+    const range = selection.empty ? undefined : { from: doc.lineAt(selection.from).from, to: doc.lineAt(selection.to).to }
     await (secondary ? splitFlush.current() : flush.current())
     const source = range ? handle.view.state.sliceDoc(range.from, range.to) : handle.view.state.doc.toString()
     if (!source.trim()) { setError('Write something first — Refine organizes the text already in the note.'); return }

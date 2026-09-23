@@ -157,3 +157,17 @@ Gotcha (the one that kept the capitals): a note that has been refined before is 
 sentence-initial capitals, and treating those as "how the author writes this word" protected every
 one of them. A capital only counts as the author's when it appears mid-sentence (Dana, Slack);
 `sourceWordsInContext` tracks that per line, skipping list/heading/quote markers.
+
+### Highlighted text (2026-09-23, second pass)
+Refining a selection often did nothing but add a title. Measured three selections, two runs each:
+asking the model to "organize this piece" left it as one paragraph (sometimes with a heading on
+top, sometimes the paragraph verbatim), while asking it to **break the piece into its separate
+points, one bullet each** restructured every time and kept the most detail (0.77–0.95 words kept,
+no headings, nothing invented). A "one bullet per point, bold the key terms" variant invented
+placeholders ("[group name]", "[date]"), so the plain wording won.
+- Selections get that prompt (no Markdown cheat sheet: bullets are all they may use).
+- `polishMarkdown(…, selection)` turns any heading the model still writes into bold text, and stops
+  promoting bold/"Label:" lines into headings inside a selection.
+- The highlight grows to whole lines before it is sent (`doc.lineAt`), so a half-sentence never
+  goes on its own — a wrapped line highlighted with Shift+Home used to send "scores. i think we
+  can…" and came back as nonsense to-dos.

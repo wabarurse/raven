@@ -60,12 +60,20 @@ const SHORT_TEXT_CHARS = 400
 // casing, separators, stray links and invented padding are fixed afterwards by
 // restoreCasing / polishMarkdown / refineChunk's retry, not by asking.
 function instructions(part: number, parts: number, selection: boolean, short: boolean): string {
-  const what = selection
-    ? 'Organize this highlighted piece of a note into clean, easy-to-read Markdown. It sits inside a longer note, so do not add headings.'
-    : 'Organize these notes into a well-structured, easy-to-read Markdown document.'
+  // A highlighted piece sits inside a note, so it gets bullets, never headings. Asking it to
+  // "organize" the piece left it as one paragraph (or a paragraph with a title on top); asking it
+  // to break the piece into its points restructures every time — measured on three selections.
+  if (selection) {
+    return `Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.
+
+Reply with only the Markdown.
+
+Text:
+`
+  }
   const rest = parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''
   const brief = short ? ' The notes are short, so keep your answer about as short: do not expand them.' : ''
-  return `${what} Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes.${brief}${rest}
+  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes.${brief}${rest}
 
 ${MARKDOWN_RULES}
 
@@ -162,11 +170,11 @@ const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 /**
  * Make the model's markdown consistent: a line that is only bold text is a
  * heading it did not mark as one, so is a short "Label:" line right above a
- * list, a `---` separator goes between main (`## `) sections, `*`/`+` bullets become `-`, a `# ` title
+ * list, a `---` separator goes between main (`## `) sections (none inside a selection), `*`/`+` bullets become `-`, a `# ` title
  * (the note already has one) steps down to `## `, empty headings go, and a
  * [[wiki link]] the author never wrote is unwrapped to plain text.
  */
-export function polishMarkdown(markdown: string, source = ''): string {
+export function polishMarkdown(markdown: string, source = '', selection = false): string {
   const sourceHasH1 = /^# /m.test(source)
   let seenH2 = false
   const lines: string[] = []
@@ -185,9 +193,13 @@ export function polishMarkdown(markdown: string, source = ''): string {
       if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
       line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
       if (/^#{1,6} /.test(line)) line = line.replace(/\s*:$/, '')
+      // A heading inside a highlighted piece would cut the note in half: keep the words, drop the rank.
+      if (selection && /^#{1,6} /.test(line)) line = '**' + line.replace(/^#{1,6}\s+/, '') + '**'
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
-      const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
-      const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
+      // A bold-only or "Label:" line is a heading the model did not mark as one — but not inside a
+      // selection, which gets no headings at all.
+      const label = !selection && /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
+      const bold = selection ? null : line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
       if (bold) line = (seenH2 ? '### ' : '## ') + bold[1].replace(/:$/, '').trim()
       if (/^## /.test(line)) {
         // A separator between main sections (blank lines around it, or "---" under text is a setext heading).
@@ -424,11 +436,11 @@ const RETRY_COVERAGE = 0.75
  * one more try at a higher temperature, and the better of the two is kept.
  * Only the first try is streamed to the screen.
  */
-async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, style: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, style: boolean, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
   const attempt = async (temperature: number, show = true) => {
     let streamed = ''
-    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), text), text, style)) }, signal, { temperature })
-    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text), text, style)
+    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), text, selection), text, style)) }, signal, { temperature })
+    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text, selection), text, style)
     const report = refineReport(text, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
@@ -459,7 +471,7 @@ export async function refineMarkdown(model: RefineModel, source: string, options
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
     const messages = refineMessages(segment.text, part, parts, options.selection)
-    const output = await refineChunk(model, segment.text, messages, options.title, style, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
+    const output = await refineChunk(model, segment.text, messages, options.title, style, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
     if (output === segment.text) kept++
     done.push(output)
   }

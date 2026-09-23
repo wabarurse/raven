@@ -100,10 +100,10 @@ describe('refineMarkdown', () => {
     expect(model.prompts[0].endsWith('ship teh sync rewrite')).toBe(true)
   })
 
-  it('tells the model a highlighted excerpt gets no headings', () => {
+  it('tells the model to break a highlighted excerpt into bullets, with no headings', () => {
     const prompt = refineMessages('x', 1, 1, true)[0].content
-    expect(prompt).toMatch(/highlighted piece of a note/)
-    expect(prompt).toMatch(/do not add headings/)
+    expect(prompt).toMatch(/Break this piece of a note into its separate points/)
+    expect(prompt).toMatch(/Do not write a heading/)
   })
 
   it('asks for organized Markdown, lists the Markdown it can use, nothing added', () => {
@@ -145,6 +145,11 @@ describe('polishMarkdown', () => {
     const model = '## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote.'
     // Between paragraphs, and before a paragraph that would otherwise join a list, table or quote — nowhere else.
     expect(polishMarkdown(model)).toBe('## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote.')
+  })
+
+  it('turns a heading inside a highlighted piece into bold text', () => {
+    expect(polishMarkdown('## offsite planning\n- book flights', 'for the offsite: book flights', true)).toBe('**offsite planning**\n- book flights')
+    expect(polishMarkdown('## offsite planning\n- book flights', 'for the offsite: book flights')).toBe('## offsite planning\n- book flights')
   })
 
   it('drops empty list items the model leaves behind', () => {
