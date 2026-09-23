@@ -152,3 +152,8 @@ From a real note that mixed rough text, already-refined capitalized lines, ids a
 - The prompt was getting long. Measured compact vs long on 4 notes × 2 runs: 0.87 vs 0.91 words
   kept, same invention rate — so the rules are now one line and the capitalization clause is gone
   (restoreCasing does it). 537 characters, down from ~1100.
+
+Gotcha (the one that kept the capitals): a note that has been refined before is full of
+sentence-initial capitals, and treating those as "how the author writes this word" protected every
+one of them. A capital only counts as the author's when it appears mid-sentence (Dana, Slack);
+`sourceWordsInContext` tracks that per line, skipping list/heading/quote markers.

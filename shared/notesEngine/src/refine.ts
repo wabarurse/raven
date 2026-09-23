@@ -266,9 +266,17 @@ export function restoreCasing(markdown: string, source: string, style = lowercas
   const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
   const sourceWords = words(source)
   if (sourceWords.length < 6) return markdown
-  // How the author writes each word (their first spelling of it wins: "jev", not the model's "jEv").
+  // How the author writes each word (their first spelling wins: "jev", not the model's "jEv").
+  // A capital at the start of a sentence is not proof they capitalize that word — notes that were
+  // refined before are full of those — so those spellings only count if nothing else is known.
   const asWritten = new Map<string, string>()
-  for (const word of sourceWords) if (!asWritten.has(word.toLowerCase())) asWritten.set(word.toLowerCase(), word)
+  for (const [word, sentenceStart] of sourceWordsInContext(source)) {
+    const key = word.toLowerCase()
+    const capital = word[0] !== word[0].toLowerCase()
+    if (capital && sentenceStart && !asWritten.has(key)) continue // wait for a better example
+    if (!asWritten.has(key) || (capital && !sentenceStart)) asWritten.set(key, word)
+  }
+  for (const word of sourceWords) if (!asWritten.has(word.toLowerCase())) asWritten.set(word.toLowerCase(), word.toLowerCase())
   const sentenceCase = (word: string) => word[0].toUpperCase() + word.slice(1)
   return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => {
     const mine = asWritten.get(word.toLowerCase())
@@ -283,6 +291,18 @@ export function restoreCasing(markdown: string, source: string, style = lowercas
     const acronym = word.length > 1 && word === word.toUpperCase()
     return acronym || word[0] === word[0].toLowerCase() ? word : word[0].toLowerCase() + word.slice(1)
   })
+}
+
+/** Every word of the note, with whether it starts a sentence (or a list item, heading, line). */
+function* sourceWordsInContext(source: string): Generator<[word: string, sentenceStart: boolean]> {
+  for (const line of source.split('\n')) {
+    const body = line.replace(/^\s*(?:[-*+]\s+(?:\[[ x]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*)?/, '')
+    let start = true
+    for (const match of body.matchAll(/([\p{L}][\p{L}\p{N}']*)([^\p{L}\p{N}]*)/gu)) {
+      yield [match[1], start]
+      start = /[.!?:]/.test(match[2] ?? '')
+    }
+  }
 }
 
 /** Does the author write in lowercase? Most of their sentences start with a lowercase letter. */

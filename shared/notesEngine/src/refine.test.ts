@@ -188,6 +188,13 @@ describe('restoreCasing', () => {
     expect(restoreCasing('## jEv\n- JEV is a new model for the V3 agent', note)).toBe('## jev\n- jev is a new model for the v3 agent')
   })
 
+  it('does not treat capitals from an earlier refine as the author\'s style', () => {
+    // A note that was refined before is full of sentence-initial capitals; they are not proof of anything.
+    const note = 'daytona isnt soc2 compliant, we need to move the evals and workflows.\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.\ntalked to Dana about it'
+    expect(restoreCasing('## Moving Hosts\n- All of it needs to move. This is tracked in PHO-17648. Talked to Dana.', note))
+      .toBe('## moving hosts\n- all of it needs to move. this is tracked in PHO-17648. talked to Dana.')
+  })
+
   it('keeps the names the author capitalized and acronyms', () => {
     expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
       .toBe('- talking to Dana about slack\n- export the PDF')
