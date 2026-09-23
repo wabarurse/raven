@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, lowercaseStyle, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
 function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
@@ -79,6 +79,8 @@ describe('refineReport', () => {
     expect(good.coverage).toBe(1)
     const lossy = refineReport(original, '- Received feedback.')
     expect(lossy.missing).toEqual(expect.arrayContaining(['[[Graph perf]]', 'https://x.dev/a', '15', '#money']))
+    // Keys and ids are worth flagging when a refine drops them.
+    expect(refineReport('my key vcp_0YbNOalXtsiDplth and prj_TsNxKPwjBtIILg0', 'nothing here').missing).toEqual(expect.arrayContaining(['vcp_0YbNOalXtsiDplth', 'prj_TsNxKPwjBtIILg0']))
     expect(lossy.coverage).toBeLessThan(0.5)
   })
 })
@@ -108,10 +110,11 @@ describe('refineMarkdown', () => {
     const prompt = refineMessages('x')[0].content
     expect(prompt).toMatch(/Organize these notes into a well-structured, easy-to-read Markdown document/)
     expect(prompt).toMatch(/Markdown you can use:/)
+    expect(prompt.length).toBeLessThan(600) // a small model drowns in rules
     expect(prompt).toMatch(/Use only what is in the notes/)
     // A one-liner gets an extra line, or the model turns it into an essay.
-    expect(prompt).toMatch(/Keep your answer about as short/)
-    expect(refineMessages('x'.repeat(500))[0].content).not.toMatch(/Keep your answer about as short/)
+    expect(prompt).toMatch(/keep your answer about as short/)
+    expect(refineMessages('x'.repeat(500))[0].content).not.toMatch(/keep your answer about as short/)
   })
 })
 
@@ -157,6 +160,11 @@ describe('polishMarkdown', () => {
     expect(polishMarkdown('## Things that help:\n- walking')).toBe('## Things that help\n- walking')
   })
 
+  it('unwraps a [text](url) link the model invented, keeping the words', () => {
+    expect(polishMarkdown('- tracked in [PHO-17648](https://linear.app/made/up)', 'tracked in PHO-17648')).toBe('- tracked in PHO-17648')
+    expect(polishMarkdown('- see [the plan](https://x.dev/a)', 'see the plan https://x.dev/a')).toBe('- see [the plan](https://x.dev/a)')
+  })
+
   it('keeps wiki links the author wrote and leaves code blocks alone', () => {
     expect(polishMarkdown('- see [[Graph perf]]\n```\n**not a heading**\n```', 'see [[Graph perf]]')).toBe('- see [[Graph perf]]\n```\n**not a heading**\n```')
   })
@@ -175,6 +183,11 @@ describe('restoreCasing', () => {
       .toBe('## things that help\n### action items\n- walking in the morning without my phone')
   })
 
+  it("puts back the author's own spelling of a word the model re-cased", () => {
+    const note = 'jev is a new classification model. i think we can use jev in the v3 agent. first we need more evals'
+    expect(restoreCasing('## jEv\n- JEV is a new model for the V3 agent', note)).toBe('## jev\n- jev is a new model for the v3 agent')
+  })
+
   it('keeps the names the author capitalized and acronyms', () => {
     expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
       .toBe('- talking to Dana about slack\n- export the PDF')
@@ -187,6 +200,13 @@ describe('restoreCasing', () => {
 
   it('reads the style from how sentences start, not from the first word', () => {
     expect(restoreCasing('## Notes', 'Dana said this: ' + note)).toBe('## notes')
+  })
+
+  it('takes the style from the whole note, so an already-refined chunk does not flip it', () => {
+    const wholeNote = note + '\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    const refinedChunk = '- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    expect(restoreCasing('## Action Items', refinedChunk)).toBe('## Action Items') // the chunk alone reads as sentence case
+    expect(restoreCasing('## Action Items', refinedChunk, lowercaseStyle(wholeNote))).toBe('## action items')
   })
 })
 
@@ -245,8 +265,8 @@ describe('inventedContent', () => {
     expect(inventedContent('see [[Graph perf]] and [link](https://x.dev)', '- See [[Graph perf]] and [link](https://x.dev)')).toBe(false)
   })
 
-  it('flags a link the author never wrote', () => {
-    expect(inventedContent('idea: a weekly review note', '- [weekly review note](https://www.example.com/weekly)')).toBe(true)
+  it('flags a bare link the author never wrote', () => {
+    expect(inventedContent('idea: a weekly review note', '- see https://www.example.com/weekly')).toBe(true)
     expect(inventedContent('see https://x.dev/a for the plan', '- See https://x.dev/a for the plan')).toBe(false)
   })
 

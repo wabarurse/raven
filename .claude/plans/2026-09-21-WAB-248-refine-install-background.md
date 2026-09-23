@@ -136,3 +136,19 @@ Gotcha: an echo must stay a retry trigger, never a reason to drop an answer — 
 keeps much of the wording, so `best.echo` as a bail-out left 3 of 4 real notes unrefined.
 Gotcha for testing: read the note from SQLite with `expect.poll`, not a fixed wait — the editor
 saves a beat after the refine lands, and a 500 ms read reports "unchanged" for a note that did change.
+
+### Mixed notes, and a prompt that fits the model (2026-09-23)
+From a real note that mixed rough text, already-refined capitalized lines, ids and API keys:
+- The casing style is decided once for the whole note, not per chunk — a chunk of previously
+  refined text read as sentence case and kept the capitals.
+- `restoreCasing` now maps each word to the author's own spelling (their "jev" beats the model's
+  "jEv"). In a sentence-case note only odd casing is corrected, since a capital at a sentence
+  start is the author's.
+- `polishMarkdown` unwraps a `[text](url)` link whose URL is not in the note (Gemma invents them)
+  instead of the whole answer being thrown out; only a bare invented link still counts as invented.
+- The "too long to be real" rule is 3x (or +60 words), not 2.5x/+40 — structure costs words, and
+  the old bound refused notes it should have organized.
+- Keys and ids (`vcp_…`, `prj_…`) are protected tokens, so a refine that drops them says so.
+- The prompt was getting long. Measured compact vs long on 4 notes × 2 runs: 0.87 vs 0.91 words
+  kept, same invention rate — so the rules are now one line and the capitalization clause is gone
+  (restoreCasing does it). 537 characters, down from ~1100.

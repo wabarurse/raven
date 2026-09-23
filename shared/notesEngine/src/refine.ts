@@ -49,36 +49,25 @@ export const REFINE_CHUNK_CHARS = 3000
 // Gemma echo the note back unedited under it. What it still gets wrong —
 // template placeholders, padding, no structure, echoes — refineChunk's retry
 // and polishMarkdown catch.
-const MARKDOWN_RULES = `Markdown you can use:
-- # Heading, ## Subheading, ### Sub-subheading — nest headings to show how ideas relate
-- Paragraphs: plain text separated by a blank line
-- "- item" bullet lists, nested with two-space indents; "1. item" numbered lists
-- "- [ ] task" for to-dos
-- **bold** and *italic* for emphasis
-- "> quote" for callouts or key takeaways
-- "---" on its own line to separate sections
-- | a | b | tables (header row, then |---|---|)
-- \`code\` for code, file names and commands
-- [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
+const MARKDOWN_RULES = 'Markdown you can use: "## " and "### " headings, paragraphs, "- " bullets, "1. " numbered lists, "- [ ] " to-dos, **bold**, "> " quotes, "---" between sections, | tables |, \`code\`, [text](url), and [[wiki links]] as they are.'
 
 /** Notes this short are a line or two: the model pads them into an essay unless told not to. */
 const SHORT_TEXT_CHARS = 400
-const KEEP_IT_SHORT = '\n\nThe text below is short — a line or two. Keep your answer about as short: tidy it up, do not expand it and do not add ideas, examples or suggestions of your own.'
 
+// Gemma has no system role, so the instructions lead the user turn. Kept short
+// on purpose — a small model drowns in rules (measured: a compact prompt scored
+// the same as a long one, 0.87 vs 0.91 words kept, same invention rate). The
+// casing, separators, stray links and invented padding are fixed afterwards by
+// restoreCasing / polishMarkdown / refineChunk's retry, not by asking.
 function instructions(part: number, parts: number, selection: boolean, short: boolean): string {
-  if (selection) {
-    return `Organize this highlighted piece of a note into clean, easy-to-read Markdown. Group related ideas, structure them however works best, and fix spelling. Use only what is in the text. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase. It is part of a longer note, so do not add headings — bullets, numbered lists, to-dos and short paragraphs only.
+  const what = selection
+    ? 'Organize this highlighted piece of a note into clean, easy-to-read Markdown. It sits inside a longer note, so do not add headings.'
+    : 'Organize these notes into a well-structured, easy-to-read Markdown document.'
+  const rest = parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''
+  const brief = short ? ' The notes are short, so keep your answer about as short: do not expand them.' : ''
+  return `${what} Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes.${brief}${rest}
 
-${MARKDOWN_RULES}${short ? KEEP_IT_SHORT : ''}
-
-Reply with only the Markdown.
-
-Text:
-`
-  }
-  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
-
-${MARKDOWN_RULES}${short ? KEEP_IT_SHORT : ''}
+${MARKDOWN_RULES}
 
 Reply with only the Markdown.
 
@@ -207,6 +196,8 @@ export function polishMarkdown(markdown: string, source = ''): string {
       }
       line = line.replace(/^(\s*)[*+] (?!\[)/, '$1- ').replace(/^(\s*)[*+] \[/, '$1- [')
       line = line.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (link, bang, target) => source.includes(link) ? link : bang ? link : target)
+      // A [text](url) the author never wrote is the model's invention: keep the words, drop the link.
+      line = line.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (link, text, url) => source.includes(url) ? link : text)
     }
     lines.push(line)
   }
@@ -268,21 +259,34 @@ function dropEmptyHeadings(lines: string[]): string[] {
  * written in lowercase — most of its sentences start with one — every
  * capitalized word in the answer goes back to lowercase, except the ones the
  * author capitalized themselves (Dana, Slack) and acronyms (PDF, SOC2).
+ * `style` comes from the whole note, not the chunk being refined — a note that
+ * already holds refined, capitalized text would otherwise read as sentence case.
  */
-export function restoreCasing(markdown: string, source: string): string {
+export function restoreCasing(markdown: string, source: string, style = lowercaseStyle(source)): string {
   const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
   const sourceWords = words(source)
-  if (sourceWords.length < 6 || !lowercaseStyle(source)) return markdown
-  const asWritten = new Set(sourceWords.filter((word) => word[0] !== word[0].toLowerCase()).map((word) => word.toLowerCase()))
+  if (sourceWords.length < 6) return markdown
+  // How the author writes each word (their first spelling of it wins: "jev", not the model's "jEv").
+  const asWritten = new Map<string, string>()
+  for (const word of sourceWords) if (!asWritten.has(word.toLowerCase())) asWritten.set(word.toLowerCase(), word)
+  const sentenceCase = (word: string) => word[0].toUpperCase() + word.slice(1)
   return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => {
+    const mine = asWritten.get(word.toLowerCase())
+    if (mine === word) return word
+    if (mine) {
+      // In a lowercase note the author's spelling always wins. In a sentence-case note only
+      // odd casing does ("jEv" for their "jev"), since starting a sentence with a capital is theirs.
+      if (style || (word !== sentenceCase(mine) && word !== mine.toUpperCase())) return mine
+      return word
+    }
+    if (!style) return word
     const acronym = word.length > 1 && word === word.toUpperCase()
-    if (word[0] === word[0].toLowerCase() || acronym || asWritten.has(word.toLowerCase())) return word
-    return word[0].toLowerCase() + word.slice(1)
+    return acronym || word[0] === word[0].toLowerCase() ? word : word[0].toLowerCase() + word.slice(1)
   })
 }
 
 /** Does the author write in lowercase? Most of their sentences start with a lowercase letter. */
-function lowercaseStyle(source: string): boolean {
+export function lowercaseStyle(source: string): boolean {
   const starts = source.split(/(?:[.!?]\s+|\n+)/).map((sentence) => sentence.trim().match(/[\p{L}]/u)?.[0]).filter((letter): letter is string => !!letter)
   if (!starts.length) return false
   return starts.filter((letter) => letter === letter.toLowerCase()).length >= starts.length / 2
@@ -307,6 +311,7 @@ const PROTECTED = [
   /`[^`\n]+`/g, // inline code
   /(?<![\p{L}\p{N}_/#])#[\p{L}][\p{L}\p{N}_/-]*/gu, // #tags
   /(?<![\p{L}\p{N}.])\d+(?:[.,:/]\d+)*(?![\p{L}\p{N}])/gu, // numbers, times, dates
+  /\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]{8,}\b/g, // keys and ids (vcp_…, prj_…, team_…)
 ]
 
 /**
@@ -375,13 +380,14 @@ export function copiedShare(original: string, output: string): number {
  * far longer than the note (padding, examples, advice).
  */
 export function inventedContent(original: string, output: string): boolean {
-  // A link the author never wrote (Gemma likes example.com) is made up, however short the answer is.
+  // A bare link the author never wrote (Gemma likes example.com). A linked phrase is unwrapped in polishMarkdown instead.
   const links = (output.match(/https?:\/\/[^\s)>\]]+/g) ?? []).filter((link) => !original.includes(link))
   if (links.length) return true
   const placeholders = (output.match(/\[(?:insert|add|your|example|todo|tbd)[^\]\n]*\]|\[[A-Z][A-Za-z ]{2,30}\](?!\()/gi) ?? []).filter((p) => !original.includes(p))
   const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
   const source = words(original)
-  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(2.5 * source, source + 40))
+  // Structure costs words, so only a real essay around the note counts as invented.
+  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(3 * source, source + 60))
 }
 
 /** Above this share copied verbatim, the answer is an echo, not an edit. */
@@ -398,11 +404,11 @@ const RETRY_COVERAGE = 0.75
  * one more try at a higher temperature, and the better of the two is kept.
  * Only the first try is streamed to the screen.
  */
-async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, style: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
   const attempt = async (temperature: number, show = true) => {
     let streamed = ''
-    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), text), text)) }, signal, { temperature })
-    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text), text)
+    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), text), text, style)) }, signal, { temperature })
+    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text), text, style)
     const report = refineReport(text, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
@@ -425,6 +431,7 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
 export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput?: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
   const parts = segments.filter((s) => s.kind === 'text').length
+  const style = lowercaseStyle(source)
   const done: string[] = []
   let part = 0
   let kept = 0
@@ -432,7 +439,7 @@ export async function refineMarkdown(model: RefineModel, source: string, options
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
     const messages = refineMessages(segment.text, part, parts, options.selection)
-    const output = await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
+    const output = await refineChunk(model, segment.text, messages, options.title, style, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
     if (output === segment.text) kept++
     done.push(output)
   }
