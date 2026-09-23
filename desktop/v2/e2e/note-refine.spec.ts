@@ -43,8 +43,15 @@ async function scriptModel(page: Page, script: Script) {
         setInstalled(true)
       },
       async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
+        const prompt = (_messages as { content: string }[])[0].content
+        // Pass one is the proofread: hand the text back unchanged, as a model with nothing to fix would.
+        if (prompt.startsWith('Rewrite this text with correct spelling')) {
+          const asIs = prompt.slice(prompt.indexOf('Text:\n') + 6)
+          onDelta(asIs)
+          return asIs
+        }
         window.__refineTemperatures!.push(options?.temperature)
-        window.__refinePrompt = (_messages as { content: string }[])[0].content
+        window.__refinePrompt = prompt
         const text = replies.shift() ?? ''
         for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 15)) }
         return text

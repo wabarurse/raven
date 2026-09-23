@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, lowercaseStyle, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
-function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
+function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void>; proofread?: (text: string) => string } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
   const prompts: string[] = []
   const temperatures: (number | undefined)[] = []
   let installed = options.installed ?? false
@@ -20,7 +20,15 @@ function scriptedModel(replies: string[], options: { failLoad?: string; installe
       installed = true
     },
     async complete(messages: { content: string }[], onDelta: (d: string) => void, signal: AbortSignal, opts?: { temperature?: number }) {
-      prompts.push(messages.at(-1)!.content)
+      const prompt = messages.at(-1)!.content
+      // Pass one (proofread) hands the text back as it is unless the script says otherwise.
+      if (prompt.startsWith('Rewrite this text with correct spelling')) {
+        const text = prompt.slice(prompt.indexOf('Text:\n') + 6)
+        const fixed = options.proofread?.(text) ?? text
+        onDelta(fixed)
+        return fixed
+      }
+      prompts.push(prompt)
       temperatures.push(opts?.temperature)
       const reply = replies.shift() ?? ''
       for (let at = 0; at < reply.length; at += 4) {
@@ -219,6 +227,27 @@ describe('restoreCasing', () => {
     const refinedChunk = '- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
     expect(restoreCasing('## Action Items', refinedChunk)).toBe('## Action Items') // the chunk alone reads as sentence case
     expect(restoreCasing('## Action Items', refinedChunk, lowercaseStyle(wholeNote))).toBe('## action items')
+  })
+})
+
+describe('proofreading pass', () => {
+  const rough = 'we need to right more tests becuase last release broke prod twice'
+  it('fixes spelling first, then structures the corrected text', async () => {
+    const model = scriptedModel(['- we need to write more tests because the last release broke prod twice'], {
+      proofread: () => 'we need to write more tests because last release broke prod twice',
+    })
+    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal })
+    // The structure pass sees the corrected text, not the typos.
+    expect(model.prompts[0]).toContain('we need to write more tests because')
+    expect(result).toContain('- we need to write more tests because')
+  })
+
+  it('throws away a proofread that drops content', async () => {
+    const model = scriptedModel(['- we need to right more tests becuase last release broke prod twice'], {
+      proofread: () => 'we need more tests',
+    })
+    await refineMarkdown(model, rough, { signal: new AbortController().signal })
+    expect(model.prompts[0]).toContain('becuase') // the author's text stands
   })
 })
 

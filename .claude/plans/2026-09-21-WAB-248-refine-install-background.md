@@ -171,3 +171,16 @@ placeholders ("[group name]", "[date]"), so the plain wording won.
 - The highlight grows to whole lines before it is sent (`doc.lineAt`), so a half-sentence never
   goes on its own — a wrapped line highlighted with Shift+Home used to send "scores. i think we
   can…" and came back as nonsense to-dos.
+
+### Two passes: proofread, then structure (2026-09-23)
+Refine bulleted the note but left every typo. Measured on a sprint note with 11 known mistakes
+(basicaly, finsh, "than move", "me and jake was", becuase, "right more tests", …): asking for
+structure and spelling in one prompt fixed 0/11 twice; a proofread prompt on its own fixed 11/11
+twice; proofread-then-structure fixed 11/11 and still bulleted, for ~1.8 s more per chunk
+(sprint note end to end: ~10–13 s).
+- `proofreadMessages` is pass one ("correct spelling and grammar, change nothing else"), guarded:
+  a correction that drops content, loses a protected token or invents is thrown away and the
+  author's text goes to pass two unchanged.
+- Pass two sees the corrected text, but casing, the report and the invention check still compare
+  against what the author wrote — otherwise the proofread's capitals ("Jake", "Friday", "I") count
+  as the author's style and survive.
