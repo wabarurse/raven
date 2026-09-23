@@ -60,7 +60,7 @@ const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask j
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
 // What lands in the note: polishMarkdown puts a separator between the main sections and drops the blank lines.
 // (lowercase notes stay lowercase: restoreCasing puts back the author's casing)
-const kept = '## roadmap meeting with sam\n- We need to ship **sync** first.\n---\n## To do\n- [ ] ask jess about settings.\n'
+const kept = '## roadmap meeting with sam\n- we need to ship **sync** first.\n---\n## to do\n- [ ] ask jess about settings.\n'
 
 test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
   const { page } = app
