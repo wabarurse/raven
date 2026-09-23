@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
 import { Sparkles, Undo2, X } from 'lucide-react'
-import { refineNeedsCheck, REFINE_MODEL_NAME } from '@notes-engine/refine'
+import { refineNeedsCheck, refineSummary, REFINE_MODEL_NAME } from '@notes-engine/refine'
 import { refineManager, useRefine } from '../../lib/refine/manager'
-import { refineSummary } from './refinePreview'
 import './refine.css'
 
 /**
@@ -11,7 +10,7 @@ import './refine.css'
  * once the result is in the note, or the error if it failed. The refine lives
  * in the RefineManager, so it keeps running when the pane shows another note.
  */
-export function RefineOverlay({ noteId, onRevert }: { noteId: string; onRevert: () => void }) {
+export function RefineStatus({ noteId, onRevert }: { noteId: string; onRevert: () => void }) {
   const job = useRefine().jobs[noteId]
   const phase = job?.state.phase
   const working = phase === 'queued' || phase === 'loading' || phase === 'refining' || phase === 'review'

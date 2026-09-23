@@ -27,7 +27,7 @@
   import NoteEditor from './NoteEditor.svelte'
   import NotesList from './NotesList.svelte'
   import QuickSwitcher from './QuickSwitcher.svelte'
-  import RefineOverlay from './RefineOverlay.svelte'
+  import RefineStatus from './RefineStatus.svelte'
 
   const WORKSPACE_KEY = 'twozero.notes.workspace'
   /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
@@ -332,7 +332,7 @@
       <svelte:boundary>
         <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
           {#if refineJobs[id]}
-            <RefineOverlay noteId={id} onrevert={() => revertRefined(id)} />
+            <RefineStatus noteId={id} onrevert={() => revertRefined(id)} />
           {/if}
           {#key id}
             <NoteEditor

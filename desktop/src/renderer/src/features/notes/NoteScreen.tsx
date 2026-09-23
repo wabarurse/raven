@@ -17,7 +17,7 @@ import { openNoteLink } from '../../lib/openShareLink'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
-import { RefineOverlay } from '../../components/notes/RefineOverlay'
+import { RefineStatus } from '../../components/notes/RefineStatus'
 import { refineManager, useRefine } from '../../lib/refine/manager'
 
 const WORKSPACE_KEY = 'twozero.notes.workspace'
@@ -247,7 +247,7 @@ export function NoteScreen() {
       </div>
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
-          {refineJobs[id] && <RefineOverlay noteId={id} onRevert={() => revertRefined(id)} />}
+          {refineJobs[id] && <RefineStatus noteId={id} onRevert={() => revertRefined(id)} />}
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}

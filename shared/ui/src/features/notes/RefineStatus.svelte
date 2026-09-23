@@ -3,10 +3,9 @@
   // itself shimmers in place, see refineHighlight), then "Refined · Revert"
   // once the result is in the note, or the error if it failed. The refine
   // lives in the RefineManager, so it keeps running when this pane shows
-  // another note. Port of v1's components/notes/RefineOverlay.tsx.
+  // another note. Port of v1's components/notes/RefineStatus.tsx.
   import { Sparkles, Undo2, X } from '@lucide/svelte'
-  import { refineNeedsCheck, REFINE_MODEL_NAME } from '@notes-engine/refine'
-  import { refineSummary } from '@v1/components/notes/refinePreview'
+  import { refineNeedsCheck, refineSummary, REFINE_MODEL_NAME } from '@notes-engine/refine'
   import '@v1/components/notes/refine.css'
   import { refineManager, refineView } from '../../lib/refine.svelte'
 

@@ -111,3 +111,12 @@ note, or the selection — and it follows edits. Both editors add the extension;
 set/clear the range. The overlay component is now just the status pill (with Cancel), the
 "Refined · Revert" bar and the error. The streaming preview, the shimmering copy of the original
 and their theme plumbing are gone (refinePreview.ts keeps only `refineSummary`).
+
+### Clean-up pass
+- `showRefineRange` no-ops when the range is already lit: the screens call it on every state change,
+  and re-setting the decoration restarts the CSS animation (measured: `getAnimations()[0].startTime`
+  now stays put across a whole run, downloading → refining → done).
+- Nothing displays the streamed text any more, so the manager stops updating state per token
+  (`RefineState.refining` carries no output; `refineMarkdown`'s `onOutput` is optional).
+- `refineSummary` moved into refine.ts and `refinePreview.ts` is gone; `RefineOverlay` is now
+  `RefineStatus` (it is a pill and a bar, not an overlay); the aurora CSS and its comment went with it.

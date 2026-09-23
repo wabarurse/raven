@@ -304,6 +304,13 @@ const PROTECTED = [
  */
 export const REFINE_MIN_COVERAGE = 0.6
 
+/** The line the "Refined" bar shows when something may have gone missing. */
+export function refineSummary(report: RefineReport): string {
+  if (report.missing.length) return `${report.missing.length} item${report.missing.length === 1 ? '' : 's'} may be missing: ${report.missing.slice(0, 3).join(', ')}${report.missing.length > 3 ? '…' : ''}`
+  const kept = Math.round(report.coverage * 100)
+  return report.coverage >= REFINE_MIN_COVERAGE ? 'Organized · spelling fixed · links and numbers kept' : `Only ${kept}% of the original wording is left — check nothing important was lost`
+}
+
 /** Whether the review should warn: something protected went missing, or too many words did. */
 export const refineNeedsCheck = (report: RefineReport) => report.missing.length > 0 || report.coverage < REFINE_MIN_COVERAGE
 
@@ -400,30 +407,30 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
 }
 
 /** Run the whole note through the model, reporting the growing result after every token. */
-export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput: (text: string) => void }): Promise<string> {
+export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput?: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
   const parts = segments.filter((s) => s.kind === 'text').length
   const done: string[] = []
   let part = 0
   let kept = 0
   for (const segment of segments) {
-    if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput(done.join('\n\n')); continue }
+    if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
     const messages = refineMessages(segment.text, part, parts, options.selection)
-    const output = await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput([...done, text].filter(Boolean).join('\n\n')))
+    const output = await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
     if (output === segment.text) kept++
     done.push(output)
   }
   if (parts > 0 && kept === parts) throw new Error('Refine kept making things up, so the text is unchanged. Try a longer piece of text.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
-  options.onOutput(result)
+  options.onOutput?.(result)
   return result
 }
 
 export type RefineState =
   | { phase: 'queued' }
   | { phase: 'loading'; progress: number; text: string }
-  | { phase: 'refining'; output: string }
+  | { phase: 'refining' }
   /** Finished; written into the note the next time it is on screen. */
   | { phase: 'review'; output: string; report: RefineReport }
   /** Written into the note; Revert puts `before` back over `range`. */
@@ -574,8 +581,8 @@ export class RefineManager {
         await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return
-      update({ phase: 'refining', output: '' })
-      const output = await refineMarkdown(this.model, job.source, { title: job.title, selection: !!job.range, signal: abort.signal, onOutput: (text) => update({ phase: 'refining', output: text }) })
+      update({ phase: 'refining' })
+      const output = await refineMarkdown(this.model, job.source, { title: job.title, selection: !!job.range, signal: abort.signal })
       update({ phase: 'review', output, report: refineReport(job.source, output) })
     } catch (error) {
       update({ phase: 'error', message: message(error) })

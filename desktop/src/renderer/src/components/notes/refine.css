@@ -1,13 +1,9 @@
-/* WAB-248 "Refine" — the aurora edge (picked from six mockups): while the local
-   model loads and writes, a rotating rainbow rim and an inner glow wrap the
-   note, the original text shimmers, then the refined markdown streams in over
-   it. Shared by v1 (RefineOverlay.tsx) and the shared UI (RefineOverlay.svelte). */
 /* WAB-248 "Refine" — while the local model works, the text it is rewriting
    shimmers in place as skeleton bars (`.cm-refining`, set by the editor
    extension shared/notesEngine/src/refineHighlight.ts): the whole note, or
    just the highlighted selection. A pill says what it is doing; when it is
    done the text lands in the note and a small "Refined · Revert" bar shows.
-   Shared by v1 (RefineOverlay.tsx) and the shared UI (RefineOverlay.svelte). */
+   Shared by v1 (RefineStatus.tsx) and the shared UI (RefineStatus.svelte). */
 
 /* The text being refined: skeleton bars over its exact span. */
 .cm-refining { color: transparent !important; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone;

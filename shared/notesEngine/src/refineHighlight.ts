@@ -29,7 +29,20 @@ const refineField = StateField.define<DecorationSet>({
 
 export const refineHighlight = () => refineField
 
-/** Set (or clear) the shimmering range on this editor. */
+/** The range currently shimmering, if any. */
+export function refineRangeOf(view: EditorView): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null
+  view.state.field(refineField).between(0, view.state.doc.length, (from, to) => { found = { from, to } })
+  return found
+}
+
+/**
+ * Set (or clear) the shimmering range on this editor. A range that is already
+ * lit is left alone — re-setting it would restart the CSS animation, and the
+ * screens call this whenever the refine's state changes.
+ */
 export function showRefineRange(view: EditorView, range: { from: number; to: number } | null): void {
+  const current = refineRangeOf(view)
+  if (current?.from === range?.from && current?.to === range?.to) return
   view.dispatch({ effects: setRefineRange.of(range) })
 }
