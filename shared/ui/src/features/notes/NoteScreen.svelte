@@ -6,7 +6,8 @@
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
   import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
-  import { isRefineBusy } from '@notes-engine/refine'
+  import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
+  import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import { buildNoteIndex } from '@notes-engine/knowledge'
   import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
@@ -26,7 +27,7 @@
   import NoteEditor from './NoteEditor.svelte'
   import NotesList from './NotesList.svelte'
   import QuickSwitcher from './QuickSwitcher.svelte'
-  import RefineOverlay from './RefineOverlay.svelte'
+  import RefineStatus from './RefineStatus.svelte'
 
   const WORKSPACE_KEY = 'twozero.notes.workspace'
   /** DataTransfer type carried by a dragged tab. Deliberately NOT text/plain: CodeMirror would insert plain text on drop. */
@@ -202,6 +203,7 @@
       if (pendingJump !== undefined) { handle.jump(pendingJump); pendingJump = undefined }
     }
     applyRefined(id)
+    showShimmer(id)
   }
 
   function navigateSplit(next: string, offset?: number) {
@@ -219,11 +221,17 @@
     if (!refine || !handle || !note) return
     // ✦ on a running refine cancels it; on a finished one it refines again.
     if (refineJobs[id]) { const again = refineJobs[id].state.phase === 'applied'; refine.dismiss(id); if (!again) return }
+    // Highlighted text refines on its own; otherwise the whole note. The highlight grows to whole
+    // lines, so a half-sentence never goes to the model on its own.
+    const selection = handle.view.state.selection.main
+    const doc = handle.view.state.doc
+    const range = selection.empty ? undefined : { from: doc.lineAt(selection.from).from, to: doc.lineAt(selection.to).to }
     await (secondary ? splitFlush() : flush())
-    const source = handle.view.state.doc.toString()
-    if (!source.trim()) { error = 'Write something first — Refine formats the text already in the note.'; return }
+    const source = range ? handle.view.state.sliceDoc(range.from, range.to) : handle.view.state.doc.toString()
+    if (!source.trim()) { error = 'Write something first — Refine organizes the text already in the note.'; return }
+    if (range && source.trim().length < REFINE_MIN_SELECTION) { error = 'Highlight a sentence or more — a few words give the model too little to work with.'; return }
     if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
-    refine.refine(id, source, note.title)
+    refine.refine(id, source, note.title, range)
   }
   // Which note each pane's editor holds (set when it is ready — the handle lags a navigation).
   let mainNoteId: string | undefined
@@ -235,21 +243,38 @@
     const job = refine?.job(id)
     const view = viewOf(id)
     if (job?.state.phase !== 'review' || !view) return
-    const before = view.state.doc.toString()
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.output }, userEvent: 'input.refine' })
-    refine!.applied(id, before)
+    const { from, to } = job.range ?? { from: 0, to: view.state.doc.length }
+    if (to > view.state.doc.length) return
+    const before = view.state.sliceDoc(from, to)
+    // A refined selection that starts or ends mid-line needs its own lines, or it joins the text around it.
+    const lead = from > 0 && view.state.sliceDoc(from - 1, from) !== '\n' && startsBlock(job.state.output) ? '\n' : ''
+    const tail = to < view.state.doc.length && view.state.sliceDoc(to, to + 1) !== '\n' ? '\n' : ''
+    const insert = job.range ? lead + job.state.output.trimEnd() + tail : job.state.output
+    view.dispatch({ changes: { from, to, insert }, userEvent: 'input.refine' })
+    refine!.applied(id, before, { from, to: from + insert.length })
     view.focus()
   }
   function revertRefined(id: string) {
     const job = refine?.job(id)
     const view = viewOf(id)
-    if (job?.state.phase !== 'applied') return
-    if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.before }, userEvent: 'input.refine.revert' })
+    if (job?.state.phase !== 'applied' || !view) return
+    // A whole-note refine reverts the whole note (anything typed since goes too); a selection reverts just that.
+    const { from, to } = job.range ? job.state.range : { from: 0, to: view.state.doc.length }
+    if (to <= view.state.doc.length) view.dispatch({ changes: { from, to, insert: job.state.before }, userEvent: 'input.refine.revert' })
     refine!.dismiss(id)
+  }
+  /** The text a running refine is rewriting shimmers in place — the selection, or the whole note. */
+  function showShimmer(id: string) {
+    const view = viewOf(id)
+    if (!view) return
+    const job = refine?.job(id)
+    const lit = job && isRefineBusy(job)
+    showRefineRange(view, lit ? (job.range ?? { from: 0, to: view.state.doc.length }) : null)
   }
   $effect(() => {
     const jobs = Object.values(refineJobs), main = selectedNoteId, side = split
     untrack(() => {
+      for (const id of new Set([main, side, ...jobs.map((job) => job.noteId)])) if (id) showShimmer(id)
       for (const job of jobs) {
         if (job.state.phase === 'review') applyRefined(job.noteId)
         // The Refined · Revert bar belongs to the moment: it goes once you leave the note.
@@ -282,7 +307,7 @@
           <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
         {/if}
         {#if refine}
-          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize into headings and lists and fix spelling, with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
+          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         {/if}
         <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
@@ -292,7 +317,7 @@
           <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
           <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
           <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
-          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</MenuItem>{/if}
+          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note or selection</MenuItem>{/if}
           <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
           <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
           <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
@@ -309,7 +334,7 @@
       <svelte:boundary>
         <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
           {#if refineJobs[id]}
-            <RefineOverlay noteId={id} {theme} onrevert={() => revertRefined(id)} />
+            <RefineStatus noteId={id} onrevert={() => revertRefined(id)} />
           {/if}
           {#key id}
             <NoteEditor

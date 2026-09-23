@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, lowercaseStyle, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
-function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
+function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void>; proofread?: (text: string) => string } = {}): RefineModel & { prompts: string[]; temperatures: (number | undefined)[]; loads: number } {
   const prompts: string[] = []
   const temperatures: (number | undefined)[] = []
   let installed = options.installed ?? false
@@ -20,7 +20,15 @@ function scriptedModel(replies: string[], options: { failLoad?: string; installe
       installed = true
     },
     async complete(messages: { content: string }[], onDelta: (d: string) => void, signal: AbortSignal, opts?: { temperature?: number }) {
-      prompts.push(messages.at(-1)!.content)
+      const prompt = messages.at(-1)!.content
+      // Pass one (proofread) hands the text back as it is unless the script says otherwise.
+      if (prompt.startsWith('Rewrite this text with correct spelling')) {
+        const text = prompt.slice(prompt.indexOf('Text:\n') + 6)
+        const fixed = options.proofread?.(text) ?? text
+        onDelta(fixed)
+        return fixed
+      }
+      prompts.push(prompt)
       temperatures.push(opts?.temperature)
       const reply = replies.shift() ?? ''
       for (let at = 0; at < reply.length; at += 4) {
@@ -79,6 +87,8 @@ describe('refineReport', () => {
     expect(good.coverage).toBe(1)
     const lossy = refineReport(original, '- Received feedback.')
     expect(lossy.missing).toEqual(expect.arrayContaining(['[[Graph perf]]', 'https://x.dev/a', '15', '#money']))
+    // Keys and ids are worth flagging when a refine drops them.
+    expect(refineReport('my key vcp_0YbNOalXtsiDplth and prj_TsNxKPwjBtIILg0', 'nothing here').missing).toEqual(expect.arrayContaining(['vcp_0YbNOalXtsiDplth', 'prj_TsNxKPwjBtIILg0']))
     expect(lossy.coverage).toBeLessThan(0.5)
   })
 })
@@ -98,11 +108,21 @@ describe('refineMarkdown', () => {
     expect(model.prompts[0].endsWith('ship teh sync rewrite')).toBe(true)
   })
 
+  it('tells the model to break a highlighted excerpt into bullets, with no headings', () => {
+    const prompt = refineMessages('x', 1, 1, true)[0].content
+    expect(prompt).toMatch(/Break this piece of a note into its separate points/)
+    expect(prompt).toMatch(/Do not write a heading/)
+  })
+
   it('asks for organized Markdown, lists the Markdown it can use, nothing added', () => {
     const prompt = refineMessages('x')[0].content
     expect(prompt).toMatch(/Organize these notes into a well-structured, easy-to-read Markdown document/)
     expect(prompt).toMatch(/Markdown you can use:/)
+    expect(prompt.length).toBeLessThan(600) // a small model drowns in rules
     expect(prompt).toMatch(/Use only what is in the notes/)
+    // A one-liner gets an extra line, or the model turns it into an essay.
+    expect(prompt).toMatch(/keep your answer about as short/)
+    expect(refineMessages('x'.repeat(500))[0].content).not.toMatch(/keep your answer about as short/)
   })
 })
 
@@ -135,6 +155,15 @@ describe('polishMarkdown', () => {
     expect(polishMarkdown(model)).toBe('## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote.')
   })
 
+  it('turns a heading inside a highlighted piece into bold text', () => {
+    expect(polishMarkdown('## offsite planning\n- book flights', 'for the offsite: book flights', true)).toBe('**offsite planning**\n- book flights')
+    expect(polishMarkdown('## offsite planning\n- book flights', 'for the offsite: book flights')).toBe('## offsite planning\n- book flights')
+  })
+
+  it('drops empty list items the model leaves behind', () => {
+    expect(polishMarkdown('## description\n-\n-  \n- real item')).toBe('## description\n- real item')
+  })
+
   it('drops a closing separator and an empty last heading', () => {
     expect(polishMarkdown('## A\n- x\n\n---\n\n## Notes\n\n---\n')).toBe('## A\n- x')
   })
@@ -142,6 +171,11 @@ describe('polishMarkdown', () => {
   it('tidies a heading with extra spaces after the hashes', () => {
     expect(polishMarkdown('##  Moving\n\n###  Why\ntext')).toBe('## Moving\n### Why\ntext')
     expect(polishMarkdown('## Things that help:\n- walking')).toBe('## Things that help\n- walking')
+  })
+
+  it('unwraps a [text](url) link the model invented, keeping the words', () => {
+    expect(polishMarkdown('- tracked in [PHO-17648](https://linear.app/made/up)', 'tracked in PHO-17648')).toBe('- tracked in PHO-17648')
+    expect(polishMarkdown('- see [the plan](https://x.dev/a)', 'see the plan https://x.dev/a')).toBe('- see [the plan](https://x.dev/a)')
   })
 
   it('keeps wiki links the author wrote and leaves code blocks alone', () => {
@@ -155,14 +189,80 @@ describe('polishMarkdown', () => {
   })
 })
 
+describe('restoreCasing', () => {
+  const note = 'things that help: walking in the morning without my phone. talking to dana about slack at night. and export the PDF on friday'
+  it('lowercases what the model capitalized, including headings it invented', () => {
+    expect(restoreCasing('## Things That Help\n### Action Items\n- Walking in the morning without my phone', note))
+      .toBe('## things that help\n### action items\n- walking in the morning without my phone')
+  })
+
+  it("puts back the author's own spelling of a word the model re-cased", () => {
+    const note = 'jev is a new classification model. i think we can use jev in the v3 agent. first we need more evals'
+    expect(restoreCasing('## jEv\n- JEV is a new model for the V3 agent', note)).toBe('## jev\n- jev is a new model for the v3 agent')
+  })
+
+  it('does not treat capitals from an earlier refine as the author\'s style', () => {
+    // A note that was refined before is full of sentence-initial capitals; they are not proof of anything.
+    const note = 'daytona isnt soc2 compliant, we need to move the evals and workflows.\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.\ntalked to Dana about it'
+    expect(restoreCasing('## Moving Hosts\n- All of it needs to move. This is tracked in PHO-17648. Talked to Dana.', note))
+      .toBe('## moving hosts\n- all of it needs to move. this is tracked in PHO-17648. talked to Dana.')
+  })
+
+  it('keeps the names the author capitalized and acronyms', () => {
+    expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
+      .toBe('- talking to Dana about slack\n- export the PDF')
+  })
+
+  it('leaves a note that is already written in sentence case alone', () => {
+    const proper = 'Met with Sam about the roadmap. We need to ship sync first. Mobile follows after that.'
+    expect(restoreCasing('## Roadmap\n- Met with Sam about the roadmap.', proper)).toBe('## Roadmap\n- Met with Sam about the roadmap.')
+  })
+
+  it('reads the style from how sentences start, not from the first word', () => {
+    expect(restoreCasing('## Notes', 'Dana said this: ' + note)).toBe('## notes')
+  })
+
+  it('takes the style from the whole note, so an already-refined chunk does not flip it', () => {
+    const wholeNote = note + '\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    const refinedChunk = '- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    expect(restoreCasing('## Action Items', refinedChunk)).toBe('## Action Items') // the chunk alone reads as sentence case
+    expect(restoreCasing('## Action Items', refinedChunk, lowercaseStyle(wholeNote))).toBe('## action items')
+  })
+})
+
+describe('proofreading pass', () => {
+  const rough = 'we need to right more tests becuase last release broke prod twice'
+  it('fixes spelling first, then structures the corrected text', async () => {
+    const model = scriptedModel(['- we need to write more tests because the last release broke prod twice'], {
+      proofread: () => 'we need to write more tests because last release broke prod twice',
+    })
+    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal })
+    // The structure pass sees the corrected text, not the typos.
+    expect(model.prompts[0]).toContain('we need to write more tests because')
+    expect(result).toContain('- we need to write more tests because')
+  })
+
+  it('throws away a proofread that drops content', async () => {
+    const model = scriptedModel(['- we need to right more tests becuase last release broke prod twice'], {
+      proofread: () => 'we need more tests',
+    })
+    await refineMarkdown(model, rough, { signal: new AbortController().signal })
+    expect(model.prompts[0]).toContain('becuase') // the author's text stands
+  })
+})
+
 describe('refineMarkdown retries', () => {
   const rough = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park'
-  it('asks again when the answer has no structure, and keeps the better one', async () => {
+  it('asks again when the answer has no structure, and keeps the better one — without streaming the second try', async () => {
     const model = scriptedModel(['Went to the market and bought apples and pears.', '## Market\n- Bought apples and pears.\n\n## Party\n- Called Mom about the party on Saturday; we decided on the park.'])
-    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
+    const streamed: string[] = []
+    const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: (text) => streamed.push(text) })
+    // The first answer streams in; the second only appears once it has won (no second write-out on screen).
+    // Every frame showing the second answer is the whole thing — it was never typed out.
+    expect(streamed.filter((text) => text.includes('## market')).every((text) => text.trim() === result.trim())).toBe(true)
     expect(model.prompts).toHaveLength(2)
     expect(model.temperatures).toEqual([0.2, 0.6])
-    expect(result).toContain('## Party')
+    expect(result).toContain('## party')
   })
 
   it('asks again when the answer only echoes the rough notes under a heading', async () => {
@@ -171,7 +271,7 @@ describe('refineMarkdown retries', () => {
     expect(copiedShare(rough, echo)).toBe(1)
     const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.prompts).toHaveLength(2)
-    expect(result).toContain('## Party')
+    expect(result).toContain('## party')
   })
 
   it('asks again when the answer fills in a template instead of organizing', async () => {
@@ -180,6 +280,15 @@ describe('refineMarkdown retries', () => {
     const result = await refineMarkdown(model, note, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.prompts).toHaveLength(2)
     expect(result).not.toContain('[Insert')
+  })
+
+  it('leaves the text alone when both tries invent a document around it', async () => {
+    const fragment = 'and talk to dana about shortening the all hands to 45 min'
+    const invented = '## Agenda\n> The all hands is 45 minutes.\n## Topics\n' + '- Review of Q2 performance and the sales figures for the team.\n'.repeat(6)
+    const model = scriptedModel([invented, invented])
+    await expect(refineMarkdown(model, fragment, { signal: new AbortController().signal, onOutput: () => {} }))
+      .rejects.toThrow(/Nothing to organize here/)
+    expect(model.prompts).toHaveLength(2)
   })
 
   it('keeps a structured first answer that kept the content', async () => {
@@ -195,6 +304,11 @@ describe('inventedContent', () => {
     expect(inventedContent(plays, '## Plays\n- **Stats:** [Insert stats here]')).toBe(true)
     expect(inventedContent(plays, '## Stats\n- **Total Runs:** [Total Runs]')).toBe(true)
     expect(inventedContent('see [[Graph perf]] and [link](https://x.dev)', '- See [[Graph perf]] and [link](https://x.dev)')).toBe(false)
+  })
+
+  it('flags a bare link the author never wrote', () => {
+    expect(inventedContent('idea: a weekly review note', '- see https://www.example.com/weekly')).toBe(true)
+    expect(inventedContent('see https://x.dev/a for the plan', '- See https://x.dev/a for the plan')).toBe(false)
   })
 
   it('flags an answer padded far beyond the note, not a faithful one', () => {
@@ -230,8 +344,8 @@ describe('RefineManager', () => {
     await until(() => manager.job('a')?.state.phase === 'review')
     expect(phases).toEqual(['queued', 'loading', 'refining', 'review'])
     expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- Received the notes.\n', report: { missing: [], coverage: 1 } } })
-    manager.applied('a', 'recieved the notes')
-    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes' })
+    manager.applied('a', 'recieved the notes', { from: 0, to: 21 })
+    expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes', range: { from: 0, to: 21 } })
     manager.dismiss('a')
     expect(manager.job('a')).toBeUndefined()
   })

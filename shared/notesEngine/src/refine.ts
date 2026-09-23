@@ -35,6 +35,9 @@ export function lazyModel(get: () => RefineModel): RefineModel {
 export const REFINE_MODEL_NAME = 'Gemma 2 2B'
 export const REFINE_MODEL_SIZE = '1.5 GB'
 
+/** A highlighted piece shorter than this gives the model too little: it invents a document around it. */
+export const REFINE_MIN_SELECTION = 40
+
 /** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
 export const REFINE_CHUNK_CHARS = 3000
 
@@ -46,20 +49,31 @@ export const REFINE_CHUNK_CHARS = 3000
 // Gemma echo the note back unedited under it. What it still gets wrong —
 // template placeholders, padding, no structure, echoes — refineChunk's retry
 // and polishMarkdown catch.
-const MARKDOWN_RULES = `Markdown you can use:
-- # Heading, ## Subheading, ### Sub-subheading — nest headings to show how ideas relate
-- Paragraphs: plain text separated by a blank line
-- "- item" bullet lists, nested with two-space indents; "1. item" numbered lists
-- "- [ ] task" for to-dos
-- **bold** and *italic* for emphasis
-- "> quote" for callouts or key takeaways
-- "---" on its own line to separate sections
-- | a | b | tables (header row, then |---|---|)
-- \`code\` for code, file names and commands
-- [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
+const MARKDOWN_RULES = 'Markdown you can use: "## " and "### " headings, paragraphs, "- " bullets, "1. " numbered lists, "- [ ] " to-dos, **bold**, "> " quotes, "---" between sections, | tables |, \`code\`, [text](url), and [[wiki links]] as they are.'
 
-function instructions(part: number, parts: number): string {
-  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling and grammar. Use only what is in the notes.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
+/** Notes this short are a line or two: the model pads them into an essay unless told not to. */
+const SHORT_TEXT_CHARS = 400
+
+// Gemma has no system role, so the instructions lead the user turn. Kept short
+// on purpose — a small model drowns in rules (measured: a compact prompt scored
+// the same as a long one, 0.87 vs 0.91 words kept, same invention rate). The
+// casing, separators, stray links and invented padding are fixed afterwards by
+// restoreCasing / polishMarkdown / refineChunk's retry, not by asking.
+function instructions(part: number, parts: number, selection: boolean, short: boolean): string {
+  // A highlighted piece sits inside a note, so it gets bullets, never headings. Asking it to
+  // "organize" the piece left it as one paragraph (or a paragraph with a title on top); asking it
+  // to break the piece into its points restructures every time — measured on three selections.
+  if (selection) {
+    return `Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.
+
+Reply with only the Markdown.
+
+Text:
+`
+  }
+  const rest = parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''
+  const brief = short ? ' The notes are short, so keep your answer about as short: do not expand them.' : ''
+  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes.${brief}${rest}
 
 ${MARKDOWN_RULES}
 
@@ -69,8 +83,17 @@ Notes:
 `
 }
 
-export function refineMessages(text: string, part = 1, parts = 1): ChatMessage[] {
-  return [{ role: 'user', content: instructions(part, parts) + text }]
+export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
+  return [{ role: 'user', content: instructions(part, parts, selection, text.length < SHORT_TEXT_CHARS) + text }]
+}
+
+/**
+ * Pass one: spelling and grammar only. Gemma can proofread or restructure, not
+ * both — asked to do both it bullets the note and leaves every typo (measured:
+ * 0 of 11 fixed, against 11 of 11 when the two jobs are separate).
+ */
+export function proofreadMessages(text: string): ChatMessage[] {
+  return [{ role: 'user', content: 'Rewrite this text with correct spelling and grammar. Keep every word and detail otherwise — do not shorten it, do not add anything, do not reformat it.\n\nReply with only the corrected text.\n\nText:\n' + text }]
 }
 
 export type RefineSegment = { kind: 'text' | 'verbatim'; text: string }
@@ -156,11 +179,11 @@ const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 /**
  * Make the model's markdown consistent: a line that is only bold text is a
  * heading it did not mark as one, so is a short "Label:" line right above a
- * list, a `---` separator goes between main (`## `) sections, `*`/`+` bullets become `-`, a `# ` title
+ * list, a `---` separator goes between main (`## `) sections (none inside a selection), `*`/`+` bullets become `-`, a `# ` title
  * (the note already has one) steps down to `## `, empty headings go, and a
  * [[wiki link]] the author never wrote is unwrapped to plain text.
  */
-export function polishMarkdown(markdown: string, source = ''): string {
+export function polishMarkdown(markdown: string, source = '', selection = false): string {
   const sourceHasH1 = /^# /m.test(source)
   let seenH2 = false
   const lines: string[] = []
@@ -172,14 +195,20 @@ export function polishMarkdown(markdown: string, source = ''): string {
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
     if (!fence) {
       if (/^#{1,6}\s*$/.test(line)) continue
+      // An empty list item ("- " with nothing after it) is leftover scaffolding.
+      if (/^\s*([-*+]|\d+[.)])(\s+\[[ x]\])?\s*$/.test(line)) continue
       // Separators are ours to place (below): the model scatters them, stacks them, and a "---"
       // right under a line of text would turn that line into a heading.
       if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
       line = line.replace(/^(#{1,6})\s{2,}/, '$1 ')
       if (/^#{1,6} /.test(line)) line = line.replace(/\s*:$/, '')
+      // A heading inside a highlighted piece would cut the note in half: keep the words, drop the rank.
+      if (selection && /^#{1,6} /.test(line)) line = '**' + line.replace(/^#{1,6}\s+/, '') + '**'
       if (!sourceHasH1 && /^# /.test(line)) line = '#' + line
-      const label = /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
-      const bold = line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
+      // A bold-only or "Label:" line is a heading the model did not mark as one — but not inside a
+      // selection, which gets no headings at all.
+      const label = !selection && /^[^\s#>*\-|`][^:]{0,40}:$/.test(line) && /^\s*([-*+] |\d+\. )/.test(nextLine(at)) ? line : null
+      const bold = selection ? null : line.match(/^\*\*([^*]+?)\*\*:?$/) ?? line.match(/^\*\*([^*]+?):\*\*$/) ?? (label ? [label, label.slice(0, -1)] : null)
       if (bold) line = (seenH2 ? '### ' : '## ') + bold[1].replace(/:$/, '').trim()
       if (/^## /.test(line)) {
         // A separator between main sections (blank lines around it, or "---" under text is a setext heading).
@@ -188,6 +217,8 @@ export function polishMarkdown(markdown: string, source = ''): string {
       }
       line = line.replace(/^(\s*)[*+] (?!\[)/, '$1- ').replace(/^(\s*)[*+] \[/, '$1- [')
       line = line.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (link, bang, target) => source.includes(link) ? link : bang ? link : target)
+      // A [text](url) the author never wrote is the model's invention: keep the words, drop the link.
+      line = line.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (link, text, url) => source.includes(url) ? link : text)
     }
     lines.push(line)
   }
@@ -243,6 +274,68 @@ function dropEmptyHeadings(lines: string[]): string[] {
   return kept
 }
 
+/**
+ * The author writes in lowercase, so the model's "Things That Help" and its
+ * invented "## Action Items" read as someone else's note. When the note is
+ * written in lowercase — most of its sentences start with one — every
+ * capitalized word in the answer goes back to lowercase, except the ones the
+ * author capitalized themselves (Dana, Slack) and acronyms (PDF, SOC2).
+ * `style` comes from the whole note, not the chunk being refined — a note that
+ * already holds refined, capitalized text would otherwise read as sentence case.
+ */
+export function restoreCasing(markdown: string, source: string, style = lowercaseStyle(source)): string {
+  const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
+  const sourceWords = words(source)
+  if (sourceWords.length < 6) return markdown
+  // How the author writes each word (their first spelling wins: "jev", not the model's "jEv").
+  // A capital at the start of a sentence is not proof they capitalize that word — notes that were
+  // refined before are full of those — so those spellings only count if nothing else is known.
+  const asWritten = new Map<string, string>()
+  for (const [word, sentenceStart] of sourceWordsInContext(source)) {
+    const key = word.toLowerCase()
+    const capital = word[0] !== word[0].toLowerCase()
+    if (capital && sentenceStart && !asWritten.has(key)) continue // wait for a better example
+    if (!asWritten.has(key) || (capital && !sentenceStart)) asWritten.set(key, word)
+  }
+  for (const word of sourceWords) if (!asWritten.has(word.toLowerCase())) asWritten.set(word.toLowerCase(), word.toLowerCase())
+  const sentenceCase = (word: string) => word[0].toUpperCase() + word.slice(1)
+  return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => {
+    const mine = asWritten.get(word.toLowerCase())
+    if (mine === word) return word
+    if (mine) {
+      // In a lowercase note the author's spelling always wins. In a sentence-case note only
+      // odd casing does ("jEv" for their "jev"), since starting a sentence with a capital is theirs.
+      if (style || (word !== sentenceCase(mine) && word !== mine.toUpperCase())) return mine
+      return word
+    }
+    if (!style) return word
+    const acronym = word.length > 1 && word === word.toUpperCase()
+    return acronym || word[0] === word[0].toLowerCase() ? word : word[0].toLowerCase() + word.slice(1)
+  })
+}
+
+/** Every word of the note, with whether it starts a sentence (or a list item, heading, line). */
+function* sourceWordsInContext(source: string): Generator<[word: string, sentenceStart: boolean]> {
+  for (const line of source.split('\n')) {
+    const body = line.replace(/^\s*(?:[-*+]\s+(?:\[[ x]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*)?/, '')
+    let start = true
+    for (const match of body.matchAll(/([\p{L}][\p{L}\p{N}']*)([^\p{L}\p{N}]*)/gu)) {
+      yield [match[1], start]
+      start = /[.!?:]/.test(match[2] ?? '')
+    }
+  }
+}
+
+/** Does the author write in lowercase? Most of their sentences start with a lowercase letter. */
+export function lowercaseStyle(source: string): boolean {
+  const starts = source.split(/(?:[.!?]\s+|\n+)/).map((sentence) => sentence.trim().match(/[\p{L}]/u)?.[0]).filter((letter): letter is string => !!letter)
+  if (!starts.length) return false
+  return starts.filter((letter) => letter === letter.toLowerCase()).length >= starts.length / 2
+}
+
+/** Block markdown (a list, heading, quote, table) has to start its own line, or it reads as part of the line before. */
+export const startsBlock = (markdown: string) => /^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||---)/.test(markdown)
+
 /** Headings, lists or a table — something that makes the note scannable. */
 export const hasStructure = (markdown: string) => /^(#{2,6} |\s*[-*+] |\s*\d+\. |\|)/m.test(markdown)
 
@@ -259,6 +352,7 @@ const PROTECTED = [
   /`[^`\n]+`/g, // inline code
   /(?<![\p{L}\p{N}_/#])#[\p{L}][\p{L}\p{N}_/-]*/gu, // #tags
   /(?<![\p{L}\p{N}.])\d+(?:[.,:/]\d+)*(?![\p{L}\p{N}])/gu, // numbers, times, dates
+  /\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]{8,}\b/g, // keys and ids (vcp_…, prj_…, team_…)
 ]
 
 /**
@@ -266,6 +360,13 @@ const PROTECTED = [
  * before keeping. Low on purpose: rewording is welcome, only a gutted note is not.
  */
 export const REFINE_MIN_COVERAGE = 0.6
+
+/** The line the "Refined" bar shows when something may have gone missing. */
+export function refineSummary(report: RefineReport): string {
+  if (report.missing.length) return `${report.missing.length} item${report.missing.length === 1 ? '' : 's'} may be missing: ${report.missing.slice(0, 3).join(', ')}${report.missing.length > 3 ? '…' : ''}`
+  const kept = Math.round(report.coverage * 100)
+  return report.coverage >= REFINE_MIN_COVERAGE ? 'Organized · spelling fixed · links and numbers kept' : `Only ${kept}% of the original wording is left — check nothing important was lost`
+}
 
 /** Whether the review should warn: something protected went missing, or too many words did. */
 export const refineNeedsCheck = (report: RefineReport) => report.missing.length > 0 || report.coverage < REFINE_MIN_COVERAGE
@@ -320,10 +421,14 @@ export function copiedShare(original: string, output: string): number {
  * far longer than the note (padding, examples, advice).
  */
 export function inventedContent(original: string, output: string): boolean {
+  // A bare link the author never wrote (Gemma likes example.com). A linked phrase is unwrapped in polishMarkdown instead.
+  const links = (output.match(/https?:\/\/[^\s)>\]]+/g) ?? []).filter((link) => !original.includes(link))
+  if (links.length) return true
   const placeholders = (output.match(/\[(?:insert|add|your|example|todo|tbd)[^\]\n]*\]|\[[A-Z][A-Za-z ]{2,30}\](?!\()/gi) ?? []).filter((p) => !original.includes(p))
   const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
   const source = words(original)
-  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(2.5 * source, source + 40))
+  // Structure costs words, so only a real essay around the note counts as invented.
+  return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(3 * source, source + 60))
 }
 
 /** Above this share copied verbatim, the answer is an echo, not an edit. */
@@ -331,58 +436,78 @@ const ECHO_SHARE = 0.6
 
 /** A chunk this long that comes back as plain paragraphs was not refined — try again. */
 const STRUCTURE_MIN_CHARS = 120
-/** Below this share of a chunk's words kept, the first answer gets a second try. */
-const RETRY_COVERAGE = REFINE_MIN_COVERAGE
+/** Below this share of a chunk's words kept, the first answer gets a second try (whole sentences went missing). */
+const RETRY_COVERAGE = 0.75
 
 /**
  * One chunk through the model. Small models vary run to run, so an answer with
  * no structure, missing content, an echo of the note or invented content gets
  * one more try at a higher temperature, and the better of the two is kept.
+ * Only the first try is streamed to the screen.
  */
-async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
-  const attempt = async (temperature: number) => {
+/** Pass one, guarded: a proofread that drops content or invents is thrown away and the original stands. */
+async function proofread(model: RefineModel, text: string, signal: AbortSignal): Promise<string> {
+  const reply = cleanModelOutput(await model.complete(proofreadMessages(text), () => {}, signal, { temperature: 0.1 }))
+  const report = refineReport(text, reply)
+  const safe = reply.trim() && report.missing.length === 0 && report.coverage >= RETRY_COVERAGE && !inventedContent(text, reply)
+  return safe ? reply : text
+}
+
+async function refineChunk(model: RefineModel, text: string, original: string, messages: ChatMessage[], title: string | undefined, style: boolean, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+  const attempt = async (temperature: number, show = true) => {
     let streamed = ''
-    const reply = await model.complete(messages, (delta) => { streamed += delta; onText(polishMarkdown(cleanModelOutput(streamed, title), text)) }, signal, { temperature })
-    const output = polishMarkdown(cleanModelOutput(reply, title), text)
-    const report = refineReport(text, output)
+    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), original, selection), original, style)) }, signal, { temperature })
+    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), original, selection), original, style)
+    const report = refineReport(original, output)
     const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
     const echo = copiedShare(text, output) > ECHO_SHARE
-    const invented = inventedContent(text, output)
+    const invented = inventedContent(original, output)
     return { output, structured, echo, invented, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) - (invented ? 0.7 : 0) + report.coverage - report.missing.length * 0.05 }
   }
   const first = await attempt(0.2)
   if (first.structured && !first.echo && !first.invented && first.coverage >= RETRY_COVERAGE) return first.output
-  const second = await attempt(0.6)
+  // The second try is not streamed: the first answer stays on screen, so the text is not written out twice.
+  const second = await attempt(0.6, false)
   const best = second.score > first.score ? second : first
-  onText(best.output)
-  return best.output
+  // Both tries invented a document around it (a one-line note invites that): keep what the author wrote.
+  // An echo is only a retry trigger, never a reason to drop an answer — a faithful rewrite keeps a lot of the wording.
+  const output = first.invented && second.invented ? text : best.output
+  onText(output)
+  return output
 }
 
 /** Run the whole note through the model, reporting the growing result after every token. */
-export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; signal: AbortSignal; onOutput: (text: string) => void }): Promise<string> {
+export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput?: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
   const parts = segments.filter((s) => s.kind === 'text').length
+  const style = lowercaseStyle(source)
   const done: string[] = []
   let part = 0
+  let kept = 0
   for (const segment of segments) {
-    if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput(done.join('\n\n')); continue }
+    if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
-    const messages = refineMessages(segment.text, part, parts)
-    done.push(await refineChunk(model, segment.text, messages, options.title, options.signal, (text) => options.onOutput([...done, text].filter(Boolean).join('\n\n'))))
+    // Two passes: spelling and grammar first, then structure. One pass does one or the other.
+    const corrected = await proofread(model, segment.text, options.signal)
+    const messages = refineMessages(corrected, part, parts, options.selection)
+    const output = await refineChunk(model, corrected, segment.text, messages, options.title, style, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
+    if (output === segment.text || output === corrected) kept++
+    done.push(output)
   }
+  if (parts > 0 && kept === parts) throw new Error('Nothing to organize here — the note is unchanged.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
-  options.onOutput(result)
+  options.onOutput?.(result)
   return result
 }
 
 export type RefineState =
   | { phase: 'queued' }
   | { phase: 'loading'; progress: number; text: string }
-  | { phase: 'refining'; output: string }
+  | { phase: 'refining' }
   /** Finished; written into the note the next time it is on screen. */
   | { phase: 'review'; output: string; report: RefineReport }
-  /** Written into the note; `before` is what Revert puts back. */
-  | { phase: 'applied'; before: string; report: RefineReport }
+  /** Written into the note; Revert puts `before` back over `range`. */
+  | { phase: 'applied'; before: string; range: RefineRange; report: RefineReport }
   | { phase: 'error'; message: string }
 
 /**
@@ -390,7 +515,10 @@ export type RefineState =
  * going while you work elsewhere; the result lands in the note as soon as the
  * note is on screen (no Keep step), with Revert available until dismissed.
  */
-export type RefineJob = { noteId: string; title: string; source: string; state: RefineState }
+/** The part of the note being refined: a highlighted range, or the whole note. */
+export type RefineRange = { from: number; to: number }
+
+export type RefineJob = { noteId: string; title: string; source: string; range?: RefineRange; state: RefineState }
 
 export type ModelStatus =
   | { state: 'checking' }
@@ -470,16 +598,16 @@ export class RefineManager {
   }
 
   /** Queue a refine of this note's text. A note already refining (or awaiting review) is left alone. */
-  refine(noteId: string, source: string, title = ''): void {
+  refine(noteId: string, source: string, title = '', range?: RefineRange): void {
     if (this.snapshot.jobs[noteId]) return
-    this.setJob({ noteId, title, source, state: { phase: 'queued' } })
+    this.setJob({ noteId, title, source, range, state: { phase: 'queued' } })
     void this.pump()
   }
 
   /** The finished refine was written into the note; remember what it replaced for Revert. */
-  applied(noteId: string, before: string): void {
+  applied(noteId: string, before: string, range: RefineRange): void {
     const job = this.snapshot.jobs[noteId]
-    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, report: job.state.report } })
+    if (job?.state.phase === 'review') this.setJob({ ...job, state: { phase: 'applied', before, range, report: job.state.report } })
   }
 
   /** Cancel a note's refine, or close its review/error. The note is untouched either way. */
@@ -526,8 +654,8 @@ export class RefineManager {
         await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return
-      update({ phase: 'refining', output: '' })
-      const output = await refineMarkdown(this.model, job.source, { title: job.title, signal: abort.signal, onOutput: (text) => update({ phase: 'refining', output: text }) })
+      update({ phase: 'refining' })
+      const output = await refineMarkdown(this.model, job.source, { title: job.title, selection: !!job.range, signal: abort.signal })
       update({ phase: 'review', output, report: refineReport(job.source, output) })
     } catch (error) {
       update({ phase: 'error', message: message(error) })

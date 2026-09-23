@@ -87,3 +87,100 @@ beside the 2B, recommended per device. After the prompt, separator and blank-lin
 found the 2B good enough and asked for one model again: the picker, the memory detection (preload /
 Rust AppConfig) and per-spec model API were reverted (ebd000d). webLlmModel deletes a leftover 9B
 download (`RETIRED_MODEL_IDS`) once the 2B has loaded.
+
+## Selection refine, lowercase, one animation (2026-09-23)
+- **Why the animation ran twice**: a failed guard (no structure / lost content / echo / invented)
+  triggers the second try, which streamed from empty again. The retry is no longer streamed — the
+  first answer stays on screen until the better one replaces it.
+- **Highlighted text**: a selection refines on its own (`RefineJob.range`), with its own prompt
+  ("part of a longer note, do not add headings"), and is written back over that range; Revert puts
+  the selection back (a whole-note refine still reverts the whole note). Two guards came from real
+  runs: a selection under `REFINE_MIN_SELECTION` (40 chars) is refused — a 24-char fragment made
+  Gemma invent a whole meeting agenda — and when both tries invent, the text is left as it was and
+  the job errors instead of pasting nonsense. Block markdown inserted mid-line gets its own line.
+- **Capitalization**: the prompt asks it to keep the author's casing, and `restoreCasing` puts back
+  any word the model capitalized that the author only ever wrote in lowercase (names they did
+  capitalize are kept). Notes already written in sentence case are left alone.
+
+## The animation moved into the editor (2026-09-23)
+The aurora overlay covered the whole pane even when only a selection was being refined, and it hid
+the note behind a streamed preview. Replaced by the skeleton idea from the original mockups, in
+place: `shared/notesEngine/src/refineHighlight.ts` is a CodeMirror mark decoration
+(`.cm-refining`, skeleton bars in refine.css) over exactly the text being rewritten — the whole
+note, or the selection — and it follows edits. Both editors add the extension; both note screens
+set/clear the range. The overlay component is now just the status pill (with Cancel), the
+"Refined · Revert" bar and the error. The streaming preview, the shimmering copy of the original
+and their theme plumbing are gone (refinePreview.ts keeps only `refineSummary`).
+
+### Clean-up pass
+- `showRefineRange` no-ops when the range is already lit: the screens call it on every state change,
+  and re-setting the decoration restarts the CSS animation (measured: `getAnimations()[0].startTime`
+  now stays put across a whole run, downloading → refining → done).
+- Nothing displays the streamed text any more, so the manager stops updating state per token
+  (`RefineState.refining` carries no output; `refineMarkdown`'s `onOutput` is optional).
+- `refineSummary` moved into refine.ts and `refinePreview.ts` is gone; `RefineOverlay` is now
+  `RefineStatus` (it is a pill and a bar, not an overlay); the aurora CSS and its comment went with it.
+
+### Short notes (2026-09-23, from local testing)
+"Refine kept making things up" fired on real notes. Measured against Gemma: a 13-word note
+("idea: a weekly review note that auto links…") became a 180-word essay recommending Notion,
+Obsidian and Asana, twice — the guard was right, the model was the problem. Changes:
+- Notes under `SHORT_TEXT_CHARS` (400) get one extra prompt line ("keep your answer about as
+  short"). The "plays" note went from 87 words (invented) to a stable 38.
+- A URL the author never wrote counts as invented (Gemma likes example.com links).
+- Empty list items ("- " with nothing after) are dropped in polishMarkdown.
+- `RETRY_COVERAGE` is 0.75 again (0.6 let whole opening sentences disappear); the review's warning
+  threshold stays at `REFINE_MIN_COVERAGE` 0.6.
+- The bail-out message is now "Nothing to organize here — the note is unchanged."
+Gotcha: an echo must stay a retry trigger, never a reason to drop an answer — a faithful rewrite
+keeps much of the wording, so `best.echo` as a bail-out left 3 of 4 real notes unrefined.
+Gotcha for testing: read the note from SQLite with `expect.poll`, not a fixed wait — the editor
+saves a beat after the refine lands, and a 500 ms read reports "unchanged" for a note that did change.
+
+### Mixed notes, and a prompt that fits the model (2026-09-23)
+From a real note that mixed rough text, already-refined capitalized lines, ids and API keys:
+- The casing style is decided once for the whole note, not per chunk — a chunk of previously
+  refined text read as sentence case and kept the capitals.
+- `restoreCasing` now maps each word to the author's own spelling (their "jev" beats the model's
+  "jEv"). In a sentence-case note only odd casing is corrected, since a capital at a sentence
+  start is the author's.
+- `polishMarkdown` unwraps a `[text](url)` link whose URL is not in the note (Gemma invents them)
+  instead of the whole answer being thrown out; only a bare invented link still counts as invented.
+- The "too long to be real" rule is 3x (or +60 words), not 2.5x/+40 — structure costs words, and
+  the old bound refused notes it should have organized.
+- Keys and ids (`vcp_…`, `prj_…`) are protected tokens, so a refine that drops them says so.
+- The prompt was getting long. Measured compact vs long on 4 notes × 2 runs: 0.87 vs 0.91 words
+  kept, same invention rate — so the rules are now one line and the capitalization clause is gone
+  (restoreCasing does it). 537 characters, down from ~1100.
+
+Gotcha (the one that kept the capitals): a note that has been refined before is full of
+sentence-initial capitals, and treating those as "how the author writes this word" protected every
+one of them. A capital only counts as the author's when it appears mid-sentence (Dana, Slack);
+`sourceWordsInContext` tracks that per line, skipping list/heading/quote markers.
+
+### Highlighted text (2026-09-23, second pass)
+Refining a selection often did nothing but add a title. Measured three selections, two runs each:
+asking the model to "organize this piece" left it as one paragraph (sometimes with a heading on
+top, sometimes the paragraph verbatim), while asking it to **break the piece into its separate
+points, one bullet each** restructured every time and kept the most detail (0.77–0.95 words kept,
+no headings, nothing invented). A "one bullet per point, bold the key terms" variant invented
+placeholders ("[group name]", "[date]"), so the plain wording won.
+- Selections get that prompt (no Markdown cheat sheet: bullets are all they may use).
+- `polishMarkdown(…, selection)` turns any heading the model still writes into bold text, and stops
+  promoting bold/"Label:" lines into headings inside a selection.
+- The highlight grows to whole lines before it is sent (`doc.lineAt`), so a half-sentence never
+  goes on its own — a wrapped line highlighted with Shift+Home used to send "scores. i think we
+  can…" and came back as nonsense to-dos.
+
+### Two passes: proofread, then structure (2026-09-23)
+Refine bulleted the note but left every typo. Measured on a sprint note with 11 known mistakes
+(basicaly, finsh, "than move", "me and jake was", becuase, "right more tests", …): asking for
+structure and spelling in one prompt fixed 0/11 twice; a proofread prompt on its own fixed 11/11
+twice; proofread-then-structure fixed 11/11 and still bulleted, for ~1.8 s more per chunk
+(sprint note end to end: ~10–13 s).
+- `proofreadMessages` is pass one ("correct spelling and grammar, change nothing else"), guarded:
+  a correction that drops content, loses a protected token or invents is thrown away and the
+  author's text goes to pass two unchanged.
+- Pass two sees the corrected text, but casing, the report and the invention check still compare
+  against what the author wrote — otherwise the proofread's capitals ("Jake", "Friday", "I") count
+  as the author's style and survive.

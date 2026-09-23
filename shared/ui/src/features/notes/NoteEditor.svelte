@@ -5,6 +5,7 @@
   import { onDestroy } from 'svelte'
   import type { EditorMode } from 'strata-editor'
   import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
+  import { refineHighlight } from '@notes-engine/refineHighlight'
   import { appLinkExtension } from '@notes-engine/appLinks'
   import type { EntityType } from '@notes-engine/types'
   import { resolveLinearIssue } from '@v1/lib/linearIssues'
@@ -62,6 +63,8 @@
 
   const base = apiBaseUrl()
   const extensions = $derived([
+    // WAB-248: the span a refine is working on shimmers in place.
+    refineHighlight(),
     ...(mode === 'source' ? [] : [attachmentPreviewExtension(base, files.data ?? [])]),
     fileEmbedExtension({ upload: (file) => uploadFile.run(file) }),
     // WAB-231: a pasted app URL becomes `[label](url)`; Linear links pick up their title (WAB-217).

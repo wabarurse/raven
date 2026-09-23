@@ -7,7 +7,8 @@ import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalo
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
 import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from 'lucide-react'
-import { isRefineBusy } from '@notes-engine/refine'
+import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
+import { showRefineRange } from '@notes-engine/refineHighlight'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes, useUpdateNote } from '../../hooks/useNotes'
@@ -16,7 +17,7 @@ import { openNoteLink } from '../../lib/openShareLink'
 import { useAppState } from '../../lib/appState'
 import type { EditorPosition, EditorSurfaceHandle } from '../../components/notes/EditorSurface'
 import { PaneResizeHandle } from '../../components/notes/PaneResizeHandle'
-import { RefineOverlay } from '../../components/notes/RefineOverlay'
+import { RefineStatus } from '../../components/notes/RefineStatus'
 import { refineManager, useRefine } from '../../lib/refine/manager'
 
 const WORKSPACE_KEY = 'twozero.notes.workspace'
@@ -78,11 +79,17 @@ export function NoteScreen() {
     // ✦ on a running refine cancels it; on a finished one it refines again.
     const existing = refineManager.job(id)
     if (existing) { refineManager.dismiss(id); if (existing.state.phase !== 'applied') return }
+    // Highlighted text refines on its own; otherwise the whole note. The highlight grows to whole
+    // lines, so a half-sentence never goes to the model on its own.
+    const selection = handle.view.state.selection.main
+    const doc = handle.view.state.doc
+    const range = selection.empty ? undefined : { from: doc.lineAt(selection.from).from, to: doc.lineAt(selection.to).to }
     await (secondary ? splitFlush.current() : flush.current())
-    const source = handle.view.state.doc.toString()
-    if (!source.trim()) { setError('Write something first — Refine formats the text already in the note.'); return }
+    const source = range ? handle.view.state.sliceDoc(range.from, range.to) : handle.view.state.doc.toString()
+    if (!source.trim()) { setError('Write something first — Refine organizes the text already in the note.'); return }
+    if (range && source.trim().length < REFINE_MIN_SELECTION) { setError('Highlight a sentence or more — a few words give the model too little to work with.'); return }
     if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
-    refineManager.refine(id, source, note.title)
+    refineManager.refine(id, source, note.title, range)
   }
   // Which note each pane's editor holds (set when it is ready — the handle lags a navigation).
   const mainNoteId = useRef<string | undefined>(undefined), splitNoteId = useRef<string | undefined>(undefined)
@@ -91,18 +98,35 @@ export function NoteScreen() {
   const applyRefined = (id: string) => {
     const job = refineManager.job(id), view = viewOf(id)
     if (job?.state.phase !== 'review' || !view) return
-    const before = view.state.doc.toString()
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.output }, userEvent: 'input.refine' })
-    refineManager.applied(id, before)
+    const { from, to } = job.range ?? { from: 0, to: view.state.doc.length }
+    if (to > view.state.doc.length) return
+    const before = view.state.sliceDoc(from, to)
+    // A refined selection that starts or ends mid-line needs its own lines, or it joins the text around it.
+    const lead = from > 0 && view.state.sliceDoc(from - 1, from) !== '\n' && startsBlock(job.state.output) ? '\n' : ''
+    const tail = to < view.state.doc.length && view.state.sliceDoc(to, to + 1) !== '\n' ? '\n' : ''
+    const insert = job.range ? lead + job.state.output.trimEnd() + tail : job.state.output
+    view.dispatch({ changes: { from, to, insert }, userEvent: 'input.refine' })
+    refineManager.applied(id, before, { from, to: from + insert.length })
     view.focus()
   }
   const revertRefined = (id: string) => {
     const job = refineManager.job(id), view = viewOf(id)
-    if (job?.state.phase !== 'applied') return
-    if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: job.state.before }, userEvent: 'input.refine.revert' })
+    if (job?.state.phase !== 'applied' || !view) return
+    // A whole-note refine reverts the whole note (anything typed since goes too); a selection reverts just that.
+    const { from, to } = job.range ? job.state.range : { from: 0, to: view.state.doc.length }
+    if (to <= view.state.doc.length) view.dispatch({ changes: { from, to, insert: job.state.before }, userEvent: 'input.refine.revert' })
     refineManager.dismiss(id)
   }
+  /** The text a running refine is rewriting shimmers in place — the selection, or the whole note. */
+  const showShimmer = (id: string) => {
+    const view = viewOf(id)
+    if (!view) return
+    const job = refineManager.job(id)
+    const lit = job && isRefineBusy(job)
+    showRefineRange(view, lit ? (job.range ?? { from: 0, to: view.state.doc.length }) : null)
+  }
   useEffect(() => {
+    for (const id of new Set([selectedNoteId, split, ...Object.keys(refineJobs)])) if (id) showShimmer(id)
     for (const job of Object.values(refineJobs)) {
       if (job.state.phase === 'review') applyRefined(job.noteId)
       // The Refined · Revert bar belongs to the moment: it goes once you leave the note.
@@ -201,14 +225,14 @@ export function NoteScreen() {
       <div className="knowledge-note-navigation">
         {!secondary && <><button className="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onClick={() => travel('back')}><ArrowLeft size={16} /></button><button className="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onClick={() => travel('forward')}><ArrowRight size={16} /></button></>}
         {secondary ? <select aria-label="Split note" className="knowledge-breadcrumb" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select> : <span className="knowledge-breadcrumb">{note.title.includes('/') && <span>{note.title.slice(0, note.title.lastIndexOf('/'))} / </span>}{note.title.split('/').at(-1)}</span>}
-        <button className={'knowledge-icon' + (refineJobs[id] ? ' is-refining' : '')} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize into headings and lists and fix spelling, with a local model'} onClick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
+        <button className={'knowledge-icon' + (refineJobs[id] ? ' is-refining' : '')} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with a local model'} onClick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         <button className="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onClick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>{mode === 'read' ? <FileText size={17} /> : <BookOpen size={17} />}</button>
         <DropdownMenu><DropdownMenuTrigger className="knowledge-icon" aria-label={secondary ? 'Split note options' : 'Note options'} title="More options"><MoreHorizontal size={18} /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="knowledge-menu">
             <label className="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onChange={e => changeMode(id, e.target.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
             <DropdownMenuItem disabled={mode === 'read' || importing} onSelect={() => pickAttachments((secondary ? splitHandle : mainHandle).current)}>Attach files…</DropdownMenuItem>
             <DropdownMenuItem disabled={mode === 'read'} onSelect={() => { attachmentEditor.current = (secondary ? splitHandle : mainHandle).current; setAttachmentQuery(''); setReuse(true) }}>Reuse attachment…</DropdownMenuItem>
-            <DropdownMenuItem disabled={isRefineBusy(refineJobs[id])} onSelect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note</DropdownMenuItem>
+            <DropdownMenuItem disabled={isRefineBusy(refineJobs[id])} onSelect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note or selection</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setFormatting(!formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</DropdownMenuItem>
             <DropdownMenuItem disabled={notes.length < 2} onSelect={() => setSplit(split ? undefined : notes.find(n => n.id !== selectedNoteId)?.id)}>Split right</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { setQuick(true); setQuery('') }}><Search size={15} />Quick switcher</DropdownMenuItem>
@@ -225,11 +249,11 @@ export function NoteScreen() {
       </div>
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
-          {refineJobs[id] && <RefineOverlay noteId={id} theme={theme} onRevert={() => revertRefined(id)} />}
+          {refineJobs[id] && <RefineStatus noteId={id} onRevert={() => revertRefined(id)} />}
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}
-            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; splitNoteId.current = id; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; mainNoteId.current = id; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } }; applyRefined(id) }} />
+            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; splitNoteId.current = id; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; mainNoteId.current = id; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } }; applyRefined(id); showShimmer(id) }} />
         </div>
       </ErrorBoundary>
     </div>

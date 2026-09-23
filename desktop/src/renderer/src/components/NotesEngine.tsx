@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { useNoteDraft, useEngineBaseUrl, useUploadFile, useFiles } from '@notes-engine'
 import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'
+import { refineHighlight } from '@notes-engine/refineHighlight'
 import { appLinkExtension } from '@notes-engine/appLinks'
 import { resolveLinearIssue } from '../lib/linearIssues'
 import { attachmentPreviewExtension } from './attachments/preview'
@@ -31,6 +32,8 @@ function NoteEditor(props: NotesEngineProps) {
   const latest = useRef(upload.mutateAsync); latest.current = upload.mutateAsync
   const mode = props.mode ?? 'live'
   const extensions = useMemo(() => [
+    // WAB-248: the span a refine is working on shimmers in place.
+    refineHighlight(),
     ...(mode === 'source' ? [] : [attachmentPreviewExtension(base, files)]),
     fileEmbedExtension({ upload: file => latest.current(file) }),
     // WAB-231: a pasted app URL becomes `[label](url)` (`appLinks.ts` registry); Linear links pick up their title (WAB-217).
