@@ -8,6 +8,7 @@ import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
 import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from 'lucide-react'
 import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
+import { showRefineRange } from '@notes-engine/refineHighlight'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
 import { ScreenErrorFallback } from '../../components/ScreenErrorFallback'
 import { useNotes, useUpdateNote } from '../../hooks/useNotes'
@@ -114,7 +115,16 @@ export function NoteScreen() {
     if (to <= view.state.doc.length) view.dispatch({ changes: { from, to, insert: job.state.before }, userEvent: 'input.refine.revert' })
     refineManager.dismiss(id)
   }
+  /** The text a running refine is rewriting shimmers in place — the selection, or the whole note. */
+  const showShimmer = (id: string) => {
+    const view = viewOf(id)
+    if (!view) return
+    const job = refineManager.job(id)
+    const lit = job && isRefineBusy(job)
+    showRefineRange(view, lit ? (job.range ?? { from: 0, to: view.state.doc.length }) : null)
+  }
   useEffect(() => {
+    for (const id of new Set([selectedNoteId, split, ...Object.keys(refineJobs)])) if (id) showShimmer(id)
     for (const job of Object.values(refineJobs)) {
       if (job.state.phase === 'review') applyRefined(job.noteId)
       // The Refined · Revert bar belongs to the moment: it goes once you leave the note.
@@ -237,11 +247,11 @@ export function NoteScreen() {
       </div>
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
-          {refineJobs[id] && <RefineOverlay noteId={id} theme={theme} onRevert={() => revertRefined(id)} />}
+          {refineJobs[id] && <RefineOverlay noteId={id} onRevert={() => revertRefined(id)} />}
           <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}
-            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; splitNoteId.current = id; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; mainNoteId.current = id; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } }; applyRefined(id) }} />
+            onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; splitNoteId.current = id; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; mainNoteId.current = id; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } }; applyRefined(id); showShimmer(id) }} />
         </div>
       </ErrorBoundary>
     </div>

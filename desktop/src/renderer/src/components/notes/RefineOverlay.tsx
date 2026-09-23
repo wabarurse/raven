@@ -1,34 +1,22 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { Sparkles, Undo2, X } from 'lucide-react'
 import { refineNeedsCheck, REFINE_MODEL_NAME } from '@notes-engine/refine'
 import { refineManager, useRefine } from '../../lib/refine/manager'
-import { mountRefinePreview, refineSummary, refineThemeVars, type RefinePreview } from './refinePreview'
+import { refineSummary } from './refinePreview'
 import './refine.css'
 
 /**
- * WAB-248: one note's refine, over its editor. While it works: the aurora
- * edge, the shimmering original while Gemma loads, the refined markdown
- * streaming in. When it is done the result is already in the note (the
- * parent applies it, editable at once) and all that is left is a small
- * "Refined · Revert" bar. The refine lives in the RefineManager, so it keeps
- * running when the pane shows another note.
+ * WAB-248: what a note's refine shows — a pill while it works (the text
+ * itself shimmers in place, see refineHighlight), then "Refined · Revert"
+ * once the result is in the note, or the error if it failed. The refine lives
+ * in the RefineManager, so it keeps running when the pane shows another note.
  */
-export function RefineOverlay({ noteId, theme, onRevert }: { noteId: string; theme: 'dark' | 'light'; onRevert: () => void }) {
+export function RefineOverlay({ noteId, onRevert }: { noteId: string; onRevert: () => void }) {
   const job = useRefine().jobs[noteId]
-  const host = useRef<HTMLDivElement>(null)
-  const preview = useRef<RefinePreview | null>(null)
   const phase = job?.state.phase
   const working = phase === 'queued' || phase === 'loading' || phase === 'refining' || phase === 'review'
-  const output = job && (job.state.phase === 'refining' || job.state.phase === 'review') ? job.state.output : undefined
   const dismiss = () => refineManager.dismiss(noteId)
 
-  useEffect(() => {
-    if (output === undefined || !host.current) return
-    preview.current ??= mountRefinePreview(host.current)
-    preview.current.set(output, phase === 'refining')
-  }, [output, phase])
-  useEffect(() => { if (!working && preview.current) { preview.current.destroy(); preview.current = null } }, [working])
-  useEffect(() => () => { preview.current?.destroy(); preview.current = null }, [])
   useEffect(() => {
     if (!job || !working) return
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); dismiss() } }
@@ -38,6 +26,11 @@ export function RefineOverlay({ noteId, theme, onRevert }: { noteId: string; the
 
   if (!job) return null
   const { state } = job
+  if (working) return <div className="refine-pill" role="status" data-phase={state.phase}>
+    <Sparkles size={13} />
+    <span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span>
+    <button aria-label="Cancel refine" onClick={dismiss}><X size={13} /></button>
+  </div>
   if (state.phase === 'applied') {
     const check = refineNeedsCheck(state.report)
     return <div className={'refine-review refine-done' + (check ? ' is-warning' : '')} role="group" aria-label="Refined">
@@ -46,13 +39,9 @@ export function RefineOverlay({ noteId, theme, onRevert }: { noteId: string; the
       <button className="refine-done-close" aria-label="Close" onClick={dismiss}><X size={13} /></button>
     </div>
   }
-  return <div className="refine-overlay" data-phase={state.phase} role="region" aria-label="Refine note" aria-busy={working}>
-    {(state.phase === 'queued' || state.phase === 'loading' || state.phase === 'refining') && <div className="refine-pill" role="status"><Sparkles size={13} /><span>{state.phase === 'queued' ? 'Waiting for another refine to finish…' : state.phase === 'loading' ? state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span></div>}
-    {(state.phase === 'queued' || state.phase === 'loading') && <div className="refine-original" aria-hidden>{job.source}</div>}
-    <div ref={host} hidden={output === undefined} className={'refine-preview notes-surface notes-theme-' + theme} data-mode="read" style={refineThemeVars(theme) as React.CSSProperties} />
-    {state.phase === 'error' && <div className="refine-review is-warning" role="alert">
-      <p>Refine failed: {state.message}</p>
-      <button onClick={dismiss}>Close</button>
-    </div>}
+  if (state.phase === 'error') return <div className="refine-review is-warning" role="alert">
+    <p>{state.message}</p>
+    <button onClick={dismiss}>Close</button>
   </div>
+  return null
 }

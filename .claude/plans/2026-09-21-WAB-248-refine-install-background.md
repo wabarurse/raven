@@ -101,3 +101,13 @@ download (`RETIRED_MODEL_IDS`) once the 2B has loaded.
 - **Capitalization**: the prompt asks it to keep the author's casing, and `restoreCasing` puts back
   any word the model capitalized that the author only ever wrote in lowercase (names they did
   capitalize are kept). Notes already written in sentence case are left alone.
+
+## The animation moved into the editor (2026-09-23)
+The aurora overlay covered the whole pane even when only a selection was being refined, and it hid
+the note behind a streamed preview. Replaced by the skeleton idea from the original mockups, in
+place: `shared/notesEngine/src/refineHighlight.ts` is a CodeMirror mark decoration
+(`.cm-refining`, skeleton bars in refine.css) over exactly the text being rewritten — the whole
+note, or the selection — and it follows edits. Both editors add the extension; both note screens
+set/clear the range. The overlay component is now just the status pill (with Cancel), the
+"Refined · Revert" bar and the error. The streaming preview, the shimmering copy of the original
+and their theme plumbing are gone (refinePreview.ts keeps only `refineSummary`).

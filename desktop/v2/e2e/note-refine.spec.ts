@@ -1,7 +1,7 @@
 // WAB-248: "Refine" turns a note's rough text into formatted markdown with a
 // local model. The harness bridge's refineModel hands back whatever the spec
 // scripts on `window.__TWOZERO_REFINE_MODEL__` (no 1.5 GB download in e2e).
-// Covers the first-run install prompt, Settings → Local AI, the aurora overlay,
+// Covers the first-run install prompt, Settings → Local AI, the in-place shimmer,
 // a refine that keeps running while you work on another note, the result landing in the note (editable), Revert,
 // and the second attempt when the first answer comes back unformatted.
 import { expect, test, type Page } from '@playwright/test'
@@ -102,16 +102,19 @@ test('a refine keeps running in the background while you work on another note', 
   await expect(page.locator('.cm-content').first()).toContainText('need too ship')
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
 
-  // Loading (the model downloads on the first refine): aurora, pill, shimmering original.
-  const overlay = page.getByRole('region', { name: 'Refine note' })
-  await expect(overlay).toHaveAttribute('data-phase', 'loading')
-  await expect(overlay.getByRole('status')).toHaveText('Downloading Gemma · 40%')
-  await expect(overlay.locator('.refine-original')).toHaveText(rough)
-  expect(await overlay.evaluate((el) => getComputedStyle(el, '::before').animationName)).toBe('refine-spin')
+  // Loading (the model downloads on the first refine): the pill says so and the whole note shimmers in place.
+  const pill = page.locator('.refine-pill')
+  await expect(pill).toHaveAttribute('data-phase', 'loading')
+  await expect(pill).toHaveText(/Downloading Gemma · 40%/)
+  const shimmer = page.locator('.cm-refining')
+  await expect(shimmer.first()).toBeVisible()
+  expect((await shimmer.allInnerTexts()).join('\n')).toBe(rough)
+  expect(await shimmer.first().evaluate((el) => getComputedStyle(el).animationName)).toBe('refine-skeleton')
 
   // Switch to another note: the refine carries on, its tab shows it.
   await page.getByRole('button', { name: 'Groceries', exact: true }).first().click()
-  await expect(overlay).toHaveCount(0)
+  await expect(pill).toHaveCount(0)
+  await expect(page.locator('.cm-refining')).toHaveCount(0)
   await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refining')).toBeVisible()
   await page.evaluate(() => window.__releaseLoad!())
   await expect(page.getByRole('status').filter({ hasText: 'Refined “Roadmap” — it’s in the note' })).toBeVisible()
@@ -123,7 +126,7 @@ test('a refine keeps running in the background while you work on another note', 
   const done = page.getByRole('group', { name: 'Refined' })
   await expect(done).toBeVisible()
   await expect(done.getByRole('button', { name: 'Keep' })).toHaveCount(0)
-  await expect(overlay).toHaveCount(0)
+  await expect(page.locator('.cm-refining')).toHaveCount(0)
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(kept)
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type(' now')
@@ -177,6 +180,11 @@ test('highlighted text refines on its own; the rest of the note is untouched', a
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.press('Shift+Home')
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+
+  // Only the highlighted line shimmers; "keep this line" stays as it is.
+  const shimmering = page.locator('.cm-refining')
+  await expect(shimmering.first()).toBeVisible()
+  expect((await shimmering.allInnerTexts()).join('')).toBe(list)
 
   const done = page.getByRole('group', { name: 'Refined' })
   await expect(done).toBeVisible()

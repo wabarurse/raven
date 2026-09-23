@@ -7,6 +7,7 @@
   import type { EditorMode } from 'strata-editor'
   import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
   import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
+  import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import { buildNoteIndex } from '@notes-engine/knowledge'
   import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
@@ -202,6 +203,7 @@
       if (pendingJump !== undefined) { handle.jump(pendingJump); pendingJump = undefined }
     }
     applyRefined(id)
+    showShimmer(id)
   }
 
   function navigateSplit(next: string, offset?: number) {
@@ -259,9 +261,18 @@
     if (to <= view.state.doc.length) view.dispatch({ changes: { from, to, insert: job.state.before }, userEvent: 'input.refine.revert' })
     refine!.dismiss(id)
   }
+  /** The text a running refine is rewriting shimmers in place — the selection, or the whole note. */
+  function showShimmer(id: string) {
+    const view = viewOf(id)
+    if (!view) return
+    const job = refine?.job(id)
+    const lit = job && isRefineBusy(job)
+    showRefineRange(view, lit ? (job.range ?? { from: 0, to: view.state.doc.length }) : null)
+  }
   $effect(() => {
     const jobs = Object.values(refineJobs), main = selectedNoteId, side = split
     untrack(() => {
+      for (const id of new Set([main, side, ...jobs.map((job) => job.noteId)])) if (id) showShimmer(id)
       for (const job of jobs) {
         if (job.state.phase === 'review') applyRefined(job.noteId)
         // The Refined · Revert bar belongs to the moment: it goes once you leave the note.
@@ -321,7 +332,7 @@
       <svelte:boundary>
         <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
           {#if refineJobs[id]}
-            <RefineOverlay noteId={id} {theme} onrevert={() => revertRefined(id)} />
+            <RefineOverlay noteId={id} onrevert={() => revertRefined(id)} />
           {/if}
           {#key id}
             <NoteEditor
