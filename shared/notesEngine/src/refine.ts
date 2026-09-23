@@ -61,11 +61,15 @@ const MARKDOWN_RULES = `Markdown you can use:
 - \`code\` for code, file names and commands
 - [text](url) links; keep [[wiki links]] and ![[embeds]] as they are`
 
-function instructions(part: number, parts: number, selection: boolean): string {
+/** Notes this short are a line or two: the model pads them into an essay unless told not to. */
+const SHORT_TEXT_CHARS = 400
+const KEEP_IT_SHORT = '\n\nThe text below is short — a line or two. Keep your answer about as short: tidy it up, do not expand it and do not add ideas, examples or suggestions of your own.'
+
+function instructions(part: number, parts: number, selection: boolean, short: boolean): string {
   if (selection) {
     return `Organize this highlighted piece of a note into clean, easy-to-read Markdown. Group related ideas, structure them however works best, and fix spelling. Use only what is in the text. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase. It is part of a longer note, so do not add headings — bullets, numbered lists, to-dos and short paragraphs only.
 
-${MARKDOWN_RULES}
+${MARKDOWN_RULES}${short ? KEEP_IT_SHORT : ''}
 
 Reply with only the Markdown.
 
@@ -74,7 +78,7 @@ Text:
   }
   return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes. Keep the author's capitalization: do not add capital letters to words they wrote in lowercase.${parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''}
 
-${MARKDOWN_RULES}
+${MARKDOWN_RULES}${short ? KEEP_IT_SHORT : ''}
 
 Reply with only the Markdown.
 
@@ -83,7 +87,7 @@ Notes:
 }
 
 export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
-  return [{ role: 'user', content: instructions(part, parts, selection) + text }]
+  return [{ role: 'user', content: instructions(part, parts, selection, text.length < SHORT_TEXT_CHARS) + text }]
 }
 
 export type RefineSegment = { kind: 'text' | 'verbatim'; text: string }
@@ -185,6 +189,8 @@ export function polishMarkdown(markdown: string, source = ''): string {
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence
     if (!fence) {
       if (/^#{1,6}\s*$/.test(line)) continue
+      // An empty list item ("- " with nothing after it) is leftover scaffolding.
+      if (/^\s*([-*+]|\d+[.)])(\s+\[[ x]\])?\s*$/.test(line)) continue
       // Separators are ours to place (below): the model scatters them, stacks them, and a "---"
       // right under a line of text would turn that line into a heading.
       if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue
@@ -369,6 +375,9 @@ export function copiedShare(original: string, output: string): number {
  * far longer than the note (padding, examples, advice).
  */
 export function inventedContent(original: string, output: string): boolean {
+  // A link the author never wrote (Gemma likes example.com) is made up, however short the answer is.
+  const links = (output.match(/https?:\/\/[^\s)>\]]+/g) ?? []).filter((link) => !original.includes(link))
+  if (links.length) return true
   const placeholders = (output.match(/\[(?:insert|add|your|example|todo|tbd)[^\]\n]*\]|\[[A-Z][A-Za-z ]{2,30}\](?!\()/gi) ?? []).filter((p) => !original.includes(p))
   const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
   const source = words(original)
@@ -380,8 +389,8 @@ const ECHO_SHARE = 0.6
 
 /** A chunk this long that comes back as plain paragraphs was not refined — try again. */
 const STRUCTURE_MIN_CHARS = 120
-/** Below this share of a chunk's words kept, the first answer gets a second try. */
-const RETRY_COVERAGE = REFINE_MIN_COVERAGE
+/** Below this share of a chunk's words kept, the first answer gets a second try (whole sentences went missing). */
+const RETRY_COVERAGE = 0.75
 
 /**
  * One chunk through the model. Small models vary run to run, so an answer with
@@ -405,7 +414,8 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
   // The second try is not streamed: the first answer stays on screen, so the text is not written out twice.
   const second = await attempt(0.6, false)
   const best = second.score > first.score ? second : first
-  // Both tries made things up (a short selection invites a whole invented document): keep what the author wrote.
+  // Both tries invented a document around it (a one-line note invites that): keep what the author wrote.
+  // An echo is only a retry trigger, never a reason to drop an answer — a faithful rewrite keeps a lot of the wording.
   const output = first.invented && second.invented ? text : best.output
   onText(output)
   return output
@@ -426,7 +436,7 @@ export async function refineMarkdown(model: RefineModel, source: string, options
     if (output === segment.text) kept++
     done.push(output)
   }
-  if (parts > 0 && kept === parts) throw new Error('Refine kept making things up, so the text is unchanged. Try a longer piece of text.')
+  if (parts > 0 && kept === parts) throw new Error('Nothing to organize here — the note is unchanged.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
   options.onOutput?.(result)
   return result

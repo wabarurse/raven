@@ -120,3 +120,19 @@ and their theme plumbing are gone (refinePreview.ts keeps only `refineSummary`).
   (`RefineState.refining` carries no output; `refineMarkdown`'s `onOutput` is optional).
 - `refineSummary` moved into refine.ts and `refinePreview.ts` is gone; `RefineOverlay` is now
   `RefineStatus` (it is a pill and a bar, not an overlay); the aurora CSS and its comment went with it.
+
+### Short notes (2026-09-23, from local testing)
+"Refine kept making things up" fired on real notes. Measured against Gemma: a 13-word note
+("idea: a weekly review note that auto links…") became a 180-word essay recommending Notion,
+Obsidian and Asana, twice — the guard was right, the model was the problem. Changes:
+- Notes under `SHORT_TEXT_CHARS` (400) get one extra prompt line ("keep your answer about as
+  short"). The "plays" note went from 87 words (invented) to a stable 38.
+- A URL the author never wrote counts as invented (Gemma likes example.com links).
+- Empty list items ("- " with nothing after) are dropped in polishMarkdown.
+- `RETRY_COVERAGE` is 0.75 again (0.6 let whole opening sentences disappear); the review's warning
+  threshold stays at `REFINE_MIN_COVERAGE` 0.6.
+- The bail-out message is now "Nothing to organize here — the note is unchanged."
+Gotcha: an echo must stay a retry trigger, never a reason to drop an answer — a faithful rewrite
+keeps much of the wording, so `best.echo` as a bail-out left 3 of 4 real notes unrefined.
+Gotcha for testing: read the note from SQLite with `expect.poll`, not a fixed wait — the editor
+saves a beat after the refine lands, and a 500 ms read reports "unchanged" for a note that did change.

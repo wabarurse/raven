@@ -109,6 +109,9 @@ describe('refineMarkdown', () => {
     expect(prompt).toMatch(/Organize these notes into a well-structured, easy-to-read Markdown document/)
     expect(prompt).toMatch(/Markdown you can use:/)
     expect(prompt).toMatch(/Use only what is in the notes/)
+    // A one-liner gets an extra line, or the model turns it into an essay.
+    expect(prompt).toMatch(/Keep your answer about as short/)
+    expect(refineMessages('x'.repeat(500))[0].content).not.toMatch(/Keep your answer about as short/)
   })
 })
 
@@ -139,6 +142,10 @@ describe('polishMarkdown', () => {
     const model = '## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote.'
     // Between paragraphs, and before a paragraph that would otherwise join a list, table or quote — nowhere else.
     expect(polishMarkdown(model)).toBe('## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote.')
+  })
+
+  it('drops empty list items the model leaves behind', () => {
+    expect(polishMarkdown('## description\n-\n-  \n- real item')).toBe('## description\n- real item')
   })
 
   it('drops a closing separator and an empty last heading', () => {
@@ -219,7 +226,7 @@ describe('refineMarkdown retries', () => {
     const invented = '## Agenda\n> The all hands is 45 minutes.\n## Topics\n' + '- Review of Q2 performance and the sales figures for the team.\n'.repeat(6)
     const model = scriptedModel([invented, invented])
     await expect(refineMarkdown(model, fragment, { signal: new AbortController().signal, onOutput: () => {} }))
-      .rejects.toThrow(/kept making things up/)
+      .rejects.toThrow(/Nothing to organize here/)
     expect(model.prompts).toHaveLength(2)
   })
 
@@ -236,6 +243,11 @@ describe('inventedContent', () => {
     expect(inventedContent(plays, '## Plays\n- **Stats:** [Insert stats here]')).toBe(true)
     expect(inventedContent(plays, '## Stats\n- **Total Runs:** [Total Runs]')).toBe(true)
     expect(inventedContent('see [[Graph perf]] and [link](https://x.dev)', '- See [[Graph perf]] and [link](https://x.dev)')).toBe(false)
+  })
+
+  it('flags a link the author never wrote', () => {
+    expect(inventedContent('idea: a weekly review note', '- [weekly review note](https://www.example.com/weekly)')).toBe(true)
+    expect(inventedContent('see https://x.dev/a for the plan', '- See https://x.dev/a for the plan')).toBe(false)
   })
 
   it('flags an answer padded far beyond the note, not a faithful one', () => {
