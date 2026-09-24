@@ -5,6 +5,7 @@
   // Notes tab): full width, one row of tabs + "new note" + a "⋯" menu (sort,
   // Trash), and no resize handle, folder or collapse-all controls.
   import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2, X } from '@lucide/svelte'
+  import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import type { Note } from '@notes-engine/types'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
@@ -64,6 +65,11 @@
   )
   type Result = (typeof visible)[number]
   const loaded = $derived(section === 'trash' ? trashed.isSuccess : notes.isSuccess)
+  // WAB-252: sorted by a time, the sidebar folds the tree under date groups
+  // (today, yesterday, this week, …); a folder with notes in two groups shows
+  // in both. The phone list already dates every row, so it stays flat.
+  const grouped = $derived(layout === 'pane' && section === 'files' && sort !== 'title')
+  const groups = $derived(grouped ? groupByDate(visible, (r) => (sort === 'created' ? byId.get(r.note.id)!.createdAt : byId.get(r.note.id)!.updatedAt)) : [])
 
   function newNote() {
     createNote.run({}).then((note) => (oncreate ?? onselect)(note.id), () => (error = 'Could not create note.'))
@@ -80,10 +86,10 @@
     collapsed = new Set(visible.flatMap((r) => { const parts = r.note.title.split('/'); return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/') + '/') }))
   }
 
-  function folders(prefix: string): string[] {
-    return [...new Set(visible.filter((r) => r.note.title.startsWith(prefix)).flatMap((r) => { const tail = r.note.title.slice(prefix.length); return tail.includes('/') ? [tail.split('/')[0]] : [] }))].sort()
+  function folders(items: Result[], prefix: string): string[] {
+    return [...new Set(items.filter((r) => r.note.title.startsWith(prefix)).flatMap((r) => { const tail = r.note.title.slice(prefix.length); return tail.includes('/') ? [tail.split('/')[0]] : [] }))].sort()
   }
-  const leaves = (prefix: string) => visible.filter((r) => r.note.title.startsWith(prefix) && !r.note.title.slice(prefix.length).includes('/'))
+  const leaves = (items: Result[], prefix: string) => items.filter((r) => r.note.title.startsWith(prefix) && !r.note.title.slice(prefix.length).includes('/'))
 
   async function saveFolder() {
     try {
@@ -146,17 +152,29 @@
   </div>
 {/snippet}
 
-{#snippet tree(prefix: string, depth: number)}
-  {#each folders(prefix) as folder (prefix + folder)}
+{#snippet tree(items: Result[], prefix: string, depth: number)}
+  {#each folders(items, prefix) as folder (prefix + folder)}
     {@const path = prefix + folder + '/'}
     <div>
       <button type="button" class="knowledge-folder" style="padding-left: {7 + depth * 14}px" aria-expanded={!collapsed.has(path)} onclick={() => toggleFolder(path)}>
         {#if collapsed.has(path)}<ChevronRight size={13} />{:else}<ChevronDown size={13} />{/if}{folder}
       </button>
-      {#if !collapsed.has(path)}{@render tree(path, depth + 1)}{/if}
+      {#if !collapsed.has(path)}{@render tree(items, path, depth + 1)}{/if}
     </div>
   {/each}
-  {#each leaves(prefix) as result (result.note.id)}{@render row(result, depth)}{/each}
+  {#each leaves(items, prefix) as result (result.note.id)}{@render row(result, depth)}{/each}
+{/snippet}
+
+{#snippet dateGroups()}
+  {#each groups as group (group.key)}
+    {@const key = 'date:' + group.key}
+    <section class="knowledge-date-group" aria-label={group.label}>
+      <button type="button" class="knowledge-date-fold" aria-expanded={!collapsed.has(key)} onclick={() => toggleFolder(key)}>
+        <ChevronRight size={12} aria-hidden="true" /><span>{group.label}</span><span class="knowledge-date-count">{plural(group.items.length, 'note')}</span>
+      </button>
+      {#if !collapsed.has(key)}{@render tree(group.items, '', 0)}{/if}
+    </section>
+  {/each}
 {/snippet}
 
 <aside class="knowledge-files" class:is-full={layout === 'full'} aria-label="Note files" style={layout === 'full' ? undefined : `width: ${width}px`}>
@@ -216,7 +234,7 @@
   {/if}
   {#if section === 'bookmarks' || section === 'trash'}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
   <div class="knowledge-file-scroll">
-    {#if section === 'files'}{@render tree('', 0)}{:else}{#each visible as result (result.note.id)}{@render row(result, 0)}{/each}{/if}
+    {#if grouped}{@render dateGroups()}{:else if section === 'files'}{@render tree(visible, '', 0)}{:else}{#each visible as result (result.note.id)}{@render row(result, 0)}{/each}{/if}
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'No notes match that search.' : 'Type to search your notes.') : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Nothing in Trash.' : 'No notes yet. Tap + to write one.'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>

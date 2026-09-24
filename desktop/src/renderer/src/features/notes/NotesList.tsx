@@ -1,6 +1,6 @@
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { useMemo, useState } from 'react'
-import { buildNoteIndex, searchNotes } from '@notes-engine'
+import { buildNoteIndex, groupByDate, plural, searchNotes } from '@notes-engine'
 import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronDown, ChevronRight, ChevronsUpDown, FilePlus2, Files, FolderPlus, PanelLeftClose, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { useNotes, useCreateNote, useUpdateNote, useDeleteNote, useTrashedNotes, useRestoreNote, useHardDeleteNote } from '../../hooks/useNotes'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '../../components/ui/dropdown-menu'
@@ -13,7 +13,8 @@ type Props = { selectedNoteId?: string; onSelect: (id: string, offset?: number) 
 export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
   const [section, setSection] = useState<'files' | 'search' | 'bookmarks' | 'trash'>('files')
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState(() => localStorage.getItem('twozero.notes.sort') ?? 'title')
+  // Modified (new to old) by default: editing a note moves it to the top (WAB-252).
+  const [sort, setSort] = useState(() => localStorage.getItem('twozero.notes.sort') ?? 'updated')
   const [width, setWidth] = useState(() => Math.max(220, Math.min(480, Number(localStorage.getItem('twozero.notes.filesWidth')) || 280)))
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [moving, setMoving] = useState<Note | 'new-folder' | null>(null)
@@ -29,6 +30,10 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
     return Number(second.isBookmarked) - Number(first.isBookmarked) || (sort === 'title' ? first.title.localeCompare(second.title) : (sort === 'updated' ? second.updatedAt.localeCompare(first.updatedAt) : second.createdAt.localeCompare(first.createdAt)))
   })
   const createNote = () => create.mutate({}, { onSuccess: note => onSelect(note.id), onError: () => setError('Could not create note.') })
+  // WAB-252: sorted by a time, the tree folds under date groups (today, yesterday, this week, …).
+  const grouped = section === 'files' && sort !== 'title'
+  const groups = grouped ? groupByDate(visible, r => { const note = notes.find(n => n.id === r.note.id)!; return sort === 'created' ? note.createdAt : note.updatedAt }) : []
+  const toggle = (path: string) => setCollapsed(previous => { const next = new Set(previous); next.has(path) ? next.delete(path) : next.add(path); return next })
   const row = (result: typeof visible[number], depth = 0) => {
     const note = (section === 'trash' ? trashed : notes).find(n => n.id === result.note.id)!
     return <div key={note.id} className={'knowledge-file-row ' + (selectedNoteId === note.id ? 'is-selected' : '')} style={{ paddingLeft: 12 + depth * 14 }}>
@@ -44,14 +49,18 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
         ]} />}
     </div>
   }
-  const tree = (prefix = '', depth = 0): React.ReactNode => {
-    const children = visible.filter(r => r.note.title.startsWith(prefix))
+  const tree = (items: typeof visible, prefix = '', depth = 0): React.ReactNode => {
+    const children = items.filter(r => r.note.title.startsWith(prefix))
     const folders = [...new Set(children.flatMap(r => { const tail = r.note.title.slice(prefix.length); return tail.includes('/') ? [tail.split('/')[0]] : [] }))].sort()
     return <>{folders.map(folder => { const path = prefix + folder + '/'; return <div key={path}>
-      <button className="knowledge-folder" style={{ paddingLeft: 7 + depth * 14 }} aria-expanded={!collapsed.has(path)} onClick={() => setCollapsed(previous => { const next = new Set(previous); next.has(path) ? next.delete(path) : next.add(path); return next })}>{collapsed.has(path) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}{folder}</button>
-      {!collapsed.has(path) && tree(path, depth + 1)}
+      <button className="knowledge-folder" style={{ paddingLeft: 7 + depth * 14 }} aria-expanded={!collapsed.has(path)} onClick={() => toggle(path)}>{collapsed.has(path) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}{folder}</button>
+      {!collapsed.has(path) && tree(items, path, depth + 1)}
     </div> })}{children.filter(r => !r.note.title.slice(prefix.length).includes('/')).map(r => row(r, depth))}</>
   }
+  const dateGroups = () => groups.map(group => { const key = 'date:' + group.key; return <section key={group.key} className="knowledge-date-group" aria-label={group.label}>
+    <button className="knowledge-date-fold" aria-expanded={!collapsed.has(key)} onClick={() => toggle(key)}><ChevronRight size={12} aria-hidden="true" /><span>{group.label}</span><span className="knowledge-date-count">{plural(group.items.length, 'note')}</span></button>
+    {!collapsed.has(key) && tree(group.items)}
+  </section> })
   return <aside className="knowledge-files" aria-label="Note files" style={{ width }}>
     <PaneResizeHandle label="Resize file explorer" value={width} onChange={next => { setWidth(next); localStorage.setItem('twozero.notes.filesWidth', String(next)) }} />
     <div className="knowledge-file-tabs">
@@ -70,7 +79,7 @@ export function NotesList({ selectedNoteId, onSelect, onCollapse }: Props) {
     </div>
     {section === 'search' && <div className="knowledge-search"><Search size={15} /><input autoFocus aria-label="Search notes" placeholder="Search..." value={query} onChange={e => setQuery(e.target.value)} /></div>}
     {(section === 'bookmarks' || section === 'trash') && <div className="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>}
-    <div className="knowledge-file-scroll">{section === 'files' ? tree() : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}{(section === 'files' || section === 'search') && <AttachmentCatalog query={section === 'search' ? query : ''} />}</div>
+    <div className="knowledge-file-scroll">{grouped ? dateGroups() : section === 'files' ? tree(visible) : visible.map(r => row(r))}{!visible.length && <p className="knowledge-empty-list">{section === 'search' ? 'No matching notes' : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Trash is empty' : 'No notes yet'}</p>}{(section === 'files' || section === 'search') && <AttachmentCatalog query={section === 'search' ? query : ''} />}</div>
     <div className="knowledge-vault"><span>TwoZero</span><SyncStatusPill compact /><button className="knowledge-icon" title={'Trash (' + trashed.length + ')'} aria-label="Trash" onClick={() => setSection('trash')}><Trash2 size={15} /></button></div>
     {error && <p role="alert">{error}</p>}
     {moving && <div className="knowledge-dialog-backdrop" onMouseDown={() => setMoving(null)}><div role="dialog" aria-label={moving === 'new-folder' ? 'New folder' : 'Move note'} className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}>
