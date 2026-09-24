@@ -11,6 +11,7 @@
     "core:window:allow-start-dragging",
     "core:menu:default",
     "opener:allow-open-url",
+    "opener:allow-default-urls",
     "clipboard-manager:allow-write-image",
     "clipboard-manager:allow-write-text",
     "deep-link:default"
