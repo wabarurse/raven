@@ -44,8 +44,15 @@ it('hides reverse edges when only outgoing links are requested and preserves fil
 it('shows referenced attachments in notes scope and applies the same search filter to them', () => {
   const items = [...entities, { type: 'file', id: 'f', label: 'Photo' }]
   const refs = [{ sourceId: 'a', target: 'file:f' }]
-  const settings = { ...DEFAULT_GRAPH_SETTINGS, scope: 'notes' as const }
+  const settings = { ...DEFAULT_GRAPH_SETTINGS, scope: 'notes' as const, attachments: true }
   expect(buildGraph(items, [], refs, settings).nodes.map(n => n.id)).toEqual(['note:a', 'file:f'])
-  expect(buildGraph(items, [], refs, { ...settings, attachments: false }).nodes).toEqual([])
+  // Off by default, so the app's graph matches the shared web graph.
+  expect(buildGraph(items, [], refs, { ...settings, attachments: DEFAULT_GRAPH_SETTINGS.attachments }).nodes).toEqual([])
   expect(buildGraph(items, [], refs, { ...settings, query: 'Alpha' }).nodes.map(n => n.id)).toEqual(['note:a'])
+})
+it('keeps attachments off for settings stored before the default flipped, and honours a version-2 choice', () => {
+  expect(normalizeGraphSettings({ attachments: true }).attachments).toBe(false)
+  expect(normalizeGraphSettings({ attachments: true, version: 2 }).attachments).toBe(true)
+  expect(normalizeGraphSettings({ attachments: false, version: 2 }).attachments).toBe(false)
+  expect(normalizeGraphSettings({}).version).toBe(2)
 })

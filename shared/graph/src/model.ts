@@ -6,11 +6,16 @@ export type GraphSettings = {
   focus: string; depth: number; incoming: boolean; outgoing: boolean; neighbors: boolean
   tags: boolean; attachments: boolean; arrows: boolean; labels: number; nodeSize: number; linkWidth: number; repel: number
   groups: { query: string; color: string }[]
+  /** Bumped when a default flips, so a stored blob written under the old default is not mistaken for a choice. */
+  version: 2
 }
+// Attachments are off by default so the app's graph matches the shared web
+// graph (backend/internal/share/graph.go), which never draws them; the
+// Attachments toggle in the graph settings turns them back on.
 export const DEFAULT_GRAPH_SETTINGS: GraphSettings = {
   scope: 'all', query: '', orphans: false, existingOnly: false, focus: '', depth: 1,
-  incoming: true, outgoing: true, neighbors: false, tags: false, attachments: true,
-  arrows: false, labels: 1, nodeSize: 1, linkWidth: 1.5, repel: 240, groups: [],
+  incoming: true, outgoing: true, neighbors: false, tags: false, attachments: false,
+  arrows: false, labels: 1, nodeSize: 1, linkWidth: 1.5, repel: 240, groups: [], version: 2,
 }
 export type SavedGraph = { id: string; name: string; settings: GraphSettings }
 
@@ -20,7 +25,9 @@ export function normalizeGraphSettings(value: unknown): GraphSettings {
   const source = value as Record<string, unknown>
   if (source.scope === 'notes') result.scope = 'notes'
   for (const key of ['query', 'focus'] as const) if (typeof source[key] === 'string') result[key] = source[key]
-  for (const key of ['orphans', 'existingOnly', 'incoming', 'outgoing', 'neighbors', 'tags', 'attachments', 'arrows'] as const) if (typeof source[key] === 'boolean') result[key] = source[key]
+  for (const key of ['orphans', 'existingOnly', 'incoming', 'outgoing', 'neighbors', 'tags', 'arrows'] as const) if (typeof source[key] === 'boolean') result[key] = source[key]
+  // Before version 2 attachments defaulted to on and every stored blob carried that default; only a version-2 blob records a choice.
+  if (source.version === 2 && typeof source.attachments === 'boolean') result.attachments = source.attachments
   for (const [key, low, high] of [['depth', 1, 5], ['labels', 0, 2], ['nodeSize', 0.5, 3], ['linkWidth', 0.5, 5], ['repel', 20, 800]] as const) {
     if (typeof source[key] === 'number' && Number.isFinite(source[key])) result[key] = Math.max(low, Math.min(high, source[key]))
   }

@@ -43,6 +43,9 @@ describe('GraphScreen connected vertices', () => {
     vi.stubGlobal('React', React)
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     localStorage.clear()
+    // These specs are about link visibility across entity types, so turn the
+    // Attachments toggle on (it is off by default) to keep file nodes in play.
+    localStorage.setItem('twozero.graph.settings', JSON.stringify({ attachments: true, version: 2 }))
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
