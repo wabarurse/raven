@@ -37,4 +37,7 @@ export type { SyncStatus } from './sync/status'
 export type { SyncProgress } from './sync/statusStore'
 export { countPending } from './sync/push'
 export * from './knowledge'
+// WAB-252: the explorer's date groups when sorted by a time.
+export type { DateGroup } from './dateGroups'
+export { dateBucket, groupByDate, plural } from './dateGroups'
 export { useNoteDraft } from './useNoteDraft'

@@ -83,6 +83,8 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  /* WAB-252: the page never scrolls — each pane (explorer, note, settings…) owns its scroll area. */
+  overflow: hidden;
   background: #0f0f0f;
   color: #e5e5e5;
   font-family:
@@ -95,32 +97,30 @@ body,
   scrollbar-color: #3a3a3a #0f0f0f;
 }
 
-/* ── Dark scrollbars (Electron/Chromium ignores scrollbar-color) ── */
+/* ── Dark scrollbars (Electron/Chromium ignores scrollbar-color) ──
+   WAB-252, terminal-dark: an 8px square thumb on a transparent track, one per
+   scroll area (the explorer's list, the note's `.cm-scroller`), never on the page. */
 
 *::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
 }
 
-*::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
   background: transparent;
 }
 
 *::-webkit-scrollbar-thumb {
   background-color: #3a3a3a;
-  border-radius: 8px;
-  border: 3px solid transparent;
+  border-radius: 0;
+  border: 2px solid transparent;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: #4d4d4d;
+  background-color: #555;
 }
-
-/* Hide the note editor's outer scroll container scrollbar — the content scrolls
-   but the scrollbar track should stay invisible (Obsidian-style). */
-.note-scroll-container::-webkit-scrollbar { display: none; }
-.note-scroll-container { scrollbar-width: none; }
 
 /* ── Strata / CodeMirror editor resets ── */
 
