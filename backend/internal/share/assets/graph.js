@@ -1,6 +1,9 @@
 // Read-only web graph (WAB-45). Draws the anonymous shape the server injected
 // as window.__TWOZERO_GRAPH__ = { notes, missing, edges } — node counts and
 // index pairs, no titles and no ids, so there is nothing here to label with.
+// A subgraph page (WAB-251) injects { focus, depth, nodes, edges } instead:
+// the notes around one published note, where a public note carries a label
+// and the href of its own page, and everything else is an unnamed dot.
 //
 // It is a hand-rolled port of what the desktop draws with the Notes scope
 // (shared/graph/src/core/ForceGraph.tsx over react-force-graph-2d/d3-force):
@@ -18,9 +21,16 @@
   var ctx = canvas.getContext('2d')
 
   // ── Model ────────────────────────────────────────────────────────────────
-  var total = data.notes + data.missing
   var nodes = []
-  for (var i = 0; i < total; i++) nodes.push({ index: i, missing: i >= data.notes, degree: 0, x: 0, y: 0, vx: 0, vy: 0 })
+  var focus = typeof data.focus === 'number' ? data.focus : -1
+  if (Array.isArray(data.nodes)) {
+    data.nodes.forEach(function (given, i) {
+      nodes.push({ index: i, missing: !!given.missing, label: given.label || '', href: given.href || '', degree: 0, x: 0, y: 0, vx: 0, vy: 0 })
+    })
+  } else {
+    var total = (data.notes || 0) + (data.missing || 0)
+    for (var i = 0; i < total; i++) nodes.push({ index: i, missing: i >= data.notes, label: '', href: '', degree: 0, x: 0, y: 0, vx: 0, vy: 0 })
+  }
   var links = []
   var neighbors = nodes.map(function () { return new Set() })
   for (var e = 0; e < data.edges.length; e++) {
@@ -172,6 +182,7 @@
   var toScreen = function (node) { return { x: node.x * view.scale + view.x, y: node.y * view.scale + view.y } }
   var toWorld = function (px, py) { return { x: (px - view.x) / view.scale, y: (py - view.y) / view.scale } }
   var radiusOf = function (node) { return Math.max(2, Math.sqrt(Math.max(node.val, 1)) * 1.7) }
+  var LABEL_PX = 11 // the desktop paints 11px / zoom in world units: 11px on screen
 
   function draw() {
     ctx.save()
@@ -198,11 +209,27 @@
 
     nodes.forEach(function (node) {
       var at = toScreen(node)
+      var r = radiusOf(node) * view.scale
       ctx.globalAlpha = !lit || lit.has(node.index) ? 1 : 0.2
-      ctx.fillStyle = node.index === hover ? '#a88bfa' : node.missing ? '#666666' : '#b3b3b3'
+      ctx.fillStyle = node.index === hover || node.index === focus ? '#a88bfa' : node.missing ? '#666666' : '#b3b3b3'
       ctx.beginPath()
-      ctx.arc(at.x, at.y, radiusOf(node) * view.scale, 0, Math.PI * 2)
+      ctx.arc(at.x, at.y, r, 0, Math.PI * 2)
       ctx.fill()
+      if (node.index === focus) {
+        // The note the page is about wears a ring, so it stands out in a crowd.
+        ctx.strokeStyle = 'rgba(168,139,250,0.55)'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.arc(at.x, at.y, r + 4, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      if (node.label) {
+        ctx.font = LABEL_PX + 'px sans-serif'
+        ctx.fillStyle = '#bcbcbc'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'top'
+        ctx.fillText(node.label, at.x, at.y + r + LABEL_PX * 0.3)
+      }
     })
     ctx.globalAlpha = 1
     ctx.restore()
@@ -262,12 +289,15 @@
     canvas.style.cursor = node ? 'pointer' : 'grab'
   })
 
+  var pressed = null // where the pointer went down, to tell a click from a drag
+
   canvas.addEventListener('pointerdown', function (event) {
     var at = pointer(event)
     var node = nodeAt(at.x, at.y)
     canvas.setPointerCapture(event.pointerId)
     // The reader is steering now: stop re-framing under them.
     fitted = true
+    pressed = { x: at.x, y: at.y, node: node }
     if (node) { drag = node; node.fx = node.x; node.fy = node.y } else { pan = at }
   })
 
@@ -282,8 +312,17 @@
     pan = null
     if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
   }
-  canvas.addEventListener('pointerup', endPointer)
-  canvas.addEventListener('pointercancel', endPointer)
+  canvas.addEventListener('pointerup', function (event) {
+    var was = pressed
+    pressed = null
+    endPointer(event)
+    // A press that did not move is a click: a named node opens its note page.
+    if (!was || !was.node || !was.node.href || event.button !== 0) return
+    var at = pointer(event)
+    if (Math.hypot(at.x - was.x, at.y - was.y) > 3) return
+    window.location.href = was.node.href
+  })
+  canvas.addEventListener('pointercancel', function (event) { pressed = null; endPointer(event) })
   canvas.addEventListener('pointerleave', function () { if (!drag && !pan) hover = null })
 
   canvas.addEventListener('wheel', function (event) {

@@ -69,6 +69,9 @@
 .knowledge-empty button { color:var(--workspace-accent); cursor:pointer; }
 .knowledge-empty kbd { color:var(--workspace-muted); font-size:11px; margin-left:12px; }
 .knowledge-menu { width:245px; background:var(--workspace-panel,#262626); padding:6px; }
+.knowledge-context-menu { position:fixed; z-index:60; min-width:170px; padding:4px; border:1px solid var(--workspace-border); border-radius:6px; background:var(--workspace-panel,#262626); box-shadow:0 8px 24px #0006; font-size:13px; }
+.knowledge-context-menu [role=menuitem] { display:flex; align-items:center; gap:8px; width:100%; padding:6px 10px; border-radius:4px; color:var(--workspace-text); text-align:left; cursor:pointer; }
+.knowledge-context-menu [role=menuitem]:hover, .knowledge-context-menu [role=menuitem]:focus-visible { background:#ffffff14; outline:0; }
 .knowledge-mode-label { display:flex; align-items:center; justify-content:space-between; padding:7px; font-size:12px; gap:10px; }
 .knowledge-mode-label select { background:#333; border-radius:4px; color:#ddd; padding:4px; }
 .knowledge-dialog-backdrop { position:fixed; inset:0; z-index:80; display:flex; justify-content:center; align-items:flex-start; padding-top:15vh; background:#0008; }

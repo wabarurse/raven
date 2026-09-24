@@ -11,7 +11,7 @@
   import { cohesionStrength, createCohesionForce } from '@graph/cohesion'
   import type { GraphLink, GraphNode, GraphProps } from '@graph/types'
 
-  let { nodes, links, searchQuery, onNodeClick, display, resetToken }: Omit<GraphProps, 'width' | 'height'> = $props()
+  let { nodes, links, searchQuery, onNodeClick, onNodeRightClick, display, resetToken }: Omit<GraphProps, 'width' | 'height'> = $props()
 
   type FGNode = NodeObject & GraphNode
   const DIM_OPACITY = 0.2
@@ -56,6 +56,7 @@
       .nodeRelSize(4)
       .onNodeHover((node) => (hoverId = node ? node.id : null))
       .onNodeClick((node) => onNodeClick?.(node.id))
+      .onNodeRightClick((node, event) => onNodeRightClick?.(node.id, event))
       // Return the node to the simulation after dragging, as in Obsidian.
       .onNodeDragEnd((node) => { node.fx = undefined; node.fy = undefined; engine.d3ReheatSimulation() })
       .onEngineTick(() => { if (fitting.pending && ++fitting.ticks >= 8) fit() })

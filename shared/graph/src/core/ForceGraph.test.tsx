@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CohesionForce, CohesionNode } from '../cohesion'
+import type { GraphProps } from '../types'
 import { ForceGraph } from './ForceGraph'
 
 // react-force-graph-2d needs a real canvas, which jsdom has no 2d context for.
@@ -12,6 +13,8 @@ const simulation = vi.hoisted(() => ({
   center: { strength: 0 },
   forces: new Map<string, unknown>(),
   reheats: 0,
+  // The props the last render handed to the (mocked) engine component.
+  props: {} as Record<string, unknown>,
 }))
 
 vi.mock('react-force-graph-2d', async () => {
@@ -30,14 +33,14 @@ vi.mock('react-force-graph-2d', async () => {
     zoomToFit() { return methods },
     zoom: () => 1,
   }
-  return { default: forwardRef<typeof methods>((_props, ref) => { useImperativeHandle(ref, () => methods); return null }) }
+  return { default: forwardRef<typeof methods, Record<string, unknown>>((props, ref) => { simulation.props = props; useImperativeHandle(ref, () => methods); return null }) }
 })
 
 describe('ForceGraph physics', () => {
   let container: HTMLDivElement
   let root: Root
 
-  async function render(repel: number) {
+  async function render(repel: number, extra: Partial<GraphProps> = {}) {
     await act(async () => {
       root.render(createElement(ForceGraph, {
         nodes: [
@@ -49,6 +52,7 @@ describe('ForceGraph physics', () => {
         display: { arrows: false, labels: 1, nodeSize: 1, linkWidth: 1.5, repel },
         width: 800,
         height: 600,
+        ...extra,
       }))
     })
   }
@@ -98,5 +102,22 @@ describe('ForceGraph physics', () => {
 
     expect(gentle).toBeGreaterThan(0)
     expect(strong / gentle).toBeCloseTo(40, 1)
+  })
+
+  // WAB-251: a right-click on a node reaches the caller with the node id, and
+  // registering the engine handler only when asked keeps the browser's own
+  // context menu for graphs that offer no node menu.
+  it('forwards a node right-click with its id, only when a handler is given', async () => {
+    await render(240)
+    expect(simulation.props.onNodeRightClick).toBeUndefined()
+
+    const onNodeRightClick = vi.fn()
+    await render(240, { onNodeRightClick })
+    const handler = simulation.props.onNodeRightClick as (node: { id: string }, event: MouseEvent) => void
+    expect(handler).toBeTypeOf('function')
+
+    const event = new MouseEvent('contextmenu', { clientX: 40, clientY: 50 })
+    handler({ id: 'note:b' }, event)
+    expect(onNodeRightClick).toHaveBeenCalledWith('note:b', event)
   })
 })
