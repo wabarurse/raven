@@ -26,6 +26,7 @@ export function ForceGraph({
   links,
   searchQuery,
   onNodeClick,
+  onNodeRightClick,
   width,
   height,
   display,
@@ -151,6 +152,13 @@ export function ForceGraph({
     [onNodeClick],
   )
 
+  const handleRightClick = useCallback(
+    (node: FGNode, event: MouseEvent) => {
+      onNodeRightClick?.(node.id, event)
+    },
+    [onNodeRightClick],
+  )
+
   const handleDragEnd = useCallback((node: FGNode) => {
     // Return the node to the force simulation after dragging, as in Obsidian.
     node.fx = undefined
@@ -169,6 +177,8 @@ export function ForceGraph({
       linkColor={linkColor}
       onNodeHover={handleHover}
       onNodeClick={handleClick}
+      // Only register a handler when asked: registering any suppresses the browser's own menu.
+      onNodeRightClick={onNodeRightClick ? handleRightClick : undefined}
       onNodeDragEnd={handleDragEnd}
       onEngineTick={() => { if (fitting.current.pending && ++fitting.current.ticks >= 8) fit() }}
       onEngineStop={() => { if (fitting.current.pending) fit() }}

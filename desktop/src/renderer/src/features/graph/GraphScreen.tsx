@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ExternalLink, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Link, Maximize, Network, PanelLeftOpen, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
 import { NotesList } from '../notes/NotesList'
 import { Graph, buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph'
 import { buildNoteIndex, noteAttachmentReferences, useFiles, useCreateNote } from '@notes-engine'
@@ -8,7 +8,8 @@ import { useNotes } from '../../hooks/useNotes'
 import { useHnotes } from '@hnote-engine'
 import { useAppState } from '../../lib/appState'
 import { openGraphLink } from '../../lib/openShareLink'
-import type { EntityType } from '../../lib/api/types'
+import { copySubgraphLink } from '../../lib/copyShareLink'
+import type { EntityType, Note } from '../../lib/api/types'
 
 const KEY = 'twozero.saved-graphs'
 function loadSettings() {
@@ -25,6 +26,8 @@ export function GraphScreen() {
   const [saved, setSaved] = useState<SavedGraph[]>(() => parseGraphViews(localStorage.getItem(KEY)))
   const [active, setActive] = useState<string | null>(null)
   const [resetToken, setResetToken] = useState(0)
+  // WAB-251: the right-click menu on a note node, at the pointer.
+  const [menu, setMenu] = useState<{ x: number; y: number; note: Note } | null>(null)
   const { openEntity, setActiveView } = useAppState()
   const create = useCreateNote()
   const { data: links = [], isError: linksError } = useLinks({ enabled: settings.scope === 'all', throwOnError: false })
@@ -36,6 +39,15 @@ export function GraphScreen() {
   useEffect(() => { localStorage.removeItem('twozero.graph.pending-focus') }, [])
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(saved)) }, [saved])
   useEffect(() => { localStorage.setItem('twozero.graph.settings', JSON.stringify(settings)) }, [settings])
+  useEffect(() => {
+    if (!menu) return
+    // Any press elsewhere or Escape dismisses the node menu, as a native one would.
+    const dismiss = (event: Event) => { if (!(event.target instanceof Element && event.target.closest('.knowledge-context-menu'))) setMenu(null) }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(null) }
+    document.addEventListener('pointerdown', dismiss, true)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', dismiss, true); document.removeEventListener('keydown', key) }
+  }, [menu])
   const patch = (change: Partial<GraphSettings>) => {
     const next = { ...settings, ...change }
     setSettings(next)
@@ -53,6 +65,11 @@ export function GraphScreen() {
     if (type === 'missing') { void create.mutateAsync({ title: target }).then(note => openEntity('note', note.id)); return }
     openEntity(type as EntityType, target)
   }
+  // Only a note has a subgraph page: a tag, attachment or unresolved target gets no menu.
+  function nodeMenu(id: string, event: MouseEvent) {
+    const note = id.startsWith('note:') ? notes.find(n => n.id === id.slice(5)) : undefined
+    setMenu(note ? { x: event.clientX, y: event.clientY, note } : null)
+  }
   const checkbox = (key: keyof GraphSettings, label: string) => <label className="knowledge-graph-toggle" key={key}>{label}<input className="knowledge-switch" type="checkbox" checked={!!settings[key]} onChange={e => patch({ [key]: e.target.checked })} /></label>
   const slider = (key: 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel', label: string, min: number, max: number, step: number) => <label className="knowledge-graph-slider">{label}<div><output>{settings[key].toFixed(key === 'depth' || key === 'repel' ? 0 : 2)}</output><input type="range" aria-label={label} min={min} max={max} step={step} value={settings[key]} onChange={e => patch({ [key]: Number(e.target.value) })} /></div></label>
 
@@ -66,7 +83,7 @@ export function GraphScreen() {
       <header className="knowledge-note-navigation"><button className="knowledge-icon" aria-label="Back to note" onClick={() => setActiveView('notes')}><ArrowLeft size={16} /></button><span className="knowledge-breadcrumb">{settings.focus ? 'Local graph' : 'Graph view'}</span><button className="knowledge-icon" title="Recenter" aria-label="Recenter" onClick={() => setResetToken(value => value + 1)}><Maximize size={16} /></button><button className="knowledge-icon" title="Open the read-only graph — note names are hidden" aria-label="Open in browser" onClick={() => openGraphLink()}><ExternalLink size={16} /></button><button className="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onClick={() => setControls(!controls)}><SlidersHorizontal size={16} /></button></header>
       {partial && <p role="status" className="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>}
       <div className="knowledge-graph-canvas">
-        {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} /> : <div className="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}
+        {graph.nodes.length ? <Graph nodes={graph.nodes} links={graph.links} display={settings} resetToken={resetToken} onNodeClick={open} onNodeRightClick={nodeMenu} /> : <div className="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>}
         {controls && <aside className="knowledge-graph-settings" aria-label="Graph settings">
           <div className="knowledge-graph-settings-actions"><button className="knowledge-icon" aria-label="Restore default settings" title="Restore default settings" onClick={() => { patch(normalizeGraphSettings({ scope: settings.scope, orphans: settings.scope === 'notes' })); setResetToken(n => n + 1) }}><RotateCcw size={15} /></button><button className="knowledge-icon" aria-label="Close graph settings" onClick={() => setControls(false)}><X size={16} /></button></div>
         <details open><summary className="cursor-pointer py-2 font-semibold">Filters</summary>
@@ -93,5 +110,8 @@ export function GraphScreen() {
       </div>
       <footer className="knowledge-status"><span>{graph.nodes.length} items · {graph.links.length} links</span></footer>
     </div>
+    {menu && <div className="knowledge-context-menu" role="menu" aria-label={menu.note.title} style={{ left: menu.x, top: menu.y }}>
+      <button role="menuitem" title="Copy the link to this note's graph on the web" onClick={() => { const { note } = menu; setMenu(null); void copySubgraphLink(note) }}><Link size={15} />Copy link</button>
+    </div>}
   </div>
 }

@@ -75,8 +75,17 @@ func references(content string) []string {
 	return targets
 }
 
-// buildShape reduces the whole note set to the anonymous graph above.
-func buildShape(documents []Document) shape {
+// linkGraph is the raw note graph every share page starts from: one node per
+// note (index = position in the document list) followed by one per distinct
+// unresolved target, and the deduplicated undirected edges between them.
+type linkGraph struct {
+	idx     *index
+	missing int
+	edges   [][2]int
+	degree  []int
+}
+
+func buildLinkGraph(documents []Document) linkGraph {
 	idx := newIndex(documents)
 
 	// Node indices: every note first, in the order it was listed, then one node
@@ -86,7 +95,7 @@ func buildShape(documents []Document) shape {
 		position[idx.notes[i].ID] = i
 	}
 	missing := make(map[string]int)
-	result := shape{Notes: len(idx.notes), Edges: [][2]int{}}
+	graph := linkGraph{idx: idx, edges: [][2]int{}}
 
 	seen := make(map[[2]int]bool)
 	degree := make([]int, len(idx.notes))
@@ -118,7 +127,7 @@ func buildShape(documents []Document) shape {
 				continue
 			}
 			seen[edge] = true
-			result.Edges = append(result.Edges, edge)
+			graph.edges = append(graph.edges, edge)
 			for _, end := range edge {
 				if end < len(degree) {
 					degree[end]++
@@ -128,9 +137,15 @@ func buildShape(documents []Document) shape {
 			}
 		}
 	}
-	result.Missing = len(missingDegree)
+	graph.missing = len(missingDegree)
+	graph.degree = append(append([]int{}, degree...), missingDegree...)
+	return graph
+}
 
-	return dropOrphans(result, append(append([]int{}, degree...), missingDegree...))
+// buildShape reduces the whole note set to the anonymous graph above.
+func buildShape(documents []Document) shape {
+	graph := buildLinkGraph(documents)
+	return dropOrphans(shape{Notes: len(graph.idx.notes), Missing: graph.missing, Edges: graph.edges}, graph.degree)
 }
 
 // dropOrphans removes unlinked nodes and renumbers the edges, matching the

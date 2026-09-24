@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -24,6 +25,7 @@ func NewHandler(svc Service) *Handler {
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/share/note/{id}", h.note)
 	r.Get(GraphPath, h.graph)
+	r.Get(GraphPath+"/{id}", h.subgraph)
 }
 
 func (h *Handler) note(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +39,18 @@ func (h *Handler) note(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
 	page, err := h.svc.GraphPage(r.Context())
+	if err != nil {
+		writePage(w, errorStatus(err), errorPage(err))
+		return
+	}
+	writePage(w, http.StatusOK, page)
+}
+
+// subgraph serves one note's local graph. `?depth=N` (1–5, default 1) is the
+// desktop Depth slider; anything else falls back to the default.
+func (h *Handler) subgraph(w http.ResponseWriter, r *http.Request) {
+	depth, _ := strconv.Atoi(r.URL.Query().Get("depth"))
+	page, err := h.svc.SubgraphPage(r.Context(), chi.URLParam(r, "id"), ClampSubgraphDepth(depth))
 	if err != nil {
 		writePage(w, errorStatus(err), errorPage(err))
 		return

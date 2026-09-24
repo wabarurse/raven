@@ -39,26 +39,59 @@ func renderGraphPage(documents []Document) string {
 	if err != nil {
 		payload = []byte(`{"notes":0,"missing":0,"edges":[]}`)
 	}
+	return renderGraphShell(graphShell{
+		title:      "Graph",
+		breadcrumb: "Graph view",
+		note:       "Names are hidden — this is the shape of the notes and the links between them.",
+		payload:    payload,
+	})
+}
 
+// renderSubgraphPage builds the page for one published note's local graph
+// (WAB-251). The caller has already checked the focus note is public.
+func renderSubgraphPage(documents []Document, focusID string, depth int) string {
+	local, ok := buildSubgraph(documents, focusID, depth)
+	payload, err := json.Marshal(local)
+	if !ok || err != nil {
+		payload = []byte(`{"focus":0,"depth":1,"nodes":[],"edges":[]}`)
+	}
+	title := "Graph"
+	if focus := newIndex(documents).byID[focusID]; focus != nil {
+		title = focus.Title
+	}
+	return renderGraphShell(graphShell{
+		title:      title + " · Graph",
+		breadcrumb: "Local graph · " + title,
+		note:       "Only public notes are named — a private note or an unresolved link is an unnamed dot. Click a name to open that note.",
+		payload:    payload,
+	})
+}
+
+type graphShell struct {
+	title, breadcrumb, note string
+	payload                 []byte
+}
+
+func renderGraphShell(shell graphShell) string {
 	var page strings.Builder
 	page.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n")
 	page.WriteString(`<meta charset="utf-8" />`)
 	page.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1" />`)
 	page.WriteString(`<meta name="robots" content="noindex, nofollow" />`)
-	page.WriteString("<title>Graph</title>")
+	page.WriteString("<title>" + escape(shell.title) + "</title>")
 	page.WriteString("<style>" + pageCSS + graphCSS + "</style>\n</head>\n<body>\n")
 	page.WriteString(`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
-		`<span class="share-breadcrumb">Graph view</span>` +
+		`<span class="share-breadcrumb">` + escape(shell.breadcrumb) + `</span>` +
 		`<button type="button" id="graph-recenter" class="graph-button">Recenter</button>` +
 		`<span class="share-badge">TwoZero</span></div>`)
 	page.WriteString(`<div class="graph-canvas"><canvas id="graph"></canvas>` +
 		`<p class="graph-empty" id="graph-empty" hidden>No linked notes yet.</p>` +
-		`<p class="graph-note">Names are hidden — this is the shape of the notes and the links between them.</p></div>`)
+		`<p class="graph-note">` + escape(shell.note) + `</p></div>`)
 	page.WriteString(`<footer class="share-status"><span id="graph-status"></span></footer>`)
 	// The payload is JSON built by encoding/json, so the only sequence that can
 	// break out of the script element is `</`; escaping it keeps the literal safe.
 	page.WriteString("<script>window.__TWOZERO_GRAPH__ = " +
-		strings.ReplaceAll(string(payload), "</", `<\/`) + "</script>")
+		strings.ReplaceAll(string(shell.payload), "</", `<\/`) + "</script>")
 	page.WriteString("<script>" + strings.ReplaceAll(graphScript, "</script", `<\/script`) + "</script>")
 	page.WriteString("\n</body>\n</html>")
 	return page.String()

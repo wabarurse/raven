@@ -37,6 +37,8 @@ export interface GraphProps {
   /** When set, node labels are matched (case-insensitive substring); non-matches dim. Overrides hover. */
   searchQuery?: string
   onNodeClick?: (id: string) => void
+  /** Right-click (context menu) on a node. The default browser menu is suppressed when set. */
+  onNodeRightClick?: (id: string, event: MouseEvent) => void
   /** Explicit canvas size; defaults to the container/viewport when omitted. */
   width?: number
   height?: number

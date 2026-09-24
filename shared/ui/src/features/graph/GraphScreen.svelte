@@ -9,7 +9,8 @@
   import type { EntityType } from '@notes-engine/types'
   import { app } from '../../lib/appState.svelte'
   import { createNote, useFiles, useHnotes, useLinks, useNotes } from '../../lib/data.svelte'
-  import { openGraphLink } from '../../lib/shareLinks'
+  import { platform } from '../../lib/platform'
+  import { copySubgraphLink, openGraphLink } from '../../lib/shareLinks'
   import { readString, removeKey, writeJson } from '../../lib/storage'
   import ForceGraph from './ForceGraph.svelte'
 
@@ -58,6 +59,15 @@
     app.openEntity(type as EntityType, target)
   }
 
+  // WAB-251: right-click a note node for the link to its subgraph page. Only a
+  // note has one — a tag, attachment or unresolved target gets no menu. The menu
+  // is the platform's own, like "Copy Image" on an attachment.
+  function nodeMenu(id: string) {
+    const note = id.startsWith('note:') ? (notes.data ?? []).find((n) => n.id === id.slice(5)) : undefined
+    if (!note) return
+    void platform().contextMenu([{ text: 'Copy link', action: () => void copySubgraphLink(note) }])
+  }
+
   type Toggle = 'incoming' | 'outgoing' | 'neighbors' | 'orphans' | 'existingOnly' | 'tags' | 'attachments' | 'arrows'
   type Slider = 'depth' | 'labels' | 'nodeSize' | 'linkWidth' | 'repel'
   const title = $derived(settings.focus ? 'Local graph' : 'Graph view')
@@ -83,7 +93,7 @@
     {#if partial}<p role="status" class="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>{/if}
     <div class="knowledge-graph-canvas">
       {#if graph.nodes.length}
-        <ForceGraph nodes={graph.nodes} links={graph.links} display={settings} {resetToken} onNodeClick={open} />
+        <ForceGraph nodes={graph.nodes} links={graph.links} display={settings} {resetToken} onNodeClick={open} onNodeRightClick={nodeMenu} />
       {:else}
         <div class="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>
       {/if}

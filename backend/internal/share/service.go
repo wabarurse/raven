@@ -22,6 +22,8 @@ type NoteReader interface {
 type Service interface {
 	NotePage(ctx context.Context, id string) (string, error)
 	GraphPage(ctx context.Context) (string, error)
+	// SubgraphPage is the local graph around one published note (WAB-251).
+	SubgraphPage(ctx context.Context, id string, depth int) (string, error)
 }
 
 type service struct {
@@ -78,6 +80,33 @@ func (s *service) GraphPage(ctx context.Context) (string, error) {
 		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 	}
 	return renderGraphPage(documents), nil
+}
+
+// SubgraphPage renders the notes around one note. Like a note page it exists
+// only for a published note — a private one answers exactly as an unknown id
+// does — and it names only public notes; everything else is an anonymous dot.
+func (s *service) SubgraphPage(ctx context.Context, id string, depth int) (string, error) {
+	note, err := s.notes.GetByID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !note.IsPublic {
+		return "", shared.NotFound("note " + id + " is not shared")
+	}
+	all, err := s.notes.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	documents := make([]Document, 0, len(all)+1)
+	seen := false
+	for _, n := range all {
+		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
+		seen = seen || n.ID == note.ID
+	}
+	if !seen {
+		documents = append(documents, Document{ID: note.ID, Title: note.Title, Content: note.Content, IsPublic: true})
+	}
+	return renderSubgraphPage(documents, note.ID, depth), nil
 }
 
 // renderNotePage builds the whole HTML document for one note.
