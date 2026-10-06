@@ -267,6 +267,7 @@ export async function noteContent(app: App, id: string): Promise<string | undefi
 export async function setNoteMode(page: Page, mode: 'live' | 'source' | 'read' | 'live preview' | 'reading', menu = 'Note options') {
   const value = mode === 'live preview' ? 'live' : mode === 'reading' ? 'read' : mode
   await page.getByRole('button', { name: menu, exact: true }).click()
-  await page.getByRole('combobox', { name: menu === 'Note options' ? 'View mode' : 'Split view mode', exact: true }).selectOption(value)
+  const label = { live: 'Live', source: 'Source', read: 'Reading' }[value]
+  await page.getByRole('radiogroup', { name: menu === 'Note options' ? 'View mode' : 'Split view mode', exact: true }).getByRole('radio', { name: label, exact: true }).click()
   await page.keyboard.press('Escape')
 }

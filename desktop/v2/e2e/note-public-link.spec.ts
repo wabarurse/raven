@@ -31,10 +31,10 @@ test('a note is private until published, and only then opens in the browser', as
     await page.getByRole('button', { name: 'Note options', exact: true }).click()
     await expect(page.getByRole('menuitem', { name: 'Open in browser', exact: true })).toBeDisabled()
 
-    await page.getByRole('menuitem', { name: 'Make public', exact: true }).click()
+    // The switch flips the flag and keeps the menu open, so the row right under it is now live.
+    await page.getByRole('switch', { name: 'Public link', exact: true }).click()
     await expect.poll(isPublic, { timeout: 5_000 }).toBe(1)
-
-    await page.getByRole('button', { name: 'Note options', exact: true }).click()
+    await expect(page.getByRole('switch', { name: 'Public link', exact: true })).toHaveAttribute('aria-checked', 'true')
     await page.getByRole('menuitem', { name: 'Open in browser', exact: true }).click()
     await expect.poll(() => opened(app)).toEqual([`${app.api.url}/share/note/${id}`])
 

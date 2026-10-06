@@ -8,8 +8,6 @@
   import Spotlight from '@ui/components/Spotlight.svelte'
   import Toaster from '@ui/components/Toaster.svelte'
   import RefineSetup from '@ui/components/RefineSetup.svelte'
-  import GraphScreen from '@ui/features/graph/GraphScreen.svelte'
-  import HnoteScreen from '@ui/features/hnotes/HnoteScreen.svelte'
   import NoteScreen from '@ui/features/notes/NoteScreen.svelte'
   import SettingsScreen from '@ui/features/settings/SettingsScreen.svelte'
   import { app } from '@ui/lib/appState.svelte'
@@ -33,11 +31,10 @@
   <div class="knowledge-window-drag" data-tauri-drag-region></div>
   <AppSidebar />
   <svelte:boundary>
+    <!-- Notes, handwritten notes and the graph share one workspace (one tab strip). -->
     {#if app.activeView === 'files'}<AttachmentScreen />
-    {:else if app.activeView === 'notes'}<NoteScreen />
-    {:else if app.activeView === 'hnotes'}<HnoteScreen />
     {:else if app.activeView === 'settings'}<SettingsScreen />
-    {:else}<GraphScreen />{/if}
+    {:else}<NoteScreen />{/if}
     {#snippet failed(error, reset)}<ErrorFallback {error} {reset} />{/snippet}
   </svelte:boundary>
   <!-- Inside .knowledge-app: the panel's colours are its --workspace-* variables. -->

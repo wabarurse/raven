@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeNote, emptyWorkspace, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote } from './workspace'
+import { closeNote, emptyWorkspace, GRAPH_TAB, hnoteTab, openNote, parseWorkspace, reorderTab, splitFromTab, tabEntityId, tabKind, travelNote } from './workspace'
 it('restores tabs and traverses history without creating loops', () => {
   let state = openNote(openNote(emptyWorkspace(), 'a'), 'b')
   expect(state.back).toEqual(['a'])
@@ -46,5 +46,20 @@ describe('tab drag and drop', () => {
     expect(splitFromTab(one, 'a')).toEqual({ workspace: one, split: undefined })
     expect(splitFromTab(three, 'a', 'a')).toEqual({ workspace: three, split: 'a' })
     expect(splitFromTab(three, 'missing')).toEqual({ workspace: three, split: undefined })
+  })
+})
+
+describe('tab kinds', () => {
+  it('tells notes, handwritten notes and the graph apart by id shape', () => {
+    expect(tabKind('abc-123')).toBe('note')
+    expect(tabKind(hnoteTab('hn-1'))).toBe('hnote')
+    expect(tabKind(GRAPH_TAB)).toBe('graph')
+    expect(tabEntityId(hnoteTab('hn-1'))).toBe('hn-1')
+    expect(tabEntityId('abc-123')).toBe('abc-123')
+  })
+  it('lets every kind share one workspace', () => {
+    const ws = openNote(openNote(openNote(emptyWorkspace(), 'n1'), hnoteTab('hn-1')), GRAPH_TAB)
+    expect(ws.tabs).toEqual(['n1', 'hnote:hn-1', 'graph'])
+    expect(closeNote(ws, GRAPH_TAB).active).toBe('hnote:hn-1')
   })
 })

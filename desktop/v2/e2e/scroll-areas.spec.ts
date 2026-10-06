@@ -110,7 +110,7 @@ test('the tab strip scrolls sideways with its own bar and keeps the active tab i
   const files = page.getByRole('complementary', { name: 'Note files' })
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
-  const strip = page.getByRole('tablist', { name: 'Open notes' })
+  const strip = page.getByRole('tablist', { name: 'Open items' })
   const measure = () => strip.evaluate((el: HTMLElement) => {
     const active = el.querySelector('.knowledge-tab.is-active')?.getBoundingClientRect(), box = el.getBoundingClientRect()
     return { overflows: el.scrollWidth > el.clientWidth + 1, overflowX: getComputedStyle(el).overflowX, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }

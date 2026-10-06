@@ -46,25 +46,35 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await expect(page.locator('.notes-transclusion')).toContainText('TZ Renamed')
 
   await page.getByRole('button', { name: 'Note options', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Split right', exact: true }).click()
+  await page.getByRole('switch', { name: 'Split right', exact: true }).click()
   await expect(page.getByRole('combobox', { name: 'Split note', exact: true })).toBeVisible()
   await expect(page.locator('.knowledge-split .notes-editor')).toBeVisible()
   await page.getByRole('button', { name: 'Close split', exact: true }).click()
   await expect(page.locator('.knowledge-split')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Search notes', exact: true }).click()
-  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('Body-only needle')
-  await expect(page.locator('.knowledge-file-scroll').getByText('TZ Reference', { exact: true })).toBeVisible()
-  await expect(page.locator('.knowledge-file-scroll').getByText('TZ Isolated', { exact: true })).toHaveCount(0)
-  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('')
+  // The explorer has no search tab; spotlight (⌥Space / ⌘K) is the search.
+  await expect(page.getByRole('button', { name: 'Search notes', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await page.keyboard.press('Meta+k')
+  const spotlight = page.getByRole('dialog', { name: 'Spotlight' })
+  await spotlight.getByRole('textbox', { name: 'Search everything' }).fill('TZ Isolated')
+  await expect(spotlight.locator('[data-index]')).toHaveCount(1)
+  await expect(spotlight.locator('[data-index]')).toContainText('TZ Isolated')
+  await page.keyboard.press('Escape')
+  await expect(spotlight).toHaveCount(0)
 
+  // The graph opens as a tab in the same strip as the notes (told apart by its icon);
+  // the explorer stays, and the note's tab brings the note back.
   await page.getByRole('button', { name: 'Local graph', exact: true }).click()
-  await expect(page.locator('.knowledge-graph-header')).toContainText('Local graph')
-  await expect(page.getByRole('tablist')).toHaveCount(0) // no tab bar on the graph page
-  await expect(page.getByRole('complementary', { name: 'Note files' })).toHaveCount(0) // nor the explorer
+  const tabs = page.getByRole('tablist', { name: 'Open items' })
+  await expect(tabs.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.knowledge-breadcrumb')).toHaveText('Local graph')
+  await expect(page.getByRole('complementary', { name: 'Note files' })).toBeVisible()
   await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
   await expect(page.locator('.knowledge-status')).toContainText(/[1-9]\d* items · [1-9]\d* links/)
-  await page.getByRole('button', { name: 'Back to note', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'TwoZero' }).getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-current', 'page')
+  await tabs.getByRole('tab', { name: 'TZ Reference', exact: true }).click()
   await expect(title).toHaveValue('TZ Reference')
+  await expect(tabs.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'false')
   expect(app.errors).toEqual([])
 })

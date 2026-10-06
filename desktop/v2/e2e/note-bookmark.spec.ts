@@ -38,7 +38,7 @@ test('a note is bookmarked from its row menu and listed under Bookmarks', async 
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await title.fill(other)
     await title.press('Enter')
-    await sidebar.getByRole('button', { name: 'Bookmarks', exact: true }).click()
+    await sidebar.getByRole('tab', { name: 'Bookmarks', exact: true }).click()
     await expect(sidebar.getByRole('button', { name: `Actions for ${name}` })).toBeVisible()
     await expect(sidebar.getByRole('button', { name: `Actions for ${other}` })).toHaveCount(0)
     await expect(sidebar.getByText(/pin/i)).toHaveCount(0)

@@ -1,6 +1,7 @@
 // The note explorer and workspace keys: new note, a flat list (no folders),
-// sort menu, trash → restore / delete forever, quick switcher create + open,
-// ⌘W / ⌘N. (v1 behaviour from features/notes/NotesList.tsx +
+// sort menu, the Notes / Bookmarks / Trash tabs, trash → restore / delete
+// forever, quick switcher create + open, ⌘W / ⌘N, and the sidebar toggle
+// pinned beside the traffic lights. (v1 behaviour from features/notes/NotesList.tsx +
 // NoteScreen.tsx; v1 had no single spec for these.)
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, seedNotes, type App } from './harness'
@@ -35,6 +36,13 @@ test('a flat list, sorting and the trash', async () => {
 
   await expect(files.locator('.knowledge-folder')).toHaveCount(0)
   await expect(files.getByRole('button', { name: 'New folder' })).toHaveCount(0)
+  // No search tab either: the title strip holds only "new note", and the
+  // places are words. (⌥Space / ⌘K spotlight is the search.)
+  const strip = files.locator('.knowledge-file-strip')
+  await expect(strip.getByRole('button')).toHaveCount(1)
+  await expect(strip.getByRole('button', { name: '+ New' })).toBeVisible()
+  await expect(files.getByRole('button', { name: 'Search notes', exact: true })).toHaveCount(0)
+  await expect(files.getByRole('tablist', { name: 'Show' }).getByRole('tab')).toHaveText(['Notes', 'Bookmarks', 'Trash'])
   await expect(files.getByRole('button', { name: 'Collapse all folders' })).toHaveCount(0)
   await files.getByRole('button', { name: 'Actions for Alpha' }).click()
   await expect(page.getByRole('menuitem')).toHaveText(['Bookmark', 'Move to trash'])
@@ -44,7 +52,7 @@ test('a flat list, sorting and the trash', async () => {
   await files.getByRole('button', { name: 'Projects/Ideas', exact: true }).click()
   const title = page.getByRole('textbox', { name: 'Note title', exact: true })
   await expect(title).toHaveValue('Projects/Ideas')
-  await expect(page.getByRole('tablist', { name: 'Open notes' }).getByRole('tab')).toHaveText(['Projects/Ideas'])
+  await expect(page.getByRole('tablist', { name: 'Open items' }).getByRole('tab')).toHaveText(['Projects/Ideas'])
   await title.fill('Ideas')
   await title.press('Enter')
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e3')?.title).toBe('Ideas')
@@ -58,17 +66,30 @@ test('a flat list, sorting and the trash', async () => {
   await files.getByRole('button', { name: 'Actions for Zeta' }).click()
   await page.getByRole('menuitem', { name: 'Move to trash' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')?.is_deleted).toBe(1)
-  await files.getByRole('button', { name: 'Trash', exact: true }).click()
-  await expect(files.locator('.knowledge-section-label')).toHaveText('Trash')
+  const trashTab = files.getByRole('tab', { name: 'Trash', exact: true })
+  await trashTab.click()
+  await expect(trashTab).toHaveAttribute('aria-selected', 'true')
+  await expect(files.locator('.knowledge-section-label')).toHaveCount(0)
   await files.getByRole('button', { name: 'Restore Zeta' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')?.is_deleted).toBe(0)
   await expect(files.getByText('Nothing in Trash.')).toBeVisible()
-  await files.getByRole('button', { name: 'Back to files' }).click()
+  await files.getByRole('tab', { name: 'Notes', exact: true }).click()
   await files.getByRole('button', { name: 'Actions for Zeta' }).click()
   await page.getByRole('menuitem', { name: 'Move to trash' }).click()
-  await files.getByRole('button', { name: 'Trash', exact: true }).click()
+  await trashTab.click()
   await files.getByRole('button', { name: 'Delete forever Zeta' }).click()
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e1')).toBeUndefined()
+
+  // The sidebar toggle lives beside the traffic lights and keeps its place
+  // when the explorer is hidden, so it never jumps under the pointer.
+  const toggle = page.getByRole('button', { name: 'Hide sidebar', exact: true })
+  const before = await toggle.boundingBox()
+  await toggle.click()
+  await expect(files).toHaveCount(0)
+  const shown = page.getByRole('button', { name: 'Show sidebar', exact: true })
+  expect(await shown.boundingBox()).toEqual(before)
+  await shown.click()
+  await expect(files).toBeVisible()
   expect(app.errors).toEqual([])
 })
 
@@ -76,7 +97,7 @@ test('quick switcher creates and opens notes; ⌘N and ⌘W', async () => {
   await seedNotes(app, [['q1', 'Existing quick', 'q']])
   const { page } = app
   const title = page.getByRole('textbox', { name: 'Note title', exact: true })
-  const tabs = page.getByRole('tablist', { name: 'Open notes' }).getByRole('tab')
+  const tabs = page.getByRole('tablist', { name: 'Open items' }).getByRole('tab')
 
   await page.keyboard.press('Meta+o')
   const input = page.getByRole('combobox', { name: 'Find or create a note' })

@@ -38,7 +38,7 @@ test('heading links show their section and open the correct position in main and
     await page.locator('[data-note-target="#Local checkpoint"]').click()
     await expect.poll(() => position(sourceId)).toBe(sourceBody.indexOf('## Local checkpoint'))
     await page.getByRole('button', { name: 'Note options', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Split right', exact: true }).click()
+    await page.getByRole('switch', { name: 'Split right', exact: true }).click()
     await page.getByRole('combobox', { name: 'Split note', exact: true }).selectOption({ label: sourceTitle + ' split' })
     const secondary = page.locator('.notes-surface').nth(1)
     await secondary.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0 })
