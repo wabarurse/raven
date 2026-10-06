@@ -8,6 +8,11 @@
    listens on `.cm-content`, so a click beside a soft-wrapped row — the natural
    "end of this line" click — must land on it to move the cursor (WAB-224). */
 .notes-editor .cm-content { padding: 12px max(32px, calc((100% - 700px) / 2)) 35vh; width: 100%; max-width: none; min-width: 0; flex: 0 0 auto; margin: 0; caret-color: var(--notes-accent); }
+/* Reading view is still for selecting and copying. strata-editor's read-mode
+   theme paints `::selection` transparent and forces an arrow cursor, so a drag
+   selected text invisibly — it looked like highlighting was disabled. */
+.notes-editor .cm-editor.strata-read-mode ::selection { background-color: var(--editor-selection); }
+.notes-editor .cm-editor.strata-read-mode .cm-content { cursor: auto; }
 .notes-editor .cm-gutters { background: transparent; border: 0; color: var(--notes-muted); }
 .notes-editor .cm-foldGutter .cm-gutterElement { padding: 0 4px; cursor: pointer; }
 .notes-formatting { display: flex; gap: 3px; padding: 4px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
