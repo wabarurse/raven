@@ -52,7 +52,7 @@ test('a flat list, sorting and the trash', async () => {
   await files.getByRole('button', { name: 'Projects/Ideas', exact: true }).click()
   const title = page.getByRole('textbox', { name: 'Note title', exact: true })
   await expect(title).toHaveValue('Projects/Ideas')
-  await expect(page.getByRole('tablist', { name: 'Open notes' }).getByRole('tab')).toHaveText(['Projects/Ideas'])
+  await expect(page.getByRole('tablist', { name: 'Open items' }).getByRole('tab')).toHaveText(['Projects/Ideas'])
   await title.fill('Ideas')
   await title.press('Enter')
   await expect.poll(async () => (await rows(app)).find((r) => r.id === 'e3')?.title).toBe('Ideas')
@@ -97,7 +97,7 @@ test('quick switcher creates and opens notes; ⌘N and ⌘W', async () => {
   await seedNotes(app, [['q1', 'Existing quick', 'q']])
   const { page } = app
   const title = page.getByRole('textbox', { name: 'Note title', exact: true })
-  const tabs = page.getByRole('tablist', { name: 'Open notes' }).getByRole('tab')
+  const tabs = page.getByRole('tablist', { name: 'Open items' }).getByRole('tab')
 
   await page.keyboard.press('Meta+o')
   const input = page.getByRole('combobox', { name: 'Find or create a note' })

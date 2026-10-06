@@ -1,5 +1,5 @@
 // Handwritten notes (view-only mirror of the iPad): list, selection, page
-// images in position order, empty states, ⌘J list toggle, and link… opening
+// images in position order, empty states, ⌘J sidebar toggle, and link… opening
 // the link picker, which POSTs /api/links.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, seedNotes, type App } from './harness'
@@ -39,6 +39,8 @@ test('list, select, pages, ⌘J and the link picker', async () => {
 
   await list.getByText('Whiteboard').click()
   await expect(p.getByTestId('hnote-title')).toHaveText('Whiteboard')
+  // It opens as a tab in the shared strip, the same strip notes and the graph use.
+  await expect(p.getByRole('tablist', { name: 'Open items' }).getByRole('tab', { name: 'Whiteboard', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(p.getByRole('img', { name: 'Page 1' })).toBeVisible()
   await expect(p.getByText('Page 2 — no preview yet')).toBeVisible()
   // Pages render in position order.

@@ -15,7 +15,7 @@ test('dragging a tab onto the editor splits the screen and dropping on a tab reo
     await seedNotes(app, [[alphaId, alpha, 'Body of ' + alpha], [betaId, beta, 'Body of ' + beta], [gammaId, gamma, 'Body of ' + gamma]])
     const files = page.getByRole('complementary', { name: 'Note files' })
     for (const title of [alpha, beta, gamma]) await files.getByText(title, { exact: true }).click()
-    const tabs = page.getByRole('tablist', { name: 'Open notes' }).getByRole('tab')
+    const tabs = page.getByRole('tablist', { name: 'Open items' }).getByRole('tab')
     await expect(tabs).toHaveText([alpha, beta, gamma])
     const splitNote = page.getByRole('combobox', { name: 'Split note', exact: true })
     await expect(splitNote).toHaveCount(0)

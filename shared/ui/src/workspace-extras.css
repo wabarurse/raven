@@ -4,9 +4,10 @@
    greys, hairlines, the violet accent. */
 
 /* Top-left area (picked from 13 mockups, 2026-10-06). The sidebar toggle is
-   pinned beside the traffic lights (lights end at x≈67, plus a 19px gap so they
-   don't feel crammed; the ribbon is 42px, so 44px into the workspace) and does
-   not move when the explorer hides; the
+   pinned beside the traffic lights (tauri.conf.json puts them at x 10, y 19 —
+   tao's `inset_traffic_lights` treats y as the centre line — so they end at
+   x≈70; a 16px gap, then the toggle 44px into the 42px-ribbon workspace) and
+   does not move when the explorer hides; the
    explorer's title strip only holds "new note"; its places are words. */
 .knowledge-workspace { position:relative; }
 .knowledge-sidebar-toggle { position:absolute; top:5px; left:44px; z-index:4; }
@@ -107,7 +108,3 @@
 .knowledge-toast > span { flex: 1; }
 .knowledge-toast > button { color: #999; font-size: 16px; line-height: 1; cursor: pointer; }
 
-/* Graph page: no tab bar, so its header is the window's top edge — keep the
-   back button clear of the macOS traffic lights (the ribbon is only 42px). */
-.knowledge-graph-header { height: 38px; min-height: 38px; padding-left: 48px; -webkit-app-region: drag; }
-.knowledge-graph-header > button { -webkit-app-region: no-drag; }

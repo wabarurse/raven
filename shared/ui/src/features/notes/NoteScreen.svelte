@@ -10,7 +10,7 @@
   import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import { buildNoteIndex } from '@notes-engine/knowledge'
-  import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
+  import { closeNote, GRAPH_TAB, hnoteTab, openNote, parseWorkspace, reorderTab, splitFromTab, tabEntityId, tabKind, travelNote, type NotesWorkspace } from '@notes-engine/workspace'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
   import Menu from '../../components/ui/Menu.svelte'
   import MenuItem from '../../components/ui/MenuItem.svelte'
@@ -19,13 +19,16 @@
   import Segmented from '../../components/ui/Segmented.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
   import { app } from '../../lib/appState.svelte'
-  import { createNote, updateNote, uploadFile, useNotes } from '../../lib/data.svelte'
+  import { createNote, updateNote, uploadFile, useHnotes, useNotes } from '../../lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '../../lib/editor/surface'
   import { exportNotePdf } from '../../lib/exportNotePdf'
   import { refineManager, refineView } from '../../lib/refine.svelte'
   import { openNoteLink } from '../../lib/shareLinks'
-  import { readJson, readString, writeJson, writeString } from '../../lib/storage'
+  import { readJson, readString, writeJson } from '../../lib/storage'
   import ErrorFallback from '../../components/ErrorFallback.svelte'
+  import GraphPane from '../graph/GraphPane.svelte'
+  import HnoteList from '../hnotes/HnoteList.svelte'
+  import HnotePane from '../hnotes/HnotePane.svelte'
   import NoteEditor from './NoteEditor.svelte'
   import NotesList from './NotesList.svelte'
   import QuickSwitcher from './QuickSwitcher.svelte'
@@ -64,7 +67,12 @@
   let pendingJump: number | undefined
   let pendingSplitJump: number | undefined
   const positions: Record<string, EditorPosition> = readJson('twozero.notes.positions', {})
-  const selectedNoteId = $derived(workspace.active)
+  // One tab strip for notes, handwritten notes and the graph (2026-10-06):
+  // the tab id says which (`tabKind`); only a note tab has a selected note.
+  const activeKind = $derived(workspace.active ? tabKind(workspace.active) : undefined)
+  const selectedNoteId = $derived(activeKind === 'note' ? workspace.active : undefined)
+  const hnotes = useHnotes(() => workspace.tabs.some((id) => tabKind(id) === 'hnote'))
+  let graphFocus = $state<{ target: string; token: number }>({ target: '', token: 0 })
   const selectedNote = $derived(all.find((n) => n.id === selectedNoteId))
   const index = $derived(buildNoteIndex(all))
   let syncingSelection: string | undefined
@@ -81,8 +89,31 @@
   $effect(() => {
     writeJson(WORKSPACE_KEY, workspace)
     syncingSelection = workspace.active
-    const active = workspace.active
+    const active = selectedNoteId
     untrack(() => app.setSelected('notes', active))
+  })
+  // The rail follows the active tab's kind (and the handwritten list its selection);
+  // the rail can still switch the sidebar on its own until the next tab change.
+  $effect(() => {
+    const kind = activeKind, active = workspace.active
+    untrack(() => {
+      if (kind === 'hnote' && active) { app.setSelected('hnotes', tabEntityId(active)); app.activeView = 'hnotes' }
+      else if (kind === 'graph') app.activeView = 'graph'
+      else if (kind === 'note' && app.activeView !== 'notes') app.activeView = 'notes'
+    })
+  })
+  // Spotlight / deep links open a handwritten note (`app.openEntity`) → its tab.
+  $effect(() => {
+    void app.openRequest
+    untrack(() => {
+      const external = app.selectedByView.hnotes
+      if (app.activeView === 'hnotes' && external && workspace.active !== hnoteTab(external)) workspace = openNote(workspace, hnoteTab(external))
+    })
+  })
+  // The rail's Graph (or a deep link) → the graph tab; there is no graph sidebar to switch to instead.
+  $effect(() => {
+    if (app.activeView !== 'graph') return
+    untrack(() => { if (workspace.active !== GRAPH_TAB) workspace = openNote(workspace, GRAPH_TAB) })
   })
   $effect(() => writeJson('twozero.notes.modes', modes))
 
@@ -109,7 +140,7 @@
         const at = workspace.tabs.indexOf(workspace.active ?? '')
         const id = workspace.tabs[(at + (event.shiftKey ? -1 : 1) + workspace.tabs.length) % workspace.tabs.length]
         if (id) navigate(id)
-      } else if (key === '\\') { event.preventDefault(); filesOpen = !filesOpen }
+      } else if (key === '\\' || key === 'j') { event.preventDefault(); filesOpen = !filesOpen }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -128,8 +159,14 @@
   }
   const changeMode = (id: string, mode: EditorMode) => { modes = { ...modes, [id]: mode } }
   function openGraph() {
-    writeString('twozero.graph.pending-focus', selectedNoteId ? 'note:' + selectedNoteId : '')
-    app.setActiveView('graph')
+    graphFocus = { target: selectedNoteId ? 'note:' + selectedNoteId : '', token: graphFocus.token + 1 }
+    void flush()
+    workspace = openNote(workspace, GRAPH_TAB)
+  }
+  function openHnote(id: string) {
+    app.setSelected('hnotes', id)
+    void flush()
+    workspace = openNote(workspace, hnoteTab(id))
   }
   const savePosition = (id: string, position: EditorPosition) => { positions[id] = position; writeJson('twozero.notes.positions', positions) }
 
@@ -173,7 +210,7 @@
     if (target && target !== id) workspace = reorderTab(workspace, id, target, slotSide(id, target))
     endTabDrag()
   }
-  const canSplitTab = (id: string) => workspace.tabs.length > 1 && id !== split
+  const canSplitTab = (id: string) => tabKind(id) === 'note' && workspace.tabs.filter((t) => tabKind(t) === 'note').length > 1 && id !== split
   function dragOverPanes(event: DragEvent) {
     const id = draggedTab(event); if (!id) return
     event.preventDefault(); event.dataTransfer!.dropEffect = canSplitTab(id) ? 'move' : 'none'; overTabs = false
@@ -284,11 +321,18 @@
     })
   })
 
-  const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
+  type TabItem = { id: string; kind: 'note' | 'hnote' | 'graph'; title: string; icon: typeof FileText }
+  const tabItems = $derived(workspace.tabs.flatMap((id): TabItem[] => {
+    const kind = tabKind(id)
+    if (kind === 'graph') return [{ id, kind, title: 'Graph', icon: Network }]
+    if (kind === 'hnote') return [{ id, kind, title: (hnotes.data ?? []).find((h) => h.id === tabEntityId(id))?.title ?? 'Untitled', icon: PenLine }]
+    const note = all.find((n) => n.id === id)
+    return note ? [{ id, kind, title: note.title, icon: FileText }] : []
+  }))
   // The tab strip scrolls sideways: keep the active tab in view (a newly opened note lands at the far end).
   let tabStrip: HTMLDivElement | undefined = $state()
   $effect(() => {
-    if (selectedNoteId && tabNotes.length) tabStrip?.querySelector('.knowledge-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (workspace.active && tabItems.length) tabStrip?.querySelector('.knowledge-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
   const splitOpen = $derived(!!split && split !== selectedNoteId)
   const words = $derived(selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0)
@@ -380,7 +424,7 @@
       </div>
     </div>
   {/if}
-  {#if filesOpen}<NotesList {selectedNoteId} onselect={navigate} />{/if}
+  {#if filesOpen}{#if app.activeView === 'hnotes'}<HnoteList selectedId={app.selectedByView.hnotes} onselect={openHnote} />{:else}<NotesList {selectedNoteId} onselect={navigate} />{/if}{/if}
   <div class="knowledge-main">
     {#if importing}<p role="status">Importing attachments…</p>{/if}
     {#if error && !quick}<p role="alert">{error}</p>{/if}
@@ -389,23 +433,23 @@
         bind:this={tabStrip}
         class="knowledge-tabs"
         role="tablist"
-        aria-label="Open notes"
+        aria-label="Open items"
         tabindex="-1"
         ondragover={dragOverTabs}
         ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { dropTab = undefined; overTabs = false } }}
         ondrop={dropOnTabs}
       >
-        {#each tabNotes as note (note.id)}
+        {#each tabItems as tab (tab.id)}
           <div
-            data-tab={note.id}
+            data-tab={tab.id}
             draggable="true"
             role="presentation"
-            class="knowledge-tab {note.id === selectedNoteId ? 'is-active' : ''}{note.id === dragging ? ' is-dragging' : ''}{dropTab?.id === note.id ? ' is-drop-' + dropTab.side : ''}"
-            ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, note.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = note.id }}
+            class="knowledge-tab {tab.id === workspace.active ? 'is-active' : ''}{tab.id === dragging ? ' is-dragging' : ''}{dropTab?.id === tab.id ? ' is-drop-' + dropTab.side : ''}"
+            ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, tab.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = tab.id }}
             ondragend={endTabDrag}
           >
-            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}>{#if refineJobs[note.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[note.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} />{:else}<FileText size={13} />{/if}<span>{note.title}</span></button>
-            <button type="button" aria-label={'Close ' + note.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={13} /></button>
+            <button type="button" role="tab" aria-selected={tab.id === workspace.active} draggable="true" onclick={() => navigate(tab.id)}>{#if tab.kind === 'note' && refineJobs[tab.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[tab.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[tab.id]) ? 'Refining' : 'Refined'} />{:else}<tab.icon size={13} />{/if}<span>{tab.title}</span></button>
+            <button type="button" aria-label={'Close ' + tab.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, tab.id) }}><X size={13} /></button>
           </div>
         {/each}
       </div>
@@ -417,8 +461,19 @@
       {#if dragging && !overTabs && selectedNote && canSplitTab(dragging)}
         <div class="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>
       {/if}
-      {#if selectedNote}
-        {@render pane(selectedNote.id, false)}
+      {#if activeKind === 'graph'}
+        <GraphPane focus={graphFocus} />
+      {:else if activeKind === 'hnote' && workspace.active}
+        {#key workspace.active}<HnotePane id={tabEntityId(workspace.active)} />{/key}
+      {:else if selectedNote}
+        <!-- `selectedNoteId`, not `selectedNote.id`: a snippet argument re-evaluates while this branch tears down. -->
+        {@render pane(selectedNoteId ?? '', false)}
+      {:else if app.activeView === 'hnotes'}
+        <div class="knowledge-empty">
+          <PenLine size={40} strokeWidth={1} />
+          <h2>Select a handwritten note</h2>
+          <p>Handwritten notes are written on your iPad and shown here.</p>
+        </div>
       {:else}
         <div class="knowledge-empty">
           <FileText size={40} strokeWidth={1} />
@@ -427,19 +482,21 @@
           <button type="button" onclick={openQuick}>Open a note <kbd>⌘ O</kbd></button>
         </div>
       {/if}
-      {#if splitOpen && split}
+      {#if activeKind === 'note' && splitOpen && split}
         <div class="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700">
           <PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} />
           {@render pane(split, true)}
         </div>
       {/if}
     </div>
+    {#if activeKind !== 'graph' && activeKind !== 'hnote'}
     <footer class="knowledge-status">
       <span>{backlinks} backlinks</span>
       <span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span>
       <span>{words} words</span>
       <span>{selectedNote?.content.length ?? 0} characters</span>
     </footer>
+    {/if}
   </div>
   {#if quick}
     <QuickSwitcher {index} onclose={() => (quick = false)} onopen={(id) => { navigate(id); quick = false }} />

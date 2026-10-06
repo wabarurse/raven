@@ -36,3 +36,13 @@ export function splitFromTab(workspace: NotesWorkspace, id: string, split?: stri
   const next = split && workspace.tabs.includes(split) ? split : workspace.tabs[at - 1] ?? workspace.tabs[at + 1]
   return { workspace: openNote(workspace, next), split: id }
 }
+
+// One tab strip for every kind of item (2026-10-06): a note tab is its bare
+// id (stored workspaces keep working), a handwritten note is `hnote:<id>`,
+// and the graph is the single `graph` tab. The functions above are id-agnostic.
+export type TabKind = 'note' | 'hnote' | 'graph'
+export const GRAPH_TAB = 'graph'
+export const hnoteTab = (id: string): string => 'hnote:' + id
+export const tabKind = (id: string): TabKind => id === GRAPH_TAB ? 'graph' : id.startsWith('hnote:') ? 'hnote' : 'note'
+/** The entity behind a tab: the note or handwritten-note id; `graph` for the graph. */
+export const tabEntityId = (id: string): string => tabKind(id) === 'hnote' ? id.slice('hnote:'.length) : id

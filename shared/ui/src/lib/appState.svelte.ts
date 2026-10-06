@@ -22,6 +22,8 @@ class AppState {
   /** Selected entity id per feature view. */
   selectedByView = $state<Partial<Record<View, string | undefined>>>({})
   spotlightOpen = $state(false)
+  /** Bumped by every `openEntity`, so a screen can react to an open even when the id repeats. */
+  openRequest = $state(0)
   navigator: Navigator | undefined = undefined
 
   setActiveView = (view: View) => {
@@ -37,6 +39,7 @@ class AppState {
     if (!view) return
     this.selectedByView[view] = id
     this.spotlightOpen = false
+    this.openRequest++
     if (this.navigator) this.navigator.openEntity(type, id)
     else this.activeView = view
   }

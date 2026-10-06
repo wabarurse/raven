@@ -1,12 +1,14 @@
 <script lang="ts">
-  // Graph view: every note, handwritten note and attachment with their links
-  // (or the notes-only / local graph around one note), with Obsidian-style
-  // filters, colour groups, display and force settings and saved views. Port
-  // of v1's features/graph/GraphScreen.tsx.
-  import { ArrowLeft, ExternalLink, Maximize, Network, Plus, RotateCcw, Search, SlidersHorizontal, X } from '@lucide/svelte'
+  // The graph, as a tab in the shared tab strip (NoteScreen hosts it): every
+  // note, handwritten note and attachment with their links (or the notes-only
+  // / local graph around one note), with Obsidian-style filters, colour
+  // groups, display and force settings and saved views in the options
+  // popover. Port of v1's features/graph/GraphScreen.tsx.
+  import { ExternalLink, Maximize, Network, Plus, RotateCcw, Search, SlidersHorizontal, X } from '@lucide/svelte'
   import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
   import { buildNoteIndex, noteAttachmentReferences } from '@notes-engine/knowledge'
   import type { EntityType } from '@notes-engine/types'
+  import { untrack } from 'svelte'
   import { app } from '../../lib/appState.svelte'
   import { createNote, useFiles, useHnotes, useLinks, useNotes } from '../../lib/data.svelte'
   import { platform } from '../../lib/platform'
@@ -18,6 +20,9 @@
   import OptionSwitch from '../../components/ui/OptionSwitch.svelte'
   import Segmented from '../../components/ui/Segmented.svelte'
   import ForceGraph from './ForceGraph.svelte'
+
+  /** "Local graph" from a note: focus the graph on it. A new `token` re-applies the same target. */
+  let { focus }: { focus?: { target: string; token: number } } = $props()
 
   const KEY = 'twozero.saved-graphs'
   function loadSettings(): GraphSettings {
@@ -40,6 +45,12 @@
   const partial = $derived(settings.scope === 'all' && (links.isError || hnotes.isError))
 
   removeKey('twozero.graph.pending-focus')
+  let appliedFocus = $state(0)
+  $effect(() => {
+    if (!focus || focus.token === appliedFocus) return
+    appliedFocus = focus.token
+    untrack(() => { patch({ scope: 'notes', focus: focus.target, orphans: true, query: '' }); resetToken++ })
+  })
   $effect(() => writeJson(KEY, saved))
   $effect(() => writeJson('twozero.graph.settings', settings))
 
@@ -84,10 +95,8 @@
   <OptionSlider {label} value={settings[key]} {min} {max} {step} onchange={(v) => patch({ [key]: v })} format={(v) => v.toFixed(key === 'depth' || key === 'repel' ? 0 : 2)} />
 {/snippet}
 
-<div class="knowledge-workspace knowledge-theme-dark">
-  <div class="knowledge-main">
-    <header class="knowledge-note-navigation knowledge-graph-header" data-tauri-drag-region>
-      <button type="button" class="knowledge-icon" aria-label="Back to note" onclick={() => app.setActiveView('notes')}><ArrowLeft size={16} /></button>
+<div class="knowledge-note-pane">
+    <header class="knowledge-note-navigation">
       <span class="knowledge-breadcrumb">{title}</span>
       <button type="button" class="knowledge-icon" title="Recenter" aria-label="Recenter" onclick={() => resetToken++}><Maximize size={16} /></button>
       <button type="button" class="knowledge-icon" title="Open the read-only graph — note names are hidden" aria-label="Open in browser" onclick={() => void openGraphLink()}><ExternalLink size={16} /></button>
@@ -136,5 +145,4 @@
       {/if}
     </div>
     <footer class="knowledge-status"><span>{graph.nodes.length} items · {graph.links.length} links</span></footer>
-  </div>
 </div>
