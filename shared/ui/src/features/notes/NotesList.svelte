@@ -1,10 +1,14 @@
 <script lang="ts">
-  // The note explorer: a flat list of notes, full-text search, bookmarks and
-  // trash, plus the attachment catalog. Port of v1's
-  // features/notes/NotesList.tsx. `layout="full"` is the phone screen (mobile's
-  // Notes tab): full width, one row of tabs + "new note" + a "⋯" menu (sort,
-  // Trash), and no resize handle.
-  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronRight, FilePlus2, Files, PanelLeftClose, RotateCcw, Search, Trash2, X } from '@lucide/svelte'
+  // The note explorer: a flat list of notes, bookmarks and trash, plus the
+  // attachment catalog. Port of v1's features/notes/NotesList.tsx.
+  // The desktop pane (top-left-area pick, 2026-10-06): a 38px title strip that
+  // only holds "new note" (the traffic lights and the sidebar toggle sit to its
+  // left), then Notes / Bookmarks / Trash as text tabs with the sort menu — no
+  // search tab (⌥Space / ⌘K spotlight is the search).
+  // `layout="full"` is the phone screen (mobile's Notes tab): full width, one
+  // row of icon tabs (files, search, bookmarks) + "new note" + sort, and no
+  // resize handle.
+  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronRight, FilePlus2, Files, RotateCcw, Search, SquarePen, Trash2, X } from '@lucide/svelte'
   import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
@@ -20,7 +24,6 @@
     selectedNoteId,
     onselect,
     oncreate,
-    oncollapse,
     layout = 'pane',
     vaultName = 'twozerov2',
   }: {
@@ -28,7 +31,6 @@
     onselect: (id: string, offset?: number) => void
     /** A note the user just created — it opens ready to type, not to read. */
     oncreate?: (id: string) => void
-    oncollapse?: () => void
     layout?: 'pane' | 'full'
     vaultName?: string
   } = $props()
@@ -80,6 +82,8 @@
   }
 
   const TABS = [['files', Files, 'Files'], ['search', Search, 'Search notes'], ['bookmarks', Bookmark, 'Bookmarks']] as const
+  // The desktop pane's places, as words: Trash is one of them, not a footer button.
+  const PLACES = [['files', 'Notes'], ['bookmarks', 'Bookmarks'], ['trash', 'Trash']] as const
   const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
   /** Split a snippet around the search term so the match can be emphasised. */
@@ -158,18 +162,14 @@
       {/if}
     </div>
   {:else}
-  <div class="knowledge-file-tabs" data-tauri-drag-region>
-    {#each TABS as [id, Icon, label] (id)}
-      <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
-    {/each}
-    {#if oncollapse}<button type="button" class="knowledge-icon knowledge-collapse" aria-label="Collapse file explorer" title="Collapse file explorer" onclick={oncollapse}><PanelLeftClose size={17} /></button>{/if}
+  <div class="knowledge-file-strip" data-tauri-drag-region>
+    <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><SquarePen size={17} /></button>
   </div>
-  <div class="knowledge-file-actions">
-    {#if section === 'trash'}
-      <button type="button" class="knowledge-icon" aria-label="Back to files" onclick={() => (section = 'files')}><ArrowLeft size={16} /></button>
-    {:else}
-      <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
-    {/if}
+  <div class="knowledge-file-places" role="tablist" aria-label="Show">
+    {#each PLACES as [id, label] (id)}
+      <button type="button" role="tab" aria-selected={section === id} onclick={() => (section = id)}>{label}</button>
+    {/each}
+    <span class="knowledge-tab-space"></span>
     <Menu label="Change sort order" class="knowledge-icon">
       {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
       {#each SORTS as [value, label] (value)}
@@ -186,12 +186,12 @@
       {#if query}<button type="button" class="knowledge-search-clear" aria-label="Clear search" onclick={() => { query = ''; searchInput?.focus() }}><X size={14} /></button>{/if}
     </div>
   {/if}
-  {#if section === 'bookmarks' || section === 'trash'}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
+  {#if layout === 'full' && (section === 'bookmarks' || section === 'trash')}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
   <div class="knowledge-file-scroll">
     {#if grouped}{@render dateGroups()}{:else}{#each visible as result (result.note.id)}{@render row(result)}{/each}{/if}
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'No notes match that search.' : 'Type to search your notes.') : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Nothing in Trash.' : 'No notes yet. Tap + to write one.'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
-  <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact />{#if layout === 'pane'}<button type="button" class="knowledge-icon" title={'Trash (' + (trashed.data?.length ?? 0) + ')'} aria-label="Trash" onclick={() => (section = 'trash')}><Trash2 size={15} /></button>{/if}</div>
+  <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact /></div>
   {#if error}<p role="alert">{error}</p>{/if}
 </aside>

@@ -5,7 +5,7 @@
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
-  import { ArrowLeft, ArrowRight, BookOpen, Braces, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
   import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
   import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
@@ -359,6 +359,9 @@
 {/snippet}
 
 <div class="knowledge-workspace knowledge-theme-dark">
+  <!-- Top-left-area pick (2026-10-06): the sidebar toggle sits beside the
+       traffic lights and stays there whether the explorer is open or hidden. -->
+  <button type="button" class="knowledge-icon knowledge-sidebar-toggle" aria-label={filesOpen ? 'Hide sidebar' : 'Show sidebar'} title={filesOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'} onclick={() => (filesOpen = !filesOpen)}>{#if filesOpen}<PanelLeftClose size={17} />{:else}<PanelLeftOpen size={17} />{/if}</button>
   <input bind:this={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
   {#if reuse}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
@@ -370,12 +373,11 @@
       </div>
     </div>
   {/if}
-  {#if filesOpen}<NotesList {selectedNoteId} onselect={navigate} oncollapse={() => (filesOpen = false)} />{/if}
+  {#if filesOpen}<NotesList {selectedNoteId} onselect={navigate} />{/if}
   <div class="knowledge-main">
     {#if importing}<p role="status">Importing attachments…</p>{/if}
     {#if error && !quick}<p role="alert">{error}</p>{/if}
-    <div class="knowledge-tab-bar" data-tauri-drag-region>
-      {#if !filesOpen}<button type="button" class="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={17} /></button>{/if}
+    <div class="knowledge-tab-bar" class:is-sidebar-hidden={!filesOpen} data-tauri-drag-region>
       <div
         bind:this={tabStrip}
         class="knowledge-tabs"

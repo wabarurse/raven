@@ -52,11 +52,16 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await page.getByRole('button', { name: 'Close split', exact: true }).click()
   await expect(page.locator('.knowledge-split')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Search notes', exact: true }).click()
-  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('Body-only needle')
-  await expect(page.locator('.knowledge-file-scroll').getByText('TZ Reference', { exact: true })).toBeVisible()
-  await expect(page.locator('.knowledge-file-scroll').getByText('TZ Isolated', { exact: true })).toHaveCount(0)
-  await page.getByRole('searchbox', { name: 'Search notes', exact: true }).fill('')
+  // The explorer has no search tab; spotlight (⌥Space / ⌘K) is the search.
+  await expect(page.getByRole('button', { name: 'Search notes', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await page.keyboard.press('Meta+k')
+  const spotlight = page.getByRole('dialog', { name: 'Spotlight' })
+  await spotlight.getByRole('textbox', { name: 'Search everything' }).fill('TZ Isolated')
+  await expect(spotlight.locator('[data-index]')).toHaveCount(1)
+  await expect(spotlight.locator('[data-index]')).toContainText('TZ Isolated')
+  await page.keyboard.press('Escape')
+  await expect(spotlight).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Local graph', exact: true }).click()
   await expect(page.locator('.knowledge-graph-header')).toContainText('Local graph')
