@@ -11,7 +11,6 @@
 .knowledge-ribbon .knowledge-icon[aria-current=page] { color:#ddd; }
 .knowledge-ribbon-settings { margin-top:auto; }
 .knowledge-workspace { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; color:var(--workspace-text); background:var(--workspace-bg); }
-.knowledge-theme-light { --workspace-bg:#fff; --workspace-panel:#f6f6f6; --workspace-hover:#e7e7e7; --workspace-text:#222; --workspace-muted:#777; --workspace-border:#e5e5e5; --workspace-accent:#7852ee; }
 .knowledge-files { width:280px; min-width:220px; flex-shrink:0; background:var(--workspace-panel); border-right:1px solid var(--workspace-border); display:flex; flex-direction:column; min-height:0; overflow:hidden; position:relative; }
 .knowledge-file-tabs { height:38px; display:flex; align-items:center; gap:6px; padding:0 8px 0 42px; -webkit-app-region:drag; }
 .knowledge-collapse { margin-left:auto; }
@@ -26,8 +25,6 @@
 .knowledge-file-name small { flex-basis:100%; font-size:12px; line-height:1.5; color:var(--workspace-muted); padding-bottom:7px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .knowledge-file-more { width:21px; height:22px; opacity:0; }
 .knowledge-file-row:hover .knowledge-file-more,.knowledge-file-more:focus-visible,.knowledge-file-more[data-state=open] { opacity:1; }
-.knowledge-folder { min-height:27px; display:flex; align-items:center; gap:4px; color:var(--workspace-muted); width:100%; text-align:left; cursor:pointer; }
-.knowledge-folder:hover { color:var(--workspace-text); }
 .knowledge-vault { height:39px; display:flex; align-items:center; gap:9px; padding:0 10px; border-top:1px solid var(--workspace-border); font-size:12px; }
 .knowledge-vault>span { flex:1; font-weight:500; }
 .knowledge-vault>svg { color:var(--workspace-muted); }
@@ -46,8 +43,11 @@
 .knowledge-date-count { flex-shrink:0; font-size:10px; color:var(--workspace-muted); }
 .knowledge-main { min-width:0; min-height:0; display:flex; flex:1; flex-direction:column; overflow:hidden; }
 .knowledge-tab-bar { height:38px; min-height:38px; display:flex; align-items:center; gap:3px; padding:5px 8px 0 0; background:var(--workspace-panel); -webkit-app-region:drag; }
-.knowledge-tabs { min-width:0; display:flex; align-self:stretch; overflow:auto; scrollbar-width:none; }
-.knowledge-tabs::-webkit-scrollbar { display:none; }
+/* The tab strip scrolls sideways once the tabs no longer fit; its bar is a thin strip under the tabs.
+   `scrollbar-color:auto` undoes the inherited body colour, which would otherwise swap in a full-size native bar. */
+.knowledge-tabs { min-width:0; display:flex; align-self:stretch; overflow-x:auto; overflow-y:hidden; scrollbar-color:auto; }
+.knowledge-tabs::-webkit-scrollbar { height:6px; }
+.knowledge-tabs::-webkit-scrollbar-thumb { border-width:1px 0; }
 .knowledge-tab { width:180px; max-width:220px; min-width:115px; display:flex; align-items:center; border-radius:7px 7px 0 0; color:var(--workspace-muted); position:relative; flex-shrink:1; -webkit-app-region:no-drag; }
 .knowledge-tab:not(.is-active)::after { content:''; position:absolute; right:0; height:17px; width:1px; background:var(--workspace-border); }
 .knowledge-tab.is-active { background:var(--workspace-bg); color:var(--workspace-text); }

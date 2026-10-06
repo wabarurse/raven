@@ -160,10 +160,12 @@ test('wiki links open the linked note; back returns to the list', async () => {
   expect(app.errors).toEqual([])
 })
 
-test('explorer: long-press row actions (bookmark, move), sort, and folders', async () => {
+test('explorer: long-press row actions (bookmark), sort, and a flat list', async () => {
   const { page } = app
   await seedNotes(app, [['a', 'Projects/Alpha', 'A'], ['b', 'Beta', 'B']])
-  await expect(page.getByRole('button', { name: 'Projects', exact: false }).first()).toBeVisible()
+  // No folders: a title with a slash is one row showing the whole title.
+  await expect(page.getByRole('button', { name: 'Projects/Alpha', exact: true })).toBeVisible()
+  await expect(page.locator('.knowledge-folder')).toHaveCount(0)
   // The "…" is not shown on phone rows; a long-press opens the same actions.
   await expect(page.getByRole('button', { name: 'Actions for Beta' })).toHaveCSS('opacity', '0')
   await longPress(page, '.knowledge-file-row:has-text("Beta")')
@@ -172,10 +174,8 @@ test('explorer: long-press row actions (bookmark, move), sort, and folders', asy
   // The long-press did not also open the note.
   await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible()
   await longPress(page, '.knowledge-file-row:has-text("Beta")')
-  await page.getByRole('menuitem', { name: 'Move to folder…' }).click()
-  await page.getByRole('textbox', { name: 'Destination folder' }).fill('Projects')
-  await page.getByRole('button', { name: 'Move', exact: true }).click()
-  await expect.poll(() => page.evaluate(async () => (await window.sync.db.all<{ title: string }>("SELECT title FROM notes WHERE id = 'b'"))[0]?.title)).toBe('Projects/Beta')
+  await expect(page.getByRole('menuitem')).toHaveText(['Remove bookmark', 'Move to trash'])
+  await page.keyboard.press('Escape')
   // Modified (new to old) is the default; the menu holds only the sorts.
   await expect.poll(() => page.evaluate(() => localStorage.getItem('twozero.notes.sort'))).toBe(null)
   await page.getByRole('button', { name: 'Change sort order' }).click()

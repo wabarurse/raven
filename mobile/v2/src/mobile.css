@@ -51,7 +51,6 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .knowledge-files.is-full .knowledge-file-scroll { padding: 0 8px; }
 .knowledge-files.is-full .knowledge-file-row { min-height: 46px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .knowledge-files.is-full .knowledge-file-name { font-size: 16px; line-height: 30px; }
-.knowledge-files.is-full .knowledge-folder { min-height: 42px; font-size: 15px; }
 /* Row actions open by long-press (src/lib/longPress.ts); the "…" stays in the DOM, invisible. */
 .knowledge-files.is-full .knowledge-file-more { opacity: 0 !important; pointer-events: none; width: 1px; min-width: 1px; overflow: hidden; }
 .knowledge-files.is-full .attachment-file-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -163,12 +162,12 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
    A tap has to look acknowledged, and hover styling must not stick to a
    finger that merely dragged past a row. */
 @media (hover: none) {
-  .knowledge-file-row:hover, .attachment-file-row:hover, .knowledge-folder:hover { background: transparent; }
+  .knowledge-file-row:hover, .attachment-file-row:hover { background: transparent; }
 }
-.knowledge-file-row, .attachment-file-row, .knowledge-folder {
+.knowledge-file-row, .attachment-file-row {
   transition: background-color 100ms ease-out, transform 160ms cubic-bezier(.32, .72, 0, 1);
 }
-.knowledge-file-row:active, .attachment-file-row:active, .knowledge-folder:active,
+.knowledge-file-row:active, .attachment-file-row:active,
 .knowledge-file-row.is-pressing, .attachment-file-row.is-pressing {
   background: var(--workspace-hover);
 }

@@ -165,7 +165,7 @@
     <header class="mobile-header is-sticky">
       <button type="button" class="mobile-text-button" aria-label="Back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => void back()}><ChevronLeft size={20} />Notes</button>
       {#if scrolled}
-        <span class="mobile-header-title" transition:fade={{ duration: 160 }}>{note.title.split('/').at(-1)}</span>
+        <span class="mobile-header-title" transition:fade={{ duration: 160 }}>{note.title}</span>
       {:else}
         <span class="mobile-grow"></span>
       {/if}

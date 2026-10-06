@@ -23,7 +23,6 @@
     onNavigateToNote,
     mode = 'live',
     onModeChange = () => {},
-    theme = 'dark',
     onReady,
     position,
     onPosition,
@@ -37,7 +36,6 @@
     onNavigateToNote: (id: string, offset?: number) => void
     mode?: EditorMode
     onModeChange?: (mode: EditorMode) => void
-    theme?: 'dark' | 'light'
     onReady?: (handle: EditorSurfaceHandle, flush: () => Promise<void>) => void
     position?: EditorPosition
     onPosition?: (position: EditorPosition) => void
@@ -89,10 +87,9 @@
   function rename(next: string) {
     const current = (notes.data ?? []).find((note) => note.id === noteId)
     if (!current) return
-    const full = (current.title.includes('/') ? current.title.slice(0, current.title.lastIndexOf('/') + 1) : '') + next
-    if (full === current.title) return
+    if (next === current.title) return
     void draft.flush()
-      .then(() => updateNote.run(noteId, { title: full }))
+      .then(() => updateNote.run(noteId, { title: next }))
       .then(() => (renameError = ''))
       .catch(() => (renameError = 'Could not rename this note. Please retry.'))
   }
@@ -110,7 +107,6 @@
   onRename={rename}
   {mode}
   {onModeChange}
-  {theme}
   {toolbar}
   {extensions}
   onNavigate={onNavigateToNote}

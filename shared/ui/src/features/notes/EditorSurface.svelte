@@ -9,7 +9,7 @@
   // v1's editor stylesheet: layout, WAB-224 click targets, app-link badges.
   import '@v1/components/notes/notes.css'
 
-  type Props = Omit<SurfaceProps, 'onError'> & { toolbar?: boolean; theme?: 'dark' | 'light' }
+  type Props = Omit<SurfaceProps, 'onError'> & { toolbar?: boolean }
   let props: Props = $props()
 
   let root: HTMLDivElement | undefined = $state()
@@ -41,7 +41,7 @@
   const mode = $derived<EditorMode>(props.mode)
 </script>
 
-<div bind:this={root} class="notes-surface notes-theme-{props.theme ?? 'dark'}" data-mode={mode} style={editorThemeStyle(props.theme ?? 'dark')}>
+<div bind:this={root} class="notes-surface notes-theme-dark" data-mode={mode} style={editorThemeStyle()}>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if props.toolbar !== false && mode !== 'read'}
     <div class="notes-formatting" role="toolbar" aria-label="Formatting">

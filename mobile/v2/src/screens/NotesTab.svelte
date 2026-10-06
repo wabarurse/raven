@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Notes tab: the shared explorer (folder tree, search, bookmarks, sort,
+  // Notes tab: the shared explorer (note list, search, bookmarks, sort,
   // Trash, attachments) at phone width. Long-press or swipe a row for its
   // actions; pull down to sync; the list comes back where you left it.
   import { syncNow } from '@notes-engine'

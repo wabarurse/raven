@@ -35,7 +35,7 @@ type Props = {
   extensions?: Extension; onReady?: (handle: EditorSurfaceHandle) => void
   position?: EditorPosition; onPosition?: (position: EditorPosition) => void
   onEntityNavigate?: (type: string, id: string) => void; onQuickSwitch?: () => void
-  toolbar?: boolean; theme?: 'dark' | 'light'; onExternal?: (url: string) => void
+  toolbar?: boolean; onExternal?: (url: string) => void
   onEditingChange?: (editing: boolean) => void
   title?: string; onRename?: (title: string) => void
 }
@@ -247,7 +247,7 @@ export function EditorSurface(props: Props) {
   useEffect(() => { viewRef.current?.dispatch({ effects: titleExtension.current.reconfigure(props.title !== undefined ? inlineTitle(props.title, title => current.current.onRename?.(title)) : []) }) }, [props.title])
   useEffect(() => { viewRef.current?.dispatch({}) }, [props.notes, props.files])
   const run = (name: keyof typeof editorCommands) => { const view = viewRef.current; if (view) { editorCommands[name](view); view.focus() } }
-  return <div className={'notes-surface notes-theme-' + (props.theme ?? 'dark')} data-mode={props.mode} style={createThemeStyles({ mode: props.theme ?? 'dark', colors: { background: props.theme === 'light' ? '#fff' : '#1e1e1e', foreground: props.theme === 'light' ? '#222' : '#dadada', lineHighlight: 'transparent', selection: '#6c4db755' }, callouts: { info: { background: '#1b2638', border: 'transparent', header: '#448aff' } }, syntax: { code: props.theme === 'light' ? '#444' : '#ccc', highlightBackground: '#a1842055', link: '#a88bfa', listMarker: '#999', heading: props.theme === 'light' ? '#222' : '#dadada', codeBackground: props.theme === 'light' ? '#f2f2f2' : '#262626' } }) as React.CSSProperties}>
+  return <div className="notes-surface notes-theme-dark" data-mode={props.mode} style={createThemeStyles({ mode: 'dark', colors: { background: '#1e1e1e', foreground: '#dadada', lineHighlight: 'transparent', selection: '#6c4db755' }, callouts: { info: { background: '#1b2638', border: 'transparent', header: '#448aff' } }, syntax: { code: '#ccc', highlightBackground: '#a1842055', link: '#a88bfa', listMarker: '#999', heading: '#dadada', codeBackground: '#262626' } }) as React.CSSProperties}>
     {error && <p role="alert">{error}</p>}
     {props.toolbar !== false && props.mode !== 'read' && <div className="notes-formatting" role="toolbar" aria-label="Formatting">
       {([['undo', 'Undo', Undo2], ['redo', 'Redo', Redo2], ['task', 'Checklist', ListTodo], ['wiki', 'Internal link', Link2], ['heading', 'Heading', Heading2], ['bold', 'Bold', Bold], ['italic', 'Italic', Italic], ['strike', 'Strikethrough', Strikethrough], ['highlight', 'Highlight', Highlighter], ['quote', 'Quote', Quote], ['code', 'Inline code', Code], ['fence', 'Code block', FileCode], ['bullet', 'Bullet list', List], ['ordered', 'Numbered list', ListOrdered], ['link', 'Web link', ExternalLink], ['callout', 'Callout', SquarePlus], ['find', 'Find in note', Search]] as const).map(([name, label, Icon]) =>

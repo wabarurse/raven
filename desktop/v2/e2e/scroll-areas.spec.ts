@@ -78,9 +78,9 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   const rowsUnder = (label: string) => files.locator(`.knowledge-date-group[aria-label="${label}"] .knowledge-file-row .knowledge-file-name > span`)
   await expect(rowsUnder('today')).toHaveText(['Fresh', 'Also fresh'])
   await expect(rowsUnder('yesterday')).toHaveText(['From yesterday'])
-  // The folder tree still works inside a group.
-  await expect(files.locator(`.knowledge-date-group[aria-label="${olderLabel}"] .knowledge-folder`)).toHaveText('Projects')
-  await expect(rowsUnder(olderLabel)).toHaveText(['Nested old', 'Older'])
+  // No folders: a title with a slash is a plain row inside its group.
+  await expect(files.locator('.knowledge-folder')).toHaveCount(0)
+  await expect(rowsUnder(olderLabel)).toHaveText(['Older', 'Projects/Nested old'])
 
   // Fold today away: its rows go, the others stay.
   await folds.nth(0).click()
@@ -94,12 +94,42 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'Created time (new to old)', exact: true }).click()
   await expect(folds).toHaveText([`today1 note`, `yesterday1 note`, `${olderLabel}3 notes`])
-  await expect(rowsUnder(olderLabel)).toHaveText(['Nested old', 'Also fresh', 'Older'])
+  await expect(rowsUnder(olderLabel)).toHaveText(['Also fresh', 'Older', 'Projects/Nested old'])
 
   // File name (A to Z) is a flat list: no groups at all.
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
   await expect(folds).toHaveCount(0)
-  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span')).toHaveText(['Nested old', 'Also fresh', 'Fresh', 'From yesterday', 'Older']) // folders lead the flat tree
+  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span')).toHaveText(['Also fresh', 'Fresh', 'From yesterday', 'Older', 'Projects/Nested old'])
+  expect(app.errors).toEqual([])
+})
+
+test('the tab strip scrolls sideways with its own bar and keeps the active tab in view', async () => {
+  await seedNotes(app, Array.from({ length: 14 }, (_, i): [string, string, string] => [`t${i}`, `Tab ${String(i).padStart(2, '0')}`, 'x']))
+  const { page } = app
+  const files = page.getByRole('complementary', { name: 'Note files' })
+  await files.getByRole('button', { name: 'Change sort order' }).click()
+  await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
+  const strip = page.getByRole('tablist', { name: 'Open notes' })
+  const measure = () => strip.evaluate((el: HTMLElement) => {
+    const active = el.querySelector('.knowledge-tab.is-active')?.getBoundingClientRect(), box = el.getBoundingClientRect()
+    return { overflows: el.scrollWidth > el.clientWidth + 1, overflowX: getComputedStyle(el).overflowX, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }
+  })
+  // A couple of tabs fit: nothing to scroll.
+  await files.getByRole('button', { name: 'Tab 00', exact: true }).click()
+  await files.getByRole('button', { name: 'Tab 01', exact: true }).click()
+  expect(await measure()).toMatchObject({ overflows: false, overflowX: 'auto' })
+  for (let i = 2; i < 14; i++) await files.getByRole('button', { name: `Tab ${String(i).padStart(2, '0')}`, exact: true }).click()
+  await expect(strip.getByRole('tab')).toHaveCount(14)
+  // Too many to fit: the strip scrolls sideways (this harness draws no bars; the binary's self-test
+  // checks the bar itself), and the newest (active) tab is scrolled into view.
+  await expect.poll(measure).toMatchObject({ overflows: true, activeInView: true })
+  expect((await measure()).left).toBeGreaterThan(0)
+  // Going back to the first tab scrolls it into view again.
+  await page.keyboard.press('Control+Tab')
+  await expect(strip.getByRole('tab', { selected: true })).toHaveText('Tab 00')
+  await expect.poll(measure).toMatchObject({ left: 0, activeInView: true })
+  // The page itself still never scrolls.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   expect(app.errors).toEqual([])
 })

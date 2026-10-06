@@ -97,8 +97,9 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   const rowsUnder = (name: string) => files.locator(`.knowledge-date-group[aria-label="${name}"] .knowledge-file-row .knowledge-file-name > span`).filter({ hasText: t })
   await expect(rowsUnder('today')).toHaveText([`Fresh ${t}`, `Also fresh ${t}`])
   await expect(rowsUnder('yesterday')).toHaveText([`From yesterday ${t}`])
-  await expect(files.locator(`.knowledge-date-group[aria-label="${olderLabel}"] .knowledge-folder`).filter({ hasText: t })).toHaveText(`Projects ${t}`)
-  await expect(rowsUnder(olderLabel)).toHaveText([`Nested old ${t}`, `Older ${t}`])
+  // No folders: a title with a slash is a plain row inside its group.
+  await expect(files.locator('.knowledge-folder')).toHaveCount(0)
+  await expect(rowsUnder(olderLabel)).toHaveText([`Older ${t}`, `Projects ${t}/Nested old ${t}`])
 
   await folds.nth(0).click()
   await expect(folds.nth(0)).toHaveAttribute('aria-expanded', 'false')
@@ -110,11 +111,38 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'Created time (new to old)', exact: true }).click()
   await expect(rowsUnder('today')).toHaveText([`Fresh ${t}`])
-  await expect(rowsUnder(olderLabel)).toHaveText([`Nested old ${t}`, `Also fresh ${t}`, `Older ${t}`])
+  await expect(rowsUnder(olderLabel)).toHaveText([`Also fresh ${t}`, `Older ${t}`, `Projects ${t}/Nested old ${t}`])
 
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
   await expect(folds).toHaveCount(0)
-  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span').filter({ hasText: t })).toHaveText([`Nested old ${t}`, `Also fresh ${t}`, `Fresh ${t}`, `From yesterday ${t}`, `Older ${t}`])
+  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span').filter({ hasText: t })).toHaveText([`Also fresh ${t}`, `Fresh ${t}`, `From yesterday ${t}`, `Older ${t}`, `Projects ${t}/Nested old ${t}`])
+  expect(errors).toEqual([])
+})
+
+test('the tab strip scrolls sideways with its own bar and keeps the active tab in view', async () => {
+  const t = tag()
+  const name = (i: number) => `Tab ${t} ${String(i).padStart(2, '0')}`
+  await seed(Array.from({ length: 14 }, (_, i): [string, string, string] => [`${t}-t${i}`, name(i), 'x']))
+  const files = page.getByRole('complementary', { name: 'Note files' })
+  const strip = page.getByRole('tablist', { name: 'Open notes' })
+  const measure = () => strip.evaluate((el: HTMLElement) => {
+    const active = el.querySelector('.knowledge-tab.is-active')?.getBoundingClientRect(), box = el.getBoundingClientRect()
+    return { overflows: el.scrollWidth > el.clientWidth + 1, bar: el.offsetHeight - el.clientHeight, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }
+  })
+  await files.getByRole('button', { name: name(0), exact: true }).click()
+  await files.getByRole('button', { name: name(1), exact: true }).click()
+  expect(await measure()).toMatchObject({ overflows: false, bar: 0 })
+  for (let i = 2; i < 14; i++) await files.getByRole('button', { name: name(i), exact: true }).click()
+  await expect(strip.getByRole('tab')).toHaveCount(14)
+  // Too many to fit: a horizontal bar appears under the tabs, and the newest (active) tab is scrolled into view.
+  await expect.poll(measure).toMatchObject({ overflows: true, activeInView: true })
+  const end = await measure()
+  expect(end.bar).toBeGreaterThan(0)
+  expect(end.left).toBeGreaterThan(0)
+  await page.keyboard.press('Control+Tab')
+  await expect(strip.getByRole('tab', { selected: true })).toHaveText(name(0))
+  await expect.poll(measure).toMatchObject({ left: 0, activeInView: true })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   expect(errors).toEqual([])
 })
