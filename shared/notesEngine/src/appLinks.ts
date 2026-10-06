@@ -1,4 +1,5 @@
-// WAB-231 — app links in notes, one registry for every app we use.
+// WAB-231 — app links in notes, one registry for the apps we badge: Notion,
+// Slack, Linear and GitHub. Every other URL stays a plain link.
 //
 // Pasting a bare URL of one of these apps into a note writes a tidy markdown
 // link `[<label>](url)` so the note stays plain, portable markdown (mobile
@@ -15,7 +16,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 
-export type AppLinkId = 'claude' | 'chatgpt' | 'gemini' | 'notion' | 'slack' | 'linear' | 'github' | 'google-drive' | 'gmail' | 'outlook'
+export type AppLinkId = 'notion' | 'slack' | 'linear' | 'github'
 
 export type AppLinkMatch = {
   /** Registry id — the badge's `data-app`. */
@@ -24,7 +25,7 @@ export type AppLinkMatch = {
   label: string
   /** The URL exactly as given (trimmed). */
   url: string
-  /** Sub-flavour of the app for a distinct icon/tint (`data-app-kind`), e.g. Google Drive's `doc` / `sheet` / `slides`. */
+  /** Sub-flavour of the app (`data-app-kind`), e.g. GitHub's `pull` / `issue` / `commit`. */
   kind?: string
   /** Linear only: issue identifier + workspace the title lookup needs. */
   linear?: { workspace: string; identifier: string }
@@ -50,35 +51,11 @@ const SLACK_CHANNEL = /^[CDG][A-Z0-9]{6,}$/i
 
 export const APP_LINKS: readonly AppLink[] = [
   {
-    id: 'claude',
-    name: 'Claude',
-    match(url) {
-      if (!hostIs(url.host, 'claude.ai')) return null
-      const [area] = segments(url)
-      return area && /^(chat|code|share|project|new|artifacts?)$/.test(area) ? { label: 'Claude' } : null
-    },
-  },
-  {
-    id: 'chatgpt',
-    name: 'ChatGPT',
-    match(url) {
-      if (!hostIs(url.host, 'chatgpt.com', 'chat.openai.com')) return null
-      return segments(url).length ? { label: 'ChatGPT' } : null
-    },
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini',
-    match(url) {
-      if (url.host !== 'gemini.google.com') return null
-      return segments(url).length ? { label: 'Gemini' } : null
-    },
-  },
-  {
     id: 'notion',
     name: 'Notion',
     match(url) {
-      if (!hostIs(url.host, 'notion.so', 'notion.site')) return null
+      // Workspaces moved from notion.so to app.notion.com; old links still redirect. notion.site = published pages.
+      if (!hostIs(url.host, 'notion.com', 'notion.so', 'notion.site')) return null
       return segments(url).length ? { label: 'Notion' } : null
     },
   },
@@ -127,51 +104,6 @@ export const APP_LINKS: readonly AppLink[] = [
       if ((area === 'pull' || area === 'issues' || area === 'discussions') && ref && /^\d+$/.test(ref)) return { label: `${slug}#${ref}`, kind: area === 'pull' ? 'pull' : 'issue' }
       if (area === 'commit' && ref && /^[0-9a-f]{7,40}$/i.test(ref)) return { label: `${slug}@${ref.slice(0, 7)}`, kind: 'commit' }
       return { label: slug }
-    },
-  },
-  {
-    id: 'google-drive',
-    name: 'Google Drive',
-    match(url) {
-      const parts = segments(url)
-      if (url.host === 'docs.google.com') {
-        // docs.google.com/<type>/[u/<n>/]d/<id>/…
-        const p = parts[1] === 'u' ? [parts[0], ...parts.slice(3)] : parts
-        if (p[1] !== 'd' || !p[2]) return null
-        if (p[0] === 'document') return { label: 'Google Doc', kind: 'doc' }
-        if (p[0] === 'spreadsheets') return { label: 'Google Sheet', kind: 'sheet' }
-        if (p[0] === 'presentation') return { label: 'Google Slides', kind: 'slides' }
-        return null
-      }
-      if (url.host === 'drive.google.com') {
-        // drive.google.com/file/d/<id>  ·  /drive/[u/<n>/]folders/<id>  ·  /open?id=<id>
-        if (parts[0] === 'file' && parts[1] === 'd' && parts[2]) return { label: 'Google Drive', kind: 'drive' }
-        if (parts[0] === 'drive' && parts.includes('folders')) return { label: 'Google Drive', kind: 'drive' }
-        if (parts[0] === 'open' && url.searchParams.get('id')) return { label: 'Google Drive', kind: 'drive' }
-        return null
-      }
-      return null
-    },
-  },
-  {
-    id: 'gmail',
-    name: 'Gmail',
-    match(url) {
-      if (url.host !== 'mail.google.com') return null
-      // mail.google.com/mail/[u/<n>/]#<box>/<id>
-      const parts = segments(url)
-      if (parts[0] !== 'mail') return null
-      const rest = parts[1] === 'u' ? parts.slice(3) : parts.slice(2)
-      return rest.length || url.hash.length > 1 ? { label: 'Gmail' } : null
-    },
-  },
-  {
-    id: 'outlook',
-    name: 'Outlook',
-    match(url) {
-      if (!/^outlook\.(live|office|office365)\.com$/.test(url.host)) return null
-      const parts = segments(url)
-      return parts[0] === 'mail' && parts.length > 1 ? { label: 'Outlook' } : null
     },
   },
 ]

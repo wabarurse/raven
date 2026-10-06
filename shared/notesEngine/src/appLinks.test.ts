@@ -1,8 +1,7 @@
-// WAB-231 — one registry of app links (Claude, ChatGPT, Gemini, Notion, Slack,
-// Linear, GitHub, Google Drive, Gmail, Outlook). A pasted URL of any of them
-// becomes `[<label>](url)`; a bare URL in existing content renders as a badge
-// with `data-app=<id>`; an explicit `[text](url)` keeps its text but gets the
-// badge. Carries the WAB-217 Linear cases (identifier link, title upgrade).
+// WAB-231 — one registry of app links (Notion, Slack, Linear, GitHub). A
+// pasted URL of any of them becomes `[<label>](url)`; a bare URL in existing
+// content renders as a badge with `data-app=<id>`; an explicit `[text](url)`
+// keeps its text but gets the badge. Carries the WAB-217 Linear cases (identifier link, title upgrade).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -23,18 +22,13 @@ const REF: LinearIssueRef = { workspace: 'wabarurse', identifier: 'WAB-217', url
 
 // One row per URL shape the ticket lists: [url, app id, label].
 const MATCHES: Array<[string, AppLinkId, string]> = [
-  ['https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'claude', 'Claude'],
-  ['https://claude.ai/code/session_01ABC', 'claude', 'Claude'],
-  ['https://claude.ai/share/1a2b3c4d', 'claude', 'Claude'],
-  ['https://chatgpt.com/c/67a1b2c3-d4e5-8f01-9a2b-3c4d5e6f7a8b', 'chatgpt', 'ChatGPT'],
-  ['https://chatgpt.com/share/67a1b2c3', 'chatgpt', 'ChatGPT'],
-  ['https://chat.openai.com/c/67a1b2c3-d4e5-8f01-9a2b-3c4d5e6f7a8b', 'chatgpt', 'ChatGPT'],
-  ['https://chat.openai.com/share/abc', 'chatgpt', 'ChatGPT'],
-  ['https://gemini.google.com/app/8f1c2d3e4a5b6c7d', 'gemini', 'Gemini'],
-  ['https://gemini.google.com/share/8f1c2d3e', 'gemini', 'Gemini'],
   ['https://www.notion.so/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
   ['https://notion.so/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
   ['https://acme.notion.site/Public-page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
+  // Notion's current home: workspaces moved from notion.so to app.notion.com.
+  ['https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
+  ['https://app.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d?source=copy_link', 'notion', 'Notion'],
+  ['https://www.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
   ['https://acme.slack.com/archives/C024BE91L/p1700000000000123', 'slack', '#C024BE91L'],
   ['https://acme.slack.com/archives/C024BE91L', 'slack', '#C024BE91L'],
   ['https://acme.slack.com/archives/C024BE91L/p1700000000000123?thread_ts=1700000000.000123&cid=C024BE91L', 'slack', '#C024BE91L'],
@@ -51,20 +45,6 @@ const MATCHES: Array<[string, AppLinkId, string]> = [
   ['https://github.com/wabarurse/twozero2/discussions/12', 'github', 'wabarurse/twozero2#12'],
   ['https://github.com/wabarurse/twozero2/commit/6869b45f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f6a', 'github', 'wabarurse/twozero2@6869b45'],
   ['https://github.com/wabarurse/twozero2/blob/main/CLAUDE.md', 'github', 'wabarurse/twozero2'],
-  ['https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit', 'google-drive', 'Google Doc'],
-  ['https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?usp=sharing#heading=h.abc', 'google-drive', 'Google Doc'],
-  ['https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#gid=0', 'google-drive', 'Google Sheet'],
-  ['https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#slide=id.p', 'google-drive', 'Google Slides'],
-  ['https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing', 'google-drive', 'Google Drive'],
-  ['https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz', 'google-drive', 'Google Drive'],
-  ['https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz', 'google-drive', 'Google Drive'],
-  ['https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz', 'google-drive', 'Google Drive'],
-  ['https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRdvQwLmPqSzTkVbNhJk', 'gmail', 'Gmail'],
-  ['https://mail.google.com/mail/u/1/#all/FMfcgzGxRdvQwLmPqSzTkVbNhJk', 'gmail', 'Gmail'],
-  ['https://mail.google.com/mail/#inbox/FMfcgzGxRdvQwLmPqSzTkVbNhJk', 'gmail', 'Gmail'],
-  ['https://outlook.live.com/mail/0/inbox/id/AQMkADAwATY3ZmYAZS0', 'outlook', 'Outlook'],
-  ['https://outlook.office.com/mail/inbox/id/AAQkADAwATY3ZmYAZS0', 'outlook', 'Outlook'],
-  ['https://outlook.office365.com/mail/deeplink/read/AAQkADAwATY3', 'outlook', 'Outlook'],
 ]
 
 const NEGATIVES = [
@@ -72,26 +52,27 @@ const NEGATIVES = [
   'https://github.com',
   'https://github.com/wabarurse',
   'https://gist.github.com/wabarurse/abc',
-  'https://claude.ai',
-  'https://claude.ai/',
-  'https://chatgpt.com/',
-  'https://gemini.google.com',
   'https://www.google.com/search?q=notion.so',
+  'https://app.notion.com',
+  'https://notnotion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d',
   'https://slack.com/intl/en-gb/pricing',
   'https://api.slack.com/methods',
   'https://linear.app/wabarurse',
   'https://linear.app/wabarurse/project/foo-1234',
-  'https://docs.google.com/',
-  'https://docs.google.com/forms/d/abc/viewform',
-  'https://mail.google.com/',
-  'https://outlook.live.com/',
-  'https://outlook.office.com/calendar/view/month',
+  // Apps dropped from the registry: plain links now.
+  'https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
+  'https://chatgpt.com/c/67a1b2c3-d4e5-8f01-9a2b-3c4d5e6f7a8b',
+  'https://gemini.google.com/app/8f1c2d3e4a5b6c7d',
+  'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit',
+  'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing',
+  'https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRdvQwLmPqSzTkVbNhJk',
+  'https://outlook.office.com/mail/inbox/id/AAQkADAwATY3ZmYAZS0',
   'https://notgithub.com/wabarurse/twozero2/pull/41',
   'https://github.com.evil.io/wabarurse/twozero2',
   'https://evil.io/github.com/wabarurse/twozero2',
   'ftp://github.com/wabarurse/twozero2',
   'github.com/wabarurse/twozero2',
-  'https://claude.ai/chat/abc https://claude.ai/chat/def',
+  'https://github.com/a/b https://github.com/c/d',
   `see ${LINEAR_URL} now`,
   'plain text',
   '',
@@ -99,7 +80,7 @@ const NEGATIVES = [
 
 describe('app link registry', () => {
   it('has one entry per app, in the order the badges are documented', () => {
-    expect(APP_LINKS.map((app) => app.id)).toEqual(['claude', 'chatgpt', 'gemini', 'notion', 'slack', 'linear', 'github', 'google-drive', 'gmail', 'outlook'])
+    expect(APP_LINKS.map((app) => app.id)).toEqual(['notion', 'slack', 'linear', 'github'])
     for (const app of APP_LINKS) expect(app.name, app.id).toBeTruthy()
   })
 
@@ -269,8 +250,8 @@ describe('appLinkExtension — paste', () => {
       ['`code `', 6, GH],
       ['```\n\n```', 4, 'https://www.notion.so/acme/Page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'],
       ['[title](', 8, LINEAR_URL],
-      ['[title]()', 8, 'https://docs.google.com/document/d/1AbC/edit'],
-      ['![alt](', 7, 'https://drive.google.com/file/d/1AbC/view'],
+      ['[title]()', 8, 'https://github.com/wabarurse/twozero2'],
+      ['![alt](', 7, 'https://acme.slack.com/archives/C024BE91L'],
     ] as const) {
       const view = mount(doc, cursor, resolve)
       paste(view, text)
@@ -335,8 +316,8 @@ describe('app links render as badges', () => {
 
   it('opens the URL on click and shows the raw URL back on the cursor line', () => {
     const open = vi.fn()
-    const url = 'https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRdvQwLmPqSzTkVbNhJk'
-    const doc = `mail ${url} soon\nnext`
+    const url = 'https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'
+    const doc = `page ${url} soon\nnext`
     const view = render(doc, open)
     const badge = view.contentDOM.querySelector<HTMLElement>('[data-href]')!
     badge.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
@@ -344,11 +325,11 @@ describe('app links render as badges', () => {
     expect(view.state.doc.toString()).toBe(doc)
 
     view.dispatch({ selection: EditorSelection.cursor(2) })
-    expect(lineTexts(view)[0]).toBe(`mail ${url} soon`)
+    expect(lineTexts(view)[0]).toBe(`page ${url} soon`)
   })
 
   it('a bare URL inside code stays raw', () => {
-    const doc = '`https://github.com/wabarurse/twozero2`\n\n```\nhttps://claude.ai/chat/abc\n```\nnext'
+    const doc = '`https://github.com/wabarurse/twozero2`\n\n```\nhttps://www.notion.so/acme/Page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d\n```\nnext'
     const view = render(doc)
     expect(view.contentDOM.querySelector('.cm-app-link')).toBeNull()
     expect(view.state.doc.toString()).toBe(doc)
