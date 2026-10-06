@@ -40,7 +40,8 @@
     {:else}<GraphScreen />{/if}
     {#snippet failed(error, reset)}<ErrorFallback {error} {reset} />{/snippet}
   </svelte:boundary>
+  <!-- Inside .knowledge-app: the panel's colours are its --workspace-* variables. -->
+  {#if app.spotlightOpen}<Spotlight />{/if}
 </div>
-{#if app.spotlightOpen}<Spotlight />{/if}
 <RefineSetup />
 <Toaster />
