@@ -4,8 +4,9 @@
 // Pasting a bare URL of one of these apps into a note writes a tidy markdown
 // link `[<label>](url)` so the note stays plain, portable markdown (mobile
 // renders it with its markdown view). The label is the most useful short text
-// derivable from the URL alone: `owner/repo#41` for GitHub, `WAB-217` for
-// Linear, `#C024BE91L` for a Slack channel, otherwise the app name. Rendering
+// derivable from the URL alone: the page title for Notion (its slug), `owner/
+// repo#41` for GitHub, `WAB-217` for Linear, `#C024BE91L` for a Slack channel,
+// otherwise the app name. Rendering
 // (`linkExtension.ts`) asks `matchAppLink` whether a link points at an app and
 // styles it as a badge: `.cm-app-link[data-app=<id>]` — icon + tint per app in
 // `notes.css`. Linear (WAB-217) lives here too; its title lookup through a
@@ -47,6 +48,17 @@ const hostIs = (host: string, ...domains: string[]) => domains.some((d) => host 
 const segments = (url: URL) => url.pathname.split('/').filter(Boolean)
 
 const LINEAR_ISSUE = /^([A-Za-z][A-Za-z0-9]*-\d+)$/
+// A Notion page URL ends in `<Title-words>-<32 hex>` (or the bare id); the
+// words are the page title as it was when the link was copied.
+const NOTION_PAGE = /^(?:(.*?)-)?[0-9a-f]{32}$/i
+function notionTitle(slug: string | undefined): string | null {
+  const m = slug && NOTION_PAGE.exec(slug)
+  if (!m) return null
+  let title: string
+  try { title = decodeURIComponent(m[1] ?? '') } catch { title = m[1] ?? '' }
+  title = title.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return title || null
+}
 const SLACK_CHANNEL = /^[CDG][A-Z0-9]{6,}$/i
 
 export const APP_LINKS: readonly AppLink[] = [
@@ -56,7 +68,9 @@ export const APP_LINKS: readonly AppLink[] = [
     match(url) {
       // Workspaces moved from notion.so to app.notion.com; old links still redirect. notion.site = published pages.
       if (!hostIs(url.host, 'notion.com', 'notion.so', 'notion.site')) return null
-      return segments(url).length ? { label: 'Notion' } : null
+      const parts = segments(url)
+      // The page slug is the last segment: notion.so/<ws>/<slug>, app.notion.com/p/<slug>, <ws>.notion.site/<slug>.
+      return parts.length ? { label: notionTitle(parts.at(-1)) ?? 'Notion' } : null
     },
   },
   {

@@ -22,13 +22,17 @@ const REF: LinearIssueRef = { workspace: 'wabarurse', identifier: 'WAB-217', url
 
 // One row per URL shape the ticket lists: [url, app id, label].
 const MATCHES: Array<[string, AppLinkId, string]> = [
-  ['https://www.notion.so/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
-  ['https://notion.so/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
-  ['https://acme.notion.site/Public-page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
+  // Notion: the label is the page title, read from the slug Notion puts in the URL.
+  ['https://www.notion.so/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Roadmap'],
+  ['https://notion.so/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'], // bare id: no title to read
+  ['https://acme.notion.site/Public-page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Public page'],
   // Notion's current home: workspaces moved from notion.so to app.notion.com.
-  ['https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
-  ['https://app.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d?source=copy_link', 'notion', 'Notion'],
-  ['https://www.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Notion'],
+  ['https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Roadmap'],
+  ['https://app.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d?source=copy_link', 'notion', 'Roadmap'],
+  ['https://www.notion.com/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Roadmap'],
+  ['https://app.notion.com/acme/Phoebe-week-5-tasks-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d#1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6e', 'notion', 'Phoebe week 5 tasks'],
+  ['https://www.notion.so/acme/Caf%C3%A9-notes-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'notion', 'Café notes'],
+  ['https://app.notion.com/acme', 'notion', 'Notion'], // a workspace, not a page
   ['https://acme.slack.com/archives/C024BE91L/p1700000000000123', 'slack', '#C024BE91L'],
   ['https://acme.slack.com/archives/C024BE91L', 'slack', '#C024BE91L'],
   ['https://acme.slack.com/archives/C024BE91L/p1700000000000123?thread_ts=1700000000.000123&cid=C024BE91L', 'slack', '#C024BE91L'],
