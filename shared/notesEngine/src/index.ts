@@ -19,7 +19,7 @@ export {
 } from './hooks/useNotes'
 export { fileKeys, useFiles, useUploadFile, useDeleteFile, useRenameFile } from './hooks/useFiles'
 export * from './attachments'
-// WAB-231: app links (Claude, ChatGPT, Gemini, Notion, Slack, Linear, GitHub, Google Drive, Gmail, Outlook) — one registry.
+// WAB-231: app links (Notion, Slack, Linear, GitHub) — one registry.
 export type { AppLink, AppLinkId, AppLinkMatch, AppLinkOptions, LinearIssue, LinearIssueRef, LinearIssueResolver } from './appLinks'
 export { APP_LINKS, appLink, matchAppLink, formatAppLink, appLinkExtension, parseLinearIssueUrl, formatLinearIssueLink } from './appLinks'
 // WAB-217 name kept for callers: the same paste handler.

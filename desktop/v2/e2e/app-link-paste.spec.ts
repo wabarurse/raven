@@ -1,7 +1,7 @@
-// WAB-231 — one registry of app links. Pasting a URL of Claude, ChatGPT,
-// Gemini, Notion, Slack, Linear, GitHub, Google Drive, Gmail or Outlook into a
-// note writes `[label](url)`; once the cursor leaves the line the link renders
-// as a badge marked `data-app=<id>`, and the persisted note is plain markdown.
+// WAB-231 — one registry of app links. Pasting a URL of Notion, Slack, Linear
+// or GitHub into a note writes `[label](url)`; once the cursor leaves the line
+// the link renders as a badge marked `data-app=<id>`, and the persisted note is
+// plain markdown.
 // Port of desktop/e2e/app-link-paste.spec.ts onto the v2 harness (WebKit + the built frontend); the Linear title lookup answers 404 (no account).
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
@@ -13,16 +13,10 @@ const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|Failed to load 
 
 // One URL per app: [app id, url, expected label].
 const APPS: Array<[string, string, string]> = [
-  ['claude', 'https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'Claude'],
-  ['chatgpt', 'https://chatgpt.com/c/67a1b2c3-d4e5-8f01-9a2b-3c4d5e6f7a8b', 'ChatGPT'],
-  ['gemini', 'https://gemini.google.com/app/8f1c2d3e4a5b6c7d', 'Gemini'],
-  ['notion', 'https://www.notion.so/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'Notion'],
+  ['notion', 'https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'Notion'],
   ['slack', 'https://acme.slack.com/archives/C024BE91L/p1700000000000123', '#C024BE91L'],
   ['linear', 'https://linear.app/wabarurse/issue/WAB-231/app-links', 'WAB-231'],
   ['github', 'https://github.com/wabarurse/twozero2/pull/41', 'wabarurse/twozero2#41'],
-  ['google-drive', 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit', 'Google Doc'],
-  ['gmail', 'https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRdvQwLmPqSzTkVbNhJk', 'Gmail'],
-  ['outlook', 'https://outlook.office.com/mail/inbox/id/AAQkADAwATY3ZmYAZS0', 'Outlook'],
 ]
 
 // The page and the stub API are different origins (as tauri:// and the backend are).
@@ -95,9 +89,13 @@ test('pasting one URL per app writes [label](url) and renders an app badge', asy
   await page.keyboard.type('other ')
   await pasteText('https://example.com/x')
   await page.keyboard.press('Enter')
+  // So is one of an app we no longer badge.
+  await page.keyboard.type('dropped ')
+  await pasteText('https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d')
+  await page.keyboard.press('Enter')
 
   // Every app line shows its badge (cursor is on the last, empty line).
-  const expectedLines = [token, ...APPS.map(([id, , label]) => `${id} ${label}`), 'other https://example.com/x', '']
+  const expectedLines = [token, ...APPS.map(([id, , label]) => `${id} ${label}`), 'other https://example.com/x', 'dropped https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', '']
   await expect.poll(editorLines).toEqual(expectedLines)
   for (const [id, url, label] of APPS) {
     const badge = page.locator(`.cm-content .cm-app-link[data-app="${id}"]`)
@@ -131,13 +129,14 @@ test('pasting one URL per app writes [label](url) and renders an app badge', asy
 
   // Back on a badge line the raw markdown is shown for editing.
   await page.locator('.cm-content .cm-line', { hasText: 'github wabarurse/twozero2#41' }).click()
-  await expect.poll(async () => (await editorLines())[7]).toBe('github [wabarurse/twozero2#41](https://github.com/wabarurse/twozero2/pull/41)')
+  await expect.poll(async () => (await editorLines())[4]).toBe('github [wabarurse/twozero2#41](https://github.com/wabarurse/twozero2/pull/41)')
 
   // What gets persisted is plain markdown.
   const expectedMarkdown = [
     token,
     ...APPS.map(([id, url, label]) => `${id} [${label}](${url})`),
     'other https://example.com/x',
+    'dropped https://claude.ai/chat/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
     'explicit [the PR](https://github.com/wabarurse/twozero2/pull/41) and bare https://github.com/wabarurse/twozero2/commit/6869b45f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f6a done',
     '',
   ].join('\n')
