@@ -13,7 +13,7 @@ const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|Failed to load 
 
 // One URL per app: [app id, url, expected label].
 const APPS: Array<[string, string, string]> = [
-  ['notion', 'https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'Notion'],
+  ['notion', 'https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d', 'Roadmap'],
   ['slack', 'https://acme.slack.com/archives/C024BE91L/p1700000000000123', '#C024BE91L'],
   ['linear', 'https://linear.app/wabarurse/issue/WAB-231/app-links', 'WAB-231'],
   ['github', 'https://github.com/wabarurse/twozero2/pull/41', 'wabarurse/twozero2#41'],
