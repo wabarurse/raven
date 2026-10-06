@@ -22,6 +22,8 @@ test('⌘K opens spotlight; arrows + Enter open a note', async () => {
   await page.keyboard.press('Meta+k')
   await expect(input).toBeVisible()
   await expect(input).toBeFocused()
+  // The panel is solid, not see-through (it needs the workspace palette).
+  await expect(page.getByRole('dialog', { name: 'Spotlight' })).toHaveCSS('background-color', 'rgb(30, 30, 30)')
   await input.fill('spot')
   const rows = page.getByRole('dialog', { name: 'Spotlight' }).locator('[data-index]')
   await expect(rows).toHaveCount(3)
