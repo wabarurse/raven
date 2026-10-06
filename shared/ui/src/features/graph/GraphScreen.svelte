@@ -3,7 +3,7 @@
   // (or the notes-only / local graph around one note), with Obsidian-style
   // filters, colour groups, display and force settings and saved views. Port
   // of v1's features/graph/GraphScreen.tsx.
-  import { ArrowLeft, ExternalLink, Maximize, RotateCcw, SlidersHorizontal, X } from '@lucide/svelte'
+  import { ArrowLeft, ExternalLink, Maximize, Network, Plus, RotateCcw, Search, SlidersHorizontal, X } from '@lucide/svelte'
   import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
   import { buildNoteIndex, noteAttachmentReferences } from '@notes-engine/knowledge'
   import type { EntityType } from '@notes-engine/types'
@@ -12,6 +12,11 @@
   import { platform } from '../../lib/platform'
   import { copySubgraphLink, openGraphLink } from '../../lib/shareLinks'
   import { readString, removeKey, writeJson } from '../../lib/storage'
+  import Menu from '../../components/ui/Menu.svelte'
+  import OptionSection from '../../components/ui/OptionSection.svelte'
+  import OptionSlider from '../../components/ui/OptionSlider.svelte'
+  import OptionSwitch from '../../components/ui/OptionSwitch.svelte'
+  import Segmented from '../../components/ui/Segmented.svelte'
   import ForceGraph from './ForceGraph.svelte'
 
   const KEY = 'twozero.saved-graphs'
@@ -24,8 +29,6 @@
   }
 
   let settings = $state(loadSettings())
-  // The settings panel starts hidden; the sliders button opens it.
-  let controls = $state(false)
   let saved = $state<SavedGraph[]>(parseGraphViews(readString(KEY)))
   let active = $state<string | null>(null)
   let resetToken = $state(0)
@@ -74,11 +77,11 @@
 </script>
 
 {#snippet toggle(key: Toggle, label: string)}
-  <label class="knowledge-graph-toggle">{label}<input class="knowledge-switch" type="checkbox" checked={!!settings[key]} onchange={(e) => patch({ [key]: e.currentTarget.checked })} /></label>
+  <OptionSwitch {label} checked={!!settings[key]} onchange={(on) => patch({ [key]: on })} />
 {/snippet}
 
 {#snippet slider(key: Slider, label: string, min: number, max: number, step: number)}
-  <label class="knowledge-graph-slider">{label}<div><output>{settings[key].toFixed(key === 'depth' || key === 'repel' ? 0 : 2)}</output><input type="range" aria-label={label} {min} {max} {step} value={settings[key]} oninput={(e) => patch({ [key]: Number(e.currentTarget.value) })} /></div></label>
+  <OptionSlider {label} value={settings[key]} {min} {max} {step} onchange={(v) => patch({ [key]: v })} format={(v) => v.toFixed(key === 'depth' || key === 'repel' ? 0 : 2)} />
 {/snippet}
 
 <div class="knowledge-workspace knowledge-theme-dark">
@@ -88,7 +91,41 @@
       <span class="knowledge-breadcrumb">{title}</span>
       <button type="button" class="knowledge-icon" title="Recenter" aria-label="Recenter" onclick={() => resetToken++}><Maximize size={16} /></button>
       <button type="button" class="knowledge-icon" title="Open the read-only graph — note names are hidden" aria-label="Open in browser" onclick={() => void openGraphLink()}><ExternalLink size={16} /></button>
-      <button type="button" class="knowledge-icon" title="Graph settings" aria-label="Graph settings" aria-expanded={controls} onclick={() => (controls = !controls)}><SlidersHorizontal size={16} /></button>
+      <!-- Graph settings (picked from 6 mockups, 2026-10-06, option A): the same
+           options popover and parts as the note's ⋯ menu. -->
+      <Menu label="Graph settings" title="Graph settings" class="knowledge-icon" contentClass="knowledge-options">
+        {#snippet trigger()}<SlidersHorizontal size={16} />{/snippet}
+        <OptionSection label="Scope" />
+        <Segmented class="is-full" label="Graph scope" options={[{ value: 'all', label: 'Everything' }, { value: 'notes', label: 'Notes only' }]} value={settings.scope} onchange={(scope) => patch({ scope, focus: '', orphans: scope === 'notes' })} />
+        <div class="knowledge-option-field"><Search size={13} /><input aria-label="Search graph" placeholder="Filter by name or tag:topic" value={settings.query} oninput={(e) => patch({ query: e.currentTarget.value })} /></div>
+        <div class="knowledge-option-field"><Network size={13} /><select aria-label="Local graph focus" value={settings.focus} onchange={(e) => patch({ focus: e.currentTarget.value })}><option value="">Global graph</option>{#each notes.data ?? [] as n (n.id)}<option value={n.id}>Around: {n.title}</option>{/each}</select></div>
+        {#if settings.focus}{@render slider('depth', 'Depth', 1, 5, 1)}{@render toggle('incoming', 'Incoming links')}{@render toggle('outgoing', 'Outgoing links')}{@render toggle('neighbors', 'Neighbor links')}{/if}
+        <OptionSection label="Filters" />
+        {@render toggle('orphans', 'Orphans')}{@render toggle('existingOnly', 'Existing notes only')}{@render toggle('tags', 'Tags')}{@render toggle('attachments', 'Attachments')}
+        <OptionSection label="Groups" />
+        {#each settings.groups as group, i (i)}
+          <div class="knowledge-option-group">
+            <input aria-label={'Group color ' + (i + 1)} type="color" value={group.color} oninput={(e) => { const value = e.currentTarget.value; patch({ groups: settings.groups.map((g, j) => (j === i ? { ...g, color: value } : g)) }) }} />
+            <input aria-label={'Group query ' + (i + 1)} type="text" value={group.query} placeholder="Name or tag:topic" oninput={(e) => { const value = e.currentTarget.value; patch({ groups: settings.groups.map((g, j) => (j === i ? { ...g, query: value } : g)) }) }} />
+            <button type="button" class="knowledge-icon" aria-label="Remove group" onclick={() => patch({ groups: settings.groups.filter((_, j) => i !== j) })}><X size={13} /></button>
+          </div>
+        {/each}
+        <button type="button" class="knowledge-option-row is-accent" onclick={() => patch({ groups: [...settings.groups, { query: '', color: '#a78bfa' }] })}><Plus size={14} /><span>Add group</span></button>
+        <OptionSection label="Display" />
+        {@render toggle('arrows', 'Arrows')}{@render slider('labels', 'Labels', 0, 2, 0.1)}{@render slider('nodeSize', 'Node size', 0.5, 3, 0.1)}{@render slider('linkWidth', 'Link thickness', 0.5, 3, 0.1)}
+        <OptionSection label="Forces" />
+        {@render slider('repel', 'Repulsion', 20, 800, 10)}
+        <OptionSection label="Saved views" />
+        {#each saved as view, i (view.id)}
+          <div class="knowledge-option-group" class:is-active={active === view.id}>
+            <input aria-label={'Graph name ' + (i + 1)} type="text" value={view.name} oninput={(e) => { const name = e.currentTarget.value; saved = saved.map((v) => (v.id === view.id ? { ...v, name } : v)) }} />
+            <button type="button" class="knowledge-icon" aria-label={'Open saved graph ' + view.name} title="Open saved view" onclick={() => { active = view.id; settings = view.settings; resetToken++ }}><Network size={13} /></button>
+            <button type="button" class="knowledge-icon" aria-label={'Remove saved graph ' + view.name} title="Remove" onclick={() => { saved = saved.filter((v) => v.id !== view.id); if (active === view.id) active = null }}><X size={13} /></button>
+          </div>
+        {/each}
+        <button type="button" class="knowledge-option-row is-accent" onclick={() => { const id = crypto.randomUUID(); saved = [...saved, { id, name: 'Untitled graph', settings: structuredClone($state.snapshot(settings)) }]; active = id }}><Plus size={14} /><span>New graph</span></button>
+        <button type="button" class="knowledge-option-row" onclick={() => { patch(normalizeGraphSettings({ scope: settings.scope, orphans: settings.scope === 'notes' })); resetToken++ }}><RotateCcw size={14} /><span>Restore default settings</span></button>
+      </Menu>
     </header>
     {#if partial}<p role="status" class="px-4 py-2 text-xs text-amber-200">Some online items are unavailable. Local note links remain available.</p>{/if}
     <div class="knowledge-graph-canvas">
@@ -96,42 +133,6 @@
         <ForceGraph nodes={graph.nodes} links={graph.links} display={settings} {resetToken} onNodeClick={open} onNodeRightClick={nodeMenu} />
       {:else}
         <div class="knowledge-empty">{settings.query || settings.scope === 'notes' ? 'No notes match these graph filters.' : 'No linked items yet. Link items to see them in the graph.'}</div>
-      {/if}
-      {#if controls}
-        <aside class="knowledge-graph-settings" aria-label="Graph settings">
-          <div class="knowledge-graph-settings-actions">
-            <button type="button" class="knowledge-icon" aria-label="Restore default settings" title="Restore default settings" onclick={() => { patch(normalizeGraphSettings({ scope: settings.scope, orphans: settings.scope === 'notes' })); resetToken++ }}><RotateCcw size={15} /></button>
-            <button type="button" class="knowledge-icon" aria-label="Close graph settings" onclick={() => (controls = false)}><X size={16} /></button>
-          </div>
-          <details open><summary class="cursor-pointer py-2 font-semibold">Filters</summary>
-            <select aria-label="Graph scope" class="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.scope} onchange={(e) => patch({ scope: e.currentTarget.value as GraphSettings['scope'], focus: '', orphans: e.currentTarget.value === 'notes' })}><option value="all">All TwoZero items</option><option value="notes">Notes</option></select>
-            <input aria-label="Search graph" placeholder="Search files..." class="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.query} oninput={(e) => patch({ query: e.currentTarget.value })} />
-            <select aria-label="Local graph focus" class="mb-2 w-full rounded bg-neutral-800 p-2" value={settings.focus} onchange={(e) => patch({ focus: e.currentTarget.value })}><option value="">Global graph</option>{#each notes.data ?? [] as n (n.id)}<option value={'note:' + n.id}>{n.title}</option>{/each}</select>
-            {#if settings.focus}{@render slider('depth', 'Depth', 1, 5, 1)}{@render toggle('incoming', 'Incoming links')}{@render toggle('outgoing', 'Outgoing links')}{@render toggle('neighbors', 'Neighbor links')}{/if}
-            {@render toggle('orphans', 'Orphans')}{@render toggle('existingOnly', 'Existing notes only')}{@render toggle('tags', 'Tags')}{@render toggle('attachments', 'Attachments')}
-          </details>
-          <details open><summary class="cursor-pointer py-2 font-semibold">Groups</summary>
-            {#each settings.groups as group, i (i)}
-              <div class="mb-2 flex gap-1">
-                <input aria-label={'Group query ' + (i + 1)} value={group.query} placeholder="Name or tag:topic" class="min-w-0 flex-1 rounded bg-neutral-800 p-1" oninput={(e) => { const value = e.currentTarget.value; patch({ groups: settings.groups.map((g, j) => (j === i ? { ...g, query: value } : g)) }) }} />
-                <input aria-label={'Group color ' + (i + 1)} type="color" class="w-7" value={group.color} oninput={(e) => { const value = e.currentTarget.value; patch({ groups: settings.groups.map((g, j) => (j === i ? { ...g, color: value } : g)) }) }} />
-                <button type="button" aria-label="Remove group" onclick={() => patch({ groups: settings.groups.filter((_, j) => i !== j) })}>×</button>
-              </div>
-            {/each}
-            <button type="button" class="py-2 text-violet-300" onclick={() => patch({ groups: [...settings.groups, { query: '', color: '#a78bfa' }] })}>Add group</button>
-          </details>
-          <details><summary class="cursor-pointer py-2 font-semibold">Display</summary>{@render toggle('arrows', 'Arrows')}{@render slider('labels', 'Labels', 0, 2, 0.1)}{@render slider('nodeSize', 'Node size', 0.5, 3, 0.1)}{@render slider('linkWidth', 'Link thickness', 0.5, 5, 0.5)}</details>
-          <details><summary class="cursor-pointer py-2 font-semibold">Forces</summary>{@render slider('repel', 'Repulsion', 20, 800, 10)}</details>
-          <hr class="my-3 border-neutral-800" />
-          <button type="button" class="w-full rounded bg-neutral-800 p-2 text-left" onclick={() => { const id = crypto.randomUUID(); saved = [...saved, { id, name: 'Untitled graph', settings: structuredClone($state.snapshot(settings)) }]; active = id }}>+ New graph</button>
-          {#each saved as view, i (view.id)}
-            <div class="mt-2 rounded p-1 {active === view.id ? 'ring-1 ring-violet-500' : ''}">
-              <input aria-label={'Graph name ' + (i + 1)} class="w-full rounded bg-neutral-900 p-2" value={view.name} oninput={(e) => { const name = e.currentTarget.value; saved = saved.map((v) => (v.id === view.id ? { ...v, name } : v)) }} onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-              <button type="button" class="px-2 py-1 text-violet-300" onclick={() => { active = view.id; settings = view.settings; resetToken++ }}>Open saved view</button>
-              <button type="button" aria-label={'Remove saved graph ' + view.name} class="float-right px-2 py-1" onclick={() => { saved = saved.filter((v) => v.id !== view.id); if (active === view.id) active = null }}>×</button>
-            </div>
-          {/each}
-        </aside>
       {/if}
     </div>
     <footer class="knowledge-status"><span>{graph.nodes.length} items · {graph.links.length} links</span></footer>

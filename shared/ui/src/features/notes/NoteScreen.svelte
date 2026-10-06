@@ -5,7 +5,7 @@
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
-  import { ArrowLeft, ArrowRight, BookOpen, Braces, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, Code, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Sparkles, SquareSplitHorizontal, X } from '@lucide/svelte'
   import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
   import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
@@ -14,7 +14,9 @@
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
   import Menu from '../../components/ui/Menu.svelte'
   import MenuItem from '../../components/ui/MenuItem.svelte'
-  import MenuSeparator from '../../components/ui/MenuSeparator.svelte'
+  import OptionSection from '../../components/ui/OptionSection.svelte'
+  import OptionSwitch from '../../components/ui/OptionSwitch.svelte'
+  import Segmented from '../../components/ui/Segmented.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
   import { app } from '../../lib/appState.svelte'
   import { createNote, updateNote, uploadFile, useNotes } from '../../lib/data.svelte'
@@ -48,6 +50,7 @@
   let splitWidth = $state(50)
   let filesOpen = $state(true)
   let formatting = $state(false)
+  const MODES = [{ value: 'live', label: 'Live', icon: PenLine }, { value: 'source', label: 'Source', icon: Code }, { value: 'read', label: 'Reading', icon: BookOpen }] as const satisfies readonly { value: EditorMode; label: string; icon: typeof PenLine }[]
   let split = $state<string | undefined>()
   let dragging = $state<string | undefined>()
   let dropTab = $state<{ id: string; side: 'before' | 'after' } | undefined>()
@@ -315,21 +318,25 @@
         <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
         </button>
-        <Menu label={secondary ? 'Split note options' : 'Note options'} title="More options" class="knowledge-icon" contentClass="knowledge-menu">
+        <!-- Options (picked from 6 mockups, 2026-10-06, option A): sections of the
+             same parts the graph settings use. Switches keep the menu open. -->
+        <Menu label={secondary ? 'Split note options' : 'Note options'} title="More options" class="knowledge-icon" contentClass="knowledge-options">
           {#snippet trigger()}<Ellipsis size={18} />{/snippet}
-          <label class="knowledge-mode-label">View mode<select aria-label={secondary ? 'Split view mode' : 'View mode'} value={mode} onchange={(e) => changeMode(id, e.currentTarget.value as EditorMode)}><option value="live">Live preview</option><option value="source">Source</option><option value="read">Reading</option></select></label>
-          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}>Attach files…</MenuItem>
-          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}>Reuse attachment…</MenuItem>
-          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={15} />Refine note or selection</MenuItem>{/if}
-          <MenuItem onselect={() => (formatting = !formatting)}><Braces size={15} />{formatting ? 'Hide formatting toolbar' : 'Show formatting toolbar'}</MenuItem>
-          <MenuItem disabled={all.length < 2} onselect={() => (split = split ? undefined : all.find((n) => n.id !== selectedNoteId)?.id)}>Split right</MenuItem>
-          <MenuItem onselect={openQuick}><Search size={15} />Quick switcher</MenuItem>
-          <MenuSeparator />
-          <MenuItem onselect={openGraph}><Network size={15} />Open local graph</MenuItem>
-          <MenuSeparator />
-          <MenuItem onselect={() => updateNote.mutate(note.id, { is_public: !note.isPublic })}><Globe size={15} />{note.isPublic ? 'Make private' : 'Make public'}</MenuItem>
-          <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={15} />Open in browser</MenuItem>
-          <MenuItem onselect={() => exportPdf(id, secondary)}>Export PDF</MenuItem>
+          <OptionSection label="View" />
+          <Segmented class="is-full" label={secondary ? 'Split view mode' : 'View mode'} options={MODES} value={mode} onchange={(next) => changeMode(id, next)} />
+          <OptionSwitch label="Formatting toolbar" icon={Braces} checked={formatting} onchange={(on) => (formatting = on)} />
+          {#if !secondary}<OptionSwitch label="Split right" icon={SquareSplitHorizontal} closes checked={!!split} disabled={all.length < 2} onchange={(on) => (split = on ? all.find((n) => n.id !== selectedNoteId)?.id : undefined)} />{/if}
+          <OptionSection label="Insert" />
+          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}><Paperclip size={14} />Attach files…</MenuItem>
+          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}><Search size={14} />Reuse attachment…</MenuItem>
+          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={14} />Refine note or selection</MenuItem>{/if}
+          <OptionSection label="Share" />
+          <OptionSwitch label="Public link" icon={Globe} checked={note.isPublic} onchange={(on) => updateNote.mutate(note.id, { is_public: on })} />
+          <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={14} />Open in browser</MenuItem>
+          <MenuItem onselect={() => exportPdf(id, secondary)}><FileText size={14} />Export PDF…</MenuItem>
+          <OptionSection label="Go" />
+          <MenuItem onselect={openQuick}><Search size={14} />Quick switcher<kbd>⌘O</kbd></MenuItem>
+          <MenuItem onselect={openGraph}><Network size={14} />Local graph</MenuItem>
         </Menu>
         {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
       </div>

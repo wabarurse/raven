@@ -29,7 +29,7 @@ test('created graph names persist when the renderer reloads', async () => {
   const name = `saved-graph-${Date.now().toString(36)}`
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await page.getByRole('button', { name: 'Graph settings' }).click()
-  await page.getByRole('button', { name: '+ new graph' }).click()
+  await page.getByRole('button', { name: 'New graph', exact: true }).click()
   const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
   await nameField.fill(name)
   await nameField.press('Enter')
@@ -38,6 +38,7 @@ test('created graph names persist when the renderer reloads', async () => {
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await page.getByRole('button', { name: 'Graph settings' }).click()
   await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
+  await page.keyboard.press('Escape') // the settings popover stays open while editing; close it for the next test
 })
 
 test('graph paints names only for linked nodes and hides them after unlinking', async () => {

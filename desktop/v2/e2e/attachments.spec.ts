@@ -104,7 +104,7 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   await dialog.getByRole('button', { name: 'Close preview', exact: true }).click()
 
   // Real export preparation; the harness records the HTML handed to the native side.
-  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'Export PDF', exact: true }).click()
+  await page.getByRole('button', { name: 'Note options', exact: true }).click(); await page.getByRole('menuitem', { name: 'Export PDF…', exact: true }).click()
   await expect.poll(() => app.native.pdfs.at(-1)?.html ?? '').toContain('Open original PDF')
   const exported = await page.evaluate(html => { const doc = new DOMParser().parseFromString(html, 'text/html'); return { images: [...doc.images].map(image => image.src), links: [...doc.querySelectorAll('[data-pdf] a')].map(a => a.textContent) } }, app.native.pdfs.at(-1)!.html)
   expect(exported.images).toHaveLength(3); expect(exported.images.every(src => src.startsWith('data:image/'))).toBe(true)

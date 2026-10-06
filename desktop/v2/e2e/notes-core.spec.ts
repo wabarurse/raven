@@ -46,7 +46,7 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await expect(page.locator('.notes-transclusion')).toContainText('TZ Renamed')
 
   await page.getByRole('button', { name: 'Note options', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Split right', exact: true }).click()
+  await page.getByRole('switch', { name: 'Split right', exact: true }).click()
   await expect(page.getByRole('combobox', { name: 'Split note', exact: true })).toBeVisible()
   await expect(page.locator('.knowledge-split .notes-editor')).toBeVisible()
   await page.getByRole('button', { name: 'Close split', exact: true }).click()

@@ -62,7 +62,7 @@ test('Export PDF keeps each typed line on its own line', async () => {
   await expect.poll(persisted, { timeout: 5_000 }).toEqual([`${line1}\n${line2}`])
 
   await page.getByRole('button', { name: 'Note options', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Export PDF', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Export PDF…', exact: true }).click()
   await expect(page.getByText('Note exported as PDF')).toBeVisible({ timeout: 30_000 })
   const pdfPath = app.native.pdfs.at(-1)!.path
   await expect.poll(() => existsSync(pdfPath)).toBe(true)

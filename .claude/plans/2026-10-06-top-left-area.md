@@ -25,3 +25,11 @@ gotchas:
 - `tauri.conf.json`: `trafficLightPosition: {x: 7, y: 12}`.
 
 **Specs.** `desktop/v2/e2e/explorer.spec.ts` (strip holds one button, no search/folder buttons, tabs text, Trash via tab, toggle keeps its bounding box across hide/show), `notes-core.spec.ts` (no searchbox; spotlight finds a title).
+
+## Round 2 — options surface (same branch)
+
+Second `/mockup-pick`: six forms for the note's ⋯ menu + graph settings built from the same parts, each mock also showing the ONE tab strip (note / handwritten / graph tabs told apart by icon). Picked **A — sectioned menu**.
+
+Built: `OptionSection`, `OptionSwitch` (`closes` prop for layout switches like Split right), `Segmented`, `OptionSlider` in `shared/ui/src/components/ui/`; `.knowledge-options` + `.knowledge-option-*` / `.knowledge-seg` styles in workspace-extras.css. NoteScreen's menu: View (segmented mode, Formatting toolbar, Split right) · Insert (Attach, Reuse, Refine) · Share (Public link switch, Open in browser, Export PDF…) · Go (Quick switcher ⌘O, Local graph). GraphScreen: the sliders button is now a `Menu` trigger holding Scope / Filters / Groups / Display / Forces / Saved views / Restore defaults; the absolute aside is gone.
+
+Gotchas: a switch keeps the Menu open, so a spec that flips one and then clicks elsewhere must press Escape or the backdrop eats the click (graph-names, note-public-link). The debug Tauri binary EMBEDS the frontend at compile time — `npm run build:web` alone does not update `--self-test` (tauri-binary.spec); rebuild with `tauri build --debug --no-bundle`. The single tab strip is NOT built yet.
