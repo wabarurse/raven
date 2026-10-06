@@ -1,5 +1,4 @@
 .notes-surface { color: var(--editor-text); background: var(--editor-bg); display: flex; flex: 1; flex-direction: column; min-height: 0; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; --notes-border: #363636; --notes-panel: #262626; --notes-muted: #999; --notes-accent: #a88bfa; }
-.notes-theme-light { --notes-border: #d9d9e0; --notes-panel: #f4f4f7; --notes-muted: #5b5b66; --notes-accent: #6748bb; }
 .notes-editor { flex: 1; min-height: 0; }
 .notes-editor > .cm-editor { min-height: 240px; height: 100%; font-size: 16px; line-height: 1.6; }
 .notes-editor .cm-scroller { overflow: auto; font-family: inherit; }

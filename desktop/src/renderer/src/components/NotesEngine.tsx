@@ -13,7 +13,7 @@ import { EditorSurface, type EditorSurfaceHandle, type EditorPosition } from './
 
 export type NotesEngineProps = {
   noteId: string; initialContent: string; onNavigateToNote: (id: string, offset?: number) => void
-  mode?: EditorMode; onModeChange?: (mode: EditorMode) => void; theme?: 'dark' | 'light'
+  mode?: EditorMode; onModeChange?: (mode: EditorMode) => void
   onReady?: (handle: EditorSurfaceHandle, flush: () => Promise<void>) => void
   position?: EditorPosition; onPosition?: (position: EditorPosition) => void
   toolbar?: boolean
@@ -51,8 +51,8 @@ function NoteEditor(props: NotesEngineProps) {
     {draft.error && <button className="px-4 py-2 text-sm text-red-300" onClick={() => void draft.flush()}>{draft.error}</button>}
     <EditorSurface noteId={props.noteId} content={draft.content} notes={notes} files={files} onChange={draft.change}
       title={notes.find(note => note.id === props.noteId)?.title}
-      onRename={title => { const current = notes.find(note => note.id === props.noteId); if (!current) return; const next = (current.title.includes('/') ? current.title.slice(0, current.title.lastIndexOf('/') + 1) : '') + title; if (next !== current.title) void draft.flush().then(() => update.mutateAsync({ id: props.noteId, body: { title: next } })).then(() => setRenameError('')).catch(() => setRenameError('Could not rename this note. Please retry.')) }}
-      mode={mode} onModeChange={props.onModeChange ?? (() => {})} theme={props.theme} toolbar={props.toolbar ?? false}
+      onRename={title => { const current = notes.find(note => note.id === props.noteId); if (!current) return; if (title !== current.title) void draft.flush().then(() => update.mutateAsync({ id: props.noteId, body: { title } })).then(() => setRenameError('')).catch(() => setRenameError('Could not rename this note. Please retry.')) }}
+      mode={mode} onModeChange={props.onModeChange ?? (() => {})} toolbar={props.toolbar ?? false}
       extensions={extensions} onNavigate={props.onNavigateToNote} onEntityNavigate={(type, id) => { void draft.flush(); openEntity(type as EntityType, id) }}
       onCreate={title => create.mutateAsync({ title })}
       position={props.position} onPosition={props.onPosition}

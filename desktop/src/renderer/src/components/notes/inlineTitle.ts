@@ -11,7 +11,7 @@ class InlineTitle extends WidgetType {
     input.className = 'knowledge-note-title'
     input.setAttribute('aria-label', 'Note title')
     input.placeholder = 'Note title'
-    input.value = this.title.split('/').at(-1) ?? this.title
+    input.value = this.title
     input.addEventListener('blur', () => this.rename(input.value))
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur() } })
     element.append(input)
@@ -19,7 +19,7 @@ class InlineTitle extends WidgetType {
   }
   updateDOM(element: HTMLElement) {
     const input = element.querySelector('input')!
-    if (document.activeElement !== input) input.value = this.title.split('/').at(-1) ?? this.title
+    if (document.activeElement !== input) input.value = this.title
     return true
   }
   ignoreEvent() { return true }

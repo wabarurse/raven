@@ -74,6 +74,19 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
     expect(!!adapter, 'no WebGPU adapter')
     return [adapter!.info?.vendor, adapter!.info?.architecture].filter(Boolean).join(' ') || 'adapter'
   }, true)
+  // The browser harness draws no scroll bars, so only the real webview can show that an
+  // overflowing tab strip gets its own thin bar (not a native one half the height of a tab).
+  await check('tab strip scroll bar', async () => {
+    const strip = document.createElement('div')
+    strip.className = 'knowledge-tabs'
+    strip.style.cssText = 'width:200px;height:33px'
+    strip.innerHTML = '<div style="flex:0 0 600px"></div>'
+    document.body.append(strip)
+    const bar = strip.offsetHeight - strip.clientHeight
+    strip.remove()
+    expect(bar === 6, 'bar is ' + bar + 'px')
+    return bar + 'px'
+  })
   await check('ui mounted', async () => {
     expect(!!document.querySelector('nav[aria-label="TwoZero"]'), 'no app shell')
   })

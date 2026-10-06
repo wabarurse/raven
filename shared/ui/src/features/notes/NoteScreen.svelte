@@ -5,7 +5,7 @@
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
-  import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
+  import { ArrowLeft, ArrowRight, BookOpen, Braces, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from '@lucide/svelte'
   import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
   import { showRefineRange } from '@notes-engine/refineHighlight'
   import { attachmentMarkdown } from '@notes-engine/attachments'
@@ -45,7 +45,6 @@
   let error = $state('')
   let workspace = $state<NotesWorkspace>(parseWorkspace(readString(WORKSPACE_KEY)))
   let modes = $state<Record<string, EditorMode>>(readJson('twozero.notes.modes', {}))
-  let theme = $state<'dark' | 'light'>(readString('twozero.notes.theme') === 'light' ? 'light' : 'dark')
   let splitWidth = $state(50)
   let filesOpen = $state(true)
   let formatting = $state(false)
@@ -83,7 +82,6 @@
     untrack(() => app.setSelected('notes', active))
   })
   $effect(() => writeJson('twozero.notes.modes', modes))
-  $effect(() => writeString('twozero.notes.theme', theme))
 
   function newNote() {
     createNote.run({}).then((note) => navigate(note.id), () => {})
@@ -284,6 +282,11 @@
   })
 
   const tabNotes = $derived(workspace.tabs.map((id) => all.find((note) => note.id === id)).filter((note) => !!note))
+  // The tab strip scrolls sideways: keep the active tab in view (a newly opened note lands at the far end).
+  let tabStrip: HTMLDivElement | undefined = $state()
+  $effect(() => {
+    if (selectedNoteId && tabNotes.length) tabStrip?.querySelector('.knowledge-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
   const splitOpen = $derived(!!split && split !== selectedNoteId)
   const words = $derived(selectedNote?.content.trim().split(/\s+/).filter(Boolean).length ?? 0)
   const backlinks = $derived(selectedNote ? index.references.filter((ref) => ref.targetId === selectedNote.id).length : 0)
@@ -304,7 +307,7 @@
             {#each all.filter((n) => n.id !== selectedNoteId) as n (n.id)}<option value={n.id}>{n.title}</option>{/each}
           </select>
         {:else}
-          <span class="knowledge-breadcrumb">{#if note.title.includes('/')}<span>{note.title.slice(0, note.title.lastIndexOf('/')) + ' / '}</span>{/if}{note.title.split('/').at(-1)}</span>
+          <span class="knowledge-breadcrumb">{note.title}</span>
         {/if}
         {#if refine}
           <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
@@ -327,7 +330,6 @@
           <MenuItem onselect={() => updateNote.mutate(note.id, { is_public: !note.isPublic })}><Globe size={15} />{note.isPublic ? 'Make private' : 'Make public'}</MenuItem>
           <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={15} />Open in browser</MenuItem>
           <MenuItem onselect={() => exportPdf(id, secondary)}>Export PDF</MenuItem>
-          <MenuItem onselect={() => (theme = theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</MenuItem>
         </Menu>
         {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
       </div>
@@ -341,7 +343,6 @@
               noteId={id}
               initialContent={note.content}
               {mode}
-              {theme}
               toolbar={formatting}
               onModeChange={(next) => changeMode(id, next)}
               position={positions[id]}
@@ -357,7 +358,7 @@
   {/if}
 {/snippet}
 
-<div class="knowledge-workspace knowledge-theme-{theme}">
+<div class="knowledge-workspace knowledge-theme-dark">
   <input bind:this={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
   {#if reuse}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
@@ -376,6 +377,7 @@
     <div class="knowledge-tab-bar" data-tauri-drag-region>
       {#if !filesOpen}<button type="button" class="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onclick={() => (filesOpen = true)}><PanelLeftOpen size={17} /></button>{/if}
       <div
+        bind:this={tabStrip}
         class="knowledge-tabs"
         role="tablist"
         aria-label="Open notes"
@@ -393,13 +395,12 @@
             ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, note.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = note.id }}
             ondragend={endTabDrag}
           >
-            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}>{#if refineJobs[note.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[note.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} />{:else}<FileText size={13} />{/if}<span>{note.title.split('/').at(-1)}</span></button>
+            <button type="button" role="tab" aria-selected={note.id === selectedNoteId} draggable="true" onclick={() => navigate(note.id)}>{#if refineJobs[note.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[note.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} />{:else}<FileText size={13} />{/if}<span>{note.title}</span></button>
             <button type="button" aria-label={'Close ' + note.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, note.id) }}><X size={13} /></button>
           </div>
         {/each}
       </div>
       <button type="button" class="knowledge-icon" aria-label="New tab" title="New note in a tab" onclick={newNote}><Plus size={18} /></button>
-      <button type="button" class="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onclick={openQuick}><ChevronDown size={16} /></button>
       <div class="knowledge-tab-space" data-tauri-drag-region></div>
       <button type="button" class="knowledge-icon" aria-label="Local graph" title="Local graph" onclick={openGraph}><Network size={17} /></button>
     </div>

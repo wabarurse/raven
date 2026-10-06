@@ -6,7 +6,7 @@ import { closeNote, openNote, parseWorkspace, reorderTab, splitFromTab, travelNo
 import { AttachmentCatalog } from '../../components/attachments/AttachmentCatalog'
 import { NotesList } from './NotesList'
 import { NotesEngine } from '../../components/NotesEngine'
-import { ArrowLeft, ArrowRight, BookOpen, Braces, ChevronDown, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Braces, ExternalLink, FileText, Globe, MoreHorizontal, Network, PanelLeftOpen, Plus, Search, Sparkles, X } from 'lucide-react'
 import { isRefineBusy, REFINE_MIN_SELECTION, startsBlock } from '@notes-engine/refine'
 import { showRefineRange } from '@notes-engine/refineHighlight'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/ui/dropdown-menu'
@@ -45,7 +45,6 @@ export function NoteScreen() {
   }
   const [workspace, setWorkspace] = useState(() => parseWorkspace(localStorage.getItem(WORKSPACE_KEY)))
   const [modes, setModes] = useState<Record<string, EditorMode>>(() => readJson('twozero.notes.modes', {}))
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('twozero.notes.theme') === 'light' ? 'light' : 'dark')
   const [splitWidth, setSplitWidth] = useState(50)
   const [filesOpen, setFilesOpen] = useState(true)
   const [formatting, setFormatting] = useState(false)
@@ -68,6 +67,9 @@ export function NoteScreen() {
   const positions = useRef<Record<string, EditorPosition>>(readJson('twozero.notes.positions', {}))
   const selectedNoteId = workspace.active
   const selectedNote = notes.find(n => n.id === selectedNoteId)
+  // The tab strip scrolls sideways: keep the active tab in view (a newly opened note lands at the far end).
+  const tabStrip = useRef<HTMLDivElement>(null)
+  useEffect(() => { tabStrip.current?.querySelector('.knowledge-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [selectedNoteId, notes.length])
   const index = useMemo(() => buildNoteIndex(notes), [notes])
   const syncingSelection = useRef<string | undefined>(undefined)
   // WAB-248: refines run in the background (RefineManager); the overlay shows one on whichever pane holds its note.
@@ -146,7 +148,6 @@ export function NoteScreen() {
     setSelected('notes', workspace.active)
   }, [workspace])
   useEffect(() => { localStorage.setItem('twozero.notes.modes', JSON.stringify(modes)) }, [modes])
-  useEffect(() => { localStorage.setItem('twozero.notes.theme', theme) }, [theme])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
@@ -224,7 +225,7 @@ export function NoteScreen() {
     return <div className="knowledge-note-pane">
       <div className="knowledge-note-navigation">
         {!secondary && <><button className="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onClick={() => travel('back')}><ArrowLeft size={16} /></button><button className="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onClick={() => travel('forward')}><ArrowRight size={16} /></button></>}
-        {secondary ? <select aria-label="Split note" className="knowledge-breadcrumb" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select> : <span className="knowledge-breadcrumb">{note.title.includes('/') && <span>{note.title.slice(0, note.title.lastIndexOf('/'))} / </span>}{note.title.split('/').at(-1)}</span>}
+        {secondary ? <select aria-label="Split note" className="knowledge-breadcrumb" value={id} onChange={e => setSplit(e.target.value)}>{notes.filter(n => n.id !== selectedNoteId).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select> : <span className="knowledge-breadcrumb">{note.title}</span>}
         <button className={'knowledge-icon' + (refineJobs[id] ? ' is-refining' : '')} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with a local model'} onClick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         <button className="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onClick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>{mode === 'read' ? <FileText size={17} /> : <BookOpen size={17} />}</button>
         <DropdownMenu><DropdownMenuTrigger className="knowledge-icon" aria-label={secondary ? 'Split note options' : 'Note options'} title="More options"><MoreHorizontal size={18} /></DropdownMenuTrigger>
@@ -242,7 +243,6 @@ export function NoteScreen() {
             <DropdownMenuItem onSelect={() => { update.mutate({ id: note.id, body: { is_public: !note.isPublic } }) }}><Globe size={15} />{note.isPublic ? 'Make private' : 'Make public'}</DropdownMenuItem>
             <DropdownMenuItem disabled={!note.isPublic} onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => openNoteLink(note)) }}><ExternalLink size={15} />Open in browser</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { void (secondary ? splitFlush.current() : flush.current()).then(() => exportNotePdf({ ...note, content: (secondary ? splitHandle : mainHandle).current?.view.state.doc.toString() ?? note.content }, notes)) }}>Export PDF</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         {secondary && <button className="knowledge-icon" aria-label="Close split" onClick={() => { void splitFlush.current(); setSplit(undefined) }}><X size={16} /></button>}
@@ -250,7 +250,7 @@ export function NoteScreen() {
       <ErrorBoundary FallbackComponent={ScreenErrorFallback}>
         <div className="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
           {refineJobs[id] && <RefineStatus noteId={id} onRevert={() => revertRefined(id)} />}
-          <NotesEngine noteId={id} initialContent={note.content} mode={mode} theme={theme} toolbar={formatting} onModeChange={next => changeMode(id, next)}
+          <NotesEngine noteId={id} initialContent={note.content} mode={mode} toolbar={formatting} onModeChange={next => changeMode(id, next)}
             position={positions.current[id]} onPosition={position => savePosition(id, position)}
             onNavigateToNote={secondary ? (next, offset) => { void splitFlush.current(); if (next === split) { if (offset !== undefined) splitHandle.current?.jump(offset) } else { pendingSplitJump.current = offset; setSplit(next) } } : navigate}
             onReady={(handle, save) => { if (secondary) { splitFlush.current = save; splitHandle.current = handle; splitNoteId.current = id; if (pendingSplitJump.current !== undefined) { handle.jump(pendingSplitJump.current); pendingSplitJump.current = undefined } }; if (!secondary) { mainHandle.current = handle; flush.current = save; mainNoteId.current = id; if (pendingJump.current !== undefined) { handle.jump(pendingJump.current); pendingJump.current = undefined } }; applyRefined(id); showShimmer(id) }} />
@@ -259,7 +259,7 @@ export function NoteScreen() {
     </div>
   }
 
-  return <div className={'knowledge-workspace knowledge-theme-' + theme}>
+  return <div className="knowledge-workspace knowledge-theme-dark">
     <input ref={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void importFiles(files) }} />
     {reuse && <div className="knowledge-dialog-backdrop" onMouseDown={() => setReuse(false)}><div role="dialog" aria-label="Reuse attachment" className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}><h2>Reuse attachment</h2><input autoFocus aria-label="Search attachments" placeholder="Search attachments…" value={attachmentQuery} onChange={e => setAttachmentQuery(e.target.value)} /><AttachmentCatalog query={attachmentQuery} onInsert={file => { attachmentEditor.current?.insert('\n' + attachmentMarkdown(file) + '\n'); setReuse(false) }} /><button onClick={() => setReuse(false)}>Cancel</button></div></div>}
     {filesOpen && <NotesList selectedNoteId={selectedNoteId} onSelect={navigate} onCollapse={() => setFilesOpen(false)} />}
@@ -267,15 +267,14 @@ export function NoteScreen() {
       {importing && <p role="status">Importing attachments…</p>}{error && !quick && <p role="alert">{error}</p>}
       <div className="knowledge-tab-bar">
         {!filesOpen && <button className="knowledge-icon knowledge-reopen" aria-label="Open file explorer" onClick={() => setFilesOpen(true)}><PanelLeftOpen size={17} /></button>}
-        <div className="knowledge-tabs" role="tablist" aria-label="Open notes" onDragOver={dragOverTabs} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropTab(undefined); setOverTabs(false) } }} onDrop={dropOnTabs}>
+        <div ref={tabStrip} className="knowledge-tabs" role="tablist" aria-label="Open notes" onDragOver={dragOverTabs} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropTab(undefined); setOverTabs(false) } }} onDrop={dropOnTabs}>
           {workspace.tabs.map(id => notes.find(note => note.id === id)).filter(note => !!note).map(note => <div key={note.id} data-tab={note.id} draggable className={'knowledge-tab ' + (note.id === selectedNoteId ? 'is-active' : '') + (note.id === dragging ? ' is-dragging' : '') + (dropTab?.id === note.id ? ' is-drop-' + dropTab.side : '')}
             onDragStart={event => { event.dataTransfer.setData(TAB_DRAG_TYPE, note.id); event.dataTransfer.effectAllowed = 'move'; setDragging(note.id) }} onDragEnd={endTabDrag}>
-            <button role="tab" aria-selected={note.id === selectedNoteId} draggable onClick={() => navigate(note.id)}>{refineJobs[note.id] ? <Sparkles size={13} className={'refine-tab-mark' + (isRefineBusy(refineJobs[note.id]) ? ' is-busy' : '')} aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} /> : <FileText size={13} />}<span>{note.title.split('/').at(-1)}</span></button>
+            <button role="tab" aria-selected={note.id === selectedNoteId} draggable onClick={() => navigate(note.id)}>{refineJobs[note.id] ? <Sparkles size={13} className={'refine-tab-mark' + (isRefineBusy(refineJobs[note.id]) ? ' is-busy' : '')} aria-label={isRefineBusy(refineJobs[note.id]) ? 'Refining' : 'Refined'} /> : <FileText size={13} />}<span>{note.title}</span></button>
             <button aria-label={'Close ' + note.title} className="knowledge-tab-close" onClick={() => { void flush.current(); setWorkspace(w => closeNote(w, note.id)) }}><X size={13} /></button>
           </div>)}
         </div>
         <button className="knowledge-icon" aria-label="New tab" title="New note in a tab" onClick={() => create.mutate({}, { onSuccess: note => navigate(note.id) })}><Plus size={18} /></button>
-        <button className="knowledge-icon" aria-label="Quick switcher" title="Quick switcher (⌘O)" onClick={() => { setQuick(true); setQuery('') }}><ChevronDown size={16} /></button>
         <div className="knowledge-tab-space" />
         <button className="knowledge-icon" aria-label="Local graph" title="Local graph" onClick={openGraph}><Network size={17} /></button>
       </div>
