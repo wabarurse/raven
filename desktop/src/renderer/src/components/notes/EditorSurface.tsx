@@ -10,6 +10,7 @@ import { taskCheckboxExtension, formattingKeymap, noteSelectAllKeymap, codeLangu
 import { taskListKeymap, toggleTaskListItem } from '@notes-engine/taskListShortcut'
 import { listIndentKeymap } from '@notes-engine/listIndentExtension'
 import { listHangingIndent } from '@notes-engine/listHangingIndent'
+import { alternatingBullets } from '@notes-engine/listBulletStyle'
 import { formattingCommands } from '@notes-engine/formattingCommands'
 import { buildNoteIndex, resolveTarget, noteExcerpt, type NoteDocument, type NoteIndex } from '@notes-engine/knowledge'
 import { wikiLinkSource, type WikiLinkTarget } from '../wikiLinkExtension'
@@ -166,6 +167,8 @@ export function EditorSurface(props: Props) {
         listIndentKeymap(), noteSelectAll,
         // WAB-229: a wrapped bullet continues under its text, not under the marker.
         listHangingIndent(),
+        // Bullets alternate solid / hollow with nesting depth.
+        alternatingBullets(),
         autocompletion({ override: [wikiLinkSource({ targets, pick: () => {}, create: async title => {
           const note = await current.current.onCreate(title)
           return { type: 'note', id: note.id, label: note.title, target: note.title }

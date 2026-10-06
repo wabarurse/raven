@@ -16,6 +16,7 @@ import { simpleSearchPanel } from './simpleSearchPanel'
 import { taskListKeymap } from './taskListShortcut'
 import { listIndentKeymap } from './listIndentExtension'
 import { listHangingIndent } from './listHangingIndent'
+import { alternatingBullets } from './listBulletStyle'
 import { markdownLinkExtension } from './linkExtension'
 import { appLinkExtension, type LinearIssue } from './appLinks'
 import { apiFetch } from './apiFetch'
@@ -128,6 +129,8 @@ function NotesEngineInner({ noteId, initialContent, extensions }: NotesEnginePro
       listIndentKeymap(),
       // WAB-229: a wrapped bullet continues under its text, not under the marker.
       listHangingIndent(),
+      // Bullets alternate solid / hollow with nesting depth.
+      alternatingBullets(),
       search({ top: true, createPanel: simpleSearchPanel }),
       keymap.of([
         ...closeBracketsKeymap,
