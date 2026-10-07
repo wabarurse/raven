@@ -8,7 +8,7 @@
   // `layout="full"` is the phone screen (mobile's Notes tab): full width, one
   // row of icon tabs (files, search, bookmarks) + "new note" + sort, and no
   // resize handle.
-  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronRight, FilePlus2, Files, RotateCcw, Search, SquarePen, Trash2, X } from '@lucide/svelte'
+  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronRight, FilePlus2, Files, Globe, RotateCcw, Search, SquarePen, Trash2, X } from '@lucide/svelte'
   import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
@@ -112,6 +112,7 @@
       {#if note.isBookmarked}<Bookmark size={11} fill="currentColor" />{/if}<span>{note.title}</span>
       {#if section === 'search' && query}<small>{#each highlight(result.excerpt, query) as part, i (i)}{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</small>{/if}
     </button>
+    {#if note.isPublic}<span class="knowledge-file-public" role="img" aria-label="Public" title="Public"><Globe size={12} aria-hidden="true" /></span>{/if}
     {#if layout === 'full' && section !== 'trash'}<span class="knowledge-file-meta">{shortDate(note.updatedAt)}</span>{/if}
     {#if section === 'trash'}
       <button type="button" aria-label={'Restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
