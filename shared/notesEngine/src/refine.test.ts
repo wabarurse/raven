@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, lowercaseStyle, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type ChatMessage, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, forceLowercase, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type ChatMessage, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
 function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { calls: ChatMessage[][]; prompts: string[]; loads: number } {
@@ -92,7 +92,7 @@ describe('refineMarkdown', () => {
     const outputs: string[] = []
     const note = 'ship teh sync rewrite\n\n```sh\nmake dev\n```\nthen mobile'
     const result = await refineMarkdown(model, note, { title: 'Plan', signal: new AbortController().signal, onOutput: (text) => outputs.push(text) })
-    expect(result).toBe('## Plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile\n')
+    expect(result).toBe('## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile\n')
     expect(outputs.length).toBeGreaterThan(4)
     expect(outputs.at(-1)).toBe(result)
     // One call per chunk: the rules as the system message, the text as the user turn.
@@ -115,20 +115,18 @@ describe('refineMarkdown', () => {
     expect(system.content).toMatch(/Add nothing/)
     expect(system.content).toMatch(/Short notes stay short/)
     expect(system.content).toMatch(/Reply with the Markdown only/)
-    expect(user).toEqual({ role: 'user', content: 'Organize these notes into well-structured Markdown.\n\nNotes:\nx' })
+    expect(user.role).toBe('user')
+    expect(user.content).toMatch(/^Organize these notes into well-structured Markdown\. The author writes everything in lowercase on purpose.*\n\nNotes:\nx$/s)
     expect(refineMessages('x', 2, 3).at(-1)!.content).toContain('part 2 of 3')
   })
 
-  it('asks for lowercase when the author writes in lowercase — for a note and for a highlighted piece', async () => {
-    expect(refineMessages('x', 1, 1, false, true).at(-1)!.content).toMatch(/write everything in lowercase too, headings and sentence starts included/)
-    expect(refineMessages('x', 1, 1, true, true).at(-1)!.content).toMatch(/write everything in lowercase too/)
-    expect(refineMessages('x').at(-1)!.content).not.toMatch(/lowercase/)
-    const lower = scriptedModel(['- met sam about the roadmap'])
-    await refineMarkdown(lower, 'met sam abt the roadmap. we need to ship sync first. then mobile', { signal: new AbortController().signal })
-    expect(lower.prompts[0]).toContain('writes in lowercase on purpose')
-    const proper = scriptedModel(['- Met Sam about the roadmap'])
-    await refineMarkdown(proper, 'Met Sam about the roadmap. We need to ship sync first. Then mobile.', { signal: new AbortController().signal })
-    expect(proper.prompts[0]).not.toContain('lowercase')
+  it('always asks for lowercase — for a note and for a highlighted piece — and lowercases the answer anyway', async () => {
+    expect(refineMessages('x').at(-1)!.content).toMatch(/write everything in lowercase too, headings and sentence starts included/)
+    expect(refineMessages('x', 1, 1, true).at(-1)!.content).toMatch(/write everything in lowercase too/)
+    // A note that was refined before reads as sentence case; it still comes back with no capitals.
+    const model = scriptedModel(['## Roadmap\n- Met Sam about the roadmap. Ship Sync first.'])
+    const result = await refineMarkdown(model, 'Met Sam about the roadmap. We need to ship sync first. Then mobile.', { signal: new AbortController().signal })
+    expect(result).toBe('## roadmap\n- met sam about the roadmap. ship sync first.\n')
   })
 
   it('keeps a plain answer as it is — no second try, no temperature games', async () => {
@@ -212,44 +210,21 @@ describe('polishMarkdown', () => {
   })
 })
 
-describe('restoreCasing', () => {
-  const note = 'things that help: walking in the morning without my phone. talking to dana about slack at night. and export the PDF on friday'
-  it('lowercases what the model capitalized, including headings it invented', () => {
-    expect(restoreCasing('## Things That Help\n### Action Items\n- Walking in the morning without my phone', note))
-      .toBe('## things that help\n### action items\n- walking in the morning without my phone')
+describe('forceLowercase', () => {
+  it('lowercases every word, headings and names included, but keeps acronyms', () => {
+    expect(forceLowercase('## What It Does\n- On Delete, Postgres reruns the SQL for Dana; the PDF export too. I think so.'))
+      .toBe('## what it does\n- on delete, postgres reruns the SQL for dana; the PDF export too. i think so.')
   })
 
-  it("puts back the author's own spelling of a word the model re-cased", () => {
-    const note = 'jev is a new classification model. i think we can use jev in the v3 agent. first we need more evals'
-    expect(restoreCasing('## jEv\n- JEV is a new model for the V3 agent', note)).toBe('## jev\n- jev is a new model for the v3 agent')
+  it('leaves code, URLs, wiki links and tags alone, and only the text of a link', () => {
+    expect(forceLowercase('- Run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [The Plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nAfter The Fence'))
+      .toBe('- run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [the plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nafter the fence')
   })
 
-  it('does not treat capitals from an earlier refine as the author\'s style', () => {
-    // A note that was refined before is full of sentence-initial capitals; they are not proof of anything.
-    const note = 'daytona isnt soc2 compliant, we need to move the evals and workflows.\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.\ntalked to Dana about it'
-    expect(restoreCasing('## Moving Hosts\n- All of it needs to move. This is tracked in PHO-17648. Talked to Dana.', note))
-      .toBe('## moving hosts\n- all of it needs to move. this is tracked in PHO-17648. talked to Dana.')
-  })
-
-  it('keeps the names the author capitalized and acronyms', () => {
-    expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
-      .toBe('- talking to Dana about slack\n- export the PDF')
-  })
-
-  it('leaves a note that is already written in sentence case alone', () => {
-    const proper = 'Met with Sam about the roadmap. We need to ship sync first. Mobile follows after that.'
-    expect(restoreCasing('## Roadmap\n- Met with Sam about the roadmap.', proper)).toBe('## Roadmap\n- Met with Sam about the roadmap.')
-  })
-
-  it('reads the style from how sentences start, not from the first word', () => {
-    expect(restoreCasing('## Notes', 'Dana said this: ' + note)).toBe('## notes')
-  })
-
-  it('takes the style from the whole note, so an already-refined chunk does not flip it', () => {
-    const wholeNote = note + '\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
-    const refinedChunk = '- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
-    expect(restoreCasing('## Action Items', refinedChunk)).toBe('## Action Items') // the chunk alone reads as sentence case
-    expect(restoreCasing('## Action Items', refinedChunk, lowercaseStyle(wholeNote))).toBe('## action items')
+  it('is the same the second time, so refining a refined note brings no capitals back', () => {
+    const once = forceLowercase('## Roadmap Meeting With Sam\n- We need to ship **Sync** first.')
+    expect(forceLowercase(once)).toBe(once)
+    expect(once).toBe('## roadmap meeting with sam\n- we need to ship **sync** first.')
   })
 })
 
@@ -306,7 +281,7 @@ describe('RefineManager', () => {
     manager.refine('a', 'something else')
     await until(() => manager.job('a')?.state.phase === 'review')
     expect(phases).toEqual(['queued', 'loading', 'refining', 'review'])
-    expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- Received the notes.\n', report: { missing: [], coverage: 1 } } })
+    expect(manager.job('a')).toMatchObject({ source: 'recieved the notes', state: { phase: 'review', output: '- received the notes.\n', report: { missing: [], coverage: 1 } } })
     manager.applied('a', 'recieved the notes', { from: 0, to: 21 })
     expect(manager.job('a')?.state).toMatchObject({ phase: 'applied', before: 'recieved the notes', range: { from: 0, to: 21 } })
     manager.dismiss('a')
@@ -325,7 +300,7 @@ describe('RefineManager', () => {
     expect(manager.job('b')?.state.phase).toBe('queued')
     open()
     await until(() => manager.job('b')?.state.phase === 'review')
-    expect(manager.job('a')?.state).toMatchObject({ phase: 'review', output: '- One.\n' })
+    expect(manager.job('a')?.state).toMatchObject({ phase: 'review', output: '- one.\n' })
     expect(manager.snapshot.model.state).toBe('ready')
   })
 
