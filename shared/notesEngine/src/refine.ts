@@ -1,99 +1,93 @@
-// WAB-248 "Refine": a local LLM rewrites a note's rough text as clean,
-// structured markdown — same content, spelling and grammar fixed. Everything
-// here is framework- and platform-free: the model itself comes in through the
-// `RefineModel` adapter (desktop runs Gemma on WebGPU, see v1's
-// lib/refine/webLlmModel.ts), and `RefineManager` — the model's install state
-// plus a background queue of refines, one per note — is what both UIs
-// (React v1, Svelte v2) render.
+// WAB-248 "Refine": a model rewrites a note's rough text as clean, structured
+// markdown — same content, spelling and grammar fixed. Everything here is
+// framework- and platform-free: the model itself comes in through the
+// `RefineModel` adapter (desktop v2 calls Claude Haiku through the Rust side
+// with the user's own API key, see desktop/v2/src/lib/claudeRefine.ts; v1 still
+// runs Gemma on WebGPU), and `RefineManager` — the model's setup state plus a
+// background queue of refines, one per note — is what both UIs (React v1,
+// Svelte v2) render.
 
-export type ChatMessage = { role: 'user' | 'assistant'; content: string }
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 export type RefineLoadProgress = { progress: number; text: string }
 
-/** The one door to the model. Implementations keep it loaded between runs. */
+/**
+ * The one door to the model. "Installed" means set up — an API key saved for a
+ * cloud model, weights on disk for a local one — and `load` makes it ready to
+ * generate (checks the key, or starts the local engine).
+ */
 export interface RefineModel {
-  /** Whether the weights are already on this device (no download needed). */
+  /** Shown while it works ("Refining with Claude Haiku 5.5…"). */
+  name?: string
+  /** Whether the model is set up on this device (key saved / weights present). */
   isInstalled(): Promise<boolean>
-  /** Download the weights if needed and start the model; resolves once it can generate. */
+  /** Make the model ready; resolves once it can generate, rejects with a message the user can act on. */
   load(onProgress: (progress: RefineLoadProgress) => void): Promise<void>
-  /** Unload the model and delete its weights from this device. */
+  /** Forget the model's setup on this device (the key, or the weights). */
   remove(): Promise<void>
-  /** Stream one completion. Resolves with the whole reply; rejects with an AbortError when `signal` fires. */
-  complete(messages: ChatMessage[], onDelta: (delta: string) => void, signal: AbortSignal, options?: { temperature?: number }): Promise<string>
+  /**
+   * Stream one completion. A `system` message, if any, comes first. Resolves
+   * with the whole reply; rejects with an AbortError when `signal` fires.
+   */
+  complete(messages: ChatMessage[], onDelta: (delta: string) => void, signal: AbortSignal): Promise<string>
 }
 
 /** A model resolved on every call — lets tests swap the real one after startup. */
 export function lazyModel(get: () => RefineModel): RefineModel {
   return {
+    get name() { return get().name },
     isInstalled: () => get().isInstalled(),
     load: (onProgress) => get().load(onProgress),
     remove: () => get().remove(),
-    complete: (messages, onDelta, signal, options) => get().complete(messages, onDelta, signal, options),
+    complete: (messages, onDelta, signal) => get().complete(messages, onDelta, signal),
   }
 }
 
-/** What Settings and the first-run prompt show: the local model's install state. */
+/** v1's local model, for its Settings and first-run prompt (`describeModel`). */
 export const REFINE_MODEL_NAME = 'Gemma 2 2B'
 export const REFINE_MODEL_SIZE = '1.5 GB'
 
 /** A highlighted piece shorter than this gives the model too little: it invents a document around it. */
 export const REFINE_MIN_SELECTION = 40
 
-/** Characters of note text per request. Gemma's window is 4k tokens and the reply is about as long as the input. */
-export const REFINE_CHUNK_CHARS = 3000
+/**
+ * Characters of note text per request. Claude reads far more than this, but
+ * one reply per chunk keeps the stream (and a cancelled run) short; nearly
+ * every note is one chunk.
+ */
+export const REFINE_CHUNK_CHARS = 30_000
 
-// Gemma has no system role, so the instructions lead the user turn. The
-// user's call: tell it to organize the notes into well-structured Markdown,
-// hand it the Markdown it can use, and let it choose. One guardrail line
-// ("use only what is in the notes") — without it every model tested padded
-// notes with advice of its own. Never name the note's title here: it made
-// Gemma echo the note back unedited under it. What it still gets wrong —
-// template placeholders, padding, no structure, echoes — refineChunk's retry
-// and polishMarkdown catch.
-const MARKDOWN_RULES = 'Markdown you can use: "## " and "### " headings, paragraphs, "- " bullets, "1. " numbered lists, "- [ ] " to-dos, **bold**, "> " quotes, "---" between sections, | tables |, \`code\`, [text](url), and [[wiki links]] as they are.'
+/**
+ * The rules, once, as the system prompt. Everything the user turn then needs
+ * is the text itself. What a model still gets wrong — a chatty first line, a
+ * fence around the answer, scattered separators — cleanModelOutput and
+ * polishMarkdown fix afterwards; restoreCasing keeps the author's own casing.
+ */
+export const REFINE_SYSTEM_PROMPT = `You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.
 
-/** Notes this short are a line or two: the model pads them into an essay unless told not to. */
-const SHORT_TEXT_CHARS = 400
+Rules:
+- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.
+- Group related points under short "## " headings, with "### " when a section has parts. Use "- " bullets for lists, "1. " for ordered steps, "- [ ] " for things to do, **bold** for key terms, "> " for quotes, and a table when the notes are tabular.
+- Keep \`code\`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.
+- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.
+- Reply with the Markdown only — no preamble and no code fence around the whole answer.`
 
-// Gemma has no system role, so the instructions lead the user turn. Kept short
-// on purpose — a small model drowns in rules (measured: a compact prompt scored
-// the same as a long one, 0.87 vs 0.91 words kept, same invention rate). The
-// casing, separators, stray links and invented padding are fixed afterwards by
-// restoreCasing / polishMarkdown / refineChunk's retry, not by asking.
-function instructions(part: number, parts: number, selection: boolean, short: boolean): string {
-  // A highlighted piece sits inside a note, so it gets bullets, never headings. Asking it to
-  // "organize" the piece left it as one paragraph (or a paragraph with a title on top); asking it
-  // to break the piece into its points restructures every time — measured on three selections.
-  if (selection) {
-    return `Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.
-
-Reply with only the Markdown.
-
-Text:
-`
-  }
+/** The user turn for the whole note (or one part of it): the task in a line, then the text. */
+function noteInstructions(part: number, parts: number): string {
   const rest = parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''
-  const brief = short ? ' The notes are short, so keep your answer about as short: do not expand them.' : ''
-  return `Organize these notes into a well-structured, easy-to-read Markdown document. Group related ideas, structure them however works best, and fix spelling. Use only what is in the notes.${brief}${rest}
-
-${MARKDOWN_RULES}
-
-Reply with only the Markdown.
-
-Notes:
-`
-}
-
-export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
-  return [{ role: 'user', content: instructions(part, parts, selection, text.length < SHORT_TEXT_CHARS) + text }]
+  return `Organize these notes into well-structured Markdown.${rest}\n\nNotes:\n`
 }
 
 /**
- * Pass one: spelling and grammar only. Gemma can proofread or restructure, not
- * both — asked to do both it bullets the note and leaves every typo (measured:
- * 0 of 11 fixed, against 11 of 11 when the two jobs are separate).
+ * A highlighted piece sits inside a note, so it gets bullets, never headings:
+ * break it into its points, one bullet each, nothing of the model's own.
  */
-export function proofreadMessages(text: string): ChatMessage[] {
-  return [{ role: 'user', content: 'Rewrite this text with correct spelling and grammar. Keep every word and detail otherwise — do not shorten it, do not add anything, do not reformat it.\n\nReply with only the corrected text.\n\nText:\n' + text }]
+const SELECTION_INSTRUCTIONS = 'Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.\n\nText:\n'
+
+export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
+  return [
+    { role: 'system', content: REFINE_SYSTEM_PROMPT },
+    { role: 'user', content: (selection ? SELECTION_INSTRUCTIONS : noteInstructions(part, parts)) + text },
+  ]
 }
 
 export type RefineSegment = { kind: 'text' | 'verbatim'; text: string }
@@ -431,49 +425,20 @@ export function inventedContent(original: string, output: string): boolean {
   return placeholders.length > 0 || (source >= 8 && words(output) > Math.max(3 * source, source + 60))
 }
 
-/** Above this share copied verbatim, the answer is an echo, not an edit. */
-const ECHO_SHARE = 0.6
-
-/** A chunk this long that comes back as plain paragraphs was not refined — try again. */
-const STRUCTURE_MIN_CHARS = 120
-/** Below this share of a chunk's words kept, the first answer gets a second try (whole sentences went missing). */
-const RETRY_COVERAGE = 0.75
-
 /**
- * One chunk through the model. Small models vary run to run, so an answer with
- * no structure, missing content, an echo of the note or invented content gets
- * one more try at a higher temperature, and the better of the two is kept.
- * Only the first try is streamed to the screen.
+ * One chunk through the model, streamed to the screen as it arrives. An answer
+ * that invents a document around the note (a one-line note invites that) is
+ * dropped and the author's text stands; anything else is kept — the report
+ * warns about missing pieces instead.
  */
-/** Pass one, guarded: a proofread that drops content or invents is thrown away and the original stands. */
-async function proofread(model: RefineModel, text: string, signal: AbortSignal): Promise<string> {
-  const reply = cleanModelOutput(await model.complete(proofreadMessages(text), () => {}, signal, { temperature: 0.1 }))
-  const report = refineReport(text, reply)
-  const safe = reply.trim() && report.missing.length === 0 && report.coverage >= RETRY_COVERAGE && !inventedContent(text, reply)
-  return safe ? reply : text
-}
-
-async function refineChunk(model: RefineModel, text: string, original: string, messages: ChatMessage[], title: string | undefined, style: boolean, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
-  const attempt = async (temperature: number, show = true) => {
-    let streamed = ''
-    const reply = await model.complete(messages, (delta) => { streamed += delta; if (show) onText(restoreCasing(polishMarkdown(cleanModelOutput(streamed, title), original, selection), original, style)) }, signal, { temperature })
-    const output = restoreCasing(polishMarkdown(cleanModelOutput(reply, title), original, selection), original, style)
-    const report = refineReport(original, output)
-    const structured = hasStructure(output) || text.length < STRUCTURE_MIN_CHARS
-    const echo = copiedShare(text, output) > ECHO_SHARE
-    const invented = inventedContent(original, output)
-    return { output, structured, echo, invented, coverage: report.coverage, score: (structured ? 1 : 0) - (echo ? 0.5 : 0) - (invented ? 0.7 : 0) + report.coverage - report.missing.length * 0.05 }
-  }
-  const first = await attempt(0.2)
-  if (first.structured && !first.echo && !first.invented && first.coverage >= RETRY_COVERAGE) return first.output
-  // The second try is not streamed: the first answer stays on screen, so the text is not written out twice.
-  const second = await attempt(0.6, false)
-  const best = second.score > first.score ? second : first
-  // Both tries invented a document around it (a one-line note invites that): keep what the author wrote.
-  // An echo is only a retry trigger, never a reason to drop an answer — a faithful rewrite keeps a lot of the wording.
-  const output = first.invented && second.invented ? text : best.output
-  onText(output)
-  return output
+async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, style: boolean, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+  const tidy = (reply: string) => restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text, selection), text, style)
+  let streamed = ''
+  const reply = await model.complete(messages, (delta) => { streamed += delta; onText(tidy(streamed)) }, signal)
+  const output = tidy(reply)
+  const result = inventedContent(text, output) ? text : output
+  onText(result)
+  return result
 }
 
 /** Run the whole note through the model, reporting the growing result after every token. */
@@ -487,11 +452,9 @@ export async function refineMarkdown(model: RefineModel, source: string, options
   for (const segment of segments) {
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
-    // Two passes: spelling and grammar first, then structure. One pass does one or the other.
-    const corrected = await proofread(model, segment.text, options.signal)
-    const messages = refineMessages(corrected, part, parts, options.selection)
-    const output = await refineChunk(model, corrected, segment.text, messages, options.title, style, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
-    if (output === segment.text || output === corrected) kept++
+    const messages = refineMessages(segment.text, part, parts, options.selection)
+    const output = await refineChunk(model, segment.text, messages, options.title, style, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
+    if (output === segment.text) kept++
     done.push(output)
   }
   if (parts > 0 && kept === parts) throw new Error('Nothing to organize here — the note is unchanged.')
@@ -560,6 +523,9 @@ export class RefineManager {
 
   constructor(private readonly model: RefineModel) {}
 
+  /** The model's name for the pill and Settings. */
+  get name(): string { return this.model.name ?? 'the model' }
+
   subscribe(listener: (snapshot: RefineSnapshot) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -573,10 +539,10 @@ export class RefineManager {
     try { this.setModel((await this.model.isInstalled()) ? { state: 'ready' } : { state: 'missing' }) } catch (error) { this.setModel({ state: 'error', message: message(error) }) }
   }
 
-  /** Download (if needed) and start the model. Concurrent callers share one install. */
+  /** Set up (if needed) and start the model. Concurrent callers share one install. */
   install(): Promise<void> {
     this.installing ??= (async () => {
-      this.setModel({ state: 'installing', progress: 0, text: `Downloading ${REFINE_MODEL_NAME}…` })
+      this.setModel({ state: 'installing', progress: 0, text: `Setting up ${this.name}…` })
       try {
         await this.model.load((p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
         this.setModel({ state: 'ready' })
@@ -590,7 +556,7 @@ export class RefineManager {
     return this.installing
   }
 
-  /** Delete the weights from this device; Refine downloads them again next time. */
+  /** Forget the model's setup on this device (the key, or the weights). */
   async remove(): Promise<void> {
     for (const job of Object.values(this.snapshot.jobs)) if (isRefineBusy(job)) this.dismiss(job.noteId)
     await this.model.remove()
@@ -639,7 +605,7 @@ export class RefineManager {
     const update = (state: RefineState) => { if (live()) this.setJob({ ...job, state }) }
     try {
       if (this.snapshot.model.state !== 'ready') {
-        update({ phase: 'loading', progress: 0, text: 'Starting the local model…' })
+        update({ phase: 'loading', progress: 0, text: `Setting up ${this.name}…` })
         // Mirror the install's progress onto the job (only when the model changed, not on our own job updates).
         let seen: ModelStatus = this.snapshot.model
         const unwatch = this.subscribe((s) => {
@@ -649,8 +615,8 @@ export class RefineManager {
         })
         try { await this.install() } finally { unwatch() }
       } else {
-        // Installed but maybe not loaded yet (fresh launch): loading from disk takes a few seconds.
-        update({ phase: 'loading', progress: 0, text: `Starting ${REFINE_MODEL_NAME}…` })
+        // Set up but maybe not ready yet (fresh launch): a key check, or loading weights from disk.
+        update({ phase: 'loading', progress: 0, text: `Starting ${this.name}…` })
         await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return

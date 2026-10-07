@@ -2,7 +2,7 @@
   "name": "twozero2-desktop-v2",
   "version": "0.2.0",
   "private": true,
-  "description": "TwoZero v2 Desktop — Svelte + Tauri",
+  "description": "TwoZero v2 Desktop \u2014 Svelte + Tauri",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -29,7 +29,6 @@
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "1.6.4",
     "@lucide/svelte": "^1.47.0",
-    "@mlc-ai/web-llm": "0.2.85",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-clipboard-manager": "^2.3.3",
     "@tauri-apps/plugin-deep-link": "^2.4.10",

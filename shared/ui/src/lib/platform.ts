@@ -49,8 +49,12 @@ export type Bridge = {
   saveFile: (bytes: Uint8Array, name: string, mime?: string) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>
   /** Show a native context menu with the given items at the pointer. */
   contextMenu: (items: { text: string; enabled?: boolean; action: () => void }[]) => Promise<void>
-  /** WAB-248: the local model behind a note's Refine button. Absent (mobile) hides the button. */
-  refineModel?: () => RefineModel
+  /**
+   * WAB-248: the model behind a note's Refine button (desktop v2: Claude Haiku
+   * over the user's Anthropic API key, kept on the native side) and where
+   * Settings saves that key. Absent (mobile) hides the button.
+   */
+  refine?: { model: () => RefineModel; setApiKey: (key: string) => Promise<void> }
 }
 
 declare global {

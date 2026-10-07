@@ -357,7 +357,7 @@
           <span class="knowledge-breadcrumb">{note.title}</span>
         {/if}
         {#if refine}
-          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with a local model'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
+          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with Claude'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         {/if}
         <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}

@@ -1,44 +1,43 @@
 // WAB-248: the app's refine engine for the Svelte UI — one RefineManager
-// (model install state + the background queue of refines) over the bridge's
-// model, mirrored into reactive state for the note panes, Settings and the
-// first-run prompt. Apps without a refine model (mobile) get none of it.
+// (whether the model is set up + the background queue of refines) over the
+// bridge's model, mirrored into reactive state for the note panes and
+// Settings. Apps without a refine model (mobile) get none of it.
 import { lazyModel, RefineManager, type RefineSnapshot } from '@notes-engine/refine'
 import { app } from './appState.svelte'
 import { platform } from './platform'
-import { readString, writeString } from './storage'
 import { toast } from './toast.svelte'
-
-/** Set once the user answered the first-run prompt (installed or "Not now"); Settings still offers it. */
-export const ONBOARDED_KEY = 'twozero.refine.onboarded'
-/** Headless runs (e2e) never show the prompt unless a spec sets this to "1". */
-export const FORCE_ONBOARDING_KEY = 'twozero.refine.forceOnboarding'
 
 class RefineView {
   snapshot = $state.raw<RefineSnapshot>({ model: { state: 'checking' }, jobs: {} })
-  /** The first-run "install the model" prompt is showing. */
-  onboarding = $state(false)
 }
 
 export const refineView = new RefineView()
 
 let manager: RefineManager | undefined
 
-/** The refine engine, or undefined when this app has no local model. */
+/** The refine engine, or undefined when this app has no refine model. */
 export function refineManager(): RefineManager | undefined {
   if (manager) return manager
   const bridge = platform()
-  if (!bridge.refineModel) return undefined
-  manager = new RefineManager(lazyModel(() => bridge.refineModel!()))
+  if (!bridge.refine) return undefined
+  manager = new RefineManager(lazyModel(() => bridge.refine!.model()))
   manager.subscribe((snapshot) => (refineView.snapshot = snapshot))
   return manager
 }
 
+/** Settings → Refine: save the API key, then check it (the manager's install) so the status says whether it works. */
+export async function saveRefineApiKey(key: string): Promise<void> {
+  const refine = refineManager()
+  if (!refine) return
+  await platform().refine!.setApiKey(key)
+  await refine.install()
+}
+
 /**
- * At startup: learn whether the model is installed and, the first time the app
- * opens without it, ask to install it. While running, say when a refine that
- * finished in the background is waiting for review.
+ * At startup: learn whether the model is set up. While running, say when a
+ * refine that finished in the background is waiting for review.
  */
-export async function startRefineServices(options: { headless?: boolean } = {}): Promise<void> {
+export async function startRefineServices(): Promise<void> {
   const refine = refineManager()
   if (!refine) return
   const phases = new Map<string, string>()
@@ -55,12 +54,4 @@ export async function startRefineServices(options: { headless?: boolean } = {}):
     for (const id of phases.keys()) if (!snapshot.jobs[id]) phases.delete(id)
   })
   await refine.checkModel()
-  const prompt = !options.headless || readString(FORCE_ONBOARDING_KEY) === '1'
-  if (prompt && refine.snapshot.model.state === 'missing' && readString(ONBOARDED_KEY) !== '1') refineView.onboarding = true
-}
-
-/** Close the first-run prompt for good (Settings keeps the install button). */
-export function finishOnboarding(): void {
-  writeString(ONBOARDED_KEY, '1')
-  refineView.onboarding = false
 }

@@ -1,7 +1,8 @@
 //! TwoZero v2 desktop shell (Tauri). The Rust side owns what the Electron main
 //! process owned: the on-device SQLite mirror, the blob cache and its
-//! `twozero-blob://` scheme, PDF export, saving attachments, `twozero://` deep links and the
-//! headless test mode. Everything else is the Svelte renderer in `../src`.
+//! `twozero-blob://` scheme, PDF export, saving attachments, `twozero://` deep links, the
+//! Anthropic API key + call behind ✦ Refine, and the headless test mode. Everything else is
+//! the Svelte renderer in `../src`.
 
 mod blobs;
 mod db;
@@ -9,6 +10,7 @@ mod deep_link;
 mod files;
 mod headless;
 mod pdf;
+mod refine;
 
 use deep_link::DeepLink;
 use serde::Serialize;
@@ -142,6 +144,7 @@ pub fn run() {
             let conn = db::open(&dir.join(db::file_name(is_dev)))?;
             app.manage(db::Db(Mutex::new(conn)));
             app.manage(blobs::Blobs { root: dir.join(blobs::dir_name(is_dev)) });
+            app.manage(refine::Refine::new(&dir));
 
             #[cfg(target_os = "macos")]
             if headless {
@@ -202,6 +205,12 @@ pub fn run() {
             blobs::blob_remove,
             pdf::pdf_export_note,
             files::file_save_as,
+            refine::refine_has_key,
+            refine::refine_set_key,
+            refine::refine_clear_key,
+            refine::refine_check_key,
+            refine::refine_complete,
+            refine::refine_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

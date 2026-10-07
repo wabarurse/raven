@@ -65,15 +65,13 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
     expect(typeof body?.data?.serverTime === 'string', 'no serverTime in the pull envelope')
     return 'status ' + res.status
   }, true)
-  // WAB-248: Refine runs Gemma on WebGPU inside this webview. Optional: without it the
-  // button reports the missing GPU instead of refining, everything else works.
-  await check('webgpu for refine', async () => {
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string } } | null> } }).gpu
-    expect(!!gpu, 'navigator.gpu is missing')
-    const adapter = await gpu!.requestAdapter()
-    expect(!!adapter, 'no WebGPU adapter')
-    return [adapter!.info?.vendor, adapter!.info?.architecture].filter(Boolean).join(' ') || 'adapter'
-  }, true)
+  // WAB-248: Refine's API key lives on the Rust side; a fresh data dir has none. Proves the
+  // refine commands are registered without touching Anthropic.
+  await check('refine key commands', async () => {
+    expect(!!bridge.refine, 'bridge has no refine entry')
+    expect((await bridge.refine!.model().isInstalled()) === false, 'a fresh data dir reports a key')
+    return 'no key, as expected'
+  })
   // The browser harness draws no scroll bars, so only the real webview can show that an
   // overflowing tab strip gets its own thin bar (not a native one half the height of a tab).
   await check('tab strip scroll bar', async () => {

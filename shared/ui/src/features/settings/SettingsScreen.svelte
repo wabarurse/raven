@@ -7,18 +7,18 @@
   //    browser and polls /api/connections until the row appears; the
   //    twozero://connected/google deep link also lands here).
   //    WAB-230: no Linear login; Linear issue links still work.
-  //  - Local AI (WAB-248): the refine model — install, progress, remove. Only
-  //    in apps that have one (desktop).
+  //  - Refine (WAB-248): the Anthropic API key the ✦ Refine button uses —
+  //    save, check, remove. Only in apps that refine (desktop).
   import { Link2, Server, Sparkles } from '@lucide/svelte'
   import SyncStatus from '../../components/SyncStatus.svelte'
   import { apiBaseUrl, apiBaseUrlPinned, BUILD_API_URL, parseServerUrl, saveServerUrl } from '../../lib/config'
   import { CONNECT_POLL_TIMEOUT_MS, deleteConnection, useConnections, type ConnectionWait } from '../../lib/data.svelte'
   import { errorMessage } from '../../lib/query.svelte'
   import { refineManager } from '../../lib/refine.svelte'
-  import RefineModelSetting from './RefineModelSetting.svelte'
+  import RefineKeySetting from './RefineKeySetting.svelte'
 
   type Section = 'server' | 'connections' | 'ai'
-  const SECTIONS = [['server', Server, 'Server'], ['connections', Link2, 'Connections'], ...(refineManager() ? [['ai', Sparkles, 'Local AI'] as const] : [])] as const
+  const SECTIONS = [['server', Server, 'Server'], ['connections', Link2, 'Connections'], ...(refineManager() ? [['ai', Sparkles, 'Refine'] as const] : [])] as const
   let section = $state<Section>('connections')
 
   let wait = $state<ConnectionWait | null>(null)
@@ -120,7 +120,7 @@
         {/if}
       {:else if section === 'ai'}
         <h1>Settings</h1>
-        <RefineModelSetting />
+        <RefineKeySetting />
       {:else}
         <h1>Settings</h1>
         <h2>Server</h2>
