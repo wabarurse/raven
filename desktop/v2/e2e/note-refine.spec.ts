@@ -60,9 +60,9 @@ const A = '24824824-8248-4248-8248-24824824824a'
 const B = '24824824-8248-4248-8248-24824824824b'
 const rough = 'met w/ sam abt the roadmap - need too ship sync first\ntodo ask jess abt settings'
 const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n'
-// What lands in the note: polishMarkdown puts a separator between the main sections and drops the blank lines.
-// (lowercase notes stay lowercase: restoreCasing puts back the author's casing)
-const kept = '## roadmap meeting with sam\n- we need to ship **sync** first.\n---\n## to do\n- [ ] ask jess about settings.\n'
+// What lands in the note: polishMarkdown puts a separator between the main sections and drops the blank lines;
+// the model's casing stands (a lowercase note is not forced back to lowercase).
+const kept = '## Roadmap meeting with Sam\n- We need to ship **sync** first.\n---\n## To do\n- [ ] Ask Jess about settings.\n'
 
 test('Settings → Refine takes an API key, checks it, refuses a bad one, and can forget it', async () => {
   const { page } = app
@@ -169,7 +169,7 @@ test('one call per refine, the rules as the system message; Refine again, then R
   const { page } = app
   const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
-  const structuredKept = '## market\n- went to the market and bought apples and pears.\n---\n## party\n- called mom about the party on saturday; we decided on the park near her place.\n'
+  const structuredKept = '## Market\n- Went to the market and bought apples and pears.\n---\n## Party\n- Called Mom about the party on Saturday; we decided on the park near her place.\n'
   await seedNotes(app, [[A, 'Saturday', blob]])
   await scriptModel(page, { installed: true, replies: [structured], gateLoad: false })
 

@@ -114,23 +114,46 @@ impl SseData {
     }
 }
 
-/// The text one `data:` payload carries, if any. Thinking deltas and the
-/// bookkeeping events carry none; an `error` event or a refusal is an error.
-pub fn parse_event(data: &str) -> Result<Option<String>, String> {
+/// What one `data:` payload means to us.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    Text(String),
+    /// `message_start`: the prompt's size (cached reads counted in).
+    Input(u64),
+    /// `message_delta`: the reply's size so far (the last one is the total).
+    Output(u64),
+    Nothing,
+}
+
+/// Thinking deltas and the other bookkeeping events carry nothing we show;
+/// an `error` event or a refusal is an error.
+pub fn parse_event(data: &str) -> Result<Event, String> {
     let event: Value = match serde_json::from_str(data) {
         Ok(v) => v,
-        Err(_) => return Ok(None), // "[DONE]"-style sentinels, keep-alives
+        Err(_) => return Ok(Event::Nothing), // "[DONE]"-style sentinels, keep-alives
     };
+    let tokens = |path: &str| event.pointer(path).and_then(Value::as_u64).unwrap_or(0);
     match event.get("type").and_then(Value::as_str) {
-        Some("content_block_delta") => Ok(event.pointer("/delta/text").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string)),
+        Some("content_block_delta") => Ok(event.pointer("/delta/text").and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| Event::Text(t.to_string())).unwrap_or(Event::Nothing)),
         Some("error") => Err(event.pointer("/error/message").and_then(Value::as_str).unwrap_or("Anthropic reported an error.").to_string()),
+        Some("message_start") => Ok(Event::Input(tokens("/message/usage/input_tokens") + tokens("/message/usage/cache_read_input_tokens") + tokens("/message/usage/cache_creation_input_tokens"))),
         Some("message_delta") => match event.pointer("/delta/stop_reason").and_then(Value::as_str) {
             Some("refusal") => Err("Claude declined to rewrite this note.".into()),
             Some("max_tokens") => Err("The note is too long for one rewrite.".into()),
-            _ => Ok(None),
+            _ => Ok(Event::Output(tokens("/usage/output_tokens"))),
         },
-        _ => Ok(None),
+        _ => Ok(Event::Nothing),
     }
+}
+
+/// Haiku 5.5 list price, USD per million tokens (prompts up to 100k), for the log line.
+const PRICE_IN: f64 = 0.10;
+const PRICE_OUT: f64 = 0.50;
+
+/// One line per completion in the app's stderr (the `tauri dev` log) — cost transparency, nothing in the UI.
+pub fn usage_line(model: &str, input: u64, output: u64) -> String {
+    let usd = input as f64 * PRICE_IN / 1e6 + output as f64 * PRICE_OUT / 1e6;
+    format!("[refine] {model}: {input} input + {output} output tokens ≈ ${usd:.4} (at ${PRICE_IN}/${PRICE_OUT} per MTok)")
 }
 
 async fn stream(state: &Refine, key: &str, body: Value, on_delta: &Channel<String>, cancelled: &AtomicBool) -> Result<String, String> {
@@ -142,17 +165,24 @@ async fn stream(state: &Refine, key: &str, body: Value, on_delta: &Channel<Strin
     }
     let mut lines = SseData::default();
     let mut reply = String::new();
+    let (mut input, mut output) = (0u64, 0u64);
     while let Some(chunk) = res.chunk().await.map_err(|e| format!("The connection to Anthropic dropped: {e}"))? {
         if cancelled.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
         for data in lines.push(&chunk) {
-            if let Some(text) = parse_event(&data)? {
-                reply.push_str(&text);
-                let _ = on_delta.send(text);
+            match parse_event(&data)? {
+                Event::Text(text) => {
+                    reply.push_str(&text);
+                    let _ = on_delta.send(text);
+                }
+                Event::Input(n) => input = n,
+                Event::Output(n) => output = n,
+                Event::Nothing => {}
             }
         }
     }
+    eprintln!("{}", usage_line(body.get("model").and_then(Value::as_str).unwrap_or("?"), input, output));
     Ok(reply)
 }
 
@@ -241,13 +271,18 @@ mod tests {
 
     #[test]
     fn events_yield_text_or_errors() {
-        assert_eq!(parse_event(r###"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Plan"}}"###), Ok(Some("## Plan".into())));
-        assert_eq!(parse_event(r###"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}"###), Ok(None));
-        assert_eq!(parse_event(r###"{"type":"message_start","message":{}}"###), Ok(None));
-        assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}"###), Ok(None));
+        assert_eq!(parse_event(r###"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Plan"}}"###), Ok(Event::Text("## Plan".into())));
+        assert_eq!(parse_event(r###"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}"###), Ok(Event::Nothing));
+        assert_eq!(parse_event(r###"{"type":"message_start","message":{"usage":{"input_tokens":1700,"cache_read_input_tokens":12}}}"###), Ok(Event::Input(1712)));
+        assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1540}}"###), Ok(Event::Output(1540)));
         assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"###), Err("Claude declined to rewrite this note.".into()));
         assert_eq!(parse_event(r###"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"###), Err("Overloaded".into()));
-        assert_eq!(parse_event("[DONE]"), Ok(None));
+        assert_eq!(parse_event("[DONE]"), Ok(Event::Nothing));
+    }
+
+    #[test]
+    fn usage_line_prices_the_call() {
+        assert_eq!(usage_line("claude-haiku-5-5", 1712, 1540), "[refine] claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009 (at $0.1/$0.5 per MTok)");
     }
 
     #[test]
