@@ -60,7 +60,7 @@ export const REFINE_CHUNK_CHARS = 30_000
  * The rules, once, as the system prompt. Everything the user turn then needs
  * is the text itself. What a model still gets wrong — a chatty first line, a
  * fence around the answer, scattered separators — cleanModelOutput and
- * polishMarkdown fix afterwards.
+ * polishMarkdown fix afterwards; restoreCasing keeps the author's own casing.
  */
 export const REFINE_SYSTEM_PROMPT = `You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.
 
@@ -71,22 +71,28 @@ Rules:
 - Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.
 - Reply with the Markdown only — no preamble and no code fence around the whole answer.`
 
+/**
+ * The author writes in lowercase on purpose (see `lowercaseStyle`): ask for the
+ * same, headings included. `restoreCasing` still catches what slips through.
+ */
+const LOWERCASE_INSTRUCTIONS = ' The author writes in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, keeping only the capitals they used themselves (names, acronyms, code).'
+
 /** The user turn for the whole note (or one part of it): the task in a line, then the text. */
-function noteInstructions(part: number, parts: number): string {
+function noteInstructions(part: number, parts: number, lowercase: boolean): string {
   const rest = parts > 1 ? ` This is part ${part} of ${parts} of one note; organize just this part.` : ''
-  return `Organize these notes into well-structured Markdown.${rest}\n\nNotes:\n`
+  return `Organize these notes into well-structured Markdown.${rest}${lowercase ? LOWERCASE_INSTRUCTIONS : ''}\n\nNotes:\n`
 }
 
 /**
  * A highlighted piece sits inside a note, so it gets bullets, never headings:
  * break it into its points, one bullet each, nothing of the model's own.
  */
-const SELECTION_INSTRUCTIONS = 'Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.\n\nText:\n'
+const selectionInstructions = (lowercase: boolean) => `Break this piece of a note into its separate points and write each as a "- " bullet ("- [ ] " if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own.${lowercase ? LOWERCASE_INSTRUCTIONS : ''}\n\nText:\n`
 
-export function refineMessages(text: string, part = 1, parts = 1, selection = false): ChatMessage[] {
+export function refineMessages(text: string, part = 1, parts = 1, selection = false, lowercase = false): ChatMessage[] {
   return [
     { role: 'system', content: REFINE_SYSTEM_PROMPT },
-    { role: 'user', content: (selection ? SELECTION_INSTRUCTIONS : noteInstructions(part, parts)) + text },
+    { role: 'user', content: (selection ? selectionInstructions(lowercase) : noteInstructions(part, parts, lowercase)) + text },
   ]
 }
 
@@ -268,6 +274,65 @@ function dropEmptyHeadings(lines: string[]): string[] {
   return kept
 }
 
+/**
+ * The author writes in lowercase, so the model's "Things That Help" and its
+ * invented "## Action Items" read as someone else's note. When the note is
+ * written in lowercase — most of its sentences start with one — every
+ * capitalized word in the answer goes back to lowercase, except the ones the
+ * author capitalized themselves (Dana, Slack) and acronyms (PDF, SOC2).
+ * `style` comes from the whole note, not the chunk being refined — a note that
+ * already holds refined, capitalized text would otherwise read as sentence case.
+ */
+export function restoreCasing(markdown: string, source: string, style = lowercaseStyle(source)): string {
+  const words = (text: string) => text.match(/[\p{L}][\p{L}\p{N}']*/gu) ?? []
+  const sourceWords = words(source)
+  if (sourceWords.length < 6) return markdown
+  // How the author writes each word (their first spelling wins: "jev", not the model's "jEv").
+  // A capital at the start of a sentence is not proof they capitalize that word — notes that were
+  // refined before are full of those — so those spellings only count if nothing else is known.
+  const asWritten = new Map<string, string>()
+  for (const [word, sentenceStart] of sourceWordsInContext(source)) {
+    const key = word.toLowerCase()
+    const capital = word[0] !== word[0].toLowerCase()
+    if (capital && sentenceStart && !asWritten.has(key)) continue // wait for a better example
+    if (!asWritten.has(key) || (capital && !sentenceStart)) asWritten.set(key, word)
+  }
+  for (const word of sourceWords) if (!asWritten.has(word.toLowerCase())) asWritten.set(word.toLowerCase(), word.toLowerCase())
+  const sentenceCase = (word: string) => word[0].toUpperCase() + word.slice(1)
+  return markdown.replace(/[\p{L}][\p{L}\p{N}']*/gu, (word) => {
+    const mine = asWritten.get(word.toLowerCase())
+    if (mine === word) return word
+    if (mine) {
+      // In a lowercase note the author's spelling always wins. In a sentence-case note only
+      // odd casing does ("jEv" for their "jev"), since starting a sentence with a capital is theirs.
+      if (style || (word !== sentenceCase(mine) && word !== mine.toUpperCase())) return mine
+      return word
+    }
+    if (!style) return word
+    const acronym = word.length > 1 && word === word.toUpperCase()
+    return acronym || word[0] === word[0].toLowerCase() ? word : word[0].toLowerCase() + word.slice(1)
+  })
+}
+
+/** Every word of the note, with whether it starts a sentence (or a list item, heading, line). */
+function* sourceWordsInContext(source: string): Generator<[word: string, sentenceStart: boolean]> {
+  for (const line of source.split('\n')) {
+    const body = line.replace(/^\s*(?:[-*+]\s+(?:\[[ x]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*)?/, '')
+    let start = true
+    for (const match of body.matchAll(/([\p{L}][\p{L}\p{N}']*)([^\p{L}\p{N}]*)/gu)) {
+      yield [match[1], start]
+      start = /[.!?:]/.test(match[2] ?? '')
+    }
+  }
+}
+
+/** Does the author write in lowercase? Most of their sentences start with a lowercase letter. */
+export function lowercaseStyle(source: string): boolean {
+  const starts = source.split(/(?:[.!?]\s+|\n+)/).map((sentence) => sentence.trim().match(/[\p{L}]/u)?.[0]).filter((letter): letter is string => !!letter)
+  if (!starts.length) return false
+  return starts.filter((letter) => letter === letter.toLowerCase()).length >= starts.length / 2
+}
+
 /** Block markdown (a list, heading, quote, table) has to start its own line, or it reads as part of the line before. */
 export const startsBlock = (markdown: string) => /^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||---)/.test(markdown)
 
@@ -372,8 +437,8 @@ export function inventedContent(original: string, output: string): boolean {
  * dropped and the author's text stands; anything else is kept — the report
  * warns about missing pieces instead.
  */
-async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
-  const tidy = (reply: string) => polishMarkdown(cleanModelOutput(reply, title), text, selection)
+async function refineChunk(model: RefineModel, text: string, messages: ChatMessage[], title: string | undefined, style: boolean, selection: boolean, signal: AbortSignal, onText: (text: string) => void): Promise<string> {
+  const tidy = (reply: string) => restoreCasing(polishMarkdown(cleanModelOutput(reply, title), text, selection), text, style)
   let streamed = ''
   const reply = await model.complete(messages, (delta) => { streamed += delta; onText(tidy(streamed)) }, signal)
   const output = tidy(reply)
@@ -386,14 +451,15 @@ async function refineChunk(model: RefineModel, text: string, messages: ChatMessa
 export async function refineMarkdown(model: RefineModel, source: string, options: { title?: string; selection?: boolean; signal: AbortSignal; onOutput?: (text: string) => void }): Promise<string> {
   const segments = segmentForRefine(source)
   const parts = segments.filter((s) => s.kind === 'text').length
+  const style = lowercaseStyle(source)
   const done: string[] = []
   let part = 0
   let kept = 0
   for (const segment of segments) {
     if (segment.kind === 'verbatim') { done.push(segment.text); options.onOutput?.(done.join('\n\n')); continue }
     part++
-    const messages = refineMessages(segment.text, part, parts, options.selection)
-    const output = await refineChunk(model, segment.text, messages, options.title, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
+    const messages = refineMessages(segment.text, part, parts, options.selection, style)
+    const output = await refineChunk(model, segment.text, messages, options.title, style, !!options.selection, options.signal, (text) => options.onOutput?.([...done, text].filter(Boolean).join('\n\n')))
     if (output === segment.text) kept++
     done.push(output)
   }

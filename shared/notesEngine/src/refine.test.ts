@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanModelOutput, copiedShare, hasStructure, inventedContent, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type ChatMessage, type RefineModel, type RefineState } from './refine'
+import { cleanModelOutput, copiedShare, restoreCasing, hasStructure, inventedContent, lowercaseStyle, polishMarkdown, refineMarkdown, refineMessages, refineReport, RefineManager, segmentForRefine, type ChatMessage, type RefineModel, type RefineState } from './refine'
 
 /** A scripted model: replies in order, streamed a few characters at a time. */
 function scriptedModel(replies: string[], options: { failLoad?: string; installed?: boolean; gate?: Promise<void> } = {}): RefineModel & { calls: ChatMessage[][]; prompts: string[]; loads: number } {
@@ -119,13 +119,24 @@ describe('refineMarkdown', () => {
     expect(refineMessages('x', 2, 3).at(-1)!.content).toContain('part 2 of 3')
   })
 
+  it('asks for lowercase when the author writes in lowercase — for a note and for a highlighted piece', async () => {
+    expect(refineMessages('x', 1, 1, false, true).at(-1)!.content).toMatch(/write everything in lowercase too, headings and sentence starts included/)
+    expect(refineMessages('x', 1, 1, true, true).at(-1)!.content).toMatch(/write everything in lowercase too/)
+    expect(refineMessages('x').at(-1)!.content).not.toMatch(/lowercase/)
+    const lower = scriptedModel(['- met sam about the roadmap'])
+    await refineMarkdown(lower, 'met sam abt the roadmap. we need to ship sync first. then mobile', { signal: new AbortController().signal })
+    expect(lower.prompts[0]).toContain('writes in lowercase on purpose')
+    const proper = scriptedModel(['- Met Sam about the roadmap'])
+    await refineMarkdown(proper, 'Met Sam about the roadmap. We need to ship sync first. Then mobile.', { signal: new AbortController().signal })
+    expect(proper.prompts[0]).not.toContain('lowercase')
+  })
+
   it('keeps a plain answer as it is — no second try, no temperature games', async () => {
     const rough = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park'
     const model = scriptedModel(['Went to the market and bought apples and pears, then called Mom about the party on Saturday; we decided on the park.'])
     const result = await refineMarkdown(model, rough, { signal: new AbortController().signal, onOutput: () => {} })
     expect(model.calls).toHaveLength(1)
-    // Claude's casing stands: the author's lowercase is not forced back onto it.
-    expect(result).toContain('Went to the market and bought apples and pears, then called Mom')
+    expect(result).toContain('went to the market and bought apples and pears, then called mom')
   })
 
   it('leaves the text alone when the answer invents a document around it', async () => {
@@ -198,6 +209,47 @@ describe('polishMarkdown', () => {
     expect(hasStructure('## A\ntext')).toBe(true)
     expect(hasStructure('- a')).toBe(true)
     expect(hasStructure('Just a paragraph.\nAnother one.')).toBe(false)
+  })
+})
+
+describe('restoreCasing', () => {
+  const note = 'things that help: walking in the morning without my phone. talking to dana about slack at night. and export the PDF on friday'
+  it('lowercases what the model capitalized, including headings it invented', () => {
+    expect(restoreCasing('## Things That Help\n### Action Items\n- Walking in the morning without my phone', note))
+      .toBe('## things that help\n### action items\n- walking in the morning without my phone')
+  })
+
+  it("puts back the author's own spelling of a word the model re-cased", () => {
+    const note = 'jev is a new classification model. i think we can use jev in the v3 agent. first we need more evals'
+    expect(restoreCasing('## jEv\n- JEV is a new model for the V3 agent', note)).toBe('## jev\n- jev is a new model for the v3 agent')
+  })
+
+  it('does not treat capitals from an earlier refine as the author\'s style', () => {
+    // A note that was refined before is full of sentence-initial capitals; they are not proof of anything.
+    const note = 'daytona isnt soc2 compliant, we need to move the evals and workflows.\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.\ntalked to Dana about it'
+    expect(restoreCasing('## Moving Hosts\n- All of it needs to move. This is tracked in PHO-17648. Talked to Dana.', note))
+      .toBe('## moving hosts\n- all of it needs to move. this is tracked in PHO-17648. talked to Dana.')
+  })
+
+  it('keeps the names the author capitalized and acronyms', () => {
+    expect(restoreCasing('- Talking to Dana about Slack\n- Export the PDF', 'talking to Dana about slack. export the PDF on friday. nothing else to do today'))
+      .toBe('- talking to Dana about slack\n- export the PDF')
+  })
+
+  it('leaves a note that is already written in sentence case alone', () => {
+    const proper = 'Met with Sam about the roadmap. We need to ship sync first. Mobile follows after that.'
+    expect(restoreCasing('## Roadmap\n- Met with Sam about the roadmap.', proper)).toBe('## Roadmap\n- Met with Sam about the roadmap.')
+  })
+
+  it('reads the style from how sentences start, not from the first word', () => {
+    expect(restoreCasing('## Notes', 'Dana said this: ' + note)).toBe('## notes')
+  })
+
+  it('takes the style from the whole note, so an already-refined chunk does not flip it', () => {
+    const wholeNote = note + '\n- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    const refinedChunk = '- All of it needs to move to the new service.\n- This is tracked in PHO-17648.'
+    expect(restoreCasing('## Action Items', refinedChunk)).toBe('## Action Items') // the chunk alone reads as sentence case
+    expect(restoreCasing('## Action Items', refinedChunk, lowercaseStyle(wholeNote))).toBe('## action items')
   })
 })
 
