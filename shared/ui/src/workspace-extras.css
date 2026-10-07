@@ -65,6 +65,9 @@
 .knowledge-pane-title { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--workspace-muted); -webkit-app-region: drag; }
 .knowledge-file-row .knowledge-file-meta { font-size: 11px; color: var(--workspace-muted); margin-left: auto; padding-left: 8px; white-space: nowrap; }
 .knowledge-file-row button.knowledge-file-name { background: transparent; border: 0; }
+/* A published note wears a faint globe on the right; private is the default and shows nothing. */
+.knowledge-file-row .knowledge-file-public { display: inline-flex; margin-left: auto; padding-left: 6px; color: var(--workspace-muted); opacity: 0.55; flex: none; }
+.knowledge-file-row .knowledge-file-public + .knowledge-file-meta { margin-left: 0; }
 
 /* Handwritten pages: a reading column of page previews. */
 .knowledge-hnote-pages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 24px 32px 48px; background: var(--workspace-bg); }

@@ -26,8 +26,10 @@ test('a note is private until published, and only then opens in the browser', as
 
     await page.getByRole('button', { name: 'Shared subject', exact: true }).first().click()
 
-    // A seeded note is private, so there is no page to open.
+    // A seeded note is private, so there is no page to open — and no globe on its row.
     await expect.poll(isPublic).toBe(0)
+    const row = page.locator('.knowledge-file-row', { has: page.getByRole('button', { name: 'Shared subject', exact: true }) }).first()
+    await expect(row.getByRole('img', { name: 'Public', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Note options', exact: true }).click()
     await expect(page.getByRole('menuitem', { name: 'Open in browser', exact: true })).toBeDisabled()
 
@@ -35,6 +37,8 @@ test('a note is private until published, and only then opens in the browser', as
     await page.getByRole('switch', { name: 'Public link', exact: true }).click()
     await expect.poll(isPublic, { timeout: 5_000 }).toBe(1)
     await expect(page.getByRole('switch', { name: 'Public link', exact: true })).toHaveAttribute('aria-checked', 'true')
+    // The list row now wears the faint globe.
+    await expect(row.getByRole('img', { name: 'Public', exact: true })).toBeVisible()
     await page.getByRole('menuitem', { name: 'Open in browser', exact: true }).click()
     await expect.poll(() => opened(app)).toEqual([`${app.api.url}/share/note/${id}`])
 
