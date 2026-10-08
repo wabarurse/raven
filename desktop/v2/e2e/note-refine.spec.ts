@@ -1,18 +1,21 @@
-// WAB-248: "Refine" turns a note's rough text into formatted markdown with a
-// local model. The harness bridge's refineModel hands back whatever the spec
-// scripts on `window.__TWOZERO_REFINE_MODEL__` (no 1.5 GB download in e2e).
-// Covers the first-run install prompt, Settings → Local AI, the in-place shimmer,
-// a refine that keeps running while you work on another note, the result landing in the note (editable), Revert,
-// and the second attempt when the first answer comes back unformatted.
+// WAB-248: "Refine" turns a note's rough text into formatted markdown with
+// Claude Haiku over the user's API key. The harness bridge's refine model is
+// whatever the spec scripts on `window.__TWOZERO_REFINE_MODEL__` (no Anthropic
+// call in e2e). Covers Settings → Refine (save a key, check it, a key that is
+// refused, remove it), a refine without a key, the in-place shimmer, a refine
+// that keeps running while you work on another note, the result landing in
+// the note (editable), Revert, one call per refine with the rules as the
+// system message, and a highlighted selection refining on its own.
 import { expect, test, type Page } from '@playwright/test'
 import { closeBrowser, launch, noteContent, seedNotes, type App } from './harness'
 
-type Script = { installed: boolean; replies: string[]; gateLoad: boolean; forceOnboarding?: boolean }
+type Script = { installed: boolean; replies: string[]; gateLoad: boolean; refuseKey?: string }
 declare global {
   interface Window {
     __releaseLoad?: () => void
-    __refineTemperatures?: (number | undefined)[]
-    __refinePrompt?: string
+    /** Every completion asked for: the messages' roles, and the last (user) message. */
+    __refineCalls?: { roles: string[]; prompt: string }[]
+    __native: { apiKeys: string[] }
   }
 }
 
@@ -24,34 +27,26 @@ test.afterAll(closeBrowser)
 /** Install a scripted model before the app boots (so startup sees it), then reload. */
 async function scriptModel(page: Page, script: Script) {
   await page.addInitScript((s: Script) => {
-    if (s.forceOnboarding) localStorage.setItem('twozero.refine.forceOnboarding', '1')
-    // Survives the spec's reloads, like weights on disk.
-    let installed = s.installed || localStorage.getItem('fake.installed') === '1'
-    const setInstalled = (value: boolean) => { installed = value; localStorage.setItem('fake.installed', value ? '1' : '0') }
+    // Survives the spec's reloads, like the key file on disk.
+    let key: string | null = s.installed ? 'sk-ant-scripted' : localStorage.getItem('fake.key')
+    const setKey = (value: string | null) => { key = value; if (value === null) localStorage.removeItem('fake.key'); else localStorage.setItem('fake.key', value) }
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
-    window.__refineTemperatures = []
-    window.__refinePrompt = ''
+    window.__refineCalls = []
     ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
-      isInstalled: async () => installed,
-      remove: async () => setInstalled(false),
+      name: 'Claude Haiku 5.5',
+      isInstalled: async () => key !== null,
+      remove: async () => setKey(null),
+      setApiKey: async (value: string) => setKey(value),
       async load(onProgress: (p: { progress: number; text: string }) => void) {
-        if (installed) return
+        if (key === null) throw new Error('Add your Anthropic API key in Settings → Refine.')
         if (s.gateLoad) gate = new Promise((resolve) => (window.__releaseLoad = resolve))
-        onProgress({ progress: 0.4, text: 'Downloading Gemma · 40%' })
+        onProgress({ progress: 0, text: 'Checking your API key…' })
         await gate
-        setInstalled(true)
+        if (key === s.refuseKey) throw new Error('Anthropic did not accept that API key.')
       },
-      async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
-        const prompt = (_messages as { content: string }[])[0].content
-        // Pass one is the proofread: hand the text back unchanged, as a model with nothing to fix would.
-        if (prompt.startsWith('Rewrite this text with correct spelling')) {
-          const asIs = prompt.slice(prompt.indexOf('Text:\n') + 6)
-          onDelta(asIs)
-          return asIs
-        }
-        window.__refineTemperatures!.push(options?.temperature)
-        window.__refinePrompt = prompt
+      async complete(messages: { role: string; content: string }[], onDelta: (d: string) => void) {
+        window.__refineCalls!.push({ roles: messages.map((m) => m.role), prompt: messages.at(-1)!.content })
         const text = replies.shift() ?? ''
         for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 15)) }
         return text
@@ -69,32 +64,58 @@ const refined = '## Roadmap meeting with Sam\n\n- We need to ship **sync** first
 // (lowercase notes stay lowercase: restoreCasing puts back the author's casing)
 const kept = '## roadmap meeting with sam\n- we need to ship **sync** first.\n---\n## to do\n- [ ] ask jess about settings.\n'
 
-test('first-launch onboarding offers the model download; Settings shows it and can remove it', async () => {
+test('Settings → Refine takes an API key, checks it, refuses a bad one, and can forget it', async () => {
   const { page } = app
-  await scriptModel(page, { installed: false, replies: [], gateLoad: true, forceOnboarding: true })
-
-  const dialog = page.getByRole('dialog', { name: 'Set up Refine' })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('status')).toHaveText('Not installed · 1.5 GB download')
-  await dialog.getByRole('button', { name: 'Download (1.5 GB)' }).click()
-  await expect(dialog.getByRole('progressbar', { name: 'Model download' })).toHaveAttribute('aria-valuenow', '40')
-  await page.evaluate(() => window.__releaseLoad!())
-  await expect(dialog.getByRole('status')).toHaveText('Installed · runs on this device')
-  await dialog.getByRole('button', { name: 'Get started' }).click()
-  await expect(dialog).toHaveCount(0)
-
-  // Answered once: the next launch does not ask again.
-  await app.reload()
-  await expect(page.getByRole('button', { name: 'Refine note' })).toHaveCount(0) // no note open, but the app is up
-  await expect(dialog).toHaveCount(0)
+  await scriptModel(page, { installed: false, replies: [], gateLoad: true, refuseKey: 'sk-ant-bad' })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Local AI', exact: true }).click()
-  const status = page.getByRole('status', { name: 'Refine model status' })
-  await expect(status).toHaveText('Installed · runs on this device')
-  await page.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(status).toHaveText('Not installed · 1.5 GB download')
-  await expect(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Refine', exact: true }).click()
+  const status = page.getByRole('status', { name: 'Refine status' })
+  await expect(status).toHaveText('No API key yet')
+  const input = page.getByLabel('Anthropic API key')
+  await expect(input).toHaveAttribute('type', 'password')
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+
+  // A key that Anthropic refuses: the status says so, the field stays.
+  await input.fill('sk-ant-bad')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(status).toHaveText('Checking your API key…')
+  await page.evaluate(() => window.__releaseLoad!())
+  await expect(status).toHaveText('Could not use that key: Anthropic did not accept that API key.')
+  await expect(input).toBeVisible()
+
+  // A good one: checked, then ready; the key went to the native side and never came back to the field.
+  await input.fill('sk-ant-good')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.evaluate(() => window.__releaseLoad!())
+  await expect(status).toHaveText('Ready · Claude Haiku 5.5 through your API key')
+  await expect(input).toHaveCount(0)
+  expect(await page.evaluate(() => window.__native.apiKeys)).toEqual(['sk-ant-bad', 'sk-ant-good'])
+
+  // Remembered across launches; Remove key forgets it.
+  await app.reload()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Refine', exact: true }).click()
+  await expect(status).toHaveText('Ready · Claude Haiku 5.5 through your API key')
+  await page.getByRole('button', { name: 'Remove key', exact: true }).click()
+  await expect(status).toHaveText('No API key yet')
+  await expect(page.getByLabel('Anthropic API key')).toBeVisible()
+
+  expect(app.errors, app.errors.join('\n')).toEqual([])
+})
+
+test('a refine without a key says where to add one', async () => {
+  const { page } = app
+  await seedNotes(app, [[A, 'Roadmap', rough]])
+  await scriptModel(page, { installed: false, replies: [], gateLoad: false })
+  await expect(page.getByRole('dialog')).toHaveCount(0) // no first-run prompt any more
+
+  await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('Add your Anthropic API key in Settings → Refine.')
+  expect(await noteContent(app, A)).toBe(rough)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 
   expect(app.errors, app.errors.join('\n')).toEqual([])
 })
@@ -102,17 +123,16 @@ test('first-launch onboarding offers the model download; Settings shows it and c
 test('a refine keeps running in the background while you work on another note', async () => {
   const { page } = app
   await seedNotes(app, [[A, 'Roadmap', rough], [B, 'Groceries', 'milk eggs']])
-  await scriptModel(page, { installed: false, replies: [refined], gateLoad: true })
-  await expect(page.getByRole('dialog', { name: 'Set up Refine' })).toHaveCount(0) // headless: no prompt
+  await scriptModel(page, { installed: true, replies: [refined], gateLoad: true })
 
   await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
   await expect(page.locator('.cm-content').first()).toContainText('need too ship')
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
 
-  // Loading (the model downloads on the first refine): the pill says so and the whole note shimmers in place.
+  // Loading (the key is checked on the first refine): the pill says so and the whole note shimmers in place.
   const pill = page.locator('.refine-pill')
   await expect(pill).toHaveAttribute('data-phase', 'loading')
-  await expect(pill).toHaveText(/Downloading Gemma · 40%/)
+  await expect(pill).toHaveText(/Checking your API key…/)
   const shimmer = page.locator('.cm-refining')
   await expect(shimmer.first()).toBeVisible()
   expect((await shimmer.allInnerTexts()).join('\n')).toBe(rough)
@@ -145,20 +165,23 @@ test('a refine keeps running in the background while you work on another note', 
   expect(app.errors, app.errors.join('\n')).toEqual([])
 })
 
-test('an unformatted first answer gets a second try; the structured one lands in the note', async () => {
+test('one call per refine, the rules as the system message; Refine again, then Revert', async () => {
   const { page } = app
   const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
-  const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
   const structuredKept = '## market\n- went to the market and bought apples and pears.\n---\n## party\n- called mom about the party on saturday; we decided on the park near her place.\n'
   await seedNotes(app, [[A, 'Saturday', blob]])
-  await scriptModel(page, { installed: true, replies: [plain, structured], gateLoad: false })
+  await scriptModel(page, { installed: true, replies: [structured], gateLoad: false })
 
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  await expect(page.locator('.refine-pill')).toHaveText(/Refining with Claude Haiku 5.5…|Checking your API key…/)
   const done = page.getByRole('group', { name: 'Refined' })
   await expect(done).toBeVisible()
-  expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
+  const calls = await page.evaluate(() => window.__refineCalls)
+  expect(calls).toHaveLength(1)
+  expect(calls![0].roles).toEqual(['system', 'user'])
+  expect(calls![0].prompt.endsWith(blob)).toBe(true)
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structuredKept)
 
   // Refine again, then Revert: the note is back to what it was.
@@ -197,8 +220,9 @@ test('highlighted text refines on its own; the rest of the note is untouched', a
   await expect(done).toBeVisible()
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + refinedList)
   // Only the highlighted text went to the model.
-  expect(await page.evaluate(() => window.__refinePrompt)).toContain(list)
-  expect(await page.evaluate(() => window.__refinePrompt)).not.toContain('keep this line')
+  const prompt = (await page.evaluate(() => window.__refineCalls))![0].prompt
+  expect(prompt).toContain(list)
+  expect(prompt).not.toContain('keep this line')
 
   await done.getByRole('button', { name: 'Revert' }).click()
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + list)

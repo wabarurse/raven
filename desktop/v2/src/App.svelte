@@ -7,7 +7,6 @@
   import ErrorFallback from '@ui/components/ErrorFallback.svelte'
   import Spotlight from '@ui/components/Spotlight.svelte'
   import Toaster from '@ui/components/Toaster.svelte'
-  import RefineSetup from '@ui/components/RefineSetup.svelte'
   import NoteScreen from '@ui/features/notes/NoteScreen.svelte'
   import SettingsScreen from '@ui/features/settings/SettingsScreen.svelte'
   import { app } from '@ui/lib/appState.svelte'
@@ -40,5 +39,4 @@
   <!-- Inside .knowledge-app: the panel's colours are its --workspace-* variables. -->
   {#if app.spotlightOpen}<Spotlight />{/if}
 </div>
-<RefineSetup />
 <Toaster />

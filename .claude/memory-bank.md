@@ -279,3 +279,7 @@ Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachm
 ### 2026-09-21 — WAB-248 follow-up: refine install, background, formatting
 
 `.claude/plans/2026-09-21-WAB-248-refine-install-background.md`. `RefineManager` (shared/notesEngine/src/refine.ts) owns the model's install state and a per-note background queue; the first launch asks to install Gemma (skipped headless unless `twozero.refine.forceOnboarding=1`), Settings → Local AI installs/removes it, and switching notes never cancels a refine. Never put the note title in the refine prompt — it makes Gemma 2 2B echo the note unedited; `copiedShare` + one retry guard against echoes and unstructured answers.
+
+### 2026-10-07 — Refine with Claude Haiku 5.5 (desktop v2), local LLM removed
+
+`.claude/plans/2026-10-07-refine-claude-haiku.md`. Desktop v2's ✦ Refine calls `claude-haiku-5-5` through the Rust side (`src-tauri/src/refine.rs`) with the user's own Anthropic API key — a 0600 file in the app data dir, saved from Settings → Refine, checked with the free `count_tokens` endpoint, never in the webview, SQLite or sync. The shared engine is one call per 30k-char chunk with `REFINE_SYSTEM_PROMPT` as a `system` message, no temperature (Haiku 5.5 rejects one), no proofread pass, no retry, no first-run download prompt. `@mlc-ai/web-llm` is gone from desktop/v2; v1 (Electron) still runs Gemma and folds the system message into the first user turn. The Bridge entry is `refine: { model, setApiKey }`.

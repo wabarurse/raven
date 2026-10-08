@@ -183,13 +183,16 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
   const page = await context.newPage()
   const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(String(error)))
+  // A reload while the startup sync pull is still in flight makes WebKit report the aborted
+  // request as a CORS failure; it is navigation, not a bug, so a spec's reload-heavy setup ignores it.
+  const reloadArtifact = (message: string) => /Fetch API cannot load .*\/api\/sync\/.* due to access control checks/.test(message)
+  page.on('pageerror', (error) => { if (!reloadArtifact(String(error))) errors.push(String(error)) })
   await page.exposeBinding('__twozeroNative', async (_source, op: string, args: unknown[]) => native.call(op, args))
   await page.addInitScript(({ apiUrl, blobBase }) => {
     type Native = (op: string, args: unknown[]) => Promise<unknown>
     const call = (op: string, ...args: unknown[]) => (window as unknown as { __twozeroNative: Native }).__twozeroNative(op, args)
     const listeners = new Set<(link: unknown) => void>()
-    const record: { opened: string[]; copied: number[]; copiedText: string[]; saved: { name: string; size: number }[]; menus: string[][]; pending: unknown[] } = { opened: [], copied: [], copiedText: [], saved: [], menus: [], pending: [] }
+    const record: { opened: string[]; copied: number[]; copiedText: string[]; saved: { name: string; size: number }[]; menus: string[][]; pending: unknown[]; apiKeys: string[] } = { opened: [], copied: [], copiedText: [], saved: [], menus: [], pending: [], apiKeys: [] }
     ;(window as unknown as { __native: typeof record }).__native = record
     ;(window as unknown as { __emitDeepLink: (link: unknown) => void }).__emitDeepLink = (link) => { record.pending.push(link); for (const cb of listeners) cb(link) }
     window.__TWOZERO_BRIDGE__ = {
@@ -220,9 +223,16 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       copyText: async (text) => { record.copiedText.push(text) },
       saveFile: async (bytes, name) => { record.saved.push({ name, size: bytes.length }); return { ok: true, path: name } },
       contextMenu: async (items) => { record.menus.push(items.map((i) => i.text)); (window as unknown as { __menuItems: typeof items }).__menuItems = items },
-      // WAB-248: no 1.5 GB model in e2e — a spec scripts one on window.__TWOZERO_REFINE_MODEL__.
-      refineModel: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
-        ?? { isInstalled: async () => false, remove: async () => {}, load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
+      // WAB-248: no Claude call in e2e — a spec scripts a model on window.__TWOZERO_REFINE_MODEL__
+      // (with an optional `setApiKey` to see what Settings saved); the keys saved land in record.apiKeys.
+      refine: {
+        model: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
+          ?? { name: 'Scripted', isInstalled: async () => false, remove: async () => {}, load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
+        setApiKey: async (key) => {
+          record.apiKeys.push(key)
+          await (window as unknown as { __TWOZERO_REFINE_MODEL__?: { setApiKey?: (key: string) => Promise<void> } }).__TWOZERO_REFINE_MODEL__?.setApiKey?.(key)
+        },
+      },
     }
   }, { apiUrl: api.url, blobBase: web.url + '/__blob/' })
   await page.goto(web.url + '/')

@@ -5,7 +5,7 @@
   // lives in the RefineManager, so it keeps running when this pane shows
   // another note. Port of v1's components/notes/RefineStatus.tsx.
   import { Sparkles, Undo2, X } from '@lucide/svelte'
-  import { refineNeedsCheck, refineSummary, REFINE_MODEL_NAME } from '@notes-engine/refine'
+  import { refineNeedsCheck, refineSummary } from '@notes-engine/refine'
   import '@v1/components/notes/refine.css'
   import { refineManager, refineView } from '../../lib/refine.svelte'
 
@@ -28,7 +28,7 @@
   {#if working}
     <div class="refine-pill" role="status" data-phase={job.state.phase}>
       <Sparkles size={13} />
-      <span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${REFINE_MODEL_NAME}…`}</span>
+      <span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${refineManager()?.name}…`}</span>
       <button type="button" aria-label="Cancel refine" onclick={dismiss}><X size={13} /></button>
     </div>
   {:else if job.state.phase === 'applied'}

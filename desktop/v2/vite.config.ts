@@ -22,11 +22,7 @@ function envDir(): string {
   return own
 }
 
-export const aliases = [
-  ...uiAliases(import.meta.dirname),
-  // WAB-248: the refine model (v1's lib/refine) — desktop only, so not one of shared/ui's pins.
-  { find: '@mlc-ai/web-llm', replacement: resolve(import.meta.dirname, 'node_modules/@mlc-ai/web-llm') },
-]
+export const aliases = [...uiAliases(import.meta.dirname)]
 
 export default defineConfig({
   plugins: [tailwindcss(), svelte()],

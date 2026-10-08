@@ -30,8 +30,8 @@ async function start(): Promise<void> {
   await bootstrapSync(bridge, apiBaseUrl(), !config.selfTest).catch((err) => console.error('[renderer] sync bootstrap failed', err))
   mount(App, { target: document.getElementById('root')! })
   if (config.selfTest) void import('./lib/selfTest').then((m) => m.runSelfTest(bridge))
-  // WAB-248: is the refine model installed? The first launch without it asks to install it.
-  else void startRefineServices({ headless: config.headless })
+  // WAB-248: is an API key saved for Refine? (Settings → Refine takes one.)
+  else void startRefineServices()
 }
 
 void start()

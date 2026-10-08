@@ -2,9 +2,9 @@
 // local model (Gemma on WebGPU). The spec swaps in a scripted model through
 // `window.__TWOZERO_REFINE_MODEL__` (a 1.5 GB download has no place in e2e).
 // Covers the first-run install prompt, Settings → Local AI, the in-place shimmer,
-// a refine that keeps running while you work on another note, Keep / Discard /
-// ⌘Z, and the second attempt when the first answer comes back unformatted.
-// Same scenarios as desktop/v2/e2e/note-refine.spec.ts. Drives the BUILT app.
+// a refine that keeps running while you work on another note, Revert, one call
+// per refine (the rules as the system message), and a highlighted selection.
+// v2 refines with Claude instead (desktop/v2/e2e/note-refine.spec.ts). Drives the BUILT app.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, rmSync } from 'fs'
 import type { Server } from 'http'
@@ -17,8 +17,8 @@ declare global {
   interface Window {
     sync: { db: { all: (sql: string, params?: unknown[]) => Promise<unknown[]>; run: (sql: string, params?: unknown[]) => Promise<unknown> } }
     __releaseLoad?: () => void
-    __refineTemperatures?: (number | undefined)[]
-    __refinePrompt?: string
+    /** Every completion asked for: the messages' roles, and the last (user) message. */
+    __refineCalls?: { roles: string[]; prompt: string }[]
   }
 }
 
@@ -69,8 +69,7 @@ async function scriptModel(page: Page, script: Script) {
     const setInstalled = (value: boolean) => { installed = value; localStorage.setItem('fake.installed', value ? '1' : '0') }
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
-    window.__refineTemperatures = []
-    window.__refinePrompt = ''
+    window.__refineCalls = []
     ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
       isInstalled: async () => installed,
       remove: async () => setInstalled(false),
@@ -81,16 +80,8 @@ async function scriptModel(page: Page, script: Script) {
         await gate
         setInstalled(true)
       },
-      async complete(_messages: unknown, onDelta: (d: string) => void, _signal: AbortSignal, options?: { temperature?: number }) {
-        const prompt = (_messages as { content: string }[])[0].content
-        // Pass one is the proofread: hand the text back unchanged, as a model with nothing to fix would.
-        if (prompt.startsWith('Rewrite this text with correct spelling')) {
-          const asIs = prompt.slice(prompt.indexOf('Text:\n') + 6)
-          onDelta(asIs)
-          return asIs
-        }
-        window.__refineTemperatures!.push(options?.temperature)
-        window.__refinePrompt = prompt
+      async complete(messages: { role: string; content: string }[], onDelta: (d: string) => void) {
+        window.__refineCalls!.push({ roles: messages.map((m) => m.role), prompt: messages.at(-1)!.content })
         const text = replies.shift() ?? ''
         for (let at = 0; at < text.length; at += 6) { onDelta(text.slice(at, at + 6)); await new Promise((r) => setTimeout(r, 15)) }
         return text
@@ -181,19 +172,21 @@ test('a refine keeps running in the background while you work on another note', 
   expect(pageErrors).toEqual([])
 })
 
-test('an unformatted first answer gets a second try; the structured one lands in the note', async () => {
-    const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
-  const plain = 'Went to the market and bought apples and pears, then called Mom about the party on Saturday, and we decided on the park near her place.'
+test('one call per refine, the rules as the system message; Refine again, then Revert', async () => {
+  const blob = 'went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park near her place'
   const structured = '## Market\n\n- Went to the market and bought apples and pears.\n\n## Party\n\n- Called Mom about the party on Saturday; we decided on the park near her place.'
   const structuredKept = '## market\n- went to the market and bought apples and pears.\n---\n## party\n- called mom about the party on saturday; we decided on the park near her place.\n'
   await seedNotes([[A, 'Saturday', blob]])
-  await scriptModel(page, { installed: true, replies: [plain, structured], gateLoad: false })
+  await scriptModel(page, { installed: true, replies: [structured], gateLoad: false })
 
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
   await page.getByRole('button', { name: 'Refine note', exact: true }).click()
   const done = page.getByRole('group', { name: 'Refined' })
   await expect(done).toBeVisible()
-  expect(await page.evaluate(() => window.__refineTemperatures)).toEqual([0.2, 0.6])
+  const calls = await page.evaluate(() => window.__refineCalls)
+  expect(calls).toHaveLength(1)
+  expect(calls![0].roles).toEqual(['system', 'user'])
+  expect(calls![0].prompt.endsWith(blob)).toBe(true)
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe(structuredKept)
 
   // Refine again, then Revert: the note is back to what it was.
@@ -232,8 +225,9 @@ test('highlighted text refines on its own; the rest of the note is untouched', a
   await expect(done).toBeVisible()
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe('keep this line\n' + refinedList)
   // Only the highlighted text went to the model.
-  expect(await page.evaluate(() => window.__refinePrompt)).toContain(list)
-  expect(await page.evaluate(() => window.__refinePrompt)).not.toContain('keep this line')
+  const prompt = (await page.evaluate(() => window.__refineCalls))![0].prompt
+  expect(prompt).toContain(list)
+  expect(prompt).not.toContain('keep this line')
 
   await done.getByRole('button', { name: 'Revert' }).click()
   await expect.poll(() => noteContent(A), { timeout: 5_000 }).toBe('keep this line\n' + list)
