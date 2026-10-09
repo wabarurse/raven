@@ -1,7 +1,7 @@
 <script lang="ts">
   // One Obsidian-style shell for every screen: the ribbon, then the screen's
   // own panes (explorer / list, tab bar, content, status bar).
-  // Global keys: ⌥Space / ⌘K spotlight.
+  // Global keys: ⌥Space / ⌘K spotlight; ⌘= / ⌘- / ⌘0 interface zoom.
   import AppSidebar from '@ui/components/AppSidebar.svelte'
   import AttachmentScreen from '@ui/components/AttachmentScreen.svelte'
   import ErrorFallback from '@ui/components/ErrorFallback.svelte'
@@ -11,12 +11,16 @@
   import SettingsScreen from '@ui/features/settings/SettingsScreen.svelte'
   import { app } from '@ui/lib/appState.svelte'
   import { useDeepLinks } from '@ui/lib/deepLink.svelte'
+  import { applyZoomAction, restoreZoom, zoomKeyAction } from '@ui/lib/uiZoom'
 
   useDeepLinks()
 
   $effect(() => {
+    restoreZoom()
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
+      const zoom = zoomKeyAction(e)
+      if (zoom) { e.preventDefault(); applyZoomAction(zoom); return }
       const altSpace = e.altKey && (e.code === 'Space' || e.key === ' ')
       const cmdK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')
       if (altSpace || cmdK) { e.preventDefault(); app.spotlightOpen = !app.spotlightOpen }
