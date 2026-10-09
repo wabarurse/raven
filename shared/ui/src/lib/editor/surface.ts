@@ -26,9 +26,15 @@ import { wikiLinkSource, type WikiLinkTarget } from '@v1/components/wikiLinkExte
 import { noteSelectAll } from '@v1/components/noteSelectAll'
 import { noteEmbedExtension } from '@v1/components/notes/noteEmbeds'
 import { referenceDecorations } from '@v1/components/notes/referenceDecorations'
-import { editableTableExtension } from '@v1/components/notes/editableTables'
+import { editableTableExtension, type TableMenuItem } from '@v1/components/notes/editableTables'
 import { inlineTitle } from '@v1/components/notes/inlineTitle'
 import { openAttachment } from '@v1/components/attachments/preview'
+import { platform } from '../platform'
+
+/** A table cell's right-click menu is the app's native one; without a bridge (unit tests) the widget's own DOM menu. */
+function nativeMenu(): ((items: TableMenuItem[]) => Promise<void>) | undefined {
+  try { const bridge = platform(); return (items) => bridge.contextMenu(items) } catch { return undefined }
+}
 
 export type EditorPosition = { anchor: number; head: number; scrollTop: number }
 export type EditorSurfaceHandle = { view: EditorView; insert: (text: string) => void; command: (name: string) => void; jump: (offset: number) => void }
@@ -153,7 +159,7 @@ export class EditorSurface {
   private viewModeExtensions(mode: EditorMode): Extension[] {
     return [
       Prec.high(EditorView.editable.of(mode !== 'read')),
-      ...(mode === 'source' ? [] : [markdownLinkExtension({ open: this.openExternal }), taskCheckboxExtension(), codeLanguageBadgeExtension(), mode === 'read' ? tableExtension() : editableTableExtension()]),
+      ...(mode === 'source' ? [] : [markdownLinkExtension({ open: this.openExternal }), taskCheckboxExtension(), codeLanguageBadgeExtension(), mode === 'read' ? tableExtension() : editableTableExtension({ contextMenu: nativeMenu(), openLink: this.openExternal, openWiki: (target) => void this.open(target) })]),
     ]
   }
 

@@ -115,6 +115,9 @@ describe('refineMarkdown', () => {
     expect(system.content).toMatch(/Add nothing/)
     expect(system.content).toMatch(/Short notes stay short/)
     expect(system.content).toMatch(/Reply with the Markdown only/)
+    // Tables: the model is told to look for them (comparisons, name/value pairs, repeated details).
+    expect(system.content).toMatch(/Always look for a chance to use a table/)
+    expect(system.content).toMatch(/GFM table with a header row and one row per item/)
     expect(user.role).toBe('user')
     expect(user.content).toMatch(/^Organize these notes into well-structured Markdown\. The author writes everything in lowercase on purpose.*\n\nNotes:\nx$/s)
     expect(refineMessages('x', 2, 3).at(-1)!.content).toContain('part 2 of 3')

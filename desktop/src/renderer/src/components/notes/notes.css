@@ -15,8 +15,8 @@
 .notes-editor .cm-gutters { background: transparent; border: 0; color: var(--notes-muted); }
 .notes-editor .cm-foldGutter .cm-gutterElement { padding: 0 4px; cursor: pointer; }
 .notes-formatting { display: flex; gap: 3px; padding: 4px 12px; flex-shrink: 0; overflow-x: auto; border-bottom: 1px solid var(--notes-border); background: var(--editor-bg); }
-.notes-formatting button, .notes-table-tools button { color: inherit; background: transparent; border: 0; border-radius: 5px; min-width: 32px; min-height: 32px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
-.notes-formatting button:hover, .notes-table-tools button:hover { background: var(--notes-panel); }
+.notes-formatting button { color: inherit; background: transparent; border: 0; border-radius: 5px; min-width: 32px; min-height: 32px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
+.notes-formatting button:hover { background: var(--notes-panel); }
 .notes-formatting button:disabled { opacity: .35; cursor: default; }
 .notes-editor .cm-task-checkbox { cursor: pointer; width: 17px; height: 17px; margin-right: 5px; accent-color: var(--notes-accent); vertical-align: middle; }
 .notes-editor .cm-tooltip-autocomplete { color: var(--editor-text); background: var(--notes-panel); border: 1px solid var(--notes-border); border-radius: 8px; }
@@ -30,12 +30,19 @@
 .notes-transclusion-title { color: var(--notes-accent); padding: 4px 0; border: 0; background: transparent; cursor: pointer; font-size: 13px; }
 .notes-transclusion .cm-content { padding: 0; }
 .notes-transclusion .cm-editor { min-height: 0; max-height: 400px; }
+/* Live-preview tables (editableTables.ts): the same look as reading view's
+   `.cm-table-widget`; a cell is edited in place and shows its source while focused. */
 .notes-table-widget { overflow-x: auto; margin: 12px 0; }
-.notes-table-widget table { border-collapse: collapse; width: auto; }
-.notes-table-widget td, .notes-table-widget th { border: 1px solid var(--notes-border); min-width: 100px; }
-.notes-table-widget input { width: 100%; min-width: 100px; color: inherit; font: inherit; padding: 8px; background: transparent; border: 0; outline-color: var(--notes-accent); }
+.notes-table-widget table { border-collapse: collapse; width: auto; font-size: .95em; }
+.notes-table-widget td, .notes-table-widget th { border: 1px solid var(--notes-border); min-width: 100px; padding: 7px 12px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; outline: 0; cursor: text; }
 .notes-table-widget th { background: var(--notes-panel); font-weight: 600; }
-.notes-table-tools { display: flex; flex-wrap: wrap; font-size: 11px; color: var(--notes-muted); }
+.notes-table-widget td:focus, .notes-table-widget th:focus { box-shadow: inset 0 0 0 2px var(--notes-accent); }
+.notes-table-widget code { font-family: "SF Mono", Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 3px; background: var(--notes-panel); }
+.notes-table-widget mark { background: #fef08a66; color: inherit; border-radius: 2px; }
+.notes-table-widget .notes-table-link { cursor: pointer; text-decoration: underline; }
+.notes-table-widget [data-wikilink-target] { cursor: pointer; }
+.notes-table-menu [role=menuitem]:disabled { opacity: .4; cursor: default; }
+.notes-table-menu [role=menuitem]:disabled:hover { background: transparent; }
 .notes-transclusion .cm-gutters { display: none; }
 @media (max-width: 600px) {
   .notes-editor .cm-file-embed-resize { min-width: 28px; min-height: 28px; }
@@ -71,9 +78,7 @@
 .notes-editor .cm-foldGutter .cm-gutterElement { position:relative; left:12px; }
 .notes-editor .cm-task-checkbox { width:15px; height:15px; accent-color:#8b5cf6; }
 .notes-formatting button { display:inline-flex; justify-content:center; align-items:center; }
-.notes-table-tools { opacity:0; transition:opacity .1s; }
-.notes-table-widget:hover .notes-table-tools,.notes-table-widget:focus-within .notes-table-tools { opacity:1; }
-@media (max-width:600px) { .notes-table-tools { opacity:1; } .notes-formatting { background:#262626; } .notes-formatting button { min-width:38px; color:#bbb; } }
+@media (max-width:600px) { .notes-formatting { background:#262626; } .notes-formatting button { min-width:38px; color:#bbb; } }
 .notes-surface { --heading-1-size:1.625em; --heading-2-size:1.45em; --heading-3-size:1.25em; }
 .notes-editor .cm-line:has(.cm-task-checkbox) .cm-list-bullet { display:none; }
 .notes-editor .cm-line.cm-callout-line { padding:5px 16px; border-left:0; }

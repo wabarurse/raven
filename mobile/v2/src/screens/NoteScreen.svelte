@@ -9,6 +9,7 @@
   import { BookOpen, ChevronLeft, Ellipsis, Pencil } from '@lucide/svelte'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import NoteEditor from '@ui/features/notes/NoteEditor.svelte'
+  import { installTableCellLongPress } from '../lib/longPress'
   import { deleteNote, updateNote, uploadFile, useNotes } from '@ui/lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '@ui/lib/editor/surface'
   import { exportNotePdf } from '@ui/lib/exportNotePdf'
@@ -83,6 +84,8 @@
   // The title only appears in the header once the note's own H1 has scrolled
   // past it (the header is opaque, so a clipped title underneath looks broken).
   let body: HTMLDivElement | undefined = $state()
+  // A table cell's row/column menu opens by long-press (no right-click on a phone).
+  $effect(() => installTableCellLongPress())
   $effect(() => {
     const node = body
     if (!node) return
