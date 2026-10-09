@@ -106,3 +106,9 @@ export function installRowLongPress(): () => void {
   return track(document, (row) => row.querySelector<HTMLButtonElement>('.knowledge-file-more')?.click(),
     (event) => (event.target as Element | null)?.closest?.('.knowledge-file-row, .attachment-file-row') ?? null)
 }
+
+/** Long-press a table cell in a note → the cell's row/column menu (the widget's `contextmenu`, an action sheet here). */
+export function installTableCellLongPress(): () => void {
+  return track(document, (cell) => cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    (event) => (event.target as Element | null)?.closest?.('.notes-table-widget td, .notes-table-widget th') ?? null)
+}

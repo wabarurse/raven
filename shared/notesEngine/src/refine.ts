@@ -66,7 +66,8 @@ export const REFINE_SYSTEM_PROMPT = `You rewrite a person's rough notes as clean
 
 Rules:
 - Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.
-- Group related points under short "## " headings, with "### " when a section has parts. Use "- " bullets for lists, "1. " for ordered steps, "- [ ] " for things to do, **bold** for key terms, "> " for quotes, and a table when the notes are tabular.
+- Group related points under short "## " headings, with "### " when a section has parts. Use "- " bullets for lists, "1. " for ordered steps, "- [ ] " for things to do, **bold** for key terms and "> " for quotes.
+- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.
 - Keep \`code\`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.
 - Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.
 - Reply with the Markdown only — no preamble and no code fence around the whole answer.`

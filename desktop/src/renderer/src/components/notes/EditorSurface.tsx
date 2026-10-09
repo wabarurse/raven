@@ -57,6 +57,7 @@ export function EditorSurface(props: Props) {
   const extras = useRef(new Compartment())
   const titleExtension = useRef(new Compartment())
   const suppressChange = useRef(false)
+  const openRef = useRef<(target: string) => Promise<void> | null>(null)
   const closePreview = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
     const root = container.current
@@ -87,7 +88,7 @@ export function EditorSurface(props: Props) {
   }
   const openExternal = (url: string) => { if (!openFile(url)) { if (current.current.onExternal) current.current.onExternal(url); else window.open(url, '_blank', 'noopener') } }
 
-  const viewModeExtensions = (mode: EditorMode) => [Prec.high(EditorView.editable.of(mode !== 'read')), ...(mode === 'source' ? [] : [markdownLinkExtension({ open: openExternal }), taskCheckboxExtension(), codeLanguageBadgeExtension(), mode === 'read' ? tableExtension() : editableTableExtension()])]
+  const viewModeExtensions = (mode: EditorMode) => [Prec.high(EditorView.editable.of(mode !== 'read')), ...(mode === 'source' ? [] : [markdownLinkExtension({ open: openExternal }), taskCheckboxExtension(), codeLanguageBadgeExtension(), mode === 'read' ? tableExtension() : editableTableExtension({ openLink: openExternal, openWiki: (target) => void openRef.current?.(target) })])]
   useEffect(() => {
     if (!container.current) return
     const targets = (): WikiLinkTarget[] => {
@@ -119,6 +120,7 @@ export function EditorSurface(props: Props) {
       }
       } catch { setError('Could not open or create this note. Please retry.') }
     }
+    openRef.current = open
     let measurePending = false
     const refreshLabels = (view: EditorView) => {
       if (measurePending) return
