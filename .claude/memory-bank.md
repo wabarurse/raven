@@ -283,3 +283,7 @@ Implementation and acceptance record: `.claude/plans/2026-09-13-obsidian-attachm
 ### 2026-10-07 — Refine with Claude Haiku 5.5 (desktop v2), local LLM removed
 
 `.claude/plans/2026-10-07-refine-claude-haiku.md`. Desktop v2's ✦ Refine calls `claude-haiku-5-5` through the Rust side (`src-tauri/src/refine.rs`) with the user's own Anthropic API key — a 0600 file in the app data dir, saved from Settings → Refine, checked with the free `count_tokens` endpoint, never in the webview, SQLite or sync. The shared engine is one call per 30k-char chunk with `REFINE_SYSTEM_PROMPT` as a `system` message, no temperature (Haiku 5.5 rejects one), no proofread pass, no retry, no first-run download prompt. `@mlc-ai/web-llm` is gone from desktop/v2; v1 (Electron) still runs Gemma and folds the system message into the first user turn. The Bridge entry is `refine: { model, setApiKey }`.
+
+### 2026-10-09 — smaller notes text + interface zoom (desktop v2)
+
+`.claude/plans/2026-10-09-ui-zoom.md`. Desktop v2's note body is 14px and the title 22px, set in `desktop/v2/src/app.css` through strata's `--editor-font-size` (v1's `.cm-editor { font-size }` never reached the text) and the `.notes-inline-title` title rule. ⌘= / ⌘- / ⌘0 zoom the whole interface: `shared/ui/src/lib/uiZoom.ts` steps a `--ui-zoom` custom property on `<html>` (`html { zoom: var(--ui-zoom, 1) }`), remembered in `twozero.uiZoom`; 100% leaves no trace. App.svelte handles the keys before spotlight's ⌘K. Mobile is untouched (its own app.css).

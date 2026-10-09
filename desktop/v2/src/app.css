@@ -1,3 +1,14 @@
 /* The shared UI's stylesheet (v1's global.css + Tailwind scan of shared/ui), plus this app's files. */
 @import '../../../shared/ui/src/ui.css';
 @source './';
+
+/* Interface zoom (⌘= / ⌘- / ⌘0, shared/ui/src/lib/uiZoom.ts): one page zoom on the root
+   so every pane scales together. The variable is only set away from 100%. */
+html { zoom: var(--ui-zoom, 1); }
+
+/* Desktop text sizes, below v1's defaults. The body text is strata's `--editor-font-size`
+   (its `.cm-scroller` rule; notes.css's 16px on `.cm-editor` never reached the text), the
+   title is notes.css's 26px `.notes-inline-title` rule. The phone has its own app.css and
+   keeps 16px. Anything still too big or small is one ⌘- / ⌘= away. */
+.knowledge-app .notes-editor { --editor-font-size: 14px; }
+.knowledge-app .notes-inline-title .knowledge-note-title { font-size: 22px; }
