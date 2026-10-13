@@ -299,3 +299,19 @@ func TestTheGraphStillShowsPrivateNotes(t *testing.T) {
 	}}
 	contains(t, serve(t, reader, GraphPath).Body.String(), `{"notes":2,"missing":0,"edges":[[0,1]]}`)
 }
+
+func TestVideoEmbeds(t *testing.T) {
+	for _, md := range []string{
+		`![Holiday|320](file:clip "video")`,
+		`![clip.mp4|320](file:clip)`,
+		`![[file:clip|clip.mp4|320]]`,
+	} {
+		got := render(t, md)
+		contains(t, got, `<video controls playsinline preload="metadata"`)
+		contains(t, got, `src="`+testBase+`/api/files/clip/content" width="320"`)
+		if strings.Contains(got, "<img") {
+			t.Fatal(got)
+		}
+	}
+	contains(t, render(t, "`![clip.mp4](file:clip)`"), "<code>")
+}

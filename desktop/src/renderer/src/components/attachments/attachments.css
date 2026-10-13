@@ -34,3 +34,6 @@
 .attachment-file-row[data-kind=pdf]{--attachment-icon:#e4655f}
 .attachment-file-row .knowledge-file-more{opacity:0}
 .attachment-file-row:hover .knowledge-file-more,.attachment-file-row .knowledge-file-more:focus-visible,.attachment-file-row .knowledge-file-more[data-state=open]{opacity:1}
+
+.attachment-video video{display:block;width:100%;height:auto;object-fit:contain;background:#000}.attachment-video video:not([src]){display:none}
+.attachment-file-row[data-kind=video]{--attachment-icon:#b497ee}

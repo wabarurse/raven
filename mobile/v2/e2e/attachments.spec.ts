@@ -22,21 +22,21 @@ test('Photo and File import into the note offline, then open, search, copy page 
   // Photo: the formatting bar's attach button → "Photo" → the system photo picker (image/*).
   const photo = page.waitForEvent('filechooser')
   await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Attach file' }).click()
-  await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'Photo', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'Photo or video', exact: true }).click()
   const photoChooser = await photo
-  expect(await photoChooser.element().getAttribute('accept')).toBe('image/*')
+  expect(await photoChooser.element().getAttribute('accept')).toBe('image/*,video/*')
   await photoChooser.setFiles(fixture('attachment.png'))
   await expect(page.locator('.attachment-image')).toHaveAttribute('data-ready', 'true')
   await expect.poll(() => page.locator('.attachment-image img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1200)
 
-  // File: the actions sheet → "Attach photo or file" → "File" → Files (PDFs and images).
+  // File: the actions sheet → "Attach photo, video or file" → "File" → Files (PDFs and images).
   const file = page.waitForEvent('filechooser')
   await page.locator('.mobile-header').getByRole('button', { name: 'Dismiss keyboard' }).click()
   await page.getByRole('button', { name: 'Note actions', exact: true }).click()
-  await page.getByRole('button', { name: 'Attach photo or file', exact: true }).click()
+  await page.getByRole('button', { name: 'Attach photo, video or file', exact: true }).click()
   await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: 'File', exact: true }).click()
   const fileChooser = await file
-  expect(await fileChooser.element().getAttribute('accept')).toBe('application/pdf,image/*')
+  expect(await fileChooser.element().getAttribute('accept')).toBe('image/*,video/*,application/pdf')
   await fileChooser.setFiles(fixture('attachment.pdf'))
   const pdf = page.locator('.cm-file-embed .attachment-pdf')
   await expect(pdf).toHaveAttribute('data-ready', 'true')

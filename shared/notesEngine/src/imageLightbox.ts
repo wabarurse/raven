@@ -1,4 +1,4 @@
-// WAB-192 — full-screen, zoomable preview for note embeds (images and PDFs).
+// Full-screen preview for note embeds: zoomable images/PDFs and native video controls.
 //
 // Clicking a rendered image used to drop the cursor into its line, which
 // collapsed the widget back to the raw `![...](...)` link. Instead the click
@@ -9,6 +9,7 @@
 export type LightboxTarget = (
   | { kind: 'image'; src: string; label: string }
   | { kind: 'pdf'; src: string; label: string }
+  | { kind: 'video'; src: string; label: string }
 ) & { onClose?: () => void; share?: () => Promise<void> }
 
 const ZOOM_STEP = 1.25
@@ -52,14 +53,14 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   root.dataset.embedKind = target.kind
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-modal', 'true')
-  root.setAttribute('aria-label', target.kind === 'pdf' ? 'PDF preview' : 'Image preview')
+  root.setAttribute('aria-label', target.kind === 'pdf' ? 'PDF preview' : target.kind === 'video' ? 'Video preview' : 'Image preview')
   root.tabIndex = -1
   root.style.cssText =
     'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.92);display:flex;' +
     'align-items:center;justify-content:center;overflow:hidden;user-select:none;outline:none;'
 
-  const content: HTMLImageElement | HTMLIFrameElement =
-    target.kind === 'pdf' ? document.createElement('iframe') : document.createElement('img')
+  const content: HTMLImageElement | HTMLIFrameElement | HTMLVideoElement =
+    target.kind === 'pdf' ? document.createElement('iframe') : target.kind === 'video' ? document.createElement('video') : document.createElement('img')
   if (content instanceof HTMLImageElement) {
     content.className = 'cm-embed-lightbox-img'
     content.alt = target.label
@@ -67,6 +68,11 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     content.style.cssText =
       'max-width:92vw;max-height:88vh;object-fit:contain;transform-origin:center center;cursor:grab;' +
       'transition:transform 60ms linear;'
+  } else if (content instanceof HTMLVideoElement) {
+    content.className = 'cm-embed-lightbox-video'
+    content.controls = true; content.playsInline = true; content.preload = 'metadata'
+    content.setAttribute('aria-label', target.label || 'Video')
+    content.style.cssText = 'width:92vw;height:80vh;object-fit:contain;'
   } else {
     content.className = 'cm-embed-lightbox-frame'
     content.title = target.label || 'PDF preview'
@@ -119,11 +125,13 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     apply()
   }
 
-  button('cm-embed-lightbox-zoom-out', '−', 'Zoom out', () => zoomBy(1 / ZOOM_STEP))
-  bar.appendChild(zoomLabel)
-  button('cm-embed-lightbox-zoom-in', '+', 'Zoom in', () => zoomBy(ZOOM_STEP))
-  button('cm-embed-lightbox-zoom-reset', '1:1', 'Reset zoom', reset)
-  if (target.share) button('cm-embed-lightbox-share', '↗', 'Save or share image', () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed' }) })
+  if (target.kind !== 'video') {
+    button('cm-embed-lightbox-zoom-out', '−', 'Zoom out', () => zoomBy(1 / ZOOM_STEP))
+    bar.appendChild(zoomLabel)
+    button('cm-embed-lightbox-zoom-in', '+', 'Zoom in', () => zoomBy(ZOOM_STEP))
+    button('cm-embed-lightbox-zoom-reset', '1:1', 'Reset zoom', reset)
+  }
+  if (target.share) button('cm-embed-lightbox-share', '↗', 'Save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
   button('cm-embed-lightbox-close', '✕', 'Close preview', () => close())
   root.appendChild(bar)
 
@@ -141,6 +149,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   root.addEventListener(
     'wheel',
     (e) => {
+      if (target.kind === 'video') return
       e.preventDefault()
       zoomBy(wheelZoomFactor(e))
     },
@@ -148,7 +157,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   )
   let drag: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
   root.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.target !== content) return
+    if (target.kind === 'video' || e.button !== 0 || e.target !== content) return
     e.preventDefault()
     drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false }
     content.style.cursor = 'grabbing'
@@ -172,13 +181,13 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   })
   let ignoreDoubleClickUntil = 0
   content.addEventListener('dblclick', () => {
-    if (Date.now() < ignoreDoubleClickUntil) return
+    if (target.kind === 'video' || Date.now() < ignoreDoubleClickUntil) return
     if (scale === 1) zoomBy(2)
     else reset()
   })
   // Touch gestures are independent of desktop mouse dragging. Native pinch
   // must scale the image rather than the entire editor WebView.
-  content.style.touchAction = 'none'
+  if (target.kind !== 'video') content.style.touchAction = 'none'
   let touchMoved = false, pinching = false
   let lastTap: { at: number; x: number; y: number } | null = null
   const touches = new Map<number, { x: number; y: number }>()
@@ -189,7 +198,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   }
   content.addEventListener('pointerdown', raw => {
     const event = raw as PointerEvent
-    if (event.pointerType === 'mouse') return
+    if (target.kind === 'video' || event.pointerType === 'mouse') return
     if (!touches.size) { touchMoved = false; pinching = false } else pinching = true
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY }); content.setPointerCapture(event.pointerId); touchBaseline()
   })
@@ -220,11 +229,12 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
       e.preventDefault()
       close()
     } else if (e.key === 'Tab') {
-      const controls = Array.from(bar.querySelectorAll('button'))
+      const controls: HTMLElement[] = [...(content instanceof HTMLVideoElement ? [content] : []), ...bar.querySelectorAll('button')]
       const first = controls[0], last = controls.at(-1)
       if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) { e.preventDefault(); last?.focus() }
       else if (!e.shiftKey && (document.activeElement === last || document.activeElement === root)) { e.preventDefault(); first?.focus() }
-    } else if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
+    } else if (target.kind === 'video') return
+    else if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
     else if (e.key === '-' || e.key === '_') zoomBy(1 / ZOOM_STEP)
     else if (e.key === '0') reset()
   }
@@ -237,6 +247,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     document.removeEventListener('mousemove', onMove)
     document.removeEventListener('mouseup', onUp)
     document.removeEventListener('keydown', onKey)
+    if (content instanceof HTMLVideoElement) { content.pause(); content.removeAttribute('src'); content.load() }
     root.remove()
     current = null
     target.onClose?.()

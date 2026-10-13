@@ -1,5 +1,5 @@
+import { readUpload, type UploadInput } from '../fileUpload'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getReadUriBytes } from '../local/adapter'
 import * as repo from '../local/repo'
 import { kickPush } from '../sync/scheduler'
 import type { FileAsset } from '../types'
@@ -17,24 +17,6 @@ export const fileKeys = {
   all: ['files'] as const,
 }
 
-type UploadInput = File | { uri: string; name: string; type?: string }
-
-function inferredMime(name: string, mime?: string): string {
-  if (mime) return mime
-  const types: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }
-  return types[name.split('.').at(-1)?.toLocaleLowerCase() ?? ''] ?? 'application/octet-stream'
-}
-
-async function toBytes(input: UploadInput): Promise<{ name: string; mime: string; bytes: Uint8Array }> {
-  if (typeof (input as File).arrayBuffer === 'function' && !(input as { uri?: string }).uri) {
-    const file = input as File
-    return { name: file.name, mime: inferredMime(file.name, file.type), bytes: new Uint8Array(await file.arrayBuffer()) }
-  }
-  const picked = input as { uri: string; name: string; type?: string }
-  const read = getReadUriBytes()
-  if (!read) throw new Error('readUriBytes not configured for this platform')
-  return { name: picked.name, mime: inferredMime(picked.name, picked.type), bytes: await read(picked.uri) }
-}
 
 export function useFiles() {
   return useQuery({ networkMode: 'always', queryKey: fileKeys.all, queryFn: () => repo.listFiles() })
@@ -45,7 +27,7 @@ export function useUploadFile() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async (input: UploadInput): Promise<FileAsset> => {
-      const { name, mime, bytes } = await toBytes(input)
+      const { name, mime, bytes } = await readUpload(input)
       return repo.createFileFromBytes(name, mime, bytes)
     },
     onSuccess: () => {

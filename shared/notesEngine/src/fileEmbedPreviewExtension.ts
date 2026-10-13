@@ -9,8 +9,9 @@ import { getBlobs } from './local/adapter'
 import type { FileAsset } from './types'
 import { attachmentId, attachmentTarget } from './attachments'
 import type { AttachmentTarget } from './attachments'
+import { attachmentKind, type AttachmentKind } from './attachmentTypes'
 
-// WAB-192 — image / PDF embeds follow Obsidian's live-preview strategy:
+// Image, video and PDF embeds follow Obsidian's live-preview strategy:
 //  • a fresh embed renders at the full text width (height follows the aspect
 //    ratio; PDFs get a default frame height);
 //  • the display size lives in the markdown as `![alt|W](src)` / `|WxH`
@@ -32,6 +33,7 @@ type FileEmbedMatch = {
   height: number | null
   src: string
   openUrl: string | null
+  kind: AttachmentKind
 }
 
 const FILE_EMBED_REGEX = /!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]*)")?\)/g
@@ -62,7 +64,11 @@ function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset
     if (isInsideCodeNode(from, to, state)) continue
     const title = match[3]
     const { label, width, height } = parseEmbedAlt(match[1])
+    const file = files.find(file => file.id === attachmentId(match![2]))
+    const kind = title?.startsWith('open:') ? 'pdf' : (file ? attachmentKind(file.mimeType, file.name) : null)
+      ?? (title === 'video' ? 'video' : attachmentKind('', label) ?? attachmentKind('', match[2]))
     matches.push({
+      kind: kind ?? 'image',
       from,
       to,
       alt: match[1],
@@ -70,7 +76,7 @@ function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset
       width,
       height,
       src: match[2],
-      openUrl: title?.startsWith('open:') ? title.slice('open:'.length) : /\.pdf(?:#|$)/i.test(label) || files.find(file => file.id === attachmentId(match![2]))?.mimeType === 'application/pdf' ? match[2] : null,
+      openUrl: title?.startsWith('open:') ? title.slice('open:'.length) : kind === 'pdf' ? match[2] : null,
     })
   }
   for (const wiki of text.matchAll(/!\[\[(file:[^\]|]+)(?:\|([^\]]*))?\]\]/g)) {
@@ -79,7 +85,7 @@ function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset
     const file = files.find(file => file.id === attachmentId(wiki[1]))
     const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'Attachment')
     const target = file ? attachmentTarget(file, wiki[1].includes('#') ? '#' + wiki[1].split('#')[1] : '') : null
-    matches.push({ from, to, alt: wiki[2] ?? label, label, width, height, src: target?.src ?? wiki[1], openUrl: target?.kind === 'pdf' ? target.src : null })
+    matches.push({ kind: target?.kind ?? attachmentKind('', label) ?? 'image', from, to, alt: wiki[2] ?? label, label, width, height, src: target?.src ?? wiki[1], openUrl: target?.kind === 'pdf' ? target.src : null })
   }
   return matches.sort((a, b) => a.from - b.from)
 }
@@ -107,7 +113,7 @@ function matchAtWidget(view: EditorView, cache: StateField<FileEmbedMatch[]>, do
 }
 
 type ResizeOptions = {
-  /** Images keep their aspect ratio: only the width is written. PDFs persist both. */
+  /** Images and videos keep their aspect ratio: only the width is written. PDFs persist both. */
   keepAspect: boolean
   cache: StateField<FileEmbedMatch[]>
 }
@@ -193,6 +199,12 @@ function addOpenButton(wrapper: HTMLElement, onOpen: () => void): void {
     'position:absolute;top:6px;right:6px;z-index:10;width:26px;height:26px;border-radius:6px;' +
     'border:1px solid #3f3f3f;background:rgba(23,23,23,0.85);color:#d4d4d4;font-size:14px;' +
     'line-height:1;cursor:pointer;opacity:0.75;'
+  // WebKit puts video volume controls in the top corners; keep our expand
+  // button in the caption so it never covers a native playback control.
+  if (wrapper.dataset.embedKind === 'video') {
+    button.style.top = 'auto'; button.style.bottom = '2px'; button.style.right = '24px'
+    button.style.width = button.style.height = '22px'
+  }
   button.addEventListener('mousedown', (e) => {
     e.preventDefault()
     e.stopPropagation()
@@ -265,7 +277,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
     toDOM(view: EditorView): HTMLElement {
       const wrapper = document.createElement('div')
       wrapper.className = 'cm-file-embed'
-      wrapper.dataset.embedKind = this.match.openUrl ? 'pdf' : 'image'
+      wrapper.dataset.embedKind = this.match.kind
       wrapper.style.cssText =
         'display:block;position:relative;margin:4px 0;border-radius:8px;overflow:hidden;' +
         'background:#171717;border:1px solid #262626;box-sizing:border-box;max-width:100%;'
@@ -273,7 +285,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       wrapper.style.width = this.match.width ? `${this.match.width}px` : '100%'
 
       if (options.render) {
-        const rendered = options.render({ kind: this.match.openUrl ? 'pdf' : 'image', src: resolve(this.match.openUrl ?? this.match.src), label: this.match.label.replace(/^📄\s*/, '') })
+        const rendered = options.render({ kind: this.match.kind, src: resolve(this.match.openUrl ?? this.match.src), label: this.match.label.replace(/^📄\s*/, '') })
         this.cleanup = rendered.destroy
         if (this.match.openUrl) rendered.dom.style.height = `${this.match.height ?? DEFAULT_PDF_HEIGHT}px`
         wrapper.append(rendered.dom)
@@ -281,17 +293,18 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
         if (!this.match.openUrl) addOpenButton(wrapper, rendered.open)
         addResizeHandle(view, wrapper, rendered.dom, { keepAspect: !this.match.openUrl, cache: fileEmbedCache })
       } else if (this.match.openUrl) this._buildPdfEmbed(view, wrapper, resolve(this.match.openUrl))
-      else this._buildImageEmbed(view, wrapper, resolve(this.match.src))
+      else this._buildMediaEmbed(view, wrapper, resolve(this.match.src))
       return wrapper
     }
     destroy(): void { this.cleanup?.() }
 
     private _caption(wrapper: HTMLElement): void {
-      if (!this.match.label) return
+      if (!this.match.label && this.match.kind !== 'video') return
       const caption = document.createElement('div')
       caption.className = 'cm-file-embed-caption'
-      caption.textContent = this.match.label
+      caption.textContent = this.match.label || 'Video'
       caption.style.cssText = 'font-size:12px;color:#a3a3a3;padding:4px 8px;border-top:1px solid #262626;'
+      if (this.match.kind === 'video') { caption.style.paddingRight = '56px'; caption.style.minHeight = '28px'; caption.style.boxSizing = 'border-box' }
       wrapper.appendChild(caption)
     }
 
@@ -311,25 +324,30 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       addResizeHandle(view, wrapper, iframe, { keepAspect: false, cache: fileEmbedCache })
     }
 
-    private _buildImageEmbed(view: EditorView, wrapper: HTMLElement, src: string): void {
+    private _buildMediaEmbed(view: EditorView, wrapper: HTMLElement, src: string): void {
       const label = this.match.label
-      const img = document.createElement('img')
-      img.className = 'cm-file-embed-img'
+      const video = this.match.kind === 'video'
+      const img = video ? document.createElement('video') : document.createElement('img')
+      img.className = video ? 'cm-file-embed-video' : 'cm-file-embed-img'
+      if (img instanceof HTMLVideoElement) { img.controls = true; img.playsInline = true; img.preload = 'metadata'; this.cleanup = () => { img.pause(); img.removeAttribute('src'); img.load() } }
       img.src = src
-      img.alt = label
+      if (img instanceof HTMLImageElement) img.alt = label
+      else img.setAttribute('aria-label', label || 'Video')
       img.draggable = false
-      img.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;cursor:zoom-in;'
+      img.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;'
+      if (!video) img.style.cursor = 'zoom-in'
       if (this.match.height) img.style.height = `${this.match.height}px`
       img.onerror = () => {
         wrapper.textContent = `❌ Failed to load: ${label || src}`
       }
       // A click previews the image; it must not place the cursor in the link.
       img.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return
+        if (video || (e as MouseEvent).button !== 0) return
         e.preventDefault()
         e.stopPropagation()
       })
       img.addEventListener('click', (e) => {
+        if (video) return
         e.preventDefault()
         e.stopPropagation()
         openEmbedLightbox({ kind: 'image', src, label })
@@ -337,7 +355,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       wrapper.appendChild(img)
 
       this._caption(wrapper)
-      addOpenButton(wrapper, () => openEmbedLightbox({ kind: 'image', src, label }))
+      addOpenButton(wrapper, () => { if (img instanceof HTMLVideoElement) img.pause(); openEmbedLightbox({ kind: video ? 'video' : 'image', src, label }) })
       addResizeHandle(view, wrapper, img, { keepAspect: true, cache: fileEmbedCache })
     }
 
@@ -347,6 +365,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
 
     eq(other: FileEmbedWidget): boolean {
       return (
+        this.match.kind === other.match.kind &&
         this.match.src === other.match.src &&
         this.match.alt === other.match.alt &&
         this.match.openUrl === other.match.openUrl &&

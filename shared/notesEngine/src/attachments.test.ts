@@ -45,3 +45,13 @@ test('stable references preserve page destinations and reject invalid page/selec
   expect(attachmentPosition('#page=-2&selection=8,2')).toEqual({ page: 1 })
   expect(attachmentMarkdown({ name: 'Report [draft].pdf', mimeType: 'application/pdf', url: 'https://site/api/files/abc/content' })).toContain('open:https://site/api/files/abc/content')
 })
+
+test('video originals reuse the offline cache after a rename', async () => {
+  const bytes = new Uint8Array([0, 0, 0, 32]), file = await createFileFromBytes('clip.mov', 'video/quicktime', bytes)
+  const renamed = await renameFile(file.id, 'Holiday')
+  const target = attachmentTarget(renamed)
+  expect(target.kind).toBe('video')
+  expect(await attachmentBytes(target)).toEqual({ bytes, mime: 'video/quicktime', name: 'Holiday' })
+  expect((await attachmentLocalFile(target)).rel).toBe(`files/${file.id}/original.mov`)
+  expect(blobs.downloadFromUrl).not.toHaveBeenCalled()
+})

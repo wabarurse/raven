@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Images and PDFs imported into notes (v1 AttachmentCatalog). In the
+  // Images, videos and PDFs imported into notes (v1 AttachmentCatalog). In the
   // explorer it is a collapsible section (remembered) whose rows open the
   // file; in the reuse dialog it is the whole list and a row inserts it.
-  import { ChevronDown, ChevronRight, Download, FileImage, FileText, Pencil } from '@lucide/svelte'
+  import { ChevronDown, ChevronRight, Download, FileImage, FileText, Film, Pencil } from '@lucide/svelte'
+  import { attachmentKind } from '@notes-engine/attachmentTypes'
   import { attachmentTarget } from '@notes-engine/attachments'
   import type { FileAsset } from '@notes-engine/types'
   import { shareAttachment } from '@v1/components/attachments/runtime'
@@ -24,10 +25,9 @@
   let collapsed = $state(!oninsert && readString(COLLAPSED_KEY) !== 'false')
   const visible = $derived(
     (files.data ?? [])
-      .filter((file) => (file.mimeType.startsWith('image/') || file.mimeType === 'application/pdf') && file.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+      .filter((file) => attachmentKind(file.mimeType, file.name) && file.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
       .sort((a, b) => a.name.localeCompare(b.name)),
   )
-  const kind = (mimeType: string): 'image' | 'pdf' => (mimeType === 'application/pdf' ? 'pdf' : 'image')
 
   function toggle() {
     collapsed = !collapsed
@@ -61,10 +61,10 @@
   </h3>
   {#if !collapsed}
     {#each visible as file (file.id)}
-      {@const k = kind(file.mimeType)}
+      {@const k = attachmentKind(file.mimeType, file.name)}
       <div class="attachment-file-row" data-kind={k}>
         <button type="button" class="attachment-file-name" title={file.name + ' · ' + Math.ceil(file.sizeBytes / 1024) + ' KB'} aria-label={(oninsert ? 'Insert attachment ' : 'Open attachment ') + file.name} onclick={() => (oninsert ? oninsert(file) : app.openEntity('file', file.id))}>
-          {#if k === 'pdf'}<FileText size={15} class="attachment-icon attachment-icon-pdf" aria-hidden="true" />{:else}<FileImage size={15} class="attachment-icon attachment-icon-image" aria-hidden="true" />{/if}<span>{file.name}</span>
+          {#if k === 'pdf'}<FileText size={15} class="attachment-icon attachment-icon-pdf" aria-hidden="true" />{:else if k === 'video'}<Film size={15} class="attachment-icon attachment-icon-video" aria-hidden="true" />{:else}<FileImage size={15} class="attachment-icon attachment-icon-image" aria-hidden="true" />{/if}<span>{file.name}</span>
         </button>
         {#if !oninsert}
           <RowActions name={file.name} actions={[
@@ -74,7 +74,7 @@
         {/if}
       </div>
     {/each}
-    {#if !visible.length}<p class="knowledge-empty-list">{query ? 'No matching attachments' : 'Photos and PDFs you import appear here.'}</p>{/if}
+    {#if !visible.length}<p class="knowledge-empty-list">{query ? 'No matching attachments' : 'Photos, videos and PDFs you import appear here.'}</p>{/if}
   {/if}
   {#if editing}
     <div class="knowledge-dialog-backdrop">

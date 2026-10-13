@@ -1,8 +1,10 @@
 package files
 
 import (
+	"bytes"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/twozero2/internal/shared"
@@ -103,8 +105,8 @@ func (h *Handler) serveContent(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, max-age=300")
-	_, err = w.Write(data)
-	return err
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+	return nil
 }
 
 func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) error {

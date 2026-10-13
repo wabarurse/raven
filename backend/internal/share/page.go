@@ -75,6 +75,7 @@ th { background: var(--workspace-panel); }
 .footnote { font-size: 13px; color: var(--workspace-muted); }
 .note-reference { color: var(--workspace-accent); }
 .note-reference.is-unresolved { color: var(--workspace-muted); }
+video { max-width: 100%; height: auto; }
 .note-attachment { color: var(--workspace-accent); }
 .share-status { display: flex; justify-content: flex-end; gap: 16px; align-items: center; min-height: 24px; font-size: 11px; color: var(--workspace-muted); padding: 0 14px; border-top: 1px solid var(--workspace-border); }
 .share-empty { max-width: 700px; margin: 0 auto; color: var(--workspace-muted); }
