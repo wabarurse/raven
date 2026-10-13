@@ -32,7 +32,8 @@
 .notes-transclusion .cm-editor { min-height: 0; max-height: 400px; }
 /* Live-preview tables (editableTables.ts): the same look as reading view's
    `.cm-table-widget`; a cell is edited in place and shows its source while focused. */
-.notes-table-widget { overflow-x: auto; margin: 12px 0; }
+/* CodeMirror measures block widgets without margins; keep the spacing inside. */
+.notes-table-widget { overflow-x: auto; padding: 12px 0; }
 .notes-table-widget table { border-collapse: collapse; width: auto; font-size: .95em; }
 .notes-table-widget td, .notes-table-widget th { border: 1px solid var(--notes-border); min-width: 100px; padding: 7px 12px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; outline: 0; cursor: text; }
 .notes-table-widget th { background: var(--notes-panel); font-weight: 600; }
