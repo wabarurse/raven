@@ -45,6 +45,7 @@ class HnoteSync {
     void queryCache.invalidate(syncStatusKey)
     try {
       await push(apiBaseUrl())
+      await hnotesChanged()
       this.failed = false
     } catch (err) {
       console.warn('Handwritten sync failed; will retry', err)
@@ -60,7 +61,7 @@ export const hnoteSync = new HnoteSync()
 const write = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
   new Mutation(async (...args: A) => {
     const result = await fn(...args)
-    void hnotesChanged()
+    await hnotesChanged()
     hnoteSync.kick()
     return result
   })
@@ -88,6 +89,7 @@ export const importPdf = write(async (hnoteId: string, pageImageUrls: string[]) 
 export const addPageImage = write((pageId: string, srcUrl: string, geom: { x: number; y: number; width: number; height: number; rotation?: number }) => repo.addPageImage(pageId, srcUrl, geom))
 // Transform events fire on gesture end, so refetching never fights an in-flight gesture.
 export const updatePageImage = write((imageId: string, body: Partial<Pick<HnotePageImage, 'x' | 'y' | 'width' | 'height' | 'rotation'>>) => repo.updatePageImage(imageId, body))
+export const restorePageImages = write(repo.restorePageImages)
 export const deletePageImage = write((imageId: string) => repo.deletePageImage(imageId))
 export const duplicatePages = write((hnoteId: string, pageIds: string[]) => repo.duplicatePages(hnoteId, pageIds))
 export const movePages = write((pageIds: string[], targetHnoteId: string) => repo.movePages(pageIds, targetHnoteId))

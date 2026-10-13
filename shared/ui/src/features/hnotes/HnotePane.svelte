@@ -3,6 +3,7 @@
   // single writer): title row with "Link…", the page previews in position
   // order, a status bar.
   import { Link2, PenLine } from '@lucide/svelte'
+  import PagePreview from './PagePreview.svelte'
   import LinkPicker from '../../components/LinkPicker.svelte'
   import { useHnotePages, useHnote, useHnotes } from '../../lib/data.svelte'
   import { errorMessage } from '../../lib/query.svelte'
@@ -25,6 +26,8 @@
   <div class="knowledge-hnote-pages" data-testid="hnote-pages">
     {#if pages.isError}
       <p class="knowledge-empty-list" role="alert">{errorMessage(pages.error, 'Could not load pages.')}</p>
+      <button type="button" class="knowledge-button" onclick={() => pages.refetch()}>Try again</button>
+    {:else if pages.isLoading}<p class="knowledge-empty-list" role="status">Loading pages…</p>
     {:else if pages.isSuccess && sortedPages.length === 0}
       <div class="knowledge-empty">
         <PenLine size={40} strokeWidth={1} />
@@ -33,11 +36,9 @@
       </div>
     {/if}
     {#each sortedPages as page (page.id)}
-      {#if page.previewUrl}
-        <img src={page.previewUrl} alt={`Page ${page.position + 1}`} />
-      {:else}
-        <div class="knowledge-hnote-placeholder">Page {page.position + 1} — no preview yet</div>
-      {/if}
+      {#key page.previewUrl ?? page.backgroundUrl}
+        <PagePreview url={page.previewUrl ?? page.backgroundUrl} number={page.position + 1} />
+      {/key}
     {/each}
   </div>
   <footer class="knowledge-status">

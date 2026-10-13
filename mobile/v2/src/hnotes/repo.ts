@@ -116,7 +116,12 @@ export async function updateHnote(id: string, body: { title?: string | null; is_
     args.push(body.is_pinned ? 1 : 0)
   }
   if (sets.length === 0) return getHnote(id)
-  await sql().run(`UPDATE hnotes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, [...args, now(), id])
+  await sql().tx(async (tx) => {
+    await tx.run(`UPDATE hnotes SET ${sets.join(', ')}, updated_at = ?, dirty = 1 WHERE id = ?`, [...args, now(), id])
+    if ('is_pinned' in body) await tx.run(
+      `INSERT INTO hnote_bookmarks (hnote_id, value) SELECT id, ? FROM hnotes WHERE id = ?
+       ON CONFLICT(hnote_id) DO UPDATE SET value = excluded.value, revision = revision + 1`, [body.is_pinned ? 1 : 0, id])
+  })
   return getHnote(id)
 }
 
@@ -291,8 +296,33 @@ export async function deletePageImage(imageId: string): Promise<void> {
       [imageId, row.hnote_id, row.hnote_page_id, now()],
     )
   })
-  await blobs().remove(row.image_path)
+  // Retain immutable bytes for session undo; deleting the page/notebook removes them.
   await touchPage(row.hnote_page_id)
+}
+
+/** Restore media from native undo. Deleted image bytes remain in this page's
+ * directory, and are uploaded again if a previous deletion already synced. */
+export async function restorePageImages(pageId: string, images: Pick<HnotePageImage, 'id' | 'x' | 'y' | 'width' | 'height' | 'rotation'>[]): Promise<void> {
+  const page = await getPageRow(pageId)
+  if (!page) return
+  const before = await sql().all<ImageRow>('SELECT * FROM hnote_page_images WHERE hnote_page_id = ?', [pageId])
+  const ids = new Set(images.map((image) => image.id))
+  const ts = now()
+  await sql().tx(async (tx) => {
+    for (const image of before) if (!ids.has(image.id)) {
+      await tx.run('DELETE FROM hnote_page_images WHERE id = ?', [image.id])
+      await tx.run("INSERT OR REPLACE INTO tombstones (entity, id, hnote_id, page_id, deleted_at) VALUES ('image', ?, ?, ?, ?)", [image.id, page.hnote_id, pageId, ts])
+    }
+    for (const image of images) {
+      await tx.run("DELETE FROM tombstones WHERE entity = 'image' AND id = ?", [image.id])
+      await tx.run(`INSERT INTO hnote_page_images (id, hnote_page_id, image_path, x, y, width, height, rotation, created_at, updated_at, dirty, image_dirty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
+        ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height,
+          rotation = excluded.rotation, updated_at = excluded.updated_at, dirty = 1, image_dirty = 1`,
+        [image.id, pageId, imageRel(page.hnote_id, pageId, image.id), image.x, image.y, image.width, image.height, image.rotation, ts, ts])
+    }
+  })
+  await touchPage(pageId)
 }
 
 const touchPage = (pageId: string) => sql().run('UPDATE hnote_pages SET updated_at = ? WHERE id = ?', [now(), pageId])

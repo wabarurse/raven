@@ -19,6 +19,8 @@ import UIKit
 /// automatically, with no manual bookkeeping required.
 @available(iOS 14.0, *)
 public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
+  let onImagesRestored = EventDispatcher()
+  let onHistoryChanged = EventDispatcher()
   private let scrollView = UIScrollView()
   private let contentView = UIView()
 
@@ -870,6 +872,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setTool(currentTool)
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
+        pageView.onImagesRestored = { [weak self] images in self?.onImagesRestored(["pageId": page.id, "images": images]) }
+        pageView.onHistoryChanged = { [weak self] undo, redo in self?.onHistoryChanged(["pageId": page.id, "canUndo": undo, "canRedo": redo]) }
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
         }
@@ -897,6 +901,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePageLongPress(_:)))
         longPress.numberOfTouchesRequired = 2
+      longPress.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
         pageView.addGestureRecognizer(longPress)
 
         contentView.addSubview(pageView)

@@ -9,10 +9,12 @@
   import { webUrl } from '../lib/files'
   import { PAGE_TEMPLATES } from '../hnotes/constants'
   import { createPage, deletePages, duplicatePages, movePages } from '../hnotes/data.svelte'
+  import { listPages } from '../hnotes/repo'
   import { sharePagesAsPdf } from '../hnotes/files'
   import type { HnotePage } from '../hnotes/types'
 
-  let { hnoteId, pages, activePageTemplate = 'blank', onclose, onjump }: {
+  let { hnoteId, pages, activePageTemplate = 'blank', onclose, onjump, beforeAction = async () => {} }: {
+    beforeAction?: () => Promise<void>
     hnoteId: string
     pages: HnotePage[]
     /** Template of the page currently in view — the default for "+ Add". */
@@ -75,25 +77,25 @@
     const template = index === 0 ? activePageTemplate : PAGE_TEMPLATES[index - 1]?.value
     if (template) createPage.mutate(hnoteId, template)
   }
-  function duplicate() {
+  async function duplicate() {
     if (!selected.size) return
-    duplicatePages.mutate(hnoteId, [...selected])
+    try { await beforeAction(); await duplicatePages.run(hnoteId, [...selected]) } catch { return }
     reset()
   }
-  function moveTo(targetId: string) {
-    movePages.mutate([...selected], targetId)
+  async function moveTo(targetId: string) {
+    try { await beforeAction(); await movePages.run([...selected], targetId) } catch { return }
     reset()
   }
   async function exportSelected() {
     const chosen = sorted.filter((p) => selected.has(p.id))
     if (!chosen.length) return
     exporting = true
-    try { await sharePagesAsPdf(chosen, `hnote_${hnoteId}_pages.pdf`) } catch (err) { console.warn('Export pages failed', err); toast.error('Export failed — could not export the selected pages.') } finally { exporting = false }
+    try { await beforeAction(); const latest = (await listPages(hnoteId)).filter((p) => selected.has(p.id)); await sharePagesAsPdf(latest, `hnote_${hnoteId}_pages.pdf`) } catch (err) { console.warn('Export pages failed', err); toast.error('Export failed — could not export the selected pages.') } finally { exporting = false }
   }
   async function remove() {
     if (!selected.size) return
     if (!(await confirmDestructive('Delete Pages', `Delete ${selected.size} page(s)? This cannot be undone.`, 'Delete'))) return
-    deletePages.mutate([...selected])
+    try { await beforeAction(); await deletePages.run([...selected]) } catch { return }
     reset()
   }
 </script>

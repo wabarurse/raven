@@ -75,10 +75,10 @@ function tempFile(name: string, body: string): string {
   return pathToFileURL(path).href
 }
 
-test('migrations reach v3 and are idempotent, so an Expo-era hnotes.db opens as-is', async () => {
-  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+test('migrations reach v4 and are idempotent, so an Expo-era hnotes.db opens as-is', async () => {
+  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
   await migrateHnotes()
-  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
   expect(db.prepare("SELECT name FROM pragma_table_info('hnote_pages') WHERE name = 'template'").get()).toBeTruthy()
 })
 
@@ -174,6 +174,7 @@ test('push uploads dirty blobs, then one full manifest, and clears only what it 
   await repo.deletePage(gone.id)
   const posted: { url: string; body: string }[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/api/hnotes')) return new Response(JSON.stringify({ data: [] }))
     posted.push({ url, body: String(init.body) })
     return new Response(JSON.stringify({ data: { serverTime: '2026-09-19T00:00:00Z' } }), { status: 200 })
   })
@@ -220,4 +221,45 @@ test('hydrate imports the server snapshot once, blobs before rows, clean and ski
   expect(db.prepare("SELECT dirty, drawing_dirty FROM hnote_pages WHERE id = 'p1'").get()).toEqual({ dirty: 0, drawing_dirty: 0 })
   vi.stubGlobal('fetch', async () => { throw new Error('must not refetch') })
   expect(await hydrate('http://api')).toBe(true)
+})
+
+
+test('bookmarks pull from desktop, explicit offline edits win, and mid-flight edits stay pending', async () => {
+  const hnote = await repo.createHnote({ title: 'Shared metadata' })
+  const posted: boolean[] = []
+  let remote = true
+  let editDuringPatch = false
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const value = JSON.parse(String(init.body)).is_pinned as boolean
+      posted.push(value); remote = value
+      if (editDuringPatch) { editDuringPatch = false; await repo.updateHnote(hnote.id, { is_pinned: true }) }
+      return new Response(JSON.stringify({ data: {} }))
+    }
+    return new Response(JSON.stringify({ data: url.endsWith('/api/hnotes') ? [{ id: hnote.id, isPinned: remote }] : { serverTime: 'now' } }))
+  })
+  await push('http://api')
+  expect((await repo.getHnote(hnote.id))?.isPinned).toBe(true)
+  await repo.updateHnote(hnote.id, { is_pinned: false })
+  editDuringPatch = true
+  await push('http://api')
+  expect(posted).toEqual([false])
+  expect((await repo.getHnote(hnote.id))?.isPinned).toBe(true)
+  expect(await countPendingChanges()).toBeGreaterThan(0)
+  await push('http://api')
+  expect(posted).toEqual([false, true])
+  expect(await countPendingChanges()).toBe(0)
+})
+
+test('deleted media can be restored by undo with its bytes and cleared tombstone', async () => {
+  const hnote = await repo.createHnote({ title: 'Media' })
+  const page = await repo.createPage(hnote.id)
+  const image = (await repo.addPageImage(page.id, tempFile('image.png', 'pixels'), { x: 0.1, y: 0.2, width: 0.3, height: 0.4 }))!
+  await repo.deletePageImage(image.id)
+  await repo.restorePageImages(page.id, [image])
+  const restored = (await repo.listPages(hnote.id))[0].images[0]
+  expect(restored).toMatchObject({ id: image.id, x: image.x, y: image.y, width: image.width, height: image.height })
+  expect(readFileSync(fromUrl(restored.url), 'utf8')).toBe('pixels')
+  expect(db.prepare('SELECT * FROM tombstones WHERE id = ?').get(image.id)).toBeUndefined()
+  expect(db.prepare('SELECT image_dirty FROM hnote_page_images WHERE id = ?').get(image.id)).toEqual({ image_dirty: 1 })
 })

@@ -19,8 +19,11 @@
   import { onAppState } from '../lib/device.svelte'
   import { nav } from '../lib/nav.svelte'
   import { SCREEN_MS } from '../lib/screenTransition'
+  import { PageSaveQueue } from '../../../../shared/hnoteEngine/src/saveQueue'
+  import { readString, writeString } from '@ui/lib/storage'
+  import { listPages } from '../hnotes/repo'
   import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
-  import { addPageImage, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, setPageTemplate, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
+  import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, setPageTemplate, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
   import { fileToTemp, imageSize, sharePagesAsPdf } from '../hnotes/files'
 
   let { id }: { id: string } = $props()
@@ -30,11 +33,12 @@
   const canvas = hnoteCanvas()
   const native = twozeroNative()
   let tool = $state<HnoteCanvasTool>('pen')
-  let color = $state(COLORS[0].hex)
-  let strokeWidth = $state(STROKE_WIDTHS[1].value)
+  let color = $state(readString('twozero.hnotes.color') ?? COLORS[0].hex)
+  let strokeWidth = $state(Number(readString('twozero.hnotes.strokeWidth')) || STROKE_WIDTHS[1].value)
   let activePageId = $state<string | null>(null)
   let activePageIndex = $state(0)
-  let saving = $state(new Set<string>())
+  let histories = $state<Record<string, { canUndo: boolean; canRedo: boolean }>>({})
+  let saving = $state(false)
   let saveError = $state<string | null>(null)
   let editingTitle = $state(false)
   let titleDraft = $state('')
@@ -46,7 +50,17 @@
   let mounted = $state(false)
   let requestedFirstPage = false
   let creatingOverscrollPage = false
-  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const saves = new PageSaveQueue(savePage, LOCAL_SAVE_DEBOUNCE_MS, (pending) => (saving = pending), () => {
+    saveError = 'Save failed — tap Retry to save your changes.'
+  })
+  let canvasReady: Promise<void> = Promise.resolve()
+  const pendingEdits = new Set<Promise<unknown>>()
+  function edit(task: Promise<unknown>) {
+    pendingEdits.add(task)
+    void task.catch(() => { saveError = 'Could not save the last edit. Please try it again.' }).finally(() => pendingEdits.delete(task))
+  }
+  const composites = new Map<string, string>()
+  $effect(() => { writeString('twozero.hnotes.color', color); writeString('twozero.hnotes.strokeWidth', String(strokeWidth)) })
   const title = $derived(hnote.data?.title ?? 'Untitled')
 
   // JSON-plain copies: the Capacitor bridge can't carry Svelte state proxies.
@@ -78,7 +92,7 @@
     if (!pages.isSuccess) return
     const list = pages.data ?? []
     if (list.length === 0 && !requestedFirstPage) { requestedFirstPage = true; createPage.mutate(id, 'blank') }
-    if (activePageId === null && list.length) activePageId = list[0].id
+    if (list.length && !list.some((p) => p.id === activePageId)) { activePageIndex = Math.min(activePageIndex, list.length - 1); activePageId = list[activePageIndex].id }
   })
 
   // Mount once pages exist and the host has its size; afterwards push prop changes.
@@ -87,8 +101,16 @@
     if (!host || !pages.isSuccess) return
     if (!mounted) {
       mounted = true
-      void canvas.mount(plain({ rect: rect(), ...props, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
-    } else void canvas.update(plain(props))
+      canvasReady = canvas.mount(plain({ rect: rect(), ...props, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
+    } else canvasReady = canvasReady.then(() => canvas.update(plain(props)))
+    // Ink, template and media must all reach desktop through a fresh composite.
+    for (const page of groundPages) {
+      const signature = JSON.stringify([page.template, page.backgroundUrl, page.images])
+      const previous = composites.get(page.id)
+      composites.set(page.id, signature)
+      if ((previous !== undefined && previous !== signature) || (previous === undefined && !(pages.data ?? []).find((p) => p.id === page.id)?.previewUrl)) saves.schedule(page.id)
+    }
+    for (const pageId of composites.keys()) if (!groundPages.some((p) => p.id === pageId)) { composites.delete(pageId); saves.forget(pageId) }
   })
   $effect(() => { if (mounted) void canvas.update({ hidden }) })
 
@@ -102,56 +124,64 @@
     // mid-transform. Place the native view again once the push has settled.
     const settled = setTimeout(relayout, SCREEN_MS + 20)
     listeners = [
+      canvas.addListener('historyChanged', ({ pageId, canUndo, canRedo }) => { histories = { ...histories, [pageId]: { canUndo, canRedo } } }),
+      canvas.addListener('imagesRestored', ({ pageId, images }) => edit(restorePageImages.run(pageId, images))),
       canvas.addListener('drawingChanged', ({ pageId }) => scheduleSave(pageId)),
       canvas.addListener('activePageChange', ({ index }) => activePageChange(index)),
       canvas.addListener('requestCreatePage', () => overscrollCreatePage()),
       canvas.addListener('requestPenTool', () => (tool = 'pen')),
       canvas.addListener('pageLongPress', ({ pageId }) => void removePage(pageId)),
-      canvas.addListener('imageTransformChanged', ({ imageId, x, y, width, height, rotation }) => updatePageImage.mutate(imageId, { x, y, width, height, rotation })),
+      canvas.addListener('imageTransformChanged', ({ imageId, x, y, width, height, rotation }) => edit(updatePageImage.run(imageId, { x, y, width, height, rotation }))),
       canvas.addListener('selectionScreenshot', ({ path }) => void shareScreenshot(path)),
-      canvas.addListener('imageDeleteRequested', ({ imageId }) => deletePageImage.mutate(imageId)),
+      canvas.addListener('imageDeleteRequested', ({ imageId }) => edit(deletePageImage.run(imageId))),
       canvas.addListener('pasteImage', ({ pageId, path, aspectRatio, x, y }) => {
         const width = DEFAULT_IMAGE_WIDTH_FRACTION, height = width * PAGE_ASPECT_RATIO * aspectRatio
-        addPageImage.run(pageId, path, { x: x - width / 2, y: y - height / 2, width, height }).catch((err) => console.error('Paste image failed', err))
+        edit(addPageImage.run(pageId, path, { x: x - width / 2, y: y - height / 2, width, height }))
       }),
     ]
     // Backgrounding doesn't leave this screen; flush so debounced saves aren't lost.
-    const offLifecycle = onAppState((active) => { if (!active) void flushAll() })
+    const offLifecycle = onAppState((active) => { if (!active) void flushAll().catch(() => {}) })
     return () => { clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
   })
   onDestroy(() => {
     for (const l of listeners) void l.then((h) => h.remove())
     // Flush pending saves (they export from the live canvas), then take it down.
-    void flushAll().finally(() => canvas.unmount())
+    void flushAll().catch(() => flushAll()).catch((err) => console.error('Could not save notebook on exit', err)).finally(() => canvas.unmount())
   })
 
   // ── saving ────────────────────────────────────────────────────────────
   async function savePage(pageId: string) {
-    saving = new Set(saving).add(pageId)
-    saveError = null
+    await canvasReady
+    // Unique names + serial page saves prevent an older export consuming a
+    // newer export's file while the native encoder finishes asynchronously.
+    const version = crypto.randomUUID()
+    const drawingTmp = cacheUrl(`hnote_${id}_page_${pageId}_${version}_drawing.bin`)
+    const previewTmp = cacheUrl(`hnote_${id}_page_${pageId}_${version}_preview.png`)
     try {
-      // Native exports straight to temp files; the repo moves them into the blob store.
-      const drawingTmp = cacheUrl(`hnote_${id}_page_${pageId}_drawing.bin`)
-      const previewTmp = cacheUrl(`hnote_${id}_page_${pageId}_preview.png`)
-      await Promise.all([canvas.exportDrawingToFile({ pageId, path: drawingTmp }), canvas.exportPreviewToFile({ pageId, scale: 2, path: previewTmp })])
+      const exports = await Promise.allSettled([canvas.exportDrawingToFile({ pageId, path: drawingTmp }), canvas.exportPreviewToFile({ pageId, scale: 2, path: previewTmp })])
+      for (const result of exports) if (result.status === 'rejected') throw result.reason
       await savePageDrawing.run(pageId, drawingTmp, previewTmp)
-    } catch (err) {
-      console.error('Auto-save failed', err)
-      saveError = 'Save failed — will retry on next change'
+      saveError = null
     } finally {
-      const next = new Set(saving)
-      next.delete(pageId)
-      saving = next
+      await Promise.all([drawingTmp, previewTmp].map((url) => native.fileRemove({ url }).catch(() => {})))
     }
   }
-  function scheduleSave(pageId: string) {
-    clearTimeout(timers.get(pageId))
-    timers.set(pageId, setTimeout(() => { timers.delete(pageId); void savePage(pageId) }, LOCAL_SAVE_DEBOUNCE_MS))
+  const scheduleSave = (pageId: string) => saves.schedule(pageId)
+  async function flushAll(): Promise<void> {
+    try {
+      while (pendingEdits.size) {
+        const results = await Promise.allSettled([...pendingEdits])
+        for (const result of results) if (result.status === 'rejected') throw result.reason
+      }
+      await tick()
+      await canvasReady
+      await saves.flush()
+      saveError = null
+    }
+    catch (err) { saveError = 'Save failed — tap Retry to save your changes.'; throw err }
   }
-  function flushAll(): Promise<unknown> {
-    const pending = [...timers.keys()]
-    for (const pageId of pending) { clearTimeout(timers.get(pageId)); timers.delete(pageId) }
-    return Promise.all(pending.map(savePage))
+  async function leave() {
+    try { await flushAll(); nav.back() } catch { /* keep the canvas available for retry */ }
   }
 
   function activePageChange(index: number) {
@@ -159,11 +189,7 @@
     const next = list[index]?.id
     if (!next) return
     // Flush any pending save for the page we're leaving.
-    if (activePageId && activePageId !== next && timers.has(activePageId)) {
-      clearTimeout(timers.get(activePageId))
-      timers.delete(activePageId)
-      void savePage(activePageId)
-    }
+    if (activePageId && activePageId !== next) void saves.flushPage(activePageId).catch(() => { saveError = 'Save failed — tap Retry to save your changes.' })
     activePageIndex = index
     activePageId = next
   }
@@ -222,7 +248,7 @@
     try {
       // Previews are what the PDF renders — persist any pending edits first.
       await flushAll()
-      await sharePagesAsPdf(list, `${hnote.data?.title ?? 'hnote'}_${id}.pdf`)
+      await sharePagesAsPdf(await listPages(id), `${hnote.data?.title ?? 'hnote'}_${id}.pdf`)
     } catch (err) {
       console.warn('Export PDF failed', err)
       toast.error('Export failed — could not export this document.')
@@ -237,7 +263,13 @@
 
   async function removePage(pageId: string) {
     notify('warning')
-    if (await confirmDestructive('Delete Page', 'Delete this page? This cannot be undone.', 'Delete')) deletePage.mutate(pageId)
+    if (await confirmDestructive('Delete Page', 'Delete this page? This cannot be undone.', 'Delete')) {
+      try { await flushAll(); await deletePage.run(pageId); saves.forget(pageId) } catch { /* keep unsaved content */ }
+    }
+  }
+
+  async function openPages() {
+    try { await flushAll(); managing = true } catch { /* show the save error */ }
   }
 
   async function more() {
@@ -245,7 +277,7 @@
     if (index === 0) pdfInput?.click()
     else if (index === 1) imageInput?.click()
     else if (index === 2) void pickTemplate()
-    else if (index === 3) managing = true
+    else if (index === 3) void openPages()
     else if (index === 4) void exportPdf()
   }
 
@@ -254,12 +286,12 @@
     const pageId = activePageId
     const index = await actionSheet.choose('Page Template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
     const template = PAGE_TEMPLATES[index]
-    if (template) setPageTemplate.mutate(pageId, template.value)
+    if (template) edit(setPageTemplate.run(pageId, template.value))
   }
 
   function commitTitle() {
     editingTitle = false
-    updateHnote.mutate(id, { title: titleDraft.trim() || null })
+    edit(updateHnote.run(id, { title: titleDraft.trim() || null }))
   }
   let titleInput: HTMLInputElement | undefined = $state()
   $effect(() => { if (editingTitle) void tick().then(() => titleInput?.focus()) })
@@ -283,15 +315,15 @@
 
 <div class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
-    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />Handwritten</button>
+    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => void leave()}><ChevronLeft size={20} />Handwritten</button>
     {#if editingTitle}
       <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
     {:else}
       <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
     {/if}
-    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving.size ? 'Saving…' : 'Saved'}</span>
+    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving ? 'Saving…' : 'Saved'}</span>
   </header>
-  {#if saveError}<p role="alert" class="mobile-error">{saveError}</p>{/if}
+  {#if saveError}<p role="alert" class="mobile-error">{saveError} <button type="button" onclick={() => void flushAll().catch(() => {})}>Retry</button></p>{/if}
   <div class="mobile-hnote-toolbar">
     <div class="mobile-hnote-row">
       {#each [['pen', 'Pen', Pen], ['eraser', 'Eraser', Eraser], ['lasso', 'Lasso', Lasso]] as const as [value, label, Icon] (value)}
@@ -307,10 +339,10 @@
         <span style="width: {stroke.value + 4}px; height: {stroke.value + 4}px"></span><small>{stroke.label[0]}</small>
       </button>
       <span class="mobile-grow"></span>
-      <button type="button" class="mobile-tool" aria-label="Undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
-      <button type="button" class="mobile-tool" aria-label="Redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="Undo" title="Undo (two-finger double-tap)" disabled={!activePageId || !histories[activePageId]?.canUndo} onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="Redo" disabled={!activePageId || !histories[activePageId]?.canRedo} onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
       {#if pageCount}
-        <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
+        <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); void openPages() }}>{activePageIndex + 1}/{pageCount}</button>
       {/if}
       <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
     </div>
@@ -326,6 +358,7 @@
     hnoteId={id}
     pages={pages.data ?? []}
     activePageTemplate={(pages.data ?? []).find((p) => p.id === activePageId)?.template ?? 'blank'}
+    beforeAction={flushAll}
     onclose={() => (managing = false)}
     onjump={(index) => void canvas.scrollToPage({ index, animated: true })}
   />

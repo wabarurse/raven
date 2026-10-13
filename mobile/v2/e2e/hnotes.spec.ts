@@ -23,7 +23,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   app = await launch()
   const { page } = app
   await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await expect(page.getByText('No handwritten notes yet.')).toBeVisible()
+  await expect(page.getByText('No handwritten notes yet. Tap + to start one.')).toBeVisible()
   // No manual Sync button: handwritten notes sync on their own.
   await expect(page.getByRole('button', { name: /Sync/ })).toHaveCount(0)
   await page.getByRole('button', { name: '+ New', exact: true }).click()
@@ -53,6 +53,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await expect.poll(async () => (await app.canvas()).props).toMatchObject({ tool: 'eraser', color: '#E11D2E', strokeWidth: 10 })
   await app.canvasEmit('requestPenTool', {})
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await app.canvasEmit('historyChanged', { pageId: first.id, canUndo: true, canRedo: false })
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(async () => (await app.canvas()).calls.filter(([name]) => name === 'undo')).toEqual([['undo', { pageId: first.id }]])
 
@@ -116,7 +117,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   // Leaving flushes and takes the native view down.
   await page.getByRole('button', { name: 'Back to handwritten notes' }).click()
   await expect.poll(async () => (await app.canvas()).unmounts).toBe(1)
-  await expect(page.getByRole('button', { name: 'Sketchbook' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sketchbook', exact: true })).toBeVisible()
   expect(app.errors).toEqual([])
 })
 
@@ -194,7 +195,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   app = await launch({ api: ({ url }) => (url.startsWith('/api/hnotes/sync/snapshot') ? snapshot : url.startsWith('/api/hnotes/sync/push') ? { serverTime: '2026-09-19T12:00:00Z' } : undefined) })
   const { page } = app
   await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'From the iPad' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'From the iPad', exact: true })).toBeVisible()
   expect(hnoteRows(app, "SELECT dirty FROM hnotes WHERE id = 'server-hnote'")).toEqual([{ dirty: 0 }])
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
   await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
@@ -228,9 +229,85 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
     await new Promise((r) => setTimeout(r, 650))
     fire('touchend')
   })
-  await page.getByRole('dialog', { name: 'From the iPad' }).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
   await page.getByRole('dialog', { name: 'Delete Notebook' }).getByRole('button', { name: 'Delete' }).click()
-  await expect(page.getByRole('button', { name: 'From the iPad' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'From the iPad', exact: true })).toHaveCount(0)
   expect(hnoteRows(app, "SELECT entity FROM tombstones WHERE id = 'server-hnote'")).toEqual([{ entity: 'hnote' }])
+  expect(app.errors).toEqual([])
+})
+
+
+test('shared library keeps notebook bookmarks/search separate, and media undo persists', async () => {
+  app = await launch()
+  const p = app.page
+  await p.getByRole('button', { name: 'Handwritten', exact: true }).click()
+  await p.getByRole('button', { name: '+ New', exact: true }).click()
+  await expect(p.getByTestId('hnote-title')).toBeVisible()
+  const [hnote] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnotes')
+  await expect.poll(() => pages(hnote.id).length).toBe(1)
+  const [first] = pages(hnote.id)
+  await expect(p.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+  const chooser = p.waitForEvent('filechooser')
+  await more(p, 'Add image')
+  await (await chooser).setFiles(fixture('attachment.png'))
+  await expect.poll(async () => (await app.canvas()).props.pages[0].images.length).toBe(1)
+  const image = (await app.canvas()).props.pages[0].images[0]
+  await app.canvasEmit('imageDeleteRequested', { pageId: first.id, imageId: image.id })
+  await expect.poll(() => hnoteRows(app, 'SELECT id FROM hnote_page_images').length).toBe(0)
+  await app.canvasEmit('imagesRestored', { pageId: first.id, images: [image] })
+  await expect.poll(() => hnoteRows(app, 'SELECT id FROM hnote_page_images')).toEqual([{ id: image.id }])
+  await app.canvasEmit('drawingChanged', { pageId: first.id })
+  // Export immediately: it must await the queued save and use refreshed URLs.
+  await more(p, 'Export PDF')
+  await expect.poll(() => app.native.shared.length).toBe(1)
+  expect(pages(hnote.id)[0].preview_path).not.toBeNull()
+  await p.getByRole('button', { name: 'Back to handwritten notes' }).click()
+  const list = p.getByRole('complementary', { name: 'Handwritten notes' })
+  await list.locator('.knowledge-file-row').evaluate(async (row) => {
+    const event = new Event('touchstart', { bubbles: true })
+    Object.defineProperty(event, 'touches', { value: [{ clientX: 50, clientY: 50 }] })
+    row.dispatchEvent(event)
+    await new Promise((resolve) => setTimeout(resolve, 650))
+    row.dispatchEvent(new Event('touchend', { bubbles: true }))
+  })
+  await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).click()
+  await list.getByRole('button', { name: 'Bookmarks', exact: true }).click()
+  await expect(list.locator('.knowledge-file-row')).toHaveCount(1)
+  await list.getByRole('button', { name: 'Search handwritten notes', exact: true }).click()
+  await list.getByRole('searchbox').fill('does not exist')
+  await expect(list.locator('.knowledge-file-row')).toHaveCount(0)
+  await list.getByRole('searchbox').fill('new hnote')
+  await expect(list.locator('.knowledge-file-row')).toHaveCount(1)
+  await p.screenshot({ path: 'test-results/hnotes-mobile.png' })
+  expect(app.errors).toEqual([])
+})
+
+
+test('iPad layout keeps tools reachable and the native canvas aligned after rotation', async () => {
+  app = await launch()
+  const p = app.page
+  await p.setViewportSize({ width: 834, height: 1194 })
+  await p.getByRole('button', { name: 'Handwritten', exact: true }).click()
+  await p.getByRole('button', { name: '+ New', exact: true }).click()
+  await expect(p.getByTestId('hnote-title')).toBeVisible()
+  for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
+    await p.setViewportSize(viewport)
+    for (const tool of ['Pen', 'Eraser', 'Lasso', 'Undo', 'Redo']) {
+      const button = p.getByRole('button', { name: tool, exact: true })
+      await expect(button).toBeInViewport({ ratio: 1 })
+      const rect = (await button.boundingBox())!
+      expect(rect.x).toBeGreaterThanOrEqual(0)
+      expect(rect.x + rect.width).toBeLessThanOrEqual(viewport.width)
+    }
+    await expect.poll(async () => {
+      const box = (await p.getByTestId('hnote-canvas').boundingBox())!
+      const actual = (await app.canvas()).props.rect
+      return Math.abs(box.x - actual.x) + Math.abs(box.y - actual.y) + Math.abs(box.width - actual.width) + Math.abs(box.height - actual.height)
+    }).toBeLessThan(1)
+    expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+    await p.screenshot({ path: `test-results/hnotes-ipad-${viewport.width}.png` })
+  }
+  await more(p, 'Pages')
+  await expect(p.getByRole('dialog', { name: 'Pages', exact: true })).toBeVisible()
   expect(app.errors).toEqual([])
 })

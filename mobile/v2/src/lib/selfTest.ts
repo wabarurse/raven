@@ -67,11 +67,16 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
   await check('hnote store migrated + transaction', async () => {
     const { sql } = hnoteStore()
     const version = (await sql.get<{ user_version: number }>('PRAGMA user_version'))?.user_version
-    expect(version === 3, 'user_version ' + version)
+    expect(version === 4, 'user_version ' + version)
     await sql.tx(async (tx) => { await tx.run("INSERT INTO sync_state (key, value) VALUES ('self-test', '1') ON CONFLICT(key) DO UPDATE SET value = '1'") }).catch(() => {})
     await sql.tx(async (tx) => { await tx.run("UPDATE sync_state SET value = '2' WHERE key = 'self-test'"); throw new Error('rollback') }).catch(() => {})
     const row = await sql.get<{ value: string }>("SELECT value FROM sync_state WHERE key = 'self-test'")
     expect(row?.value === '1', 'rollback lost: ' + JSON.stringify(row))
+  })
+  await check('PencilKit ink, object eraser, lasso, media, undo and preview', async () => {
+    const result = await canvas.testCore()
+    expect(result.checks.length >= 10, 'native checks missing')
+    return result.checks.join('; ')
   })
   await check('PencilKit canvas: mount, export, save, compose PDF', async () => {
     const hnote = await repo.createHnote({ title: 'Self-test' })

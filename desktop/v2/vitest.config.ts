@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { DEDUPE } from '../../shared/ui/vite.ts'
@@ -9,7 +11,7 @@ import { aliases } from './vite.config.ts'
 export default defineConfig({
   plugins: [svelte()],
   resolve: { alias: aliases, dedupe: DEDUPE, conditions: ['browser'] },
-  server: { fs: { allow: ['../..'] } },
+  server: { fs: { allow: [resolve(import.meta.dirname, '../..'), realpathSync(resolve(import.meta.dirname, 'node_modules'))] } },
   test: {
     environment: 'jsdom',
     dir: '../..',

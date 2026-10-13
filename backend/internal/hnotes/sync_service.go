@@ -166,6 +166,8 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 	applied := SyncApplied{}
 
 	// Parents before children: hnotes → pages → images.
+	// Existing bookmarks are changed only by explicit PATCH metadata writes;
+	// a stale full-state ink manifest must never undo a desktop bookmark.
 	for _, h := range req.Hnotes {
 		// Re-pushing revives a server-side soft-deleted hnote — correct for a
 		// single-writer device that still has it.
@@ -174,7 +176,6 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 			VALUES ($1, COALESCE($2, (SELECT title FROM hnotes WHERE id = $1), ''), $3, $4, $5, $6)
 			ON CONFLICT (id) DO UPDATE SET
 				title = EXCLUDED.title,
-				is_pinned = EXCLUDED.is_pinned,
 				preview_key = EXCLUDED.preview_key,
 				deleted_at = NULL`,
 			h.ID, h.Title, h.IsPinned, hnoteCoverKey(h, req.Pages), h.CreatedAt, h.UpdatedAt,
