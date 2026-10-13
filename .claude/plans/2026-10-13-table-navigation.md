@@ -14,7 +14,7 @@ gotchas:
 
 ## Evidence and scope
 
-The requested Computer Use comparison could not reach either installed app's test window: Obsidian repeatedly timed out; `/Applications/twozerov2.app` returned `cgWindowNotFound`. The inventory did identify both running apps. The user was asked to expose/unlock the windows, with no response during the work. No live Obsidian parity claim is made and the user's test notes were not edited.
+The initial Computer Use comparison could not reach either installed app's test window: Obsidian repeatedly timed out; `/Applications/twozerov2.app` returned `cgWindowNotFound`. The inventory did identify both running apps. The user was asked to expose/unlock the windows, with no response during that initial work. No live Obsidian parity claim is made. The later click-below-table follow-up was verified in the user's Twozero test note as recorded below.
 
 Instead, reproduced the failures against the built app in the existing isolated WebKit and Electron harnesses. The initial eight WebKit cases failed seven times on the original implementation: switching cells after an edit lost focus, arrows could not enter/exit reliably, and moving right into the next cell put the caret at the wrong edge. A longer-cell test additionally reproduced replacement of the trailing paragraph after clicking into it and typing one character.
 
@@ -43,3 +43,15 @@ Instead, reproduced the failures against the built app in the existing isolated 
 - Mobile: svelte-check 0/0, 13 unit tests pass; 16/17 e2e pass. The first-launch setup-label test also fails on a clean archive of the base commit.
 - Electron's existing data-image Copy Image test emits `ResizeObserver loop completed with undelivered notifications` when run after the other image tests. Reproduced in the clean base archive: 3/4 image tests pass, the same test fails. It passes in isolation on the base archive. No unrelated image observer or mobile startup changes are included.
 - No native iOS or container changes; simulator/container validation was not needed for these DOM-editor fixes.
+
+## Follow-up: click below a final table
+
+The user reported that clicking empty space below a table still could not start a paragraph. Computer Use was available for this follow-up: the running local app visibly placed the cursor in `test` above the final table after clicking below it. The table occupied the document's final range, leaving no text line for CodeMirror to select. Widget padding also ignores CodeMirror events, so it needed the same handling as the content and scroll-area whitespace.
+
+A lifecycle-managed capture listener handles an unmodified primary click beneath the final grid. It commits any pending cell edit and creates one editable newline with its selection in a single transaction; keyboard exits share the same helper. Cell clicks, modifier selections, scrollbars, reading mode, and documents with existing trailing text/lines retain their existing handling.
+
+Added eight shared cases (28 navigation cases per engine total): bottom padding, nearby and distant blank space, a table-only note, committing an edited cell before the click, and three existing trailing-line/text variants. The pre-fix WebKit build failed the five missing-line cases and passed the three existing-line cases.
+
+Rebuilt and reopened the local macOS bundle. Using Computer Use on `table test`, clicked below the table, observed the caret below it, typed `click below works`, and verified the text rendered below the grid. Undid the temporary text, leaving a blank editable line and the table intact.
+
+Follow-up verification: all 58 table checks passed across the two engines. Full WebKit suite: 89/89 passed, including the native binary self-test. Full Electron suite: 79/80 passed; the same baseline data-image Copy Image ResizeObserver error remains. Root typecheck and 452 unit tests passed; v2 svelte-check 0/0 and 40 unit tests passed; mobile svelte-check 0/0 and 13 unit tests passed; Go vet/tests passed. No skipped tests. Rust code is unchanged from the prior 27-test pass.

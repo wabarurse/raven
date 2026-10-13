@@ -12,6 +12,47 @@ export function tableNavigationTests(test: (title: string, body: () => Promise<v
   const cell = (at: string) => app.page.locator(`[data-cell="${at}"]`)
   const line = (text: string) => app.page.locator('.cm-line').filter({ hasText: new RegExp('^' + text + '$') })
 
+  const clickBelowTable = async (gap: number) => {
+    const point = await app.page.locator('.notes-table-widget table').last().evaluate((el, gap) => {
+      const rect = el.getBoundingClientRect()
+      return { x: rect.left + 20, y: rect.bottom + gap }
+    }, gap)
+    await app.page.mouse.click(point.x, point.y)
+  }
+
+  for (const [name, prefix, gap] of [['bottom padding', 'before\n\n', 4], ['blank space', 'before\n\n', 40], ['table-only note', '', 40], ['far below', 'before\n\n', 320]] as const) {
+    test(`clicking below a final table creates an editable line: ${name}`, async () => {
+      const doc = prefix + TABLE
+      await open(doc)
+      await clickBelowTable(gap)
+      await expect(app.page.locator('.cm-content')).toBeFocused()
+      await app.page.keyboard.type('paragraph')
+      await expect.poll(() => fixture.content()).toBe(doc + '\nparagraph')
+      await expect(app.page.locator('.notes-table-widget tr')).toHaveCount(3)
+    })
+  }
+
+  test('clicking below a final table commits the cell before placing the new text', async () => {
+    const doc = `before\n\n${TABLE}`
+    await open(doc)
+    await cell('2:1').click()
+    await app.page.keyboard.press('End')
+    await app.page.keyboard.type(' edited')
+    await clickBelowTable(40)
+    await app.page.keyboard.type('paragraph')
+    await expect.poll(() => fixture.content()).toBe(doc.replace('delta', 'delta edited') + '\nparagraph')
+  })
+
+  for (const suffix of ['\n', '\n\n', '\n\nafter']) {
+    test(`clicking below a table reuses existing trailing text or lines: ${JSON.stringify(suffix)}`, async () => {
+      const doc = `before\n\n${TABLE}${suffix}`
+      await open(doc)
+      await clickBelowTable(120)
+      await app.page.keyboard.type('paragraph')
+      await expect.poll(() => fixture.content()).toBe(doc + 'paragraph')
+    })
+  }
+
   test('clicking another cell after editing retains the clicked cell and saves both edits', async () => {
     await open(`before\n\n${TABLE}\n\nafter`)
     await cell('1:0').click()

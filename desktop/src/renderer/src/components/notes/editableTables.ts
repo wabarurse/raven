@@ -6,7 +6,7 @@
 // the end adds a row. Every edit rewrites the table's markdown through
 // `serializeTable`, so the note stays ordinary GFM.
 import { Prec, StateField, type EditorState } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemirror/view'
 import { getMode } from 'strata-editor'
 import { findMarkdownTables, serializeTable, type MarkdownTable } from '@notes-engine/tables'
 
@@ -25,6 +25,17 @@ type Caret = number | 'start' | 'end' | { x: number; edge: 'first' | 'last' }
 const updates = new WeakMap<HTMLElement, (widget: EditableTable) => boolean>()
 const cleanups = new WeakMap<HTMLElement, () => void>()
 const pendingEdits = new WeakMap<EditorView, () => void>()
+
+function focusAfterTable(view: EditorView, to: number): void {
+  const needsLine = to === view.state.doc.length
+  view.dispatch({
+    changes: needsLine ? { from: to, insert: '\n' } : undefined,
+    selection: { anchor: to + 1 },
+    scrollIntoView: true,
+    userEvent: needsLine ? 'input' : 'select',
+  })
+  view.focus()
+}
 
 /** Place a caret across text nodes (typing/paste may split the source node). */
 function placeCaret(cell: HTMLElement, at: Caret, extend = false): void {
@@ -199,11 +210,10 @@ class EditableTable extends WidgetType {
       endEdit()
       const currentTable = findMarkdownTables(view.state.doc.toString()).find((t) => t.from === table.from)
       const from = currentTable?.from ?? table.from, to = currentTable?.to ?? table.to
-      const doc = view.state.doc
       let anchor: number
       if (forward) {
-        anchor = to + 1
-        if (to === doc.length) view.dispatch({ changes: { from: to, insert: '\n' } })
+        focusAfterTable(view, to)
+        return
       } else if (from === 0) {
         view.dispatch({ changes: { from: 0, insert: '\n' } }); anchor = 0
       } else anchor = from - 1
@@ -452,7 +462,33 @@ export function editableTableExtension(options: EditableTableOptions = {}) {
     focusTableCell(view, target.from, { row, column }, caret)
     return true
   }
-  return [field, EditorView.domEventObservers({
+  const trailingClick = ViewPlugin.define((view) => {
+    const mousedown = (event: MouseEvent) => {
+      if (event.button !== 0 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || view.state.readOnly) return
+      let table: MarkdownTable | undefined
+      view.state.field(field).between(view.state.doc.length, view.state.doc.length, (_from, to, decoration) => {
+        if (to === view.state.doc.length && decoration.spec.widget instanceof EditableTable) table = decoration.spec.widget.table
+      })
+      if (!table) return
+      const wrapper = view.dom.querySelector<HTMLElement>(`[data-table-from="${table.from}"]`)
+      const grid = wrapper?.querySelector('table')
+      // Only blank space beneath the final grid belongs to this gesture.
+      // Cells, text, modifier selections and scrollbars keep native handling.
+      if (!grid || (event.target !== wrapper && event.target !== view.contentDOM && event.target !== view.scrollDOM)) return
+      const target = event.target as HTMLElement, bounds = target.getBoundingClientRect()
+      const right = bounds.right - (target.offsetWidth - target.clientWidth) * (bounds.width / target.offsetWidth)
+      const bottom = bounds.bottom - (target.offsetHeight - target.clientHeight) * (bounds.height / target.offsetHeight)
+      if (event.clientY < grid.getBoundingClientRect().bottom || event.clientX >= right || event.clientY >= bottom) return
+      event.preventDefault()
+      pendingEdits.get(view)?.()
+      focusAfterTable(view, view.state.doc.length)
+    }
+    // Capture also reaches the widget's bottom padding (ignoreEvent=true) and
+    // scroll-area whitespace outside contentDOM, before CM snaps to prior text.
+    view.scrollDOM.addEventListener('mousedown', mousedown, true)
+    return { destroy: () => view.scrollDOM.removeEventListener('mousedown', mousedown, true) }
+  })
+  return [field, trailingClick, EditorView.domEventObservers({
     // CodeMirror computes a mouse selection before it focuses the editor.
     // Committing from the ensuing cell blur would map that selection through
     // an entire table replacement (and can select/delete the following text).
