@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { DEDUPE } from '../../shared/ui/vite.ts'
-import { aliases } from './vite.config.ts'
+import viteConfig, { aliases } from './vite.config.ts'
 
 // Unit tests for the shared Svelte UI (shared/ui/src) and this app's own
 // modules (src/**). The shared engines and the reused v1 modules keep their
@@ -9,7 +9,8 @@ import { aliases } from './vite.config.ts'
 export default defineConfig({
   plugins: [svelte()],
   resolve: { alias: aliases, dedupe: DEDUPE, conditions: ['browser'] },
-  server: { fs: { allow: ['../..'] } },
+  // Match the app's shared sources and linked worktree dependencies (PDF worker ?raw).
+  server: { fs: viteConfig.server?.fs },
   test: {
     environment: 'jsdom',
     dir: '../..',

@@ -9,6 +9,7 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import type { Server } from 'http'
 import { startStubApi, stopStubApi } from './stubApi'
+import { tableNavigationTests } from '../../tests/tableNavigation'
 
 const MAIN_ENTRY = resolve(__dirname, '..', 'out', 'main', 'index.js')
 const TOKEN = `tz-table-${Date.now()}`
@@ -26,6 +27,7 @@ test.beforeAll(async () => {
   app = await electron.launch({ args: [MAIN_ENTRY], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
   page = await app.firstWindow()
   page.on('pageerror', (err) => pageErrors.push(String(err)))
+  await expect(page.getByRole('button', { name: '+ New', exact: true })).toBeVisible()
 })
 
 test.afterAll(async () => {
@@ -95,3 +97,25 @@ test('a table edits in place with a right-click menu and no toolbar', async () =
 
   expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
 })
+
+let navigationTitle = ''
+tableNavigationTests(test, expect, {
+  page: () => page,
+  open: async (doc) => {
+    navigationTitle = `${TOKEN}-${Date.now()}`
+    await page.evaluate(async ({ id, content }) => {
+      const now = new Date().toISOString()
+      const db = (window as unknown as { sync: { db: { run: (sql: string, params: string[]) => Promise<void> } } }).sync.db
+      await db.run('INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, 0, ?, ?, 1)', [id, id, content, now, now])
+    }, { id: navigationTitle, content: doc })
+    await page.reload()
+    await page.getByRole('button', { name: navigationTitle, exact: true }).first().click()
+    await expect(page.getByRole('textbox', { name: 'Note title', exact: true }).first()).toHaveValue(navigationTitle)
+  },
+  content: () => page.evaluate(async (title) => {
+    const db = (window as unknown as { sync: { db: { all: (sql: string, params: string[]) => Promise<{ content: string }[]> } } }).sync.db
+    return (await db.all('SELECT content FROM notes WHERE title = ? AND is_deleted = 0', [title]))[0]?.content
+  }, navigationTitle),
+})
+
+test.afterEach(() => expect(pageErrors).toEqual([]))

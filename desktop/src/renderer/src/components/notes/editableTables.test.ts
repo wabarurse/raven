@@ -157,4 +157,52 @@ describe('editableTableExtension', () => {
     expect(document.activeElement).toBe(cell(view, '1:0'))
     expect(cell(view, '1:0').textContent).toBe('**bold**')
   })
+
+  it('keeps the clicked cell DOM alive while the previous cell commits', () => {
+    const view = mount()
+    const first = cell(view, '1:0'), second = cell(view, '1:1')
+    first.focus(); first.textContent = 'changed'
+    second.focus()
+    expect(cell(view, '1:1')).toBe(second)
+    expect(document.activeElement).toBe(second)
+    expect(second.getAttribute('contenteditable')).toBe('true')
+    second.textContent = 'also changed'; second.blur()
+    expect(view.state.doc.toString()).toContain('| changed | also changed |')
+  })
+
+  it('retains a pending edit when text before the table shifts its document offsets', () => {
+    const view = mount()
+    const td = cell(view, '1:0')
+    td.focus(); td.textContent = 'unsaved'
+    view.dispatch({ changes: { from: 0, insert: 'prefix\n' } })
+    expect(cell(view, '1:0')).toBe(td)
+    expect(document.activeElement).toBe(td)
+    expect(td.textContent).toBe('unsaved')
+    td.blur()
+    expect(view.state.doc.toString()).toBe('prefix\n' + DOC.replace('**bold**', 'unsaved'))
+  })
+
+  it('keeps editing the same cell after a context menu alignment change', () => {
+    let menu: TableMenuItem[] = []
+    const view = mount(DOC, { contextMenu: (items) => { menu = items } })
+    cell(view, '1:0').focus()
+    cell(view, '1:0').textContent = 'pending'
+    cell(view, '1:0').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    menu.find((i) => i.text === 'Align center')!.action()
+    const td = cell(view, '1:0')
+    expect(document.activeElement).toBe(td)
+    expect(td.getAttribute('contenteditable')).toBe('true')
+    td.textContent = 'continued'; td.blur()
+    expect(view.state.doc.toString()).toContain('| :---: | --- |\n| continued |')
+  })
+
+  it('commits the current cell when a link in another cell opens', () => {
+    const openLink = vi.fn()
+    const view = mount(DOC, { openLink })
+    cell(view, '1:0').focus(); cell(view, '1:0').textContent = 'saved before opening'
+    cell(view, '1:1').querySelector('.notes-table-link')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    expect(openLink).toHaveBeenCalledWith('https://example.com/x')
+    expect(view.state.doc.toString()).toContain('saved before opening')
+  })
+
 })
