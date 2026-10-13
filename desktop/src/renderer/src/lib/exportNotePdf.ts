@@ -3,6 +3,7 @@ import { createEditor, mathExtension } from 'strata-editor'
 import { findMarkdownTables } from '@notes-engine/tables'
 import { toast } from 'sonner'
 import type { Note } from './api/types'
+import { attachmentKind } from '@notes-engine/attachmentTypes'
 import { acquireAttachment } from '../components/attachments/runtime'
 import { loadPdf } from '../components/attachments/pdf'
 import { pdfPosition } from '../components/attachments/pdfReader'
@@ -47,6 +48,7 @@ function renderEmphasis(segment: string): string {
   // the PDF marker (`"open:<url>"` title) exports as a link to the file.
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;(.*?)&quot;)?\)/g, (_m, alt: string, url: string, title?: string) => {
     const { label, width, height } = parseEmbedAlt(alt)
+    if (title === 'video' || attachmentKind('', label) === 'video' || attachmentKind('', url) === 'video') return `<a href="${url}">${label} · Open original video</a>`
     if (title?.startsWith('open:') || /\.pdf(?:#|$)/i.test(label) || /\.pdf(?:#|$)/i.test(url)) { title = title?.startsWith('open:') ? title : 'open:' + url; return `<span data-pdf="${title.slice('open:'.length)}"${width ? ` data-width="${width}"` : ''}><a href="${title.slice('open:'.length)}">${label}</a></span>` }
     const size = (width ? ` width="${width}"` : '') + (height ? ` height="${height}"` : '')
     return `<img alt="${label}" src="${url}"${size} />`

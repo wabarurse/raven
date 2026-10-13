@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 import { attachmentMarkdown } from './attachments'
+import { attachmentKind } from './attachmentTypes'
 
 export type UploadedFile = {
   name: string
@@ -14,20 +15,17 @@ type Options = {
 }
 
 export function isEmbeddable(file: Pick<globalThis.File, 'name' | 'type'>): boolean {
-  const mime = file.type.toLowerCase()
-  return mime.startsWith('image/') || mime === 'application/pdf' || /\.pdf$/i.test(file.name)
+  return attachmentKind(file.type, file.name) !== null
 }
 
-// `fileEmbedPreviewExtension` renders this: plain `![alt](src)` previews `src`
-// directly; a PDF has no directly-renderable image, so it embeds the
-// server-generated thumbnail as `src` and stashes the real file URL in the
-// title (`"open:<url>"`), which the preview widget opens on click.
+// Images and videos share the stable URL and size syntax. The video title
+// keeps its type when metadata has not arrived yet; PDFs use an open: title.
 export function markdownFor(file: UploadedFile): string {
   return attachmentMarkdown(file)
 }
 
 /**
- * Pasting/dropping an image or PDF uploads it via `opts.upload` and inserts a
+ * Pasting/dropping an image, video or PDF uploads it via `opts.upload` and inserts a
  * markdown reference at the drop/cursor position. A placeholder line (tagged with
  * a unique id comment) holds the spot during upload; on completion we look the
  * placeholder back up by exact text match and swap it for the final markdown.
@@ -51,8 +49,10 @@ export function fileEmbedExtension(opts: Options): Extension {
           if (idx === -1) return
           view.dispatch({ changes: { from: idx, to: idx + placeholder.length, insert: replacement } })
         })
-        .catch(() => {
-          const replacement = `![Upload failed: ${file.name}]()\n`
+        .catch((error: unknown) => {
+          const reason = error instanceof Error ? `: ${error.message}` : ''
+          const label = `Upload failed: ${file.name}${reason}`.replace(/[\[\]\r\n]/g, ' ')
+          const replacement = `![${label}]()\n`
           const doc = view.state.doc.toString()
           const idx = doc.indexOf(placeholder)
           if (idx === -1) return

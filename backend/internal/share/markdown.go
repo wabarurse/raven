@@ -50,6 +50,7 @@ var (
 	emUnderRe = regexp.MustCompile(`(^|[^\w])_([^_\n]+)_([^\w]|$)`)
 
 	sizeSuffixRe = regexp.MustCompile(`^\s*(\d+)(?:x(\d+))?\s*$`)
+	videoNameRe  = regexp.MustCompile(`(?i)\.(mp4|m4v|mov|webm|ogv)($|[?#])`)
 	pdfNameRe    = regexp.MustCompile(`(?i)\.pdf($|#)`)
 	fileTargetRe = regexp.MustCompile(`^file:([\w-]+)(#.*)?$`)
 	minioFileRe  = regexp.MustCompile(`(?i)/files/([0-9a-f-]{36})/(original\.[a-z0-9]+|thumbnail\.png)`)
@@ -138,6 +139,9 @@ func sizeAttrs(alt embedAlt) string {
 func (r *renderer) imageHTML(rawAlt, url, title string) string {
 	alt := parseEmbedAlt(rawAlt)
 	href := r.fileURL(url)
+	if title == "video" || videoNameRe.MatchString(alt.label) || videoNameRe.MatchString(url) {
+		return `<video controls playsinline preload="metadata" aria-label="` + alt.label + `" src="` + href + `"` + sizeAttrs(alt) + `></video>`
+	}
 	if strings.HasPrefix(title, "open:") || pdfNameRe.MatchString(alt.label) || pdfNameRe.MatchString(url) {
 		if strings.HasPrefix(title, "open:") {
 			href = r.fileURL(strings.TrimPrefix(title, "open:"))
@@ -158,8 +162,7 @@ func (r *renderer) wikiHTML(bang, target, alias string) string {
 	if fileTargetRe.MatchString(target) {
 		href := r.fileURL(target)
 		if bang == "!" && !pdfNameRe.MatchString(label) {
-			embed := parseEmbedAlt(label)
-			return `<img alt="` + embed.label + `" src="` + href + `"` + sizeAttrs(embed) + ` />`
+			return r.imageHTML(label, target, "")
 		}
 		return `<a class="note-attachment" href="` + href + `">` + label + `</a>`
 	}
@@ -383,11 +386,12 @@ func (r *renderer) render(md, sourceID string, trail []string) string {
 // renderEmbed inlines a `![[note]]` transclusion, refusing to re-enter a note
 // that is already on the embed trail.
 func (r *renderer) renderEmbed(target, sourceID string, trail []string) string {
+	fileTarget, alias, _ := strings.Cut(target, "|")
+	if fileTargetRe.MatchString(fileTarget) {
+		return "<p>" + r.wikiHTML("!", escape(fileTarget), escape(alias)) + "</p>"
+	}
 	note, section := r.idx.resolve(target)
 	if note == nil {
-		if fileTargetRe.MatchString(target) {
-			return "<p>" + r.wikiHTML("!", strings.SplitN(target, "|", 2)[0], "") + "</p>"
-		}
 		return "<p>" + escape("Note not found or title is ambiguous.") + "</p>"
 	}
 	for _, id := range trail {

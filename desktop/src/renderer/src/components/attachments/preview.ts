@@ -29,17 +29,18 @@ export function openAttachment(target: AttachmentTarget, onClose?: () => void): 
     })
     document.body.append(root); root.focus(); return close
   }
+  const media = target.kind === 'video' ? 'video' : 'image'
   let canceled = false, opened = false
-  const pending = document.createElement('div'); pending.className = 'attachment-image-loading-dialog'; pending.textContent = 'Opening image…'
+  const pending = document.createElement('div'); pending.className = 'attachment-image-loading-dialog'; pending.textContent = `Opening ${media}…`
   document.body.append(pending)
   const close = () => { canceled = true; pending.remove(); if (opened) closeEmbedLightbox() }
-  pending.append(button('Cancel opening image', 'Cancel', close))
+  pending.append(button(`Cancel opening ${media}`, 'Cancel', close))
   void acquireAttachment(target).then(resource => {
     pending.remove()
     if (canceled) { resource.release(); return }
     opened = true
-    openEmbedLightbox({ kind: 'image', src: resource.src, label: resource.data?.name ?? target.label, share: () => shareAttachment(target), onClose: () => { resource.release(); onClose?.() } })
-  }).catch(error => { if (!canceled) { pending.textContent = attachmentMessage(error); pending.append(button('Retry image preview', 'Retry', () => { close(); openAttachment(target, onClose) }), button('Close preview', 'Close', close)) } })
+    openEmbedLightbox({ kind: media, src: resource.src, label: resource.data?.name ?? target.label, share: () => shareAttachment(target), onClose: () => { resource.release(); onClose?.() } })
+  }).catch(error => { if (!canceled) { pending.textContent = attachmentMessage(error); pending.append(button(`Retry ${media} preview`, 'Retry', () => { close(); openAttachment(target, onClose) }), button('Close preview', 'Close', close)) } })
   return close
 }
 
@@ -49,30 +50,36 @@ const renderEmbed: EmbedRenderer = target => {
     reader.dom.classList.add('cm-file-embed-frame')
     return { dom: reader.dom, open: () => openAttachment(target), destroy: reader.destroy }
   }
-  const dom = document.createElement('div'); dom.className = 'attachment-image'
-  const image = document.createElement('img'); image.className = 'cm-file-embed-img'; image.alt = target.label; image.draggable = false
+  const video = target.kind === 'video', media = video ? 'video' : 'image'
+  const dom = document.createElement('div'); dom.className = 'attachment-' + media
+  const element = video ? document.createElement('video') : document.createElement('img')
+  element.className = 'cm-file-embed-' + (video ? 'video' : 'img')
+  if (element instanceof HTMLVideoElement) { element.controls = true; element.playsInline = true; element.preload = 'metadata'; element.setAttribute('aria-label', target.label || 'Video') }
+  else { element.alt = target.label; element.draggable = false }
   const status = document.createElement('div'); status.className = 'attachment-status'; status.setAttribute('role', 'status')
-  dom.append(image, status)
+  dom.append(element, status)
   let disposed = false, attempt = 0, release: (() => void) | undefined
-  const open = () => { openAttachment(target) }
-  image.addEventListener('mousedown', event => { if (event.button === 0) event.preventDefault() })
-  image.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); open() })
+  const open = () => { if (element instanceof HTMLVideoElement) element.pause(); openAttachment(target) }
+  element.addEventListener('mousedown', event => { if (!video && (event as MouseEvent).button === 0) event.preventDefault() })
+  element.addEventListener('click', event => { if (video) return; event.preventDefault(); event.stopPropagation(); open() })
   async function load() {
     const version = ++attempt; release?.(); release = undefined
-    status.hidden = false; status.textContent = 'Loading image…'
+    status.hidden = false; status.textContent = `Loading ${media}…`
     try {
       const resource = await acquireAttachment(target)
       if (disposed || version !== attempt) { resource.release(); return }
       release = resource.release
-      image.onload = () => { status.hidden = true; dom.dataset.ready = 'true' }
-      image.onerror = () => fail(new Error('Image unavailable. Retry when connected.'))
-      image.src = resource.src
+      const ready = () => { status.hidden = true; dom.dataset.ready = 'true' }
+      if (element instanceof HTMLVideoElement) element.onloadedmetadata = ready
+      else element.onload = ready
+      element.onerror = () => fail(new Error(video ? 'This video could not be played. Retry or save the original to open it in another app.' : 'Image unavailable. Retry when connected.'))
+      element.src = resource.src
     } catch (error) { if (!disposed && version === attempt) fail(error) }
   }
-  function fail(error: unknown) { status.hidden = false; status.textContent = attachmentMessage(error); status.append(button('Retry image', 'Retry', () => { void load() })); dom.dataset.ready = 'false' }
+  function fail(error: unknown) { status.hidden = false; status.textContent = attachmentMessage(error); status.append(button(`Retry ${media}`, 'Retry', () => { void load() })); if (video) status.append(button('Save original video', 'Save original', () => { void shareAttachment(target).catch(error => { status.textContent = attachmentMessage(error) }) })); dom.dataset.ready = 'false' }
   const retryUnavailable = () => { if (dom.dataset.ready !== 'true') void load() }
   window.addEventListener('twozero:attachments-changed', retryUnavailable)
   void load()
-  return { dom, open, destroy() { disposed = true; attempt++; image.onload = image.onerror = null; release?.(); window.removeEventListener('twozero:attachments-changed', retryUnavailable) } }
+  return { dom, open, destroy() { disposed = true; attempt++; element.onload = element.onerror = null; if (element instanceof HTMLVideoElement) { element.onloadedmetadata = null; element.pause(); element.removeAttribute('src'); element.load() } release?.(); window.removeEventListener('twozero:attachments-changed', retryUnavailable) } }
 }
 export function attachmentPreviewExtension(base: string, files: readonly FileAsset[] = []) { return fileEmbedPreviewExtension(base, { render: renderEmbed, files }) }

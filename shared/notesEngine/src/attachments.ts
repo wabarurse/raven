@@ -3,7 +3,9 @@ import { getBaseUrl, getBlobs, getSql, notifyRemoteChange } from './local/adapte
 import { getFile, originalRel } from './local/repo'
 import { cachedOriginalRel, resolveFileUrl } from './fileUrls'
 
-export type AttachmentTarget = { src: string; label: string; kind: 'image' | 'pdf' }
+import { attachmentKind, type AttachmentKind } from './attachmentTypes'
+
+export type AttachmentTarget = { src: string; label: string; kind: AttachmentKind }
 export type AttachmentPosition = { page: number; selection?: [number, number]; text?: string }
 
 export function attachmentId(url: string): string | null {
@@ -18,7 +20,7 @@ export function attachmentPosition(url: string): AttachmentPosition {
   return { page, ...(range.length === 2 && range.every(Number.isSafeInteger) && range[0] >= 0 && range[1] > range[0] ? { selection: range as [number, number] } : {}), ...(params.get('text') ? { text: params.get('text')! } : {}) }
 }
 export function attachmentTarget(file: Pick<FileAsset, 'url' | 'name' | 'mimeType'>, fragment = ''): AttachmentTarget {
-  return { src: file.url + fragment, label: file.name, kind: file.mimeType === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'pdf' : 'image' }
+  return { src: file.url + fragment, label: file.name, kind: attachmentKind(file.mimeType, file.name) ?? 'image' }
 }
 const cleanLabel = (name: string) => name.replace(/[\[\]|\r\n]/g, ' ').trim()
 export function attachmentLink(target: AttachmentTarget, position?: AttachmentPosition): string {
@@ -36,6 +38,7 @@ export function attachmentLink(target: AttachmentTarget, position?: AttachmentPo
 export function attachmentMarkdown(file: Pick<FileAsset, 'name' | 'url' | 'mimeType'>): string {
   const name = cleanLabel(file.name)
   const url = file.url.replace(/\s/g, encodeURIComponent)
+  if (attachmentKind(file.mimeType, file.name) === 'video') return `![${name}](${url} "video")`
   return file.mimeType === 'application/pdf' || /\.pdf$/i.test(file.name)
     ? `![📄 ${name}](${url} "open:${url}")` : `![${name}](${url})`
 }
@@ -69,5 +72,5 @@ export async function attachmentBytes(target: AttachmentTarget): Promise<{ bytes
   const { rel, file } = await attachmentLocalFile(target)
   const bytes = await getBlobs().readBytes(rel)
   if (!bytes) throw new Error('The attachment is not downloaded. Retry when connected.')
-  return { bytes, mime: file?.mimeType ?? (target.kind === 'pdf' ? 'application/pdf' : 'image/png'), name: file?.name ?? target.label }
+  return { bytes, mime: file?.mimeType ?? (target.kind === 'pdf' ? 'application/pdf' : target.kind === 'video' ? 'video/mp4' : 'image/png'), name: file?.name ?? target.label }
 }

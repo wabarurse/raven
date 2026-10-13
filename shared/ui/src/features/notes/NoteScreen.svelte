@@ -3,6 +3,7 @@
   // editor to split), back/forward history, a split pane, the quick switcher,
   // attachment import/reuse, PDF export and the per-note view mode. Port of
   // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
+  import { ATTACHMENT_ACCEPT } from '@notes-engine/attachmentTypes'
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'
   import { ArrowLeft, ArrowRight, BookOpen, Braces, Code, Ellipsis, ExternalLink, FileText, Globe, Network, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Sparkles, SquareSplitHorizontal, X } from '@lucide/svelte'
@@ -182,7 +183,7 @@
     error = ''
     const imported: string[] = [], failed: string[] = []
     for (const file of files) {
-      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch { failed.push(file.name) }
+      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) }
     }
     if (editor.view.dom.isConnected && imported.length) editor.insert('\n' + imported.join('\n\n') + '\n')
     if (failed.length) error = 'Could not import: ' + failed.join(', ') + '. Use Attach files to retry.'
@@ -413,7 +414,7 @@
   <!-- Top-left-area pick (2026-10-06): the sidebar toggle sits beside the
        traffic lights and stays there whether the explorer is open or hidden. -->
   <button type="button" class="knowledge-icon knowledge-sidebar-toggle" aria-label={filesOpen ? 'Hide sidebar' : 'Show sidebar'} title={filesOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'} onclick={() => (filesOpen = !filesOpen)}>{#if filesOpen}<PanelLeftClose size={17} />{:else}<PanelLeftOpen size={17} />{/if}</button>
-  <input bind:this={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
+  <input bind:this={input} type="file" aria-label="Attach images, videos or PDFs" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
   {#if reuse}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
       <div role="dialog" tabindex="-1" aria-label="Reuse attachment" class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>

@@ -3,6 +3,7 @@
   // with a reading-view toggle), the formatting bar while editing, and one
   // actions sheet — find, attach, bookmark, publish, open the web page, export
   // PDF, delete.
+  import { ATTACHMENT_ACCEPT, MEDIA_ACCEPT } from '@notes-engine/attachmentTypes'
   import { tick, untrack } from 'svelte'
   import { fade } from 'svelte/transition'
   import type { EditorMode } from 'strata-editor'
@@ -131,7 +132,7 @@
     error = ''
     const imported: string[] = [], failed: string[] = []
     for (const file of files) {
-      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch { failed.push(file.name) }
+      try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) }
     }
     if (target && target.view.dom.isConnected && imported.length) target.insert('\n' + imported.join('\n\n') + '\n')
     if (failed.length) { error = 'Could not import: ' + failed.join(', ') + '. Retry to select these files again.'; retryAttachment = kind }
@@ -145,8 +146,8 @@
   }
 </script>
 
-<input bind:this={photoInput} type="file" aria-label="Choose photos" accept="image/*" multiple hidden onchange={picked('photo')} />
-<input bind:this={fileInput} type="file" aria-label="Choose files" accept="application/pdf,image/*" multiple hidden onchange={picked('file')} />
+<input bind:this={photoInput} type="file" aria-label="Choose photos or videos" accept={MEDIA_ACCEPT} multiple hidden onchange={picked('photo')} />
+<input bind:this={fileInput} type="file" aria-label="Choose files" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={picked('file')} />
 
 {#if notes.isLoading}
   <div class="mobile-screen mobile-safe-top mobile-note">
@@ -214,7 +215,7 @@
       <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>Find in note</button>
       <!-- A greyed-out row says why it is greyed out; a bare one reads as broken. -->
       <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>
-        Attach photo or file{#if mode === 'read'}<small>Switch to editing first</small>{/if}
+        Attach photo, video or file{#if mode === 'read'}<small>Switch to editing first</small>{/if}
       </button>
       <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
       <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
@@ -226,7 +227,7 @@
     </Sheet>
   {:else if panel === 'attach'}
     <Sheet title="Attach" onclose={() => (panel = null)}>
-      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('photo')}>Photo</button>
+      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('photo')}>Photo or video</button>
       <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('file')}>File</button>
     </Sheet>
   {/if}

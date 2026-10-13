@@ -1,3 +1,4 @@
+import { ATTACHMENT_ACCEPT } from '@notes-engine/attachmentTypes'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorMode } from 'strata-editor'
 import { ErrorBoundary } from 'react-error-boundary'
@@ -38,7 +39,7 @@ export function NoteScreen() {
     if (!editor || !files.length) return
     setImporting(true); setError('')
     const imported: string[] = [], failed: string[] = []
-    for (const file of files) { try { imported.push(attachmentMarkdown(await upload.mutateAsync(file))) } catch { failed.push(file.name) } }
+    for (const file of files) { try { imported.push(attachmentMarkdown(await upload.mutateAsync(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) } }
     if (editor.view.dom.isConnected && imported.length) editor.insert('\n' + imported.join('\n\n') + '\n')
     if (failed.length) setError('Could not import: ' + failed.join(', ') + '. Use Attach files to retry.')
     setImporting(false)
@@ -260,7 +261,7 @@ export function NoteScreen() {
   }
 
   return <div className="knowledge-workspace knowledge-theme-dark">
-    <input ref={input} type="file" aria-label="Attach images or PDFs" accept="image/*,application/pdf" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void importFiles(files) }} />
+    <input ref={input} type="file" aria-label="Attach images, videos or PDFs" accept={ATTACHMENT_ACCEPT} multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void importFiles(files) }} />
     {reuse && <div className="knowledge-dialog-backdrop" onMouseDown={() => setReuse(false)}><div role="dialog" aria-label="Reuse attachment" className="knowledge-dialog" onMouseDown={e => e.stopPropagation()}><h2>Reuse attachment</h2><input autoFocus aria-label="Search attachments" placeholder="Search attachments…" value={attachmentQuery} onChange={e => setAttachmentQuery(e.target.value)} /><AttachmentCatalog query={attachmentQuery} onInsert={file => { attachmentEditor.current?.insert('\n' + attachmentMarkdown(file) + '\n'); setReuse(false) }} /><button onClick={() => setReuse(false)}>Cancel</button></div></div>}
     {filesOpen && <NotesList selectedNoteId={selectedNoteId} onSelect={navigate} onCollapse={() => setFilesOpen(false)} />}
     <div className="knowledge-main">

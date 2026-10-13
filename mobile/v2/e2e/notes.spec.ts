@@ -112,7 +112,7 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   const sheet = page.getByRole('dialog', { name: 'Note actions' })
   // A disabled row explains itself rather than being silently greyed out.
   await expect(sheet.locator('.mobile-row')).toHaveText([
-    'Find in note', 'Attach photo or fileSwitch to editing first', 'Bookmark',
+    'Find in note', 'Attach photo, video or fileSwitch to editing first', 'Bookmark',
     'Make public', 'Open in browserMake the note public first', 'Export PDF', 'Delete',
   ])
   await sheet.getByRole('button', { name: 'Find in note' }).click()

@@ -3,7 +3,7 @@
 // widget stays rendered while the cursor is on its line, and clicking an image
 // opens a zoomable preview instead of collapsing to the raw link. Drives a real
 // CodeMirror EditorView in jsdom; layout-dependent bits are stubbed per element.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -184,5 +184,24 @@ describe('PDF embeds (WAB-192)', () => {
     expect(box.querySelector<HTMLIFrameElement>('.cm-embed-lightbox-frame')!.src).toBe('http://x/report.pdf')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(lightbox()).toBeNull()
+  })
+})
+
+describe('video embeds', () => {
+  it('shares the image width/resize rules and keeps a video type despite a renamed PDF-looking label', () => {
+    // jsdom has no decoder; browser specs exercise actual playback.
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    try {
+      const view = mount('intro\n![Holiday.pdf|320](/api/files/clip/content "video")\n')
+      const wrapper = embed(view)!
+      expect(wrapper.dataset.embedKind).toBe('video')
+      expect(wrapper.style.width).toBe('320px')
+      expect(wrapper.querySelector('video')?.controls).toBe(true)
+      fakeWidth(wrapper, 320, 180)
+      drag(wrapper.querySelector('.cm-file-embed-resize')!, -80)
+      expect(view.state.doc.toString()).toContain('![Holiday.pdf|240](/api/files/clip/content "video")')
+      view.destroy(); views.splice(views.indexOf(view), 1)
+    } finally { pause.mockRestore(); load.mockRestore() }
   })
 })

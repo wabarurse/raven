@@ -75,3 +75,12 @@ describe('core note export formatting', () => {
     expect(markdownToHtml('![report.pdf](https://example.test/thumbnail "open:https://example.test/report.pdf")')).toContain('<a href="https://example.test/report.pdf">report.pdf</a>')
   })
 })
+
+it('exports videos as links to originals instead of broken images', () => {
+  for (const md of ['![Holiday|320](https://site/api/files/clip/content "video")', '![clip.mp4](https://site/api/files/clip/content)']) {
+    const html = markdownToHtml(md)
+    expect(html).toContain('href="https://site/api/files/clip/content"')
+    expect(html).toContain('Open original video')
+    expect(html).not.toContain('<img')
+  }
+})

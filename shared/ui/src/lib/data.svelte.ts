@@ -1,3 +1,4 @@
+import { readUpload, type UploadInput } from '@notes-engine/fileUpload'
 // Every read and write the screens make — the Svelte counterpart of v1's
 // hooks (desktop/src/renderer/src/hooks, shared/*/hooks). Notes and files are
 // local-first: they go through the shared engine's repo (SQLite) and a kicked
@@ -6,7 +7,6 @@
 
 import * as repo from '@notes-engine/local/repo'
 import { apiFetch } from '@notes-engine/apiFetch'
-import { getReadUriBytes } from '@notes-engine/local/adapter'
 import { kickPush } from '@notes-engine/sync/scheduler'
 import type { EntityType, FileAsset, Link, Note } from '@notes-engine/types'
 import { createQuery, Mutation, queryCache } from './query.svelte'
@@ -46,24 +46,7 @@ export const hardDeleteNote = new Mutation(async (id: string) => { await repo.ha
 
 export const useFiles = () => createQuery<FileAsset[]>(() => ({ key: fileKeys.all, fn: () => repo.listFiles() }))
 
-type UploadInput = File | { uri: string; name: string; type?: string }
-
-export function inferredMime(name: string, mime?: string): string {
-  if (mime) return mime
-  const types: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }
-  return types[name.split('.').at(-1)?.toLocaleLowerCase() ?? ''] ?? 'application/octet-stream'
-}
-
-async function toBytes(input: UploadInput): Promise<{ name: string; mime: string; bytes: Uint8Array }> {
-  if (typeof (input as File).arrayBuffer === 'function' && !(input as { uri?: string }).uri) {
-    const file = input as File
-    return { name: file.name, mime: inferredMime(file.name, file.type), bytes: new Uint8Array(await file.arrayBuffer()) }
-  }
-  const picked = input as { uri: string; name: string; type?: string }
-  const read = getReadUriBytes()
-  if (!read) throw new Error('readUriBytes not configured for this platform')
-  return { name: picked.name, mime: inferredMime(picked.name, picked.type), bytes: await read(picked.uri) }
-}
+export { inferredMime } from '@notes-engine/attachmentTypes'
 
 const filesChanged = () => {
   void queryCache.invalidate(fileKeys.all)
@@ -71,7 +54,7 @@ const filesChanged = () => {
 }
 
 export const uploadFile = new Mutation(async (input: UploadInput): Promise<FileAsset> => {
-  const { name, mime, bytes } = await toBytes(input)
+  const { name, mime, bytes } = await readUpload(input)
   const file = await repo.createFileFromBytes(name, mime, bytes)
   filesChanged()
   return file
