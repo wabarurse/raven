@@ -1,8 +1,8 @@
 import UIKit
 
 /// Owns the whole multi-page hnote document: a native `UIScrollView` provides
-/// pinch-zoom (focal-point anchoring, momentum, rubber-band bounce — all native,
-/// for free) and paging/panning, with one `HnotePageView` per page stacked
+/// pinch-zoom with focal-point anchoring and paging/panning with momentum and
+/// positional rubber-band bounce, with one `HnotePageView` per page stacked
 /// vertically inside it. the web side keeps owning data (queries, autosave,
 /// drawing downloads) and only talks to this view via the `pages` prop and the
 /// page-keyed async functions/events below — see the plan doc for the full split.
@@ -259,6 +259,28 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     try await Task.sleep(nanoseconds: 300_000_000)
     try check(!ground.isSettlingOffset && near(scroll.contentOffset, pinched), "an interrupted snapshot cannot restart recentering during the next pinch")
     scroll.simulatedPinch = false
+
+    // A deep zoom-out must keep the same visible page size through the crisp
+    // bake and recenter, including after an earlier zoom has been baked in.
+    func visibleWidth() -> CGFloat { ground.contentView.convert(ground.contentView.bounds, to: ground).width }
+    for startingScale: CGFloat in [1, 3, 1] {
+      ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
+      zoom(startingScale)
+      ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+      try await Task.sleep(nanoseconds: 360_000_000)
+      ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
+      scroll.simulatedPinch = true
+      zoom(0.01)
+      let minimumWidth = ground.stableContentWidth * ground.minZoom
+      try check(abs(visibleWidth() - minimumWidth) < 0.5, "deep zoom-out reaches the minimum page size from live scale \(startingScale)")
+      scroll.simulatedPinch = false
+      ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+      try check(abs(visibleWidth() - minimumWidth) < 0.5, "minimum zoom bake preserves visible page size from live scale \(startingScale)")
+      try await Task.sleep(nanoseconds: 70_000_000)
+      try check(abs(visibleWidth() - minimumWidth) < 0.5, "page does not grow back while recentering from live scale \(startingScale)")
+      try await Task.sleep(nanoseconds: 300_000_000)
+      try check(abs(visibleWidth() - minimumWidth) < 0.5 && near(scroll.contentOffset, ground.clampedOffset(scroll.contentOffset)), "deep zoom-out finishes centered at the minimum size from live scale \(startingScale)")
+    }
     return checks
   }
   #endif
@@ -282,7 +304,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private func setupScrollView() {
     scrollView.delegate = self
     scrollView.bounces = true
-    scrollView.bouncesZoom = true
+    // Stop at the zoom limit while the fingers are still down. Elastic zoom
+    // otherwise shrinks below minZoom, rebounds in size, THEN recenters with
+    // the new insets — two visibly separate movements on a deep zoom-out.
+    // Position still rubber-bands normally through `bounces` above.
+    scrollView.bouncesZoom = false
     // Let even a single page (shorter than the viewport) be rubber-band-pulled
     // past its bottom, so pull-to-add-page works from the very first page — not
     // only once the document overflows the screen.
@@ -353,7 +379,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Build marker: if this line is ABSENT from the Xcode console after you run
     // on the iPad, the device is running a STALE binary — the Swift edits were
     // not recompiled. Fix: Product → Clean Build Folder (⇧⌘K), rebuild, reinstall.
-    NSLog("HNOTE_DBG single-owner recenter build loaded (2026-10-18)")
+    NSLog("HNOTE_DBG bounded zoom recenter build loaded (2026-10-19)")
     pullToAddContainer.translatesAutoresizingMaskIntoConstraints = false
     pullToAddContainer.alpha = 0
     pullToAddContainer.isUserInteractionEnabled = false
