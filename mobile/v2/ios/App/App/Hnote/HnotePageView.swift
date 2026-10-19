@@ -1530,8 +1530,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
-  /// The live Confirm/Cancel screenshot preview, if one is showing. Held so a
-  /// second capture (or a Cancel/Share tap) can tear the previous one down.
+  /// The live screenshot preview, if one is showing. Held so a second capture
+  /// or a Cancel/Copy/Share tap can tear the previous one down.
   private var screenshotPreviewOverlay: UIView?
 
   /// Rectangular capture of the selection area — the FULL page content inside the
@@ -1547,7 +1547,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// context (`PKDrawing.image(from:)` is GPU-backed and needs no tree commit;
   /// the image layers use `afterScreenUpdates: false` since they're already on
   /// screen and unchanged), so it's fast and chrome is simply never drawn. The
-  /// result is shown in a Confirm/Cancel preview before anything is shared.
+  /// result is previewed before the user copies or shares it.
   private func screenshotSelection() {
     guard let box = currentSelectionRect() else { return }
     let captureRect = box
@@ -1582,12 +1582,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     presentScreenshotPreview(image)
   }
 
-  /// Floating Confirm/Cancel preview of a just-captured screenshot, shown in
-  /// SCREEN space (added to the window, so it isn't zoomed or clipped by the page
-  /// living inside the zoomed scroll-view content). "Share" writes the PNG and
-  /// fires `onSelectionScreenshot`; "Cancel" just dismisses, leaving the
-  /// selection intact so the user can re-lasso or adjust.
-  private func presentScreenshotPreview(_ image: UIImage) {
+  /// Screenshot preview in screen space, outside the zoomed page. Copy puts the
+  /// rendered PNG on the pasteboard; Share sends a temp PNG to the web share
+  /// handler. Cancel dismisses while preserving the lasso selection.
+  private func presentScreenshotPreview(_ image: UIImage, pasteboard: UIPasteboard = .general) {
     guard let host = window ?? superview else {
       // No host to attach to — fall back to sharing directly rather than losing
       // the capture entirely.
@@ -1621,15 +1619,31 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     )
     cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
+    var copyConfig = UIButton.Configuration.tinted()
+    copyConfig.title = "Copy"
+    let copyButton = UIButton(
+      configuration: copyConfig,
+      primaryAction: UIAction { [weak self] _ in
+        guard let png = image.pngData() else { return }
+        pasteboard.setItems([["public.png": png]], options: [:])
+        self?.dismissScreenshotPreview()
+        UIAccessibility.post(notification: .announcement, argument: "Image copied")
+      }
+    )
+    copyButton.accessibilityIdentifier = "hnote-screenshot-copy"
+    copyButton.translatesAutoresizingMaskIntoConstraints = false
+
     var shareConfig = UIButton.Configuration.filled()
     shareConfig.title = "Share"
     let shareButton = UIButton(
       configuration: shareConfig,
       primaryAction: UIAction { [weak self] _ in self?.finalizeScreenshot(image) }
     )
+    shareButton.accessibilityIdentifier = "hnote-screenshot-share"
     shareButton.translatesAutoresizingMaskIntoConstraints = false
 
     card.addSubview(cancelButton)
+    card.addSubview(copyButton)
     card.addSubview(shareButton)
 
     // Fixed 328pt-wide preview; height derived from the capture's aspect ratio
@@ -1653,8 +1667,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       cancelButton.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 16),
       cancelButton.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
 
+      copyButton.leadingAnchor.constraint(greaterThanOrEqualTo: cancelButton.trailingAnchor, constant: 12),
+      copyButton.trailingAnchor.constraint(equalTo: shareButton.leadingAnchor, constant: -12),
+      copyButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
+      copyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
       shareButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
       shareButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
+      shareButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
     ])
 
     host.addSubview(overlay)
@@ -1827,7 +1847,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let page = HnotePageView(pageId: "self-test-core")
     page.frame = CGRect(x: 0, y: 0, width: 320, height: 414)
     host.addSubview(page)
-    defer { page.removeFromSuperview() }
+    defer { page.dismissScreenshotPreview(); page.removeFromSuperview() }
     page.layoutIfNeeded()
     var checks: [String] = []
     func check(_ value: Bool, _ name: String) throws {
@@ -1892,6 +1912,31 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let serialized = page.baseFromDisplay(page.canvasView.drawing).dataRepresentation()
     let reopened = try PKDrawing(data: serialized)
     try check(reopened.strokes.count == 3, "nonempty drawing roundtrip")
+
+    // Exercise the actual preview buttons with a private pasteboard so the
+    // simulator test never overwrites the user's clipboard via Universal Clipboard.
+    let pasteboard = UIPasteboard.withUniqueName()
+    defer { UIPasteboard.remove(withName: pasteboard.name) }
+    pasteboard.setItems([["com.apple.pencilkit.drawing": fixture.dataRepresentation()]], options: [:])
+    let capture = UIImage(data: clean!)!
+    var sharedPath: String?
+    page.onSelectionScreenshot = { sharedPath = $0 }
+    defer { if let sharedPath, let url = URL(string: sharedPath) { try? FileManager.default.removeItem(at: url) } }
+    func previewButton(_ identifier: String) -> UIButton? {
+      page.screenshotPreviewOverlay?.subviews.first?.subviews.compactMap { $0 as? UIButton }
+        .first { $0.accessibilityIdentifier == identifier }
+    }
+    page.presentScreenshotPreview(capture, pasteboard: pasteboard)
+    let copy = previewButton("hnote-screenshot-copy")
+    try check(copy != nil && previewButton("hnote-screenshot-share") != nil, "lasso screenshot preview offers Copy and Share")
+    copy?.sendActions(for: .primaryActionTriggered)
+    try check(pasteboard.hasImages && pasteboard.data(forPasteboardType: "public.png") == capture.pngData(), "screenshot Copy places the full PNG image on the clipboard")
+    try check(pasteboard.data(forPasteboardType: "com.apple.pencilkit.drawing") == nil, "screenshot Copy replaces earlier editable-stroke clipboard content")
+    try check(page.screenshotPreviewOverlay == nil && sharedPath == nil && page.canvasView.drawing.strokes.count == 3, "screenshot Copy dismisses without sharing or changing ink")
+    page.presentScreenshotPreview(capture, pasteboard: pasteboard)
+    previewButton("hnote-screenshot-share")?.sendActions(for: .primaryActionTriggered)
+    let sharedData = sharedPath.flatMap { URL(string: $0) }.flatMap { try? Data(contentsOf: $0) }
+    try check(sharedData == capture.pngData() && page.screenshotPreviewOverlay == nil, "screenshot Share still exports the same PNG")
     return checks
   }
   #endif
