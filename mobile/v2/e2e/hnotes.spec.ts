@@ -123,6 +123,55 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   expect(app.errors).toEqual([])
 })
 
+test('cancelling export restores controls while old export files clean up independently', async () => {
+  app = await launch()
+  const { page } = app
+  await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
+  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  const exportButton = page.getByRole('button', { name: 'Export PDF', exact: true })
+  await expect(exportButton).toBeEnabled()
+
+  const call = app.native.call.bind(app.native)
+  const shared: string[] = []
+  const pending: { url: string; release: () => void }[] = []
+  app.native.call = async (op, args) => {
+    if (op === 'share') {
+      await call(op, args)
+      shared.push(args.url)
+      return { ok: false, canceled: true }
+    }
+    if (op === 'fileRemove' && (args.url.endsWith('.pdf') || args.url.includes('/hnote-export-'))) {
+      await new Promise<void>((release) => pending.push({ url: args.url, release }))
+    }
+    return call(op, args)
+  }
+  try {
+    await exportButton.click()
+    await expect.poll(() => pending.length).toBe(1)
+    // No disk-operation timeout should keep the editor in its exporting state.
+    await expect(exportButton).toBeEnabled({ timeout: 500 })
+    await page.getByRole('button', { name: 'Eraser', exact: true }).click()
+    await expect.poll(async () => (await app.canvas()).props.tool).toBe('eraser')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+
+    await exportButton.click()
+    await expect.poll(() => pending.length).toBe(2)
+    await expect(exportButton).toBeEnabled({ timeout: 500 })
+    expect(shared).toHaveLength(2)
+    expect(shared[0]).not.toBe(shared[1])
+    expect(existsSync(app.native.path(shared[0]))).toBe(true)
+    expect(existsSync(app.native.path(shared[1]))).toBe(true)
+    pending[0].release()
+    await expect.poll(() => existsSync(app.native.path(shared[0]))).toBe(false)
+    expect(existsSync(app.native.path(shared[1]))).toBe(true)
+    pending[1].release()
+    await expect.poll(() => existsSync(app.native.path(shared[1]))).toBe(false)
+    expect(app.errors).toEqual([])
+  } finally {
+    for (const cleanup of pending) cleanup.release()
+  }
+})
+
 test('page manager: jump, add, select (tap and drag), duplicate, move to another notebook, delete', async () => {
   app = await launch()
   const { page } = app

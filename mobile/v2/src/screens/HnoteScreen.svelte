@@ -253,7 +253,7 @@
   }
 
   async function shareScreenshot(path: string) {
-    try { await native.share({ url: path, mime: 'image/png' }) } catch (err) { console.warn('Share selection screenshot failed', err) } finally { await native.fileRemove({ url: path }).catch(() => {}) }
+    try { await native.share({ url: path, mime: 'image/png' }) } catch (err) { console.warn('Share selection screenshot failed', err) } finally { void native.fileRemove({ url: path }).catch(() => {}) }
   }
 
   async function removePage(pageId: string) {

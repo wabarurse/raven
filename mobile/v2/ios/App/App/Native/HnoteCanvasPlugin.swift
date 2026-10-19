@@ -39,7 +39,8 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       do {
         let ink = try HnotePageView.coreSelfTest(in: host)
         let motion = try await TwozeroHnoteGroundView.motionSelfTest(in: host)
-        call.resolve(["checks": ink + motion])
+        let sharing = try await TwozeroNativePlugin.shareCleanupSelfTest()
+        call.resolve(["checks": ink + motion + sharing])
       } catch { call.reject(error.localizedDescription) }
     }
     #else
