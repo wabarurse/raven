@@ -11,10 +11,9 @@ test.afterEach(async () => { await app.close() })
 test.afterAll(closeBrowser)
 
 type Page = { id: string; hnote_id: string; position: number; template: string; drawing_path: string | null; preview_path: string | null; background_path: string | null; dirty: number }
-/** The notebook's "⋯" sheet → one of its actions. */
-async function more(page: PwPage, action: string) {
-  await page.getByRole('button', { name: 'More notebook actions' }).click()
-  await page.getByRole('dialog', { name: 'Actions' }).getByRole('button', { name: action }).click()
+/** Notebook actions are direct buttons, without an overflow sheet. */
+async function notebookAction(page: PwPage, action: string) {
+  await page.getByRole('button', { name: action, exact: true }).click()
 }
 
 const pages = (hnoteId: string) => hnoteRows<Page>(app, 'SELECT * FROM hnote_pages WHERE hnote_id = ? ORDER BY position', [hnoteId])
@@ -75,43 +74,46 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
   expect(hnoteRows(app, 'SELECT title FROM hnotes')).toEqual([{ title: 'Sketchbook' }])
 
-  // Pull past the last page → a new page in the current template; the counter follows the view.
-  await more(page, 'Page template')
-  await page.getByRole('dialog', { name: 'Page Template' }).getByRole('button', { name: 'Grid' }).click()
-  await expect.poll(() => pages(hnote.id)[0].template).toBe('grid')
+  // + Page chooses the new page's template, preserving existing pages.
+  await notebookAction(page, 'Add page')
+  await expect.poll(async () => (await app.canvas()).props.hidden).toBe(true)
+  await page.getByRole('dialog', { name: 'Add Page', exact: true }).getByRole('button', { name: 'Grid' }).click()
+  await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['blank', 'grid'])
+  await expect.poll(async () => (await app.canvas()).calls.filter(([name]) => name === 'scrollToPage').at(-1)).toEqual(['scrollToPage', { index: 1, animated: true }])
+  // Pull past the last page inherits that template; the header counter follows.
   await app.canvasEmit('requestCreatePage', {})
-  await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['grid', 'grid'])
-  await app.canvasEmit('activePageChange', { pageId: pages(hnote.id)[1].id, index: 1 })
-  await expect(page.getByRole('button', { name: 'Page 2 of 2 — open pages' })).toBeVisible()
+  await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['blank', 'grid', 'grid'])
+  await app.canvasEmit('activePageChange', { pageId: pages(hnote.id)[2].id, index: 2 })
+  await expect(page.getByRole('button', { name: 'Pages', exact: true })).toHaveAttribute('title', 'Page 3 of 3')
 
   // Add Image → an image layer on the current page, centred, 40% wide.
   const imageChooser = page.waitForEvent('filechooser')
-  await more(page, 'Add image')
+  await notebookAction(page, 'Add image')
   await (await imageChooser).setFiles(fixture('attachment.png'))
-  await expect.poll(() => hnoteRows(app, 'SELECT hnote_page_id, x, width FROM hnote_page_images')).toEqual([{ hnote_page_id: pages(hnote.id)[1].id, x: 0.3, width: 0.4 }])
-  await expect.poll(async () => (await app.canvas()).props.pages[1].images.length).toBe(1)
+  await expect.poll(() => hnoteRows(app, 'SELECT hnote_page_id, x, width FROM hnote_page_images')).toEqual([{ hnote_page_id: pages(hnote.id)[2].id, x: 0.3, width: 0.4 }])
+  await expect.poll(async () => (await app.canvas()).props.pages[2].images.length).toBe(1)
   const [image] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnote_page_images')
-  await app.canvasEmit('imageTransformChanged', { pageId: pages(hnote.id)[1].id, imageId: image.id, x: 0.1, y: 0.2, width: 0.5, height: 0.25, rotation: 0.5 })
+  await app.canvasEmit('imageTransformChanged', { pageId: pages(hnote.id)[2].id, imageId: image.id, x: 0.1, y: 0.2, width: 0.5, height: 0.25, rotation: 0.5 })
   await expect.poll(() => hnoteRows(app, 'SELECT x, y, width, height, rotation FROM hnote_page_images')).toEqual([{ x: 0.1, y: 0.2, width: 0.5, height: 0.25, rotation: 0.5 }])
-  await app.canvasEmit('imageDeleteRequested', { pageId: pages(hnote.id)[1].id, imageId: image.id })
+  await app.canvasEmit('imageDeleteRequested', { pageId: pages(hnote.id)[2].id, imageId: image.id })
   await expect.poll(() => hnoteRows(app, 'SELECT id FROM hnote_page_images').length).toBe(0)
 
   // Import PDF → rasterized on-device, one page per PDF page with the page as its backdrop.
   const pdfChooser = page.waitForEvent('filechooser')
-  await more(page, 'Import PDF')
+  await notebookAction(page, 'Import PDF')
   await (await pdfChooser).setFiles(fixture('attachment.pdf'))
-  await expect.poll(() => pages(hnote.id).length).toBe(4)
-  expect(pages(hnote.id).slice(2).map((p) => p.background_path)).toEqual(pages(hnote.id).slice(2).map((p) => `hnotes/${hnote.id}/pages/${p.id}/background.png`))
+  await expect.poll(() => pages(hnote.id).length).toBe(5)
+  expect(pages(hnote.id).slice(3).map((p) => p.background_path)).toEqual(pages(hnote.id).slice(3).map((p) => `hnotes/${hnote.id}/pages/${p.id}/background.png`))
 
   // A two-finger long-press on a page asks before deleting it.
-  const doomed = pages(hnote.id)[3].id
+  const doomed = pages(hnote.id)[4].id
   await app.canvasEmit('pageLongPress', { pageId: doomed })
   await page.getByRole('dialog', { name: 'Delete Page' }).getByRole('button', { name: 'Delete' }).click()
-  await expect.poll(() => pages(hnote.id).length).toBe(3)
+  await expect.poll(() => pages(hnote.id).length).toBe(4)
   expect(hnoteRows(app, "SELECT entity FROM tombstones WHERE id = ?", [doomed])).toEqual([{ entity: 'page' }])
 
   // Export PDF → the page previews composed natively, then the share sheet.
-  await more(page, 'Export PDF')
+  await notebookAction(page, 'Export PDF')
   await expect.poll(() => app.native.shared).toEqual([{ name: `Sketchbook_${hnote.id}.pdf`, mime: 'application/pdf', size: expect.any(Number) }])
 
   // Leaving flushes and takes the native view down.
@@ -133,7 +135,7 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   const [target, source] = hnoteRows<{ id: string; title: string }>(app, 'SELECT id, title FROM hnotes ORDER BY title')
   await expect.poll(() => pages(source.id).length).toBe(1)
 
-  await more(page, 'Pages')
+  await notebookAction(page, 'Pages')
   const manager = page.getByRole('dialog', { name: 'Pages' })
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(true)
   await manager.getByRole('button', { name: '+ Add' }).click()
@@ -248,7 +250,7 @@ test('shared library keeps notebook bookmarks/search separate, and media undo pe
   const [first] = pages(hnote.id)
   await expect(p.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
   const chooser = p.waitForEvent('filechooser')
-  await more(p, 'Add image')
+  await notebookAction(p, 'Add image')
   await (await chooser).setFiles(fixture('attachment.png'))
   await expect.poll(async () => (await app.canvas()).props.pages[0].images.length).toBe(1)
   const image = (await app.canvas()).props.pages[0].images[0]
@@ -258,7 +260,7 @@ test('shared library keeps notebook bookmarks/search separate, and media undo pe
   await expect.poll(() => hnoteRows(app, 'SELECT id FROM hnote_page_images')).toEqual([{ id: image.id }])
   await app.canvasEmit('drawingChanged', { pageId: first.id })
   // Export immediately: it must await the queued save and use refreshed URLs.
-  await more(p, 'Export PDF')
+  await notebookAction(p, 'Export PDF')
   await expect.poll(() => app.native.shared.length).toBe(1)
   expect(pages(hnote.id)[0].preview_path).not.toBeNull()
   await p.getByRole('button', { name: 'Back to handwritten notes' }).click()
@@ -292,7 +294,7 @@ test('iPad layout keeps tools reachable and the native canvas aligned after rota
   await expect(p.getByTestId('hnote-title')).toBeVisible()
   for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
     await p.setViewportSize(viewport)
-    for (const tool of ['Pen', 'Eraser', 'Lasso', 'Undo', 'Redo']) {
+    for (const tool of ['Pen', 'Eraser', 'Lasso', 'Undo', 'Redo', 'Add image', 'Import PDF', 'Export PDF', 'Add page', 'Pages']) {
       const button = p.getByRole('button', { name: tool, exact: true })
       await expect(button).toBeInViewport({ ratio: 1 })
       const rect = (await button.boundingBox())!
@@ -307,7 +309,13 @@ test('iPad layout keeps tools reachable and the native canvas aligned after rota
     expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
     await p.screenshot({ path: `test-results/hnotes-ipad-${viewport.width}.png` })
   }
-  await more(p, 'Pages')
+  await expect(p.getByRole('button', { name: 'More notebook actions' })).toHaveCount(0)
+  const header = p.locator('.mobile-hnote > header')
+  await expect(header.getByRole('button', { name: 'Add page', exact: true })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Pages', exact: true })).toBeVisible()
+  const tools = p.locator('.mobile-hnote-row')
+  for (const action of ['Add image', 'Import PDF', 'Export PDF']) await expect(tools.getByRole('button', { name: action, exact: true })).toBeVisible()
+  await notebookAction(p, 'Pages')
   await expect(p.getByRole('dialog', { name: 'Pages', exact: true })).toBeVisible()
   expect(app.errors).toEqual([])
 })

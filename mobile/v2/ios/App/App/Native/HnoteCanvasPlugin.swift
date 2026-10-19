@@ -34,10 +34,13 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   @objc func testCore(_ call: CAPPluginCall) {
     #if DEBUG
     guard ProcessInfo.processInfo.arguments.contains("--twozero-self-test") else { call.reject("Self-test only"); return }
-    DispatchQueue.main.async {
+    Task { @MainActor in
       guard let host = self.bridge?.webView?.superview else { call.reject("No host"); return }
-      do { call.resolve(["checks": try HnotePageView.coreSelfTest(in: host)]) }
-      catch { call.reject(error.localizedDescription) }
+      do {
+        let ink = try HnotePageView.coreSelfTest(in: host)
+        let motion = try await TwozeroHnoteGroundView.motionSelfTest(in: host)
+        call.resolve(["checks": ink + motion])
+      } catch { call.reject(error.localizedDescription) }
     }
     #else
     call.reject("Self-test only")

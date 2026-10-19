@@ -1,15 +1,9 @@
 <script lang="ts">
-  // One handwritten notebook — port of the Expo app's HnoteEngine.native.tsx.
-  // The drawing surface is the native PencilKit view (HnoteCanvas plugin)
-  // laid over `host`; everything around it is Svelte: title and save state,
-  // then ONE toolbar row — tools, colours and stroke width on the left, then
-  // undo/redo, the page indicator (tap to jump) and "⋯" (import PDF, add
-  // image, page template, pages, export PDF) on the right. Two rows ate ~15%
-  // of the phone's screen. Drawings save locally (debounced) and sync
-  // automatically.
+  // Native PencilKit canvas with page controls beside the title and direct
+  // media/export actions beside the writing tools. Saves locally, then syncs.
   import { onDestroy, onMount, tick } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
-  import { ChevronLeft, Ellipsis, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
+  import { ChevronLeft, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
   import { toast } from '@ui/lib/toast.svelte'
   import PageManager from '../components/PageManager.svelte'
   import { actionSheet, confirmDestructive } from '../lib/actionSheet.svelte'
@@ -23,7 +17,7 @@
   import { readString, writeString } from '@ui/lib/storage'
   import { listPages } from '../hnotes/repo'
   import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
-  import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, setPageTemplate, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
+  import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
   import { fileToTemp, imageSize, sharePagesAsPdf } from '../hnotes/files'
 
   let { id }: { id: string } = $props()
@@ -44,6 +38,7 @@
   let titleDraft = $state('')
   let managing = $state(false)
   let exporting = $state(false)
+  let addingPage = $state(false)
   let host: HTMLDivElement | undefined = $state()
   let pdfInput: HTMLInputElement | undefined = $state()
   let imageInput: HTMLInputElement | undefined = $state()
@@ -272,21 +267,25 @@
     try { await flushAll(); managing = true } catch { /* show the save error */ }
   }
 
-  async function more() {
-    const index = await actionSheet.choose(undefined, [{ text: 'Import PDF' }, { text: 'Add image' }, { text: 'Page template' }, { text: 'Pages' }, { text: exporting ? 'Exporting…' : 'Export PDF', disabled: exporting }])
-    if (index === 0) pdfInput?.click()
-    else if (index === 1) imageInput?.click()
-    else if (index === 2) void pickTemplate()
-    else if (index === 3) void openPages()
-    else if (index === 4) void exportPdf()
-  }
-
-  async function pickTemplate() {
-    if (!activePageId) return
-    const pageId = activePageId
-    const index = await actionSheet.choose('Page Template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
-    const template = PAGE_TEMPLATES[index]
-    if (template) edit(setPageTemplate.run(pageId, template.value))
+  async function addPage() {
+    if (addingPage) return
+    addingPage = true
+    try {
+      const index = await actionSheet.choose('Add Page', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
+      const template = PAGE_TEMPLATES[index]
+      if (!template) return
+      await flushAll()
+      const page = await createPage.run(id, template.value)
+      await tick()
+      await canvasReady
+      const position = (pages.data ?? []).findIndex((p) => p.id === page.id)
+      if (position >= 0) {
+        activePageId = page.id
+        activePageIndex = position
+        await canvas.scrollToPage({ index: position, animated: true })
+      }
+    } catch { /* mutations and flush report the error */ }
+    finally { addingPage = false }
   }
 
   function commitTitle() {
@@ -315,13 +314,17 @@
 
 <div class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
-    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => void leave()}><ChevronLeft size={20} />Handwritten</button>
-    {#if editingTitle}
-      <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
-    {:else}
-      <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
-    {/if}
-    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving ? 'Saving…' : 'Saved'}</span>
+    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => void leave()}><ChevronLeft size={20} /><span class="mobile-hnote-back-label">Handwritten</span></button>
+    <div class="mobile-hnote-heading">
+      {#if editingTitle}
+        <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
+      {:else}
+        <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
+      {/if}
+      <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving ? 'Saving…' : 'Saved'}</span>
+    </div>
+    <button type="button" class="mobile-hnote-action" aria-label="Add page" disabled={addingPage || !pages.isSuccess} onclick={() => void addPage()}>+ Page</button>
+    <button type="button" class="mobile-hnote-action" aria-label="Pages" title={'Page ' + (activePageIndex + 1) + ' of ' + pageCount} disabled={!pageCount} onclick={() => { impact('light'); void openPages() }}>Pages <span class="mobile-hnote-count">{pageCount ? activePageIndex + 1 : 0}/{pageCount}</span></button>
   </header>
   {#if saveError}<p role="alert" class="mobile-error">{saveError} <button type="button" onclick={() => void flushAll().catch(() => {})}>Retry</button></p>{/if}
   <div class="mobile-hnote-toolbar">
@@ -341,10 +344,10 @@
       <span class="mobile-grow"></span>
       <button type="button" class="mobile-tool" aria-label="Undo" title="Undo (two-finger double-tap)" disabled={!activePageId || !histories[activePageId]?.canUndo} onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
       <button type="button" class="mobile-tool" aria-label="Redo" disabled={!activePageId || !histories[activePageId]?.canRedo} onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
-      {#if pageCount}
-        <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); void openPages() }}>{activePageIndex + 1}/{pageCount}</button>
-      {/if}
-      <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
+      <span class="mobile-divider" aria-hidden="true"></span>
+      <button type="button" class="mobile-hnote-action" aria-label="Add image" disabled={!activePageId} onclick={() => imageInput?.click()}>+ Image</button>
+      <button type="button" class="mobile-hnote-action" aria-label="Import PDF" onclick={() => pdfInput?.click()}>+ PDF</button>
+      <button type="button" class="mobile-hnote-action" aria-label="Export PDF" disabled={exporting || !pageCount} onclick={() => void exportPdf()}>{exporting ? 'Exporting…' : 'Export'}</button>
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">
