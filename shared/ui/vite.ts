@@ -1,4 +1,4 @@
-// Resolution rules every app that renders shared/ui shares (desktop/v2 and
+// Resolution rules every app that renders shared/ui shares (desktop and
 // mobile). The UI reuses, never forks, the framework-free code: the shared
 // engines under shared/ and the plain-TypeScript CodeMirror/attachment modules
 // under shared/ui/src/lib. Every external package those files import is pinned

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, noteContent, seedNotes, type App } from './harness'
-import { tableNavigationTests, type NavigationPage, type NavigationExpect } from '../../../tests/tableNavigation'
+import { tableNavigationTests, type NavigationPage, type NavigationExpect } from '../../tests/tableNavigation'
 
 let app: App
 test.beforeEach(async () => { app = await launch() })

@@ -30,7 +30,7 @@ function build() {
     console.error(log.split('\n').filter((l) => /error:|warning: .*deprecated|BUILD FAILED/.test(l)).slice(0, 80).join('\n') || log.slice(-6000))
     process.exit(result.status ?? 1)
   }
-  // The app icon is desktop/v2/src-tauri/icons/icon.icon (shared with the desktop app), compiled into the asset catalog.
+  // The app icon is desktop/src-tauri/icons/icon.icon (shared with the desktop app), compiled into the asset catalog.
   const info = JSON.parse(sh('plutil', ['-convert', 'json', '-o', '-', join(app, 'Info.plist')]))
   const icon = info.CFBundleIcons?.CFBundlePrimaryIcon?.CFBundleIconName
   if (icon !== 'icon' || !existsSync(join(app, 'Assets.car'))) { console.error('App icon missing from the build: ' + JSON.stringify(info.CFBundleIcons)); process.exit(1) }

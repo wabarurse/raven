@@ -8,12 +8,12 @@ import { resolve } from 'path'
 // The UI itself lives in shared/ui (reused by the Capacitor mobile app); its
 // resolution rules — the @ui/@notes-engine/@graph aliases, the React stub
 // and every package pinned to THIS app's node_modules — come from there.
-import { DEDUPE, uiAliases, uiServeRoots } from '../../shared/ui/vite.ts'
+import { DEDUPE, uiAliases, uiServeRoots } from '../shared/ui/vite.ts'
 
 // A git worktree has no desktop/.env (see CLAUDE.md); like `make link-deps`,
 // fall back to the main checkout's so a worktree run talks to the same server.
 function envDir(): string {
-  const own = resolve(import.meta.dirname, '..')
+  const own = import.meta.dirname
   if (existsSync(resolve(own, '.env'))) return own
   try {
     const main = /^worktree (.+)$/m.exec(execSync('git worktree list --porcelain', { cwd: own, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))?.[1]
@@ -41,8 +41,8 @@ export default defineConfig({
   // (imported by shared/ui's PDF reader) into a module with no default
   // export, and the app dies at startup. Serve pdf.js as-is instead.
   optimizeDeps: { exclude: ['pdfjs-dist'] },
-  // Same env files as v1 (desktop/.env etc.): VITE_API_URL there is the
-  // server the app talks to, and a build bakes it in.
+  // desktop/.env (see .env.example): VITE_API_URL there is the server the
+  // app talks to, and a build bakes it in.
   envDir: envDir(),
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: { target: 'safari15', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 6000 },

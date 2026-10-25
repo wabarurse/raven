@@ -3,10 +3,10 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { realpathSync } from 'fs'
 import { resolve } from 'path'
-// The screens and data layer are shared/ui (the same components desktop v2
-// renders); its resolution rules pin every package it imports to THIS app's
+// The screens and data layer are shared/ui (the same components the desktop
+// app renders); its resolution rules pin every package it imports to THIS app's
 // node_modules. See shared/ui/vite.ts.
-import { DEDUPE, uiAliases, uiServeRoots } from '../../shared/ui/vite.ts'
+import { DEDUPE, uiAliases, uiServeRoots } from '../shared/ui/vite.ts'
 
 /** The mobile app talks to production unless a build says otherwise (as the Expo app did). */
 export const PROD_API_URL = 'https://twozero-api.wq0x2e82a.com'
@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       fs: { allow: [...uiServeRoots, realpathSync(resolve(import.meta.dirname, 'node_modules'))] },
     },
-    // pdf.js' `pdf.worker.mjs?raw` breaks under dep pre-bundling (see desktop/v2).
+    // pdf.js' `pdf.worker.mjs?raw` breaks under dep pre-bundling (see desktop/vite.config.ts).
     optimizeDeps: { exclude: ['pdfjs-dist'] },
     // WKWebView on iOS 16.4+ (the old app's deployment target).
     build: { target: 'safari16', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 6000 },

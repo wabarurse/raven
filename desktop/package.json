@@ -1,8 +1,8 @@
 {
-  "name": "twozero2-desktop-v2",
+  "name": "twozero2-desktop",
   "version": "0.2.0",
   "private": true,
-  "description": "TwoZero v2 Desktop \u2014 Svelte + Tauri",
+  "description": "TwoZero Desktop \u2014 Svelte + Tauri",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -20,22 +20,22 @@
     "baseUrl": ".",
     "paths": {
       "@ui/*": [
-        "../../shared/ui/src/*"
+        "../shared/ui/src/*"
       ],
       "@notes-engine": [
-        "../../shared/notesEngine/src/index.ts"
+        "../shared/notesEngine/src/index.ts"
       ],
       "@notes-engine/*": [
-        "../../shared/notesEngine/src/*"
+        "../shared/notesEngine/src/*"
       ],
       "@graph/*": [
-        "../../shared/graph/src/*"
+        "../shared/graph/src/*"
       ],
       "react": [
-        "../../shared/ui/src/lib/stubs/react.ts"
+        "../shared/ui/src/lib/stubs/react.ts"
       ],
       "react/jsx-runtime": [
-        "../../shared/ui/src/lib/stubs/react.ts"
+        "../shared/ui/src/lib/stubs/react.ts"
       ],
       "strata-editor": [
         "node_modules/strata-editor"
@@ -70,8 +70,8 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.svelte",
-    "../../shared/ui/src/**/*.ts",
-    "../../shared/ui/src/**/*.svelte",
+    "../shared/ui/src/**/*.ts",
+    "../shared/ui/src/**/*.svelte",
     "e2e/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts",

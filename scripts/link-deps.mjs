@@ -4,8 +4,8 @@
 // themselves (`pretypecheck` / `pretest` / `pretest:e2e` / `prebuild`).
 //
 // A git worktree has no node_modules. Instead of reinstalling, symlink the
-// main checkout's `desktop/v2/` and `mobile/v2/` node_modules (same lockfile
-// + host), plus a root `node_modules` -> `desktop/v2/node_modules` so specs
+// main checkout's `desktop/` and `mobile/` node_modules (same lockfile +
+// host), plus a root `node_modules` -> `desktop/node_modules` so specs
 // under `tests/` resolve `@playwright/test`. Idempotent; skips dirs that
 // already have their own. MAIN=/path overrides the main-worktree detection.
 import { execSync } from 'node:child_process'
@@ -52,7 +52,7 @@ function link(target, source, label) {
 }
 
 const main = mainWorktree()
-for (const d of ['desktop/v2', 'mobile/v2']) {
+for (const d of ['desktop', 'mobile']) {
   link(join(root, d, 'node_modules'), join(main, d, 'node_modules'), d)
 }
-link(join(root, 'node_modules'), join(root, 'desktop', 'v2', 'node_modules'), 'root')
+link(join(root, 'node_modules'), join(root, 'desktop', 'node_modules'), 'root')

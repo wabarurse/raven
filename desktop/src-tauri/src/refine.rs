@@ -3,7 +3,7 @@
 //! does the HTTP call: the renderer hands over a Messages API body, the reply
 //! streams back as text deltas over a channel, and `refine_cancel` stops a
 //! run mid-stream. Model choice and prompts stay in the renderer
-//! (desktop/v2/src/lib/claudeRefine.ts); this file only knows Anthropic's wire
+//! (desktop/src/lib/claudeRefine.ts); this file only knows Anthropic's wire
 //! format.
 
 use serde_json::{json, Value};

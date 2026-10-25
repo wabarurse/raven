@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
-import { DEDUPE } from '../../shared/ui/vite.ts'
+import { DEDUPE } from '../shared/ui/vite.ts'
 import { aliases } from './vite.config.ts'
 
 // Unit tests for the mobile-only modules (src/**): the local-first handwritten

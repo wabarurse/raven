@@ -15,7 +15,7 @@ test('video uses the image import, resize, reuse and rename flow offline', async
   await page.getByRole('button', { name: 'Note options', exact: true }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Attach files…', exact: true }).click()
-  await (await chooser).setFiles(fileURLToPath(new URL('../../../tests/fixtures/video.mp4', import.meta.url)))
+  await (await chooser).setFiles(fileURLToPath(new URL('../../tests/fixtures/video.mp4', import.meta.url)))
   await videoPreview(page)
   await page.screenshot({ path: test.info().outputPath('video-note.png') })
   await resizeVideo(page)

@@ -2,7 +2,7 @@
 // markdown — same content, spelling and grammar fixed. Everything here is
 // framework- and platform-free: the model itself comes in through the
 // `RefineModel` adapter (desktop v2 calls Claude Haiku through the Rust side
-// with the user's own API key, see desktop/v2/src/lib/claudeRefine.ts; v1 still
+// with the user's own API key, see desktop/src/lib/claudeRefine.ts; v1 still
 // runs Gemma on WebGPU), and `RefineManager` — the model's setup state plus a
 // background queue of refines, one per note — is what both UIs (React v1,
 // Svelte v2) render.
