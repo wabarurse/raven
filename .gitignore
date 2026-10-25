@@ -5,6 +5,12 @@
 # Editor / OS
 .DS_Store
 
+# Local env files (desktop/.env holds VITE_API_URL; the checkout must never commit one)
+.env
+
+# TypeScript incremental build state
+*.tsbuildinfo
+
 # Worktree convenience link (make link-deps / scripts/link-deps.mjs) — root-level
 # specs resolve deps via desktop/. No trailing slash: it is a SYMLINK, and
 # `node_modules/` only matches real directories.
@@ -23,3 +29,4 @@ mobile/v2/node_modules
 # would commit whole nested repos.
 .worktrees/
 tmp/
+output/
