@@ -37,9 +37,6 @@
       "react/jsx-runtime": [
         "../../shared/ui/src/lib/stubs/react.ts"
       ],
-      "sonner": [
-        "../../shared/ui/src/lib/toast.svelte.ts"
-      ],
       "strata-editor": [
         "node_modules/strata-editor"
       ],

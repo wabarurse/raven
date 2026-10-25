@@ -35,8 +35,6 @@ export function uiAliases(appRoot: string): { find: string | RegExp; replacement
       // point its React imports at an inert stub instead of shipping React.
       'react/jsx-runtime': resolve(here, 'src/lib/stubs/react.ts'),
       react: resolve(here, 'src/lib/stubs/react.ts'),
-      // Anything still importing sonner (v1's toaster) gets the shared toaster.
-      sonner: resolve(here, 'src/lib/toast.svelte.ts'),
       ...Object.fromEntries(PINNED_PACKAGES.map((name) => [name, nm(name)])),
     }).map(([find, replacement]) => ({ find, replacement })),
   ]

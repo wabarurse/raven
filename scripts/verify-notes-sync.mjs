@@ -10,7 +10,7 @@ const { build } = require('rolldown')
 const directory = await mkdtemp(join(tmpdir(), 'twozero-sync-check-'))
 try {
   const outfile = join(directory, 'verify.mjs')
-  await build({ input: new URL('./verify-notes-sync.ts', import.meta.url).pathname, platform: 'node', define: { 'process.env.NODE_ENV': '"production"' }, output: { file: outfile, format: 'esm' } })
+  await build({ input: new URL('./verify-notes-sync.ts', import.meta.url).pathname, platform: 'node', external: [/^node:/], define: { 'process.env.NODE_ENV': '"production"' }, output: { file: outfile, format: 'esm' } })
   const child = spawn(process.execPath, [outfile], { stdio: 'inherit', env: process.env })
   const code = await new Promise(resolve => child.on('exit', resolve))
   if (code) process.exitCode = Number(code)
