@@ -24,7 +24,7 @@ worktree without one falls back to the main checkout's) or the environment; else
 `IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`, as in v1. Data lives in the app
 data dir for `com.twozero.desktop.v2` (separate from v1's Electron userData).
 
-**Icon.** The macOS icon is v1's Icon Composer file (`desktop/build/icon.icon`), compiled by
+**Icon.** The macOS icon is the Icon Composer file `src-tauri/icons/icon.icon` (the iOS app's Xcode project references the same file), compiled by
 `scripts/mac-icon.mjs` (Tauri's beforeBundleCommand, `xcrun actool`) into `Assets.car` +
 `CFBundleIconName` (`src-tauri/Info.plist`); `src-tauri/icons/icon.icns` is actool's fallback
 rendering of the same file, and the PNG/ICO sizes are rendered from it.
@@ -56,7 +56,7 @@ The screens, components and data layer live in `shared/ui` (WAB-243), shared wit
 Capacitor mobile app; this package holds the desktop shell (`src/App.svelte`, `src/main.ts`)
 and the Tauri bridge. The framework-free code is reused, never forked: the shared engines in `shared/`
 (sync, repo, knowledge index, workspace, CodeMirror extensions) and the plain-TypeScript
-editor/attachment modules of v1 (`@v1/…` → `desktop/src/renderer/src`). `vite.config.ts`
+editor/attachment modules in `shared/ui/src/lib/{editor,attachments}`. `vite.config.ts`
 pins every package those files import to this app's `node_modules`, resolves the bare
 `@notes-engine` barrel to the React-free `src/lib/notesEngine.ts`, and stubs React for
 strata-editor's unused wrapper (those rules are `shared/ui/vite.ts`, used by both apps).

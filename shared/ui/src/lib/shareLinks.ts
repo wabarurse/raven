@@ -1,15 +1,47 @@
 // "Open in browser" (WAB-45): the note's read-only web page, or the graph's.
-// The paths and the wording come from the dependency-free `@v1/lib/shareLinks`
-// so every app opens exactly the same URL; only the door to the system browser
-// differs — v1 (Electron) uses `window.open`, this one the platform bridge,
-// which is Tauri's opener on the desktop and Capacitor's on the phone. Same
-// split as lib/exportNotePdf.ts.
-import { LINK_COPIED, LINK_COPY_FAILED, LINK_OPEN_FAILED, NOTE_NOT_PUBLIC, SUBGRAPH_NOT_PUBLIC, shareGraphUrl, shareNoteUrl, shareSubgraphUrl } from '@v1/lib/shareLinks'
+//
+// Every note already has a uuid, so its web page needs no new record — the
+// link is just that uuid on the API's public origin, where the backend serves
+// a read-only view (backend/internal/share), but only once the note is
+// published. The graph link shows the shape of the notes and nothing else:
+// that page carries no titles and no ids, only node counts and index pairs.
+// A subgraph link (WAB-251, "Copy link" on a graph node) is the local graph
+// around one published note: public notes are named there, nothing else is.
+//
+// The paths and the wording below are the whole contract between the apps and
+// the server — keep them in step with NotePath/GraphPath in backend/internal/
+// share. Only the door to the system browser is platform-specific: the bridge
+// is Tauri's opener on the desktop and Capacitor's on the phone. Same split as
+// lib/exportNotePdf.ts.
 import { apiBaseUrl } from './config'
 import { platform } from './platform'
 import { toast } from './toast.svelte'
 
-export { shareGraphPath, shareGraphUrl, shareNotePath, shareNoteUrl, shareSubgraphPath, shareSubgraphUrl } from '@v1/lib/shareLinks'
+export const shareNotePath = (id: string): string => `/share/note/${id}`
+export const shareGraphPath = '/share/graph'
+export const shareSubgraphPath = (id: string): string => `${shareGraphPath}/${id}`
+
+const origin = (base: string): string => base.replace(/\/+$/, '')
+
+export function shareNoteUrl(id: string, base: string): string {
+  return origin(base) + shareNotePath(id)
+}
+
+export function shareGraphUrl(base: string): string {
+  return origin(base) + shareGraphPath
+}
+
+export function shareSubgraphUrl(id: string, base: string): string {
+  return origin(base) + shareSubgraphPath(id)
+}
+
+export const LINK_OPEN_FAILED = 'Could not open the link'
+/** Shown instead of opening a note that has not been published. */
+export const NOTE_NOT_PUBLIC = 'This note is private. Make it public to open its web page.'
+/** Shown instead of copying a subgraph link for a note that has not been published. */
+export const SUBGRAPH_NOT_PUBLIC = 'This note is private. Make it public to share its graph.'
+export const LINK_COPIED = 'Link copied'
+export const LINK_COPY_FAILED = 'Could not copy the link'
 
 async function openUrl(url: string): Promise<void> {
   try {

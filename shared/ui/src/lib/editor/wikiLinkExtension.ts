@@ -3,7 +3,7 @@ import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { wikilinkExtension } from 'strata-editor'
-import type { EntityType } from '../lib/api/types'
+import type { EntityType } from '@notes-engine/types'
 
 export type WikiLinkTarget = { type: EntityType; id: string; label: string; target?: string; aliases?: string[]; section?: { name: string; level?: number } }
 type Options = {

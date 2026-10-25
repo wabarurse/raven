@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { copySubgraphLink, openGraphLink, openNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl, shareSubgraphUrl } from './shareLinks'
+import { copySubgraphLink, openGraphLink, openNoteLink, shareGraphUrl, shareNotePath, shareNoteUrl, shareSubgraphPath, shareSubgraphUrl } from './shareLinks'
 import { toasts } from './toast.svelte'
 
 const openExternal = vi.hoisted(() => vi.fn())
@@ -15,6 +15,8 @@ describe('share links', () => {
 
   it('builds the same paths the backend serves', () => {
     expect(shareNotePath('abc-123')).toBe('/share/note/abc-123')
+    expect(shareSubgraphPath('abc-123')).toBe('/share/graph/abc-123')
+    expect(shareNoteUrl('abc', 'https://twozero.example')).toBe('https://twozero.example/share/note/abc')
     expect(shareNoteUrl('abc', 'https://twozero.example/')).toBe('https://twozero.example/share/note/abc')
     expect(shareGraphUrl('https://twozero.example')).toBe('https://twozero.example/share/graph')
     expect(shareSubgraphUrl('abc', 'https://twozero.example')).toBe('https://twozero.example/share/graph/abc')

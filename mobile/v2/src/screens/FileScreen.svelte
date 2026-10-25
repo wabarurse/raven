@@ -4,7 +4,7 @@
   // "Save original" → share sheet) below a header with back and rename.
   import { ChevronLeft } from '@lucide/svelte'
   import { attachmentTarget } from '@notes-engine/attachments'
-  import { openAttachment } from '@v1/components/attachments/preview'
+  import { openAttachment } from '@ui/lib/attachments/preview'
   import { untrack } from 'svelte'
   import { renameFile, useFiles } from '@ui/lib/data.svelte'
   import { errorMessage } from '@ui/lib/query.svelte'

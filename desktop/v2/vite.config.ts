@@ -6,7 +6,7 @@ import { execSync } from 'child_process'
 import { resolve } from 'path'
 
 // The UI itself lives in shared/ui (reused by the Capacitor mobile app); its
-// resolution rules — the @ui/@v1/@notes-engine/@graph aliases, the React stub
+// resolution rules — the @ui/@notes-engine/@graph aliases, the React stub
 // and every package pinned to THIS app's node_modules — come from there.
 import { DEDUPE, uiAliases, uiServeRoots } from '../../shared/ui/vite.ts'
 
@@ -33,12 +33,12 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
-    // Shared, shared/ui and v1 sources live outside this package; a worktree's
+    // shared/ and shared/ui sources live outside this package; a worktree's
     // node_modules may be a symlink into the main checkout.
     fs: { allow: [...uiServeRoots, realpathSync(resolve(import.meta.dirname, 'node_modules'))] },
   },
   // Dev server only: pre-bundling rewrites pdf.js's `pdf.worker.mjs?raw`
-  // (imported by the reused v1 PDF reader) into a module with no default
+  // (imported by shared/ui's PDF reader) into a module with no default
   // export, and the app dies at startup. Serve pdf.js as-is instead.
   optimizeDeps: { exclude: ['pdfjs-dist'] },
   // Same env files as v1 (desktop/.env etc.): VITE_API_URL there is the

@@ -6,7 +6,7 @@
 //    images, copying the decoded pixels rather than refetching the URL;
 //  - attachment "Save original" asks where to save (Chromium's download
 //    sheet), and attachment text copies go to the system clipboard.
-import { configureAttachments } from '@v1/components/attachments/runtime'
+import { configureAttachments } from './attachments/runtime'
 import { attachmentBytes } from '@notes-engine/attachments'
 import type { Bridge } from './platform'
 import { toast } from './toast.svelte'

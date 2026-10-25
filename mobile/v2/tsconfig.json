@@ -28,9 +28,6 @@
       "@notes-engine": [
         "../../shared/ui/src/lib/notesEngine.ts"
       ],
-      "@v1/*": [
-        "../../desktop/src/renderer/src/*"
-      ],
       "@notes-engine/*": [
         "../../shared/notesEngine/src/*"
       ],

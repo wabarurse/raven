@@ -6,7 +6,7 @@
   import { attachmentKind } from '@notes-engine/attachmentTypes'
   import { attachmentTarget } from '@notes-engine/attachments'
   import type { FileAsset } from '@notes-engine/types'
-  import { shareAttachment } from '@v1/components/attachments/runtime'
+  import { shareAttachment } from '../lib/attachments/runtime'
   import { app } from '../lib/appState.svelte'
   import { renameFile, useFiles } from '../lib/data.svelte'
   import { errorMessage } from '../lib/query.svelte'

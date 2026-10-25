@@ -4,7 +4,7 @@
 // paragraph become <br /> line breaks instead of being glued with a space.
 import { describe, expect, it } from 'vitest'
 import { buildNoteHtml, markdownToHtml } from './exportNotePdf'
-import type { Note } from './api/types'
+import type { Note } from '@notes-engine/types'
 
 const note = (content: string): Note =>
   ({

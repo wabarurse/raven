@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { defaultKeymap } from '@codemirror/commands'
-import { noteSelectAllKeymap } from '@notes-engine/NotesEngine'
+import { noteSelectAllKeymap } from '@notes-engine/editorExtensions'
 import { noteSelectAll } from './noteSelectAll'
 
 const views: EditorView[] = []

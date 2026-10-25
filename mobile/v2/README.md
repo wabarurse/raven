@@ -37,7 +37,7 @@ npm run test:ios            # build + cap sync + simulator build, then the app's
 | Platform bridge (SQLite, blobs, PDF, share, links) | `src/lib/capacitorBridge.ts` → `ios/App/App/Native/TwozeroNativePlugin.swift` |
 | Handwritten notes store + sync (local-first) | `src/hnotes` (`hnotes.db`, `Documents/hnotes/…`) |
 | PencilKit canvas | `ios/App/App/Hnote/` (the Expo module's views) via `Native/HnoteCanvasPlugin.swift` |
-| App icon | `desktop/build/icon.icon` (the desktop app's Icon Composer file), referenced by the Xcode project |
+| App icon | `desktop/v2/src-tauri/icons/icon.icon` (the desktop app's Icon Composer file), referenced by the Xcode project |
 
 The PencilKit view is native, so it can't live in the DOM: `HnoteScreen.svelte` measures a
 placeholder and the plugin lays the view over the webview there, hiding it while a web sheet

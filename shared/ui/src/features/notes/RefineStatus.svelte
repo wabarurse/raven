@@ -6,7 +6,7 @@
   // another note. Port of v1's components/notes/RefineStatus.tsx.
   import { Sparkles, Undo2, X } from '@lucide/svelte'
   import { refineNeedsCheck, refineSummary } from '@notes-engine/refine'
-  import '@v1/components/notes/refine.css'
+  import '../../styles/refine.css'
   import { refineManager, refineView } from '../../lib/refine.svelte'
 
   let { noteId, onrevert }: { noteId: string; onrevert: () => void } = $props()

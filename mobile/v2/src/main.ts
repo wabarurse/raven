@@ -1,7 +1,7 @@
 import './app.css'
 // v1's workspace chrome (explorer, tabs, dialogs, graph panel) + the shared extras.
-import '@v1/components/notes/workspace.css'
-import '@ui/workspace-extras.css'
+import '@ui/styles/workspace.css'
+import '@ui/styles/workspace-extras.css'
 import './mobile.css'
 import { mount } from 'svelte'
 import { apiBaseUrl, setApiBaseUrl } from '@ui/lib/config'

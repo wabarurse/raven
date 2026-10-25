@@ -7,7 +7,7 @@
   import { EditorSurface, type EditorCommand, type SurfaceProps } from '../../lib/editor/surface'
   import { editorThemeStyle } from './editorTheme'
   // v1's editor stylesheet: layout, WAB-224 click targets, app-link badges.
-  import '@v1/components/notes/notes.css'
+  import '../../styles/notes.css'
 
   type Props = Omit<SurfaceProps, 'onError'> & { toolbar?: boolean }
   let props: Props = $props()

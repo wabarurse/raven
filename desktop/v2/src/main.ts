@@ -1,7 +1,7 @@
 import './app.css'
 // v1's workspace chrome (ribbon, explorer, tabs, panes, dialogs, graph panel).
-import '@v1/components/notes/workspace.css'
-import '@ui/workspace-extras.css'
+import '@ui/styles/workspace.css'
+import '@ui/styles/workspace-extras.css'
 import { mount } from 'svelte'
 import App from './App.svelte'
 import { initBridge, type AppConfig } from '@ui/lib/platform'
