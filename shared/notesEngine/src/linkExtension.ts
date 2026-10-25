@@ -9,7 +9,7 @@
 //   • the raw markdown comes back on the active line so it can be edited;
 //   • a plain click on a rendered link opens it, Cmd/Ctrl+click opens it from
 //     the raw source too. Opening goes through `open` (default: `window.open`,
-//     which Electron's main process routes to the system browser).
+//     which the platform bridge routes to the system browser).
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState, Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'

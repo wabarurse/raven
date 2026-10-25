@@ -1,6 +1,6 @@
 //! Local blob cache for file bytes, mirroring the server's MinIO key layout
 //! (`files/{id}/original.ext`, `files/{id}/thumbnail.png`) under the app data
-//! dir. Port of the Electron `blobs.ts`: the renderer reaches it over IPC, and
+//! dir. The renderer reaches it over IPC, and
 //! the privileged `twozero-blob://` scheme serves cached bytes to `<img>` /
 //! `fetch` so embeds render offline.
 
@@ -118,7 +118,7 @@ pub async fn blob_write_bytes(state: tauri::State<'_, Blobs>, request: Request<'
 }
 
 /// Returns the bytes as a raw ArrayBuffer; errors when the blob is missing
-/// (the renderer maps that to `null`, like the Electron bridge).
+/// (the renderer maps that to `null`).
 #[tauri::command]
 pub async fn blob_read_bytes(state: tauri::State<'_, Blobs>, rel: String) -> Result<tauri::ipc::Response, String> {
     state.read(&rel).map(tauri::ipc::Response::new).ok_or_else(|| format!("blob not found: {rel}"))

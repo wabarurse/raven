@@ -1,6 +1,5 @@
-// Port of v1 graph-names.spec.ts: saved graph names persist across reloads,
-// and the graph paints a name only on a vertex with more than one link (v2
-// rule): one reference leaves both notes unnamed, a second names them, and
+// Saved graph names persist across reloads, and the graph paints a name
+// only on a vertex with more than one link: one reference leaves both notes unnamed, a second names them, and
 // removing one hides the names again.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, setNoteMode, type App } from './harness'

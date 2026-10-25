@@ -1,4 +1,4 @@
-//! Export a note to a PDF file the user picks — port of the Electron `pdf.ts`.
+//! Export a note to a PDF file the user picks.
 //! The renderer hands over a self-contained HTML document; a hidden webview
 //! loads it from the private `twozero-print://` scheme and the platform print
 //! system writes it straight to the chosen path as A4 pages. The renderer
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn export_result_serializes_like_the_electron_bridge() {
+    fn export_result_serializes_as_the_bridge_result() {
         let canceled = ExportResult { ok: false, canceled: Some(true), ..Default::default() };
         assert_eq!(serde_json::to_value(canceled).unwrap(), serde_json::json!({ "ok": false, "canceled": true }));
     }

@@ -8,7 +8,7 @@
    so every pane scales together. The variable is only set away from 100%. */
 html { zoom: var(--ui-zoom, 1); }
 
-/* Desktop text sizes, below v1's defaults. The body text is strata's `--editor-font-size`
+/* Desktop text sizes. The body text is strata's `--editor-font-size`
    (its `.cm-scroller` rule; notes.css's 16px on `.cm-editor` never reached the text), the
    title is notes.css's 26px `.notes-inline-title` rule. The phone has its own app.css and
    keeps 16px. Anything still too big or small is one ⌘- / ⌘= away. */

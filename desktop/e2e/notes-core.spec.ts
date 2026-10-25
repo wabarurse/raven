@@ -1,4 +1,4 @@
-// Core notes parity with v1 (desktop/e2e/notes-core.spec.ts): view modes,
+// Core notes behaviour: view modes,
 // transclusion, math, comments, heading links, rename-safe references,
 // backlinks in the status bar, split, search and the local graph.
 import { expect, test } from '@playwright/test'

@@ -1,6 +1,5 @@
 // The Tauri implementation of the shared platform bridge (shared/ui/src/lib/
-// platform.ts) — the counterpart of the Electron preload bridge
-// (desktop/src/preload/index.ts). SQLite, the blob cache, PDF export and deep
+// platform.ts). SQLite, the blob cache, PDF export and deep
 // links live in Rust (src-tauri/src); everything here is a thin typed `invoke`.
 import type { AppConfig, Bridge, DeepLink, SqlParam } from '@ui/lib/platform'
 import { claudeRefineModel, saveClaudeApiKey } from './claudeRefine'

@@ -189,8 +189,7 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
   expect(pageErrors(), `renderer pageerror(s): ${pageErrors().join('\n')}`).toEqual([])
 })
 
-// Copy Image: v1 captured Electron's native Menu and read the OS clipboard.
-// v2 builds its native menu through the bridge (`contextMenu`) and copies PNG
+// Copy Image: the app builds its native menu through the bridge (`contextMenu`) and copies PNG
 // bytes decoded from the <img> (`copyImage`); the harness records the menu, so
 // the spec clicks the recorded item and decodes the PNG the app produced.
 for (const source of ['data', 'cached'] as const) {

@@ -1,5 +1,5 @@
 import './app.css'
-// v1's workspace chrome (ribbon, explorer, tabs, panes, dialogs, graph panel).
+// The workspace chrome (ribbon, explorer, tabs, panes, dialogs, graph panel).
 import '@ui/styles/workspace.css'
 import '@ui/styles/workspace-extras.css'
 import { mount } from 'svelte'

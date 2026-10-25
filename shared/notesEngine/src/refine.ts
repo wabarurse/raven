@@ -1,11 +1,10 @@
 // WAB-248 "Refine": a model rewrites a note's rough text as clean, structured
 // markdown — same content, spelling and grammar fixed. Everything here is
 // framework- and platform-free: the model itself comes in through the
-// `RefineModel` adapter (desktop v2 calls Claude Haiku through the Rust side
-// with the user's own API key, see desktop/src/lib/claudeRefine.ts; v1 still
-// runs Gemma on WebGPU), and `RefineManager` — the model's setup state plus a
-// background queue of refines, one per note — is what both UIs (React v1,
-// Svelte v2) render.
+// `RefineModel` adapter (the desktop calls Claude Haiku through the Rust side
+// with the user's own API key, see desktop/src/lib/claudeRefine.ts), and
+// `RefineManager` — the model's setup state plus a background queue of
+// refines, one per note — is what the UI renders.
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 export type RefineLoadProgress = { progress: number; text: string }
@@ -41,10 +40,6 @@ export function lazyModel(get: () => RefineModel): RefineModel {
     complete: (messages, onDelta, signal) => get().complete(messages, onDelta, signal),
   }
 }
-
-/** v1's local model, for its Settings and first-run prompt (`describeModel`). */
-export const REFINE_MODEL_NAME = 'Gemma 2 2B'
-export const REFINE_MODEL_SIZE = '1.5 GB'
 
 /** A highlighted piece shorter than this gives the model too little: it invents a document around it. */
 export const REFINE_MIN_SELECTION = 40

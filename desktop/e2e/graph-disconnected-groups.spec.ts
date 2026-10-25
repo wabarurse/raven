@@ -1,6 +1,6 @@
-// WAB-237 port: unlinked subgraphs must settle inside the canvas instead of
-// being repelled out of view. v1 drove the mobile WebView bundle; v2 drives
-// its own ForceGraph in the Graph screen with a hub cluster plus six unlinked
+// WAB-237: unlinked subgraphs must settle inside the canvas instead of
+// being repelled out of view. Drives the ForceGraph in the Graph screen
+// with a hub cluster plus six unlinked
 // pairs (wiki links between seeded notes, notes-only scope).
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, seedNotes } from './harness'

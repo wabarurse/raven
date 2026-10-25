@@ -1,5 +1,5 @@
 <script lang="ts">
-  // v1's SyncStatusPill: subtle, non-blocking, reserves its row height and
+  // The sync status pill: subtle, non-blocking, reserves its row height and
   // never covers data. It also answers "is it syncing?" with something
   // concrete — "Syncing… 24/126" while a delta lands, "Synced · 2m ago"
   // afterwards — plus a thin progress bar the footer positions for itself.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Images, videos and PDFs imported into notes (v1 AttachmentCatalog). In the
+  // Images, videos and PDFs imported into notes. In the
   // explorer it is a collapsible section (remembered) whose rows open the
   // file; in the reuse dialog it is the whole list and a row inserts it.
   import { ChevronDown, ChevronRight, Download, FileImage, FileText, Film, Pencil } from '@lucide/svelte'

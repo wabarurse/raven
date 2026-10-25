@@ -1,9 +1,7 @@
 // The note editor surface: one CodeMirror (strata-editor) view with every
-// extension v1 wires up — wiki links + autocompletion, embeds/transclusions,
-// editable tables, task checkboxes, list nesting, find, folding, the inline
-// title — minus React. Port of desktop/src/renderer/src/components/notes/
-// EditorSurface.tsx: the same extensions, the same event handling, driven by
-// a plain controller that EditorSurface.svelte feeds prop changes into.
+// extension — wiki links + autocompletion, embeds/transclusions, editable
+// tables, task checkboxes, list nesting, find, folding, the inline title —
+// driven by a plain controller that EditorSurface.svelte feeds prop changes into.
 
 import { createEditor, updateMode, updateReadOnly, mathExtension, tableExtension, type EditorMode } from 'strata-editor'
 import { Compartment, Prec, type Extension } from '@codemirror/state'

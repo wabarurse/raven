@@ -1,6 +1,5 @@
-// Port of desktop/e2e/attachments.spec.ts. v1's second test drove the mobile
-// WebView bundle (mobile/src/generated/notesHtml) through Electron; that bundle
-// is built from v1 and is not part of the Tauri app, so it is not ported here.
+// Attachments end to end: paste/upload, cached originals, the PDF reader,
+// stable renames and offline export (the phone has its own spec in mobile/e2e).
 import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +15,7 @@ test.afterAll(closeBrowser)
 
 test('imports cached originals immediately, navigates PDF pages, reuses and renames stable attachments, and exports snapshots offline', async () => {
   const { page } = app
-  // v1 used context.setOffline(true). Playwright-WebKit's offline emulation
+  // Playwright-WebKit's offline emulation (context.setOffline)
   // also blocks blob: URLs and setFiles() reads (harness limits, not app
   // behaviour), so "offline" here means the backend is unreachable: every
   // request to the API aborts from the start, and attachment bytes can only
@@ -83,7 +82,7 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   await expect(catalog.locator('.attachment-file-row[data-kind="image"]')).toHaveCount(1)
   const pdfRow = catalog.locator('.attachment-file-row[data-kind="pdf"]')
   await expect(pdfRow).toHaveCount(1)
-  // (v1 asserted per-kind icon classes and colours; v2 draws both kinds in the monochrome sheet.)
+  // (Both kinds draw in the monochrome sheet; no per-kind colours.)
   const pdfActions = pdfRow.getByRole('button', { name: 'Actions for attachment.pdf', exact: true })
   await expect(pdfActions).toHaveCSS('opacity', '0')
   await pdfRow.hover()

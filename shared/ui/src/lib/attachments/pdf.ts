@@ -1,7 +1,7 @@
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerSource from 'pdfjs-dist/legacy/build/pdf.worker.mjs?raw'
 
-// A bundled Blob worker works in Electron and the self-contained iOS WebView.
+// A bundled Blob worker works in both WKWebView (desktop and iOS) and WebView2.
 // No CDN, native PDF plugin or network connection is required.
 let workerUrl: string | undefined
 export function loadPdf(data: Uint8Array | string) {

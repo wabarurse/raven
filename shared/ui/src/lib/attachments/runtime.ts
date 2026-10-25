@@ -44,7 +44,7 @@ export async function shareAttachment(target: AttachmentTarget): Promise<void> {
   link.href = resource.src
   link.download = resource.data?.name ?? target.label
   link.click()
-  // Electron's download starts asynchronously after navigation dispatch.
+  // The download starts asynchronously after the click; keep the URL alive until then.
   setTimeout(resource.release, 1000)
 }
 export const attachmentMessage = (error: unknown) => error instanceof Error ? error.message : 'Attachment unavailable. Retry when connected.'

@@ -1,8 +1,7 @@
 // The note explorer and workspace keys: new note, a flat list (no folders),
 // sort menu, the Notes / Bookmarks / Trash tabs, trash → restore / delete
 // forever, quick switcher create + open, ⌘W / ⌘N, and the sidebar toggle
-// pinned beside the traffic lights. (v1 behaviour from features/notes/NotesList.tsx +
-// NoteScreen.tsx; v1 had no single spec for these.)
+// pinned beside the traffic lights.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, seedNotes, type App } from './harness'
 

@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  // v1's shadcn/Radix DropdownMenu, in Svelte: same trigger/content/item
+  // A shadcn-style dropdown menu in Svelte: trigger/content/item
   // classes, aligned to the trigger's end by default, arrow keys move between
   // items, Escape closes and refocuses the trigger, a click outside closes it.
   import { setContext, tick, type Snippet } from 'svelte'

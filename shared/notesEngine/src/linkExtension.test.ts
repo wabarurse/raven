@@ -1,8 +1,8 @@
 // WAB-193 — markdown hyperlinks in the notes editor. `[text](url)` must render
 // as just the link text (syntax hidden while the cursor is elsewhere), the raw
 // markdown must come back when the cursor is on that line, and clicking the
-// rendered link must open the URL (through an injectable opener — the desktop
-// wires `window.open`, which Electron's main process hands to the system browser).
+// rendered link must open the URL (through an injectable opener — the apps
+// wire `window.open`, which the platform bridge hands to the system browser).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'

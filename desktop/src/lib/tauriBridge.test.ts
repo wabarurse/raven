@@ -11,7 +11,7 @@ describe('blobLocalUri', () => {
   })
 })
 
-describe('sanitizeFileName (same rule as v1)', () => {
+describe('sanitizeFileName', () => {
   it('drops path and reserved characters, collapses space, caps length', () => {
     expect(sanitizeFileName('Projects/Plan: Q3?')).toBe('ProjectsPlan Q3')
     expect(sanitizeFileName('  ')).toBe('note')

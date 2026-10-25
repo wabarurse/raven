@@ -1,6 +1,6 @@
 // Interface zoom: ⌘= / ⌘- step the whole app (one CSS zoom on <html>), ⌘0
 // resets, the level survives a reload, and the editor still edits at a zoom.
-// Also the desktop defaults: 14px body text, 22px title (smaller than v1's).
+// Also the desktop defaults: 14px body text, 22px title.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, noteContent, seedNotes, type App } from './harness'
 

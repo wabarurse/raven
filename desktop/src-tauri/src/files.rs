@@ -1,6 +1,6 @@
-//! "Save original" for an attachment: Electron let the renderer trigger a
-//! Chromium download (with its save sheet); a webview has no such flow, so the
-//! renderer hands the bytes here and the user picks where they go.
+//! "Save original" for an attachment: a webview has no download flow with a
+//! save sheet, so the renderer hands the bytes here and the user picks where
+//! they go.
 
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Runtime};

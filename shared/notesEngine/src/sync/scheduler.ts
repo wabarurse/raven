@@ -5,8 +5,8 @@ import { countPending, push } from './push'
 import { markSynced, setSyncStatus } from './statusStore'
 
 /**
- * Bidirectional scheduler, deliberately timer-based (works identically in RN
- * and the Electron renderer). The app installs triggers appropriate to its
+ * Bidirectional scheduler, deliberately timer-based (works identically in
+ * every webview). The app installs triggers appropriate to its
  * platform (mobile also wires AppState; desktop wires window focus).
  *
  * - initSyncEngine(): run local migrations once (call after configureSync).

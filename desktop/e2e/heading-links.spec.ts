@@ -1,6 +1,4 @@
-// Port of desktop/e2e/heading-links.spec.ts to the v2 harness (WebKit + built frontend).
-// Dropped: the second v1 test drove the React Native WebView bundle
-// (mobile/src/generated/notesHtml, built from the v1 renderer) — not part of v2.
+// Heading links: `[[Note#Heading]]` resolves to the heading and scrolls to it.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, setNoteMode } from './harness'
 

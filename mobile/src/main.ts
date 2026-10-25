@@ -1,5 +1,5 @@
 import './app.css'
-// v1's workspace chrome (explorer, tabs, dialogs, graph panel) + the shared extras.
+// The workspace chrome (explorer, tabs, dialogs, graph panel) + the shared extras.
 import '@ui/styles/workspace.css'
 import '@ui/styles/workspace-extras.css'
 import './mobile.css'

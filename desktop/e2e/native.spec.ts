@@ -1,4 +1,4 @@
-// Desktop integrations v1's main process provided: "Copy Image" on an image's
+// Native desktop integrations: "Copy Image" on an image's
 // context menu (decoded pixels → clipboard), web links and Google Connect
 // opening in the system browser, and the `twozero://connected/google` deep
 // link switching to Settings with a refetched connections list.

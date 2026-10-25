@@ -1,9 +1,9 @@
-// WAB-179 port: after "connect" Settings flips to connected on its own
+// WAB-179: after "connect" Settings flips to connected on its own
 // (polling /api/connections until the Google row exists), and the
 // `twozero://connected/google` deep link lands on Settings with a fresh list.
 // The deep link is delivered through the harness bridge (`__emitDeepLink`);
 // the native open-url / second-instance plumbing is covered by cargo tests
-// (src-tauri deep_link.rs). v1's "window stays hidden" check is Electron-only.
+// (src-tauri deep_link.rs).
 import { expect, test, type Page } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'
 

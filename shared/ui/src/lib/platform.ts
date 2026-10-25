@@ -5,8 +5,7 @@
 //
 // Browser-driven tests replace the whole bridge before the app boots by
 // defining `window.__TWOZERO_BRIDGE__` (see desktop/e2e/harness.ts and
-// mobile/e2e/harness.ts), exactly the seam Playwright's `_electron` gave v1
-// through the real preload.
+// mobile/e2e/harness.ts).
 
 import type { RefineModel } from '@notes-engine/refine'
 
@@ -60,7 +59,7 @@ export type Bridge = {
 declare global {
   interface Window {
     __TWOZERO_BRIDGE__?: Bridge
-    /** Same shape v1 exposed; e2e specs seed and read SQLite through it. */
+    /** e2e specs seed and read SQLite through it. */
     sync: Pick<Bridge, 'db' | 'blob'>
   }
 }

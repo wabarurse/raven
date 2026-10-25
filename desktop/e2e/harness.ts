@@ -1,5 +1,4 @@
-// Headless proxy for the Tauri app (the v2 counterpart of v1's `_electron`
-// launcher). Playwright's WebKit — the engine Tauri uses on macOS — loads the
+// Headless proxy for the Tauri app. Playwright's WebKit — the engine Tauri uses on macOS — loads the
 // BUILT frontend (dist/), and `window.__TWOZERO_BRIDGE__` stands in for the
 // Rust side with the same contract as src-tauri/src:
 //  - SQLite through node:sqlite, bound like rusqlite (integers as INTEGER,
@@ -166,7 +165,7 @@ export type App = {
   native: NativeSide
   api: { url: string; calls: { method: string; url: string; body: string }[] }
   errors: string[]
-  /** Reload the page (re-reads SQLite, like v1's `page.reload()`). */
+  /** Reload the page (re-reads SQLite). */
   reload: () => Promise<void>
   close: () => Promise<void>
 }
@@ -273,7 +272,7 @@ export async function noteContent(app: App, id: string): Promise<string | undefi
   return app.page.evaluate(async (noteId) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [noteId]))[0]?.content, id)
 }
 
-/** v1's helper: pick the mode in the note menu's "View mode" select, then close the menu. */
+/** Pick the mode in the note menu's "View mode" select, then close the menu. */
 export async function setNoteMode(page: Page, mode: 'live' | 'source' | 'read' | 'live preview' | 'reading', menu = 'Note options') {
   const value = mode === 'live preview' ? 'live' : mode === 'reading' ? 'read' : mode
   await page.getByRole('button', { name: menu, exact: true }).click()

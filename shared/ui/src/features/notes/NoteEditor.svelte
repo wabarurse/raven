@@ -1,7 +1,7 @@
 <script lang="ts">
   // One mounted note: its draft/save queue, the attachment + app-link
-  // extensions, rename and cross-entity navigation (port of v1's
-  // components/NotesEngine.tsx). The parent keys it by note id.
+  // extensions, rename and cross-entity navigation. The parent keys it by
+  // note id.
   import { onDestroy } from 'svelte'
   import type { EditorMode } from 'strata-editor'
   import { fileEmbedExtension } from '@notes-engine/fileEmbedExtension'

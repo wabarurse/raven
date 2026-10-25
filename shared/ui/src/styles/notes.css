@@ -54,7 +54,7 @@
 }
 
 /* Strata includes KaTeX markup but no KaTeX stylesheet. Native MathML is
-   supported by both WKWebView and Electron and keeps math available offline. */
+   supported by WKWebView and WebView2 and keeps math available offline. */
 .notes-editor .katex-html { display: none; }
 .notes-editor .katex-mathml math { font-size: 1.05em; }
 

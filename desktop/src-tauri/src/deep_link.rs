@@ -1,5 +1,4 @@
-//! WAB-179: the `twozero://` custom URL scheme — port of the Electron
-//! `deepLink.ts`. The Google OAuth callback page hands the user back with
+//! WAB-179: the `twozero://` custom URL scheme. The Google OAuth callback page hands the user back with
 //! `twozero://connected/google`; macOS delivers it through the deep-link
 //! plugin, Windows/Linux start a second process whose argv the single-instance
 //! plugin forwards. Both end up in these pure helpers.
@@ -84,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn serializes_like_the_electron_bridge() {
+    fn serializes_as_the_bridge_deep_link() {
         assert_eq!(serde_json::to_value(google().unwrap()).unwrap(), serde_json::json!({ "kind": "connected", "application": "google" }));
     }
 }

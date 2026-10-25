@@ -1,5 +1,4 @@
-/* The workspace's design tokens, Tailwind theme mapping and base styles (originally v1's
-   global.css). Tailwind itself is imported by each app's app.css, before ui.css, so the
+/* The workspace's design tokens, Tailwind theme mapping and base styles. Tailwind itself is imported by each app's app.css, before ui.css, so the
    framework resolves from the app's own node_modules; `@theme`/`@layer` below extend it. */
 /* ── shadcn/ui design tokens (dark-only app, mapped to the neutral palette) ── */
 :root {
@@ -98,7 +97,7 @@ body,
   scrollbar-color: #3a3a3a #0f0f0f;
 }
 
-/* ── Dark scrollbars (Electron/Chromium ignores scrollbar-color) ──
+/* ── Dark scrollbars (Chromium-based webviews ignore scrollbar-color) ──
    WAB-252, terminal-dark: an 8px square thumb on a transparent track, one per
    scroll area (the explorer's list, the note's `.cm-scroller`), never on the page. */
 

@@ -1,12 +1,8 @@
-// Port of desktop/e2e/markdown-link.spec.ts to the v2 harness. The Electron
-// main-process "not opening external URL" log is replaced by the harness's
-// record of window.open → bridge.openExternal.
 // WAB-193: a markdown hyperlink `[text](url)` typed into a note renders as just
 // its text once the cursor leaves the line, and clicking that text opens the
-// URL in the system browser (renderer `window.open` → main-process
-// `setWindowOpenHandler` → `shell.openExternal`). Headless runs never open the
-// user's browser: the main process logs the intent instead, and that log line
-// is what this spec asserts on. Drives the BUILT desktop app end to end.
+// URL in the system browser (`window.open` → bridge.openExternal). The
+// harness never opens the user's browser: it records the request instead,
+// and that record is what this spec asserts on. Drives the BUILT frontend.
 
 import { expect, test, type Page } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'
@@ -17,7 +13,7 @@ const pageErrors: string[] = []
 const consoleErrors: string[] = []
 const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i
 
-// v2 harness (WebKit + built frontend) replaces v1's `_electron.launch`.
+// The harness drives Playwright WebKit over the built frontend.
 test.beforeAll(async () => {
   app = await launch()
   page = app.page

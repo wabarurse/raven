@@ -1,6 +1,5 @@
 // Attachments on the phone: Photo / File from the formatting bar or the note's
-// actions, and the file screen, on the shared attachment viewer. Ports the assertions of v1's "mobile attachment bridge"
-// spec (desktop/e2e/attachments.spec.ts, which drove the old WebView bundle).
+// actions, and the file screen, on the shared attachment viewer.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, fixture, launch, noteContent, seedNotes, type App } from './harness'
 

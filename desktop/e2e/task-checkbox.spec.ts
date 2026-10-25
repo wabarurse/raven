@@ -1,6 +1,5 @@
 // WAB-122 — Cmd/Ctrl+L inserts a task checkbox in the notes editor, and the
-// checkbox toggles on click. Port of desktop/e2e/task-checkbox.spec.ts.
-// Dropped: the console.error filter (the harness has no Electron main-process console).
+// checkbox toggles on click.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'
 

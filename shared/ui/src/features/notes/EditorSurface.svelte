@@ -6,7 +6,7 @@
   import { Bold, Code, ExternalLink, FileCode, Heading2, Highlighter, Italic, Link2, List, ListOrdered, ListTodo, Quote, Redo2, Search, SquarePlus, Strikethrough, Undo2 } from '@lucide/svelte'
   import { EditorSurface, type EditorCommand, type SurfaceProps } from '../../lib/editor/surface'
   import { editorThemeStyle } from './editorTheme'
-  // v1's editor stylesheet: layout, WAB-224 click targets, app-link badges.
+  // The editor stylesheet: layout, WAB-224 click targets, app-link badges.
   import '../../styles/notes.css'
 
   type Props = Omit<SurfaceProps, 'onError'> & { toolbar?: boolean }

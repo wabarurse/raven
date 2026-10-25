@@ -388,7 +388,7 @@ class EditableTable extends WidgetType {
 
 /* --------------------------------------------------------------- DOM menu */
 
-/** The fallback context menu (v1, tests): a small list at the pointer, dismissed by a click elsewhere or Escape. */
+/** The fallback context menu (tests, no native menu): a small list at the pointer, dismissed by a click elsewhere or Escape. */
 function domMenu(items: TableMenuItem[], event: MouseEvent): void {
   document.querySelector('.notes-table-menu')?.remove()
   const menu = document.createElement('div')

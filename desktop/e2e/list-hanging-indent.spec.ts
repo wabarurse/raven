@@ -14,7 +14,7 @@ const pageErrors: string[] = []
 const consoleErrors: string[] = []
 const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i
 
-// v2 harness (WebKit + built frontend) replaces v1's `_electron.launch`.
+// The harness drives Playwright WebKit over the built frontend.
 test.beforeAll(async () => {
   app = await launch()
   page = app.page

@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  // The "…" overflow menu at the end of a sidebar row (v1 ui/row-actions):
+  // The "…" overflow menu at the end of a sidebar row:
   // hidden until the row is hovered or the trigger takes focus.
   import { Ellipsis } from '@lucide/svelte'
   import Menu from './Menu.svelte'

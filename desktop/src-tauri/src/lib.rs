@@ -1,5 +1,5 @@
-//! TwoZero v2 desktop shell (Tauri). The Rust side owns what the Electron main
-//! process owned: the on-device SQLite mirror, the blob cache and its
+//! TwoZero desktop shell (Tauri). The Rust side owns the native half: the
+//! on-device SQLite mirror, the blob cache and its
 //! `twozero-blob://` scheme, PDF export, saving attachments, `twozero://` deep links, the
 //! Anthropic API key + call behind ✦ Refine, and the headless test mode. Everything else is
 //! the Svelte renderer in `../src`.
@@ -40,7 +40,7 @@ fn env_flag(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// Only loopback http(s) origins are honoured, as in the Electron build.
+/// Only loopback http(s) origins are honoured.
 fn loopback_origin(requested: &str) -> String {
     match tauri::Url::parse(requested) {
         Ok(url) if matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) => {

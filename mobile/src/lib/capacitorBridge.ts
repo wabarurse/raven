@@ -9,7 +9,7 @@ import { fileUrl, NOTES_DB, setDirectories, webUrl } from './files'
 import { fromBase64, toBase64, twozeroNative } from './native'
 import { nativeSql } from './sql'
 
-/** `twozero2://connected/<app>` (or v1's `twozero://`) → the shared DeepLink shape. */
+/** `twozero2://connected/<app>` (or the desktop's `twozero://`) → the shared DeepLink shape. */
 export function parseDeepLink(url: string | undefined | null): DeepLink | null {
   const match = /^[a-z][a-z0-9+.-]*:\/\/connected\/([^/?#]+)/i.exec(url ?? '')
   return match ? { kind: 'connected', application: decodeURIComponent(match[1]) } : null

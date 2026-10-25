@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  // The 42px Obsidian ribbon (v1's compact AppSidebar), beside every screen.
+  // The 42px Obsidian-style ribbon beside every screen.
   import { app } from '../lib/appState.svelte'
 </script>
 

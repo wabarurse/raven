@@ -1,6 +1,5 @@
 // WAB-44: Tab on a markdown bullet nests it, Shift-Tab un-nests it, and focus
-// never leaves the editor. WAB-227: a tab is four spaces. Port of
-// desktop/e2e/list-tab.spec.ts. Dropped: the console.error filter (Electron-only).
+// never leaves the editor. WAB-227: a tab is four spaces.
 import { expect, test } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'
 

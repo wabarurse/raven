@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Link the current entity to any other note or handwritten note (v1
-  // LinkPicker): existing links with a remove button, suggestions by degree.
+  // Link the current entity to any other note or handwritten note:
+  // existing links with a remove button, suggestions by degree.
   import { compareByDegree, entityDegrees } from '@graph/degree'
   import type { EntityType } from '@notes-engine/types'
   import { createLink, deleteLink, labelFor, searchableGroups, useHnotes, useLinks, useLinksForEntity, useNotes } from '../lib/data.svelte'

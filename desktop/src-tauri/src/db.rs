@@ -1,8 +1,8 @@
-//! On-device SQLite mirror for the local-first sync engine — the Tauri port of
-//! the Electron main-process `db.ts`. The shared engine (`shared/notesEngine`)
+//! On-device SQLite mirror for the local-first sync engine. The shared engine
+//! (`shared/notesEngine`)
 //! talks to it through the renderer's `SqlAdapter`, which invokes the commands
 //! at the bottom of this file. Rows come back as JSON objects keyed by column
-//! name, exactly like better-sqlite3's `.all()` / `.get()`.
+//! name (the shape the `SqlAdapter` contract expects).
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params_from_iter, Connection};
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 pub struct Db(pub Mutex<Connection>);
 
 /// `twozero-dev.db` under `IS_DEV=true`, so dev writes never land in the
-/// prod-named file (same rule as the Electron app).
+/// prod-named file.
 pub fn file_name(is_dev: bool) -> &'static str {
     if is_dev {
         "twozero-dev.db"

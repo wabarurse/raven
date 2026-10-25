@@ -1,6 +1,5 @@
-//! WAB-178 port: decide whether this launch must stay off the user's screen.
-//! Electron auto-detected Playwright's debugging switch; a Tauri run has no
-//! such switch, so only `TWOZERO_HEADLESS` decides: `1|true|yes|on` hides the
+//! WAB-178: decide whether this launch must stay off the user's screen.
+//! Only `TWOZERO_HEADLESS` decides: `1|true|yes|on` hides the
 //! window and the Dock icon, anything else (or unset) shows it.
 
 pub fn resolve(value: Option<&str>) -> bool {

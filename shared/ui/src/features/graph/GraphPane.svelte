@@ -3,7 +3,7 @@
   // note, handwritten note and attachment with their links (or the notes-only
   // / local graph around one note), with Obsidian-style filters, colour
   // groups, display and force settings and saved views in the options
-  // popover. Port of v1's features/graph/GraphScreen.tsx.
+  // popover.
   import { ExternalLink, Maximize, Network, Plus, RotateCcw, Search, SlidersHorizontal, X } from '@lucide/svelte'
   import { buildGraph, normalizeGraphSettings, parseGraphViews, type GraphSettings, type SavedGraph } from '@graph/model'
   import { buildNoteIndex, noteAttachmentReferences } from '@notes-engine/knowledge'
