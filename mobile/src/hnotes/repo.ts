@@ -1,9 +1,8 @@
 // Local-first repository: every read and write hits on-device SQLite + the
 // file blob store — no network anywhere. Rows come back in the server API's
 // DTO shapes (`Hnote`/`HnotePage`/`HnotePageImage`) with file:// URLs in the
-// url fields, so the native canvas consumes them unchanged. Async port of the
-// Expo app's synchronous shared/hnoteEngine/src/local/repo.ts: same SQL, same
-// ordering of blob and row writes.
+// url fields, so the native canvas consumes them unchanged. Blob writes
+// land before the row that references them.
 //
 // Sync bookkeeping: every write bumps updated_at and sets the relevant dirty
 // flag(s); hard deletes leave a tombstone. The sync engine (sync.ts) scans

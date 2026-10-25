@@ -9,7 +9,7 @@ import (
 	"github.com/wabarurse/twozero2/internal/shared"
 )
 
-// Sync protocol (single-writer, push-only — see shared/hnoteEngine/src/sync/):
+// Sync protocol (single-writer, push-only — the client is mobile/src/hnotes/sync.ts):
 // the device uploads dirty blobs first via the PUT blob endpoints (raw bytes,
 // no DB writes), then commits one manifest here. Blobs-first means an
 // interrupted sync leaves only orphaned MinIO objects at deterministic keys —

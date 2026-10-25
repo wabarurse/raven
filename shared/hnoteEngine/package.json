@@ -1,7 +1,0 @@
-{
-  "name": "hnote-engine",
-  "version": "1.0.0",
-  "description": "Handwritten notes: the server DTO types, apiFetch and the canvas constants (framework-free). The phone's PencilKit editor and local-first store live in mobile/v2/src/hnotes (WAB-243).",
-  "main": "src/index",
-  "types": "src/index"
-}

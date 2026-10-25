@@ -1,5 +1,5 @@
-// Handwritten-note sync, async port of the Expo app's shared/hnoteEngine/src/
-// sync/{hydrate,push}.ts — same protocol, same endpoints.
+// Handwritten-note sync (the protocol backend/internal/hnotes/sync_service.go
+// serves): hydrate on first launch, push dirty state afterwards.
 //
 // Hydration: on first launch (or reinstall) pull the full server snapshot into
 // the local store. Per-hnote resumable — a failed hnote is rolled back locally
