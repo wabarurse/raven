@@ -1,5 +1,6 @@
-@import "tailwindcss";
-
+/* The workspace's design tokens, Tailwind theme mapping and base styles (originally v1's
+   global.css). Tailwind itself is imported by each app's app.css, before ui.css, so the
+   framework resolves from the app's own node_modules; `@theme`/`@layer` below extend it. */
 /* ── shadcn/ui design tokens (dark-only app, mapped to the neutral palette) ── */
 :root {
   --list-width: 260px;

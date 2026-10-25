@@ -1,4 +1,6 @@
-/* The shared UI's stylesheet (v1's global.css + Tailwind scan of shared/ui), plus this app's files. */
+/* Tailwind v4 (resolved from this app's node_modules), the shared UI's stylesheet (its tokens +
+   Tailwind scan of shared/ui), plus this app's files. */
+@import 'tailwindcss';
 @import '../../../shared/ui/src/ui.css';
 @source './';
 
