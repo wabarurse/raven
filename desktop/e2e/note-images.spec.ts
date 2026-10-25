@@ -2,8 +2,7 @@
 // the width of the text, a drag-resize is written into the markdown as
 // `![alt|width](src)` (so it survives the cursor landing on the line and
 // reopening the note), and clicking an image opens a zoomable preview instead
-// of collapsing the embed to its raw link. Port of desktop/e2e/note-images.spec.ts
-// onto the v2 harness (WebKit + the built frontend).
+// of collapsing the embed to its raw link.
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'

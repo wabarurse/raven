@@ -1,4 +1,4 @@
-// Port of desktop/e2e/note-titles.spec.ts to the v2 harness (WebKit + built frontend).
+// WAB-216: note titles persist independently of the body and label graph nodes.
 import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
 import { join } from 'path'

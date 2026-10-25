@@ -1,4 +1,4 @@
-// Port of desktop/e2e/legacy-wiki-links.spec.ts to the v2 harness (WebKit + built frontend).
+// WAB-201: notes with legacy related-item links keep their text, and the wiki-link completion menu is dark.
 import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
 import { join } from 'path'

@@ -1,6 +1,5 @@
 // WAB-194 — "export pdf doesnt show new lines": a note typed as `hello1⏎hello2`
-// exported as the single line "hello1 hello2". Port of
-// desktop/e2e/export-pdf-newlines.spec.ts: creates a note, types two lines,
+// exported as the single line "hello1 hello2". Creates a note, types two lines,
 // clicks "export pdf", and reads the lines back out of the PDF the REAL Tauri
 // binary rendered (the harness runs `twozero2-desktop-v2 --print-pdf`; only the
 // native save dialog is replaced by a fixed path in the data dir).

@@ -1,4 +1,4 @@
-// Port of desktop/e2e/note-select-all.spec.ts to the v2 harness (WebKit + built frontend).
+// WAB-215: select all stays inside the current note.
 import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
 import { join } from 'path'

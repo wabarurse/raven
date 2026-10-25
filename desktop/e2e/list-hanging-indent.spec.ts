@@ -1,4 +1,3 @@
-// Port of desktop/e2e/list-hanging-indent.spec.ts to the v2 harness.
 // WAB-229: bullet points' new lines start where the line above started.
 //   1. Enter on a nested bullet opens the next bullet at the same indentation.
 //   2. When a bullet's text soft-wraps, every wrapped row starts under the

@@ -8,9 +8,9 @@
 // It is a hand-rolled port of what the desktop draws with the Notes scope
 // (shared/ui/src/features/graph/ForceGraph.svelte over force-graph/d3-force):
 // the same d3 force constants, the same palette, radius and link colours, the
-// same zoom-to-fit and the same hover dimming. Rewriting ~150 lines here keeps
-// a megabyte of bundled React out of the Go binary; when the desktop graph's
-// look changes, change it here too.
+// same zoom-to-fit and the same hover dimming. ~150 lines here mean the Go
+// binary serves the page without any JS framework bundle; when the desktop
+// graph's look changes, change it here too.
 ;(function () {
   'use strict'
 

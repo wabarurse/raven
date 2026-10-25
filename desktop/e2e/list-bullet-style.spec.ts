@@ -1,4 +1,3 @@
-// Port of desktop/e2e/list-bullet-style.spec.ts to the v2 harness.
 // Bullets alternate solid / hollow with nesting depth: a top-level bullet is
 // solid, one tab in is hollow, two tabs in is solid again, and so on.
 

@@ -1,7 +1,6 @@
 // WAB-226 — a note created on another device, then edited here while an upload
-// is in flight, must not come back as a "(conflict copy …)" note. Port of
-// desktop/e2e/sync-conflict.spec.ts: the built frontend syncs against an
-// in-memory model of backend/internal/sync/service.go (Last-Write-Wins plus
+// is in flight, must not come back as a "(conflict copy …)" note. The built
+// frontend syncs against an in-memory model of backend/internal/sync/service.go (Last-Write-Wins plus
 // the displaced-text conflict copy), served through Playwright routes on the
 // harness's API origin so a push can be held open mid-flight.
 import { expect, test, type Page, type Route } from '@playwright/test'

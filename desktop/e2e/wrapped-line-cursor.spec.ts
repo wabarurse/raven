@@ -1,4 +1,3 @@
-// Port of desktop/e2e/wrapped-line-cursor.spec.ts to the v2 harness (WebKit + built frontend).
 // WAB-224 — the mouse can place the cursor on a soft-wrapped row.
 //
 // The note body is a centred column narrower than the editor. A wrapped row

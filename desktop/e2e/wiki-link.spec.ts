@@ -1,4 +1,4 @@
-// Port of desktop/e2e/wiki-link.spec.ts to the v2 harness (WebKit + built frontend).
+// WAB-200: `[[wiki links]]` save as readable local references, navigate without API edges, and can create a note from the dropdown.
 import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
 import { join } from 'path'

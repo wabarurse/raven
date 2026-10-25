@@ -2,7 +2,7 @@
 // or GitHub into a note writes `[label](url)`; once the cursor leaves the line
 // the link renders as a badge marked `data-app=<id>`, and the persisted note is
 // plain markdown.
-// Port of desktop/e2e/app-link-paste.spec.ts onto the v2 harness (WebKit + the built frontend); the Linear title lookup answers 404 (no account).
+// The Linear title lookup answers 404 (no account).
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'

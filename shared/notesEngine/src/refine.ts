@@ -467,17 +467,6 @@ export type ModelStatus =
 
 export type RefineSnapshot = { model: ModelStatus; jobs: Readonly<Record<string, RefineJob>> }
 
-/** One line for Settings and the first-run prompt. */
-export function describeModel(status: ModelStatus): string {
-  switch (status.state) {
-    case 'checking': return 'Checking…'
-    case 'missing': return `Not installed · ${REFINE_MODEL_SIZE} download`
-    case 'installing': return status.text || `Downloading · ${Math.round(status.progress * 100)}%`
-    case 'ready': return 'Installed · runs on this device'
-    case 'error': return 'Could not install: ' + status.message
-  }
-}
-
 export const isRefineBusy = (job: RefineJob | undefined) => !!job && (job.state.phase === 'queued' || job.state.phase === 'loading' || job.state.phase === 'refining')
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -487,7 +476,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
  * first-run prompt) and a queue of refines keyed by note. Jobs run one at a
  * time (one model) in the background; a finished job waits in `review` until
  * the user keeps or discards it. `snapshot` is replaced on every change, so
- * React's useSyncExternalStore and Svelte can both watch it cheaply.
+ * the Svelte UI watches it cheaply.
  */
 export class RefineManager {
   snapshot: RefineSnapshot = { model: { state: 'checking' }, jobs: {} }

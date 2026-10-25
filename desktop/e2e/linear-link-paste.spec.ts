@@ -1,7 +1,7 @@
 // WAB-217 — pasting a Linear issue URL into a note is detected and written as a
 // tidy markdown link, `[WAB-217: <title>](url)` once the connected Linear
 // account has resolved the title, and Linear links render as issue badges.
-// Port of desktop/e2e/linear-link-paste.spec.ts onto the v2 harness (WebKit + the built frontend); the issue lookup is intercepted at the Playwright level.
+// The issue lookup is intercepted at the Playwright level.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { closeBrowser, launch, type App } from './harness'
