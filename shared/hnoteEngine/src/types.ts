@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react'
-
 export type ApiError = {
   code: string
   message: string
@@ -39,11 +37,4 @@ export type HnotePage = {
   images: HnotePageImage[]
   createdAt: string
   updatedAt: string
-}
-
-export type HnoteEngineProps = {
-  hnoteId: string
-  isMobile: boolean
-  onDeleted?: () => void
-  renderLinkPicker?: (props: { entityId: string; onClose: () => void }) => ReactNode
 }

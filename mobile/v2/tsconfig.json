@@ -26,7 +26,7 @@
         "../../shared/ui/src/*"
       ],
       "@notes-engine": [
-        "../../shared/ui/src/lib/notesEngine.ts"
+        "../../shared/notesEngine/src/index.ts"
       ],
       "@notes-engine/*": [
         "../../shared/notesEngine/src/*"

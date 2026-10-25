@@ -1,6 +1,5 @@
-// Public data model + prop contract for the unified <Graph> component.
-// Kept framework-agnostic: the same types drive the Electron/web wrapper, the
-// React Native WebView wrapper, and the bundled web core.
+// Public data model + prop contract for the graph (rendered by
+// shared/ui/src/features/graph). Kept framework-agnostic.
 
 // Node type is an OPEN union: `note` and `hnote` are supported today, but the
 // `(string & {})` tail keeps autocomplete while allowing future entity types to

@@ -57,8 +57,7 @@ Capacitor mobile app; this package holds the desktop shell (`src/App.svelte`, `s
 and the Tauri bridge. The framework-free code is reused, never forked: the shared engines in `shared/`
 (sync, repo, knowledge index, workspace, CodeMirror extensions) and the plain-TypeScript
 editor/attachment modules in `shared/ui/src/lib/{editor,attachments}`. `vite.config.ts`
-pins every package those files import to this app's `node_modules`, resolves the bare
-`@notes-engine` barrel to the React-free `src/lib/notesEngine.ts`, and stubs React for
+pins every package those files import to this app's `node_modules` and stubs React for
 strata-editor's unused wrapper (those rules are `shared/ui/vite.ts`, used by both apps).
 Dependency versions shared with v1 are pinned exactly.
 

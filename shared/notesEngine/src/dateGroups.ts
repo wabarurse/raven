@@ -1,8 +1,8 @@
 // WAB-252: the explorer's date groups. When the list is sorted by a time, its
 // rows fold under "today", "yesterday", "this week", "last week", "this month",
 // then one group per month of the past year ("august", "october 2025") and one
-// per year further back. Framework-free, so v1's React explorer and the shared
-// Svelte explorer render the same groups. Labels are lowercase interface text.
+// per year further back. Framework-free; the shared Svelte explorer renders
+// the groups. Labels are lowercase interface text.
 
 export type DateGroup<T> = { key: string; label: string; items: T[] }
 

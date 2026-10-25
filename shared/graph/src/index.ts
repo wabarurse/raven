@@ -1,6 +1,5 @@
-// Public API: the React graph for desktop v1 (Graph.tsx) plus the
-// framework-free model/degree/cohesion helpers every app shares.
-export { Graph } from './Graph'
+// Public API: the framework-free graph model, degree, cohesion and symbol
+// helpers every app shares (the Svelte renderer is shared/ui/src/features/graph).
 export type {
   GraphNode,
   GraphLink,

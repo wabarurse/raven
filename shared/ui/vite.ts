@@ -25,8 +25,8 @@ export const DEDUPE = ['svelte']
 export function uiAliases(appRoot: string): { find: string | RegExp; replacement: string }[] {
   const nm = (p: string) => resolve(appRoot, 'node_modules', p)
   return [
-    // The bare barrel resolves to the framework-free re-export (no React hooks).
-    { find: /^@notes-engine$/, replacement: resolve(here, 'src/lib/notesEngine.ts') },
+    // The bare specifier is the package barrel; `@notes-engine/<module>` the directory.
+    { find: /^@notes-engine$/, replacement: resolve(repo, 'shared/notesEngine/src/index.ts') },
     ...Object.entries({
       '@ui': resolve(here, 'src'),
       '@notes-engine': resolve(repo, 'shared/notesEngine/src'),

@@ -8,7 +8,7 @@ import { EditorView, keymap } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { syntaxTree } from '@codemirror/language'
 import { toggleTaskListItem, taskListKeymap } from './taskListShortcut'
-import { taskCheckboxExtension } from './NotesEngine'
+import { taskCheckboxExtension } from './editorExtensions'
 
 const views: EditorView[] = []
 afterEach(() => {
