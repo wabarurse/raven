@@ -1,6 +1,6 @@
 # TwoZero mobile — Svelte + Capacitor
 
-The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components desktop v2
+The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components the desktop
 renders — in a Capacitor shell, with phone layouts in `src/screens`. It keeps to the core:
 write and read notes, find a note, handwritten notes, sync. It replaces the Expo/React Native
 app and ships under the same bundle id

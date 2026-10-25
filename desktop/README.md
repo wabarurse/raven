@@ -1,65 +1,64 @@
-# TwoZero desktop v2 — Svelte + Tauri
+# TwoZero desktop — Svelte + Tauri
 
-A rewrite of the Electron/React desktop app (`desktop/`) with the same features:
-Svelte 5 in the webview, Rust (Tauri 2) in place of the Electron main process, and
-v1's Obsidian-like look, drawn with v1's own stylesheets (`global.css` Tailwind tokens,
-`workspace.css`, `notes.css`, `attachments.css`) and class names.
+Svelte 5 in the webview, Rust (Tauri 2) for the native half. The screens, components and
+data layer are `shared/ui` (shared with the iOS app); this package is the desktop shell
+(`src/App.svelte`, `src/main.ts`, `src/app.css`), the Tauri bridge (`src/lib/tauriBridge.ts`)
+and the Rust side (`src-tauri/src`).
 
 ## Run it
 
 ```bash
-cd desktop/v2
+cd desktop
 npm install                 # once (a worktree can use `make link-deps` instead)
-npm run tauri:dev           # dev window (real server); or from the repo root: make dev-desktop-v2
-npm run build               # release .app/.dmg in src-tauri/target/release/bundle (needs Xcode 26+ for the icon, like v1)
+npm run tauri:dev           # dev window (real server); or from the repo root: make dev-desktop-server
+npm run build               # release .app/.dmg in src-tauri/target/release/bundle (needs Xcode 26+ for the icon)
 ```
 
 **Which server.** First match wins: Settings → Server (per device, applied on restart);
-`VITE_API_URL` baked in at build time from `desktop/.env` (the same file v1 uses — a git
-worktree without one falls back to the main checkout's) or the environment; else
-`http://localhost:8080`. `make dev-desktop-v2` runs against that server;
-`make dev-desktop-v2-local` forces the local stack with `IS_DEV=true`. A packaged build
-(`npm run build`) keeps the URL that was set when it was built.
+`VITE_API_URL` baked in at build time from `desktop/.env` (see `.env.example`; a git worktree
+without one falls back to the main checkout's) or the environment; else `http://localhost:8080`.
+`make dev-desktop-server` runs against that server; `make dev-desktop` forces the local stack
+with `IS_DEV=true`. A packaged build (`npm run build`) keeps the URL that was set when it was built.
 
-`IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`, as in v1. Data lives in the app
-data dir for `com.twozero.desktop.v2` (separate from v1's Electron userData).
+`IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`. Data lives in the app data dir for
+`com.twozero.desktop.v2` (the Tauri identifier; keep it, it is where users' data already is).
 
-**Icon.** The macOS icon is the Icon Composer file `src-tauri/icons/icon.icon` (the iOS app's Xcode project references the same file), compiled by
-`scripts/mac-icon.mjs` (Tauri's beforeBundleCommand, `xcrun actool`) into `Assets.car` +
-`CFBundleIconName` (`src-tauri/Info.plist`); `src-tauri/icons/icon.icns` is actool's fallback
-rendering of the same file, and the PNG/ICO sizes are rendered from it.
+**Icon.** The macOS icon is the Icon Composer file `src-tauri/icons/icon.icon` (the iOS app's
+Xcode project references the same file), compiled by `scripts/mac-icon.mjs` (Tauri's
+beforeBundleCommand, `xcrun actool`) into `Assets.car` + `CFBundleIconName`
+(`src-tauri/Info.plist`); `src-tauri/icons/icon.icns` is actool's fallback rendering of the same
+file, and the PNG/ICO sizes are rendered from it.
 
 ## Checks
 
 ```bash
-npm run typecheck           # svelte-check, 0 errors / 0 warnings
-npm test                    # vitest: query cache, connection polling, save queue, …
+npm run typecheck           # svelte-check over src/ + shared/ui, 0 errors / 0 warnings
+npm test                    # vitest: src/, shared/ui, shared/notesEngine, shared/graph
 npm run test:rust           # cargo test: SQLite, blob cache, deep links, PDF, headless
 npm run test:e2e            # builds the debug app, then Playwright (see below)
 ```
 
-From the repo root: `npm run check:v2` (first three) and `npm run test:e2e:v2`.
+From the repo root: `npm run check` (first three) and `npm run test:e2e`.
 
 ## How it fits together
 
-| v1 (Electron) | v2 (Tauri) |
+| Piece | Where |
 | --- | --- |
-| `src/main/db.ts` better-sqlite3 over IPC | `src-tauri/src/db.rs` rusqlite, `db_*` commands |
-| `src/main/blobs.ts` + `twozero-blob://` | `src-tauri/src/blobs.rs`, same scheme, raw-byte IPC |
-| `src/main/pdf.ts` `printToPDF` | `src-tauri/src/pdf.rs`: hidden webview → AppKit print-to-file (A4) |
-| `src/main/deepLink.ts`, single-instance lock | `src-tauri/src/deep_link.rs` + deep-link / single-instance plugins |
-| `src/main/headless.ts` | `src-tauri/src/headless.rs` (`TWOZERO_HEADLESS`) |
-| preload bridge (`window.sync`, …) | `src/lib/tauriBridge.ts` (typed `invoke`), implementing the shared `Bridge` |
-| React + TanStack Query | Svelte 5 runes + `shared/ui/src/lib/query.svelte.ts` |
+| On-device SQLite mirror | `src-tauri/src/db.rs` (rusqlite, `db_*` commands) |
+| Blob cache + `twozero-blob://` | `src-tauri/src/blobs.rs` (raw-byte IPC) |
+| PDF export | `src-tauri/src/pdf.rs`: hidden webview → AppKit print-to-file (A4) |
+| "Save original" | `src-tauri/src/files.rs` |
+| `twozero://` deep links | `src-tauri/src/deep_link.rs` + deep-link / single-instance plugins |
+| ✦ Refine (Anthropic key + call) | `src-tauri/src/refine.rs`, prompts in `src/lib/claudeRefine.ts` |
+| Headless runs | `src-tauri/src/headless.rs` (`TWOZERO_HEADLESS`) |
+| Bridge to all of the above | `src/lib/tauriBridge.ts` (typed `invoke`), implementing the shared `Bridge` |
+| State | Svelte 5 runes + `shared/ui/src/lib/query.svelte.ts` |
 
-The screens, components and data layer live in `shared/ui` (WAB-243), shared with the
-Capacitor mobile app; this package holds the desktop shell (`src/App.svelte`, `src/main.ts`)
-and the Tauri bridge. The framework-free code is reused, never forked: the shared engines in `shared/`
-(sync, repo, knowledge index, workspace, CodeMirror extensions) and the plain-TypeScript
-editor/attachment modules in `shared/ui/src/lib/{editor,attachments}`. `vite.config.ts`
-pins every package those files import to this app's `node_modules` and stubs React for
-strata-editor's unused wrapper (those rules are `shared/ui/vite.ts`, used by both apps).
-Dependency versions shared with v1 are pinned exactly.
+The framework-free code is reused, never forked: the shared engines in `shared/` (sync, repo,
+knowledge index, workspace, CodeMirror extensions) and the editor/attachment modules in
+`shared/ui/src/lib/{editor,attachments}`. `vite.config.ts` pins every package those files import
+to this app's `node_modules` and stubs React for strata-editor's unused wrapper (those rules are
+`shared/ui/vite.ts`, used by both apps).
 
 ## Tests
 
@@ -69,12 +68,10 @@ Dependency versions shared with v1 are pinned exactly.
   the real binary's `--print-pdf`.
 - `e2e/tauri-binary.spec.ts` — runs the real app with `--self-test`: SQLite, blob IPC
   and the blob scheme checked inside WKWebView.
-- The v1 specs are ported one-for-one under `e2e/` (same file names).
+- Behaviour shared with the phone is driven from `tests/` (e.g. `tableNavigation.ts`).
 
-## Differences from v1
+## Platform notes
 
-- Look: the same as v1 (ribbon beside Notes/Graph, collapsible sidebar elsewhere). Window
-  dragging uses Tauri's `data-tauri-drag-region` where v1 used `-webkit-app-region`.
-- macOS only honours `twozero://` for a bundled build (`npm run build`), as with v1's
-  packaged app. PDF export is implemented for macOS (v1's only packaged target); other
-  platforms report "PDF export is unavailable".
+- Window dragging uses Tauri's `data-tauri-drag-region`.
+- macOS only honours `twozero://` for a bundled build (`npm run build`). PDF export is
+  implemented for macOS; other platforms report "PDF export is unavailable".
