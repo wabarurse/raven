@@ -89,7 +89,7 @@ test('heading links: the picker inserts section links and they open at the headi
   await page.keyboard.press('ControlOrMeta+Home')
   await page.keyboard.type('[[Project#')
   await expect(page.getByRole('option', { name: /Project#Plan/ })).toBeVisible()
-  await expect(page.getByRole('option', { name: /Create new note/ })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /create new note/ })).toHaveCount(0)
   await page.getByRole('option', { name: /Project#Plan/ }).click()
   await expect.poll(() => noteContent(app, 'src')).toMatch(/^\[\[Project#Plan\]\]/)
   await page.locator('.mobile-header').getByRole('button', { name: 'dismiss keyboard' }).click()

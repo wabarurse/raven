@@ -25,7 +25,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await page.getByRole('button', { name: 'handwritten', exact: true }).click()
   await expect(page.getByText('no handwritten notes yet.')).toBeVisible()
   // No manual Sync button: handwritten notes sync on their own.
-  await expect(page.getByRole('button', { name: /Sync/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'sync', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '+ new', exact: true }).click()
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
   const [hnote] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnotes')
@@ -58,7 +58,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
 
   // A stroke: saved locally after the debounce — drawing + preview moved into the store, cover updated.
   await app.canvasEmit('drawingChanged', { pageId: first.id })
-  await expect(page.locator('.mobile-save-state')).toHaveText(/Saving…|Saved/)
+  await expect(page.locator('.mobile-save-state')).toHaveText(/saving…|saved/)
   await expect.poll(() => pages(hnote.id)[0].drawing_path).toBe(`hnotes/${hnote.id}/pages/${first.id}/drawing`)
   expect(existsSync(app.native.blob(`hnotes/${hnote.id}/pages/${first.id}/drawing`))).toBe(true)
   expect(existsSync(app.native.blob(`hnotes/${hnote.id}/pages/${first.id}/preview.png`))).toBe(true)

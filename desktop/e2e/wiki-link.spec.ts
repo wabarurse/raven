@@ -104,9 +104,9 @@ test('creates a local note from the wiki dropdown and inserts a navigable link',
     await page.keyboard.type('Source [[')
     await expect(page.getByRole('option', { name: 'create new note', exact: true })).toBeVisible()
     await page.keyboard.type(title)
-    await expect(page.getByRole('option', { name: `Create new note: ${title}`, exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: `create new note: ${title}`, exact: true })).toBeVisible()
     await page.screenshot({ path: join(tmpdir(), 'wab200-create-note.png') })
-    await page.getByRole('option', { name: `Create new note: ${title}`, exact: true }).click()
+    await page.getByRole('option', { name: `create new note: ${title}`, exact: true }).click()
     await expect.poll(() => page.evaluate(async (title) => {
       const rows = await window.sync.db.all<{ title: string; content: string }>('SELECT title, content FROM notes WHERE title = ? AND is_deleted = 0', [title])
       return rows[0]

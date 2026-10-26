@@ -54,9 +54,9 @@ test('a table is edited in place: no toolbar, source in the focused cell, Tab/En
   // Right-click a header cell: the native menu (through the Bridge) carries the row/column operations.
   await widget.locator('[data-cell="0:1"]').click({ button: 'right' })
   await expect.poll(() => menuItems(app)).toEqual([
-    'Insert row above (off)', 'insert row below', 'Delete row (off)', 'Move row up (off)', 'Move row down (off)',
-    'insert column left', 'insert column right', 'delete column', 'move column left', 'Move column right (off)',
-    'Align left (off)', 'align center', 'align right',
+    'insert row above (off)', 'insert row below', 'delete row (off)', 'move row up (off)', 'move row down (off)',
+    'insert column left', 'insert column right', 'delete column', 'move column left', 'move column right (off)',
+    'align left (off)', 'align center', 'align right',
   ])
   await runMenuItem(app, 'insert column right')
   await expect(widget.locator('th')).toHaveCount(3)

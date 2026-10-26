@@ -132,7 +132,7 @@ test('a refine keeps running in the background while you work on another note', 
   // Loading (the key is checked on the first refine): the pill says so and the whole note shimmers in place.
   const pill = page.locator('.refine-pill')
   await expect(pill).toHaveAttribute('data-phase', 'loading')
-  await expect(pill).toHaveText(/Checking your API key…/)
+  await expect(pill).toHaveText(/checking your api key…/)
   const shimmer = page.locator('.cm-refining')
   await expect(shimmer.first()).toBeVisible()
   expect((await shimmer.allInnerTexts()).join('\n')).toBe(rough)
@@ -175,7 +175,7 @@ test('one call per refine, the rules as the system message; Refine again, then R
 
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
   await page.getByRole('button', { name: 'refine note', exact: true }).click()
-  await expect(page.locator('.refine-pill')).toHaveText(/Refining with Claude Haiku 5.5…|Checking your API key…/)
+  await expect(page.locator('.refine-pill')).toHaveText(/refining with claude haiku 5.5…|checking your api key…/)
   const done = page.getByRole('group', { name: 'refined' })
   await expect(done).toBeVisible()
   const calls = await page.evaluate(() => window.__refineCalls)

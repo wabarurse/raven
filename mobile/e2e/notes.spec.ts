@@ -195,7 +195,7 @@ test('a note is private until published, and only then opens in the browser (WAB
   // A seeded note is private, so there is no web page to open.
   await expect.poll(isPublic).toBe(0)
   await page.getByRole('button', { name: 'note actions', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: /Open in browser/ })).toBeDisabled()
+  await expect(sheet.getByRole('button', { name: /open in browser/ })).toBeDisabled()
 
   await sheet.getByRole('button', { name: 'make public', exact: true }).click()
   await expect.poll(isPublic, { timeout: 5_000 }).toBe(1)
@@ -209,7 +209,7 @@ test('a note is private until published, and only then opens in the browser (WAB
   await sheet.getByRole('button', { name: 'make private', exact: true }).click()
   await expect.poll(isPublic, { timeout: 5_000 }).toBe(0)
   await page.getByRole('button', { name: 'note actions', exact: true }).click()
-  await expect(sheet.getByRole('button', { name: /Open in browser/ })).toBeDisabled()
+  await expect(sheet.getByRole('button', { name: /open in browser/ })).toBeDisabled()
 
   expect(app.errors).toEqual([])
 })

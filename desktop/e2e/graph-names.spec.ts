@@ -29,14 +29,14 @@ test('created graph names persist when the renderer reloads', async () => {
   await page.getByRole('button', { name: 'graph', exact: true }).click()
   await page.getByRole('button', { name: 'graph settings' }).click()
   await page.getByRole('button', { name: 'new graph', exact: true }).click()
-  const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
+  const nameField = page.getByRole('textbox', { name: /graph name/ }).last()
   await nameField.fill(name)
   await nameField.press('Enter')
 
   await app.reload()
   await page.getByRole('button', { name: 'graph', exact: true }).click()
   await page.getByRole('button', { name: 'graph settings' }).click()
-  await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
+  await expect(page.getByRole('textbox', { name: /graph name/ }).last()).toHaveValue(name)
   await page.keyboard.press('Escape') // the settings popover stays open while editing; close it for the next test
 })
 
