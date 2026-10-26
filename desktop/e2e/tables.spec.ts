@@ -54,20 +54,20 @@ test('a table is edited in place: no toolbar, source in the focused cell, Tab/En
   // Right-click a header cell: the native menu (through the Bridge) carries the row/column operations.
   await widget.locator('[data-cell="0:1"]').click({ button: 'right' })
   await expect.poll(() => menuItems(app)).toEqual([
-    'Insert row above (off)', 'Insert row below', 'Delete row (off)', 'Move row up (off)', 'Move row down (off)',
-    'Insert column left', 'Insert column right', 'Delete column', 'Move column left', 'Move column right (off)',
-    'Align left (off)', 'Align center', 'Align right',
+    'insert row above (off)', 'insert row below', 'delete row (off)', 'move row up (off)', 'move row down (off)',
+    'insert column left', 'insert column right', 'delete column', 'move column left', 'move column right (off)',
+    'align left (off)', 'align center', 'align right',
   ])
-  await runMenuItem(app, 'Insert column right')
+  await runMenuItem(app, 'insert column right')
   await expect(widget.locator('th')).toHaveCount(3)
   await expect.poll(() => noteContent(app, 'tbl')).toBe('intro\n\n| Name | Value |  |\n| --- | --- | --- |\n| **bold** | plain text |  |\n| added |  |  |\n\noutro')
   await widget.locator('[data-cell="2:0"]').click({ button: 'right' })
-  await expect.poll(() => menuItems(app)).toContain('Delete row')
-  await runMenuItem(app, 'Delete row')
+  await expect.poll(() => menuItems(app)).toContain('delete row')
+  await runMenuItem(app, 'delete row')
   await expect(widget.locator('tr')).toHaveCount(2)
   await widget.locator('[data-cell="1:1"]').click({ button: 'right' })
-  await expect.poll(() => menuItems(app)).toContain('Align right')
-  await runMenuItem(app, 'Align right')
+  await expect.poll(() => menuItems(app)).toContain('align right')
+  await runMenuItem(app, 'align right')
   await expect.poll(() => noteContent(app, 'tbl')).toBe('intro\n\n| Name | Value |  |\n| --- | ---: | --- |\n| **bold** | plain text |  |\n\noutro')
   await expect(widget.locator('[data-cell="1:1"]')).toHaveCSS('text-align', 'right')
 

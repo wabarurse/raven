@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/wabarurse/twozero2/internal/notes"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // NoteReader is the slice of notes.Service the share pages need: the note being
@@ -118,7 +118,7 @@ func renderNotePage(documents []Document, id, base string) string {
 	content := stripFrontmatter(note.Content)
 	body := r.render(content, note.ID, []string{note.ID})
 	if strings.TrimSpace(body) == "" {
-		body = `<p class="share-empty">This note is empty.</p>`
+		body = `<p class="share-empty">this note is empty.</p>`
 	}
 
 	title := note.Title
@@ -135,11 +135,11 @@ func renderNotePage(documents []Document, id, base string) string {
 	page.WriteString(`<meta name="robots" content="noindex, nofollow" />`)
 	page.WriteString("<title>" + escape(note.Title) + "</title>")
 	page.WriteString("<style>" + pageCSS + "</style>\n</head>\n<body>\n")
-	page.WriteString(`<div class="share-navigation"><span class="share-badge">Read-only</span><span class="share-breadcrumb">`)
+	page.WriteString(`<div class="share-navigation"><span class="share-badge">read-only</span><span class="share-breadcrumb">`)
 	if folder != "" {
 		page.WriteString("<span>" + escape(folder) + " / </span>")
 	}
-	page.WriteString(escape(title) + `</span><span class="share-badge">TwoZero</span></div>`)
+	page.WriteString(escape(title) + `</span><span class="share-badge">raven</span></div>`)
 	page.WriteString(`<div class="share-scroll"><h1 class="share-title">` + escape(note.Title) + "</h1>")
 	page.WriteString("<main>" + body + "</main></div>")
 	page.WriteString(`<footer class="share-status"><span>` + strconv.Itoa(wordCount(content)) +

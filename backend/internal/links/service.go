@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // LinkDTO is the API DTO.

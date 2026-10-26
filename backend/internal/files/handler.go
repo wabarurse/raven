@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // maxUploadBytes caps the multipart form size, consistent with hnotes' drawing upload.

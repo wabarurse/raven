@@ -106,7 +106,7 @@
   async function remove() {
     panel = null
     notify('warning')
-    if (!(await confirmDestructive('Delete this note?', 'It moves to Trash; restore it from the Notes list.', 'Delete'))) return
+    if (!(await confirmDestructive('delete this note?', 'it moves to trash; restore it from the notes list.', 'delete'))) return
     await flush()
     await deleteNote.run(id).catch(() => {})
     nav.back()
@@ -135,7 +135,7 @@
       try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) }
     }
     if (target && target.view.dom.isConnected && imported.length) target.insert('\n' + imported.join('\n\n') + '\n')
-    if (failed.length) { error = 'Could not import: ' + failed.join(', ') + '. Retry to select these files again.'; retryAttachment = kind }
+    if (failed.length) { error = 'could not import: ' + failed.join(', ') + '. retry to select these files again.'; retryAttachment = kind }
     attaching = false
   }
   const picked = (kind: 'photo' | 'file') => (event: Event & { currentTarget: HTMLInputElement }) => {
@@ -146,45 +146,45 @@
   }
 </script>
 
-<input bind:this={photoInput} type="file" aria-label="Choose photos or videos" accept={MEDIA_ACCEPT} multiple hidden onchange={picked('photo')} />
-<input bind:this={fileInput} type="file" aria-label="Choose files" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={picked('file')} />
+<input bind:this={photoInput} type="file" aria-label="choose photos or videos" accept={MEDIA_ACCEPT} multiple hidden onchange={picked('photo')} />
+<input bind:this={fileInput} type="file" aria-label="choose files" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={picked('file')} />
 
 {#if notes.isLoading}
   <div class="mobile-screen mobile-safe-top mobile-note">
-    <header class="mobile-header is-sticky"><span class="mobile-text-button">Notes</span></header>
-    <div class="mobile-skeleton" aria-label="Opening note…" role="status">
+    <header class="mobile-header is-sticky"><span class="mobile-text-button">notes</span></header>
+    <div class="mobile-skeleton" aria-label="opening note…" role="status">
       <span class="mobile-skeleton-line is-title"></span>
       {#each [70, 95, 88, 60, 92, 45] as width, i (i)}<span class="mobile-skeleton-line" style="width: {width}%"></span>{/each}
     </div>
   </div>
 {:else if !note}
   <div class="mobile-screen mobile-center mobile-safe-top">
-    <p>This note is in Trash or is unavailable.</p>
-    <button type="button" class="mobile-text-button" onclick={() => nav.back()}>Back to notes</button>
+    <p>this note is in trash or is unavailable.</p>
+    <button type="button" class="mobile-text-button" onclick={() => nav.back()}>back to notes</button>
   </div>
 {:else}
   <div class="mobile-screen mobile-note mobile-safe-top">
     <!-- onpointerdown is swallowed so a tap while the keyboard is up activates
          the button instead of only dismissing the keyboard (the handlers blur). -->
     <header class="mobile-header is-sticky">
-      <button type="button" class="mobile-text-button" aria-label="Back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => void back()}><ChevronLeft size={20} />Notes</button>
+      <button type="button" class="mobile-text-button" aria-label="back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => void back()}><ChevronLeft size={20} />notes</button>
       {#if scrolled}
         <span class="mobile-header-title" transition:fade={{ duration: 160 }}>{note.title}</span>
       {:else}
         <span class="mobile-grow"></span>
       {/if}
       {#if editing}
-        <button type="button" class="mobile-text-button" aria-label="Dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onclick={blurEditor}>Done</button>
+        <button type="button" class="mobile-text-button" aria-label="dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onclick={blurEditor}>done</button>
       {:else}
-        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onpointerdown={(e) => e.preventDefault()} onclick={toggleMode}>
+        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'edit note' : 'reading view'} onpointerdown={(e) => e.preventDefault()} onclick={toggleMode}>
           {#if mode === 'read'}<Pencil size={20} />{:else}<BookOpen size={20} />{/if}
         </button>
       {/if}
-      <button type="button" class="mobile-icon" aria-label="Note actions" onpointerdown={(e) => e.preventDefault()} onclick={openMenu}><Ellipsis size={21} /></button>
+      <button type="button" class="mobile-icon" aria-label="note actions" onpointerdown={(e) => e.preventDefault()} onclick={openMenu}><Ellipsis size={21} /></button>
     </header>
     {#if error}<p role="alert" class="mobile-error">{error}</p>{/if}
-    {#if retryAttachment}<button type="button" class="mobile-text-button" onclick={() => attach(retryAttachment!)}>Retry attachment</button>{/if}
-    {#if attaching}<p role="progressbar" class="mobile-muted mobile-padded">Importing attachments…</p>{/if}
+    {#if retryAttachment}<button type="button" class="mobile-text-button" onclick={() => attach(retryAttachment!)}>retry attachment</button>{/if}
+    {#if attaching}<p role="progressbar" class="mobile-muted mobile-padded">importing attachments…</p>{/if}
     <div bind:this={body} class="mobile-note-body" class:is-swapping={swapping}>
       <NoteEditor
         noteId={id}
@@ -211,24 +211,24 @@
   </div>
 
   {#if panel === 'menu'}
-    <Sheet title="Note actions" onclose={() => (panel = null)}>
-      <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>Find in note</button>
+    <Sheet title="note actions" onclose={() => (panel = null)}>
+      <button type="button" class="mobile-row" onclick={() => { panel = null; handle?.command('find') }}>find in note</button>
       <!-- A greyed-out row says why it is greyed out; a bare one reads as broken. -->
       <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>
-        Attach photo, video or file{#if mode === 'read'}<small>Switch to editing first</small>{/if}
+        attach photo, video or file{#if mode === 'read'}<small>switch to editing first</small>{/if}
       </button>
-      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
-      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'remove bookmark' : 'bookmark'}</button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'make private' : 'make public'}</button>
       <button type="button" class="mobile-row" disabled={!note.isPublic} onclick={() => { panel = null; void openNoteLink(note) }}>
-        Open in browser{#if !note.isPublic}<small>Make the note public first</small>{/if}
+        open in browser{#if !note.isPublic}<small>make the note public first</small>{/if}
       </button>
-      <button type="button" class="mobile-row" onclick={exportPdf}>Export PDF</button>
-      <button type="button" class="mobile-row is-destructive" onclick={() => void remove()}>Delete</button>
+      <button type="button" class="mobile-row" onclick={exportPdf}>export pdf</button>
+      <button type="button" class="mobile-row is-destructive" onclick={() => void remove()}>delete</button>
     </Sheet>
   {:else if panel === 'attach'}
-    <Sheet title="Attach" onclose={() => (panel = null)}>
-      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('photo')}>Photo or video</button>
-      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('file')}>File</button>
+    <Sheet title="attach" onclose={() => (panel = null)}>
+      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('photo')}>photo or video</button>
+      <button type="button" class="mobile-row" disabled={attaching} onclick={() => attach('file')}>file</button>
     </Sheet>
   {/if}
 {/if}

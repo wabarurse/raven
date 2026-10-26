@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // Sync protocol (single-writer, push-only — the client is mobile/src/hnotes/sync.ts):

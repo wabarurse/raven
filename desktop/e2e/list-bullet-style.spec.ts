@@ -35,8 +35,8 @@ async function bullet(token: string): Promise<{ fill: string; stroke: string; st
 const TRANSPARENT = 'rgba(0, 0, 0, 0)'
 
 test('bullets alternate solid and hollow with each level of nesting', async () => {
-  await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
-  await page.getByRole('button', { name: '+ New' }).click()
+  await expect(page.getByRole('button', { name: '+ new' })).toBeVisible()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()

@@ -53,7 +53,7 @@
   let splitWidth = $state(50)
   let filesOpen = $state(true)
   let formatting = $state(false)
-  const MODES = [{ value: 'live', label: 'Live', icon: PenLine }, { value: 'source', label: 'Source', icon: Code }, { value: 'read', label: 'Reading', icon: BookOpen }] as const satisfies readonly { value: EditorMode; label: string; icon: typeof PenLine }[]
+  const MODES = [{ value: 'live', label: 'live', icon: PenLine }, { value: 'source', label: 'source', icon: Code }, { value: 'read', label: 'reading', icon: BookOpen }] as const satisfies readonly { value: EditorMode; label: string; icon: typeof PenLine }[]
   let split = $state<string | undefined>()
   let dragging = $state<string | undefined>()
   let dropTab = $state<{ id: string; side: 'before' | 'after' } | undefined>()
@@ -185,7 +185,7 @@
       try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) }
     }
     if (editor.view.dom.isConnected && imported.length) editor.insert('\n' + imported.join('\n\n') + '\n')
-    if (failed.length) error = 'Could not import: ' + failed.join(', ') + '. Use Attach files to retry.'
+    if (failed.length) error = 'could not import: ' + failed.join(', ') + '. use attach files to retry.'
     importing = false
   }
 
@@ -266,8 +266,8 @@
     const range = selection.empty ? undefined : { from: doc.lineAt(selection.from).from, to: doc.lineAt(selection.to).to }
     await (secondary ? splitFlush() : flush())
     const source = range ? handle.view.state.sliceDoc(range.from, range.to) : handle.view.state.doc.toString()
-    if (!source.trim()) { error = 'Write something first — Refine organizes the text already in the note.'; return }
-    if (range && source.trim().length < REFINE_MIN_SELECTION) { error = 'Highlight a sentence or more — a few words give the model too little to work with.'; return }
+    if (!source.trim()) { error = 'write something first — refine organizes the text already in the note.'; return }
+    if (range && source.trim().length < REFINE_MIN_SELECTION) { error = 'highlight a sentence or more — a few words give the model too little to work with.'; return }
     if ((modes[id] ?? 'live') === 'read') changeMode(id, 'live')
     refine.refine(id, source, note.title, range)
   }
@@ -324,8 +324,8 @@
   type TabItem = { id: string; kind: 'note' | 'hnote' | 'graph'; title: string; icon: typeof FileText }
   const tabItems = $derived(workspace.tabs.flatMap((id): TabItem[] => {
     const kind = tabKind(id)
-    if (kind === 'graph') return [{ id, kind, title: 'Graph', icon: Network }]
-    if (kind === 'hnote') return [{ id, kind, title: (hnotes.data ?? []).find((h) => h.id === tabEntityId(id))?.title ?? 'Untitled', icon: PenLine }]
+    if (kind === 'graph') return [{ id, kind, title: 'graph', icon: Network }]
+    if (kind === 'hnote') return [{ id, kind, title: (hnotes.data ?? []).find((h) => h.id === tabEntityId(id))?.title ?? 'untitled', icon: PenLine }]
     const note = all.find((n) => n.id === id)
     return note ? [{ id, kind, title: note.title, icon: FileText }] : []
   }))
@@ -346,43 +346,43 @@
     <div class="knowledge-note-pane">
       <div class="knowledge-note-navigation">
         {#if !secondary}
-          <button type="button" class="knowledge-icon" aria-label="Back" title="Navigate back" disabled={!workspace.back.length} onclick={() => travel('back')}><ArrowLeft size={16} /></button>
-          <button type="button" class="knowledge-icon" aria-label="Forward" title="Navigate forward" disabled={!workspace.forward.length} onclick={() => travel('forward')}><ArrowRight size={16} /></button>
+          <button type="button" class="knowledge-icon" aria-label="back" title="navigate back" disabled={!workspace.back.length} onclick={() => travel('back')}><ArrowLeft size={16} /></button>
+          <button type="button" class="knowledge-icon" aria-label="forward" title="navigate forward" disabled={!workspace.forward.length} onclick={() => travel('forward')}><ArrowRight size={16} /></button>
         {/if}
         {#if secondary}
-          <select aria-label="Split note" class="knowledge-breadcrumb" value={id} onchange={(e) => (split = e.currentTarget.value)}>
+          <select aria-label="split note" class="knowledge-breadcrumb" value={id} onchange={(e) => (split = e.currentTarget.value)}>
             {#each all.filter((n) => n.id !== selectedNoteId) as n (n.id)}<option value={n.id}>{n.title}</option>{/each}
           </select>
         {:else}
           <span class="knowledge-breadcrumb">{note.title}</span>
         {/if}
         {#if refine}
-          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="Refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'Cancel refine' : 'Refine again') : 'Refine — organize the note (or just the highlighted text) with Claude'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
+          <button type="button" class="knowledge-icon" class:is-refining={!!refineJobs[id]} aria-label="refine note" aria-pressed={!!refineJobs[id]} title={refineJobs[id] ? (isRefineBusy(refineJobs[id]) ? 'cancel refine' : 'refine again') : 'refine — organize the note (or just the highlighted text) with claude'} onclick={() => void startRefine(id, secondary)}><Sparkles size={16} /></button>
         {/if}
-        <button type="button" class="knowledge-icon" title={mode === 'read' ? 'Click to edit (⌘E)' : 'Click to read (⌘E)'} aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
+        <button type="button" class="knowledge-icon" title={mode === 'read' ? 'click to edit (⌘E)' : 'click to read (⌘E)'} aria-label={mode === 'read' ? 'edit note' : 'reading view'} onclick={() => changeMode(id, mode === 'read' ? 'live' : 'read')}>
           {#if mode === 'read'}<FileText size={17} />{:else}<BookOpen size={17} />{/if}
         </button>
         <!-- Options (picked from 6 mockups, 2026-10-06, option A): sections of the
              same parts the graph settings use. Switches keep the menu open. -->
-        <Menu label={secondary ? 'Split note options' : 'Note options'} title="More options" class="knowledge-icon" contentClass="knowledge-options">
+        <Menu label={secondary ? 'split note options' : 'note options'} title="more options" class="knowledge-icon" contentClass="knowledge-options">
           {#snippet trigger()}<Ellipsis size={18} />{/snippet}
-          <OptionSection label="View" />
-          <Segmented class="is-full" label={secondary ? 'Split view mode' : 'View mode'} options={MODES} value={mode} onchange={(next) => changeMode(id, next)} />
-          <OptionSwitch label="Formatting toolbar" icon={Braces} checked={formatting} onchange={(on) => (formatting = on)} />
-          {#if !secondary}<OptionSwitch label="Split right" icon={SquareSplitHorizontal} closes checked={!!split} disabled={all.length < 2} onchange={(on) => (split = on ? all.find((n) => n.id !== selectedNoteId)?.id : undefined)} />{/if}
-          <OptionSection label="Insert" />
-          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}><Paperclip size={14} />Attach files…</MenuItem>
-          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}><Search size={14} />Reuse attachment…</MenuItem>
-          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={14} />Refine note or selection</MenuItem>{/if}
-          <OptionSection label="Share" />
-          <OptionSwitch label="Public link" icon={Globe} checked={note.isPublic} onchange={(on) => updateNote.mutate(note.id, { is_public: on })} />
-          <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={14} />Open in browser</MenuItem>
-          <MenuItem onselect={() => exportPdf(id, secondary)}><FileText size={14} />Export PDF…</MenuItem>
-          <OptionSection label="Go" />
-          <MenuItem onselect={openQuick}><Search size={14} />Quick switcher<kbd>⌘O</kbd></MenuItem>
-          <MenuItem onselect={openGraph}><Network size={14} />Local graph</MenuItem>
+          <OptionSection label="view" />
+          <Segmented class="is-full" label={secondary ? 'split view mode' : 'view mode'} options={MODES} value={mode} onchange={(next) => changeMode(id, next)} />
+          <OptionSwitch label="formatting toolbar" icon={Braces} checked={formatting} onchange={(on) => (formatting = on)} />
+          {#if !secondary}<OptionSwitch label="split right" icon={SquareSplitHorizontal} closes checked={!!split} disabled={all.length < 2} onchange={(on) => (split = on ? all.find((n) => n.id !== selectedNoteId)?.id : undefined)} />{/if}
+          <OptionSection label="insert" />
+          <MenuItem disabled={mode === 'read' || importing} onselect={() => pickAttachments(secondary ? splitHandle : mainHandle)}><Paperclip size={14} />attach files…</MenuItem>
+          <MenuItem disabled={mode === 'read'} onselect={() => { attachmentEditor = secondary ? splitHandle : mainHandle; attachmentQuery = ''; reuse = true }}><Search size={14} />reuse attachment…</MenuItem>
+          {#if refine}<MenuItem disabled={isRefineBusy(refineJobs[id])} onselect={() => void startRefine(id, secondary)}><Sparkles size={14} />refine note or selection</MenuItem>{/if}
+          <OptionSection label="share" />
+          <OptionSwitch label="public link" icon={Globe} checked={note.isPublic} onchange={(on) => updateNote.mutate(note.id, { is_public: on })} />
+          <MenuItem disabled={!note.isPublic} onselect={() => void (secondary ? splitFlush() : flush()).then(() => openNoteLink(note))}><ExternalLink size={14} />open in browser</MenuItem>
+          <MenuItem onselect={() => exportPdf(id, secondary)}><FileText size={14} />export pdf…</MenuItem>
+          <OptionSection label="go" />
+          <MenuItem onselect={openQuick}><Search size={14} />quick switcher<kbd>⌘O</kbd></MenuItem>
+          <MenuItem onselect={openGraph}><Network size={14} />local graph</MenuItem>
         </Menu>
-        {#if secondary}<button type="button" class="knowledge-icon" aria-label="Close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
+        {#if secondary}<button type="button" class="knowledge-icon" aria-label="close split" onclick={() => { void splitFlush(); split = undefined }}><X size={16} /></button>{/if}
       </div>
       <svelte:boundary>
         <div class="note-scroll-container refine-host flex min-h-0 flex-1 flex-col">
@@ -412,28 +412,28 @@
 <div class="knowledge-workspace knowledge-theme-dark">
   <!-- Top-left-area pick (2026-10-06): the sidebar toggle sits beside the
        traffic lights and stays there whether the explorer is open or hidden. -->
-  <button type="button" class="knowledge-icon knowledge-sidebar-toggle" aria-label={filesOpen ? 'Hide sidebar' : 'Show sidebar'} title={filesOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'} onclick={() => (filesOpen = !filesOpen)}>{#if filesOpen}<PanelLeftClose size={17} />{:else}<PanelLeftOpen size={17} />{/if}</button>
-  <input bind:this={input} type="file" aria-label="Attach images, videos or PDFs" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
+  <button type="button" class="knowledge-icon knowledge-sidebar-toggle" aria-label={filesOpen ? 'hide sidebar' : 'show sidebar'} title={filesOpen ? 'hide sidebar (⌘\\)' : 'show sidebar (⌘\\)'} onclick={() => (filesOpen = !filesOpen)}>{#if filesOpen}<PanelLeftClose size={17} />{:else}<PanelLeftOpen size={17} />{/if}</button>
+  <input bind:this={input} type="file" aria-label="attach images, videos or pdfs" accept={ATTACHMENT_ACCEPT} multiple hidden onchange={(event) => { const el = event.currentTarget; const files = Array.from(el.files ?? []); el.value = ''; void importFiles(files) }} />
   {#if reuse}
     <div class="knowledge-dialog-backdrop" role="presentation" onmousedown={() => (reuse = false)}>
-      <div role="dialog" tabindex="-1" aria-label="Reuse attachment" class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>
-        <h2>Reuse attachment</h2>
-        <input bind:this={reuseInput} aria-label="Search attachments" placeholder="Search attachments…" bind:value={attachmentQuery} />
+      <div role="dialog" tabindex="-1" aria-label="reuse attachment" class="knowledge-dialog" onmousedown={(e) => e.stopPropagation()}>
+        <h2>reuse attachment</h2>
+        <input bind:this={reuseInput} aria-label="search attachments" placeholder="search attachments…" bind:value={attachmentQuery} />
         <AttachmentCatalog query={attachmentQuery} oninsert={(file) => { attachmentEditor?.insert('\n' + attachmentMarkdown(file) + '\n'); reuse = false }} />
-        <button type="button" onclick={() => (reuse = false)}>Cancel</button>
+        <button type="button" onclick={() => (reuse = false)}>cancel</button>
       </div>
     </div>
   {/if}
   {#if filesOpen}{#if app.activeView === 'hnotes'}<HnoteList selectedId={app.selectedByView.hnotes} onselect={openHnote} />{:else}<NotesList {selectedNoteId} onselect={navigate} />{/if}{/if}
   <div class="knowledge-main">
-    {#if importing}<p role="status">Importing attachments…</p>{/if}
+    {#if importing}<p role="status">importing attachments…</p>{/if}
     {#if error && !quick}<p role="alert">{error}</p>{/if}
     <div class="knowledge-tab-bar" class:is-sidebar-hidden={!filesOpen} data-tauri-drag-region>
       <div
         bind:this={tabStrip}
         class="knowledge-tabs"
         role="tablist"
-        aria-label="Open items"
+        aria-label="open items"
         tabindex="-1"
         ondragover={dragOverTabs}
         ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { dropTab = undefined; overTabs = false } }}
@@ -448,18 +448,18 @@
             ondragstart={(event) => { event.dataTransfer?.setData(TAB_DRAG_TYPE, tab.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; dragging = tab.id }}
             ondragend={endTabDrag}
           >
-            <button type="button" role="tab" aria-selected={tab.id === workspace.active} draggable="true" onclick={() => navigate(tab.id)}>{#if tab.kind === 'note' && refineJobs[tab.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[tab.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[tab.id]) ? 'Refining' : 'Refined'} />{:else}<tab.icon size={13} />{/if}<span>{tab.title}</span></button>
-            <button type="button" aria-label={'Close ' + tab.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, tab.id) }}><X size={13} /></button>
+            <button type="button" role="tab" aria-selected={tab.id === workspace.active} draggable="true" onclick={() => navigate(tab.id)}>{#if tab.kind === 'note' && refineJobs[tab.id]}<Sparkles size={13} class="refine-tab-mark {isRefineBusy(refineJobs[tab.id]) ? 'is-busy' : ''}" aria-label={isRefineBusy(refineJobs[tab.id]) ? 'refining' : 'refined'} />{:else}<tab.icon size={13} />{/if}<span>{tab.title}</span></button>
+            <button type="button" aria-label={'close ' + tab.title} class="knowledge-tab-close" onclick={() => { void flush(); workspace = closeNote(workspace, tab.id) }}><X size={13} /></button>
           </div>
         {/each}
       </div>
-      <button type="button" class="knowledge-icon" aria-label="New tab" title="New note in a tab" onclick={newNote}><Plus size={18} /></button>
+      <button type="button" class="knowledge-icon" aria-label="new tab" title="new note in a tab" onclick={newNote}><Plus size={18} /></button>
       <div class="knowledge-tab-space" data-tauri-drag-region></div>
-      <button type="button" class="knowledge-icon" aria-label="Local graph" title="Local graph" onclick={openGraph}><Network size={17} /></button>
+      <button type="button" class="knowledge-icon" aria-label="local graph" title="local graph" onclick={openGraph}><Network size={17} /></button>
     </div>
     <div class="knowledge-pane-group flex min-h-0 flex-1 overflow-hidden" role="presentation" style={splitOpen ? `--note-pane-width: ${splitWidth}%` : undefined} ondragover={dragOverPanes} ondrop={dropOnPanes}>
       {#if dragging && !overTabs && selectedNote && canSplitTab(dragging)}
-        <div class="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>Drop to open in split pane</span></div></div>
+        <div class="knowledge-drop-zone" data-testid="tab-drop-zone"><div><span>drop to open in split pane</span></div></div>
       {/if}
       {#if activeKind === 'graph'}
         <GraphPane focus={graphFocus} />
@@ -471,20 +471,20 @@
       {:else if app.activeView === 'hnotes'}
         <div class="knowledge-empty">
           <PenLine size={40} strokeWidth={1} />
-          <h2>Select a handwritten note</h2>
-          <p>Handwritten notes are written on your iPad and shown here.</p>
+          <h2>select a handwritten note</h2>
+          <p>handwritten notes are written on your ipad and shown here.</p>
         </div>
       {:else}
         <div class="knowledge-empty">
           <FileText size={40} strokeWidth={1} />
-          <h2>No file is open</h2>
-          <button type="button" onclick={newNote}>Create a new note</button>
-          <button type="button" onclick={openQuick}>Open a note <kbd>⌘ O</kbd></button>
+          <h2>no file is open</h2>
+          <button type="button" onclick={newNote}>create a new note</button>
+          <button type="button" onclick={openQuick}>open a note <kbd>⌘ O</kbd></button>
         </div>
       {/if}
       {#if activeKind === 'note' && splitOpen && split}
         <div class="knowledge-split flex min-w-0 flex-1 border-l border-neutral-700">
-          <PaneResizeHandle label="Resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} />
+          <PaneResizeHandle label="resize split pane" value={splitWidth} min={25} max={75} percentage onchange={(value) => (splitWidth = value)} />
           {@render pane(split, true)}
         </div>
       {/if}
@@ -492,7 +492,7 @@
     {#if activeKind !== 'graph' && activeKind !== 'hnote'}
     <footer class="knowledge-status">
       <span>{backlinks} backlinks</span>
-      <span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'Source mode' : modes[selectedNote.id] === 'read' ? 'Reading' : 'Live Preview' : ''}</span>
+      <span>{selectedNote ? modes[selectedNote.id] === 'source' ? 'source mode' : modes[selectedNote.id] === 'read' ? 'reading' : 'live preview' : ''}</span>
       <span>{words} words</span>
       <span>{selectedNote?.content.length ?? 0} characters</span>
     </footer>

@@ -5,7 +5,7 @@
   import { refineManager, refineView, saveRefineApiKey } from '../../lib/refine.svelte'
 
   const model = $derived(refineView.snapshot.model)
-  const name = $derived(refineManager()?.name ?? 'Claude')
+  const name = $derived(refineManager()?.name ?? 'claude')
   let key = $state('')
   let saving = $state(false)
   let removing = $state(false)
@@ -13,11 +13,11 @@
 
   const status = $derived.by(() => {
     switch (model.state) {
-      case 'checking': return 'Checking…'
-      case 'missing': return 'No API key yet'
+      case 'checking': return 'checking…'
+      case 'missing': return 'no api key yet'
       case 'installing': return model.text
-      case 'ready': return `Ready · ${name} through your API key`
-      case 'error': return 'Could not use that key: ' + model.message
+      case 'ready': return `ready · ${name} through your api key`
+      case 'error': return 'could not use that key: ' + model.message
     }
   })
 
@@ -32,20 +32,20 @@
   }
 </script>
 
-<h2>Refine</h2>
+<h2>refine</h2>
 <div class="knowledge-setting">
   <div class="knowledge-setting-info">
-    <div class="knowledge-setting-name">Anthropic API key</div>
-    <div class="knowledge-setting-description">The ✦ Refine button organizes a note (or just the highlighted text) into headings and lists and fixes spelling and grammar with {name}. It needs an API key from console.anthropic.com. The key stays on this device; the text you refine is sent to Anthropic. A refine costs a fraction of a cent.</div>
+    <div class="knowledge-setting-name">anthropic api key</div>
+    <div class="knowledge-setting-description">the ✦ refine button organizes a note (or just the highlighted text) into headings and lists and fixes spelling and grammar with {name}. it needs an api key from console.anthropic.com. the key stays on this device; the text you refine is sent to anthropic. a refine costs a fraction of a cent.</div>
   </div>
   <div class="knowledge-setting-control">
     {#if model.state === 'ready'}
-      <button type="button" class="knowledge-button is-warning" disabled={removing} onclick={remove}>{removing ? 'Removing…' : 'Remove key'}</button>
+      <button type="button" class="knowledge-button is-warning" disabled={removing} onclick={remove}>{removing ? 'removing…' : 'remove key'}</button>
     {:else if model.state !== 'checking'}
-      <input type="password" aria-label="Anthropic API key" placeholder="sk-ant-…" bind:value={key} disabled={saving || model.state === 'installing'} spellcheck="false" autocomplete="off" />
-      <button type="button" class="knowledge-button is-cta" disabled={!key.trim() || saving || model.state === 'installing'} onclick={save}>{saving ? 'Checking…' : 'Save'}</button>
-      {#if model.state === 'error'}<button type="button" class="knowledge-button" disabled={removing} onclick={remove}>Remove key</button>{/if}
+      <input type="password" aria-label="anthropic api key" placeholder="sk-ant-…" bind:value={key} disabled={saving || model.state === 'installing'} spellcheck="false" autocomplete="off" />
+      <button type="button" class="knowledge-button is-cta" disabled={!key.trim() || saving || model.state === 'installing'} onclick={save}>{saving ? 'checking…' : 'save'}</button>
+      {#if model.state === 'error'}<button type="button" class="knowledge-button" disabled={removing} onclick={remove}>remove key</button>{/if}
     {/if}
   </div>
 </div>
-<p class="knowledge-setting-note {model.state === 'error' ? 'is-error' : ''}" role="status" aria-label="Refine status">{status}</p>
+<p class="knowledge-setting-note {model.state === 'error' ? 'is-error' : ''}" role="status" aria-label="refine status">{status}</p>

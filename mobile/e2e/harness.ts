@@ -2,12 +2,12 @@
 // the iOS WKWebView — loads the BUILT frontend (dist/) at a phone viewport,
 // and the two app-local native plugins are stood in for, with the same
 // contract as ios/App/App/Native:
-//  - `window.__TWOZERO_NATIVE__`: SQLite through node:sqlite (bound like the
+//  - `window.__RAVEN_NATIVE__`: SQLite through node:sqlite (bound like the
 //    Swift plugin: integers as INTEGER), the Documents/ blob store and a cache
 //    dir in a throwaway data dir, both served to the page over HTTP (as
 //    Capacitor's file route does); share sheet, PDF export, clipboard and
 //    external links recorded for assertions;
-//  - `window.__TWOZERO_HNOTE_CANVAS__`: the PencilKit canvas — mounts/updates
+//  - `window.__RAVEN_HNOTE_CANVAS__`: the PencilKit canvas — mounts/updates
 //    recorded, exports written as files, events injectable with `canvasEmit`.
 // The real Capacitor bridge (src/lib/capacitorBridge.ts) runs on top of it.
 // The Swift side is exercised on the simulator by `npm run test:ios`.
@@ -21,7 +21,7 @@ import { dirname, extname, join, normalize, resolve } from 'path'
 import { fileURLToPath } from 'url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const distDir = process.env.TWOZERO_MOBILE_DIST ?? join(root, 'dist')
+export const distDir = process.env.RAVEN_MOBILE_DIST ?? join(root, 'dist')
 export const fixture = (name: string) => join(root, 'e2e', 'fixtures', name)
 
 type SqlParam = string | number | null
@@ -238,7 +238,7 @@ let browser: Browser | undefined
 
 export async function launch(options: { api?: ApiHandler; dir?: string } = {}): Promise<App> {
   if (!existsSync(join(distDir, 'index.html'))) throw new Error(`Built frontend not found at ${distDir}. Run \`npm run test:e2e\` (builds first).`)
-  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'twozero-mobile-e2e-'))
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'raven-mobile-e2e-'))
   const native = new NativeSide(dir)
   const api = await startApi(options.api)
   const web = await startStatic(native)
@@ -250,22 +250,22 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
   page.on('pageerror', (error) => errors.push(String(error)))
   page.on('console', (message) => logs.push(message.type() + ' ' + message.text()))
   page.on('console', (message) => { if (message.type() === 'error' && !/Failed to load resource|\[apiFetch\]|sync (failed|bootstrap)|Background push|Scheduled/.test(message.text())) errors.push(message.text()) })
-  await page.exposeBinding('__twozeroNative', async (_source, op: string, args: Record<string, unknown>) => {
+  await page.exposeBinding('__ravenNative', async (_source, op: string, args: Record<string, unknown>) => {
     const result = await native.call(op, args)
     if (op === 'config') return { ...(result as object), testApiBaseUrl: api.url }
     return result
   })
   await page.addInitScript(() => {
     type Call = (op: string, args: Record<string, unknown>) => Promise<unknown>
-    const call: Call = (op, args) => (window as unknown as { __twozeroNative: Call }).__twozeroNative(op, JSON.parse(JSON.stringify(args ?? {})))
+    const call: Call = (op, args) => (window as unknown as { __ravenNative: Call }).__ravenNative(op, JSON.parse(JSON.stringify(args ?? {})))
     const ops = ['config', 'dbAll', 'dbRun', 'dbBatch', 'dbExec', 'blobHas', 'blobWrite', 'blobRead', 'blobDownload', 'blobUpload', 'blobRemove', 'blobImport', 'blobRename', 'blobCopy', 'tempWrite', 'fileRemove', 'exportPdf', 'share', 'openExternal', 'copyText', 'copyImage', 'writeReport']
-    ;(window as any).__TWOZERO_NATIVE__ = Object.fromEntries(ops.map((op) => [op, (args: Record<string, unknown>) => call(op, args)]))
+    ;(window as any).__RAVEN_NATIVE__ = Object.fromEntries(ops.map((op) => [op, (args: Record<string, unknown>) => call(op, args)]))
     const record = { mounts: 0, unmounts: 0, props: {} as Record<string, unknown>, calls: [] as [string, unknown][] }
     const listeners = new Map<string, Set<(data: unknown) => void>>()
     ;(window as any).__canvas = record
     ;(window as any).__canvasEmit = (event: string, data: unknown) => { for (const cb of listeners.get(event) ?? []) cb(data) }
     const log = (name: string, args: unknown) => { record.calls.push([name, JSON.parse(JSON.stringify(args ?? null))]) }
-    ;(window as any).__TWOZERO_HNOTE_CANVAS__ = {
+    ;(window as any).__RAVEN_HNOTE_CANVAS__ = {
       mount: async (o: Record<string, unknown>) => { record.mounts++; record.props = { ...JSON.parse(JSON.stringify(o)), hidden: false }; log('mount', o) },
       update: async (o: Record<string, unknown>) => { Object.assign(record.props, JSON.parse(JSON.stringify(o))); log('update', o) },
       unmount: async () => { record.unmounts++; log('unmount', null) },
@@ -284,14 +284,14 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
     }
   })
   await page.goto(web.url + '/')
-  await page.locator('nav[aria-label="TwoZero"]').waitFor()
+  await page.locator('nav[aria-label="raven"]').waitFor()
   return {
     page,
     native,
     api,
     errors,
     logs,
-    reload: async () => { await page.reload(); await page.locator('nav[aria-label="TwoZero"]').waitFor() },
+    reload: async () => { await page.reload(); await page.locator('nav[aria-label="raven"]').waitFor() },
     canvas: () => page.evaluate(() => (window as any).__canvas as CanvasRecord),
     canvasEmit: (event, data) => page.evaluate(([e, d]) => (window as any).__canvasEmit(e, d), [event, data] as const),
     close: async () => {

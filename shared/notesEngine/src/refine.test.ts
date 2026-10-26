@@ -15,7 +15,7 @@ function scriptedModel(replies: string[], options: { failLoad?: string; installe
     async remove() { installed = false },
     async load(onProgress: (p: { progress: number; text: string }) => void) {
       model.loads++
-      onProgress({ progress: 0.5, text: 'Checking your API key…' })
+      onProgress({ progress: 0.5, text: 'checking your api key…' })
       await options.gate
       if (options.failLoad) throw new Error(options.failLoad)
       installed = true
@@ -145,7 +145,7 @@ describe('refineMarkdown', () => {
     const invented = '## Agenda\n> The all hands is 45 minutes.\n## Topics\n' + '- Review of Q2 performance and the sales figures for the team.\n'.repeat(6)
     const model = scriptedModel([invented])
     await expect(refineMarkdown(model, fragment, { signal: new AbortController().signal, onOutput: () => {} }))
-      .rejects.toThrow(/Nothing to organize here/)
+      .rejects.toThrow(/nothing to organize here/)
     expect(model.calls).toHaveLength(1)
   })
 })

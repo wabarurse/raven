@@ -9,5 +9,5 @@
 </script>
 
 {#if status === 'error'}
-  <button type="button" class="mobile-sync-pill" aria-label="Sync now" onclick={() => void syncNow()}>Saved locally · Retry sync</button>
+  <button type="button" class="mobile-sync-pill" aria-label="sync now" onclick={() => void syncNow()}>saved locally · retry sync</button>
 {/if}

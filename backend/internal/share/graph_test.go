@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wabarurse/twozero2/internal/notes"
+	"github.com/wabarurse/raven/internal/notes"
 )
 
 func doc(id, title, content string) Document {
@@ -108,8 +108,8 @@ func TestGraphPageLeaksNoNames(t *testing.T) {
 		}
 	}
 	// What it does carry is the shape: two nodes and the edge between them.
-	contains(t, body, `window.__TWOZERO_GRAPH__ = {"notes":2,"missing":0,"edges":[[0,1]]}`)
-	contains(t, body, "Names are hidden")
+	contains(t, body, `window.__RAVEN_GRAPH__ = {"notes":2,"missing":0,"edges":[[0,1]]}`)
+	contains(t, body, "names are hidden")
 }
 
 func TestGraphPageServesReadOnlyHTML(t *testing.T) {
@@ -122,7 +122,7 @@ func TestGraphPageServesReadOnlyHTML(t *testing.T) {
 		t.Fatalf("X-Robots-Tag = %q", robots)
 	}
 	body := res.Body.String()
-	contains(t, body, `<span class="share-badge">Read-only</span>`)
+	contains(t, body, `<span class="share-badge">read-only</span>`)
 	contains(t, body, `<canvas id="graph">`)
 	// An unlinked note is an orphan, which the desktop graph hides too.
 	contains(t, body, `{"notes":0,"missing":0,"edges":[]}`)

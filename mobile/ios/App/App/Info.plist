@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>TwoZero</string>
+	<string>raven</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -42,9 +42,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow TwoZero to use the camera so you can attach a photo to a note.</string>
+	<string>Allow raven to use the camera so you can attach a photo to a note.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Allow TwoZero to access your photos so you can place them on a handwritten page.</string>
+	<string>Allow raven to access your photos so you can place them on a handwritten page.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -10,7 +10,7 @@ test.afterAll(closeBrowser)
 
 test('Cmd/Ctrl+L creates a - [ ] checkbox that toggles on click', async () => {
   const { page } = app
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.notes-editor .cm-content').first()
   await expect(editor).toBeVisible()
   await editor.click()

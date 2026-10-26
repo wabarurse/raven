@@ -91,7 +91,7 @@
     void draft.flush()
       .then(() => updateNote.run(noteId, { title: next }))
       .then(() => (renameError = ''))
-      .catch(() => (renameError = 'Could not rename this note. Please retry.'))
+      .catch(() => (renameError = 'could not rename this note. please retry.'))
   }
 </script>
 

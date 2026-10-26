@@ -69,8 +69,8 @@ async function wrappedRows(token: string): Promise<{ lineLeft: number; textLeft:
 const LONG = 'the quick brown fox jumps over the lazy dog and keeps running across the field until the sun goes down behind the hills'
 
 test('Enter continues a nested bullet at the same indentation', async () => {
-  await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
-  await page.getByRole('button', { name: '+ New' }).click()
+  await expect(page.getByRole('button', { name: '+ new' })).toBeVisible()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -103,7 +103,7 @@ test('Enter continues a nested bullet at the same indentation', async () => {
 })
 
 test('wrapped rows of a bullet start under its text, not under the marker', async () => {
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -164,7 +164,7 @@ test('wrapped rows of a bullet start under its text, not under the marker', asyn
 // edge, too far left of the item text. Each glyph must sit inside its widget
 // box, which itself starts at (or after) the line's content edge.
 test('list marker glyphs render inside their widget, not shifted left', async () => {
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()

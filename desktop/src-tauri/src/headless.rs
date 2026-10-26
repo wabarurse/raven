@@ -1,5 +1,5 @@
 //! WAB-178: decide whether this launch must stay off the user's screen.
-//! Only `TWOZERO_HEADLESS` decides: `1|true|yes|on` hides the
+//! Only `RAVEN_HEADLESS` decides: `1|true|yes|on` hides the
 //! window and the Dock icon, anything else (or unset) shows it.
 
 pub fn resolve(value: Option<&str>) -> bool {

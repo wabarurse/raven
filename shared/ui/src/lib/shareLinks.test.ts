@@ -55,7 +55,7 @@ describe('share links', () => {
     await copySubgraphLink({ id: 'abc', isPublic: true }, 'https://twozero.example')
 
     expect(copyText).toHaveBeenCalledWith('https://twozero.example/share/graph/abc')
-    expect(toasts.items[0]).toMatchObject({ kind: 'success', message: 'Link copied' })
+    expect(toasts.items[0]).toMatchObject({ kind: 'success', message: 'link copied' })
   })
 
   it('refuses to copy a private note\'s subgraph link, because the server would 404', async () => {

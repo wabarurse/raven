@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // Handler wires HTTP routes to the connections service.
@@ -96,16 +96,16 @@ func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) error {
 }
 
 // googleConnectedDeepLink is the desktop app's custom-scheme URL (WAB-179). The
-// success page tries to hand the user straight back to TwoZero with it; when
+// success page tries to hand the user straight back to raven with it; when
 // nothing handles the scheme (unsigned dev build, mobile) the browser simply
 // stays on the page and the text below remains the fallback.
 const googleConnectedDeepLink = "twozero://connected/google"
 
 const callbackSuccessHTML = `<!DOCTYPE html>
-<html><head><title>Connected</title></head>
+<html><head><title>connected</title></head>
 <body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
-<h2>Google connected</h2>
-<p>You can close this tab and return to TwoZero.</p>
+<h2>google connected</h2>
+<p>you can close this tab and return to raven.</p>
 <script>
 // Redirect back to the desktop app; if the twozero:// scheme is not handled
 // the browser stays here and the text above tells the user what to do.
@@ -114,8 +114,8 @@ try { window.location.replace('` + googleConnectedDeepLink + `'); } catch (e) {}
 </body></html>`
 
 const callbackErrorHTML = `<!DOCTYPE html>
-<html><head><title>Connection failed</title></head>
+<html><head><title>connection failed</title></head>
 <body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
-<h2>Connection failed</h2>
-<p>Something went wrong connecting your Google account. Close this tab and try again from TwoZero.</p>
+<h2>connection failed</h2>
+<p>something went wrong connecting your google account. close this tab and try again from raven.</p>
 </body></html>`

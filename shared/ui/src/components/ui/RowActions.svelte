@@ -22,7 +22,7 @@
 </script>
 
 {#if actions.length}
-  <Menu label={'Actions for ' + name} class="knowledge-icon knowledge-file-more">
+  <Menu label={'actions for ' + name} class="knowledge-icon knowledge-file-more">
     {#snippet trigger()}<Ellipsis size={14} />{/snippet}
     {#each actions as action (action.label)}
       {#if action.separatorBefore}<MenuSeparator />{/if}

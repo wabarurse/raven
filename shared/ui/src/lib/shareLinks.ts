@@ -35,13 +35,13 @@ export function shareSubgraphUrl(id: string, base: string): string {
   return origin(base) + shareSubgraphPath(id)
 }
 
-export const LINK_OPEN_FAILED = 'Could not open the link'
+export const LINK_OPEN_FAILED = 'could not open the link'
 /** Shown instead of opening a note that has not been published. */
-export const NOTE_NOT_PUBLIC = 'This note is private. Make it public to open its web page.'
+export const NOTE_NOT_PUBLIC = 'this note is private. make it public to open its web page.'
 /** Shown instead of copying a subgraph link for a note that has not been published. */
-export const SUBGRAPH_NOT_PUBLIC = 'This note is private. Make it public to share its graph.'
-export const LINK_COPIED = 'Link copied'
-export const LINK_COPY_FAILED = 'Could not copy the link'
+export const SUBGRAPH_NOT_PUBLIC = 'this note is private. make it public to share its graph.'
+export const LINK_COPIED = 'link copied'
+export const LINK_COPY_FAILED = 'could not copy the link'
 
 async function openUrl(url: string): Promise<void> {
   try {

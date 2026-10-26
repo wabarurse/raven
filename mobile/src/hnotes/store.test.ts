@@ -41,7 +41,7 @@ const fromUrl = (url: string) => fileURLToPath(url.split('?')[0])
 const ensure = (path: string) => mkdirSync(dirname(path), { recursive: true })
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'twozero-hnotes-'))
+  dir = mkdtempSync(join(tmpdir(), 'raven-hnotes-'))
   db = new DatabaseSync(join(dir, 'hnotes.db'))
   uploads.length = 0
   downloads.length = 0

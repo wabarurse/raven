@@ -86,7 +86,7 @@ export class EditorSurface {
     this.props = props
     this.index = this.buildIndex()
     this.view = createEditor(container, {
-      placeholder: 'Start writing…', doc: props.content, mode: props.mode, readOnly: props.mode === 'read',
+      placeholder: 'start writing…', doc: props.content, mode: props.mode, readOnly: props.mode === 'read',
       onChange: (text) => { if (!this.suppressChange) this.props.onChange(text) },
       extensions: this.extensions(),
     })
@@ -142,7 +142,7 @@ export class EditorSurface {
     const id = attachmentId(url)
     if (!id) return false
     const file = this.props.files?.find((f) => f.id === id)
-    if (!file) { this.props.onError('This attachment is unavailable. Sync and retry.'); return true }
+    if (!file) { this.props.onError('this attachment is unavailable. sync and retry.'); return true }
     this.closePreview?.()
     this.closePreview = openAttachment(attachmentTarget(file, url.includes('#') ? '#' + url.split('#')[1] : ''))
     return true
@@ -187,14 +187,14 @@ export class EditorSurface {
       const entity = /^(hnote|file|email):([^#]+)$/.exec(target)
       if (entity) { this.props.onEntityNavigate?.(entity[1], entity[2]); return }
       const resolved = resolveTarget(this.index, this.props.noteId, target)
-      if (resolved.note && resolved.section && resolved.destination === undefined) this.props.onError(`Section “${resolved.section}” was not found in “${resolved.note.title}”.`)
+      if (resolved.note && resolved.section && resolved.destination === undefined) this.props.onError(`section “${resolved.section}” was not found in “${resolved.note.title}”.`)
       else if (resolved.note) this.props.onNavigate(resolved.note.id, resolved.destination)
       else if (!resolved.ambiguous && !/^[a-z]+:/.test(target)) {
         const title = target.split('#')[0].trim()
         if (title) { const note = await this.props.onCreate(title); this.props.onNavigate(note.id) }
       }
     } catch {
-      this.props.onError('Could not open or create this note. Please retry.')
+      this.props.onError('could not open or create this note. please retry.')
     }
   }
 
@@ -204,7 +204,7 @@ export class EditorSurface {
     this.measurePending = true
     view.requestMeasure({ read: () => undefined, write: () => {
       this.measurePending = false
-      view.dom.querySelector<HTMLInputElement>('.cm-search input[name=search]')?.setAttribute('aria-label', 'Find in note')
+      view.dom.querySelector<HTMLInputElement>('.cm-search input[name=search]')?.setAttribute('aria-label', 'find in note')
       for (const node of view.dom.querySelectorAll<HTMLElement>('[data-wikilink-target]')) {
         const raw = node.dataset.wikilinkTarget!
         const fileId = attachmentId(raw)
@@ -212,7 +212,7 @@ export class EditorSurface {
           const file = this.props.files?.find((f) => f.id === fileId)
           if (!node.dataset.wikilinkAlias && file) node.textContent = file.name
           node.dataset.noteTarget ??= node.title.startsWith(raw + '#') ? node.title : raw
-          node.classList.toggle('note-link-missing', !file); node.title = file?.name ?? 'Attachment unavailable'
+          node.classList.toggle('note-link-missing', !file); node.title = file?.name ?? 'attachment unavailable'
           node.setAttribute('role', 'link'); node.tabIndex = 0; continue
         }
         // Strata stores the heading in title rather than its target dataset.
@@ -222,7 +222,7 @@ export class EditorSurface {
         const missingSection = !!resolved.note && !!resolved.section && resolved.destination === undefined
         if (!node.dataset.wikilinkAlias && resolved.note) node.textContent = target.startsWith('#') ? resolved.section! : resolved.note.title + (resolved.section ? ' › ' + resolved.section : '')
         node.classList.toggle('note-link-missing', !resolved.note || missingSection)
-        node.title = missingSection ? `Section “${resolved.section}” was not found in “${resolved.note!.title}”.` : resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'Several notes have this name. Use a specific note link.' : 'Create ' + raw
+        node.title = missingSection ? `section “${resolved.section}” was not found in “${resolved.note!.title}”.` : resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'several notes have this name. use a specific note link.' : 'create ' + raw
         node.setAttribute('role', 'link')
         node.tabIndex = 0
       }

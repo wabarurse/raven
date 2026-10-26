@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wabarurse/twozero2/internal/notes"
+	"github.com/wabarurse/raven/internal/notes"
 )
 
 func pub(id, title, content string) Document {
@@ -110,14 +110,14 @@ func TestSubgraphPageNamesPublicNotesOnly(t *testing.T) {
 			t.Errorf("the subgraph page leaked %q", secret)
 		}
 	}
-	contains(t, body, "<title>Shared Plan · Graph</title>")
-	contains(t, body, `<span class="share-breadcrumb">Local graph · Shared Plan</span>`)
-	contains(t, body, `window.__TWOZERO_GRAPH__ = {"focus":0,"depth":1,"nodes":[`+
+	contains(t, body, "<title>Shared Plan · graph</title>")
+	contains(t, body, `<span class="share-breadcrumb">local graph · Shared Plan</span>`)
+	contains(t, body, `window.__RAVEN_GRAPH__ = {"focus":0,"depth":1,"nodes":[`+
 		`{"label":"Shared Plan","href":"/share/note/11111111-1111-1111-1111-111111111111"},`+
 		`{},`+
 		`{"label":"Open Book","href":"/share/note/33333333-3333-3333-3333-333333333333"}],`+
 		`"edges":[[0,1],[0,2]]}`)
-	contains(t, body, "Only public notes are named")
+	contains(t, body, "only public notes are named")
 	if robots := res.Header().Get("X-Robots-Tag"); !strings.Contains(robots, "noindex") {
 		t.Fatalf("X-Robots-Tag = %q", robots)
 	}

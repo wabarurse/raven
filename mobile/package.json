@@ -1,8 +1,8 @@
 {
-  "name": "twozero2-mobile",
+  "name": "raven-mobile",
   "version": "2.0.0",
   "private": true,
-  "description": "TwoZero mobile — Svelte (shared/ui) in a Capacitor iOS shell",
+  "description": "raven mobile — Svelte (shared/ui) in a Capacitor iOS shell",
   "type": "module",
   "scripts": {
     "dev": "vite",

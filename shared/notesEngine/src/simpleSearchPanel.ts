@@ -77,8 +77,8 @@ export function simpleSearchPanel(view: EditorView): Panel {
     padding: '4px 8px',
     outline: 'none',
   })
-  input.setAttribute('placeholder', 'Find in note…')
-  input.setAttribute('aria-label', 'Find in note')
+  input.setAttribute('placeholder', 'find in note…')
+  input.setAttribute('aria-label', 'find in note')
 
   const count = el('span', 'cm-simple-search-count', {
     color: '#737373',
@@ -103,9 +103,9 @@ export function simpleSearchPanel(view: EditorView): Panel {
     return b
   }
 
-  const prevBtn = mkBtn('‹', 'Previous match (Shift+Enter)')
-  const nextBtn = mkBtn('›', 'Next match (Enter)')
-  const closeBtn = mkBtn('✕', 'Close (Esc)')
+  const prevBtn = mkBtn('‹', 'previous match (shift+enter)')
+  const nextBtn = mkBtn('›', 'next match (enter)')
+  const closeBtn = mkBtn('✕', 'close (esc)')
 
   function commitQuery(runFind: 'next' | 'prev' | 'none') {
     view.dispatch({
@@ -118,7 +118,7 @@ export function simpleSearchPanel(view: EditorView): Panel {
 
   function refreshCount() {
     const { total, current } = matchInfo(view)
-    count.textContent = input.value ? (total ? `${current}/${total}` : 'No results') : ''
+    count.textContent = input.value ? (total ? `${current}/${total}` : 'no results') : ''
   }
 
   input.addEventListener('input', () => commitQuery('none'))

@@ -26,12 +26,12 @@
   }
 
   const base = $derived(syncLabel(status.data, failed))
-  const label = $derived(base === 'Synced' && pushedAt ? `Synced · ${ago(pushedAt, now)}` : base)
+  const label = $derived(base === 'synced' && pushedAt ? `synced · ${ago(pushedAt, now)}` : base)
   const Icon = $derived(busy ? RefreshCw : failed ? CloudOff : Cloud)
 </script>
 
 {#if busy}<span class="knowledge-sync-bar is-indeterminate" role="presentation"><span></span></span>{/if}
-<button type="button" class="knowledge-sync" aria-label={failed ? 'Retry handwritten sync' : 'Handwritten sync status'}
+<button type="button" class="knowledge-sync" aria-label={failed ? 'retry handwritten sync' : 'handwritten sync status'}
   title={label} disabled={busy} onclick={() => void hnoteSync.now()}>
   <Icon size={14} class={busy ? 'animate-spin' : ''} /><span role="status">{label}</span>
 </button>

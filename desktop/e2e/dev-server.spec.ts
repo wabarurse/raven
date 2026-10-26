@@ -18,7 +18,7 @@ test('the app mounts from the Vite dev server', async () => {
     page.on('pageerror', (e) => errors.push(String(e)))
     await page.addInitScript(() => {
       const noop = async () => {}
-      window.__TWOZERO_BRIDGE__ = {
+      window.__RAVEN_BRIDGE__ = {
         config: async () => ({ testApiBaseUrl: 'http://127.0.0.1:9' }),
         db: { all: async () => [] as never, get: async () => undefined, run: noop, batch: noop, execScript: noop },
         blob: { has: async () => false, writeBytes: noop, readBytes: async () => null, downloadFromUrl: noop, uploadTo: noop, remove: noop, localUri: (r) => r },
@@ -28,7 +28,7 @@ test('the app mounts from the Vite dev server', async () => {
       }
     })
     await page.goto(server.resolvedUrls!.local[0])
-    await expect(page.locator('nav[aria-label="TwoZero"]')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('nav[aria-label="raven"]')).toBeVisible({ timeout: 30_000 })
     expect(errors).toEqual([])
   } finally {
     await browser.close()

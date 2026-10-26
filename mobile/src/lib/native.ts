@@ -5,7 +5,7 @@
 //  - HnoteCanvas: the PencilKit handwriting surface (TwozeroHnoteGroundView),
 //    laid over the webview at a rect the Svelte screen measures.
 // Playwright's WebKit has no native side, so e2e/harness.ts defines
-// `window.__TWOZERO_NATIVE__` / `window.__TWOZERO_HNOTE_CANVAS__` stand-ins
+// `window.__RAVEN_NATIVE__` / `window.__RAVEN_HNOTE_CANVAS__` stand-ins
 // with the same contract before the app boots.
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { SqlParam } from '@ui/lib/platform'
@@ -44,7 +44,7 @@ export interface TwozeroNativePlugin {
   openExternal(options: { url: string }): Promise<void>
   copyText(options: { text: string }): Promise<void>
   copyImage(options: { base64: string }): Promise<void>
-  /** `--twozero-self-test` runs only: write the report to Documents/self-test.json. */
+  /** `--raven-self-test` runs only: write the report to Documents/self-test.json. */
   writeReport(options: { json: string }): Promise<void>
 }
 
@@ -95,8 +95,8 @@ export interface HnoteCanvasPlugin {
 
 declare global {
   interface Window {
-    __TWOZERO_NATIVE__?: TwozeroNativePlugin
-    __TWOZERO_HNOTE_CANVAS__?: HnoteCanvasPlugin
+    __RAVEN_NATIVE__?: TwozeroNativePlugin
+    __RAVEN_HNOTE_CANVAS__?: HnoteCanvasPlugin
   }
 }
 
@@ -104,11 +104,11 @@ let nativePlugin: TwozeroNativePlugin | undefined
 let canvasPlugin: HnoteCanvasPlugin | undefined
 
 export function twozeroNative(): TwozeroNativePlugin {
-  return (nativePlugin ??= window.__TWOZERO_NATIVE__ ?? registerPlugin<TwozeroNativePlugin>('TwozeroNative'))
+  return (nativePlugin ??= window.__RAVEN_NATIVE__ ?? registerPlugin<TwozeroNativePlugin>('TwozeroNative'))
 }
 
 export function hnoteCanvas(): HnoteCanvasPlugin {
-  return (canvasPlugin ??= window.__TWOZERO_HNOTE_CANVAS__ ?? registerPlugin<HnoteCanvasPlugin>('HnoteCanvas'))
+  return (canvasPlugin ??= window.__RAVEN_HNOTE_CANVAS__ ?? registerPlugin<HnoteCanvasPlugin>('HnoteCanvas'))
 }
 
 // ── bytes ↔ base64 (the Capacitor bridge is JSON) ─────────────────────────

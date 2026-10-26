@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // Handler serves the public, read-only web view of a note. It is the only part
@@ -84,18 +84,18 @@ func writePage(w http.ResponseWriter, status int, page string) {
 }
 
 func errorPage(err error) string {
-	message := "This note could not be loaded."
+	message := "this note could not be loaded."
 	var appErr *shared.AppError
 	if errors.As(err, &appErr) && appErr.Status != http.StatusInternalServerError {
-		message = "This note is not available. The link may be wrong, or the note may have been deleted."
+		message = "this note is not available. the link may be wrong, or the note may have been deleted."
 	}
 	return "<!doctype html>\n<html lang=\"en\">\n<head>" +
 		`<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />` +
-		`<meta name="robots" content="noindex, nofollow" /><title>Note not available</title>` +
+		`<meta name="robots" content="noindex, nofollow" /><title>note not available</title>` +
 		"<style>" + pageCSS + "</style></head>\n<body>" +
-		`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
-		`<span class="share-breadcrumb">Note not available</span><span class="share-badge">TwoZero</span></div>` +
-		`<div class="share-scroll"><h1 class="share-title">Note not available</h1>` +
+		`<div class="share-navigation"><span class="share-badge">read-only</span>` +
+		`<span class="share-breadcrumb">note not available</span><span class="share-badge">raven</span></div>` +
+		`<div class="share-scroll"><h1 class="share-title">note not available</h1>` +
 		`<main><p class="share-empty">` + escape(message) + "</p></main></div>" +
 		"</body>\n</html>"
 }

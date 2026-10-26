@@ -1,6 +1,6 @@
-// WAB-248: "Refine" turns a note's rough text into formatted markdown with
+// WAB-248: "refine" turns a note's rough text into formatted markdown with
 // Claude Haiku over the user's API key. The harness bridge's refine model is
-// whatever the spec scripts on `window.__TWOZERO_REFINE_MODEL__` (no Anthropic
+// whatever the spec scripts on `window.__RAVEN_REFINE_MODEL__` (no Anthropic
 // call in e2e). Covers Settings → Refine (save a key, check it, a key that is
 // refused, remove it), a refine without a key, the in-place shimmer, a refine
 // that keeps running while you work on another note, the result landing in
@@ -33,17 +33,17 @@ async function scriptModel(page: Page, script: Script) {
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
     window.__refineCalls = []
-    ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
-      name: 'Claude Haiku 5.5',
+    ;(window as unknown as { __RAVEN_REFINE_MODEL__: unknown }).__RAVEN_REFINE_MODEL__ = {
+      name: 'claude haiku 5.5',
       isInstalled: async () => key !== null,
       remove: async () => setKey(null),
       setApiKey: async (value: string) => setKey(value),
       async load(onProgress: (p: { progress: number; text: string }) => void) {
-        if (key === null) throw new Error('Add your Anthropic API key in Settings → Refine.')
+        if (key === null) throw new Error('add your anthropic api key in settings → refine.')
         if (s.gateLoad) gate = new Promise((resolve) => (window.__releaseLoad = resolve))
-        onProgress({ progress: 0, text: 'Checking your API key…' })
+        onProgress({ progress: 0, text: 'checking your api key…' })
         await gate
-        if (key === s.refuseKey) throw new Error('Anthropic did not accept that API key.')
+        if (key === s.refuseKey) throw new Error('anthropic did not accept that api key.')
       },
       async complete(messages: { role: string; content: string }[], onDelta: (d: string) => void) {
         window.__refineCalls!.push({ roles: messages.map((m) => m.role), prompt: messages.at(-1)!.content })
@@ -68,38 +68,38 @@ test('Settings → Refine takes an API key, checks it, refuses a bad one, and ca
   const { page } = app
   await scriptModel(page, { installed: false, replies: [], gateLoad: true, refuseKey: 'sk-ant-bad' })
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Refine', exact: true }).click()
-  const status = page.getByRole('status', { name: 'Refine status' })
-  await expect(status).toHaveText('No API key yet')
-  const input = page.getByLabel('Anthropic API key')
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await page.getByRole('button', { name: 'refine', exact: true }).click()
+  const status = page.getByRole('status', { name: 'refine status' })
+  await expect(status).toHaveText('no api key yet')
+  const input = page.getByLabel('anthropic api key')
   await expect(input).toHaveAttribute('type', 'password')
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'save', exact: true })).toBeDisabled()
 
   // A key that Anthropic refuses: the status says so, the field stays.
   await input.fill('sk-ant-bad')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(status).toHaveText('Checking your API key…')
+  await page.getByRole('button', { name: 'save', exact: true }).click()
+  await expect(status).toHaveText('checking your api key…')
   await page.evaluate(() => window.__releaseLoad!())
-  await expect(status).toHaveText('Could not use that key: Anthropic did not accept that API key.')
+  await expect(status).toHaveText('could not use that key: anthropic did not accept that api key.')
   await expect(input).toBeVisible()
 
   // A good one: checked, then ready; the key went to the native side and never came back to the field.
   await input.fill('sk-ant-good')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'save', exact: true }).click()
   await page.evaluate(() => window.__releaseLoad!())
-  await expect(status).toHaveText('Ready · Claude Haiku 5.5 through your API key')
+  await expect(status).toHaveText('ready · claude haiku 5.5 through your api key')
   await expect(input).toHaveCount(0)
   expect(await page.evaluate(() => window.__native.apiKeys)).toEqual(['sk-ant-bad', 'sk-ant-good'])
 
   // Remembered across launches; Remove key forgets it.
   await app.reload()
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Refine', exact: true }).click()
-  await expect(status).toHaveText('Ready · Claude Haiku 5.5 through your API key')
-  await page.getByRole('button', { name: 'Remove key', exact: true }).click()
-  await expect(status).toHaveText('No API key yet')
-  await expect(page.getByLabel('Anthropic API key')).toBeVisible()
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await page.getByRole('button', { name: 'refine', exact: true }).click()
+  await expect(status).toHaveText('ready · claude haiku 5.5 through your api key')
+  await page.getByRole('button', { name: 'remove key', exact: true }).click()
+  await expect(status).toHaveText('no api key yet')
+  await expect(page.getByLabel('anthropic api key')).toBeVisible()
 
   expect(app.errors, app.errors.join('\n')).toEqual([])
 })
@@ -111,10 +111,10 @@ test('a refine without a key says where to add one', async () => {
   await expect(page.getByRole('dialog')).toHaveCount(0) // no first-run prompt any more
 
   await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await expect(page.getByRole('alert').locator('p')).toHaveText('Add your Anthropic API key in Settings → Refine.')
+  await page.getByRole('button', { name: 'refine note', exact: true }).click()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('add your anthropic api key in settings → refine.')
   expect(await noteContent(app, A)).toBe(rough)
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'close', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
 
   expect(app.errors, app.errors.join('\n')).toEqual([])
@@ -127,12 +127,12 @@ test('a refine keeps running in the background while you work on another note', 
 
   await page.getByRole('button', { name: 'Roadmap', exact: true }).first().click()
   await expect(page.locator('.cm-content').first()).toContainText('need too ship')
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  await page.getByRole('button', { name: 'refine note', exact: true }).click()
 
   // Loading (the key is checked on the first refine): the pill says so and the whole note shimmers in place.
   const pill = page.locator('.refine-pill')
   await expect(pill).toHaveAttribute('data-phase', 'loading')
-  await expect(pill).toHaveText(/Checking your API key…/)
+  await expect(pill).toHaveText(/checking your api key…/)
   const shimmer = page.locator('.cm-refining')
   await expect(shimmer.first()).toBeVisible()
   expect((await shimmer.allInnerTexts()).join('\n')).toBe(rough)
@@ -142,15 +142,15 @@ test('a refine keeps running in the background while you work on another note', 
   await page.getByRole('button', { name: 'Groceries', exact: true }).first().click()
   await expect(pill).toHaveCount(0)
   await expect(page.locator('.cm-refining')).toHaveCount(0)
-  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refining')).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('refining')).toBeVisible()
   await page.evaluate(() => window.__releaseLoad!())
-  await expect(page.getByRole('status').filter({ hasText: 'Refined “Roadmap” — it’s in the note' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('Refined', { exact: true })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'refined “Roadmap” — it’s in the note' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Roadmap/ }).getByLabel('refined', { exact: true })).toBeVisible()
   expect(await noteContent(app, A)).toBe(rough)
 
   // Back on the note: the refined text is already in it, editable at once; Revert puts the original back.
   await page.getByRole('tab', { name: /Roadmap/ }).click()
-  const done = page.getByRole('group', { name: 'Refined' })
+  const done = page.getByRole('group', { name: 'refined' })
   await expect(done).toBeVisible()
   await expect(done.getByRole('button', { name: 'Keep' })).toHaveCount(0)
   await expect(page.locator('.cm-refining')).toHaveCount(0)
@@ -158,7 +158,7 @@ test('a refine keeps running in the background while you work on another note', 
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type(' now')
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(kept + ' now')
-  await done.getByRole('button', { name: 'Revert' }).click()
+  await done.getByRole('button', { name: 'revert' }).click()
   await expect(done).toHaveCount(0)
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(rough)
 
@@ -174,9 +174,9 @@ test('one call per refine, the rules as the system message; Refine again, then R
   await scriptModel(page, { installed: true, replies: [structured], gateLoad: false })
 
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await expect(page.locator('.refine-pill')).toHaveText(/Refining with Claude Haiku 5.5…|Checking your API key…/)
-  const done = page.getByRole('group', { name: 'Refined' })
+  await page.getByRole('button', { name: 'refine note', exact: true }).click()
+  await expect(page.locator('.refine-pill')).toHaveText(/refining with claude haiku 5.5…|checking your api key…/)
+  const done = page.getByRole('group', { name: 'refined' })
   await expect(done).toBeVisible()
   const calls = await page.evaluate(() => window.__refineCalls)
   expect(calls).toHaveLength(1)
@@ -187,8 +187,8 @@ test('one call per refine, the rules as the system message; Refine again, then R
   // Refine again, then Revert: the note is back to what it was.
   await scriptModel(page, { installed: true, replies: ['## Something else\n\n- other'], gateLoad: false })
   await page.getByRole('button', { name: 'Saturday', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
-  await done.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'refine note', exact: true }).click()
+  await done.getByRole('button', { name: 'revert' }).click()
   await expect(done).toHaveCount(0)
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe(structuredKept)
 
@@ -209,14 +209,14 @@ test('highlighted text refines on its own; the rest of the note is untouched', a
   await editor.click()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.press('Shift+Home')
-  await page.getByRole('button', { name: 'Refine note', exact: true }).click()
+  await page.getByRole('button', { name: 'refine note', exact: true }).click()
 
   // Only the highlighted line shimmers; "keep this line" stays as it is.
   const shimmering = page.locator('.cm-refining')
   await expect(shimmering.first()).toBeVisible()
   expect((await shimmering.allInnerTexts()).join('')).toBe(list)
 
-  const done = page.getByRole('group', { name: 'Refined' })
+  const done = page.getByRole('group', { name: 'refined' })
   await expect(done).toBeVisible()
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + refinedList)
   // Only the highlighted text went to the model.
@@ -224,7 +224,7 @@ test('highlighted text refines on its own; the rest of the note is untouched', a
   expect(prompt).toContain(list)
   expect(prompt).not.toContain('keep this line')
 
-  await done.getByRole('button', { name: 'Revert' }).click()
+  await done.getByRole('button', { name: 'revert' }).click()
   await expect.poll(() => noteContent(app, A), { timeout: 5_000 }).toBe('keep this line\n' + list)
 
   expect(app.errors, app.errors.join('\n')).toEqual([])

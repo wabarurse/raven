@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // Storage is the interface the files service needs from MinIO.

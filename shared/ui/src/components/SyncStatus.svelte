@@ -39,11 +39,11 @@
 
   const label = $derived(
     busy
-      ? progress && progress.total > 0 ? `Syncing… ${progress.done}/${progress.total}` : 'Syncing…'
-      : status === 'error' ? 'Saved locally · Retry sync'
-      : status === 'pending' ? 'Waiting to sync'
-      : syncedAt ? `Synced · ${ago(syncedAt, now)}`
-      : 'Synced',
+      ? progress && progress.total > 0 ? `syncing… ${progress.done}/${progress.total}` : 'syncing…'
+      : status === 'error' ? 'saved locally · retry sync'
+      : status === 'pending' ? 'waiting to sync'
+      : syncedAt ? `synced · ${ago(syncedAt, now)}`
+      : 'synced',
   )
   const Icon = $derived(busy ? RefreshCw : status === 'error' ? CloudOff : Cloud)
 </script>
@@ -53,7 +53,7 @@
     {#if ratio !== null}<span style="width: {Math.round(ratio * 100)}%"></span>{:else}<span></span>{/if}
   </span>
 {/if}
-<button type="button" aria-label={busy ? 'Syncing notes' : 'Sync now'} title={label} disabled={busy} onclick={() => void syncNow()}
+<button type="button" aria-label={busy ? 'syncing notes' : 'sync now'} title={label} disabled={busy} onclick={() => void syncNow()}
   class={compact ? 'knowledge-sync' : 'flex items-center gap-1.5 px-3 py-1 text-xs text-neutral-400'}>
   <Icon size={14} class={busy ? 'animate-spin' : ''} /><span role="status">{label}</span>
 </button>

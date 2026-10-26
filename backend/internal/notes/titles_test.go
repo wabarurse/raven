@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/wabarurse/twozero2/internal/hnotes"
-	"github.com/wabarurse/twozero2/internal/notes"
-	"github.com/wabarurse/twozero2/internal/shared"
-	notesync "github.com/wabarurse/twozero2/internal/sync"
+	"github.com/wabarurse/raven/internal/hnotes"
+	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/shared"
+	notesync "github.com/wabarurse/raven/internal/sync"
 )
 
 // Each integration run owns a database, never the caller's existing data.

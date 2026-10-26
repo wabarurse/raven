@@ -181,7 +181,7 @@ export type SearchableGroup = { type: EntityType; items: { id: string; label: st
 export function searchableGroups(notes: readonly Note[], hnotes: readonly Hnote[]): SearchableGroup[] {
   return [
     { type: 'note', items: notes.map((n) => ({ id: n.id, label: n.title })) },
-    { type: 'hnote', items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'Untitled' })) },
+    { type: 'hnote', items: hnotes.map((h) => ({ id: h.id, label: h.title ?? 'untitled' })) },
   ]
 }
 

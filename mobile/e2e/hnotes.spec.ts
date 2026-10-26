@@ -13,8 +13,8 @@ test.afterAll(closeBrowser)
 type Page = { id: string; hnote_id: string; position: number; template: string; drawing_path: string | null; preview_path: string | null; background_path: string | null; dirty: number }
 /** The notebook's "⋯" sheet → one of its actions. */
 async function more(page: PwPage, action: string) {
-  await page.getByRole('button', { name: 'More notebook actions' }).click()
-  await page.getByRole('dialog', { name: 'Actions' }).getByRole('button', { name: action }).click()
+  await page.getByRole('button', { name: 'more notebook actions' }).click()
+  await page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: action }).click()
 }
 
 const pages = (hnoteId: string) => hnoteRows<Page>(app, 'SELECT * FROM hnote_pages WHERE hnote_id = ? ORDER BY position', [hnoteId])
@@ -22,11 +22,11 @@ const pages = (hnoteId: string) => hnoteRows<Page>(app, 'SELECT * FROM hnote_pag
 test('create a notebook, draw (debounced local save), tools, title, templates, images and PDF import', async () => {
   app = await launch()
   const { page } = app
-  await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await expect(page.getByText('No handwritten notes yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await expect(page.getByText('no handwritten notes yet.')).toBeVisible()
   // No manual Sync button: handwritten notes sync on their own.
-  await expect(page.getByRole('button', { name: /Sync/ })).toHaveCount(0)
-  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'sync', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
   const [hnote] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnotes')
   // A brand-new notebook gets its first page, and the canvas mounts over the placeholder.
@@ -35,8 +35,8 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   const canvas = await app.canvas()
   expect(canvas.mounts).toBe(1)
   // A new notebook starts on the Pen (B6), shown as the one highlighted tool.
-  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('button', { name: 'Eraser', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'eraser', exact: true })).toHaveAttribute('aria-pressed', 'false')
   expect(canvas.props).toMatchObject({ tool: 'pen', color: '#000000', strokeWidth: 5, pageAspectRatio: 8.5 / 11, pageMargin: 16, pageGap: 24, minZoom: 0.5, maxZoom: 5 })
   // The native view sits over the host — measured where the host settles, not
   // where the push animation had it a moment earlier.
@@ -46,19 +46,19 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   const [first] = pages(hnote.id)
 
   // Tools, colours and widths reach the native view; an eraser lift asks for the pen back.
-  await page.getByRole('button', { name: 'Eraser', exact: true }).click()
-  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await page.getByRole('button', { name: 'eraser', exact: true }).click()
+  await page.getByRole('button', { name: 'red', exact: true }).click()
   // Stroke width is one stepper now, not three unlabelled dots: Medium → Thick.
-  await page.getByRole('button', { name: /^Stroke width/ }).click()
+  await page.getByRole('button', { name: /^stroke width/ }).click()
   await expect.poll(async () => (await app.canvas()).props).toMatchObject({ tool: 'eraser', color: '#E11D2E', strokeWidth: 10 })
   await app.canvasEmit('requestPenTool', {})
-  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'undo', exact: true }).click()
   await expect.poll(async () => (await app.canvas()).calls.filter(([name]) => name === 'undo')).toEqual([['undo', { pageId: first.id }]])
 
   // A stroke: saved locally after the debounce — drawing + preview moved into the store, cover updated.
   await app.canvasEmit('drawingChanged', { pageId: first.id })
-  await expect(page.locator('.mobile-save-state')).toHaveText(/Saving…|Saved/)
+  await expect(page.locator('.mobile-save-state')).toHaveText(/saving…|saved/)
   await expect.poll(() => pages(hnote.id)[0].drawing_path).toBe(`hnotes/${hnote.id}/pages/${first.id}/drawing`)
   expect(existsSync(app.native.blob(`hnotes/${hnote.id}/pages/${first.id}/drawing`))).toBe(true)
   expect(existsSync(app.native.blob(`hnotes/${hnote.id}/pages/${first.id}/preview.png`))).toBe(true)
@@ -68,24 +68,24 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   // Rename: the canvas steps aside while the title is edited.
   await page.getByTestId('hnote-title').click()
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(true)
-  await page.getByRole('textbox', { name: 'Notebook title' }).fill('Sketchbook')
-  await page.getByRole('textbox', { name: 'Notebook title' }).press('Enter')
+  await page.getByRole('textbox', { name: 'notebook title' }).fill('Sketchbook')
+  await page.getByRole('textbox', { name: 'notebook title' }).press('Enter')
   await expect(page.getByTestId('hnote-title')).toHaveText('Sketchbook')
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
   expect(hnoteRows(app, 'SELECT title FROM hnotes')).toEqual([{ title: 'Sketchbook' }])
 
   // Pull past the last page → a new page in the current template; the counter follows the view.
-  await more(page, 'Page template')
-  await page.getByRole('dialog', { name: 'Page Template' }).getByRole('button', { name: 'Grid' }).click()
+  await more(page, 'page template')
+  await page.getByRole('dialog', { name: 'page template' }).getByRole('button', { name: 'grid' }).click()
   await expect.poll(() => pages(hnote.id)[0].template).toBe('grid')
   await app.canvasEmit('requestCreatePage', {})
   await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['grid', 'grid'])
   await app.canvasEmit('activePageChange', { pageId: pages(hnote.id)[1].id, index: 1 })
-  await expect(page.getByRole('button', { name: 'Page 2 of 2 — open pages' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'page 2 of 2 — open pages' })).toBeVisible()
 
   // Add Image → an image layer on the current page, centred, 40% wide.
   const imageChooser = page.waitForEvent('filechooser')
-  await more(page, 'Add image')
+  await more(page, 'add image')
   await (await imageChooser).setFiles(fixture('attachment.png'))
   await expect.poll(() => hnoteRows(app, 'SELECT hnote_page_id, x, width FROM hnote_page_images')).toEqual([{ hnote_page_id: pages(hnote.id)[1].id, x: 0.3, width: 0.4 }])
   await expect.poll(async () => (await app.canvas()).props.pages[1].images.length).toBe(1)
@@ -97,7 +97,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
 
   // Import PDF → rasterized on-device, one page per PDF page with the page as its backdrop.
   const pdfChooser = page.waitForEvent('filechooser')
-  await more(page, 'Import PDF')
+  await more(page, 'import pdf')
   await (await pdfChooser).setFiles(fixture('attachment.pdf'))
   await expect.poll(() => pages(hnote.id).length).toBe(4)
   expect(pages(hnote.id).slice(2).map((p) => p.background_path)).toEqual(pages(hnote.id).slice(2).map((p) => `hnotes/${hnote.id}/pages/${p.id}/background.png`))
@@ -105,16 +105,16 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   // A two-finger long-press on a page asks before deleting it.
   const doomed = pages(hnote.id)[3].id
   await app.canvasEmit('pageLongPress', { pageId: doomed })
-  await page.getByRole('dialog', { name: 'Delete Page' }).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog', { name: 'delete page' }).getByRole('button', { name: 'delete' }).click()
   await expect.poll(() => pages(hnote.id).length).toBe(3)
   expect(hnoteRows(app, "SELECT entity FROM tombstones WHERE id = ?", [doomed])).toEqual([{ entity: 'page' }])
 
   // Export PDF → the page previews composed natively, then the share sheet.
-  await more(page, 'Export PDF')
+  await more(page, 'export pdf')
   await expect.poll(() => app.native.shared).toEqual([{ name: `Sketchbook_${hnote.id}.pdf`, mime: 'application/pdf', size: expect.any(Number) }])
 
   // Leaving flushes and takes the native view down.
-  await page.getByRole('button', { name: 'Back to handwritten notes' }).click()
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
   await expect.poll(async () => (await app.canvas()).unmounts).toBe(1)
   await expect(page.getByRole('button', { name: 'Sketchbook' })).toBeVisible()
   expect(app.errors).toEqual([])
@@ -123,28 +123,28 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
 test('page manager: jump, add, select (tap and drag), duplicate, move to another notebook, delete', async () => {
   app = await launch()
   const { page } = app
-  await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
-  await page.getByRole('button', { name: 'Back to handwritten notes' }).click()
-  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (2)')
   const [target, source] = hnoteRows<{ id: string; title: string }>(app, 'SELECT id, title FROM hnotes ORDER BY title')
   await expect.poll(() => pages(source.id).length).toBe(1)
 
-  await more(page, 'Pages')
-  const manager = page.getByRole('dialog', { name: 'Pages' })
+  await more(page, 'pages')
+  const manager = page.getByRole('dialog', { name: 'pages' })
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(true)
-  await manager.getByRole('button', { name: '+ Add' }).click()
-  await page.getByRole('dialog', { name: 'New Page Template' }).getByRole('button', { name: 'Lined' }).click()
-  await manager.getByRole('button', { name: '+ Add' }).click()
-  await page.getByRole('dialog', { name: 'New Page Template' }).getByRole('button', { name: 'Same as Current' }).click()
-  await expect(manager.getByRole('button', { name: /^Page \d$/ })).toHaveCount(3)
+  await manager.getByRole('button', { name: '+ add' }).click()
+  await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'lined' }).click()
+  await manager.getByRole('button', { name: '+ add' }).click()
+  await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'same as current' }).click()
+  await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(3)
   expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'lined', 'blank'])
 
   // Drag sideways across the first two thumbnails in Select mode, then tap the third.
-  await manager.getByRole('button', { name: 'Select' }).click()
-  const [a, b] = [await manager.getByRole('button', { name: 'Page 1' }).boundingBox(), await manager.getByRole('button', { name: 'Page 2' }).boundingBox()]
+  await manager.getByRole('button', { name: 'select' }).click()
+  const [a, b] = [await manager.getByRole('button', { name: 'page 1' }).boundingBox(), await manager.getByRole('button', { name: 'page 2' }).boundingBox()]
   await page.evaluate(({ from, to }) => {
     // Desktop WebKit can't construct Touch objects; the handlers only read clientX/clientY.
     const grid = document.querySelector('.mobile-page-grid')!
@@ -159,27 +159,27 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
     fire('touchend', to.x, to.y)
   }, { from: { x: a!.x + a!.width / 2, y: a!.y + a!.height / 2 }, to: { x: b!.x + b!.width / 2, y: b!.y + b!.height / 2 } })
   await expect(manager.getByText('2 selected')).toBeVisible()
-  await manager.getByRole('button', { name: 'Page 3' }).click()
+  await manager.getByRole('button', { name: 'page 3' }).click()
   await expect(manager.getByText('3 selected')).toBeVisible()
-  await manager.getByRole('button', { name: 'Page 3' }).click()
-  await manager.getByRole('button', { name: 'Duplicate' }).click()
-  await expect(manager.getByRole('button', { name: /^Page \d$/ })).toHaveCount(5)
+  await manager.getByRole('button', { name: 'page 3' }).click()
+  await manager.getByRole('button', { name: 'duplicate' }).click()
+  await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(5)
   expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'blank', 'lined', 'lined', 'blank'])
 
-  await manager.getByRole('button', { name: 'Select' }).click()
-  await manager.getByRole('button', { name: 'Page 5' }).click()
-  await manager.getByRole('button', { name: 'Move to…' }).click()
-  await page.getByRole('dialog', { name: 'Move pages to' }).getByRole('button', { name: target.title }).click()
+  await manager.getByRole('button', { name: 'select' }).click()
+  await manager.getByRole('button', { name: 'page 5' }).click()
+  await manager.getByRole('button', { name: 'move to…' }).click()
+  await page.getByRole('dialog', { name: 'move pages to' }).getByRole('button', { name: target.title }).click()
   await expect.poll(() => [pages(source.id).length, pages(target.id).length]).toEqual([4, 2])
 
-  await manager.getByRole('button', { name: 'Select' }).click()
-  await manager.getByRole('button', { name: 'Page 4' }).click()
-  await manager.getByRole('button', { name: 'Delete', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Delete Pages' }).getByRole('button', { name: 'Delete' }).click()
+  await manager.getByRole('button', { name: 'select' }).click()
+  await manager.getByRole('button', { name: 'page 4' }).click()
+  await manager.getByRole('button', { name: 'delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'delete pages' }).getByRole('button', { name: 'delete' }).click()
   await expect.poll(() => pages(source.id).length).toBe(3)
 
   // Tap a thumbnail (not selecting) → jump there and close.
-  await manager.getByRole('button', { name: 'Page 2' }).click()
+  await manager.getByRole('button', { name: 'page 2' }).click()
   await expect(manager).toHaveCount(0)
   await expect.poll(async () => (await app.canvas()).calls.filter(([name]) => name === 'scrollToPage').at(-1)).toEqual(['scrollToPage', { index: 1, animated: true }])
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
@@ -193,18 +193,18 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   }
   app = await launch({ api: ({ url }) => (url.startsWith('/api/hnotes/sync/snapshot') ? snapshot : url.startsWith('/api/hnotes/sync/push') ? { serverTime: '2026-09-19T12:00:00Z' } : undefined) })
   const { page } = app
-  await page.getByRole('button', { name: 'Handwritten', exact: true }).click()
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
   await expect(page.getByRole('button', { name: 'From the iPad' })).toBeVisible()
   expect(hnoteRows(app, "SELECT dirty FROM hnotes WHERE id = 'server-hnote'")).toEqual([{ dirty: 0 }])
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
-  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
   const [hnote] = hnoteRows<{ id: string }>(app, "SELECT id FROM hnotes WHERE id != 'server-hnote'")
   await expect.poll(() => pages(hnote.id).length).toBe(1)
   await app.canvasEmit('drawingChanged', { pageId: pages(hnote.id)[0].id })
   await expect.poll(() => pages(hnote.id)[0].drawing_path).not.toBeNull()
-  await page.getByRole('button', { name: 'Back to handwritten notes' }).click()
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
   // A quiet period after the last write, then the push runs by itself.
   await expect.poll(() => app.api.calls.some((c) => c.url === '/api/hnotes/sync/push'), { timeout: 15_000 }).toBe(true)
   const calls = app.api.calls.filter((c) => c.url.includes('/blobs/') || c.url.includes('/sync/push') && c.url.includes('hnotes'))
@@ -215,7 +215,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   ])
   expect(JSON.parse(calls.at(-1)!.body).hnotes.map((h: { id: string }) => h.id).sort()).toEqual([hnote.id, 'server-hnote'].sort())
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
   // Long-press a row → Delete → confirm.
   await page.locator('.knowledge-file-row:has-text("From the iPad")').evaluate(async (row) => {
@@ -228,8 +228,8 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
     await new Promise((r) => setTimeout(r, 650))
     fire('touchend')
   })
-  await page.getByRole('dialog', { name: 'From the iPad' }).getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('dialog', { name: 'Delete Notebook' }).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog', { name: 'From the iPad' }).getByRole('button', { name: 'delete' }).click()
+  await page.getByRole('dialog', { name: 'delete notebook' }).getByRole('button', { name: 'delete' }).click()
   await expect(page.getByRole('button', { name: 'From the iPad' })).toHaveCount(0)
   expect(hnoteRows(app, "SELECT entity FROM tombstones WHERE id = 'server-hnote'")).toEqual([{ entity: 'hnote' }])
   expect(app.errors).toEqual([])

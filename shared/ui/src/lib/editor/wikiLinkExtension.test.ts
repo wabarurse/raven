@@ -52,14 +52,14 @@ it('scopes heading suggestions after # to that note, including local headings an
     const view = mount('[[' + query)
     const result = source(new CompletionContext(view.state, view.state.doc.length, false))!
     expect(result.options.map(option => option.label)).toEqual(['Project notes#Details'])
-    expect(result.options[0].detail).toBe('Heading 3')
+    expect(result.options[0].detail).toBe('heading 3')
   }
   const localView = mount('[[#')
   expect(source(new CompletionContext(localView.state, 3, false))?.options.map(option => option.label)).toEqual(['#Local section'])
   const missing = mount('[[Project notes#Absent')
   expect(source(new CompletionContext(missing.state, missing.state.doc.length, false))?.options).toEqual([])
   const plain = mount('[[Project')
-  expect(source(new CompletionContext(plain.state, plain.state.doc.length, false))?.options.map(option => option.label)).toEqual(['Project notes', 'Create new note: Project'])
+  expect(source(new CompletionContext(plain.state, plain.state.doc.length, false))?.options.map(option => option.label)).toEqual(['Project notes', 'create new note: Project'])
   const view = mount('[[Project notes#Det]]', 19)
   const result = source(new CompletionContext(view.state, 19, false))!
   const option = result.options[0]
@@ -130,7 +130,7 @@ it('offers creation for an empty query and uses typed text as the new note name'
   const source = wikiLinkSource({ targets: () => [target], pick, create })
   const empty = mount('[[]]', 2)
   const emptyResult = source(new CompletionContext(empty.state, 2, false))!
-  expect(emptyResult.options.map((option) => option.label)).toEqual(['Project notes', 'Create new note'])
+  expect(emptyResult.options.map((option) => option.label)).toEqual(['Project notes', 'create new note'])
   const view = mount('before [[New Project]] after', 20)
   const result = source(new CompletionContext(view.state, 20, false))!
   const option = result.options.find((completion) => completion.label === 'Create new note: New Project')!

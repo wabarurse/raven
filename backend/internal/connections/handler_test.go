@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // fakeService lets the handler tests drive the callback without OAuth/DB.
@@ -76,7 +76,7 @@ func TestGoogleCallbackSuccessRedirectsToApp(t *testing.T) {
 	if !strings.Contains(body, "location.replace('twozero://connected/google')") {
 		t.Errorf("success page does not redirect to the app:\n%s", body)
 	}
-	if !strings.Contains(body, "You can close this tab and return to TwoZero.") {
+	if !strings.Contains(body, "you can close this tab and return to raven.") {
 		t.Errorf("success page lost its fallback text:\n%s", body)
 	}
 }
@@ -94,7 +94,7 @@ func TestGoogleCallbackFailureDoesNotRedirect(t *testing.T) {
 	if strings.Contains(body, "twozero://") {
 		t.Errorf("failure page must not redirect to the app:\n%s", body)
 	}
-	if !strings.Contains(body, "Connection failed") {
+	if !strings.Contains(body, "connection failed") {
 		t.Errorf("failure page lost its text:\n%s", body)
 	}
 }

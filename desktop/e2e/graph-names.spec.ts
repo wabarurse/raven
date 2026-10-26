@@ -26,17 +26,17 @@ test.afterAll(async () => { await app?.close(); await closeBrowser() })
 test('created graph names persist when the renderer reloads', async () => {
   const { page } = app
   const name = `saved-graph-${Date.now().toString(36)}`
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await page.getByRole('button', { name: 'Graph settings' }).click()
-  await page.getByRole('button', { name: 'New graph', exact: true }).click()
-  const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
+  await page.getByRole('button', { name: 'graph', exact: true }).click()
+  await page.getByRole('button', { name: 'graph settings' }).click()
+  await page.getByRole('button', { name: 'new graph', exact: true }).click()
+  const nameField = page.getByRole('textbox', { name: /graph name/ }).last()
   await nameField.fill(name)
   await nameField.press('Enter')
 
   await app.reload()
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await page.getByRole('button', { name: 'Graph settings' }).click()
-  await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
+  await page.getByRole('button', { name: 'graph', exact: true }).click()
+  await page.getByRole('button', { name: 'graph settings' }).click()
+  await expect(page.getByRole('textbox', { name: /graph name/ }).last()).toHaveValue(name)
   await page.keyboard.press('Escape') // the settings popover stays open while editing; close it for the next test
 })
 
@@ -45,11 +45,11 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   const name = `named-node-${Date.now().toString(36)}`
   const isolated = `isolated-${Date.now().toString(36)}`
   const source = `source-${Date.now().toString(36)}`
-  await page.getByRole('button', { name: 'Notes', exact: true }).click()
+  await page.getByRole('button', { name: 'notes', exact: true }).click()
   const editor = page.locator('.cm-content')
-  const title = page.getByRole('textbox', { name: 'Note title' })
+  const title = page.getByRole('textbox', { name: 'note title' })
   for (const label of [isolated, name, source]) {
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await title.fill(label)
     await title.press('Enter')
@@ -58,13 +58,13 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
     await expect.poll(() => page.evaluate(async (content) => (await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ? AND title = ?', [content, content])).length, label)).toBe(1)
   }
 
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
+  await page.getByRole('button', { name: 'graph', exact: true }).click()
   await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
   await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
 
   const linkTo = async (from: string, to: string) => {
-    await page.getByRole('button', { name: 'Notes', exact: true }).click()
-    await page.getByRole('complementary', { name: 'Note files' }).getByText(from, { exact: true }).click()
+    await page.getByRole('button', { name: 'notes', exact: true }).click()
+    await page.getByRole('complementary', { name: 'note files' }).getByText(from, { exact: true }).click()
     await expect(title).toHaveValue(from)
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')
@@ -84,7 +84,7 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   })
   const openGraph = async () => {
     await page.evaluate(() => { (window as unknown as { __graphLabels: string[] }).__graphLabels = [] })
-    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await page.getByRole('button', { name: 'graph', exact: true }).click()
     await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
     await page.waitForTimeout(1_500) // let the simulation paint a few frames
     return page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
@@ -106,8 +106,8 @@ test('graph paints names only for linked nodes and hides them after unlinking', 
   expect(labels).not.toContain(isolated)
 
   // Remove the source's reference and rebuild from persisted content: back to one link each.
-  await page.getByRole('button', { name: 'Notes', exact: true }).click()
-  await page.getByRole('complementary', { name: 'Note files' }).getByText(source, { exact: true }).click()
+  await page.getByRole('button', { name: 'notes', exact: true }).click()
+  await page.getByRole('complementary', { name: 'note files' }).getByText(source, { exact: true }).click()
   await setNoteMode(page, 'source')
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')

@@ -47,7 +47,7 @@
   let requestedFirstPage = false
   let creatingOverscrollPage = false
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
-  const title = $derived(hnote.data?.title ?? 'Untitled')
+  const title = $derived(hnote.data?.title ?? 'untitled')
 
   // JSON-plain copies: the Capacitor bridge can't carry Svelte state proxies.
   const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
@@ -137,7 +137,7 @@
       await savePageDrawing.run(pageId, drawingTmp, previewTmp)
     } catch (err) {
       console.error('Auto-save failed', err)
-      saveError = 'Save failed — will retry on next change'
+      saveError = 'save failed — will retry on next change'
     } finally {
       const next = new Set(saving)
       next.delete(pageId)
@@ -190,7 +190,7 @@
       await importPdf.run(id, pagePaths)
     } catch (err) {
       console.error('PDF import failed', err)
-      toast.error('Import failed — could not import this PDF.')
+      toast.error('import failed — could not import this pdf.')
     } finally {
       if (pdf) await native.fileRemove({ url: pdf }).catch(() => {})
       await native.fileRemove({ url: outputDir }).catch(() => {})
@@ -209,7 +209,7 @@
       await addPageImage.run(activePageId, tmp, { x: 0.5 - width / 2, y: 0.5 - height / 2, width, height })
     } catch (err) {
       console.error('Add image failed', err)
-      toast.error('Add image failed — could not add this image.')
+      toast.error('add image failed — could not add this image.')
     } finally {
       if (tmp) await native.fileRemove({ url: tmp }).catch(() => {})
     }
@@ -225,7 +225,7 @@
       await sharePagesAsPdf(list, `${hnote.data?.title ?? 'hnote'}_${id}.pdf`)
     } catch (err) {
       console.warn('Export PDF failed', err)
-      toast.error('Export failed — could not export this document.')
+      toast.error('export failed — could not export this document.')
     } finally {
       exporting = false
     }
@@ -237,11 +237,11 @@
 
   async function removePage(pageId: string) {
     notify('warning')
-    if (await confirmDestructive('Delete Page', 'Delete this page? This cannot be undone.', 'Delete')) deletePage.mutate(pageId)
+    if (await confirmDestructive('delete page', 'delete this page? this cannot be undone.', 'delete')) deletePage.mutate(pageId)
   }
 
   async function more() {
-    const index = await actionSheet.choose(undefined, [{ text: 'Import PDF' }, { text: 'Add image' }, { text: 'Page template' }, { text: 'Pages' }, { text: exporting ? 'Exporting…' : 'Export PDF', disabled: exporting }])
+    const index = await actionSheet.choose(undefined, [{ text: 'import pdf' }, { text: 'add image' }, { text: 'page template' }, { text: 'pages' }, { text: exporting ? 'exporting…' : 'export pdf', disabled: exporting }])
     if (index === 0) pdfInput?.click()
     else if (index === 1) imageInput?.click()
     else if (index === 2) void pickTemplate()
@@ -252,7 +252,7 @@
   async function pickTemplate() {
     if (!activePageId) return
     const pageId = activePageId
-    const index = await actionSheet.choose('Page Template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
+    const index = await actionSheet.choose('page template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
     const template = PAGE_TEMPLATES[index]
     if (template) setPageTemplate.mutate(pageId, template.value)
   }
@@ -278,23 +278,23 @@
   }
 </script>
 
-<input bind:this={pdfInput} type="file" aria-label="Choose a PDF to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
-<input bind:this={imageInput} type="file" aria-label="Choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
+<input bind:this={pdfInput} type="file" aria-label="choose a pdf to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
+<input bind:this={imageInput} type="file" aria-label="choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
 
 <div class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
-    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />Handwritten</button>
+    <button type="button" class="mobile-text-button" aria-label="back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />handwritten</button>
     {#if editingTitle}
-      <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
+      <input bind:this={titleInput} class="mobile-title-input" aria-label="notebook title" placeholder="untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
     {:else}
-      <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
+      <button type="button" class="mobile-header-title" aria-label="rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
     {/if}
-    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving.size ? 'Saving…' : 'Saved'}</span>
+    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'save failed' : saving.size ? 'saving…' : 'saved'}</span>
   </header>
   {#if saveError}<p role="alert" class="mobile-error">{saveError}</p>{/if}
   <div class="mobile-hnote-toolbar">
     <div class="mobile-hnote-row">
-      {#each [['pen', 'Pen', Pen], ['eraser', 'Eraser', Eraser], ['lasso', 'Lasso', Lasso]] as const as [value, label, Icon] (value)}
+      {#each [['pen', 'pen', Pen], ['eraser', 'eraser', Eraser], ['lasso', 'lasso', Lasso]] as const as [value, label, Icon] (value)}
         <button type="button" class="mobile-tool" aria-label={label} aria-pressed={tool === value} onclick={() => { impact('light'); tool = value }}><Icon size={19} /></button>
       {/each}
       <span class="mobile-divider" aria-hidden="true"></span>
@@ -303,16 +303,16 @@
       {/each}
       <!-- One stepper instead of three unlabelled dots: it shows the current
            size and its initial, and tapping steps to the next one. -->
-      <button type="button" class="mobile-tool mobile-width" aria-label={'Stroke width: ' + stroke.label + ' (tap to change)'} onclick={stepWidth}>
+      <button type="button" class="mobile-tool mobile-width" aria-label={'stroke width: ' + stroke.label + ' (tap to change)'} onclick={stepWidth}>
         <span style="width: {stroke.value + 4}px; height: {stroke.value + 4}px"></span><small>{stroke.label[0]}</small>
       </button>
       <span class="mobile-grow"></span>
-      <button type="button" class="mobile-tool" aria-label="Undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
-      <button type="button" class="mobile-tool" aria-label="Redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
       {#if pageCount}
-        <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
+        <button type="button" class="mobile-page-indicator" aria-label={'page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
       {/if}
-      <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="more notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">

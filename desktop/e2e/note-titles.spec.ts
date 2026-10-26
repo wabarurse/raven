@@ -23,8 +23,8 @@ test('note titles persist independently of the body and label graph nodes', asyn
     const name = `Atlas project ${Date.now()}`
     const content = `Body for ${name}`
     const editor = page.locator('.cm-content')
-    const title = page.getByRole('textbox', { name: 'Note title', exact: true })
-    await page.getByRole('button', { name: '+ New' }).click()
+    const title = page.getByRole('textbox', { name: 'note title', exact: true })
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await title.fill(name)
     await title.press('Enter')
@@ -32,10 +32,10 @@ test('note titles persist independently of the body and label graph nodes', asyn
     await page.keyboard.type(content)
     await expect.poll(() => page.evaluate(async (body) => window.sync.db.all('SELECT title, content FROM notes WHERE is_deleted = 0 AND content = ?', [body]), content))
       .toEqual([{ title: name, content }])
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     const previousDefault = await title.inputValue()
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await expect(title).not.toHaveValue(previousDefault)
     await title.fill('   ')
@@ -68,7 +68,7 @@ test('note titles persist independently of the body and label graph nodes', asyn
         return maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth)
       }
     })
-    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await page.getByRole('button', { name: 'graph', exact: true }).click()
     const painted = () => page.evaluate(() => (window as unknown as { paintedTitles: string[] }).paintedTitles)
     await expect.poll(painted).toContain(name)
     await expect.poll(painted).toContain('Named sketchbook')

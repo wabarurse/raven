@@ -66,7 +66,7 @@ test('clicking beside a soft-wrapped row puts the cursor on that row', async () 
     }, token)
     void ev
 
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await editor.click()
     await page.keyboard.type(`Intro line\n\n${paragraph}\n\nLast line.`)
     await expect.poll(saved).toEqual([`Intro line\n\n${paragraph}\n\nLast line.`])

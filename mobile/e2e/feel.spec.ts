@@ -34,20 +34,20 @@ test('swipe from the left edge goes back, and a short swipe stays put', async ()
   const { page } = app
   await seedNotes(app, [['n1', 'Swipe me', 'body']])
   await page.getByText('Swipe me', { exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'back to notes' })).toBeVisible()
 
   // A short drag from the edge is not enough: the note stays.
   await drag(page, '.mobile-layer.is-top', 6, 400, 40)
-  await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'back to notes' })).toBeVisible()
 
   // Well past a third of the width pops the screen, as the back button does.
   await drag(page, '.mobile-layer.is-top', 6, 400, 300)
-  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'notes', exact: true })).toHaveAttribute('aria-current', 'page')
 
   // A drag that does not start in the edge strip is the list's, not the stack's.
   await page.getByText('Swipe me', { exact: true }).click()
   await drag(page, '.mobile-layer.is-top', 200, 400, 300)
-  await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'back to notes' })).toBeVisible()
   expect(app.errors).toEqual([])
 })
 
@@ -56,14 +56,14 @@ test('pull the list down to sync, and the footer says when it last succeeded', a
   const { page } = app
   await seedNotes(app, [['n1', 'Anything', 'body']])
   const footer = page.locator('.knowledge-vault [role=status]')
-  await expect(footer).toHaveText(/^Synced/)
+  await expect(footer).toHaveText(/^synced/)
 
   const before = app.api.calls.filter((c) => c.url.startsWith('/api/sync/pull')).length
   await drag(page, '.knowledge-file-scroll', 195, 200, 0, 120)
   await expect
     .poll(() => app.api.calls.filter((c) => c.url.startsWith('/api/sync/pull')).length)
     .toBeGreaterThan(before)
-  await expect(footer).toHaveText(/^Synced · /)
+  await expect(footer).toHaveText(/^synced · /)
   expect(app.errors).toEqual([])
 })
 
@@ -79,11 +79,11 @@ test('a first launch with nothing local shows setup, not an empty list', async (
     },
   })
   const { page } = app
-  await expect(page.getByText('Setting up your notes…')).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'Note files' })).toHaveCount(0)
+  await expect(page.getByText('setting up your notes…')).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'note files' })).toHaveCount(0)
   release()
-  await expect(page.getByRole('complementary', { name: 'Note files' })).toBeVisible()
-  await expect(page.getByText('Setting up your notes…')).toHaveCount(0)
+  await expect(page.getByRole('complementary', { name: 'note files' })).toBeVisible()
+  await expect(page.getByText('setting up your notes…')).toHaveCount(0)
   expect(app.errors).toEqual([])
 })
 
@@ -98,7 +98,7 @@ test('going back to the list returns to where it was scrolled', async () => {
 
   // Click without Playwright scrolling the row into view first.
   await page.getByText('Note 40', { exact: true }).evaluate((node) => (node as HTMLElement).click())
-  await page.getByRole('button', { name: 'Back to notes' }).click()
+  await page.getByRole('button', { name: 'back to notes' }).click()
   await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBe(600)
   expect(app.errors).toEqual([])
 })

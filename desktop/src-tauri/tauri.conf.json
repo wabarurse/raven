@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "twozerov2",
+  "productName": "raven",
   "version": "0.2.0",
   "identifier": "com.twozero.desktop.v2",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "twozerov2",
+        "title": "raven",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

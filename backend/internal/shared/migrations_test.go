@@ -99,7 +99,7 @@ func readGoogleRows(t *testing.T, db *sql.DB, table, idColumn string) map[string
 }
 
 // WAB-188: migration 0012 deletes the events/todos that the WAB-177 merge
-// pulled in from Google and leaves everything created in TwoZero alone. An
+// pulled in from Google and leaves everything created in raven alone. An
 // imported row is the only kind whose created_at equals its google_synced_at:
 // ImportGoogleEvent/ImportGoogleTask stamp both in one INSERT, while a pushed
 // row is created by the API and marked synced by a later worker cycle.
@@ -117,12 +117,12 @@ func TestPurgeGoogleImportsMigration(t *testing.T) {
 		 VALUES ('imported event', NOW(), 'g-event-imported', NOW() - INTERVAL '1 day', NOW())`,
 		`INSERT INTO todos (name, google_task_id, google_updated_at, google_synced_at)
 		 VALUES ('imported todo', 'g-task-imported', NOW() - INTERVAL '1 day', NOW())`,
-		// Created in TwoZero, pushed to Google by a later worker cycle.
+		// Created in raven, pushed to Google by a later worker cycle.
 		`INSERT INTO events (name, start_date, created_at, google_event_id, google_updated_at, google_synced_at)
 		 VALUES ('pushed event', NOW(), NOW() - INTERVAL '1 minute', 'g-event-pushed', NOW(), NOW())`,
 		`INSERT INTO todos (name, created_at, google_task_id, google_updated_at, google_synced_at)
 		 VALUES ('pushed todo', NOW() - INTERVAL '1 minute', 'g-task-pushed', NOW(), NOW())`,
-		// Created in TwoZero, not synced yet.
+		// Created in raven, not synced yet.
 		`INSERT INTO events (name, start_date) VALUES ('local event', NOW())`,
 		`INSERT INTO todos (name) VALUES ('local todo')`,
 		// Deleted by the user before the purge: the worker still owns that link.
@@ -158,11 +158,11 @@ func TestPurgeGoogleImportsMigration(t *testing.T) {
 				}
 			case strings.HasPrefix(name, "pushed"):
 				if row.DeletedAt.Valid || !row.GoogleID.Valid {
-					t.Errorf("%s %q created in TwoZero must be untouched, got %+v", table, name, row)
+					t.Errorf("%s %q created in raven must be untouched, got %+v", table, name, row)
 				}
 			case strings.HasPrefix(name, "local"):
 				if row.DeletedAt.Valid || row.GoogleID.Valid {
-					t.Errorf("%s %q created in TwoZero must be untouched, got %+v", table, name, row)
+					t.Errorf("%s %q created in raven must be untouched, got %+v", table, name, row)
 				}
 			case strings.HasPrefix(name, "deleted"):
 				if !row.DeletedAt.Valid || !row.GoogleID.Valid {

@@ -335,7 +335,7 @@ export const REFINE_MIN_COVERAGE = 0.6
 export function refineSummary(report: RefineReport): string {
   if (report.missing.length) return `${report.missing.length} item${report.missing.length === 1 ? '' : 's'} may be missing: ${report.missing.slice(0, 3).join(', ')}${report.missing.length > 3 ? '…' : ''}`
   const kept = Math.round(report.coverage * 100)
-  return report.coverage >= REFINE_MIN_COVERAGE ? 'Organized · spelling fixed · links and numbers kept' : `Only ${kept}% of the original wording is left — check nothing important was lost`
+  return report.coverage >= REFINE_MIN_COVERAGE ? 'organized · spelling fixed · links and numbers kept' : `only ${kept}% of the original wording is left — check nothing important was lost`
 }
 
 /** Whether the review should warn: something protected went missing, or too many words did. */
@@ -432,7 +432,7 @@ export async function refineMarkdown(model: RefineModel, source: string, options
     if (output === segment.text) kept++
     done.push(output)
   }
-  if (parts > 0 && kept === parts) throw new Error('Nothing to organize here — the note is unchanged.')
+  if (parts > 0 && kept === parts) throw new Error('nothing to organize here — the note is unchanged.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
   options.onOutput?.(result)
   return result
@@ -506,7 +506,7 @@ export class RefineManager {
   /** Set up (if needed) and start the model. Concurrent callers share one install. */
   install(): Promise<void> {
     this.installing ??= (async () => {
-      this.setModel({ state: 'installing', progress: 0, text: `Setting up ${this.name}…` })
+      this.setModel({ state: 'installing', progress: 0, text: `setting up ${this.name}…` })
       try {
         await this.model.load((p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
         this.setModel({ state: 'ready' })
@@ -569,7 +569,7 @@ export class RefineManager {
     const update = (state: RefineState) => { if (live()) this.setJob({ ...job, state }) }
     try {
       if (this.snapshot.model.state !== 'ready') {
-        update({ phase: 'loading', progress: 0, text: `Setting up ${this.name}…` })
+        update({ phase: 'loading', progress: 0, text: `setting up ${this.name}…` })
         // Mirror the install's progress onto the job (only when the model changed, not on our own job updates).
         let seen: ModelStatus = this.snapshot.model
         const unwatch = this.subscribe((s) => {
@@ -580,7 +580,7 @@ export class RefineManager {
         try { await this.install() } finally { unwatch() }
       } else {
         // Set up but maybe not ready yet (fresh launch): a key check, or loading weights from disk.
-        update({ phase: 'loading', progress: 0, text: `Starting ${this.name}…` })
+        update({ phase: 'loading', progress: 0, text: `starting ${this.name}…` })
         await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return

@@ -37,16 +37,16 @@ test('select all stays inside the current note, including after a sidebar select
       return rows.map((row) => row.content)
     }, token)
 
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await editor.click()
-    await page.getByRole('textbox', { name: 'Note title' }).fill(title)
-    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
+    await page.getByRole('textbox', { name: 'note title' }).fill(title)
+    await page.getByRole('textbox', { name: 'note title' }).press('Enter')
     await editor.click()
     await page.keyboard.type(body)
     await page.keyboard.press('ControlOrMeta+A')
     await expect.poll(selected).toEqual({ text: body, inside: true })
 
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await editor.click()
     await page.keyboard.type(other)
     await expect.poll(saved).toEqual([body, other])
@@ -68,7 +68,7 @@ test('select all stays inside the current note, including after a sidebar select
 
     // The in-note find field retains its own native select-all behavior.
     await page.keyboard.press('ControlOrMeta+F')
-    const find = page.getByRole('textbox', { name: 'Find in note' })
+    const find = page.getByRole('textbox', { name: 'find in note' })
     await find.fill('Second')
     await page.keyboard.press('ControlOrMeta+A')
     expect(await find.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([0, 6])

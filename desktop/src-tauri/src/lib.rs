@@ -1,4 +1,4 @@
-//! TwoZero desktop shell (Tauri). The Rust side owns the native half: the
+//! raven desktop shell (Tauri). The Rust side owns the native half: the
 //! on-device SQLite mirror, the blob cache and its
 //! `twozero-blob://` scheme, PDF export, saving attachments, `twozero://` deep links, the
 //! Anthropic API key + call behind ✦ Refine, and the headless test mode. Everything else is
@@ -26,7 +26,7 @@ struct PendingDeepLink(Mutex<Option<DeepLink>>);
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
-    /// Loopback API override for automated runs (TWOZERO_TEST_API_URL).
+    /// Loopback API override for automated runs (RAVEN_TEST_API_URL).
     test_api_base_url: Option<String>,
     headless: bool,
     /// `--self-test`: the renderer checks the native bridge end to end
@@ -101,7 +101,7 @@ fn print_args(args: &[String]) -> Option<(PathBuf, PathBuf)> {
 
 fn data_dir(app: &AppHandle) -> PathBuf {
     // Test hook (e2e): point the SQLite mirror + blob cache at a throwaway dir.
-    match env_flag("TWOZERO_USER_DATA_DIR") {
+    match env_flag("RAVEN_USER_DATA_DIR") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => app.path().app_data_dir().expect("no app data dir"),
     }
@@ -112,11 +112,11 @@ pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let print_job = print_args(&args);
     let self_test = args.iter().any(|a| a == "--self-test");
-    let headless = print_job.is_some() || self_test || headless::resolve(env_flag("TWOZERO_HEADLESS").as_deref());
+    let headless = print_job.is_some() || self_test || headless::resolve(env_flag("RAVEN_HEADLESS").as_deref());
     let is_dev = env_flag("IS_DEV").as_deref() == Some("true");
     // Self-test never syncs, so it keeps the configured server and can check it's reachable.
-    let test_api_base_url = (headless && !self_test && env_flag("TWOZERO_USER_DATA_DIR").is_some())
-        .then(|| loopback_origin(&env_flag("TWOZERO_TEST_API_URL").or_else(|| env_flag("VITE_API_URL")).unwrap_or_else(|| "http://localhost:8080".into())));
+    let test_api_base_url = (headless && !self_test && env_flag("RAVEN_USER_DATA_DIR").is_some())
+        .then(|| loopback_origin(&env_flag("RAVEN_TEST_API_URL").or_else(|| env_flag("VITE_API_URL")).unwrap_or_else(|| "http://localhost:8080".into())));
 
     let mut builder = tauri::Builder::default();
     // One running instance: a second launch (Windows/Linux deep link) forwards

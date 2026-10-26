@@ -11,8 +11,8 @@ test('a note is bookmarked from its row menu and listed under Bookmarks', async 
   try {
     const { page } = app
     const name = `Bookmark subject ${Date.now()}`
-    const title = page.getByRole('textbox', { name: 'Note title', exact: true })
-    await page.getByRole('button', { name: '+ New' }).click()
+    const title = page.getByRole('textbox', { name: 'note title', exact: true })
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await title.fill(name)
     await title.press('Enter')
@@ -22,31 +22,31 @@ test('a note is bookmarked from its row menu and listed under Bookmarks', async 
     }, name)
     await expect.poll(stored).toEqual([0])
 
-    const sidebar = page.getByRole('complementary', { name: 'Note files' })
-    await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await expect(page.getByRole('menuitem', { name: 'Bookmark', exact: true })).toBeVisible()
+    const sidebar = page.getByRole('complementary', { name: 'note files' })
+    await sidebar.getByRole('button', { name: `actions for ${name}` }).click()
+    await expect(page.getByRole('menuitem', { name: 'bookmark', exact: true })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: /pin/i })).toHaveCount(0)
-    await page.getByRole('menuitem', { name: 'Bookmark', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'bookmark', exact: true }).click()
 
     await expect.poll(stored, { timeout: 5_000 }).toEqual([1])
-    await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await expect(page.getByRole('menuitem', { name: 'Remove bookmark', exact: true })).toBeVisible()
+    await sidebar.getByRole('button', { name: `actions for ${name}` }).click()
+    await expect(page.getByRole('menuitem', { name: 'remove bookmark', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
 
     const other = `Plain subject ${Date.now()}`
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(title).toHaveValue(/^new note \(\d+\)$/)
     await title.fill(other)
     await title.press('Enter')
-    await sidebar.getByRole('tab', { name: 'Bookmarks', exact: true }).click()
-    await expect(sidebar.getByRole('button', { name: `Actions for ${name}` })).toBeVisible()
-    await expect(sidebar.getByRole('button', { name: `Actions for ${other}` })).toHaveCount(0)
+    await sidebar.getByRole('tab', { name: 'bookmarks', exact: true }).click()
+    await expect(sidebar.getByRole('button', { name: `actions for ${name}` })).toBeVisible()
+    await expect(sidebar.getByRole('button', { name: `actions for ${other}` })).toHaveCount(0)
     await expect(sidebar.getByText(/pin/i)).toHaveCount(0)
 
-    await sidebar.getByRole('button', { name: `Actions for ${name}` }).click()
-    await page.getByRole('menuitem', { name: 'Remove bookmark', exact: true }).click()
+    await sidebar.getByRole('button', { name: `actions for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'remove bookmark', exact: true }).click()
     await expect.poll(stored, { timeout: 5_000 }).toEqual([0])
-    await expect(sidebar.getByText('Bookmark a note to see it here.')).toBeVisible()
+    await expect(sidebar.getByText('bookmark a note to see it here.')).toBeVisible()
     expect(app.errors).toEqual([])
   } finally {
     await app.close()

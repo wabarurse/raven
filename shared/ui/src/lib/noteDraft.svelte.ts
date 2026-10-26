@@ -36,7 +36,7 @@ export class NoteDraft {
           if (this.mounted) this.error = null
         } catch {
           if (this.pending === null) this.pending = next
-          if (this.mounted) this.error = 'Your changes could not be saved. Retry before leaving.'
+          if (this.mounted) this.error = 'your changes could not be saved. retry before leaving.'
           break
         }
       }

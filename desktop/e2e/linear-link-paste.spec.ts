@@ -74,8 +74,8 @@ async function savedNoteContent(token: string): Promise<string | null> {
 }
 
 test('a pasted Linear issue URL becomes a titled link and renders as an issue badge', async () => {
-  await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
-  await page.getByRole('button', { name: '+ New' }).click()
+  await expect(page.getByRole('button', { name: '+ new' })).toBeVisible()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()

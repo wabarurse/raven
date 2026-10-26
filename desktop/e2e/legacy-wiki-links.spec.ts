@@ -34,7 +34,7 @@ test(`preserves note text with related items from ${storage} and uses a dark com
       { id: 'ab', entityAType: 'note', entityAId: ids[0], entityBType: 'note', entityBId: ids[1] },
       { id: 'ca', entityAType: 'note', entityAId: ids[2], entityBType: 'note', entityBId: ids[0] },
     ] } }))
-    await page.getByRole('button', { name: '+ New', exact: true }).waitFor()
+    await page.getByRole('button', { name: '+ new', exact: true }).waitFor()
     if (storage === 'local') await page.evaluate(async (ids) => {
       for (const [i, id] of ids.entries()) {
         await window.sync.db.run('INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, 0, ?, ?, 1)',
@@ -44,7 +44,7 @@ test(`preserves note text with related items from ${storage} and uses a dark com
     hydrate = true
     await app.reload()
     if (storage === 'delayed sync') {
-      await page.getByRole('button', { name: '+ New', exact: true }).waitFor()
+      await page.getByRole('button', { name: '+ new', exact: true }).waitFor()
       releasePull()
     }
     const contents = () => page.evaluate(async () => (await window.sync.db.all<{ id: string; content: string }>(
@@ -60,9 +60,9 @@ test(`preserves note text with related items from ${storage} and uses a dark com
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')
     // WAB-235: the outline/links right sidebar is gone; navigate away through the file explorer instead.
-    await page.getByRole('complementary', { name: 'Note files' }).getByRole('button', { name: 'Beta', exact: true }).click()
+    await page.getByRole('complementary', { name: 'note files' }).getByRole('button', { name: 'Beta', exact: true }).click()
     await expect(editor).toContainText('Beta')
-    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'back', exact: true }).click()
     await expect(editor).toContainText('Original body')
     await app.reload()
     await expect.poll(contents).toEqual(expected)

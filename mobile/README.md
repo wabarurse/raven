@@ -1,4 +1,4 @@
-# TwoZero mobile — Svelte + Capacitor
+# raven mobile — Svelte + Capacitor
 
 The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components the desktop
 renders — in a Capacitor shell, with phone layouts in `src/screens`. It keeps to the core:
@@ -41,6 +41,6 @@ npm run test:ios            # build + cap sync + simulator build, then the app's
 
 The PencilKit view is native, so it can't live in the DOM: `HnoteScreen.svelte` measures a
 placeholder and the plugin lays the view over the webview there, hiding it while a web sheet
-is open. `--twozero-self-test` (a launch argument, used by `scripts/ios.mjs`) makes the real app
+is open. `--raven-self-test` (a launch argument, used by `scripts/ios.mjs`) makes the real app
 check SQLite, the blob store and its webview URLs, paginated PDF export and the canvas, then
 write `Documents/self-test.json`.

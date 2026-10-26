@@ -1,7 +1,7 @@
 import { readString, removeKey, writeString } from './storage'
 
 // The API origin, fixed once at startup, first match wins:
-//  1. the loopback override an automated run passes (TWOZERO_TEST_API_URL);
+//  1. the loopback override an automated run passes (RAVEN_TEST_API_URL);
 //  2. the server chosen in Settings → Server (this device only);
 //  3. VITE_API_URL baked in at build time (desktop/.env);
 //  4. the local dev backend.
@@ -27,7 +27,7 @@ export function apiBaseUrlPinned(): boolean {
 /** Normalise a typed server address to an origin, or throw a readable error. */
 export function parseServerUrl(input: string): string {
   const url = new URL(input.trim())
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Use an http:// or https:// address.')
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('use an http:// or https:// address.')
   return url.origin
 }
 

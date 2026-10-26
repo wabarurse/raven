@@ -45,7 +45,7 @@ impl Refine {
     pub fn write_key(&self, key: &str) -> Result<(), String> {
         let key = key.trim();
         if key.is_empty() {
-            return Err("Enter an API key.".into());
+            return Err("enter an api key.".into());
         }
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
@@ -83,10 +83,10 @@ fn request(client: &reqwest::Client, url: &str, key: &str, body: &Value) -> reqw
 pub fn api_error(status: u16, body: &str) -> String {
     let detail = serde_json::from_str::<Value>(body).ok().and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string));
     match status {
-        401 | 403 => "Anthropic did not accept that API key.".into(),
-        429 => "Anthropic's rate limit was hit — try again in a moment.".into(),
-        529 => "Anthropic is overloaded right now — try again in a moment.".into(),
-        _ => detail.unwrap_or_else(|| format!("Anthropic answered HTTP {status}.")),
+        401 | 403 => "anthropic did not accept that api key.".into(),
+        429 => "anthropic's rate limit was hit — try again in a moment.".into(),
+        529 => "anthropic is overloaded right now — try again in a moment.".into(),
+        _ => detail.unwrap_or_else(|| format!("anthropic answered http {status}.")),
     }
 }
 
@@ -135,11 +135,11 @@ pub fn parse_event(data: &str) -> Result<Event, String> {
     let tokens = |path: &str| event.pointer(path).and_then(Value::as_u64).unwrap_or(0);
     match event.get("type").and_then(Value::as_str) {
         Some("content_block_delta") => Ok(event.pointer("/delta/text").and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| Event::Text(t.to_string())).unwrap_or(Event::Nothing)),
-        Some("error") => Err(event.pointer("/error/message").and_then(Value::as_str).unwrap_or("Anthropic reported an error.").to_string()),
+        Some("error") => Err(event.pointer("/error/message").and_then(Value::as_str).unwrap_or("anthropic reported an error.").to_string()),
         Some("message_start") => Ok(Event::Input(tokens("/message/usage/input_tokens") + tokens("/message/usage/cache_read_input_tokens") + tokens("/message/usage/cache_creation_input_tokens"))),
         Some("message_delta") => match event.pointer("/delta/stop_reason").and_then(Value::as_str) {
-            Some("refusal") => Err("Claude declined to rewrite this note.".into()),
-            Some("max_tokens") => Err("The note is too long for one rewrite.".into()),
+            Some("refusal") => Err("claude declined to rewrite this note.".into()),
+            Some("max_tokens") => Err("the note is too long for one rewrite.".into()),
             _ => Ok(Event::Output(tokens("/usage/output_tokens"))),
         },
         _ => Ok(Event::Nothing),
@@ -157,7 +157,7 @@ pub fn usage_line(model: &str, input: u64, output: u64) -> String {
 }
 
 async fn stream(state: &Refine, key: &str, body: Value, on_delta: &Channel<String>, cancelled: &AtomicBool) -> Result<String, String> {
-    let mut res = request(&http(), &state.url("/v1/messages"), key, &body).send().await.map_err(|e| format!("Could not reach Anthropic: {e}"))?;
+    let mut res = request(&http(), &state.url("/v1/messages"), key, &body).send().await.map_err(|e| format!("could not reach anthropic: {e}"))?;
     let status = res.status().as_u16();
     if !res.status().is_success() {
         let text = res.text().await.unwrap_or_default();
@@ -166,7 +166,7 @@ async fn stream(state: &Refine, key: &str, body: Value, on_delta: &Channel<Strin
     let mut lines = SseData::default();
     let mut reply = String::new();
     let (mut input, mut output) = (0u64, 0u64);
-    while let Some(chunk) = res.chunk().await.map_err(|e| format!("The connection to Anthropic dropped: {e}"))? {
+    while let Some(chunk) = res.chunk().await.map_err(|e| format!("the connection to anthropic dropped: {e}"))? {
         if cancelled.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
@@ -204,9 +204,9 @@ pub fn refine_clear_key(state: tauri::State<'_, Refine>) -> Result<(), String> {
 /// Prove the saved key works without spending anything: count the tokens of a one-word message.
 #[tauri::command]
 pub async fn refine_check_key(state: tauri::State<'_, Refine>) -> Result<(), String> {
-    let key = state.read_key().ok_or("Add your Anthropic API key in Settings → Refine.")?;
+    let key = state.read_key().ok_or("add your anthropic api key in settings → refine.")?;
     let body = json!({ "model": CHECK_MODEL, "messages": [{ "role": "user", "content": "hi" }] });
-    let res = request(&http(), &state.url("/v1/messages/count_tokens"), &key, &body).send().await.map_err(|e| format!("Could not reach Anthropic: {e}"))?;
+    let res = request(&http(), &state.url("/v1/messages/count_tokens"), &key, &body).send().await.map_err(|e| format!("could not reach anthropic: {e}"))?;
     let status = res.status().as_u16();
     if res.status().is_success() {
         return Ok(());
@@ -219,7 +219,7 @@ pub async fn refine_check_key(state: tauri::State<'_, Refine>) -> Result<(), Str
 /// every text delta goes down `on_delta`, the whole reply comes back at the end.
 #[tauri::command]
 pub async fn refine_complete(state: tauri::State<'_, Refine>, id: String, body: Value, on_delta: Channel<String>) -> Result<String, String> {
-    let key = state.read_key().ok_or("Add your Anthropic API key in Settings → Refine.")?;
+    let key = state.read_key().ok_or("add your anthropic api key in settings → refine.")?;
     let cancelled = Arc::new(AtomicBool::new(false));
     state.cancels.lock().unwrap().insert(id.clone(), cancelled.clone());
     let result = stream(&state, &key, body, &on_delta, &cancelled).await;
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(parse_event(r###"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}"###), Ok(Event::Nothing));
         assert_eq!(parse_event(r###"{"type":"message_start","message":{"usage":{"input_tokens":1700,"cache_read_input_tokens":12}}}"###), Ok(Event::Input(1712)));
         assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1540}}"###), Ok(Event::Output(1540)));
-        assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"###), Err("Claude declined to rewrite this note.".into()));
+        assert_eq!(parse_event(r###"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"###), Err("claude declined to rewrite this note.".into()));
         assert_eq!(parse_event(r###"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"###), Err("Overloaded".into()));
         assert_eq!(parse_event("[DONE]"), Ok(Event::Nothing));
     }
@@ -287,9 +287,9 @@ mod tests {
 
     #[test]
     fn api_errors_say_what_to_do() {
-        assert_eq!(api_error(401, r###"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"###), "Anthropic did not accept that API key.");
-        assert_eq!(api_error(429, ""), "Anthropic's rate limit was hit — try again in a moment.");
+        assert_eq!(api_error(401, r###"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"###), "anthropic did not accept that api key.");
+        assert_eq!(api_error(429, ""), "anthropic's rate limit was hit — try again in a moment.");
         assert_eq!(api_error(400, r###"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: too large"}}"###), "max_tokens: too large");
-        assert_eq!(api_error(500, "not json"), "Anthropic answered HTTP 500.");
+        assert_eq!(api_error(500, "not json"), "anthropic answered http 500.");
     }
 }

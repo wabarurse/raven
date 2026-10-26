@@ -1,4 +1,4 @@
-// `--twozero-self-test` (a launch argument; see scripts/ios.mjs): run inside
+// `--raven-self-test` (a launch argument; see scripts/ios.mjs): run inside
 // the real app on the simulator, check each native seam the Playwright
 // harness can only imitate, write Documents/self-test.json, and log it.
 // Loaded on demand, never in a normal launch.

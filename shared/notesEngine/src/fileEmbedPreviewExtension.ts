@@ -83,7 +83,7 @@ function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset
     const from = wiki.index!, to = from + wiki[0].length
     if (isInsideCodeNode(from, to, state)) continue
     const file = files.find(file => file.id === attachmentId(wiki[1]))
-    const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'Attachment')
+    const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'attachment')
     const target = file ? attachmentTarget(file, wiki[1].includes('#') ? '#' + wiki[1].split('#')[1] : '') : null
     matches.push({ kind: target?.kind ?? attachmentKind('', label) ?? 'image', from, to, alt: wiki[2] ?? label, label, width, height, src: target?.src ?? wiki[1], openUrl: target?.kind === 'pdf' ? target.src : null })
   }
@@ -122,7 +122,7 @@ function addResizeHandle(view: EditorView, wrapper: HTMLElement, inner: HTMLElem
   if (view.state.readOnly) return
   const handle = document.createElement('div')
   handle.className = 'cm-file-embed-resize'
-  handle.title = 'Drag to resize'
+  handle.title = 'drag to resize'
   handle.style.cssText =
     `position:absolute;bottom:4px;right:4px;width:12px;height:12px;z-index:10;opacity:0.8;` +
     `cursor:nwse-resize;touch-action:none;` +
@@ -192,8 +192,8 @@ function addOpenButton(wrapper: HTMLElement, onOpen: () => void): void {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'cm-file-embed-open'
-  button.title = 'Open preview'
-  button.setAttribute('aria-label', 'Open preview')
+  button.title = 'open preview'
+  button.setAttribute('aria-label', 'open preview')
   button.textContent = '⤢'
   button.style.cssText =
     'position:absolute;top:6px;right:6px;z-index:10;width:26px;height:26px;border-radius:6px;' +
@@ -302,7 +302,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       if (!this.match.label && this.match.kind !== 'video') return
       const caption = document.createElement('div')
       caption.className = 'cm-file-embed-caption'
-      caption.textContent = this.match.label || 'Video'
+      caption.textContent = this.match.label || 'video'
       caption.style.cssText = 'font-size:12px;color:#a3a3a3;padding:4px 8px;border-top:1px solid #262626;'
       if (this.match.kind === 'video') { caption.style.paddingRight = '56px'; caption.style.minHeight = '28px'; caption.style.boxSizing = 'border-box' }
       wrapper.appendChild(caption)
@@ -312,7 +312,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       const label = this.match.label
       const iframe = document.createElement('iframe')
       iframe.className = 'cm-file-embed-frame'
-      iframe.title = label || 'PDF'
+      iframe.title = label || 'pdf'
       setPdfSource(iframe, pdfUrl, label)
       iframe.style.cssText = 'display:block;width:100%;border:none;'
       iframe.style.height = `${this.match.height ?? DEFAULT_PDF_HEIGHT}px`
@@ -332,7 +332,7 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
       if (img instanceof HTMLVideoElement) { img.controls = true; img.playsInline = true; img.preload = 'metadata'; this.cleanup = () => { img.pause(); img.removeAttribute('src'); img.load() } }
       img.src = src
       if (img instanceof HTMLImageElement) img.alt = label
-      else img.setAttribute('aria-label', label || 'Video')
+      else img.setAttribute('aria-label', label || 'video')
       img.draggable = false
       img.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;'
       if (!video) img.style.cursor = 'zoom-in'

@@ -1,4 +1,4 @@
-# twozero2
+# raven
 
 Self-hosted personal platform — notes, handwritten notes, files, and email — consolidated into a single Go API, backed by PostgreSQL and MinIO.
 

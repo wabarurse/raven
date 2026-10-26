@@ -1,4 +1,4 @@
-# Local dev infrastructure for twozero2 (WAB-6 — local-testing).
+# Local dev infrastructure for raven (WAB-6 — local-testing).
 #
 # Spins up a THROWAWAY Postgres 16 + MinIO on localhost so `IS_DEV=true` dev
 # work never touches the production stack on 10.0.0.171. The Go backend, run
@@ -19,13 +19,13 @@
 # IS_DEV branch of the backend config. Never use these in prod.
 #
 # `name` pins the Compose project so `up -d` is idempotent from any git
-# worktree (containers are twozero2-postgres-1 / twozero2-minio-1). There are
+# worktree (containers are raven-postgres-1 / raven-minio-1). There are
 # deliberately no fixed `container_name`s: a fixed name is global to the Docker
 # host, so two projects (e.g. `make dev` next to a grader's `-p` run) could not
 # coexist. The twozero2 bucket is created by the API itself at boot
 # (`shared.Storage.EnsureBucket`), so no init container is needed — which also
 # keeps `up -d --wait` green (Compose treats an exited one-shot as a failure).
-name: twozero2
+name: raven
 
 services:
 
@@ -40,7 +40,7 @@ services:
     ports:
       - "127.0.0.1:${DEV_PG_PORT:-0}:5432"
     volumes:
-      - twozero_dev_postgres:/var/lib/postgresql/data
+      - raven_dev_postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U twozero -d twozero"]
       interval: 5s
@@ -59,7 +59,7 @@ services:
       - "127.0.0.1:${DEV_MINIO_PORT:-0}:9000"           # S3 API
       - "127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-0}:9001"   # web console
     volumes:
-      - twozero_dev_minio:/data
+      - raven_dev_minio:/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
@@ -67,5 +67,5 @@ services:
       retries: 10
 
 volumes:
-  twozero_dev_postgres:
-  twozero_dev_minio:
+  raven_dev_postgres:
+  raven_dev_minio:

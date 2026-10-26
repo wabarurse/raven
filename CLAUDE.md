@@ -1,4 +1,4 @@
-# twozero2 — agent brief
+# raven — agent brief
 
 Self-hosted personal platform: Go API (`backend/`), Svelte + Tauri desktop (`desktop/`), Svelte +
 Capacitor iOS app (`mobile/`), the Svelte UI both of those render (`shared/ui/`), and the
@@ -59,12 +59,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The GUI (`make dev`, `make dev-desktop` — local stack with `IS_DEV=true`; `make dev-desktop-server`
   — the server in `desktop/.env`; `cd desktop && npm run tauri:dev`) is for humans watching.
 - The headless proxy for agents is `npm run test:e2e`: Playwright's WebKit loads the built
-  `desktop/dist/` with `window.__TWOZERO_BRIDGE__` (`desktop/e2e/harness.ts`) standing in for the
+  `desktop/dist/` with `window.__RAVEN_BRIDGE__` (`desktop/e2e/harness.ts`) standing in for the
   Rust side — node:sqlite + a blob dir in a temp data dir (isolated, never real data), recorded
   external opens / context menus / clipboard, PDF export through the real binary. Add a spec under
   `desktop/e2e/` for anything a user clicks.
-- The real binary never shows a window when `TWOZERO_HEADLESS=1` (`desktop/src-tauri/src/headless.rs`;
-  `TWOZERO_USER_DATA_DIR` and `TWOZERO_TEST_API_URL` isolate its data and API), so a self-test
+- The real binary never shows a window when `RAVEN_HEADLESS=1` (`desktop/src-tauri/src/headless.rs`;
+  `RAVEN_USER_DATA_DIR` and `RAVEN_TEST_API_URL` isolate its data and API), so a self-test
   run must not steal the user's screen or focus.
 - Mobile's headless proxy is `npm run test:e2e:mobile` (Playwright WebKit at a phone viewport over
   `mobile/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the simulator and runs its
@@ -143,7 +143,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   prod) and `VITE_IS_DEV` are baked in at build.
 - Checks (from `mobile/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
-  · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--twozero-self-test`:
+  · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:
   SQLite, blobs, PDF, PencilKit). Root shortcuts: `npm run check:mobile`, `npm run test:e2e:mobile`,
   `npm run test:ios`.
 
@@ -175,7 +175,7 @@ rust: npm run test:rust
 e2e: npm run test:e2e
 mobile: npm run check:mobile && npm run test:e2e:mobile
 go: cd backend && go vet ./... && go test ./...
-docker: B="docker compose -p twozero2-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p twozero2-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
+docker: B="docker compose -p raven-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p raven-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:
   - shared engines import no platform or framework module (native access only through injected adapters / the shared/ui Bridge)
   - a new external import in shared/ is aliased in shared/ui/vite.ts (uiAliases/PINNED_PACKAGES), desktop/tsconfig.json and mobile/tsconfig.json

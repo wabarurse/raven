@@ -63,7 +63,7 @@ test('typing while an upload is in flight does not create a conflict copy of the
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     // Restart the app against the model (the launch-time pull hit the default stub).
     await app.reload()
-    await page.getByRole('button', { name: '+ New', exact: true }).waitFor()
+    await page.getByRole('button', { name: '+ new', exact: true }).waitFor()
     await page.getByText('places in nyc to visit', { exact: true }).first().click()
     const editor = page.locator('.notes-editor .cm-content').first()
     await expect(editor).toContainText('Original list')
