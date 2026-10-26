@@ -1,12 +1,12 @@
 [package]
-name = "twozero2-desktop-v2"
+name = "raven-desktop"
 version = "0.2.0"
-description = "TwoZero v2 Desktop (Svelte + Tauri)"
+description = "raven desktop (Svelte + Tauri)"
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "twozero_lib"
+name = "raven_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

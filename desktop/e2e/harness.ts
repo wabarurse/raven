@@ -24,7 +24,7 @@ import { promisify } from 'util'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // TWOZERO_V2_DIST lets parallel runs pin their own copy of the build.
 export const distDir = process.env.TWOZERO_V2_DIST ?? join(root, 'dist')
-export const binary = join(root, 'src-tauri', 'target', 'debug', 'twozero2-desktop-v2')
+export const binary = join(root, 'src-tauri', 'target', 'debug', 'raven-desktop')
 
 type SqlParam = string | number | null
 type Row = Record<string, unknown>
