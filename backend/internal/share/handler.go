@@ -94,7 +94,7 @@ func errorPage(err error) string {
 		`<meta name="robots" content="noindex, nofollow" /><title>Note not available</title>` +
 		"<style>" + pageCSS + "</style></head>\n<body>" +
 		`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
-		`<span class="share-breadcrumb">Note not available</span><span class="share-badge">TwoZero</span></div>` +
+		`<span class="share-breadcrumb">Note not available</span><span class="share-badge">raven</span></div>` +
 		`<div class="share-scroll"><h1 class="share-title">Note not available</h1>` +
 		`<main><p class="share-empty">` + escape(message) + "</p></main></div>" +
 		"</body>\n</html>"

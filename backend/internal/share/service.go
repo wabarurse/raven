@@ -139,7 +139,7 @@ func renderNotePage(documents []Document, id, base string) string {
 	if folder != "" {
 		page.WriteString("<span>" + escape(folder) + " / </span>")
 	}
-	page.WriteString(escape(title) + `</span><span class="share-badge">TwoZero</span></div>`)
+	page.WriteString(escape(title) + `</span><span class="share-badge">raven</span></div>`)
 	page.WriteString(`<div class="share-scroll"><h1 class="share-title">` + escape(note.Title) + "</h1>")
 	page.WriteString("<main>" + body + "</main></div>")
 	page.WriteString(`<footer class="share-status"><span>` + strconv.Itoa(wordCount(content)) +

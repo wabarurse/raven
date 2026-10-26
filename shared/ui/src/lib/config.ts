@@ -1,7 +1,7 @@
 import { readString, removeKey, writeString } from './storage'
 
 // The API origin, fixed once at startup, first match wins:
-//  1. the loopback override an automated run passes (TWOZERO_TEST_API_URL);
+//  1. the loopback override an automated run passes (RAVEN_TEST_API_URL);
 //  2. the server chosen in Settings → Server (this device only);
 //  3. VITE_API_URL baked in at build time (desktop/.env);
 //  4. the local dev backend.

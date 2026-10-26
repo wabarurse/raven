@@ -53,11 +53,11 @@ test('imports cached originals immediately, navigates PDF pages, reuses and rena
   // Capture what the reader copies (webview clipboard or the native bridge,
   // whichever the build routes it through) instead of reading the OS clipboard.
   await page.evaluate(() => {
-    const w = window as unknown as { __copied: string[]; __TWOZERO_BRIDGE__: { copyText?: (text: string) => Promise<void> } }
+    const w = window as unknown as { __copied: string[]; __RAVEN_BRIDGE__: { copyText?: (text: string) => Promise<void> } }
     w.__copied = []
     const capture = async (text: string) => { w.__copied.push(text) }
     navigator.clipboard.writeText = capture
-    w.__TWOZERO_BRIDGE__.copyText = capture
+    w.__RAVEN_BRIDGE__.copyText = capture
   })
   await dialog.locator('[data-page="2"] .textLayer span').filter({ hasText: 'aurora-on-page-2' }).evaluate(span => { const range = document.createRange(); range.selectNodeContents(span); const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); span.dispatchEvent(new Event('pointerup', { bubbles: true })) })
   await dialog.locator('summary').click(); await dialog.getByRole('button', { name: 'Copy quote with link' }).click()

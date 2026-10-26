@@ -1,5 +1,5 @@
 // Read-only web graph (WAB-45). Draws the anonymous shape the server injected
-// as window.__TWOZERO_GRAPH__ = { notes, missing, edges } — node counts and
+// as window.__RAVEN_GRAPH__ = { notes, missing, edges } — node counts and
 // index pairs, no titles and no ids, so there is nothing here to label with.
 // A subgraph page (WAB-251) injects { focus, depth, nodes, edges } instead:
 // the notes around one published note, where a public note carries a label
@@ -14,7 +14,7 @@
 ;(function () {
   'use strict'
 
-  var data = window.__TWOZERO_GRAPH__ || { notes: 0, missing: 0, edges: [] }
+  var data = window.__RAVEN_GRAPH__ || { notes: 0, missing: 0, edges: [] }
   var canvas = document.getElementById('graph')
   var empty = document.getElementById('graph-empty')
   var status = document.getElementById('graph-status')

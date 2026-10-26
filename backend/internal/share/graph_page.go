@@ -83,14 +83,14 @@ func renderGraphShell(shell graphShell) string {
 	page.WriteString(`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
 		`<span class="share-breadcrumb">` + escape(shell.breadcrumb) + `</span>` +
 		`<button type="button" id="graph-recenter" class="graph-button">Recenter</button>` +
-		`<span class="share-badge">TwoZero</span></div>`)
+		`<span class="share-badge">raven</span></div>`)
 	page.WriteString(`<div class="graph-canvas"><canvas id="graph"></canvas>` +
 		`<p class="graph-empty" id="graph-empty" hidden>No linked notes yet.</p>` +
 		`<p class="graph-note">` + escape(shell.note) + `</p></div>`)
 	page.WriteString(`<footer class="share-status"><span id="graph-status"></span></footer>`)
 	// The payload is JSON built by encoding/json, so the only sequence that can
 	// break out of the script element is `</`; escaping it keeps the literal safe.
-	page.WriteString("<script>window.__TWOZERO_GRAPH__ = " +
+	page.WriteString("<script>window.__RAVEN_GRAPH__ = " +
 		strings.ReplaceAll(string(shell.payload), "</", `<\/`) + "</script>")
 	page.WriteString("<script>" + strings.ReplaceAll(graphScript, "</script", `<\/script`) + "</script>")
 	page.WriteString("\n</body>\n</html>")

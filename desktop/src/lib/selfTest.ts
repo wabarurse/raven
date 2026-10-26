@@ -1,4 +1,4 @@
-// `twozero --self-test` (see src-tauri/src/lib.rs): run inside the real app,
+// `raven --self-test` (see src-tauri/src/lib.rs): run inside the real app,
 // check each native seam the browser harness can only imitate, report, exit.
 // Loaded on demand, never in a normal launch.
 import { invoke } from '@tauri-apps/api/core'
@@ -86,7 +86,7 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
     return bar + 'px'
   })
   await check('ui mounted', async () => {
-    expect(!!document.querySelector('nav[aria-label="TwoZero"]'), 'no app shell')
+    expect(!!document.querySelector('nav[aria-label="raven"]'), 'no app shell')
   })
   await invoke('self_test_report', { report: { ok: checks.every((c) => c.ok || c.optional), checks } })
 }

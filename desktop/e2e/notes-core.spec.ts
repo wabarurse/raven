@@ -72,7 +72,7 @@ test('modes, references, rename, backlinks, split, search and local graph', asyn
   await expect(page.getByRole('complementary', { name: 'Note files' })).toBeVisible()
   await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
   await expect(page.locator('.knowledge-status')).toContainText(/[1-9]\d* items · [1-9]\d* links/)
-  await expect(page.getByRole('navigation', { name: 'TwoZero' }).getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'raven' }).getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-current', 'page')
   await tabs.getByRole('tab', { name: 'TZ Reference', exact: true }).click()
   await expect(title).toHaveValue('TZ Reference')
   await expect(tabs.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'false')

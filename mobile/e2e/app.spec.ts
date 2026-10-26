@@ -11,7 +11,7 @@ test.afterAll(closeBrowser)
 test('two tabs, each keeping its own screen; notes and attachments open over them with a back button', async () => {
   app = await launch()
   const { page } = app
-  const tabs = page.getByRole('navigation', { name: 'TwoZero' })
+  const tabs = page.getByRole('navigation', { name: 'raven' })
   await expect(tabs.getByRole('button')).toHaveText(['Notes', 'Handwritten'])
   await tabs.getByRole('button', { name: 'Handwritten' }).click()
   await expect(tabs.getByRole('button', { name: 'Handwritten' })).toHaveAttribute('aria-current', 'page')

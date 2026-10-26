@@ -29,7 +29,7 @@ test('create a note from the list, type into it, go back and find it', async () 
   const { page } = app
   await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-current', 'page')
   // Two tabs only; no graph, no floating spotlight.
-  await expect(page.getByRole('navigation', { name: 'TwoZero' }).getByRole('button')).toHaveCount(2)
+  await expect(page.getByRole('navigation', { name: 'raven' }).getByRole('button')).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Open spotlight search' })).toHaveCount(0)
   await page.getByRole('button', { name: '+ New', exact: true }).click()
   await expect(title(page)).toHaveValue('new note (1)')

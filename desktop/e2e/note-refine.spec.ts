@@ -1,6 +1,6 @@
 // WAB-248: "Refine" turns a note's rough text into formatted markdown with
 // Claude Haiku over the user's API key. The harness bridge's refine model is
-// whatever the spec scripts on `window.__TWOZERO_REFINE_MODEL__` (no Anthropic
+// whatever the spec scripts on `window.__RAVEN_REFINE_MODEL__` (no Anthropic
 // call in e2e). Covers Settings → Refine (save a key, check it, a key that is
 // refused, remove it), a refine without a key, the in-place shimmer, a refine
 // that keeps running while you work on another note, the result landing in
@@ -33,7 +33,7 @@ async function scriptModel(page: Page, script: Script) {
     const replies = [...s.replies]
     let gate: Promise<void> = Promise.resolve()
     window.__refineCalls = []
-    ;(window as unknown as { __TWOZERO_REFINE_MODEL__: unknown }).__TWOZERO_REFINE_MODEL__ = {
+    ;(window as unknown as { __RAVEN_REFINE_MODEL__: unknown }).__RAVEN_REFINE_MODEL__ = {
       name: 'Claude Haiku 5.5',
       isInstalled: async () => key !== null,
       remove: async () => setKey(null),

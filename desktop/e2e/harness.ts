@@ -1,5 +1,5 @@
 // Headless proxy for the Tauri app. Playwright's WebKit — the engine Tauri uses on macOS — loads the
-// BUILT frontend (dist/), and `window.__TWOZERO_BRIDGE__` stands in for the
+// BUILT frontend (dist/), and `window.__RAVEN_BRIDGE__` stands in for the
 // Rust side with the same contract as src-tauri/src:
 //  - SQLite through node:sqlite, bound like rusqlite (integers as INTEGER,
 //    rows as objects keyed by column), in a throwaway data dir;
@@ -22,8 +22,8 @@ import { fileURLToPath } from 'url'
 import { promisify } from 'util'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-// TWOZERO_V2_DIST lets parallel runs pin their own copy of the build.
-export const distDir = process.env.TWOZERO_V2_DIST ?? join(root, 'dist')
+// RAVEN_DESKTOP_DIST lets parallel runs pin their own copy of the build.
+export const distDir = process.env.RAVEN_DESKTOP_DIST ?? join(root, 'dist')
 export const binary = join(root, 'src-tauri', 'target', 'debug', 'raven-desktop')
 
 type SqlParam = string | number | null
@@ -149,7 +149,7 @@ class NativeSide {
         writeFileSync(input, html)
         this.pdfs.push({ html, path: out })
         try {
-          await promisify(execFile)(binary, ['--print-pdf', input, out], { env: { ...process.env, TWOZERO_USER_DATA_DIR: join(this.dir, 'print-app') }, timeout: 60_000 })
+          await promisify(execFile)(binary, ['--print-pdf', input, out], { env: { ...process.env, RAVEN_USER_DATA_DIR: join(this.dir, 'print-app') }, timeout: 60_000 })
           return { ok: true, path: out }
         } catch (error) {
           return { ok: false, error: String(error) }
@@ -186,15 +186,15 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
   // request as a CORS failure; it is navigation, not a bug, so a spec's reload-heavy setup ignores it.
   const reloadArtifact = (message: string) => /Fetch API cannot load .*\/api\/sync\/.* due to access control checks/.test(message)
   page.on('pageerror', (error) => { if (!reloadArtifact(String(error))) errors.push(String(error)) })
-  await page.exposeBinding('__twozeroNative', async (_source, op: string, args: unknown[]) => native.call(op, args))
+  await page.exposeBinding('__ravenNative', async (_source, op: string, args: unknown[]) => native.call(op, args))
   await page.addInitScript(({ apiUrl, blobBase }) => {
     type Native = (op: string, args: unknown[]) => Promise<unknown>
-    const call = (op: string, ...args: unknown[]) => (window as unknown as { __twozeroNative: Native }).__twozeroNative(op, args)
+    const call = (op: string, ...args: unknown[]) => (window as unknown as { __ravenNative: Native }).__ravenNative(op, args)
     const listeners = new Set<(link: unknown) => void>()
     const record: { opened: string[]; copied: number[]; copiedText: string[]; saved: { name: string; size: number }[]; menus: string[][]; pending: unknown[]; apiKeys: string[] } = { opened: [], copied: [], copiedText: [], saved: [], menus: [], pending: [], apiKeys: [] }
     ;(window as unknown as { __native: typeof record }).__native = record
     ;(window as unknown as { __emitDeepLink: (link: unknown) => void }).__emitDeepLink = (link) => { record.pending.push(link); for (const cb of listeners) cb(link) }
-    window.__TWOZERO_BRIDGE__ = {
+    window.__RAVEN_BRIDGE__ = {
       config: async () => ({ testApiBaseUrl: apiUrl, headless: true }),
       db: {
         all: (sql, params) => call('db.all', sql, params ?? []) as never,
@@ -222,26 +222,26 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       copyText: async (text) => { record.copiedText.push(text) },
       saveFile: async (bytes, name) => { record.saved.push({ name, size: bytes.length }); return { ok: true, path: name } },
       contextMenu: async (items) => { record.menus.push(items.map((i) => i.text)); (window as unknown as { __menuItems: typeof items }).__menuItems = items },
-      // WAB-248: no Claude call in e2e — a spec scripts a model on window.__TWOZERO_REFINE_MODEL__
+      // WAB-248: no Claude call in e2e — a spec scripts a model on window.__RAVEN_REFINE_MODEL__
       // (with an optional `setApiKey` to see what Settings saved); the keys saved land in record.apiKeys.
       refine: {
-        model: () => (window as unknown as { __TWOZERO_REFINE_MODEL__?: RefineModel }).__TWOZERO_REFINE_MODEL__
+        model: () => (window as unknown as { __RAVEN_REFINE_MODEL__?: RefineModel }).__RAVEN_REFINE_MODEL__
           ?? { name: 'Scripted', isInstalled: async () => false, remove: async () => {}, load: async () => { throw new Error('no refine model scripted') }, complete: async () => '' },
         setApiKey: async (key) => {
           record.apiKeys.push(key)
-          await (window as unknown as { __TWOZERO_REFINE_MODEL__?: { setApiKey?: (key: string) => Promise<void> } }).__TWOZERO_REFINE_MODEL__?.setApiKey?.(key)
+          await (window as unknown as { __RAVEN_REFINE_MODEL__?: { setApiKey?: (key: string) => Promise<void> } }).__RAVEN_REFINE_MODEL__?.setApiKey?.(key)
         },
       },
     }
   }, { apiUrl: api.url, blobBase: web.url + '/__blob/' })
   await page.goto(web.url + '/')
-  await page.locator('nav[aria-label="TwoZero"]').waitFor()
+  await page.locator('nav[aria-label="raven"]').waitFor()
   return {
     page,
     native,
     api,
     errors,
-    reload: async () => { await page.reload(); await page.locator('nav[aria-label="TwoZero"]').waitFor() },
+    reload: async () => { await page.reload(); await page.locator('nav[aria-label="raven"]').waitFor() },
     close: async () => {
       await context.close()
       native.db.close()

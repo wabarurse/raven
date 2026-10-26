@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings in the workspace layout: a section list like the file explorer,
   // Obsidian-style rows (name + description ⟷ control).
-  //  - Server: which TwoZero API this device talks to (build default from
+  //  - Server: which raven API this device talks to (build default from
   //    desktop/.env, overridable here; applied by reloading the app).
   //  - Connections: Google (WAB-179 — Connect opens the consent page in the
   //    browser and polls /api/connections until the row appears; the
@@ -81,7 +81,7 @@
         </div>
       {/each}
     </div>
-    <div class="knowledge-vault"><span>twozerov2</span><SyncStatus compact /></div>
+    <div class="knowledge-vault"><span>raven</span><SyncStatus compact /></div>
   </aside>
   <div class="knowledge-main">
     <div class="knowledge-tab-bar" data-tauri-drag-region>
@@ -126,7 +126,7 @@
         <h2>Server</h2>
         <div class="knowledge-setting">
           <div class="knowledge-setting-info">
-            <div class="knowledge-setting-name">TwoZero server</div>
+            <div class="knowledge-setting-name">raven server</div>
             <div class="knowledge-setting-description">Notes sync with this address. The default comes from the build ({BUILD_API_URL}); a change applies to this device and restarts the app.</div>
           </div>
           <div class="knowledge-setting-control">

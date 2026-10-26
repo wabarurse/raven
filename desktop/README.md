@@ -50,7 +50,7 @@ From the repo root: `npm run check` (first three) and `npm run test:e2e`.
 | "Save original" | `src-tauri/src/files.rs` |
 | `twozero://` deep links | `src-tauri/src/deep_link.rs` + deep-link / single-instance plugins |
 | ✦ Refine (Anthropic key + call) | `src-tauri/src/refine.rs`, prompts in `src/lib/claudeRefine.ts` |
-| Headless runs | `src-tauri/src/headless.rs` (`TWOZERO_HEADLESS`) |
+| Headless runs | `src-tauri/src/headless.rs` (`RAVEN_HEADLESS`) |
 | Bridge to all of the above | `src/lib/tauriBridge.ts` (typed `invoke`), implementing the shared `Bridge` |
 | State | Svelte 5 runes + `shared/ui/src/lib/query.svelte.ts` |
 
@@ -63,7 +63,7 @@ to this app's `node_modules` and stubs React for strata-editor's unused wrapper 
 ## Tests
 
 - `e2e/harness.ts` — Playwright's WebKit (Tauri's macOS engine) loads the built
-  frontend; `window.__TWOZERO_BRIDGE__` stands in for Rust with the same contract
+  frontend; `window.__RAVEN_BRIDGE__` stands in for Rust with the same contract
   (node:sqlite, blob dir, recorded opens/menus/clipboard). PDF export shells out to
   the real binary's `--print-pdf`.
 - `e2e/tauri-binary.spec.ts` — runs the real app with `--self-test`: SQLite, blob IPC

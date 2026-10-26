@@ -25,7 +25,7 @@
     onselect,
     oncreate,
     layout = 'pane',
-    vaultName = 'twozerov2',
+    vaultName = 'raven',
   }: {
     selectedNoteId?: string
     onselect: (id: string, offset?: number) => void

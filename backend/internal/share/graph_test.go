@@ -108,7 +108,7 @@ func TestGraphPageLeaksNoNames(t *testing.T) {
 		}
 	}
 	// What it does carry is the shape: two nodes and the edge between them.
-	contains(t, body, `window.__TWOZERO_GRAPH__ = {"notes":2,"missing":0,"edges":[[0,1]]}`)
+	contains(t, body, `window.__RAVEN_GRAPH__ = {"notes":2,"missing":0,"edges":[[0,1]]}`)
 	contains(t, body, "Names are hidden")
 }
 

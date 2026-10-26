@@ -68,7 +68,7 @@
                   </div>
                 {/key}
               </main>
-              <nav class="mobile-tab-bar" aria-label="TwoZero">
+              <nav class="mobile-tab-bar" aria-label="raven">
                 {#each TABS as tab (tab.id)}
                   <button type="button" aria-label={tab.label} aria-current={nav.tab === tab.id && !nav.depth ? 'page' : undefined} onclick={() => goTab(tab.id)}>
                     <tab.icon size={21} strokeWidth={1.7} /><span>{tab.label}</span>

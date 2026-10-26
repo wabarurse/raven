@@ -28,8 +28,8 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
   private var caches: URL { files.urls(for: .cachesDirectory, in: .userDomainMask)[0] }
   private var temp: URL { caches.appendingPathComponent("twozero-tmp", isDirectory: true) }
 
-  /// Launched with `--twozero-self-test` (scripts/ios.mjs): the web app runs its native checks.
-  private var selfTest: Bool { ProcessInfo.processInfo.arguments.contains("--twozero-self-test") }
+  /// Launched with `--raven-self-test` (scripts/ios.mjs): the web app runs its native checks.
+  private var selfTest: Bool { ProcessInfo.processInfo.arguments.contains("--raven-self-test") }
 
   @objc func config(_ call: CAPPluginCall) {
     call.resolve(["documents": documents.absoluteString, "cache": caches.absoluteString, "selfTest": selfTest])

@@ -36,5 +36,5 @@
       </div>
     {/each}
   </div>
-  <div class="knowledge-vault"><span>twozerov2</span><SyncStatus compact /></div>
+  <div class="knowledge-vault"><span>raven</span><SyncStatus compact /></div>
 </aside>

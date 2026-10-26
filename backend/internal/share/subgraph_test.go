@@ -112,7 +112,7 @@ func TestSubgraphPageNamesPublicNotesOnly(t *testing.T) {
 	}
 	contains(t, body, "<title>Shared Plan · Graph</title>")
 	contains(t, body, `<span class="share-breadcrumb">Local graph · Shared Plan</span>`)
-	contains(t, body, `window.__TWOZERO_GRAPH__ = {"focus":0,"depth":1,"nodes":[`+
+	contains(t, body, `window.__RAVEN_GRAPH__ = {"focus":0,"depth":1,"nodes":[`+
 		`{"label":"Shared Plan","href":"/share/note/11111111-1111-1111-1111-111111111111"},`+
 		`{},`+
 		`{"label":"Open Book","href":"/share/note/33333333-3333-3333-3333-333333333333"}],`+

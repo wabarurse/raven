@@ -207,8 +207,8 @@ for (const source of ['data', 'cached'] as const) {
     const before = await docText()
     // Capture the PNG bytes the app hands to the native clipboard.
     await page.evaluate(() => {
-      const w = window as unknown as { __png: number[] | null; __TWOZERO_BRIDGE__: { copyImage: (png: Uint8Array) => Promise<void> } }
-      w.__TWOZERO_BRIDGE__.copyImage = async (png) => { w.__png = Array.from(png) }
+      const w = window as unknown as { __png: number[] | null; __RAVEN_BRIDGE__: { copyImage: (png: Uint8Array) => Promise<void> } }
+      w.__RAVEN_BRIDGE__.copyImage = async (png) => { w.__png = Array.from(png) }
     })
     for (const preview of [false, true]) {
       if (preview) await img.click()

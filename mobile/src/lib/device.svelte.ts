@@ -36,7 +36,7 @@ export function dismissKeyboard(): void {
   if (Capacitor.isNativePlatform()) void Keyboard.hide().catch(() => {})
 }
 
-/** "TwoZero 2.0.0 (12)" — the native bundle's version, or "development" in a browser. */
+/** "raven 2.0.0 (12)" — the native bundle's version, or "development" in a browser. */
 export async function appVersion(): Promise<string> {
   if (!Capacitor.isNativePlatform()) return 'development (dev)'
   const info = await CapacitorApp.getInfo().catch(() => null)

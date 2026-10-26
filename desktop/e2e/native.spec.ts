@@ -62,7 +62,7 @@ test('the connected deep link switches to Settings and refetches connections', a
   await expect.poll(requests).toBe(1)
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
   await page.evaluate(() => (window as unknown as { __emitDeepLink: (l: unknown) => void }).__emitDeepLink({ kind: 'connected', application: 'google' }))
-  await expect(page.getByRole('navigation', { name: 'TwoZero' }).getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'raven' }).getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
   await expect.poll(requests).toBe(2)
   expect(app.errors).toEqual([])
 })

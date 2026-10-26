@@ -4,10 +4,10 @@
 //
 //   node scripts/ios.mjs build       xcodebuild for the iOS Simulator (unsigned debug)
 //   node scripts/ios.mjs self-test   build, install on a simulator, launch with
-//                                    --twozero-self-test, wait for Documents/self-test.json
+//                                    --raven-self-test, wait for Documents/self-test.json
 //
 // `npm run build:ios` / `npm run test:ios` build the web app and `cap sync ios` first.
-// TWOZERO_SIMULATOR picks the device (name or UDID; default: the first available iPhone).
+// RAVEN_SIMULATOR picks the device (name or UDID; default: the first available iPhone).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -38,7 +38,7 @@ function build() {
 }
 
 function simulator() {
-  const wanted = process.env.TWOZERO_SIMULATOR
+  const wanted = process.env.RAVEN_SIMULATOR
   const devices = Object.values(JSON.parse(sh('xcrun', ['simctl', 'list', 'devices', 'available', '-j'])).devices).flat()
   const device = wanted ? devices.find((d) => d.udid === wanted || d.name === wanted) : devices.find((d) => /iPhone/.test(d.name))
   if (!device) { console.error('No simulator found' + (wanted ? ' for ' + wanted : '')); process.exit(1) }
@@ -55,7 +55,7 @@ async function selfTest() {
     const container = sh('xcrun', ['simctl', 'get_app_container', device.udid, bundleId, 'data']).trim()
     const report = join(container, 'Documents', 'self-test.json')
     rmSync(report, { force: true })
-    sh('xcrun', ['simctl', 'launch', '--terminate-running-process', device.udid, bundleId, '--twozero-self-test'])
+    sh('xcrun', ['simctl', 'launch', '--terminate-running-process', device.udid, bundleId, '--raven-self-test'])
     const deadline = Date.now() + 120_000
     while (!existsSync(report) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 1000))
     if (!existsSync(report)) { console.error('self-test timed out (no Documents/self-test.json)'); process.exit(1) }

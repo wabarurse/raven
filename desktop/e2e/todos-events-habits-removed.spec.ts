@@ -11,7 +11,7 @@ test.afterAll(async () => { await app?.close(); await closeBrowser() })
 
 test('the navigation offers no Todos, Events or Habits', async () => {
   const { page } = app
-  const nav = page.getByRole('navigation', { name: 'TwoZero' })
+  const nav = page.getByRole('navigation', { name: 'raven' })
   await expect(nav.getByRole('button', { name: 'Notes', exact: true })).toBeVisible()
   for (const label of ['Todos', 'Events', 'Habits', 'Calendar']) {
     await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0)

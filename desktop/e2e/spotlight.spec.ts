@@ -50,7 +50,7 @@ test('⌥Space opens spotlight and jumps to a handwritten note', async () => {
   await expect(page.getByRole('dialog', { name: 'Spotlight' }).locator('[data-index]')).toHaveCount(1)
   await expect(page.getByRole('dialog', { name: 'Spotlight' }).locator('[data-index]')).toContainText('Handwritten')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('navigation', { name: 'TwoZero' }).getByRole('button', { name: 'Handwritten' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'raven' }).getByRole('button', { name: 'Handwritten' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByTestId('hnote-title')).toHaveText('Sketch spot')
   // No matches state.
   await page.keyboard.press('Meta+k')

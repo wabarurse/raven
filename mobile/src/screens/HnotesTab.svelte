@@ -66,6 +66,6 @@
         </div>
       {/each}
     </div>
-    <div class="knowledge-vault"><span>TwoZero</span><HnoteSyncPill /></div>
+    <div class="knowledge-vault"><span>raven</span><HnoteSyncPill /></div>
   </aside>
 </div>

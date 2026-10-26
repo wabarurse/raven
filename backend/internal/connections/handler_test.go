@@ -76,7 +76,7 @@ func TestGoogleCallbackSuccessRedirectsToApp(t *testing.T) {
 	if !strings.Contains(body, "location.replace('twozero://connected/google')") {
 		t.Errorf("success page does not redirect to the app:\n%s", body)
 	}
-	if !strings.Contains(body, "You can close this tab and return to TwoZero.") {
+	if !strings.Contains(body, "You can close this tab and return to raven.") {
 		t.Errorf("success page lost its fallback text:\n%s", body)
 	}
 }

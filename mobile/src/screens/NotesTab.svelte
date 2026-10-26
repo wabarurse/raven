@@ -38,7 +38,7 @@
   </div>
   <NotesList
     layout="full"
-    vaultName="TwoZero"
+    vaultName="raven"
     onselect={open}
     oncreate={(id) => nav.openNote(id, undefined, { mode: 'live', focusBody: true })}
   />
