@@ -131,7 +131,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     button('cm-embed-lightbox-zoom-in', '+', 'zoom in', () => zoomBy(ZOOM_STEP))
     button('cm-embed-lightbox-zoom-reset', '1:1', 'reset zoom', reset)
   }
-  if (target.share) button('cm-embed-lightbox-share', '↗', 'save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
+  if (target.share) button('cm-embed-lightbox-share', '↗', 'save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
   button('cm-embed-lightbox-close', '✕', 'close preview', () => close())
   root.appendChild(bar)
 

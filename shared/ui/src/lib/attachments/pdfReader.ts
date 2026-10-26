@@ -164,7 +164,7 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
       if (number === destination.page && destination.selection) highlight(layer, ...destination.selection)
       root.dataset.ready = 'true'; message('')
     } catch (error) {
-      if (!disposed && version === generation && !(error instanceof Error && error.name === 'RenderingCancelledException')) { rendered.delete(number); message(attachmentMessage(error)); status.append(button('Retry PDF page', 'Retry', () => { void renderPage(number) })) }
+      if (!disposed && version === generation && !(error instanceof Error && error.name === 'RenderingCancelledException')) { rendered.delete(number); message(attachmentMessage(error)); status.append(button('retry pdf page', 'retry', () => { void renderPage(number) })) }
     } finally { if (version === generation) rendering.delete(number) }
   }
   async function find() {

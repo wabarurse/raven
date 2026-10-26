@@ -40,7 +40,7 @@ export function openAttachment(target: AttachmentTarget, onClose?: () => void): 
     if (canceled) { resource.release(); return }
     opened = true
     openEmbedLightbox({ kind: media, src: resource.src, label: resource.data?.name ?? target.label, share: () => shareAttachment(target), onClose: () => { resource.release(); onClose?.() } })
-  }).catch(error => { if (!canceled) { pending.textContent = attachmentMessage(error); pending.append(button(`retry ${media} preview`, 'retry', () => { close(); openAttachment(target, onClose) }), button('close preview', 'Close', close)) } })
+  }).catch(error => { if (!canceled) { pending.textContent = attachmentMessage(error); pending.append(button(`retry ${media} preview`, 'retry', () => { close(); openAttachment(target, onClose) }), button('close preview', 'close', close)) } })
   return close
 }
 
@@ -76,7 +76,7 @@ const renderEmbed: EmbedRenderer = target => {
       element.src = resource.src
     } catch (error) { if (!disposed && version === attempt) fail(error) }
   }
-  function fail(error: unknown) { status.hidden = false; status.textContent = attachmentMessage(error); status.append(button(`retry ${media}`, 'retry', () => { void load() })); if (video) status.append(button('Save original video', 'Save original', () => { void shareAttachment(target).catch(error => { status.textContent = attachmentMessage(error) }) })); dom.dataset.ready = 'false' }
+  function fail(error: unknown) { status.hidden = false; status.textContent = attachmentMessage(error); status.append(button(`retry ${media}`, 'retry', () => { void load() })); if (video) status.append(button('save original video', 'save original', () => { void shareAttachment(target).catch(error => { status.textContent = attachmentMessage(error) }) })); dom.dataset.ready = 'false' }
   const retryUnavailable = () => { if (dom.dataset.ready !== 'true') void load() }
   window.addEventListener('twozero:attachments-changed', retryUnavailable)
   void load()

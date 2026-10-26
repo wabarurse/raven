@@ -5,7 +5,7 @@
   import { refineManager, refineView, saveRefineApiKey } from '../../lib/refine.svelte'
 
   const model = $derived(refineView.snapshot.model)
-  const name = $derived(refineManager()?.name ?? 'Claude')
+  const name = $derived(refineManager()?.name ?? 'claude')
   let key = $state('')
   let saving = $state(false)
   let removing = $state(false)

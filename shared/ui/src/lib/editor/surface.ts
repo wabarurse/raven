@@ -222,7 +222,7 @@ export class EditorSurface {
         const missingSection = !!resolved.note && !!resolved.section && resolved.destination === undefined
         if (!node.dataset.wikilinkAlias && resolved.note) node.textContent = target.startsWith('#') ? resolved.section! : resolved.note.title + (resolved.section ? ' › ' + resolved.section : '')
         node.classList.toggle('note-link-missing', !resolved.note || missingSection)
-        node.title = missingSection ? `section “${resolved.section}” was not found in “${resolved.note!.title}”.` : resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'Several notes have this name. Use a specific note link.' : 'Create ' + raw
+        node.title = missingSection ? `section “${resolved.section}” was not found in “${resolved.note!.title}”.` : resolved.note ? noteExcerpt(resolved.note.content, resolved.destination ?? 0) : resolved.ambiguous ? 'several notes have this name. use a specific note link.' : 'create ' + raw
         node.setAttribute('role', 'link')
         node.tabIndex = 0
       }

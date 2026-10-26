@@ -335,7 +335,7 @@ export const REFINE_MIN_COVERAGE = 0.6
 export function refineSummary(report: RefineReport): string {
   if (report.missing.length) return `${report.missing.length} item${report.missing.length === 1 ? '' : 's'} may be missing: ${report.missing.slice(0, 3).join(', ')}${report.missing.length > 3 ? '…' : ''}`
   const kept = Math.round(report.coverage * 100)
-  return report.coverage >= REFINE_MIN_COVERAGE ? 'Organized · spelling fixed · links and numbers kept' : `Only ${kept}% of the original wording is left — check nothing important was lost`
+  return report.coverage >= REFINE_MIN_COVERAGE ? 'organized · spelling fixed · links and numbers kept' : `only ${kept}% of the original wording is left — check nothing important was lost`
 }
 
 /** Whether the review should warn: something protected went missing, or too many words did. */
@@ -580,7 +580,7 @@ export class RefineManager {
         try { await this.install() } finally { unwatch() }
       } else {
         // Set up but maybe not ready yet (fresh launch): a key check, or loading weights from disk.
-        update({ phase: 'loading', progress: 0, text: `Starting ${this.name}…` })
+        update({ phase: 'loading', progress: 0, text: `starting ${this.name}…` })
         await this.model.load((p) => update({ phase: 'loading', progress: p.progress, text: p.text }))
       }
       if (!live()) return

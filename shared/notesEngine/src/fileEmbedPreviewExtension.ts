@@ -83,7 +83,7 @@ function findFileEmbeds(doc: Text, state: EditorState, files: readonly FileAsset
     const from = wiki.index!, to = from + wiki[0].length
     if (isInsideCodeNode(from, to, state)) continue
     const file = files.find(file => file.id === attachmentId(wiki[1]))
-    const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'Attachment')
+    const { label, width, height } = parseEmbedAlt(wiki[2] ?? file?.name ?? 'attachment')
     const target = file ? attachmentTarget(file, wiki[1].includes('#') ? '#' + wiki[1].split('#')[1] : '') : null
     matches.push({ kind: target?.kind ?? attachmentKind('', label) ?? 'image', from, to, alt: wiki[2] ?? label, label, width, height, src: target?.src ?? wiki[1], openUrl: target?.kind === 'pdf' ? target.src : null })
   }
