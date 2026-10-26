@@ -1,4 +1,4 @@
-# twozero2 root dev orchestrator (WAB-6 — local-testing).
+# raven root dev orchestrator (WAB-6 — local-testing).
 #
 # `make dev` brings up the local Postgres+MinIO stack and runs all three apps
 # with the IS_DEV flag cascaded down, so nothing touches production data.

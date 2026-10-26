@@ -1,4 +1,4 @@
-# twozero2 — agent brief
+# raven — agent brief
 
 Self-hosted personal platform: Go API (`backend/`), Svelte + Tauri desktop (`desktop/`), Svelte +
 Capacitor iOS app (`mobile/`), the Svelte UI both of those render (`shared/ui/`), and the
@@ -175,7 +175,7 @@ rust: npm run test:rust
 e2e: npm run test:e2e
 mobile: npm run check:mobile && npm run test:e2e:mobile
 go: cd backend && go vet ./... && go test ./...
-docker: B="docker compose -p twozero2-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p twozero2-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
+docker: B="docker compose -p raven-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p raven-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:
   - shared engines import no platform or framework module (native access only through injected adapters / the shared/ui Bridge)
   - a new external import in shared/ is aliased in shared/ui/vite.ts (uiAliases/PINNED_PACKAGES), desktop/tsconfig.json and mobile/tsconfig.json

@@ -1,4 +1,4 @@
-# TwoZero mobile — Svelte + Capacitor
+# raven mobile — Svelte + Capacitor
 
 The iOS app (WAB-243): the Svelte UI from `shared/ui` — the same components the desktop
 renders — in a Capacitor shell, with phone layouts in `src/screens`. It keeps to the core:

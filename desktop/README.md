@@ -1,4 +1,4 @@
-# TwoZero desktop — Svelte + Tauri
+# raven desktop — Svelte + Tauri
 
 Svelte 5 in the webview, Rust (Tauri 2) for the native half. The screens, components and
 data layer are `shared/ui` (shared with the iOS app); this package is the desktop shell
