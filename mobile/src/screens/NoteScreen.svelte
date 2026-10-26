@@ -106,7 +106,7 @@
   async function remove() {
     panel = null
     notify('warning')
-    if (!(await confirmDestructive('Delete this note?', 'It moves to Trash; restore it from the Notes list.', 'Delete'))) return
+    if (!(await confirmDestructive('delete this note?', 'it moves to trash; restore it from the notes list.', 'delete'))) return
     await flush()
     await deleteNote.run(id).catch(() => {})
     nav.back()
@@ -135,7 +135,7 @@
       try { imported.push(attachmentMarkdown(await uploadFile.run(file))) } catch (error) { failed.push(file.name + (error instanceof Error ? ` (${error.message})` : '')) }
     }
     if (target && target.view.dom.isConnected && imported.length) target.insert('\n' + imported.join('\n\n') + '\n')
-    if (failed.length) { error = 'Could not import: ' + failed.join(', ') + '. Retry to select these files again.'; retryAttachment = kind }
+    if (failed.length) { error = 'could not import: ' + failed.join(', ') + '. retry to select these files again.'; retryAttachment = kind }
     attaching = false
   }
   const picked = (kind: 'photo' | 'file') => (event: Event & { currentTarget: HTMLInputElement }) => {
@@ -176,7 +176,7 @@
       {#if editing}
         <button type="button" class="mobile-text-button" aria-label="dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onclick={blurEditor}>done</button>
       {:else}
-        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'Edit note' : 'Reading view'} onpointerdown={(e) => e.preventDefault()} onclick={toggleMode}>
+        <button type="button" class="mobile-icon" aria-label={mode === 'read' ? 'edit note' : 'reading view'} onpointerdown={(e) => e.preventDefault()} onclick={toggleMode}>
           {#if mode === 'read'}<Pencil size={20} />{:else}<BookOpen size={20} />{/if}
         </button>
       {/if}

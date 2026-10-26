@@ -25,8 +25,8 @@
   import NotesTab from './screens/NotesTab.svelte'
 
   const TABS: { id: Tab; label: string; icon: typeof FileText }[] = [
-    { id: 'notes', label: 'Notes', icon: FileText },
-    { id: 'hnotes', label: 'Handwritten', icon: PenLine },
+    { id: 'notes', label: 'notes', icon: FileText },
+    { id: 'hnotes', label: 'handwritten', icon: PenLine },
   ]
 
   // Layer 0 is the tab shell; the pushed routes sit over it, newest last.

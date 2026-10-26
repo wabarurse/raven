@@ -9,7 +9,7 @@
 </script>
 
 {#if request}
-  <Sheet title={request.title ?? 'Actions'} message={request.message} onclose={() => actionSheet.close(-1)}>
+  <Sheet title={request.title ?? 'actions'} message={request.message} onclose={() => actionSheet.close(-1)}>
     {#each request.options as option, i (i)}
       <button type="button" class="mobile-row" class:is-destructive={option.destructive} disabled={option.disabled} onclick={() => actionSheet.close(i)}>{option.text}</button>
     {/each}

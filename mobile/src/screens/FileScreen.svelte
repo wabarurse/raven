@@ -61,7 +61,7 @@
       editing = false
       attempt++
     } catch (e) {
-      error = errorMessage(e, 'Could not rename attachment.')
+      error = errorMessage(e, 'could not rename attachment.')
     }
   }
 </script>

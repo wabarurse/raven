@@ -34,10 +34,10 @@
   }
 
   async function actions(hnote: Hnote) {
-    const title = hnote.title ?? 'Untitled'
-    if ((await actionSheet.choose(title, [{ text: 'Delete', destructive: true }])) !== 0) return
+    const title = hnote.title ?? 'untitled'
+    if ((await actionSheet.choose(title, [{ text: 'delete', destructive: true }])) !== 0) return
     notify('warning')
-    if (await confirmDestructive('Delete Notebook', 'Delete this handwritten note? This cannot be undone.', 'Delete')) deleteHnote.mutate(hnote.id)
+    if (await confirmDestructive('delete notebook', 'delete this handwritten note? this cannot be undone.', 'delete')) deleteHnote.mutate(hnote.id)
   }
 </script>
 
@@ -59,8 +59,8 @@
       {/if}
       {#each hnotes.data ?? [] as hnote (hnote.id)}
         <div class="knowledge-file-row" style="padding-left: 12px" use:longPress={() => void actions(hnote)}>
-          <button type="button" class="knowledge-file-name" aria-label={hnote.title ?? 'Untitled'} onclick={() => { impact('light'); nav.push({ kind: 'hnote', id: hnote.id }) }}>
-            <span>{hnote.title ?? 'Untitled'}</span>
+          <button type="button" class="knowledge-file-name" aria-label={hnote.title ?? 'untitled'} onclick={() => { impact('light'); nav.push({ kind: 'hnote', id: hnote.id }) }}>
+            <span>{hnote.title ?? 'untitled'}</span>
           </button>
           <span class="knowledge-file-meta">{formatDate(hnote.updatedAt)}</span>
         </div>

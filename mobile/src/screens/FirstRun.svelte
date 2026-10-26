@@ -12,8 +12,8 @@
   const ratio = $derived(progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : null)
   const detail = $derived(
     progress && progress.total > 0 ? `${progress.done} of ${progress.total}`
-      : status === 'pulling' || status === 'pushing' ? 'Fetching your notes…'
-      : 'Connecting…',
+      : status === 'pulling' || status === 'pushing' ? 'fetching your notes…'
+      : 'connecting…',
   )
 </script>
 

@@ -107,7 +107,7 @@ export const useSyncStatus = () =>
 
 /** One line for the list footer, worded like the notes SyncStatus. */
 export function syncLabel(status: SyncStatus | undefined, failed: boolean): string {
-  if (status?.syncing) return 'Syncing…'
-  if (failed) return 'Saved locally · Retry sync'
-  return status && status.pendingChanges > 0 ? 'Waiting to sync' : 'Synced'
+  if (status?.syncing) return 'syncing…'
+  if (failed) return 'saved locally · retry sync'
+  return status && status.pendingChanges > 0 ? 'waiting to sync' : 'synced'
 }

@@ -14,21 +14,21 @@ export const DEFAULT_IMAGE_WIDTH_FRACTION = 0.4
 
 /** Per-page background templates rendered procedurally (no PNG assets). */
 export const PAGE_TEMPLATES = [
-  { value: 'blank', label: 'Blank White' },
-  { value: 'dark', label: 'Blank Dark' },
-  { value: 'grid', label: 'Grid' },
-  { value: 'lined', label: 'Lined' },
+  { value: 'blank', label: 'blank white' },
+  { value: 'dark', label: 'blank dark' },
+  { value: 'grid', label: 'grid' },
+  { value: 'lined', label: 'lined' },
 ] as const
 
 export const COLORS = [
-  { label: 'Black', hex: '#000000' },
-  { label: 'Red', hex: '#E11D2E' },
-  { label: 'Blue', hex: '#1D4ED8' },
-  { label: 'Green', hex: '#15803D' },
+  { label: 'black', hex: '#000000' },
+  { label: 'red', hex: '#E11D2E' },
+  { label: 'blue', hex: '#1D4ED8' },
+  { label: 'green', hex: '#15803D' },
 ]
 
 export const STROKE_WIDTHS = [
-  { label: 'Thin', value: 2 },
-  { label: 'Medium', value: 5 },
-  { label: 'Thick', value: 10 },
+  { label: 'thin', value: 2 },
+  { label: 'medium', value: 5 },
+  { label: 'thick', value: 10 },
 ]

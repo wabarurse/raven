@@ -8,8 +8,8 @@
   let { oncommand, onattach, ondismiss }: { oncommand: (name: EditorCommand) => void; onattach: () => void; ondismiss: () => void } = $props()
 
   const ACTIONS: [EditorCommand | 'attach', string, typeof Bold][] = [
-    ['undo', 'Undo', Undo2], ['redo', 'Redo', Redo2], ['heading', 'Heading', Heading2],
-    ['bold', 'Bold', Bold], ['task', 'Checklist', ListTodo], ['attach', 'Attach file', Paperclip],
+    ['undo', 'undo', Undo2], ['redo', 'redo', Redo2], ['heading', 'heading', Heading2],
+    ['bold', 'bold', Bold], ['task', 'checklist', ListTodo], ['attach', 'attach file', Paperclip],
   ]
 </script>
 

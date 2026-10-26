@@ -69,8 +69,8 @@
   }
 
   async function add() {
-    const options = [{ text: 'Same as Current' }, ...PAGE_TEMPLATES.map((t) => ({ text: t.label }))]
-    const index = await actionSheet.choose('New Page Template', options)
+    const options = [{ text: 'same as current' }, ...PAGE_TEMPLATES.map((t) => ({ text: t.label }))]
+    const index = await actionSheet.choose('new page template', options)
     if (index < 0) return
     const template = index === 0 ? activePageTemplate : PAGE_TEMPLATES[index - 1]?.value
     if (template) createPage.mutate(hnoteId, template)
@@ -88,11 +88,11 @@
     const chosen = sorted.filter((p) => selected.has(p.id))
     if (!chosen.length) return
     exporting = true
-    try { await sharePagesAsPdf(chosen, `hnote_${hnoteId}_pages.pdf`) } catch (err) { console.warn('Export pages failed', err); toast.error('Export failed — could not export the selected pages.') } finally { exporting = false }
+    try { await sharePagesAsPdf(chosen, `hnote_${hnoteId}_pages.pdf`) } catch (err) { console.warn('Export pages failed', err); toast.error('export failed — could not export the selected pages.') } finally { exporting = false }
   }
   async function remove() {
     if (!selected.size) return
-    if (!(await confirmDestructive('Delete Pages', `Delete ${selected.size} page(s)? This cannot be undone.`, 'Delete'))) return
+    if (!(await confirmDestructive('delete pages', `delete ${selected.size} page(s)? this cannot be undone.`, 'delete'))) return
     deletePages.mutate([...selected])
     reset()
   }
@@ -107,7 +107,7 @@
   </header>
   <div class="mobile-page-grid" role="group" aria-label="page thumbnails" ontouchstart={touchstart} ontouchmove={touchmove} ontouchend={touchend}>
     {#each sorted as page, i (page.id)}
-      <button type="button" class="mobile-page-thumb" data-page-id={page.id} aria-label={'Page ' + (i + 1)} aria-pressed={selecting ? selected.has(page.id) : undefined}
+      <button type="button" class="mobile-page-thumb" data-page-id={page.id} aria-label={'page ' + (i + 1)} aria-pressed={selecting ? selected.has(page.id) : undefined}
         onclick={() => { if (selecting) toggle(page.id); else { onjump(i); onclose() } }}>
         <span class="mobile-page-image" class:is-selected={selected.has(page.id)} data-template={page.template}>
           {#if page.previewUrl}<img src={webUrl(page.previewUrl)} alt="" />{:else if page.backgroundUrl}<img src={webUrl(page.backgroundUrl)} alt="" />{/if}

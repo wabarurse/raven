@@ -6,7 +6,7 @@
 import type { ChatMessage, RefineModel } from '@notes-engine/refine'
 
 export const CLAUDE_MODEL_ID = 'claude-haiku-5-5'
-export const CLAUDE_MODEL_NAME = 'Claude Haiku 5.5'
+export const CLAUDE_MODEL_NAME = 'claude haiku 5.5'
 /** Room for the longest chunk (REFINE_CHUNK_CHARS) to come back in full. */
 export const CLAUDE_MAX_TOKENS = 16_000
 
@@ -40,7 +40,7 @@ export const claudeRefineModel: RefineModel = {
   async load(onProgress) {
     if (verified) return
     const { invoke } = await import('@tauri-apps/api/core')
-    onProgress({ progress: 0, text: 'Checking your API key…' })
+    onProgress({ progress: 0, text: 'checking your api key…' })
     await invoke('refine_check_key')
     verified = true
   },
