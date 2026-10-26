@@ -40,10 +40,10 @@
   </div>
   <div class="knowledge-setting-control">
     {#if model.state === 'ready'}
-      <button type="button" class="knowledge-button is-warning" disabled={removing} onclick={remove}>{removing ? 'Removing…' : 'Remove key'}</button>
+      <button type="button" class="knowledge-button is-warning" disabled={removing} onclick={remove}>{removing ? 'removing…' : 'remove key'}</button>
     {:else if model.state !== 'checking'}
       <input type="password" aria-label="anthropic api key" placeholder="sk-ant-…" bind:value={key} disabled={saving || model.state === 'installing'} spellcheck="false" autocomplete="off" />
-      <button type="button" class="knowledge-button is-cta" disabled={!key.trim() || saving || model.state === 'installing'} onclick={save}>{saving ? 'checking…' : 'Save'}</button>
+      <button type="button" class="knowledge-button is-cta" disabled={!key.trim() || saving || model.state === 'installing'} onclick={save}>{saving ? 'checking…' : 'save'}</button>
       {#if model.state === 'error'}<button type="button" class="knowledge-button" disabled={removing} onclick={remove}>remove key</button>{/if}
     {/if}
   </div>

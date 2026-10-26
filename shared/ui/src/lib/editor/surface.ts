@@ -212,7 +212,7 @@ export class EditorSurface {
           const file = this.props.files?.find((f) => f.id === fileId)
           if (!node.dataset.wikilinkAlias && file) node.textContent = file.name
           node.dataset.noteTarget ??= node.title.startsWith(raw + '#') ? node.title : raw
-          node.classList.toggle('note-link-missing', !file); node.title = file?.name ?? 'Attachment unavailable'
+          node.classList.toggle('note-link-missing', !file); node.title = file?.name ?? 'attachment unavailable'
           node.setAttribute('role', 'link'); node.tabIndex = 0; continue
         }
         // Strata stores the heading in title rather than its target dataset.

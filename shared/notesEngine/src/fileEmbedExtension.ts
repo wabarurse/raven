@@ -51,7 +51,7 @@ export function fileEmbedExtension(opts: Options): Extension {
         })
         .catch((error: unknown) => {
           const reason = error instanceof Error ? `: ${error.message}` : ''
-          const label = `Upload failed: ${file.name}${reason}`.replace(/[\[\]\r\n]/g, ' ')
+          const label = `upload failed: ${file.name}${reason}`.replace(/[\[\]\r\n]/g, ' ')
           const replacement = `![${label}]()\n`
           const doc = view.state.doc.toString()
           const idx = doc.indexOf(placeholder)

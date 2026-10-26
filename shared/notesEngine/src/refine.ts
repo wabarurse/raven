@@ -506,7 +506,7 @@ export class RefineManager {
   /** Set up (if needed) and start the model. Concurrent callers share one install. */
   install(): Promise<void> {
     this.installing ??= (async () => {
-      this.setModel({ state: 'installing', progress: 0, text: `Setting up ${this.name}…` })
+      this.setModel({ state: 'installing', progress: 0, text: `setting up ${this.name}…` })
       try {
         await this.model.load((p) => { if (this.snapshot.model.state === 'installing') this.setModel({ state: 'installing', progress: p.progress, text: p.text }) })
         this.setModel({ state: 'ready' })
@@ -569,7 +569,7 @@ export class RefineManager {
     const update = (state: RefineState) => { if (live()) this.setJob({ ...job, state }) }
     try {
       if (this.snapshot.model.state !== 'ready') {
-        update({ phase: 'loading', progress: 0, text: `Setting up ${this.name}…` })
+        update({ phase: 'loading', progress: 0, text: `setting up ${this.name}…` })
         // Mirror the install's progress onto the job (only when the model changed, not on our own job updates).
         let seen: ModelStatus = this.snapshot.model
         const unwatch = this.subscribe((s) => {

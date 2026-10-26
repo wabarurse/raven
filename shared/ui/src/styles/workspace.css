@@ -91,7 +91,7 @@
 .knowledge-graph-settings details>summary::before { content:'›'; color:#888; font-size:18px; font-weight:400; }
 .knowledge-graph-settings details[open]>summary::before { transform:rotate(90deg); }
 .knowledge-graph-settings input:not([type=checkbox]):not([type=range]):not([type=color]),.knowledge-graph-settings select { background:#303030; font-size:12px; border:0; border-radius:5px; padding:7px 8px; outline-color:#a88bfa; color:#ccc; }
-.knowledge-graph-settings input[aria-label="Search graph"] { border-radius:20px!important; }
+.knowledge-graph-settings input[aria-label="search graph"] { border-radius:20px!important; }
 .knowledge-graph-toggle { display:flex; justify-content:space-between; align-items:center; min-height:32px; cursor:pointer; }
 .knowledge-switch { appearance:none; width:28px; height:15px; border-radius:10px; background:#444; position:relative; cursor:pointer; flex-shrink:0; }
 .knowledge-switch::after { content:''; display:block; width:11px; height:11px; background:white; border-radius:100%; position:absolute; left:2px; top:2px; transition:transform .12s; }

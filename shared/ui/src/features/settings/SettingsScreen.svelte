@@ -115,7 +115,7 @@
           </div>
         {/if}
         {#if connections.isError}
-          <p class="knowledge-setting-note is-error" role="alert">{errorMessage(connections.error, 'Could not load connections.')}</p>
+          <p class="knowledge-setting-note is-error" role="alert">{errorMessage(connections.error, 'could not load connections.')}</p>
           <button type="button" class="knowledge-button" onclick={() => connections.refetch()}>try again</button>
         {/if}
       {:else if section === 'ai'}
@@ -136,7 +136,7 @@
         <div class="knowledge-setting">
           <div class="knowledge-setting-info"><div class="knowledge-setting-description">now using {apiBaseUrl()}</div></div>
           <div class="knowledge-setting-control">
-            <button type="button" class="knowledge-button" disabled={testing} onclick={testServer}>{testing ? 'Testing…' : 'Test connection'}</button>
+            <button type="button" class="knowledge-button" disabled={testing} onclick={testServer}>{testing ? 'testing…' : 'test connection'}</button>
             <button type="button" class="knowledge-button" disabled={apiBaseUrlPinned() || apiBaseUrl() === BUILD_API_URL} onclick={() => saveServer(null)}>use default</button>
             <button type="button" class="knowledge-button is-cta" disabled={apiBaseUrlPinned()} onclick={() => saveServer(server)}>save</button>
           </div>

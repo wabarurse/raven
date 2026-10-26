@@ -11,7 +11,7 @@ export function openAttachment(target: AttachmentTarget, onClose?: () => void): 
   closePdf?.(); closeEmbedLightbox()
   if (target.kind === 'pdf') {
     const previous = document.activeElement as HTMLElement | null
-    const root = document.createElement('div'); root.className = 'cm-embed-lightbox attachment-dialog'; root.dataset.embedKind = 'pdf'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'PDF preview'); root.tabIndex = -1
+    const root = document.createElement('div'); root.className = 'cm-embed-lightbox attachment-dialog'; root.dataset.embedKind = 'pdf'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'pdf preview'); root.tabIndex = -1
     const header = document.createElement('div'); header.className = 'attachment-dialog-header'
     const title = document.createElement('span'); title.textContent = target.label
     const reader = createPdfReader(target, { expanded: true })
@@ -31,7 +31,7 @@ export function openAttachment(target: AttachmentTarget, onClose?: () => void): 
   }
   const media = target.kind === 'video' ? 'video' : 'image'
   let canceled = false, opened = false
-  const pending = document.createElement('div'); pending.className = 'attachment-image-loading-dialog'; pending.textContent = `Opening ${media}…`
+  const pending = document.createElement('div'); pending.className = 'attachment-image-loading-dialog'; pending.textContent = `opening ${media}…`
   document.body.append(pending)
   const close = () => { canceled = true; pending.remove(); if (opened) closeEmbedLightbox() }
   pending.append(button(`cancel opening ${media}`, 'cancel', close))

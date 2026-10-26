@@ -72,7 +72,7 @@ async function doPush(): Promise<boolean> {
             rel,
             f.mime_type,
           )
-        } else throw new Error('An attachment is missing from local storage. Its upload is still pending.')
+        } else throw new Error('an attachment is missing from local storage. its upload is still pending.')
       }
     }
 

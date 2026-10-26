@@ -142,7 +142,7 @@
   {#if layout === 'pane'}<PaneResizeHandle label="resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />{/if}
   {#if layout === 'full'}
     <div class="knowledge-file-tabs">
-      <span class="knowledge-pane-title mobile-pane-title">{section === 'trash' ? 'Trash' : section === 'bookmarks' ? 'Bookmarks' : section === 'search' ? 'Search' : 'Notes'}</span>
+      <span class="knowledge-pane-title mobile-pane-title">{section === 'trash' ? 'trash' : section === 'bookmarks' ? 'bookmarks' : section === 'search' ? 'search' : 'notes'}</span>
       {#if section === 'trash'}
         <button type="button" class="knowledge-icon" aria-label="back to files" onclick={() => (section = 'files')}><ArrowLeft size={17} /></button>
       {:else}
@@ -187,10 +187,10 @@
       {#if query}<button type="button" class="knowledge-search-clear" aria-label="clear search" onclick={() => { query = ''; searchInput?.focus() }}><X size={14} /></button>{/if}
     </div>
   {/if}
-  {#if layout === 'full' && (section === 'bookmarks' || section === 'trash')}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}
+  {#if layout === 'full' && (section === 'bookmarks' || section === 'trash')}<div class="knowledge-section-label">{section === 'trash' ? 'trash' : 'bookmarks'}</div>{/if}
   <div class="knowledge-file-scroll">
     {#if grouped}{@render dateGroups()}{:else}{#each visible as result (result.note.id)}{@render row(result)}{/each}{/if}
-    {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'No notes match that search.' : 'Type to search your notes.') : section === 'bookmarks' ? 'Bookmark a note to see it here.' : section === 'trash' ? 'Nothing in Trash.' : 'No notes yet. Tap + to write one.'}</p>{/if}
+    {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'no notes match that search.' : 'type to search your notes.') : section === 'bookmarks' ? 'bookmark a note to see it here.' : section === 'trash' ? 'nothing in trash.' : 'no notes yet. tap + to write one.'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
   <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact /></div>
