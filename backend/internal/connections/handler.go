@@ -102,10 +102,10 @@ func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) error {
 const googleConnectedDeepLink = "twozero://connected/google"
 
 const callbackSuccessHTML = `<!DOCTYPE html>
-<html><head><title>Connected</title></head>
+<html><head><title>connected</title></head>
 <body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
-<h2>Google connected</h2>
-<p>You can close this tab and return to raven.</p>
+<h2>google connected</h2>
+<p>you can close this tab and return to raven.</p>
 <script>
 // Redirect back to the desktop app; if the twozero:// scheme is not handled
 // the browser stays here and the text above tells the user what to do.
@@ -114,8 +114,8 @@ try { window.location.replace('` + googleConnectedDeepLink + `'); } catch (e) {}
 </body></html>`
 
 const callbackErrorHTML = `<!DOCTYPE html>
-<html><head><title>Connection failed</title></head>
+<html><head><title>connection failed</title></head>
 <body style="font-family: system-ui; text-align: center; padding-top: 4rem;">
-<h2>Connection failed</h2>
-<p>Something went wrong connecting your Google account. Close this tab and try again from raven.</p>
+<h2>connection failed</h2>
+<p>something went wrong connecting your google account. close this tab and try again from raven.</p>
 </body></html>`

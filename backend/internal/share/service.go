@@ -118,7 +118,7 @@ func renderNotePage(documents []Document, id, base string) string {
 	content := stripFrontmatter(note.Content)
 	body := r.render(content, note.ID, []string{note.ID})
 	if strings.TrimSpace(body) == "" {
-		body = `<p class="share-empty">This note is empty.</p>`
+		body = `<p class="share-empty">this note is empty.</p>`
 	}
 
 	title := note.Title
@@ -135,7 +135,7 @@ func renderNotePage(documents []Document, id, base string) string {
 	page.WriteString(`<meta name="robots" content="noindex, nofollow" />`)
 	page.WriteString("<title>" + escape(note.Title) + "</title>")
 	page.WriteString("<style>" + pageCSS + "</style>\n</head>\n<body>\n")
-	page.WriteString(`<div class="share-navigation"><span class="share-badge">Read-only</span><span class="share-breadcrumb">`)
+	page.WriteString(`<div class="share-navigation"><span class="share-badge">read-only</span><span class="share-breadcrumb">`)
 	if folder != "" {
 		page.WriteString("<span>" + escape(folder) + " / </span>")
 	}

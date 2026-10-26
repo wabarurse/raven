@@ -40,9 +40,9 @@ func renderGraphPage(documents []Document) string {
 		payload = []byte(`{"notes":0,"missing":0,"edges":[]}`)
 	}
 	return renderGraphShell(graphShell{
-		title:      "Graph",
-		breadcrumb: "Graph view",
-		note:       "Names are hidden — this is the shape of the notes and the links between them.",
+		title:      "graph",
+		breadcrumb: "graph view",
+		note:       "names are hidden — this is the shape of the notes and the links between them.",
 		payload:    payload,
 	})
 }
@@ -55,14 +55,14 @@ func renderSubgraphPage(documents []Document, focusID string, depth int) string 
 	if !ok || err != nil {
 		payload = []byte(`{"focus":0,"depth":1,"nodes":[],"edges":[]}`)
 	}
-	title := "Graph"
+	title := "graph"
 	if focus := newIndex(documents).byID[focusID]; focus != nil {
 		title = focus.Title
 	}
 	return renderGraphShell(graphShell{
-		title:      title + " · Graph",
-		breadcrumb: "Local graph · " + title,
-		note:       "Only public notes are named — a private note or an unresolved link is an unnamed dot. Click a name to open that note.",
+		title:      title + " · graph",
+		breadcrumb: "local graph · " + title,
+		note:       "only public notes are named — a private note or an unresolved link is an unnamed dot. click a name to open that note.",
 		payload:    payload,
 	})
 }
@@ -80,12 +80,12 @@ func renderGraphShell(shell graphShell) string {
 	page.WriteString(`<meta name="robots" content="noindex, nofollow" />`)
 	page.WriteString("<title>" + escape(shell.title) + "</title>")
 	page.WriteString("<style>" + pageCSS + graphCSS + "</style>\n</head>\n<body>\n")
-	page.WriteString(`<div class="share-navigation"><span class="share-badge">Read-only</span>` +
+	page.WriteString(`<div class="share-navigation"><span class="share-badge">read-only</span>` +
 		`<span class="share-breadcrumb">` + escape(shell.breadcrumb) + `</span>` +
-		`<button type="button" id="graph-recenter" class="graph-button">Recenter</button>` +
+		`<button type="button" id="graph-recenter" class="graph-button">recenter</button>` +
 		`<span class="share-badge">raven</span></div>`)
 	page.WriteString(`<div class="graph-canvas"><canvas id="graph"></canvas>` +
-		`<p class="graph-empty" id="graph-empty" hidden>No linked notes yet.</p>` +
+		`<p class="graph-empty" id="graph-empty" hidden>no linked notes yet.</p>` +
 		`<p class="graph-note">` + escape(shell.note) + `</p></div>`)
 	page.WriteString(`<footer class="share-status"><span id="graph-status"></span></footer>`)
 	// The payload is JSON built by encoding/json, so the only sequence that can

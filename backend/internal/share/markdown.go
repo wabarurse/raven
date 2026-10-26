@@ -392,19 +392,19 @@ func (r *renderer) renderEmbed(target, sourceID string, trail []string) string {
 	}
 	note, section := r.idx.resolve(target)
 	if note == nil {
-		return "<p>" + escape("Note not found or title is ambiguous.") + "</p>"
+		return "<p>" + escape("note not found or title is ambiguous.") + "</p>"
 	}
 	for _, id := range trail {
 		if id == note.ID {
-			return "<p>" + escape("Circular note embed: "+note.Title) + "</p>"
+			return "<p>" + escape("circular note embed: "+note.Title) + "</p>"
 		}
 	}
 	if len(trail) >= maxEmbedDepth {
-		return "<p>" + escape("Circular note embed: "+note.Title) + "</p>"
+		return "<p>" + escape("circular note embed: "+note.Title) + "</p>"
 	}
 	content, ok := r.idx.sectionContent(note, section)
 	if !ok {
-		return "<p>" + escape("Section not found.") + "</p>"
+		return "<p>" + escape("section not found.") + "</p>"
 	}
 	return `<section class="note-embed"><strong>` + escape(note.Title) + "</strong>" +
 		r.render(content, note.ID, append(append([]string{}, trail...), note.ID)) + "</section>"
