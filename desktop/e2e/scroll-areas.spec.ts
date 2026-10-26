@@ -65,7 +65,7 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
     // Created long ago, edited today: the modified sort files it under today, the created sort under its month.
     await window.sync.db.run("UPDATE notes SET created_at = ? WHERE id = 'd2'", [older])
   }, { yesterday: noon(1), older })
-  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^Syncing/)
+  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^syncing/)
   await app.reload()
 
   const files = page.getByRole('complementary', { name: 'note files' })

@@ -27,7 +27,7 @@ test('the navigation offers no Todos, Events or Habits', async () => {
 test('spotlight searches notes only and never mentions the removed entities', async () => {
   const { page } = app
   await page.keyboard.press('Meta+k')
-  const search = page.getByPlaceholder(/^Search notes/)
+  const search = page.getByPlaceholder(/^search notes/)
   await expect(search).toBeVisible()
   await expect(search).toHaveAttribute('placeholder', 'search notes and handwritten notes...')
   await search.fill('a')

@@ -49,7 +49,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await page.getByRole('button', { name: 'eraser', exact: true }).click()
   await page.getByRole('button', { name: 'red', exact: true }).click()
   // Stroke width is one stepper now, not three unlabelled dots: Medium → Thick.
-  await page.getByRole('button', { name: /^Stroke width/ }).click()
+  await page.getByRole('button', { name: /^stroke width/ }).click()
   await expect.poll(async () => (await app.canvas()).props).toMatchObject({ tool: 'eraser', color: '#E11D2E', strokeWidth: 10 })
   await app.canvasEmit('requestPenTool', {})
   await expect(page.getByRole('button', { name: 'pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -139,7 +139,7 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'lined' }).click()
   await manager.getByRole('button', { name: '+ add' }).click()
   await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'same as current' }).click()
-  await expect(manager.getByRole('button', { name: /^Page \d$/ })).toHaveCount(3)
+  await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(3)
   expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'lined', 'blank'])
 
   // Drag sideways across the first two thumbnails in Select mode, then tap the third.
@@ -163,7 +163,7 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   await expect(manager.getByText('3 selected')).toBeVisible()
   await manager.getByRole('button', { name: 'page 3' }).click()
   await manager.getByRole('button', { name: 'duplicate' }).click()
-  await expect(manager.getByRole('button', { name: /^Page \d$/ })).toHaveCount(5)
+  await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(5)
   expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'blank', 'lined', 'lined', 'blank'])
 
   await manager.getByRole('button', { name: 'select' }).click()
@@ -197,7 +197,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   await expect(page.getByRole('button', { name: 'From the iPad' })).toBeVisible()
   expect(hnoteRows(app, "SELECT dirty FROM hnotes WHERE id = 'server-hnote'")).toEqual([{ dirty: 0 }])
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
   await page.getByRole('button', { name: '+ new', exact: true }).click()
   const [hnote] = hnoteRows<{ id: string }>(app, "SELECT id FROM hnotes WHERE id != 'server-hnote'")
@@ -215,7 +215,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   ])
   expect(JSON.parse(calls.at(-1)!.body).hnotes.map((h: { id: string }) => h.id).sort()).toEqual([hnote.id, 'server-hnote'].sort())
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
-  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^Synced/)
+  await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
   // Long-press a row → Delete → confirm.
   await page.locator('.knowledge-file-row:has-text("From the iPad")').evaluate(async (row) => {

@@ -56,14 +56,14 @@ test('pull the list down to sync, and the footer says when it last succeeded', a
   const { page } = app
   await seedNotes(app, [['n1', 'Anything', 'body']])
   const footer = page.locator('.knowledge-vault [role=status]')
-  await expect(footer).toHaveText(/^Synced/)
+  await expect(footer).toHaveText(/^synced/)
 
   const before = app.api.calls.filter((c) => c.url.startsWith('/api/sync/pull')).length
   await drag(page, '.knowledge-file-scroll', 195, 200, 0, 120)
   await expect
     .poll(() => app.api.calls.filter((c) => c.url.startsWith('/api/sync/pull')).length)
     .toBeGreaterThan(before)
-  await expect(footer).toHaveText(/^Synced · /)
+  await expect(footer).toHaveText(/^synced · /)
   expect(app.errors).toEqual([])
 })
 

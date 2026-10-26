@@ -23,7 +23,7 @@ test('a flat list, sorting and the trash', async () => {
   await page.evaluate(async () => window.sync.db.run("UPDATE notes SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = 'e1'"))
   // Don't reload on top of the launch sync: the in-flight request would be
   // torn down with the page and surface as an unhandled rejection.
-  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^Syncing/)
+  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^syncing/)
   await app.reload()
   await expect.poll(async () => (await titles())[0]).toBe('Zeta')
   await files.getByRole('button', { name: 'change sort order' }).click()

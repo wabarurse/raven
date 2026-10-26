@@ -59,7 +59,7 @@ it('scopes heading suggestions after # to that note, including local headings an
   const missing = mount('[[Project notes#Absent')
   expect(source(new CompletionContext(missing.state, missing.state.doc.length, false))?.options).toEqual([])
   const plain = mount('[[Project')
-  expect(source(new CompletionContext(plain.state, plain.state.doc.length, false))?.options.map(option => option.label)).toEqual(['Project notes', 'Create new note: Project'])
+  expect(source(new CompletionContext(plain.state, plain.state.doc.length, false))?.options.map(option => option.label)).toEqual(['Project notes', 'create new note: Project'])
   const view = mount('[[Project notes#Det]]', 19)
   const result = source(new CompletionContext(view.state, 19, false))!
   const option = result.options[0]
