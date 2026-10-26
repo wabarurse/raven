@@ -47,7 +47,7 @@ export async function shareAttachment(target: AttachmentTarget): Promise<void> {
   // The download starts asynchronously after the click; keep the URL alive until then.
   setTimeout(resource.release, 1000)
 }
-export const attachmentMessage = (error: unknown) => error instanceof Error ? error.message : 'Attachment unavailable. Retry when connected.'
+export const attachmentMessage = (error: unknown) => error instanceof Error ? error.message : 'attachment unavailable. retry when connected.'
 
 export function button(label: string, text: string, action: () => void): HTMLButtonElement {
   const element = document.createElement('button')

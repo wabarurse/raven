@@ -152,7 +152,7 @@ class TaskCheckboxWidget extends WidgetType {
     box.type = 'checkbox'
     box.checked = this.checked
     box.className = 'cm-task-checkbox'
-    box.setAttribute('aria-label', this.checked ? 'Completed task' : 'Incomplete task')
+    box.setAttribute('aria-label', this.checked ? 'completed task' : 'incomplete task')
     box.dataset.taskFrom = String(this.from)
     box.dataset.taskTo = String(this.to)
     box.dataset.taskChecked = String(this.checked)

@@ -18,7 +18,7 @@
   import RefineKeySetting from './RefineKeySetting.svelte'
 
   type Section = 'server' | 'connections' | 'ai'
-  const SECTIONS = [['server', Server, 'Server'], ['connections', Link2, 'Connections'], ...(refineManager() ? [['ai', Sparkles, 'Refine'] as const] : [])] as const
+  const SECTIONS = [['server', Server, 'server'], ['connections', Link2, 'connections'], ...(refineManager() ? [['ai', Sparkles, 'refine'] as const] : [])] as const
   let section = $state<Section>('connections')
 
   let wait = $state<ConnectionWait | null>(null)
@@ -52,9 +52,9 @@
     try {
       const url = parseServerUrl(server)
       const res = await fetch(url + '/health')
-      serverNote = res.ok ? { text: 'Connected — the server answered.' } : { text: `The server answered ${res.status}.`, error: true }
+      serverNote = res.ok ? { text: 'connected — the server answered.' } : { text: `the server answered ${res.status}.`, error: true }
     } catch (error) {
-      serverNote = { text: error instanceof TypeError && !/URL/.test(error.message) ? 'Could not reach that server.' : errorMessage(error, 'Could not reach that server.'), error: true }
+      serverNote = { text: error instanceof TypeError && !/URL/.test(error.message) ? 'could not reach that server.' : errorMessage(error, 'could not reach that server.'), error: true }
     } finally {
       testing = false
     }
@@ -66,14 +66,14 @@
       // The sync engine is configured once at startup; restart the renderer.
       window.location.reload()
     } catch (error) {
-      serverNote = { text: errorMessage(error, 'Enter a full address, e.g. https://api.example.com'), error: true }
+      serverNote = { text: errorMessage(error, 'enter a full address, e.g. https://api.example.com'), error: true }
     }
   }
 </script>
 
 <div class="knowledge-workspace knowledge-theme-dark">
-  <aside class="knowledge-files" aria-label="Settings sections">
-    <div class="knowledge-file-tabs" data-tauri-drag-region><span class="knowledge-pane-title" data-tauri-drag-region>Settings</span></div>
+  <aside class="knowledge-files" aria-label="settings sections">
+    <div class="knowledge-file-tabs" data-tauri-drag-region><span class="knowledge-pane-title" data-tauri-drag-region>settings</span></div>
     <div class="knowledge-file-scroll">
       {#each SECTIONS as [id, Icon, label] (id)}
         <div class="knowledge-file-row {section === id ? 'is-selected' : ''}" style="padding-left: 12px">
@@ -85,60 +85,60 @@
   </aside>
   <div class="knowledge-main">
     <div class="knowledge-tab-bar" data-tauri-drag-region>
-      <div class="knowledge-tabs" role="tablist" aria-label="Settings">
-        <div class="knowledge-tab is-active"><button type="button" role="tab" aria-selected="true"><span>Settings</span></button></div>
+      <div class="knowledge-tabs" role="tablist" aria-label="settings">
+        <div class="knowledge-tab is-active"><button type="button" role="tab" aria-selected="true"><span>settings</span></button></div>
       </div>
       <div class="knowledge-tab-space" data-tauri-drag-region></div>
     </div>
     <div class="knowledge-settings">
       {#if section === 'connections'}
-        <h1>Settings</h1>
-        <h2>Connections</h2>
+        <h1>settings</h1>
+        <h2>connections</h2>
         <div class="knowledge-setting">
           <div class="knowledge-setting-info">
-            <div class="knowledge-setting-name">Google</div>
-            <div class="knowledge-setting-description">Calendar + Tasks sync</div>
+            <div class="knowledge-setting-name">google</div>
+            <div class="knowledge-setting-description">calendar + tasks sync</div>
           </div>
           <div class="knowledge-setting-control">
             {#if google}
-              <button type="button" class="knowledge-button is-warning" onclick={() => deleteConnection.mutate(google.id)}>Disconnect</button>
+              <button type="button" class="knowledge-button is-warning" onclick={() => deleteConnection.mutate(google.id)}>disconnect</button>
             {:else}
-              <button type="button" class="knowledge-button is-cta" onclick={connectGoogle}>Connect</button>
+              <button type="button" class="knowledge-button is-cta" onclick={connectGoogle}>connect</button>
             {/if}
           </div>
         </div>
-        {#if !google && wait}<p class="knowledge-setting-note" role="status">Waiting for you to finish signing in with Google in your browser…</p>{/if}
+        {#if !google && wait}<p class="knowledge-setting-note" role="status">waiting for you to finish signing in with google in your browser…</p>{/if}
         {#if google}
           <div class="knowledge-setting-note">
-            <p>Connected as {google.displayName ?? 'unknown account'}</p>
-            <p>Scopes: {google.scopes.join(', ')}</p>
+            <p>connected as {google.displayName ?? 'unknown account'}</p>
+            <p>scopes: {google.scopes.join(', ')}</p>
           </div>
         {/if}
         {#if connections.isError}
           <p class="knowledge-setting-note is-error" role="alert">{errorMessage(connections.error, 'Could not load connections.')}</p>
-          <button type="button" class="knowledge-button" onclick={() => connections.refetch()}>Try again</button>
+          <button type="button" class="knowledge-button" onclick={() => connections.refetch()}>try again</button>
         {/if}
       {:else if section === 'ai'}
-        <h1>Settings</h1>
+        <h1>settings</h1>
         <RefineKeySetting />
       {:else}
-        <h1>Settings</h1>
-        <h2>Server</h2>
+        <h1>settings</h1>
+        <h2>server</h2>
         <div class="knowledge-setting">
           <div class="knowledge-setting-info">
             <div class="knowledge-setting-name">raven server</div>
-            <div class="knowledge-setting-description">Notes sync with this address. The default comes from the build ({BUILD_API_URL}); a change applies to this device and restarts the app.</div>
+            <div class="knowledge-setting-description">notes sync with this address. the default comes from the build ({BUILD_API_URL}); a change applies to this device and restarts the app.</div>
           </div>
           <div class="knowledge-setting-control">
-            <input type="url" aria-label="Server address" bind:value={server} disabled={apiBaseUrlPinned()} spellcheck="false" />
+            <input type="url" aria-label="server address" bind:value={server} disabled={apiBaseUrlPinned()} spellcheck="false" />
           </div>
         </div>
         <div class="knowledge-setting">
-          <div class="knowledge-setting-info"><div class="knowledge-setting-description">Now using {apiBaseUrl()}</div></div>
+          <div class="knowledge-setting-info"><div class="knowledge-setting-description">now using {apiBaseUrl()}</div></div>
           <div class="knowledge-setting-control">
             <button type="button" class="knowledge-button" disabled={testing} onclick={testServer}>{testing ? 'Testing…' : 'Test connection'}</button>
-            <button type="button" class="knowledge-button" disabled={apiBaseUrlPinned() || apiBaseUrl() === BUILD_API_URL} onclick={() => saveServer(null)}>Use default</button>
-            <button type="button" class="knowledge-button is-cta" disabled={apiBaseUrlPinned()} onclick={() => saveServer(server)}>Save</button>
+            <button type="button" class="knowledge-button" disabled={apiBaseUrlPinned() || apiBaseUrl() === BUILD_API_URL} onclick={() => saveServer(null)}>use default</button>
+            <button type="button" class="knowledge-button is-cta" disabled={apiBaseUrlPinned()} onclick={() => saveServer(server)}>save</button>
           </div>
         </div>
         {#if serverNote}<p class="knowledge-setting-note {serverNote.error ? 'is-error' : ''}" role={serverNote.error ? 'alert' : 'status'}>{serverNote.text}</p>{/if}

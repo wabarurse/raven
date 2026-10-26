@@ -9,8 +9,8 @@ class InlineTitle extends WidgetType {
     element.className = 'notes-inline-title'
     const input = document.createElement('input')
     input.className = 'knowledge-note-title'
-    input.setAttribute('aria-label', 'Note title')
-    input.placeholder = 'Note title'
+    input.setAttribute('aria-label', 'note title')
+    input.placeholder = 'note title'
     input.value = this.title
     input.addEventListener('blur', () => this.rename(input.value))
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur() } })

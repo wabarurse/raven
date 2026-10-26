@@ -167,7 +167,7 @@ export class Mutation<A extends unknown[], R> {
   mutate = (...args: A): void => { void this.run(...args).catch(() => {}) }
 }
 
-export function errorMessage(error: unknown, fallback = 'Something went wrong'): string {
+export function errorMessage(error: unknown, fallback = 'something went wrong'): string {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message
   return fallback
 }

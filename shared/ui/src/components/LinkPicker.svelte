@@ -36,24 +36,24 @@
 </script>
 
 <div class="knowledge-quick-backdrop" role="presentation" onmousedown={onclose}>
-  <div class="knowledge-quick" role="dialog" aria-label="Link picker" tabindex="-1" onmousedown={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') onclose() }}>
+  <div class="knowledge-quick" role="dialog" aria-label="link picker" tabindex="-1" onmousedown={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') onclose() }}>
     <div class="knowledge-quick-input">
-      <input bind:this={input} bind:value={query} aria-label="Search entities to link" placeholder="Search notes and handwritten notes..." />
+      <input bind:this={input} bind:value={query} aria-label="search entities to link" placeholder="search notes and handwritten notes..." />
     </div>
     {#if (existing.data ?? []).length > 0}
-      <div class="knowledge-quick-section">Linked</div>
+      <div class="knowledge-quick-section">linked</div>
       {#each existing.data ?? [] as link (link.id)}
         {@const o = other(link)}
         <div class="knowledge-quick-linked">
           <span>{labelFor(searchable, o.type, o.id)}</span>
-          <button type="button" class="knowledge-icon" onclick={() => deleteLink.mutate(link.id)} title="Remove link" aria-label="Remove link">×</button>
+          <button type="button" class="knowledge-icon" onclick={() => deleteLink.mutate(link.id)} title="remove link" aria-label="remove link">×</button>
         </div>
       {/each}
-      <div class="knowledge-quick-section">Add a link</div>
+      <div class="knowledge-quick-section">add a link</div>
     {/if}
     <div class="knowledge-quick-results">
       {#if results.length === 0}
-        <p class="knowledge-quick-empty">No matches</p>
+        <p class="knowledge-quick-empty">no matches</p>
       {:else}
         {#each results as r (r.type + '-' + r.id)}
           <button type="button" class="knowledge-quick-row" onclick={() => pick(r.type, r.id)}><span>{r.label}</span><span class="knowledge-quick-kind">{r.type}</span></button>

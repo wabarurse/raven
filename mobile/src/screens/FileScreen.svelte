@@ -69,20 +69,20 @@
 <div class="mobile-screen mobile-safe-top mobile-file">
   <div bind:this={chrome}>
     <header class="mobile-header is-sticky">
-      <button type="button" class="mobile-text-button" aria-label="Back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => nav.back()}><ChevronLeft size={20} />Notes</button>
+      <button type="button" class="mobile-text-button" aria-label="back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => nav.back()}><ChevronLeft size={20} />notes</button>
       <span class="mobile-header-title">{file?.name ?? 'Attachment'}</span>
-      <button type="button" class="mobile-text-button" aria-label="Rename attachment" onclick={() => { name = file?.name ?? ''; editing = true }}>Rename</button>
+      <button type="button" class="mobile-text-button" aria-label="rename attachment" onclick={() => { name = file?.name ?? ''; editing = true }}>rename</button>
     </header>
     {#if editing}
       <form class="mobile-rename" onsubmit={(e) => { e.preventDefault(); void save() }}>
-        <input aria-label="Attachment name" bind:value={name} />
-        <button type="button" class="mobile-text-button" onclick={() => (editing = false)}>Cancel</button>
-        <button type="submit" class="mobile-text-button">Save</button>
+        <input aria-label="attachment name" bind:value={name} />
+        <button type="button" class="mobile-text-button" onclick={() => (editing = false)}>cancel</button>
+        <button type="submit" class="mobile-text-button">save</button>
       </form>
     {/if}
-    {#if error}<button type="button" class="mobile-error" onclick={() => { error = ''; attempt++ }}>{error} Tap to retry.</button>{/if}
+    {#if error}<button type="button" class="mobile-error" onclick={() => { error = ''; attempt++ }}>{error} tap to retry.</button>{/if}
   </div>
   <div class="mobile-center">
-    {#if files.isLoading}<p>Opening attachment…</p>{:else if !file}<p>This attachment is unavailable. Sync and retry.</p>{/if}
+    {#if files.isLoading}<p>opening attachment…</p>{:else if !file}<p>this attachment is unavailable. sync and retry.</p>{/if}
   </div>
 </div>

@@ -278,16 +278,16 @@
   }
 </script>
 
-<input bind:this={pdfInput} type="file" aria-label="Choose a PDF to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
-<input bind:this={imageInput} type="file" aria-label="Choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
+<input bind:this={pdfInput} type="file" aria-label="choose a pdf to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
+<input bind:this={imageInput} type="file" aria-label="choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
 
 <div class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
-    <button type="button" class="mobile-text-button" aria-label="Back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />Handwritten</button>
+    <button type="button" class="mobile-text-button" aria-label="back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />handwritten</button>
     {#if editingTitle}
-      <input bind:this={titleInput} class="mobile-title-input" aria-label="Notebook title" placeholder="Untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
+      <input bind:this={titleInput} class="mobile-title-input" aria-label="notebook title" placeholder="untitled" bind:value={titleDraft} onblur={commitTitle} onkeydown={(e) => { if (e.key === 'Enter') commitTitle() }} />
     {:else}
-      <button type="button" class="mobile-header-title" aria-label="Rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
+      <button type="button" class="mobile-header-title" aria-label="rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
     {/if}
     <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving.size ? 'Saving…' : 'Saved'}</span>
   </header>
@@ -307,12 +307,12 @@
         <span style="width: {stroke.value + 4}px; height: {stroke.value + 4}px"></span><small>{stroke.label[0]}</small>
       </button>
       <span class="mobile-grow"></span>
-      <button type="button" class="mobile-tool" aria-label="Undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
-      <button type="button" class="mobile-tool" aria-label="Redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
       {#if pageCount}
         <button type="button" class="mobile-page-indicator" aria-label={'Page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
       {/if}
-      <button type="button" class="mobile-tool" aria-label="More notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
+      <button type="button" class="mobile-tool" aria-label="more notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">

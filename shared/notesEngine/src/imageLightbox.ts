@@ -53,7 +53,7 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   root.dataset.embedKind = target.kind
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-modal', 'true')
-  root.setAttribute('aria-label', target.kind === 'pdf' ? 'PDF preview' : target.kind === 'video' ? 'Video preview' : 'Image preview')
+  root.setAttribute('aria-label', target.kind === 'pdf' ? 'pdf preview' : target.kind === 'video' ? 'video preview' : 'image preview')
   root.tabIndex = -1
   root.style.cssText =
     'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.92);display:flex;' +
@@ -71,11 +71,11 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   } else if (content instanceof HTMLVideoElement) {
     content.className = 'cm-embed-lightbox-video'
     content.controls = true; content.playsInline = true; content.preload = 'metadata'
-    content.setAttribute('aria-label', target.label || 'Video')
+    content.setAttribute('aria-label', target.label || 'video')
     content.style.cssText = 'width:92vw;height:80vh;object-fit:contain;'
   } else {
     content.className = 'cm-embed-lightbox-frame'
-    content.title = target.label || 'PDF preview'
+    content.title = target.label || 'pdf preview'
     content.style.cssText =
       'width:92vw;height:88vh;border:none;background:#fff;border-radius:6px;transform-origin:center center;'
   }
@@ -126,13 +126,13 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
   }
 
   if (target.kind !== 'video') {
-    button('cm-embed-lightbox-zoom-out', '−', 'Zoom out', () => zoomBy(1 / ZOOM_STEP))
+    button('cm-embed-lightbox-zoom-out', '−', 'zoom out', () => zoomBy(1 / ZOOM_STEP))
     bar.appendChild(zoomLabel)
-    button('cm-embed-lightbox-zoom-in', '+', 'Zoom in', () => zoomBy(ZOOM_STEP))
-    button('cm-embed-lightbox-zoom-reset', '1:1', 'Reset zoom', reset)
+    button('cm-embed-lightbox-zoom-in', '+', 'zoom in', () => zoomBy(ZOOM_STEP))
+    button('cm-embed-lightbox-zoom-reset', '1:1', 'reset zoom', reset)
   }
-  if (target.share) button('cm-embed-lightbox-share', '↗', 'Save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
-  button('cm-embed-lightbox-close', '✕', 'Close preview', () => close())
+  if (target.share) button('cm-embed-lightbox-share', '↗', 'save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'Share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
+  button('cm-embed-lightbox-close', '✕', 'close preview', () => close())
   root.appendChild(bar)
 
   if (target.label) {

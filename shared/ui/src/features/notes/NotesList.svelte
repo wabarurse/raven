@@ -36,7 +36,7 @@
   } = $props()
 
   type Section = 'files' | 'search' | 'bookmarks' | 'trash'
-  const SORTS = [['title', 'File name (A to Z)'], ['updated', 'Modified time (new to old)'], ['created', 'Created time (new to old)']] as const
+  const SORTS = [['title', 'file name (a to z)'], ['updated', 'modified time (new to old)'], ['created', 'created time (new to old)']] as const
 
   let section = $state<Section>('files')
   let query = $state('')
@@ -71,7 +71,7 @@
   const groups = $derived(grouped ? groupByDate(visible, (r) => (sort === 'created' ? byId.get(r.note.id)!.createdAt : byId.get(r.note.id)!.updatedAt)) : [])
 
   function newNote() {
-    createNote.run({}).then((note) => (oncreate ?? onselect)(note.id), () => (error = 'Could not create note.'))
+    createNote.run({}).then((note) => (oncreate ?? onselect)(note.id), () => (error = 'could not create note.'))
   }
 
   function toggleGroup(key: string) {
@@ -81,9 +81,9 @@
     collapsed = next
   }
 
-  const TABS = [['files', Files, 'Files'], ['search', Search, 'Search notes'], ['bookmarks', Bookmark, 'Bookmarks']] as const
+  const TABS = [['files', Files, 'files'], ['search', Search, 'search notes'], ['bookmarks', Bookmark, 'bookmarks']] as const
   // The desktop pane's places, as words: Trash is one of them, not a footer button.
-  const PLACES = [['files', 'Notes'], ['bookmarks', 'Bookmarks'], ['trash', 'Trash']] as const
+  const PLACES = [['files', 'notes'], ['bookmarks', 'bookmarks'], ['trash', 'trash']] as const
   const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
   /** Split a snippet around the search term so the match can be emphasised. */
@@ -112,15 +112,15 @@
       {#if note.isBookmarked}<Bookmark size={11} fill="currentColor" />{/if}<span>{note.title}</span>
       {#if section === 'search' && query}<small>{#each highlight(result.excerpt, query) as part, i (i)}{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</small>{/if}
     </button>
-    {#if note.isPublic}<span class="knowledge-file-public" role="img" aria-label="Public" title="Public"><Globe size={12} aria-hidden="true" /></span>{/if}
+    {#if note.isPublic}<span class="knowledge-file-public" role="img" aria-label="public" title="public"><Globe size={12} aria-hidden="true" /></span>{/if}
     {#if layout === 'full' && section !== 'trash'}<span class="knowledge-file-meta">{shortDate(note.updatedAt)}</span>{/if}
     {#if section === 'trash'}
-      <button type="button" aria-label={'Restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
-      <button type="button" aria-label={'Delete forever ' + note.title} class="knowledge-icon" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={14} /></button>
+      <button type="button" aria-label={'restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
+      <button type="button" aria-label={'delete forever ' + note.title} class="knowledge-icon" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={14} /></button>
     {:else}
       <RowActions name={note.title} actions={[
-        { label: note.isBookmarked ? 'Remove bookmark' : 'Bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
-        { label: 'Move to trash', icon: Trash2, destructive: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
+        { label: note.isBookmarked ? 'remove bookmark' : 'bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
+        { label: 'move to trash', icon: Trash2, destructive: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
       ]} />
     {/if}
   </div>
@@ -138,13 +138,13 @@
   {/each}
 {/snippet}
 
-<aside class="knowledge-files" class:is-full={layout === 'full'} aria-label="Note files" style={layout === 'full' ? undefined : `width: ${width}px`}>
-  {#if layout === 'pane'}<PaneResizeHandle label="Resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />{/if}
+<aside class="knowledge-files" class:is-full={layout === 'full'} aria-label="note files" style={layout === 'full' ? undefined : `width: ${width}px`}>
+  {#if layout === 'pane'}<PaneResizeHandle label="resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />{/if}
   {#if layout === 'full'}
     <div class="knowledge-file-tabs">
       <span class="knowledge-pane-title mobile-pane-title">{section === 'trash' ? 'Trash' : section === 'bookmarks' ? 'Bookmarks' : section === 'search' ? 'Search' : 'Notes'}</span>
       {#if section === 'trash'}
-        <button type="button" class="knowledge-icon" aria-label="Back to files" onclick={() => (section = 'files')}><ArrowLeft size={17} /></button>
+        <button type="button" class="knowledge-icon" aria-label="back to files" onclick={() => (section = 'files')}><ArrowLeft size={17} /></button>
       {:else}
         {#each TABS as [id, Icon, label] (id)}
           <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
@@ -152,9 +152,9 @@
       {/if}
       <span class="knowledge-tab-space"></span>
       {#if section === 'files'}
-      <button type="button" class="knowledge-icon" aria-label={'Trash (' + (trashed.data?.length ?? 0) + ')'} title="Trash" onclick={() => (section = 'trash')}><Trash2 size={17} /></button>
-      <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
-      <Menu label="Change sort order" class="knowledge-icon" contentClass="knowledge-sort-menu">
+      <button type="button" class="knowledge-icon" aria-label={'trash (' + (trashed.data?.length ?? 0) + ')'} title="trash" onclick={() => (section = 'trash')}><Trash2 size={17} /></button>
+      <button type="button" class="knowledge-icon" aria-label="+ new" title="new note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
+      <Menu label="change sort order" class="knowledge-icon" contentClass="knowledge-sort-menu">
         {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
         {#each SORTS as [value, label] (value)}
           <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
@@ -164,14 +164,14 @@
     </div>
   {:else}
   <div class="knowledge-file-strip" data-tauri-drag-region>
-    <button type="button" class="knowledge-icon" aria-label="+ New" title="New note" disabled={createNote.pending} onclick={newNote}><SquarePen size={17} /></button>
+    <button type="button" class="knowledge-icon" aria-label="+ new" title="new note" disabled={createNote.pending} onclick={newNote}><SquarePen size={17} /></button>
   </div>
-  <div class="knowledge-file-places" role="tablist" aria-label="Show">
+  <div class="knowledge-file-places" role="tablist" aria-label="show">
     {#each PLACES as [id, label] (id)}
       <button type="button" role="tab" aria-selected={section === id} onclick={() => (section = id)}>{label}</button>
     {/each}
     <span class="knowledge-tab-space"></span>
-    <Menu label="Change sort order" class="knowledge-icon">
+    <Menu label="change sort order" class="knowledge-icon">
       {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
       {#each SORTS as [value, label] (value)}
         <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
@@ -182,9 +182,9 @@
   {#if section === 'search'}
     <div class="knowledge-search">
       <Search size={15} />
-      <input bind:this={searchInput} aria-label="Search notes" placeholder="Search notes" bind:value={query}
+      <input bind:this={searchInput} aria-label="search notes" placeholder="search notes" bind:value={query}
         type="search" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search" />
-      {#if query}<button type="button" class="knowledge-search-clear" aria-label="Clear search" onclick={() => { query = ''; searchInput?.focus() }}><X size={14} /></button>{/if}
+      {#if query}<button type="button" class="knowledge-search-clear" aria-label="clear search" onclick={() => { query = ''; searchInput?.focus() }}><X size={14} /></button>{/if}
     </div>
   {/if}
   {#if layout === 'full' && (section === 'bookmarks' || section === 'trash')}<div class="knowledge-section-label">{section === 'trash' ? 'Trash' : 'Bookmarks'}</div>{/if}

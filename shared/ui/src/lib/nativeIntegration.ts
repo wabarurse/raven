@@ -32,7 +32,7 @@ export function installNativeIntegration(bridge: Bridge): void {
     share: async (target) => {
       const data = await attachmentBytes(target)
       const result = await bridge.saveFile(new Uint8Array(data.bytes), data.name, data.mime)
-      if (result.ok) toast.success('Saved ' + data.name)
+      if (result.ok) toast.success('saved ' + data.name)
     },
     copy: (text) => bridge.copyText(text),
   })
@@ -41,7 +41,7 @@ export function installNativeIntegration(bridge: Bridge): void {
     const image = (event.target as HTMLElement | null)?.closest?.('img')
     if (!image) return
     event.preventDefault()
-    void bridge.contextMenu([{ text: 'Copy Image', enabled: image.complete && image.naturalWidth > 0, action: () => void copyImage(bridge, image) }])
+    void bridge.contextMenu([{ text: 'copy image', enabled: image.complete && image.naturalWidth > 0, action: () => void copyImage(bridge, image) }])
   })
 }
 
@@ -51,7 +51,7 @@ export async function imagePng(image: HTMLImageElement): Promise<Uint8Array> {
   canvas.height = image.naturalHeight
   canvas.getContext('2d')!.drawImage(image, 0, 0)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-  if (!blob) throw new Error('Could not read the image')
+  if (!blob) throw new Error('could not read the image')
   return new Uint8Array(await blob.arrayBuffer())
 }
 
@@ -59,6 +59,6 @@ async function copyImage(bridge: Bridge, image: HTMLImageElement): Promise<void>
   try {
     await bridge.copyImage(await imagePng(image))
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Could not copy the image')
+    toast.error(error instanceof Error ? error.message : 'could not copy the image')
   }
 }

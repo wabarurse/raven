@@ -27,7 +27,7 @@ export function apiBaseUrlPinned(): boolean {
 /** Normalise a typed server address to an origin, or throw a readable error. */
 export function parseServerUrl(input: string): string {
   const url = new URL(input.trim())
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Use an http:// or https:// address.')
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('use an http:// or https:// address.')
   return url.origin
 }
 

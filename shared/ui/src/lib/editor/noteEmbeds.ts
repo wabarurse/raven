@@ -11,7 +11,7 @@ class NoteEmbed extends WidgetType {
     root.className = 'notes-transclusion'
     const result = embeddedContent(this.index, this.sourceId, this.target)
     if (!result.note || this.trail.includes(result.note.id) || this.trail.length >= 4) {
-      root.textContent = result.note ? 'Circular note embed: ' + result.note.title : result.content
+      root.textContent = result.note ? 'circular note embed: ' + result.note.title : result.content
       return root
     }
     const header = document.createElement('button'); header.className = 'notes-transclusion-title'; header.textContent = result.note.title

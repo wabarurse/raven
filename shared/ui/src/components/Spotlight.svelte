@@ -6,7 +6,7 @@
   import { searchableGroups, useHnotes, useNotes } from '../lib/data.svelte'
   import type { EntityType } from '@notes-engine/types'
 
-  const TYPE_LABEL: Partial<Record<EntityType, string>> = { note: 'Note', hnote: 'Handwritten' }
+  const TYPE_LABEL: Partial<Record<EntityType, string>> = { note: 'note', hnote: 'handwritten' }
   const notes = useNotes()
   const hnotes = useHnotes()
   let query = $state('')
@@ -35,13 +35,13 @@
 </script>
 
 <div class="knowledge-quick-backdrop" role="presentation" onmousedown={() => (app.spotlightOpen = false)}>
-  <div class="knowledge-quick" role="dialog" aria-label="Spotlight" tabindex="-1" onmousedown={(e) => e.stopPropagation()}>
+  <div class="knowledge-quick" role="dialog" aria-label="spotlight" tabindex="-1" onmousedown={(e) => e.stopPropagation()}>
     <div class="knowledge-quick-input">
-      <input bind:this={input} bind:value={query} {onkeydown} aria-label="Search everything" placeholder="Search notes and handwritten notes..." />
+      <input bind:this={input} bind:value={query} {onkeydown} aria-label="search everything" placeholder="search notes and handwritten notes..." />
     </div>
     <div bind:this={list} class="knowledge-quick-results">
       {#if results.length === 0}
-        <p class="knowledge-quick-empty">No matches</p>
+        <p class="knowledge-quick-empty">no matches</p>
       {:else}
         {#each results as r, i (r.type + '-' + r.id)}
           <button type="button" data-index={i} data-active={i === activeIndex} class="knowledge-quick-row {i === activeIndex ? 'is-active' : ''}" onclick={() => app.openEntity(r.type, r.id)} onmousemove={() => (activeIndex = i)}>

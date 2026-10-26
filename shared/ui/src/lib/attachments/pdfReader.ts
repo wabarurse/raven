@@ -10,7 +10,7 @@ export function pdfPosition(src: string): Position { return positions.get(src.sp
 type Options = { expanded?: boolean; onExpand?: () => void }
 export function createPdfReader(target: AttachmentTarget, options: Options = {}) {
   const root = document.createElement('div'); root.className = 'attachment-pdf'; root.setAttribute('aria-label', target.label)
-  const toolbar = document.createElement('div'); toolbar.className = 'attachment-toolbar'; toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', 'PDF controls')
+  const toolbar = document.createElement('div'); toolbar.className = 'attachment-toolbar'; toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', 'pdf controls')
   const scroller = document.createElement('div'); scroller.className = 'attachment-pdf-scroll pdfViewer'; scroller.tabIndex = 0
   const status = document.createElement('div'); status.className = 'attachment-status'; status.setAttribute('role', 'status')
   const search = document.createElement('div'); search.className = 'attachment-search'; search.hidden = true
@@ -29,10 +29,10 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) if (entry.isIntersecting) void renderPage(Number((entry.target as HTMLElement).dataset.page))
   }, { root: scroller, rootMargin: '500px 0px' })
-  const pageInput = document.createElement('input'); pageInput.type = 'number'; pageInput.min = '1'; pageInput.value = String(currentPage); pageInput.setAttribute('aria-label', 'PDF page number')
+  const pageInput = document.createElement('input'); pageInput.type = 'number'; pageInput.min = '1'; pageInput.value = String(currentPage); pageInput.setAttribute('aria-label', 'pdf page number')
   const count = document.createElement('span'); count.textContent = '/ …'
   const zoomLabel = document.createElement('span'); zoomLabel.className = 'attachment-zoom'
-  const searchInput = document.createElement('input'); searchInput.type = 'search'; searchInput.placeholder = 'Search PDF'; searchInput.setAttribute('aria-label', 'Search PDF')
+  const searchInput = document.createElement('input'); searchInput.type = 'search'; searchInput.placeholder = 'search pdf'; searchInput.setAttribute('aria-label', 'search pdf')
   const searchCount = document.createElement('span'); searchCount.setAttribute('aria-live', 'polite')
   const message = (text: string) => { status.replaceChildren(); status.textContent = text; status.hidden = !text }
   const remember = () => { positions.set(target.src.split('#')[0], { page: currentPage, zoom }); if (positions.size > 100) positions.delete(positions.keys().next().value!) }
@@ -53,25 +53,25 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
   const copy = async (quote = false) => {
     const selected = selection() ?? savedSelection
     const link = attachmentLink(target, selected ?? { page: currentPage })
-    try { await copyAttachmentText(quote && selected ? '> ' + selected.text.replace(/\n/g, '\n> ') + '\n\n' + link : link); message(quote ? 'Quote copied' : 'Link copied') } catch (e) { message(attachmentMessage(e)) }
+    try { await copyAttachmentText(quote && selected ? '> ' + selected.text.replace(/\n/g, '\n> ') + '\n\n' + link : link); message(quote ? 'quote copied' : 'link copied') } catch (e) { message(attachmentMessage(e)) }
   }
   const showSearch = () => { search.hidden = !search.hidden; if (!search.hidden) searchInput.focus() }
   toolbar.append(
-    button('PDF outline', '☰', () => { sidebar.hidden = !sidebar.hidden; resize() }),
-    button('Previous PDF page', '‹', () => goTo(currentPage - 1)), pageInput, count,
-    button('Next PDF page', '›', () => goTo(currentPage + 1)),
-    button('Zoom out', '−', () => setZoom(zoom / 1.25)), zoomLabel,
-    button('Zoom in', '+', () => setZoom(zoom * 1.25)),
-    button('Fit width', '↔', () => setZoom(1)),
-    button('Find in PDF', '⌕', showSearch),
+    button('pdf outline', '☰', () => { sidebar.hidden = !sidebar.hidden; resize() }),
+    button('previous pdf page', '‹', () => goTo(currentPage - 1)), pageInput, count,
+    button('next pdf page', '›', () => goTo(currentPage + 1)),
+    button('zoom out', '−', () => setZoom(zoom / 1.25)), zoomLabel,
+    button('zoom in', '+', () => setZoom(zoom * 1.25)),
+    button('fit width', '↔', () => setZoom(1)),
+    button('find in pdf', '⌕', showSearch),
   )
   const more = document.createElement('details'); more.className = 'attachment-more'
-  const summary = document.createElement('summary'); summary.textContent = '⋯'; summary.setAttribute('aria-label', 'PDF actions')
+  const summary = document.createElement('summary'); summary.textContent = '⋯'; summary.setAttribute('aria-label', 'pdf actions')
   const actions = document.createElement('div'); actions.className = 'attachment-actions'
-  actions.append(button('Copy link to page or selection', 'Copy link', () => { more.open = false; void copy() }), button('Copy quote with link', 'Copy quote', () => { more.open = false; void copy(true) }), button('Share PDF', 'Save / share original', () => { more.open = false; void shareAttachment(target).catch(e => message(attachmentMessage(e))) }))
+  actions.append(button('copy link to page or selection', 'copy link', () => { more.open = false; void copy() }), button('copy quote with link', 'copy quote', () => { more.open = false; void copy(true) }), button('share pdf', 'save / share original', () => { more.open = false; void shareAttachment(target).catch(e => message(attachmentMessage(e))) }))
   more.append(summary, actions); toolbar.append(more)
-  if (options.onExpand) toolbar.append(button('Open preview', '⤢', options.onExpand))
-  search.append(searchInput, searchCount, button('Previous PDF match', '↑', () => jumpMatch(-1)), button('Next PDF match', '↓', () => jumpMatch(1)), button('Close PDF search', '×', () => { search.hidden = true; scroller.focus() }))
+  if (options.onExpand) toolbar.append(button('open preview', '⤢', options.onExpand))
+  search.append(searchInput, searchCount, button('previous pdf match', '↑', () => jumpMatch(-1)), button('next pdf match', '↓', () => jumpMatch(1)), button('close pdf search', '×', () => { search.hidden = true; scroller.focus() }))
   pageInput.addEventListener('change', () => goTo(Number(pageInput.value)))
   pageInput.addEventListener('keydown', event => { if (event.key === 'Enter') { event.stopPropagation(); goTo(Number(pageInput.value)); scroller.focus() } })
   root.addEventListener('keydown', event => {
@@ -150,7 +150,7 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
       const viewport = page.getViewport({ scale })
       const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(6_000_000 / (viewport.width * viewport.height)))
       element.style.width = `${viewport.width}px`; element.style.height = `${viewport.height}px`; element.style.setProperty('--scale-factor', String(scale)); element.style.setProperty('--total-scale-factor', String(scale))
-      const canvas = document.createElement('canvas'); canvas.setAttribute('aria-label', `PDF page ${number}`); canvas.width = Math.floor(viewport.width * ratio); canvas.height = Math.floor(viewport.height * ratio); canvas.style.width = '100%'; canvas.style.height = '100%'
+      const canvas = document.createElement('canvas'); canvas.setAttribute('aria-label', `pdf page ${number}`); canvas.width = Math.floor(viewport.width * ratio); canvas.height = Math.floor(viewport.height * ratio); canvas.style.width = '100%'; canvas.style.height = '100%'
       const item: { canvas: HTMLCanvasElement; task?: RenderTask; text?: TextLayer } = { canvas }; rendered.set(number, item); element.replaceChildren(canvas)
       item.task = page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined })
       await item.task.promise
@@ -171,7 +171,7 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
     const doc = pdf, version = ++searchGeneration, query = searchInput.value.trim().toLocaleLowerCase()
     matches = []; matchIndex = 0
     if (!doc || !query) { searchCount.textContent = ''; for (const span of root.querySelectorAll('.attachment-match')) span.classList.remove('attachment-match'); return }
-    searchCount.textContent = 'Searching…'
+    searchCount.textContent = 'searching…'
     for (let number = 1; number <= doc.numPages; number++) {
       try {
         const text = await (await doc.getPage(number)).getTextContent()
@@ -179,24 +179,24 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
         const value = text.items.map(item => 'str' in item ? item.str : '').join(' ')
         if (value.toLocaleLowerCase().includes(query)) matches.push({ page: number, text: value })
         if (number % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0))
-      } catch { if (version === searchGeneration) searchCount.textContent = 'Search unavailable'; return }
+      } catch { if (version === searchGeneration) searchCount.textContent = 'search unavailable'; return }
     }
     if (version !== searchGeneration) return
-    searchCount.textContent = matches.length ? `1 of ${matches.length} pages` : 'No matches'
+    searchCount.textContent = matches.length ? `1 of ${matches.length} pages` : 'no matches'
     for (const item of rendered.values()) for (const span of item.text?.textDivs ?? []) span.classList.toggle('attachment-match', (span.textContent ?? '').toLocaleLowerCase().includes(query))
     if (matches.length) goTo(matches[0].page)
   }
   function jumpMatch(direction: number) { if (!matches.length) return; matchIndex = (matchIndex + direction + matches.length) % matches.length; searchCount.textContent = `${matchIndex + 1} of ${matches.length} pages`; goTo(matches[matchIndex].page) }
   async function start() {
-    message('Loading PDF…'); root.dataset.ready = 'false'
+    message('loading pdf…'); root.dataset.ready = 'false'
     try {
       resource = await acquireAttachment(target)
       if (disposed) { resource.release(); return }
       loading = loadPdf(resource.data?.bytes ?? resource.src)
       loading.onPassword = update => {
-        message('This PDF needs a password.')
-        const input = document.createElement('input'); input.type = 'password'; input.setAttribute('aria-label', 'PDF password')
-        status.append(input, button('Unlock PDF', 'Unlock', () => update(input.value)))
+        message('this pdf needs a password.')
+        const input = document.createElement('input'); input.type = 'password'; input.setAttribute('aria-label', 'pdf password')
+        status.append(input, button('unlock pdf', 'unlock', () => update(input.value)))
       }
       pdf = await loading.promise
       if (disposed) { await loading.destroy(); return }
@@ -213,9 +213,9 @@ export function createPdfReader(target: AttachmentTarget, options: Options = {})
       const addOutline = (items: Outline, depth = 0) => { for (const item of items) {
         const entry = button(item.title, item.title, () => { void (async () => { const dest = typeof item.dest === 'string' ? await pdf!.getDestination(item.dest) : item.dest; if (dest) { const page = typeof dest[0] === 'number' ? dest[0] : await pdf!.getPageIndex(dest[0]); goTo(page + 1); sidebar.hidden = true; resize() } })().catch(e => message(attachmentMessage(e))) }); entry.style.paddingLeft = `${12 + depth * 12}px`; sidebar.append(entry); addOutline(item.items, depth + 1)
       } }
-      if (outline?.length) addOutline(outline); else sidebar.textContent = 'No outline in this PDF.'
+      if (outline?.length) addOutline(outline); else sidebar.textContent = 'no outline in this pdf.'
       zoomLabel.textContent = Math.round(zoom * 100) + '%'; goTo(currentPage)
-    } catch (error) { if (!disposed) { message(attachmentMessage(error)); status.append(button('Retry PDF', 'Retry', () => { void loading?.destroy().catch(() => {}); resource?.release(); resource = undefined; observer.disconnect(); pages.length = 0; rendered.clear(); rendering.clear(); scroller.replaceChildren(); sidebar.replaceChildren(); pdf = undefined; generation++; void start() })) } }
+    } catch (error) { if (!disposed) { message(attachmentMessage(error)); status.append(button('retry pdf', 'retry', () => { void loading?.destroy().catch(() => {}); resource?.release(); resource = undefined; observer.disconnect(); pages.length = 0; rendered.clear(); rendering.clear(); scroller.replaceChildren(); sidebar.replaceChildren(); pdf = undefined; generation++; void start() })) } }
   }
   void start()
   return { dom: root, goTo, destroy() { disposed = true; generation++; searchGeneration++; observer.disconnect(); resizeObserver.disconnect(); for (const item of rendered.values()) { item.task?.cancel(); item.text?.cancel(); item.canvas.width = item.canvas.height = 0 } void loading?.destroy().catch(() => {}); resource?.release(); root.remove() } }

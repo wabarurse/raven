@@ -98,14 +98,14 @@
   }
 </script>
 
-<div class="mobile-page-manager mobile-safe-top" role="dialog" aria-label="Pages">
+<div class="mobile-page-manager mobile-safe-top" role="dialog" aria-label="pages">
   <header class="mobile-list-header">
-    <h1>Pages</h1>
-    <button type="button" class="mobile-pill-button" onclick={() => void add()}>+ Add</button>
+    <h1>pages</h1>
+    <button type="button" class="mobile-pill-button" onclick={() => void add()}>+ add</button>
     <button type="button" class="mobile-pill-button" aria-pressed={selecting} onclick={() => (selecting ? reset() : (selecting = true))}>{selecting ? 'Done' : 'Select'}</button>
-    <button type="button" class="mobile-pill-button" onclick={onclose}>Close</button>
+    <button type="button" class="mobile-pill-button" onclick={onclose}>close</button>
   </header>
-  <div class="mobile-page-grid" role="group" aria-label="Page thumbnails" ontouchstart={touchstart} ontouchmove={touchmove} ontouchend={touchend}>
+  <div class="mobile-page-grid" role="group" aria-label="page thumbnails" ontouchstart={touchstart} ontouchmove={touchmove} ontouchend={touchend}>
     {#each sorted as page, i (page.id)}
       <button type="button" class="mobile-page-thumb" data-page-id={page.id} aria-label={'Page ' + (i + 1)} aria-pressed={selecting ? selected.has(page.id) : undefined}
         onclick={() => { if (selecting) toggle(page.id); else { onjump(i); onclose() } }}>
@@ -120,16 +120,16 @@
   {#if selecting}
     <div class="mobile-page-actions">
       <span>{selected.size} selected</span>
-      <button type="button" class="mobile-chip" disabled={!selected.size} onclick={duplicate}>Duplicate</button>
-      <button type="button" class="mobile-chip" disabled={!selected.size || !moveTargets.length} onclick={() => (moving = true)}>Move to…</button>
+      <button type="button" class="mobile-chip" disabled={!selected.size} onclick={duplicate}>duplicate</button>
+      <button type="button" class="mobile-chip" disabled={!selected.size || !moveTargets.length} onclick={() => (moving = true)}>move to…</button>
       <button type="button" class="mobile-chip" disabled={!selected.size || exporting} onclick={() => void exportSelected()}>{exporting ? 'Exporting…' : 'Export'}</button>
-      <button type="button" class="mobile-chip is-destructive" disabled={!selected.size} onclick={() => void remove()}>Delete</button>
+      <button type="button" class="mobile-chip is-destructive" disabled={!selected.size} onclick={() => void remove()}>delete</button>
     </div>
   {/if}
   {#if moving}
     <div class="mobile-backdrop" role="presentation" onclick={() => (moving = false)}>
-      <div class="mobile-sheet" role="dialog" aria-label="Move pages to" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') moving = false }}>
-        <div class="mobile-sheet-header"><h2>Move {selected.size} page(s) to…</h2><button type="button" class="mobile-text-button" onclick={() => (moving = false)}>Cancel</button></div>
+      <div class="mobile-sheet" role="dialog" aria-label="move pages to" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') moving = false }}>
+        <div class="mobile-sheet-header"><h2>move {selected.size} page(s) to…</h2><button type="button" class="mobile-text-button" onclick={() => (moving = false)}>cancel</button></div>
         <div class="mobile-sheet-body">
           {#each moveTargets as target (target.id)}<button type="button" class="mobile-row" onclick={() => moveTo(target.id)}>{target.title ?? 'Untitled'}</button>{/each}
         </div>

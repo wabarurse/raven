@@ -13,30 +13,30 @@
   const hnote = useHnote(() => id)
   const pages = useHnotePages(() => id)
   const sortedPages = $derived([...(pages.data ?? [])].sort((a, b) => a.position - b.position))
-  const title = $derived(hnote.data?.title ?? (hnotes.data ?? []).find((h) => h.id === id)?.title ?? 'Untitled')
+  const title = $derived(hnote.data?.title ?? (hnotes.data ?? []).find((h) => h.id === id)?.title ?? 'untitled')
   let linking = $state(false)
 </script>
 
 <div class="knowledge-note-pane">
   <div class="knowledge-note-navigation">
     <span class="knowledge-breadcrumb" data-testid="hnote-title">{title}</span>
-    <button type="button" class="knowledge-icon" aria-label="Link..." title="Link to a note" onclick={() => (linking = true)}><Link2 size={16} /></button>
+    <button type="button" class="knowledge-icon" aria-label="link..." title="link to a note" onclick={() => (linking = true)}><Link2 size={16} /></button>
   </div>
   <div class="knowledge-hnote-pages" data-testid="hnote-pages">
     {#if pages.isError}
-      <p class="knowledge-empty-list" role="alert">{errorMessage(pages.error, 'Could not load pages.')}</p>
+      <p class="knowledge-empty-list" role="alert">{errorMessage(pages.error, 'could not load pages.')}</p>
     {:else if pages.isSuccess && sortedPages.length === 0}
       <div class="knowledge-empty">
         <PenLine size={40} strokeWidth={1} />
-        <h2>No drawing yet</h2>
-        <p>Open this note on your iPad to add a drawing.</p>
+        <h2>no drawing yet</h2>
+        <p>open this note on your ipad to add a drawing.</p>
       </div>
     {/if}
     {#each sortedPages as page (page.id)}
       {#if page.previewUrl}
-        <img src={page.previewUrl} alt={`Page ${page.position + 1}`} />
+        <img src={page.previewUrl} alt={`page ${page.position + 1}`} />
       {:else}
-        <div class="knowledge-hnote-placeholder">Page {page.position + 1} — no preview yet</div>
+        <div class="knowledge-hnote-placeholder">page {page.position + 1} — no preview yet</div>
       {/if}
     {/each}
   </div>

@@ -270,19 +270,19 @@ class EditableTable extends WidgetType {
       const swapColumns = (a: number, b: number) => (t: MarkdownTable) => { for (const r of t.rows) [r[a], r[b]] = [r[b], r[a]]; [t.align[a], t.align[b]] = [t.align[b], t.align[a]]; return { row, column: b } }
       const align = (value: MarkdownTable['align'][number]) => (t: MarkdownTable) => { t.align[column] = value }
       return [
-        { text: 'Insert row above', enabled: row > 0, action: run((t) => { t.rows.splice(row, 0, blank()); return { row, column } }) },
-        { text: 'Insert row below', action: run((t) => { t.rows.splice(row + 1, 0, blank()); return { row: row + 1, column } }) },
-        { text: 'Delete row', enabled: row > 0, action: run((t) => { t.rows.splice(row, 1); return { row: Math.min(row, t.rows.length - 1), column } }) },
-        { text: 'Move row up', enabled: row > 1, action: run(swapRows(row, row - 1)) },
-        { text: 'Move row down', enabled: row > 0 && row < rows - 1, action: run(swapRows(row, row + 1)) },
-        { text: 'Insert column left', action: run((t) => { for (const r of t.rows) r.splice(column, 0, ''); t.align.splice(column, 0, 'left'); return { row, column } }) },
-        { text: 'Insert column right', action: run((t) => { for (const r of t.rows) r.splice(column + 1, 0, ''); t.align.splice(column + 1, 0, 'left'); return { row, column: column + 1 } }) },
-        { text: 'Delete column', enabled: width > 1, action: run((t) => { for (const r of t.rows) r.splice(column, 1); t.align.splice(column, 1); return { row, column: Math.min(column, width - 2) } }) },
-        { text: 'Move column left', enabled: column > 0, action: run(swapColumns(column, column - 1)) },
-        { text: 'Move column right', enabled: column < width - 1, action: run(swapColumns(column, column + 1)) },
-        { text: 'Align left', enabled: next.align[column] !== 'left', action: run(align('left')) },
-        { text: 'Align center', enabled: next.align[column] !== 'center', action: run(align('center')) },
-        { text: 'Align right', enabled: next.align[column] !== 'right', action: run(align('right')) },
+        { text: 'insert row above', enabled: row > 0, action: run((t) => { t.rows.splice(row, 0, blank()); return { row, column } }) },
+        { text: 'insert row below', action: run((t) => { t.rows.splice(row + 1, 0, blank()); return { row: row + 1, column } }) },
+        { text: 'delete row', enabled: row > 0, action: run((t) => { t.rows.splice(row, 1); return { row: Math.min(row, t.rows.length - 1), column } }) },
+        { text: 'move row up', enabled: row > 1, action: run(swapRows(row, row - 1)) },
+        { text: 'move row down', enabled: row > 0 && row < rows - 1, action: run(swapRows(row, row + 1)) },
+        { text: 'insert column left', action: run((t) => { for (const r of t.rows) r.splice(column, 0, ''); t.align.splice(column, 0, 'left'); return { row, column } }) },
+        { text: 'insert column right', action: run((t) => { for (const r of t.rows) r.splice(column + 1, 0, ''); t.align.splice(column + 1, 0, 'left'); return { row, column: column + 1 } }) },
+        { text: 'delete column', enabled: width > 1, action: run((t) => { for (const r of t.rows) r.splice(column, 1); t.align.splice(column, 1); return { row, column: Math.min(column, width - 2) } }) },
+        { text: 'move column left', enabled: column > 0, action: run(swapColumns(column, column - 1)) },
+        { text: 'move column right', enabled: column < width - 1, action: run(swapColumns(column, column + 1)) },
+        { text: 'align left', enabled: next.align[column] !== 'left', action: run(align('left')) },
+        { text: 'align center', enabled: next.align[column] !== 'center', action: run(align('center')) },
+        { text: 'align right', enabled: next.align[column] !== 'right', action: run(align('right')) },
       ]
     }
 
@@ -295,7 +295,7 @@ class EditableTable extends WidgetType {
         const key = r + ':' + c
         cell.dataset.cell = key
         cell.tabIndex = 0
-        cell.setAttribute('aria-label', 'Table row ' + (r + 1) + ' column ' + (c + 1))
+        cell.setAttribute('aria-label', 'table row ' + (r + 1) + ' column ' + (c + 1))
         cell.style.textAlign = table.align[c] ?? 'left'
         render(cell, value)
         cells.set(key, cell)
@@ -394,7 +394,7 @@ function domMenu(items: TableMenuItem[], event: MouseEvent): void {
   const menu = document.createElement('div')
   menu.className = 'knowledge-context-menu notes-table-menu'
   menu.setAttribute('role', 'menu')
-  menu.setAttribute('aria-label', 'Table')
+  menu.setAttribute('aria-label', 'table')
   const close = () => { menu.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', key, true) }
   const outside = (e: Event) => { if (!menu.contains(e.target as Node)) close() }
   const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }

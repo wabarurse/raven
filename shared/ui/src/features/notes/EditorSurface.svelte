@@ -33,10 +33,10 @@
   })
 
   const TOOLS: [EditorCommand, string, typeof Bold][] = [
-    ['undo', 'Undo', Undo2], ['redo', 'Redo', Redo2], ['task', 'Checklist', ListTodo], ['wiki', 'Internal link', Link2], ['heading', 'Heading', Heading2],
-    ['bold', 'Bold', Bold], ['italic', 'Italic', Italic], ['strike', 'Strikethrough', Strikethrough], ['highlight', 'Highlight', Highlighter], ['quote', 'Quote', Quote],
-    ['code', 'Inline code', Code], ['fence', 'Code block', FileCode], ['bullet', 'Bullet list', List], ['ordered', 'Numbered list', ListOrdered],
-    ['link', 'Web link', ExternalLink], ['callout', 'Callout', SquarePlus], ['find', 'Find in note', Search],
+    ['undo', 'undo', Undo2], ['redo', 'redo', Redo2], ['task', 'checklist', ListTodo], ['wiki', 'internal link', Link2], ['heading', 'heading', Heading2],
+    ['bold', 'bold', Bold], ['italic', 'italic', Italic], ['strike', 'strikethrough', Strikethrough], ['highlight', 'highlight', Highlighter], ['quote', 'quote', Quote],
+    ['code', 'inline code', Code], ['fence', 'code block', FileCode], ['bullet', 'bullet list', List], ['ordered', 'numbered list', ListOrdered],
+    ['link', 'web link', ExternalLink], ['callout', 'callout', SquarePlus], ['find', 'find in note', Search],
   ]
   const mode = $derived<EditorMode>(props.mode)
 </script>
@@ -44,7 +44,7 @@
 <div bind:this={root} class="notes-surface notes-theme-dark" data-mode={mode} style={editorThemeStyle()}>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if props.toolbar !== false && mode !== 'read'}
-    <div class="notes-formatting" role="toolbar" aria-label="Formatting">
+    <div class="notes-formatting" role="toolbar" aria-label="formatting">
       {#each TOOLS as [name, label, Icon] (name)}
         <button type="button" title={label} aria-label={label} onmousedown={(e) => e.preventDefault()} onclick={() => surface?.run(name)}><Icon size={18} strokeWidth={1.7} /></button>
       {/each}

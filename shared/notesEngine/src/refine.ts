@@ -432,7 +432,7 @@ export async function refineMarkdown(model: RefineModel, source: string, options
     if (output === segment.text) kept++
     done.push(output)
   }
-  if (parts > 0 && kept === parts) throw new Error('Nothing to organize here — the note is unchanged.')
+  if (parts > 0 && kept === parts) throw new Error('nothing to organize here — the note is unchanged.')
   const result = done.filter(Boolean).join('\n\n') + '\n'
   options.onOutput?.(result)
   return result

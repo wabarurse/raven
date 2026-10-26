@@ -28,19 +28,19 @@
   {#if working}
     <div class="refine-pill" role="status" data-phase={job.state.phase}>
       <Sparkles size={13} />
-      <span>{job.state.phase === 'queued' ? 'Waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `Refining with ${refineManager()?.name}…`}</span>
-      <button type="button" aria-label="Cancel refine" onclick={dismiss}><X size={13} /></button>
+      <span>{job.state.phase === 'queued' ? 'waiting for another refine to finish…' : job.state.phase === 'loading' ? job.state.text : `refining with ${refineManager()?.name}…`}</span>
+      <button type="button" aria-label="cancel refine" onclick={dismiss}><X size={13} /></button>
     </div>
   {:else if job.state.phase === 'applied'}
-    <div class="refine-review refine-done" class:is-warning={refineNeedsCheck(job.state.report)} role="group" aria-label="Refined">
-      <p title={refineNeedsCheck(job.state.report) ? refineSummary(job.state.report) : undefined}><Sparkles size={13} /><b>Refined</b></p>
-      <button type="button" onclick={onrevert}><Undo2 size={13} />Revert</button>
-      <button type="button" class="refine-done-close" aria-label="Close" onclick={dismiss}><X size={13} /></button>
+    <div class="refine-review refine-done" class:is-warning={refineNeedsCheck(job.state.report)} role="group" aria-label="refined">
+      <p title={refineNeedsCheck(job.state.report) ? refineSummary(job.state.report) : undefined}><Sparkles size={13} /><b>refined</b></p>
+      <button type="button" onclick={onrevert}><Undo2 size={13} />revert</button>
+      <button type="button" class="refine-done-close" aria-label="close" onclick={dismiss}><X size={13} /></button>
     </div>
   {:else if job.state.phase === 'error'}
     <div class="refine-review is-warning" role="alert">
       <p>{job.state.message}</p>
-      <button type="button" onclick={dismiss}>Close</button>
+      <button type="button" onclick={dismiss}>close</button>
     </div>
   {/if}
 {/if}

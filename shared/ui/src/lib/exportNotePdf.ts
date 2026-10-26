@@ -333,9 +333,9 @@ export async function exportNotePdf(note: Note, notes: readonly NoteDocument[] =
   try {
     const html = await prepareNoteHtml(note, notes)
     const result = await platform().pdf.exportNote(html, `${sanitizeFileName(note.title)}.pdf`)
-    if (result.ok) toast.success('Note exported as PDF')
-    else if (!result.canceled) toast.error(result.error ?? 'Failed to export PDF')
+    if (result.ok) toast.success('note exported as pdf')
+    else if (!result.canceled) toast.error(result.error ?? 'failed to export pdf')
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : 'Failed to export PDF')
+    toast.error(err instanceof Error ? err.message : 'failed to export pdf')
   }
 }

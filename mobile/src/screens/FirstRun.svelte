@@ -19,7 +19,7 @@
 
 <div class="mobile-screen mobile-safe-top mobile-first-run">
   <div class="mobile-first-run-mark" aria-hidden="true"><NotebookPen size={34} strokeWidth={1.6} /></div>
-  <h1>Setting up your notes…</h1>
+  <h1>setting up your notes…</h1>
   <p class="mobile-muted" role="status">{detail}</p>
   <div class="mobile-progress" class:is-indeterminate={ratio === null} role="progressbar"
     aria-valuemin={0} aria-valuemax={progress?.total ?? 100} aria-valuenow={progress?.done}>

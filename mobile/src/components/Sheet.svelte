@@ -61,7 +61,7 @@
       <div class="mobile-sheet-grab" aria-hidden="true"></div>
       <div class="mobile-sheet-header">
         <div><h2>{title}</h2>{#if message}<p class="mobile-muted">{message}</p>{/if}</div>
-        <button type="button" class="mobile-text-button" onclick={onclose}>Done</button>
+        <button type="button" class="mobile-text-button" onclick={onclose}>done</button>
       </div>
     </div>
     <div class="mobile-sheet-body">{@render children()}</div>

@@ -157,8 +157,8 @@ export function stripMarkdown(markdown: string): string {
 
 export function embeddedContent(index: NoteIndex, sourceId: string, target: string): { note?: NoteDocument; content: string } {
   const { note, destination, section } = resolveTarget(index, sourceId, target)
-  if (!note) return { content: 'Note not found or title is ambiguous.' }
-  if (section && destination === undefined) return { note, content: 'Section not found.' }
+  if (!note) return { content: 'note not found or title is ambiguous.' }
+  if (section && destination === undefined) return { note, content: 'section not found.' }
   const metadata = index.metadata.get(note.id)!
   if (section.startsWith('^')) return { note, content: note.content.slice(destination, metadata.blocks.find(b => b.from === destination)?.to).replace(/\s\^[\w-]+\s*$/, '') }
   if (!section) return { note, content: note.content }

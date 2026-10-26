@@ -13,10 +13,10 @@
   ]
 </script>
 
-<div class="mobile-formatting" role="toolbar" aria-label="Formatting">
+<div class="mobile-formatting" role="toolbar" aria-label="formatting">
   {#each ACTIONS as [name, label, Icon] (name)}
     <button type="button" aria-label={label} onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => (name === 'attach' ? onattach() : oncommand(name))}><Icon size={20} strokeWidth={1.7} /></button>
   {/each}
   <span class="mobile-grow"></span>
-  <button type="button" class="mobile-formatting-dismiss" aria-label="Dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={ondismiss}><ChevronsDown size={21} strokeWidth={1.7} /></button>
+  <button type="button" class="mobile-formatting-dismiss" aria-label="dismiss keyboard" onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={ondismiss}><ChevronsDown size={21} strokeWidth={1.7} /></button>
 </div>

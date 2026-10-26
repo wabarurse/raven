@@ -56,7 +56,7 @@ export function wikiLinkSource(options: Pick<Options, 'targets' | 'pick' | 'crea
       })
       .map((target) => ({
         label: target.label,
-        detail: target.section ? target.section.level ? `Heading ${target.section.level}` : 'Block' : undefined,
+        detail: target.section ? target.section.level ? `heading ${target.section.level}` : 'block' : undefined,
         apply(view, _completion, from, to) {
           insertLink(view, target, from, to, options.pick)
         },
@@ -65,7 +65,7 @@ export function wikiLinkSource(options: Pick<Options, 'targets' | 'pick' | 'crea
     if (create && hash < 0) {
       const name = query.trim()
       completions.push({
-        label: query.trim() ? `Create new note: ${name}` : 'Create new note',
+        label: query.trim() ? `create new note: ${name}` : 'create new note',
         async apply(view, _completion, from, to) {
           if (creating.has(view)) return
           creating.add(view)

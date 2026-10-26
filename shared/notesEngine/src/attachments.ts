@@ -50,14 +50,14 @@ export async function attachmentLocalFile(target: AttachmentTarget): Promise<{ u
   const file = id ? await getFile(id) : null
   const row = id ? await getSql().get<{ ext: string }>('SELECT ext FROM files WHERE id = ? AND is_deleted = 0', [id]) : undefined
   const rel = row ? originalRel(id!, row.ext) : cachedOriginalRel(target.src, target.label)
-  if (!rel || (id && !file)) throw new Error('This attachment is not available locally yet. Sync and retry.')
+  if (!rel || (id && !file)) throw new Error('this attachment is not available locally yet. sync and retry.')
   const blobs = getBlobs()
   if (!await blobs.has(rel)) {
     let pending = downloads.get(rel)
     if (!pending) {
       pending = (async () => {
         await blobs.downloadFromUrl(resolveFileUrl(file?.url ?? target.src.split('#')[0], getBaseUrl()), rel)
-        if (!await blobs.has(rel)) throw new Error('The attachment download did not finish. Retry when connected.')
+        if (!await blobs.has(rel)) throw new Error('the attachment download did not finish. retry when connected.')
         if (id) await getSql().run('UPDATE files SET storage_cached = 1 WHERE id = ? AND is_deleted = 0', [id])
         notifyRemoteChange()
         return rel
@@ -71,6 +71,6 @@ export async function attachmentLocalFile(target: AttachmentTarget): Promise<{ u
 export async function attachmentBytes(target: AttachmentTarget): Promise<{ bytes: Uint8Array; mime: string; name: string }> {
   const { rel, file } = await attachmentLocalFile(target)
   const bytes = await getBlobs().readBytes(rel)
-  if (!bytes) throw new Error('The attachment is not downloaded. Retry when connected.')
+  if (!bytes) throw new Error('the attachment is not downloaded. retry when connected.')
   return { bytes, mime: file?.mimeType ?? (target.kind === 'pdf' ? 'application/pdf' : target.kind === 'video' ? 'video/mp4' : 'image/png'), name: file?.name ?? target.label }
 }

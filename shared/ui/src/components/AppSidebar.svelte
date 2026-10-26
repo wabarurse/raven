@@ -3,10 +3,10 @@
   import type { View } from '../lib/appState.svelte'
 
   export const VIEW_TABS: { id: View; label: string; icon: typeof FileText }[] = [
-    { id: 'notes', label: 'Notes', icon: FileText },
-    { id: 'hnotes', label: 'Handwritten', icon: PenLine },
-    { id: 'graph', label: 'Graph', icon: Network },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'notes', label: 'notes', icon: FileText },
+    { id: 'hnotes', label: 'handwritten', icon: PenLine },
+    { id: 'graph', label: 'graph', icon: Network },
+    { id: 'settings', label: 'settings', icon: Settings },
   ]
 </script>
 
