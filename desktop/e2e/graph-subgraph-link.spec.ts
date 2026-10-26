@@ -1,4 +1,4 @@
-// WAB-251 port — right-click a note's node on the graph for "Copy link": the
+// WAB-251 port — right-click a note's node on the graph for "copy link": the
 // link to that note's local graph on the web (/share/graph/{uuid}). v2 shows
 // the platform's own context menu through the bridge (the harness records the
 // items on window.__menuItems) and copies through bridge.copyText (recorded as
@@ -65,21 +65,21 @@ test('right-click a graph node to copy the link to its subgraph page', async () 
     }
     const chooseCopyLink = () => page.evaluate(() => {
       const items = (window as unknown as { __menuItems: MenuItem[] }).__menuItems
-      const item = items.find((i) => i.text === 'Copy link')
+      const item = items.find((i) => i.text === 'copy link')
       if (!item) throw new Error('no Copy link item in ' + items.map((i) => i.text).join(', '))
       item.action()
     })
 
-    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await page.getByRole('button', { name: 'graph', exact: true }).click()
     await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
     await page.waitForTimeout(6_000) // let the simulation settle
 
     // A public note: the native menu offers Copy link, and it copies the subgraph URL.
     await rightClick('Shared hub')
-    await expect.poll(async () => (await native()).menus.at(-1)).toEqual(['Copy link'])
+    await expect.poll(async () => (await native()).menus.at(-1)).toEqual(['copy link'])
     await chooseCopyLink()
     await expect.poll(async () => (await native()).copiedText).toEqual([`${app.api.url}/share/graph/${sharedId}`])
-    await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'link copied' })).toBeVisible()
 
     // A private note: the menu appears, but choosing it explains instead of copying.
     await rightClick('Hidden hub')

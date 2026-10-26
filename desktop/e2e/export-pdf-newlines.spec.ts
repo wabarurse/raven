@@ -44,7 +44,7 @@ test('Export PDF keeps each typed line on its own line', async () => {
   const line1 = `hello1 ${token}`
   const line2 = `hello2 ${token}`
 
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -60,9 +60,9 @@ test('Export PDF keeps each typed line on its own line', async () => {
     }, token)
   await expect.poll(persisted, { timeout: 5_000 }).toEqual([`${line1}\n${line2}`])
 
-  await page.getByRole('button', { name: 'Note options', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Export PDF…', exact: true }).click()
-  await expect(page.getByText('Note exported as PDF')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'note options', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'export pdf…', exact: true }).click()
+  await expect(page.getByText('note exported as pdf')).toBeVisible({ timeout: 30_000 })
   const pdfPath = app.native.pdfs.at(-1)!.path
   await expect.poll(() => existsSync(pdfPath)).toBe(true)
 

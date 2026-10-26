@@ -53,6 +53,6 @@ test('smaller defaults; ⌘= / ⌘- / ⌘0 zoom the interface and the level pers
   expect(await saved(app)).toBeNull()
   // ⌘K is still spotlight, not a zoom key.
   await page.keyboard.press('Meta+k')
-  await expect(page.getByRole('dialog', { name: 'Spotlight' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'spotlight' })).toBeVisible()
   expect(app.errors).toEqual([])
 })

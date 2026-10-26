@@ -39,8 +39,8 @@ async function savedNoteContent(token: string): Promise<string | null> {
 }
 
 test('a [text](url) link renders as its text and opens the URL when clicked', async () => {
-  await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
-  await page.getByRole('button', { name: '+ New' }).click()
+  await expect(page.getByRole('button', { name: '+ new' })).toBeVisible()
+  await page.getByRole('button', { name: '+ new' }).click()
 
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()

@@ -115,17 +115,17 @@ describe('editableTableExtension', () => {
     let menu: TableMenuItem[] = []
     const view = mount(DOC, { contextMenu: (items) => { menu = items } })
     cell(view, '1:1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
-    expect(menu.map((i) => i.text)).toEqual(['Insert row above', 'Insert row below', 'Delete row', 'Move row up', 'Move row down', 'Insert column left', 'Insert column right', 'Delete column', 'Move column left', 'Move column right', 'Align left', 'Align center', 'Align right'])
-    expect(menu.filter((i) => i.enabled === false).map((i) => i.text)).toEqual(['Move row up', 'Move column right', 'Align left'])
-    menu.find((i) => i.text === 'Insert column right')!.action()
+    expect(menu.map((i) => i.text)).toEqual(['insert row above', 'insert row below', 'delete row', 'move row up', 'move row down', 'insert column left', 'insert column right', 'delete column', 'move column left', 'move column right', 'align left', 'align center', 'align right'])
+    expect(menu.filter((i) => i.enabled === false).map((i) => i.text)).toEqual(['move row up', 'move column right', 'align left'])
+    menu.find((i) => i.text === 'insert column right')!.action()
     expect(view.state.doc.toString()).toBe('before\n\n| Name | Value |  |\n| --- | --- | --- |\n| **bold** | [site](https://example.com/x) |  |\n| [[Target\\|alias]] | a \\| b |  |\n\nafter')
     cell(view, '0:0').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    expect(menu.filter((i) => i.enabled === false).map((i) => i.text)).toEqual(['Insert row above', 'Delete row', 'Move row up', 'Move row down', 'Move column left', 'Align left'])
-    menu.find((i) => i.text === 'Align center')!.action()
+    expect(menu.filter((i) => i.enabled === false).map((i) => i.text)).toEqual(['insert row above', 'delete row', 'move row up', 'move row down', 'move column left', 'align left'])
+    menu.find((i) => i.text === 'align center')!.action()
     expect(view.state.doc.toString()).toContain('| :---: | --- | --- |')
     // Each menu belongs to the table as it was opened on; an edit rebuilds the table, so open it again.
     cell(view, '0:0').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    menu.find((i) => i.text === 'Delete column')!.action()
+    menu.find((i) => i.text === 'delete column')!.action()
     expect(view.state.doc.toString()).toBe('before\n\n| Value |  |\n| --- | --- |\n| [site](https://example.com/x) |  |\n| a \\| b |  |\n\nafter')
   })
 
@@ -134,7 +134,7 @@ describe('editableTableExtension', () => {
     cell(view, '1:0').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 }))
     const menu = document.querySelector<HTMLElement>('.notes-table-menu[role=menu]')!
     expect(menu.querySelectorAll('[role=menuitem]').length).toBe(13)
-    expect(menu.querySelector<HTMLButtonElement>('[role=menuitem]:disabled')?.textContent).toBe('Move row up')
+    expect(menu.querySelector<HTMLButtonElement>('[role=menuitem]:disabled')?.textContent).toBe('move row up')
     ;(menu.querySelector('[role=menuitem]') as HTMLButtonElement).click() // Insert row above
     expect(document.querySelector('.notes-table-menu')).toBeNull()
     expect(view.state.doc.toString()).toContain('| --- | --- |\n|  |  |\n| **bold** |')
@@ -188,7 +188,7 @@ describe('editableTableExtension', () => {
     cell(view, '1:0').focus()
     cell(view, '1:0').textContent = 'pending'
     cell(view, '1:0').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    menu.find((i) => i.text === 'Align center')!.action()
+    menu.find((i) => i.text === 'align center')!.action()
     const td = cell(view, '1:0')
     expect(document.activeElement).toBe(td)
     expect(td.getAttribute('contenteditable')).toBe('true')

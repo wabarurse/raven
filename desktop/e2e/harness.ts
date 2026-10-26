@@ -174,7 +174,7 @@ let browser: Browser | undefined
 
 export async function launch(options: { api?: ApiHandler; dir?: string } = {}): Promise<App> {
   if (!existsSync(join(distDir, 'index.html'))) throw new Error(`Built frontend not found at ${distDir}. Run \`npm run test:e2e\` (builds first).`)
-  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'twozero-v2-e2e-'))
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'raven-e2e-'))
   const native = new NativeSide(dir)
   const api = await startApi(options.api)
   const web = await startStatic(native.blobs)
@@ -272,11 +272,11 @@ export async function noteContent(app: App, id: string): Promise<string | undefi
   return app.page.evaluate(async (noteId) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE id = ?', [noteId]))[0]?.content, id)
 }
 
-/** Pick the mode in the note menu's "View mode" select, then close the menu. */
-export async function setNoteMode(page: Page, mode: 'live' | 'source' | 'read' | 'live preview' | 'reading', menu = 'Note options') {
+/** Pick the mode in the note menu's "view mode" select, then close the menu. */
+export async function setNoteMode(page: Page, mode: 'live' | 'source' | 'read' | 'live preview' | 'reading', menu = 'note options') {
   const value = mode === 'live preview' ? 'live' : mode === 'reading' ? 'read' : mode
   await page.getByRole('button', { name: menu, exact: true }).click()
-  const label = { live: 'Live', source: 'Source', read: 'Reading' }[value]
-  await page.getByRole('radiogroup', { name: menu === 'Note options' ? 'View mode' : 'Split view mode', exact: true }).getByRole('radio', { name: label, exact: true }).click()
+  const label = { live: 'live', source: 'source', read: 'reading' }[value]
+  await page.getByRole('radiogroup', { name: menu === 'note options' ? 'view mode' : 'split view mode', exact: true }).getByRole('radio', { name: label, exact: true }).click()
   await page.keyboard.press('Escape')
 }

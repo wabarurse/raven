@@ -238,7 +238,7 @@ let browser: Browser | undefined
 
 export async function launch(options: { api?: ApiHandler; dir?: string } = {}): Promise<App> {
   if (!existsSync(join(distDir, 'index.html'))) throw new Error(`Built frontend not found at ${distDir}. Run \`npm run test:e2e\` (builds first).`)
-  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'twozero-mobile-e2e-'))
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'raven-mobile-e2e-'))
   const native = new NativeSide(dir)
   const api = await startApi(options.api)
   const web = await startStatic(native)

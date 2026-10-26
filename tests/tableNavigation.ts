@@ -173,7 +173,7 @@ export function tableNavigationTests(test: (title: string, body: () => Promise<v
       await open(doc)
       if (layout.includes('image')) {
         await expect(app.page.locator('.attachment-image[data-ready="true"]')).toHaveCount(2)
-        await app.page.locator('.cm-file-embed').first().getByRole('button', { name: 'Open preview', exact: true }).click()
+        await app.page.locator('.cm-file-embed').first().getByRole('button', { name: 'open preview', exact: true }).click()
         await expect(app.page.locator('.cm-embed-lightbox')).toBeVisible()
         await app.page.keyboard.press('Escape')
         await expect(app.page.locator('.cm-embed-lightbox')).toHaveCount(0)

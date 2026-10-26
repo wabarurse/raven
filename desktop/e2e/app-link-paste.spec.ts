@@ -69,8 +69,8 @@ async function savedNoteContent(token: string): Promise<string | null> {
 }
 
 test('pasting one URL per app writes [label](url) and renders an app badge', async () => {
-  await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
-  await page.getByRole('button', { name: '+ New' }).click()
+  await expect(page.getByRole('button', { name: '+ new' })).toBeVisible()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()

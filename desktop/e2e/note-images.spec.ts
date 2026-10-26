@@ -86,7 +86,7 @@ async function dragHandle(dx: number, dy: number): Promise<void> {
 }
 
 test('an attached image is text-width, resizes into the markdown, survives the cursor and reopening, and previews on click', async () => {
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -141,7 +141,7 @@ test('an attached image is text-width, resizes into the markdown, survives the c
   expect(Math.round((await widths()).embed)).toBe(expected)
 
   // 5. Reopening the note (switch away, come back) restores the saved size.
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   await expect(page.locator('.cm-file-embed')).toHaveCount(0)
   await page.getByText('new note (1)', { exact: true }).first().click()
   await expect(page.locator('.cm-file-embed[data-embed-kind="image"]')).toBeVisible()
@@ -152,7 +152,7 @@ test('an attached image is text-width, resizes into the markdown, survives the c
 })
 
 test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview button', async () => {
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -177,7 +177,7 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
   )
 
   await expect(frame).toHaveAttribute('data-ready', 'true')
-  await embed.getByRole('button', { name: 'Open preview', exact: true }).click()
+  await embed.getByRole('button', { name: 'open preview', exact: true }).click()
   const lightbox = page.locator('.cm-embed-lightbox[data-embed-kind="pdf"]')
   await expect(lightbox).toBeVisible()
   await expect(lightbox.locator('.attachment-pdf')).toHaveAttribute('data-ready', 'true')
@@ -196,7 +196,7 @@ for (const source of ['data', 'cached'] as const) {
     mkdirSync(app.native.blobs, { recursive: true })
     writeFileSync(join(app.native.blobs, 'copy-image.svg'), decodeURIComponent(SVG.split(',')[1]))
     const src = source === 'data' ? SVG : await page.evaluate(() => window.sync.blob.localUri('copy-image.svg'))
-    await page.getByRole('button', { name: '+ New' }).click()
+    await page.getByRole('button', { name: '+ new' }).click()
     await expect(page.locator('.cm-content').first()).toBeVisible()
     // The new note's editor mounts after the create resolves; retry until it is the empty one.
     await expect.poll(() => docText().catch(() => null)).toBe('')
@@ -216,7 +216,7 @@ for (const source of ['data', 'cached'] as const) {
       await page.evaluate(() => { const w = window as unknown as { __png: unknown; __menuItems: unknown }; w.__png = null; w.__menuItems = null })
       await target.click({ button: 'right' })
       await expect.poll(() => page.evaluate(() => ((window as unknown as { __menuItems: { text: string; enabled?: boolean }[] | null }).__menuItems ?? []).map((i) => ({ label: i.text, enabled: i.enabled ?? true }))))
-        .toEqual([{ label: 'Copy Image', enabled: true }])
+        .toEqual([{ label: 'copy image', enabled: true }])
       await page.evaluate(() => (window as unknown as { __menuItems: { action: () => void }[] }).__menuItems[0].action())
       await expect.poll(() => page.evaluate(async () => {
         const png = (window as unknown as { __png: number[] | null }).__png

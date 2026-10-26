@@ -131,7 +131,7 @@ func TestNoteEmbedSection(t *testing.T) {
 func TestCircularEmbedStops(t *testing.T) {
 	other := Document{ID: "note-2", Title: "Other", Content: "![[Subject]]"}
 	got := render(t, "![[Other]]", other)
-	contains(t, got, "Circular note embed: Subject")
+	contains(t, got, "circular note embed: Subject")
 }
 
 func TestNoteURL(t *testing.T) {
@@ -187,7 +187,7 @@ func TestNotePageServesReadOnlyHTML(t *testing.T) {
 	}
 	body := res.Body.String()
 	contains(t, body, "<title>Meeting/Kickoff</title>")
-	contains(t, body, `<span class="share-badge">Read-only</span>`)
+	contains(t, body, `<span class="share-badge">read-only</span>`)
 	contains(t, body, "<h1>Agenda</h1>")
 	contains(t, body, "<li>one</li>")
 	// View-only: nothing on the page can edit the note.
@@ -224,7 +224,7 @@ func TestMissingNoteRendersAnErrorPage(t *testing.T) {
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", res.Code)
 	}
-	contains(t, res.Body.String(), "Note not available")
+	contains(t, res.Body.String(), "note not available")
 	if strings.Contains(res.Body.String(), `"code"`) {
 		t.Errorf("the share route answered with the JSON envelope:\n%s", res.Body.String())
 	}

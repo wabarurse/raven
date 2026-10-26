@@ -68,7 +68,7 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^Syncing/)
   await app.reload()
 
-  const files = page.getByRole('complementary', { name: 'Note files' })
+  const files = page.getByRole('complementary', { name: 'note files' })
   const folds = files.locator('.knowledge-date-fold')
   const olderDate = new Date(older)
   const olderLabel = MONTHS[olderDate.getMonth()] + (olderDate.getFullYear() === new Date().getFullYear() ? '' : ' ' + olderDate.getFullYear())
@@ -91,14 +91,14 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   await expect(rowsUnder('today')).toHaveCount(2)
 
   // Created time groups by the creation date instead.
-  await files.getByRole('button', { name: 'Change sort order' }).click()
-  await page.getByRole('menuitem', { name: 'Created time (new to old)', exact: true }).click()
+  await files.getByRole('button', { name: 'change sort order' }).click()
+  await page.getByRole('menuitem', { name: 'created time (new to old)', exact: true }).click()
   await expect(folds).toHaveText([`today1 note`, `yesterday1 note`, `${olderLabel}3 notes`])
   await expect(rowsUnder(olderLabel)).toHaveText(['Also fresh', 'Older', 'Projects/Nested old'])
 
   // File name (A to Z) is a flat list: no groups at all.
-  await files.getByRole('button', { name: 'Change sort order' }).click()
-  await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
+  await files.getByRole('button', { name: 'change sort order' }).click()
+  await page.getByRole('menuitem', { name: 'file name (a to z)', exact: true }).click()
   await expect(folds).toHaveCount(0)
   await expect(files.locator('.knowledge-file-row .knowledge-file-name > span')).toHaveText(['Also fresh', 'Fresh', 'From yesterday', 'Older', 'Projects/Nested old'])
   expect(app.errors).toEqual([])
@@ -107,10 +107,10 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
 test('the tab strip scrolls sideways with its own bar and keeps the active tab in view', async () => {
   await seedNotes(app, Array.from({ length: 14 }, (_, i): [string, string, string] => [`t${i}`, `Tab ${String(i).padStart(2, '0')}`, 'x']))
   const { page } = app
-  const files = page.getByRole('complementary', { name: 'Note files' })
-  await files.getByRole('button', { name: 'Change sort order' }).click()
-  await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
-  const strip = page.getByRole('tablist', { name: 'Open items' })
+  const files = page.getByRole('complementary', { name: 'note files' })
+  await files.getByRole('button', { name: 'change sort order' }).click()
+  await page.getByRole('menuitem', { name: 'file name (a to z)', exact: true }).click()
+  const strip = page.getByRole('tablist', { name: 'open items' })
   const measure = () => strip.evaluate((el: HTMLElement) => {
     const active = el.querySelector('.knowledge-tab.is-active')?.getBoundingClientRect(), box = el.getBoundingClientRect()
     return { overflows: el.scrollWidth > el.clientWidth + 1, overflowX: getComputedStyle(el).overflowX, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }

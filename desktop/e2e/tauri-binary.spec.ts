@@ -13,7 +13,7 @@ import { binary } from './harness'
 
 test('the Tauri binary passes its native self-test', async () => {
   expect(existsSync(binary), `Tauri binary not found at ${binary}. Run \`npm run test:e2e\` (builds first).`).toBe(true)
-  const dir = mkdtempSync(join(tmpdir(), 'twozero-v2-selftest-'))
+  const dir = mkdtempSync(join(tmpdir(), 'raven-selftest-'))
   try {
     const { stdout } = await promisify(execFile)(binary, ['--self-test'], { env: { ...process.env, RAVEN_USER_DATA_DIR: dir, IS_DEV: 'true' }, timeout: 45_000 })
     const report = JSON.parse(stdout.slice(stdout.indexOf('{')))

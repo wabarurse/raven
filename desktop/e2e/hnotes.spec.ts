@@ -30,24 +30,24 @@ test.afterAll(closeBrowser)
 test('list, select, pages, ⌘J and the link picker', async () => {
   await seedNotes(app, [['n1', 'Linked note', 'body']])
   const p = app.page
-  await p.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  const list = p.getByRole('complementary', { name: 'Handwritten notes' })
+  await p.getByRole('button', { name: 'handwritten', exact: true }).click()
+  const list = p.getByRole('complementary', { name: 'handwritten notes' })
   await expect(list.locator('.knowledge-file-row')).toHaveCount(2)
   await expect(list.getByText('Whiteboard')).toBeVisible()
-  await expect(list.getByText('Untitled')).toBeVisible()
-  await expect(p.getByText('Select a handwritten note')).toBeVisible()
+  await expect(list.getByText('untitled')).toBeVisible()
+  await expect(p.getByText('select a handwritten note')).toBeVisible()
 
   await list.getByText('Whiteboard').click()
   await expect(p.getByTestId('hnote-title')).toHaveText('Whiteboard')
   // It opens as a tab in the shared strip, the same strip notes and the graph use.
-  await expect(p.getByRole('tablist', { name: 'Open items' }).getByRole('tab', { name: 'Whiteboard', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(p.getByRole('img', { name: 'Page 1' })).toBeVisible()
-  await expect(p.getByText('Page 2 — no preview yet')).toBeVisible()
+  await expect(p.getByRole('tablist', { name: 'open items' }).getByRole('tab', { name: 'Whiteboard', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(p.getByRole('img', { name: 'page 1' })).toBeVisible()
+  await expect(p.getByText('page 2 — no preview yet')).toBeVisible()
   // Pages render in position order.
-  await expect(p.getByTestId('hnote-pages').locator('img, div').first()).toHaveAttribute('alt', 'Page 1')
+  await expect(p.getByTestId('hnote-pages').locator('img, div').first()).toHaveAttribute('alt', 'page 1')
 
-  await list.getByText('Untitled').click()
-  await expect(p.getByText('No drawing yet')).toBeVisible()
+  await list.getByText('untitled').click()
+  await expect(p.getByText('no drawing yet')).toBeVisible()
 
   await p.keyboard.press('Meta+j')
   await expect(list).toHaveCount(0)
@@ -55,8 +55,8 @@ test('list, select, pages, ⌘J and the link picker', async () => {
   await expect(list).toBeVisible()
 
   await list.getByText('Whiteboard').click()
-  await p.getByRole('button', { name: 'Link...' }).click()
-  const picker = p.getByRole('dialog', { name: 'Link picker' })
+  await p.getByRole('button', { name: 'link...' }).click()
+  const picker = p.getByRole('dialog', { name: 'link picker' })
   await expect(picker).toBeVisible()
   await picker.getByRole('textbox').fill('Linked')
   await picker.getByRole('button', { name: /Linked note/ }).click()
@@ -69,6 +69,6 @@ test('list, select, pages, ⌘J and the link picker', async () => {
 
 test('an empty mirror says where handwritten notes come from', async () => {
   hnotes = []
-  await app.page.getByRole('button', { name: 'Handwritten', exact: true }).click()
-  await expect(app.page.getByText('No handwritten notes yet. Create one on your iPad.')).toBeVisible()
+  await app.page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await expect(app.page.getByText('no handwritten notes yet. create one on your ipad.')).toBeVisible()
 })

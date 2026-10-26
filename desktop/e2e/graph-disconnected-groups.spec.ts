@@ -37,9 +37,9 @@ test('unlinked groups settle beside the rest of the graph instead of off-canvas'
         if (maxWidth === undefined) fillText.call(this, text, x, y); else fillText.call(this, text, x, y, maxWidth)
       }
     })
-    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await page.getByRole('button', { name: 'graph', exact: true }).click()
     // The settings panel starts closed, so the whole canvas is visible.
-    await expect(page.getByRole('complementary', { name: 'Graph settings' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'graph settings' })).toHaveCount(0)
     const canvas = page.locator('.knowledge-graph-canvas canvas').first()
     await expect(canvas).toBeVisible()
     const box = (await canvas.boundingBox())!

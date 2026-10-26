@@ -15,7 +15,7 @@ function scriptedModel(replies: string[], options: { failLoad?: string; installe
     async remove() { installed = false },
     async load(onProgress: (p: { progress: number; text: string }) => void) {
       model.loads++
-      onProgress({ progress: 0.5, text: 'Checking your API key…' })
+      onProgress({ progress: 0.5, text: 'checking your api key…' })
       await options.gate
       if (options.failLoad) throw new Error(options.failLoad)
       installed = true

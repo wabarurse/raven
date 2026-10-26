@@ -17,7 +17,7 @@ test('Tab nests a bullet, Shift-Tab un-nests it, focus stays in the editor', asy
     return rows.length === 1 ? rows[0].content : null
   }, tok)
 
-  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByRole('button', { name: '+ new' }).click()
   const editor = page.locator('.notes-editor .cm-content').first()
   await expect(editor).toBeVisible()
   await editor.click()
