@@ -217,8 +217,8 @@
       <button type="button" class="mobile-row" disabled={mode === 'read' || attaching} onclick={() => (panel = 'attach')}>
         attach photo, video or file{#if mode === 'read'}<small>switch to editing first</small>{/if}
       </button>
-      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'Remove bookmark' : 'Bookmark'}</button>
-      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'Make private' : 'Make public'}</button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_bookmarked: !note.isBookmarked }); panel = null }}>{note.isBookmarked ? 'remove bookmark' : 'bookmark'}</button>
+      <button type="button" class="mobile-row" onclick={() => { impact('light'); updateNote.mutate(id, { is_public: !note.isPublic }); panel = null }}>{note.isPublic ? 'make private' : 'make public'}</button>
       <button type="button" class="mobile-row" disabled={!note.isPublic} onclick={() => { panel = null; void openNoteLink(note) }}>
         open in browser{#if !note.isPublic}<small>make the note public first</small>{/if}
       </button>

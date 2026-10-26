@@ -289,7 +289,7 @@
     {:else}
       <button type="button" class="mobile-header-title" aria-label="rename notebook" data-testid="hnote-title" onclick={() => { titleDraft = hnote.data?.title ?? ''; editingTitle = true }}>{title}</button>
     {/if}
-    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'Save failed' : saving.size ? 'Saving…' : 'Saved'}</span>
+    <span class="mobile-muted mobile-save-state" class:mobile-error-text={!!saveError} role="status">{saveError ? 'save failed' : saving.size ? 'saving…' : 'saved'}</span>
   </header>
   {#if saveError}<p role="alert" class="mobile-error">{saveError}</p>{/if}
   <div class="mobile-hnote-toolbar">

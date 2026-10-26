@@ -102,7 +102,7 @@
   <header class="mobile-list-header">
     <h1>pages</h1>
     <button type="button" class="mobile-pill-button" onclick={() => void add()}>+ add</button>
-    <button type="button" class="mobile-pill-button" aria-pressed={selecting} onclick={() => (selecting ? reset() : (selecting = true))}>{selecting ? 'Done' : 'Select'}</button>
+    <button type="button" class="mobile-pill-button" aria-pressed={selecting} onclick={() => (selecting ? reset() : (selecting = true))}>{selecting ? 'done' : 'select'}</button>
     <button type="button" class="mobile-pill-button" onclick={onclose}>close</button>
   </header>
   <div class="mobile-page-grid" role="group" aria-label="page thumbnails" ontouchstart={touchstart} ontouchmove={touchmove} ontouchend={touchend}>
@@ -122,7 +122,7 @@
       <span>{selected.size} selected</span>
       <button type="button" class="mobile-chip" disabled={!selected.size} onclick={duplicate}>duplicate</button>
       <button type="button" class="mobile-chip" disabled={!selected.size || !moveTargets.length} onclick={() => (moving = true)}>move to…</button>
-      <button type="button" class="mobile-chip" disabled={!selected.size || exporting} onclick={() => void exportSelected()}>{exporting ? 'Exporting…' : 'Export'}</button>
+      <button type="button" class="mobile-chip" disabled={!selected.size || exporting} onclick={() => void exportSelected()}>{exporting ? 'exporting…' : 'export'}</button>
       <button type="button" class="mobile-chip is-destructive" disabled={!selected.size} onclick={() => void remove()}>delete</button>
     </div>
   {/if}
@@ -131,7 +131,7 @@
       <div class="mobile-sheet" role="dialog" aria-label="move pages to" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') moving = false }}>
         <div class="mobile-sheet-header"><h2>move {selected.size} page(s) to…</h2><button type="button" class="mobile-text-button" onclick={() => (moving = false)}>cancel</button></div>
         <div class="mobile-sheet-body">
-          {#each moveTargets as target (target.id)}<button type="button" class="mobile-row" onclick={() => moveTo(target.id)}>{target.title ?? 'Untitled'}</button>{/each}
+          {#each moveTargets as target (target.id)}<button type="button" class="mobile-row" onclick={() => moveTo(target.id)}>{target.title ?? 'untitled'}</button>{/each}
         </div>
       </div>
     </div>

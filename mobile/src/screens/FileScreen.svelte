@@ -70,7 +70,7 @@
   <div bind:this={chrome}>
     <header class="mobile-header is-sticky">
       <button type="button" class="mobile-text-button" aria-label="back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => nav.back()}><ChevronLeft size={20} />notes</button>
-      <span class="mobile-header-title">{file?.name ?? 'Attachment'}</span>
+      <span class="mobile-header-title">{file?.name ?? 'attachment'}</span>
       <button type="button" class="mobile-text-button" aria-label="rename attachment" onclick={() => { name = file?.name ?? ''; editing = true }}>rename</button>
     </header>
     {#if editing}
