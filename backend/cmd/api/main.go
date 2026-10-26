@@ -13,14 +13,14 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/wabarurse/twozero2/internal/connections"
-	"github.com/wabarurse/twozero2/internal/files"
-	"github.com/wabarurse/twozero2/internal/hnotes"
-	"github.com/wabarurse/twozero2/internal/links"
-	"github.com/wabarurse/twozero2/internal/notes"
-	sharepkg "github.com/wabarurse/twozero2/internal/share"
-	"github.com/wabarurse/twozero2/internal/shared"
-	syncpkg "github.com/wabarurse/twozero2/internal/sync"
+	"github.com/wabarurse/raven/internal/connections"
+	"github.com/wabarurse/raven/internal/files"
+	"github.com/wabarurse/raven/internal/hnotes"
+	"github.com/wabarurse/raven/internal/links"
+	"github.com/wabarurse/raven/internal/notes"
+	sharepkg "github.com/wabarurse/raven/internal/share"
+	"github.com/wabarurse/raven/internal/shared"
+	syncpkg "github.com/wabarurse/raven/internal/sync"
 )
 
 func main() {

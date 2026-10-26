@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/wabarurse/twozero2/internal/notes"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // NoteReader is the slice of notes.Service the share pages need: the note being

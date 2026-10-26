@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wabarurse/twozero2/internal/notes"
+	"github.com/wabarurse/raven/internal/notes"
 )
 
 func pub(id, title, content string) Document {

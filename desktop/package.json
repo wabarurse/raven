@@ -1,8 +1,8 @@
 {
-  "name": "twozero2-desktop",
+  "name": "raven-desktop",
   "version": "0.2.0",
   "private": true,
-  "description": "TwoZero Desktop \u2014 Svelte + Tauri",
+  "description": "raven desktop \u2014 Svelte + Tauri",
   "type": "module",
   "scripts": {
     "dev": "vite",

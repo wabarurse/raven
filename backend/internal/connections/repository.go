@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // ConnectionRow is the raw DB row. AccessTokenEnc/RefreshTokenEnc hold the

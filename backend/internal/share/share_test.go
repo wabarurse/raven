@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/twozero2/internal/notes"
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 const testBase = "https://twozero.example"

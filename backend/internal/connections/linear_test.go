@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wabarurse/twozero2/internal/shared"
+	"github.com/wabarurse/raven/internal/shared"
 )
 
 // WAB-217: Linear accounts connect with a personal API key. The key is

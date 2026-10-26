@@ -1,7 +1,7 @@
 {
-  "name": "twozero2",
+  "name": "raven",
   "private": true,
-  "description": "Root task runner for the twozero2 monorepo. No dependencies here — each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root. desktop's vitest also runs the shared/ui and shared engine tests.",
+  "description": "Root task runner for the raven monorepo. No dependencies here — each app owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root. desktop's vitest also runs the shared/ui and shared engine tests.",
   "scripts": {
     "pretypecheck": "node scripts/link-deps.mjs",
     "typecheck": "npm --prefix desktop run typecheck",
