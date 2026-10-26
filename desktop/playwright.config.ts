@@ -1,8 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-// End-to-end specs drive the BUILT Electron app (out/) through Playwright's
-// `_electron` launcher. `npm run test:e2e` builds first; run `electron-vite build`
-// yourself if you invoke `playwright test` directly.
+// Specs drive the BUILT frontend in WebKit through e2e/harness.ts; PDF export
+// runs the debug Tauri binary. `npm run test:e2e` builds both first.
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,

@@ -1,6 +1,6 @@
 import { createThemeStyles } from 'strata-editor'
 
-// v1's editor colours (EditorSurface.tsx), as a style attribute.
+// The editor colours, as a style attribute.
 export function editorThemeStyle(): string {
   const vars = createThemeStyles({
     mode: 'dark',

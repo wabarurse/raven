@@ -1,59 +1,26 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import type { Server } from 'http'
-import { startStubApi, stopStubApi } from './stubApi'
-
 // WAB-193: a markdown hyperlink `[text](url)` typed into a note renders as just
 // its text once the cursor leaves the line, and clicking that text opens the
-// URL in the system browser (renderer `window.open` → main-process
-// `setWindowOpenHandler` → `shell.openExternal`). Headless runs never open the
-// user's browser: the main process logs the intent instead, and that log line
-// is what this spec asserts on. Drives the BUILT desktop app end to end.
+// URL in the system browser (`window.open` → bridge.openExternal). The
+// harness never opens the user's browser: it records the request instead,
+// and that record is what this spec asserts on. Drives the BUILT frontend.
 
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
+import { expect, test, type Page } from '@playwright/test'
+import { closeBrowser, launch, type App } from './harness'
 
-let app: ElectronApplication
+let app: App
 let page: Page
-let userData: string
-let stubApi: Server | null = null
 const pageErrors: string[] = []
 const consoleErrors: string[] = []
-const mainStdout: string[] = []
-
 const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i
 
+// The harness drives Playwright WebKit over the built frontend.
 test.beforeAll(async () => {
-  if (!existsSync(MAIN_ENTRY)) {
-    throw new Error(`Built app not found at ${MAIN_ENTRY} — run \`npm run test:e2e\` (it builds first).`)
-  }
-  userData = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: {
-      ...process.env,
-      IS_DEV: 'true',
-      TWOZERO_USER_DATA_DIR: userData,
-      ELECTRON_RENDERER_URL: '',
-    },
-  })
-  app.process().stdout?.on('data', (chunk: Buffer) => mainStdout.push(chunk.toString()))
-  page = await app.firstWindow()
+  app = await launch()
+  page = app.page
   page.on('pageerror', (err) => pageErrors.push(String(err)))
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text())
-  })
+  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
 })
-
-test.afterAll(async () => {
-  await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
-})
+test.afterAll(async () => { await app?.close(); await closeBrowser() })
 
 async function editorLines(): Promise<string[]> {
   return page.evaluate(() =>
@@ -63,9 +30,7 @@ async function editorLines(): Promise<string[]> {
 
 async function savedNoteContent(token: string): Promise<string | null> {
   return page.evaluate(async (tok) => {
-    const rows = await (window as unknown as {
-      sync: { db: { all: <T>(sql: string, params?: unknown[]) => Promise<T[]> } }
-    }).sync.db.all<{ content: string }>(
+    const rows = await window.sync.db.all<{ content: string }>(
       'SELECT content FROM notes WHERE is_deleted = 0 AND content LIKE ?',
       [`%${tok}%`],
     )
@@ -99,10 +64,9 @@ test('a [text](url) link renders as its text and opens the URL when clicked', as
   await expect(link).toHaveText('here')
   await expect(link).toHaveAttribute('data-href', url)
 
-  // Clicking the rendered link asks the main process to open it externally
-  // (headless: it logs instead of launching the browser) …
+  // Clicking the rendered link opens it in the system browser (recorded by the harness) …
   await link.click()
-  await expect.poll(() => mainStdout.join('')).toContain(`not opening external URL ${url}`)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __native: { opened: string[] } }).__native.opened)).toEqual([url])
 
   // … without editing the note: the source is intact and the cursor stayed put.
   expect(await editorLines()).toEqual(['see here now', 'next'])

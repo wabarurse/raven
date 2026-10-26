@@ -7,7 +7,7 @@ import { createNote, getNote, updateNote } from '../local/repo'
 import { push, countPending } from './push'
 import { pull } from './pull'
 import { syncNow } from './scheduler'
-import { getSyncStatus } from './status'
+import { getSyncStatus } from './statusStore'
 
 let db: DatabaseSync, sql: SqlAdapter
 beforeEach(async () => {

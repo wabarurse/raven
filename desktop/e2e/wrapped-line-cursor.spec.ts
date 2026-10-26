@@ -8,17 +8,12 @@
 // column and works — exactly the asymmetry the ticket describes. The column is
 // now horizontal padding of `.cm-content`, so margin clicks reach CodeMirror
 // and resolve to the nearest position on the clicked row.
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'fs'
+import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+import { join } from 'path'
+import { closeBrowser, launch, type App } from './harness'
 
-declare global {
-  interface Window {
-    sync: { db: { all: <T>(sql: string, params?: unknown[]) => Promise<T[]> } }
-  }
-}
+test.afterAll(closeBrowser)
 
 type Row = { top: number; bottom: number; left: number; right: number }
 
@@ -49,15 +44,10 @@ function visualRows(prefix: string): Row[] {
 }
 
 test('clicking beside a soft-wrapped row puts the cursor on that row', async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-wrapped-cursor-'))
-  const server = await startStubApi()
-  let app: ElectronApplication | undefined
+  let app: App | undefined
   try {
-    app = await electron.launch({
-      args: [resolve(__dirname, '../out/main/index.js')],
-      env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-    })
-    const page = await app.firstWindow()
+    app = await launch()
+    const page = app.page
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(String(error)))
     page.on('console', (message) => {
@@ -115,7 +105,5 @@ test('clicking beside a soft-wrapped row puts the cursor on that row', async () 
     expect(errors).toEqual([])
   } finally {
     await app?.close()
-    await stopStubApi(server)
-    rmSync(userData, { recursive: true, force: true })
   }
 })

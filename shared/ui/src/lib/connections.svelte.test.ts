@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WAB-179 (port of desktop/src/renderer/src/hooks/useConnections.test.ts):
+// WAB-179:
 // after Connect, /api/connections is polled every 2s until a `google` row
 // shows up, never longer than the backend's 5-minute OAuth state TTL, and
 // not at all without a pending wait.

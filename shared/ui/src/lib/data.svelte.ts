@@ -1,6 +1,5 @@
 import { readUpload, type UploadInput } from '@notes-engine/fileUpload'
-// Every read and write the screens make — the Svelte counterpart of v1's
-// hooks (desktop/src/renderer/src/hooks, shared/*/hooks). Notes and files are
+// Every read and write the screens make. Notes and files are
 // local-first: they go through the shared engine's repo (SQLite) and a kicked
 // background push, never the HTTP API. Links, handwritten notes and
 // connections are server data read through the API.

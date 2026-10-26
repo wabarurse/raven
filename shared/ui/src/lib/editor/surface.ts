@@ -1,9 +1,7 @@
 // The note editor surface: one CodeMirror (strata-editor) view with every
-// extension v1 wires up — wiki links + autocompletion, embeds/transclusions,
-// editable tables, task checkboxes, list nesting, find, folding, the inline
-// title — minus React. Port of desktop/src/renderer/src/components/notes/
-// EditorSurface.tsx: the same extensions, the same event handling, driven by
-// a plain controller that EditorSurface.svelte feeds prop changes into.
+// extension — wiki links + autocompletion, embeds/transclusions, editable
+// tables, task checkboxes, list nesting, find, folding, the inline title —
+// driven by a plain controller that EditorSurface.svelte feeds prop changes into.
 
 import { createEditor, updateMode, updateReadOnly, mathExtension, tableExtension, type EditorMode } from 'strata-editor'
 import { Compartment, Prec, type Extension } from '@codemirror/state'
@@ -22,13 +20,13 @@ import { markdownLinkExtension } from '@notes-engine/linkExtension'
 import { buildNoteIndex, resolveTarget, noteExcerpt, type NoteDocument, type NoteIndex } from '@notes-engine/knowledge'
 import { attachmentId, attachmentTarget } from '@notes-engine/attachments'
 import type { FileAsset } from '@notes-engine/types'
-import { wikiLinkSource, type WikiLinkTarget } from '@v1/components/wikiLinkExtension'
-import { noteSelectAll } from '@v1/components/noteSelectAll'
-import { noteEmbedExtension } from '@v1/components/notes/noteEmbeds'
-import { referenceDecorations } from '@v1/components/notes/referenceDecorations'
-import { editableTableExtension, type TableMenuItem } from '@v1/components/notes/editableTables'
-import { inlineTitle } from '@v1/components/notes/inlineTitle'
-import { openAttachment } from '@v1/components/attachments/preview'
+import { wikiLinkSource, type WikiLinkTarget } from './wikiLinkExtension'
+import { noteSelectAll } from './noteSelectAll'
+import { noteEmbedExtension } from './noteEmbeds'
+import { referenceDecorations } from './referenceDecorations'
+import { editableTableExtension, type TableMenuItem } from './editableTables'
+import { inlineTitle } from './inlineTitle'
+import { openAttachment } from '../attachments/preview'
 import { platform } from '../platform'
 
 /** A table cell's right-click menu is the app's native one; without a bridge (unit tests) the widget's own DOM menu. */

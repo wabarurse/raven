@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Images, videos and PDFs imported into notes (v1 AttachmentCatalog). In the
+  // Images, videos and PDFs imported into notes. In the
   // explorer it is a collapsible section (remembered) whose rows open the
   // file; in the reuse dialog it is the whole list and a row inserts it.
   import { ChevronDown, ChevronRight, Download, FileImage, FileText, Film, Pencil } from '@lucide/svelte'
   import { attachmentKind } from '@notes-engine/attachmentTypes'
   import { attachmentTarget } from '@notes-engine/attachments'
   import type { FileAsset } from '@notes-engine/types'
-  import { shareAttachment } from '@v1/components/attachments/runtime'
+  import { shareAttachment } from '../lib/attachments/runtime'
   import { app } from '../lib/appState.svelte'
   import { renameFile, useFiles } from '../lib/data.svelte'
   import { errorMessage } from '../lib/query.svelte'

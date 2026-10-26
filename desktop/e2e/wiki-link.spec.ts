@@ -1,19 +1,16 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'fs'
+// WAB-200: `[[wiki links]]` save as readable local references, navigate without API edges, and can create a note from the dropdown.
+import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+import { join } from 'path'
+import { closeBrowser, launch, type App } from './harness'
+
+test.afterAll(closeBrowser)
 
 test('double brackets save readable local references and navigate without API edges', async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-wiki-'))
-  const server = await startStubApi()
-  let app: ElectronApplication | undefined
+  let app: App | undefined
   try {
-    app = await electron.launch({
-      args: [resolve(__dirname, '../out/main/index.js')],
-      env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-    })
-    const page = await app.firstWindow()
+    app = await launch()
+    const page = app.page
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(String(error)))
     page.on('console', (message) => {
@@ -78,21 +75,14 @@ test('double brackets save readable local references and navigate without API ed
     expect(errors).toEqual([])
   } finally {
     await app?.close()
-    await stopStubApi(server)
-    rmSync(userData, { recursive: true, force: true })
   }
 })
 
 test('creates a local note from the wiki dropdown and inserts a navigable link', async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-wiki-create-'))
-  const server = await startStubApi()
-  let app: ElectronApplication | undefined
+  let app: App | undefined
   try {
-    app = await electron.launch({
-      args: [resolve(__dirname, '../out/main/index.js')],
-      env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-    })
-    const page = await app.firstWindow()
+    app = await launch()
+    const page = app.page
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(String(error)))
     page.on('console', (message) => {
@@ -136,7 +126,5 @@ test('creates a local note from the wiki dropdown and inserts a navigable link',
     expect(errors).toEqual([])
   } finally {
     await app?.close()
-    await stopStubApi(server)
-    rmSync(userData, { recursive: true, force: true })
   }
 })

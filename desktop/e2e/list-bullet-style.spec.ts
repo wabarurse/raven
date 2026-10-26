@@ -1,48 +1,23 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import type { Server } from 'http'
-import { startStubApi, stopStubApi } from './stubApi'
-
 // Bullets alternate solid / hollow with nesting depth: a top-level bullet is
 // solid, one tab in is hollow, two tabs in is solid again, and so on.
-// Drives the built desktop app end to end.
 
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
+import { expect, test, type Page } from '@playwright/test'
+import { closeBrowser, launch, type App } from './harness'
 
-let app: ElectronApplication
+let app: App
 let page: Page
-let userData: string
-let stubApi: Server | null = null
 const pageErrors: string[] = []
 const consoleErrors: string[] = []
 const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i
 
+// The harness drives Playwright WebKit over the built frontend.
 test.beforeAll(async () => {
-  if (!existsSync(MAIN_ENTRY)) {
-    throw new Error(`Built app not found at ${MAIN_ENTRY} — run \`npm run test:e2e\` (it builds first).`)
-  }
-  userData = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-  })
-  page = await app.firstWindow()
+  app = await launch()
+  page = app.page
   page.on('pageerror', (err) => pageErrors.push(String(err)))
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text())
-  })
+  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
 })
-
-test.afterAll(async () => {
-  await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
-})
+test.afterAll(async () => { await app?.close(); await closeBrowser() })
 
 // How the bullet on the line containing `token` is painted: `fill` is the
 // glyph's own colour, `stroke` the width of its outline. A solid bullet is a

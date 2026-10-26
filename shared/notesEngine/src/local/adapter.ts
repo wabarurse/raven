@@ -3,8 +3,8 @@
  *
  * The engine reads/writes an on-device SQLite mirror and a blob cache through
  * these injected interfaces, so the same notes/files logic runs on mobile
- * (TwozeroNative over Capacitor), desktop v2 (rusqlite over Tauri) and desktop
- * v1 (better-sqlite3 in Electron main over IPC + a userData blob dir). Nothing here imports a platform module — the
+ * (TwozeroNative over Capacitor) and the desktop (rusqlite over Tauri).
+ * Nothing here imports a platform module — the
  * app calls `configureSync(...)` once at startup with concrete implementations.
  */
 

@@ -1,44 +1,22 @@
 // WAB-252 — the explorer and the note each scroll on their own; the page never
-// does. Sorted by a time (now the default: modified, new to old), the explorer
-// folds its rows under collapsible date groups. v2's scroll-areas.spec.ts is
-// the same scenario over the Tauri harness.
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+// does. Sorted by a time (the default: modified, new to old), the explorer
+// folds its rows under collapsible date groups.
+import { expect, test } from '@playwright/test'
+import { closeBrowser, launch, seedNotes, type App } from './harness'
+
+let app: App
+test.beforeEach(async () => { app = await launch() })
+test.afterEach(async () => { await app.close() })
+test.afterAll(closeBrowser)
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 const noon = (daysAgo: number) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysAgo, 12).toISOString() }
 
-let app: ElectronApplication | undefined, page: Page, userData: string, server: Awaited<ReturnType<typeof startStubApi>>, errors: string[]
-test.beforeEach(async () => {
-  userData = mkdtempSync(join(tmpdir(), 'twozero-scroll-'))
-  server = await startStubApi()
-  app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
-  page = await app.firstWindow()
-  errors = []
-  page.on('pageerror', error => errors.push(String(error)))
-  await page.getByRole('button', { name: '+ New' }).waitFor()
-})
-test.afterEach(async () => { await app?.close(); await stopStubApi(server); rmSync(userData, { recursive: true, force: true }) })
-
-// A real backend may be listening, so every seeded title carries a unique tag.
-const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-async function seed(rows: [id: string, title: string, content: string][]) {
-  await page.evaluate(async rows => {
-    const now = new Date().toISOString()
-    for (const [id, title, body] of rows) await window.sync.db.run('INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) VALUES (?, ?, ?, 0, 0, ?, ?, 0)', [id, title, body, now, now])
-  }, rows)
-  await page.reload()
-  await page.getByRole('button', { name: '+ New' }).waitFor()
-}
-
 test('the explorer and the note scroll on their own; the page never does', async () => {
-  const t = tag()
   const long = Array.from({ length: 150 }, (_, i) => `line ${i} of a long note, long enough to need its own scroll bar`).join('\n\n')
-  await seed(Array.from({ length: 60 }, (_, i): [string, string, string] => [`${t}-s${i}`, `Scroll ${t} ${i}`, i === 0 ? long : 'short']))
-  await page.getByRole('button', { name: `Scroll ${t} 0`, exact: true }).click()
+  await seedNotes(app, Array.from({ length: 60 }, (_, i): [string, string, string] => [`s${i}`, `Scroll ${i}`, i === 0 ? long : 'short']))
+  const { page } = app
+  await page.getByRole('button', { name: 'Scroll 0', exact: true }).click()
   await page.locator('.cm-content').waitFor()
 
   const measure = () => page.evaluate(() => {
@@ -51,11 +29,13 @@ test('the explorer and the note scroll on their own; the page never does', async
     }
   })
   const before = await measure()
+  // The page and the app shell are sealed; the two panes are the only scroll areas.
   expect(before.page).toMatchObject({ overflows: false, scrollY: 0, bodyOverflow: 'hidden' })
   expect(before.app).toMatchObject({ overflows: false, overflowY: 'hidden' })
   expect(before.files).toMatchObject({ overflows: true, overflowY: 'auto', top: 0 })
   expect(before.note).toMatchObject({ overflows: true, overflowY: 'auto', top: 0 })
 
+  // Wheel over the note: only the note moves.
   await page.locator('.knowledge-note-pane .cm-scroller').hover()
   await page.mouse.wheel(0, 600)
   await expect.poll(async () => (await measure()).note!.top).toBeGreaterThan(300)
@@ -63,44 +43,46 @@ test('the explorer and the note scroll on their own; the page never does', async
   expect(now.files!.top).toBe(0)
   expect(now.page.scrollY).toBe(0)
 
+  // Wheel over the explorer: only the explorer moves.
   await page.locator('.knowledge-file-scroll').hover()
   await page.mouse.wheel(0, 400)
   await expect.poll(async () => (await measure()).files!.top).toBeGreaterThan(200)
   now = await measure()
   expect(now.note!.top).toBeGreaterThan(300)
   expect(now.page.scrollY).toBe(0)
-  expect(errors).toEqual([])
+  expect(app.errors).toEqual([])
 })
 
 test('sorted by time, the explorer folds notes under collapsible date groups', async () => {
-  const t = tag()
-  await seed([[`${t}-d1`, `Fresh ${t}`, 'a'], [`${t}-d2`, `Also fresh ${t}`, 'b'], [`${t}-d3`, `From yesterday ${t}`, 'c'], [`${t}-d4`, `Older ${t}`, 'd'], [`${t}-d5`, `Projects ${t}/Nested old ${t}`, 'e']])
+  await seedNotes(app, [['d1', 'Fresh', 'a'], ['d2', 'Also fresh', 'b'], ['d3', 'From yesterday', 'c'], ['d4', 'Older', 'd'], ['d5', 'Projects/Nested old', 'e']])
+  const { page } = app
   const older = noon(45)
-  await page.evaluate(async ({ t, yesterday, older }) => {
-    await window.sync.db.run('UPDATE notes SET updated_at = ? WHERE id = ?', [new Date().toISOString(), `${t}-d1`])
-    await window.sync.db.run('UPDATE notes SET updated_at = ?, created_at = ? WHERE id = ?', [yesterday, yesterday, `${t}-d3`])
-    await window.sync.db.run('UPDATE notes SET updated_at = ?, created_at = ? WHERE id IN (?, ?)', [older, older, `${t}-d4`, `${t}-d5`])
-    await window.sync.db.run('UPDATE notes SET created_at = ? WHERE id = ?', [older, `${t}-d2`])
-  }, { t, yesterday: noon(1), older })
-  await page.reload()
-  await page.getByRole('button', { name: '+ New' }).waitFor()
+  await page.evaluate(async ({ yesterday, older }) => {
+    // The seed stamps every note alike; Fresh is the latest edit.
+    await window.sync.db.run("UPDATE notes SET updated_at = ? WHERE id = 'd1'", [new Date().toISOString()])
+    await window.sync.db.run("UPDATE notes SET updated_at = ?, created_at = ? WHERE id = 'd3'", [yesterday, yesterday])
+    await window.sync.db.run("UPDATE notes SET updated_at = ?, created_at = ? WHERE id IN ('d4', 'd5')", [older, older])
+    // Created long ago, edited today: the modified sort files it under today, the created sort under its month.
+    await window.sync.db.run("UPDATE notes SET created_at = ? WHERE id = 'd2'", [older])
+  }, { yesterday: noon(1), older })
+  await expect(page.locator('.knowledge-vault [role=status]')).not.toHaveText(/^Syncing/)
+  await app.reload()
 
   const files = page.getByRole('complementary', { name: 'Note files' })
   const folds = files.locator('.knowledge-date-fold')
   const olderDate = new Date(older)
   const olderLabel = MONTHS[olderDate.getMonth()] + (olderDate.getFullYear() === new Date().getFullYear() ? '' : ' ' + olderDate.getFullYear())
-  const label = (i: number) => folds.nth(i).locator('span').first()
-  // Modified (new to old) is the default: groups newest first, lowercase, and only our rows inside them.
-  await expect(label(0)).toHaveText('today')
-  await expect(label(1)).toHaveText('yesterday')
-  await expect(folds.filter({ hasText: olderLabel })).toHaveCount(1)
-  const rowsUnder = (name: string) => files.locator(`.knowledge-date-group[aria-label="${name}"] .knowledge-file-row .knowledge-file-name > span`).filter({ hasText: t })
-  await expect(rowsUnder('today')).toHaveText([`Fresh ${t}`, `Also fresh ${t}`])
-  await expect(rowsUnder('yesterday')).toHaveText([`From yesterday ${t}`])
+  // Modified (new to old) is the default, so the groups are already there, newest first, lowercase, each with its count.
+  await expect(folds).toHaveText([`today2 notes`, `yesterday1 note`, `${olderLabel}2 notes`])
+  await expect(folds.nth(0)).toHaveAttribute('aria-expanded', 'true')
+  const rowsUnder = (label: string) => files.locator(`.knowledge-date-group[aria-label="${label}"] .knowledge-file-row .knowledge-file-name > span`)
+  await expect(rowsUnder('today')).toHaveText(['Fresh', 'Also fresh'])
+  await expect(rowsUnder('yesterday')).toHaveText(['From yesterday'])
   // No folders: a title with a slash is a plain row inside its group.
   await expect(files.locator('.knowledge-folder')).toHaveCount(0)
-  await expect(rowsUnder(olderLabel)).toHaveText([`Older ${t}`, `Projects ${t}/Nested old ${t}`])
+  await expect(rowsUnder(olderLabel)).toHaveText(['Older', 'Projects/Nested old'])
 
+  // Fold today away: its rows go, the others stay.
   await folds.nth(0).click()
   await expect(folds.nth(0)).toHaveAttribute('aria-expanded', 'false')
   await expect(rowsUnder('today')).toHaveCount(0)
@@ -108,41 +90,46 @@ test('sorted by time, the explorer folds notes under collapsible date groups', a
   await folds.nth(0).click()
   await expect(rowsUnder('today')).toHaveCount(2)
 
+  // Created time groups by the creation date instead.
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'Created time (new to old)', exact: true }).click()
-  await expect(rowsUnder('today')).toHaveText([`Fresh ${t}`])
-  await expect(rowsUnder(olderLabel)).toHaveText([`Also fresh ${t}`, `Older ${t}`, `Projects ${t}/Nested old ${t}`])
+  await expect(folds).toHaveText([`today1 note`, `yesterday1 note`, `${olderLabel}3 notes`])
+  await expect(rowsUnder(olderLabel)).toHaveText(['Also fresh', 'Older', 'Projects/Nested old'])
 
+  // File name (A to Z) is a flat list: no groups at all.
   await files.getByRole('button', { name: 'Change sort order' }).click()
   await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
   await expect(folds).toHaveCount(0)
-  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span').filter({ hasText: t })).toHaveText([`Also fresh ${t}`, `Fresh ${t}`, `From yesterday ${t}`, `Older ${t}`, `Projects ${t}/Nested old ${t}`])
-  expect(errors).toEqual([])
+  await expect(files.locator('.knowledge-file-row .knowledge-file-name > span')).toHaveText(['Also fresh', 'Fresh', 'From yesterday', 'Older', 'Projects/Nested old'])
+  expect(app.errors).toEqual([])
 })
 
 test('the tab strip scrolls sideways with its own bar and keeps the active tab in view', async () => {
-  const t = tag()
-  const name = (i: number) => `Tab ${t} ${String(i).padStart(2, '0')}`
-  await seed(Array.from({ length: 14 }, (_, i): [string, string, string] => [`${t}-t${i}`, name(i), 'x']))
+  await seedNotes(app, Array.from({ length: 14 }, (_, i): [string, string, string] => [`t${i}`, `Tab ${String(i).padStart(2, '0')}`, 'x']))
+  const { page } = app
   const files = page.getByRole('complementary', { name: 'Note files' })
-  const strip = page.getByRole('tablist', { name: 'Open notes' })
+  await files.getByRole('button', { name: 'Change sort order' }).click()
+  await page.getByRole('menuitem', { name: 'File name (A to Z)', exact: true }).click()
+  const strip = page.getByRole('tablist', { name: 'Open items' })
   const measure = () => strip.evaluate((el: HTMLElement) => {
     const active = el.querySelector('.knowledge-tab.is-active')?.getBoundingClientRect(), box = el.getBoundingClientRect()
-    return { overflows: el.scrollWidth > el.clientWidth + 1, bar: el.offsetHeight - el.clientHeight, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }
+    return { overflows: el.scrollWidth > el.clientWidth + 1, overflowX: getComputedStyle(el).overflowX, left: el.scrollLeft, activeInView: !!active && active.left >= box.left - 1 && active.right <= box.right + 1 }
   })
-  await files.getByRole('button', { name: name(0), exact: true }).click()
-  await files.getByRole('button', { name: name(1), exact: true }).click()
-  expect(await measure()).toMatchObject({ overflows: false, bar: 0 })
-  for (let i = 2; i < 14; i++) await files.getByRole('button', { name: name(i), exact: true }).click()
+  // A couple of tabs fit: nothing to scroll.
+  await files.getByRole('button', { name: 'Tab 00', exact: true }).click()
+  await files.getByRole('button', { name: 'Tab 01', exact: true }).click()
+  expect(await measure()).toMatchObject({ overflows: false, overflowX: 'auto' })
+  for (let i = 2; i < 14; i++) await files.getByRole('button', { name: `Tab ${String(i).padStart(2, '0')}`, exact: true }).click()
   await expect(strip.getByRole('tab')).toHaveCount(14)
-  // Too many to fit: a horizontal bar appears under the tabs, and the newest (active) tab is scrolled into view.
+  // Too many to fit: the strip scrolls sideways (this harness draws no bars; the binary's self-test
+  // checks the bar itself), and the newest (active) tab is scrolled into view.
   await expect.poll(measure).toMatchObject({ overflows: true, activeInView: true })
-  const end = await measure()
-  expect(end.bar).toBeGreaterThan(0)
-  expect(end.left).toBeGreaterThan(0)
+  expect((await measure()).left).toBeGreaterThan(0)
+  // Going back to the first tab scrolls it into view again.
   await page.keyboard.press('Control+Tab')
-  await expect(strip.getByRole('tab', { selected: true })).toHaveText(name(0))
+  await expect(strip.getByRole('tab', { selected: true })).toHaveText('Tab 00')
   await expect.poll(measure).toMatchObject({ left: 0, activeInView: true })
+  // The page itself still never scrolls.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
-  expect(errors).toEqual([])
+  expect(app.errors).toEqual([])
 })

@@ -2,8 +2,7 @@
  * Coarse sync status for the subtle, non-blocking "pushing/pulling" pill,
  * plus the detail the phone's footer needs: how far a pull has got
  * ("Syncing… 24/126") and when the last one finished ("Synced · 2m ago").
- * Framework-free so any UI can subscribe: the React hook lives in `status.ts`,
- * the Svelte apps subscribe directly.
+ * Framework-free so any UI can subscribe; the Svelte apps subscribe directly.
  */
 export type SyncStatus = 'idle' | 'pulling' | 'pushing' | 'pending' | 'error'
 /** Items applied / items this pull knows about; null when nothing is in flight. */

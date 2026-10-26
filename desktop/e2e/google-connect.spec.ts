@@ -1,22 +1,11 @@
-// WAB-179 — after "Connect" the Settings page must flip to "Connected as
-// <email>" on its own (polling /api/connections until the Google row exists),
-// and the `twozero://connected/google` deep link from the OAuth callback page
-// must land on Settings with a fresh connections list.
-//
-// Runs the BUILT app (electron-vite build → out/) with an isolated userData dir.
-// /api/connections is intercepted at the Playwright level (page.route), so the
-// spec controls exactly when the Google row appears whether or not a real
-// backend is listening on :8080; everything else goes to the stub API.
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import type { Server } from 'http'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
-
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
+// WAB-179: after "connect" Settings flips to connected on its own
+// (polling /api/connections until the Google row exists), and the
+// `twozero://connected/google` deep link lands on Settings with a fresh list.
+// The deep link is delivered through the harness bridge (`__emitDeepLink`);
+// the native open-url / second-instance plumbing is covered by cargo tests
+// (src-tauri deep_link.rs).
+import { expect, test, type Page } from '@playwright/test'
+import { closeBrowser, launch, type App } from './harness'
 
 const GOOGLE_ROW = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -24,121 +13,75 @@ const GOOGLE_ROW = {
   scopes: ['https://www.googleapis.com/auth/calendar', 'https://www.googleapis.com/auth/tasks'],
   displayName: 'wab179@example.com',
   tokenExpiresAt: null,
+  workspace: null,
   createdAt: '2026-09-05T00:00:00Z',
   updatedAt: '2026-09-05T00:00:00Z',
 }
 
-let app: ElectronApplication
+let app: App
 let page: Page
-let userData: string
-let stubApi: Server | null = null
-let pageErrors: string[] = []
-
-// Per-test connections fixture: how many GET /api/connections requests the app
-// has made, and whether the Google row is "in the database" yet.
-let connectionRequests = 0
 let googleConnected = false
+const connectionRequests = () => app.api.calls.filter((c) => c.method === 'GET' && c.url === '/api/connections').length
 
 test.beforeEach(async () => {
-  if (!existsSync(MAIN_ENTRY)) {
-    throw new Error(`Built app not found at ${MAIN_ENTRY} — run \`npm run test:e2e\` (it builds first).`)
-  }
-  connectionRequests = 0
   googleConnected = false
-  pageErrors = []
-  userData = mkdtempSync(join(tmpdir(), 'twozero-connect-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: { ...process.env, TWOZERO_USER_DATA_DIR: userData },
-  })
-  page = await app.firstWindow()
-  page.on('pageerror', (err) => pageErrors.push(String(err)))
-  await page.route('**/api/connections', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    connectionRequests++
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: googleConnected ? [GOOGLE_ROW] : [] }),
-    })
-  })
-  await page.waitForLoadState('domcontentloaded')
+  app = await launch({ api: ({ method, url }) => (method === 'GET' && url === '/api/connections' ? (googleConnected ? [GOOGLE_ROW] : []) : undefined) })
+  page = app.page
 })
-
-test.afterEach(async () => {
-  await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
-})
+test.afterEach(async () => { await app.close() })
+test.afterAll(closeBrowser)
 
 async function openSettings(): Promise<void> {
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 }
 
 test('Settings flips to Connected by polling after Connect is clicked', async () => {
   await openSettings()
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
-  await expect(page.getByText(/Connected as/)).toHaveCount(0)
-  const requestsBeforeConnect = connectionRequests
-  expect(requestsBeforeConnect).toBeGreaterThanOrEqual(1)
+  await expect(page.getByText(/connected as/i)).toHaveCount(0)
+  await expect.poll(connectionRequests).toBeGreaterThanOrEqual(1)
+  const requestsBeforeConnect = connectionRequests()
 
-  // The consent flow happens in the system browser; the Google row shows up
-  // in /api/connections only after the app has asked a few more times.
   const ROW_APPEARS_AFTER = requestsBeforeConnect + 2
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  // Connect opens the consent page in the system browser.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __native: { opened: string[] } }).__native.opened)).toEqual([`${app.api.url}/api/connections/google/start`])
   const googleStatus = page.getByRole('status').filter({ hasText: 'Waiting for you to finish signing in' })
   await expect(googleStatus).toBeVisible()
-  await expect.poll(() => connectionRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(ROW_APPEARS_AFTER)
+  await expect.poll(connectionRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(ROW_APPEARS_AFTER)
   googleConnected = true
 
-  // No manual refresh, no re-mount: the page updates on its own.
-  await expect(page.getByText(`Connected as ${GOOGLE_ROW.displayName}`)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText(`Scopes: ${GOOGLE_ROW.scopes.join(', ')}`)).toBeVisible()
+  await expect(page.getByText(/connected as/i)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Connected as ' + GOOGLE_ROW.displayName, { exact: true })).toBeVisible()
+  await expect(page.getByText('Scopes: ' + GOOGLE_ROW.scopes.join(', '), { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0)
   await expect(googleStatus).toHaveCount(0)
 
-  // ...and polling stops once connected: no steady 2s stream of requests.
-  const requestsWhenConnected = connectionRequests
+  // Polling stops once connected.
+  const requestsWhenConnected = connectionRequests()
   await page.waitForTimeout(6_500)
-  expect(connectionRequests - requestsWhenConnected).toBeLessThanOrEqual(1)
-
-  expect(pageErrors).toEqual([])
+  expect(connectionRequests() - requestsWhenConnected).toBeLessThanOrEqual(1)
+  expect(app.errors).toEqual([])
 })
 
 test('the twozero://connected/google deep link lands on Settings showing Connected', async () => {
-  // Start somewhere else with a stale (empty) connections list already cached.
   await openSettings()
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Notes' }).click()
+  await page.getByRole('button', { name: 'Notes', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  const requestsBefore = connectionRequests
+  const requestsBefore = connectionRequests()
 
-  // The OAuth callback page did its job server-side; then it redirects the
-  // browser to twozero://connected/google, which macOS delivers as `open-url`.
   googleConnected = true
-  await app.evaluate(({ app: electronApp }) => {
-    electronApp.emit('open-url', { preventDefault: () => {} }, 'twozero://connected/google')
-  })
-
+  await page.evaluate(() => (window as unknown as { __emitDeepLink: (l: unknown) => void }).__emitDeepLink({ kind: 'connected', application: 'google' }))
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  await expect(page.getByText(`Connected as ${GOOGLE_ROW.displayName}`)).toBeVisible()
-  expect(connectionRequests).toBeGreaterThan(requestsBefore) // the list was refetched, not just re-rendered
+  await expect(page.getByText('Connected as ' + GOOGLE_ROW.displayName, { exact: true })).toBeVisible()
+  expect(connectionRequests()).toBeGreaterThan(requestsBefore) // refetched, not just re-rendered
 
-  // Windows/Linux deliver the URL as a second instance's argv instead.
-  await page.getByRole('button', { name: 'Notes' }).click()
+  // Unrecognised links are ignored.
+  await page.getByRole('button', { name: 'Notes', exact: true }).click()
+  await page.evaluate(() => (window as unknown as { __emitDeepLink: (l: unknown) => void }).__emitDeepLink({ kind: 'other' }))
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  await app.evaluate(({ app: electronApp }) => {
-    electronApp.emit('second-instance', {}, ['twozero', '--allow-file-access', 'twozero://connected/google'], process.cwd())
-  })
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  await expect(page.getByText(`Connected as ${GOOGLE_ROW.displayName}`)).toBeVisible()
-
-  // A headless (e2e) run must stay off-screen even when a deep link arrives (WAB-178).
-  const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
-  expect(visible).toEqual(visible.map(() => false))
-
-  expect(pageErrors).toEqual([])
+  expect(app.errors).toEqual([])
 })

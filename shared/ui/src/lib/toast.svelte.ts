@@ -1,6 +1,5 @@
-// Transient notices in the bottom-right corner (the v1 app used sonner). Also
-// the module `sonner` resolves to in this app, so reused v1 code that calls
-// `toast.success/error` reports here (see vite.config.ts).
+// Transient notices in the bottom-right corner: `toast.success/error/info`
+// from anywhere in the UI, rendered by components/Toaster.svelte.
 
 export type Toast = { id: number; kind: 'success' | 'error' | 'info'; message: string }
 

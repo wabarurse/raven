@@ -1,4 +1,4 @@
-// One behavioral matrix for the built Electron and WebKit apps. Runtime test
+// One behavioral matrix for the built desktop and mobile apps. Runtime test
 // objects are injected because the apps own separate Playwright installations.
 import type { Page } from '@playwright/test'
 export type NavigationPage = Page

@@ -1,19 +1,16 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'fs'
+// WAB-201: notes with legacy related-item links keep their text, and the wiki-link completion menu is dark.
+import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+import { join } from 'path'
+import { closeBrowser, launch } from './harness'
+
+test.afterAll(closeBrowser)
 
 for (const storage of ['local', 'delayed sync']) {
 test(`preserves note text with related items from ${storage} and uses a dark completion menu`, async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-legacy-links-'))
-  const server = await startStubApi()
-  const app = await electron.launch({
-    args: [resolve(__dirname, '../out/main/index.js')],
-    env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-  })
+  const app = await launch()
   try {
-    const page = await app.firstWindow()
+    const page = app.page
     const errors: string[] = []
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => {
@@ -45,7 +42,7 @@ test(`preserves note text with related items from ${storage} and uses a dark com
       }
     }, ids)
     hydrate = true
-    await page.reload()
+    await app.reload()
     if (storage === 'delayed sync') {
       await page.getByRole('button', { name: '+ New', exact: true }).waitFor()
       releasePull()
@@ -67,7 +64,7 @@ test(`preserves note text with related items from ${storage} and uses a dark com
     await expect(editor).toContainText('Beta')
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(editor).toContainText('Original body')
-    await page.reload()
+    await app.reload()
     await expect.poll(contents).toEqual(expected)
     await page.getByText('Alpha', { exact: true }).first().click()
     await editor.click()
@@ -89,9 +86,7 @@ test(`preserves note text with related items from ${storage} and uses a dark com
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])
   } finally {
-    await app.close()
-    await stopStubApi(server)
-    rmSync(userData, { recursive: true, force: true })
+    await app?.close()
   }
 })
 

@@ -11,8 +11,23 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 | Migrations | golang-migrate (SQL files embedded in binary) |
 | File storage | MinIO (S3-compatible) |
 | Reverse proxy | Traefik v3 |
-| Desktop | Electron + React 19 *(future)* |
-| Mobile | Expo (bare) + React Native *(future)* |
+| Desktop | Svelte 5 + Tauri 2 (Rust) |
+| Mobile | Svelte 5 + Capacitor (iOS) |
+
+## Repository layout
+
+| Path | What |
+|------|------|
+| `backend/` | Go API, migrations, compose files |
+| `desktop/` | Svelte + Tauri desktop app (`src/` shell, `src-tauri/` Rust, `e2e/` Playwright) |
+| `mobile/` | Svelte + Capacitor iOS app (`src/`, `ios/`, `e2e/`) |
+| `shared/ui/` | The Svelte UI both apps render: screens, components, data layer, editor, attachments, styles |
+| `shared/notesEngine/` | Framework-free notes engine: local-first sync, knowledge index, CodeMirror extensions |
+| `shared/graph/` | Framework-free graph model, degrees, cohesion, symbols |
+| `tests/` | Fixtures and behaviour matrices shared by the desktop and mobile e2e suites |
+| `scripts/` | Root helpers (`link-deps.mjs`, `verify-notes-sync.mjs`) |
+
+`CLAUDE.md` is the working brief (checks, invariants, how to run everything).
 
 ## Deployment
 

@@ -1,7 +1,7 @@
 // Framework-free CodeMirror pieces of the notes editor: formatting and
 // select-all keymaps, fenced-code helpers, the code-language badge and GFM
-// task checkboxes. NotesEngine.tsx (React) re-exports them; the Svelte desktop
-// (desktop/v2) imports this module directly so it never loads React.
+// task checkboxes. The shared Svelte editor (shared/ui/src/lib/editor/surface.ts)
+// wires them up; keyboard shortcuts are registered there.
 import { selectAll } from '@codemirror/commands'
 import { Decoration, WidgetType, ViewPlugin, EditorView } from '@codemirror/view'
 import type { DecorationSet, KeyBinding } from '@codemirror/view'

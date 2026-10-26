@@ -1,8 +1,7 @@
 <script lang="ts">
   // The notes workspace: explorer, note tabs (reorder by drag, drag onto the
   // editor to split), back/forward history, a split pane, the quick switcher,
-  // attachment import/reuse, PDF export and the per-note view mode. Port of
-  // v1's features/notes/NoteScreen.tsx; keyboard shortcuts are unchanged.
+  // attachment import/reuse, PDF export and the per-note view mode.
   import { ATTACHMENT_ACCEPT } from '@notes-engine/attachmentTypes'
   import { untrack } from 'svelte'
   import type { EditorMode } from 'strata-editor'

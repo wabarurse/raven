@@ -1,9 +1,8 @@
 <script lang="ts">
-  // The force-directed graph on `force-graph` — the canvas engine under v1's
-  // react-force-graph-2d — with the same physics (charge from the repel
-  // setting, a centre force, cohesion so unlinked islands stay in view), hover
-  // and search dimming, fit-on-settle and drag-release. Port of
-  // shared/graph/src/core/ForceGraph.tsx, with the same colours.
+  // The force-directed graph on `force-graph`: charge from the repel setting,
+  // a centre force, cohesion so unlinked islands stay in view, hover and
+  // search dimming, fit-on-settle and drag-release. The Go share page
+  // (backend/internal/share/assets/graph.js) mirrors its constants and palette.
   import ForceGraphEngine, { type NodeObject } from 'force-graph'
   import { onMount, untrack } from 'svelte'
   import { drawSymbol, symbolFor } from '@graph/core/symbols'

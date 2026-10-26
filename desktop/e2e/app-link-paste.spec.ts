@@ -2,20 +2,14 @@
 // or GitHub into a note writes `[label](url)`; once the cursor leaves the line
 // the link renders as a badge marked `data-app=<id>`, and the persisted note is
 // plain markdown.
-// Drives the BUILT app; the Linear title lookup answers 404 (no account).
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import type { Server } from 'http'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+// The Linear title lookup answers 404 (no account).
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { closeBrowser, launch, type App } from './harness'
 
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
-// The Linear lookup below is answered with a 404 on purpose; Chromium logs
+// The Linear lookup below is answered with a 404 on purpose; WebKit logs
 // that as a resource error.
-const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080|Failed to load resource: .*404/i
+const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|Failed to load resource: .*404/i
 
 // One URL per app: [app id, url, expected label].
 const APPS: Array<[string, string, string]> = [
@@ -25,37 +19,27 @@ const APPS: Array<[string, string, string]> = [
   ['github', 'https://github.com/wabarurse/twozero2/pull/41', 'wabarurse/twozero2#41'],
 ]
 
-let app: ElectronApplication
+// The page and the stub API are different origins (as tauri:// and the backend are).
+const CORS = { 'access-control-allow-origin': '*' }
+
+let app: App
 let page: Page
-let userData: string
-let stubApi: Server | null = null
-const pageErrors: string[] = []
 const consoleErrors: string[] = []
 
 test.beforeAll(async () => {
-  if (!existsSync(MAIN_ENTRY)) {
-    throw new Error(`Built app not found at ${MAIN_ENTRY} — run \`npm run test:e2e\` (it builds first).`)
-  }
-  userData = mkdtempSync(join(tmpdir(), 'twozero-app-link-paste-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-  })
-  page = await app.firstWindow()
-  page.on('pageerror', (err) => pageErrors.push(String(err)))
+  app = await launch()
+  page = app.page
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text())
   })
-  await page.route('**/api/connections/linear/issues/**', (route) =>
-    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'NOT_FOUND', message: 'nope' }) }),
+  await page.route(app.api.url + '/api/connections/linear/issues/**', (route) =>
+    route.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: JSON.stringify({ code: 'NOT_FOUND', message: 'nope' }) }),
   )
 })
 
 test.afterAll(async () => {
   await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
+  await closeBrowser()
 })
 
 async function editorLines(): Promise<string[]> {
@@ -64,7 +48,7 @@ async function editorLines(): Promise<string[]> {
 
 // What the user does: Cmd/Ctrl+V with the URL on the clipboard. Playwright
 // cannot put text on the OS clipboard without clobbering the user's, so the
-// paste event is dispatched on the editor exactly as Chromium would.
+// paste event is dispatched on the editor exactly as the webview would.
 async function pasteText(text: string): Promise<void> {
   await page.evaluate((t) => {
     const dt = new DataTransfer()
@@ -158,7 +142,7 @@ test('pasting one URL per app writes [label](url) and renders an app badge', asy
   ].join('\n')
   await expect.poll(() => savedNoteContent(token), { timeout: 15_000 }).toBe(expectedMarkdown)
 
-  await page.screenshot({ path: join(tmpdir(), 'wab231-app-links.png') })
-  expect(pageErrors).toEqual([])
+  // WebKit reports the benign "ResizeObserver loop completed" notice as a page error.
+  expect(app.errors.filter((e) => !e.includes('ResizeObserver loop'))).toEqual([])
   expect(consoleErrors.filter((e) => !EXPECTED_NETWORK_NOISE.test(e))).toEqual([])
 })

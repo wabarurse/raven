@@ -1,35 +1,39 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { startStubApi, stopStubApi } from './stubApi'
-import { resizeVideo, videoPreview } from './videoAttachmentFlow'
+import { expect, test } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { closeBrowser, launch, type App } from './harness'
+import { resizeVideo, videoPreview, playsVideo } from './videoAttachmentFlow'
+let app: App
+test.beforeEach(async () => { app = await launch() })
+test.afterEach(async () => { await app.close() })
+test.afterAll(closeBrowser)
 
-test('video imports, plays, resizes and reopens offline in notes', async () => {
-  const data = mkdtempSync(join(tmpdir(), 'twozero-video-')), api = await startStubApi(0)
-  const address = api!.address() as { port: number }
-  const app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')], env: { ...process.env, TWOZERO_USER_DATA_DIR: data, TWOZERO_TEST_API_URL: `http://localhost:${address.port}`, ELECTRON_RENDERER_URL: '' } })
-  const errors: string[] = []
-  try {
-    const page = await app.firstWindow()
-    page.on('pageerror', error => errors.push(error.message))
-    await page.context().setOffline(true)
-    await page.getByRole('button', { name: '+ New', exact: true }).click()
-    await page.locator('.cm-content').click(); await page.keyboard.type('Video note\n\n')
-    await page.getByRole('button', { name: 'Note options', exact: true }).click()
-    const chooser = page.waitForEvent('filechooser')
-    await page.getByRole('menuitem', { name: 'Attach files…', exact: true }).click()
-    expect(await (await chooser).element().getAttribute('accept')).toContain('video/*')
-    await (await chooser).setFiles(resolve(__dirname, '../../tests/fixtures/video.mp4'))
-    await videoPreview(page)
+test('video uses the image import, resize, reuse and rename flow offline', async () => {
+  const { page } = app
+  await page.route(app.api.url + '/**', route => route.abort())
+  await page.getByRole('button', { name: '+ New', exact: true }).click()
+  await page.locator('.cm-content').click(); await page.keyboard.type('Video note\n\n')
+  await page.getByRole('button', { name: 'Note options', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: 'Attach files…', exact: true }).click()
+  await (await chooser).setFiles(fileURLToPath(new URL('../../tests/fixtures/video.mp4', import.meta.url)))
+  await videoPreview(page)
   await page.screenshot({ path: test.info().outputPath('video-note.png') })
-    await resizeVideo(page)
-    await page.reload()
-    await videoPreview(page)
-    await page.getByRole('button', { name: 'Note options', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Reuse attachment…' }).click()
-    await page.getByRole('button', { name: 'Insert attachment video.mp4', exact: true }).click()
-    await expect(page.locator('.attachment-video[data-ready="true"]')).toHaveCount(2)
-    expect(errors).toEqual([])
-  } finally { await app.close(); await stopStubApi(api); rmSync(data, { recursive: true, force: true }) }
+  await resizeVideo(page)
+  await page.reload()
+  await videoPreview(page)
+  await page.getByRole('button', { name: 'Note options', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Reuse attachment…' }).click()
+  await page.getByRole('button', { name: 'Insert attachment video.mp4', exact: true }).click()
+  await expect(page.locator('.attachment-video[data-ready="true"]')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Attachments', exact: true }).click()
+  const row = page.locator('.attachment-file-row[data-kind="video"]')
+  await row.hover(); await row.getByRole('button', { name: 'Actions for video.mp4', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Attachment name', exact: true }).fill('Renamed clip')
+  await page.getByRole('dialog', { name: 'Rename attachment', exact: true }).getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Open attachment Renamed clip', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Video preview', exact: true })
+  await playsVideo(dialog.locator('video'))
+  await dialog.getByRole('button', { name: 'Close preview', exact: true }).click()
+  expect(app.errors.filter(e => !e.includes('ResizeObserver loop'))).toEqual([])
 })

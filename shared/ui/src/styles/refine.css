@@ -1,0 +1,88 @@
+/* WAB-248 "Refine" — while the model works, the text it is rewriting
+   shimmers in place as skeleton bars (`.cm-refining`, set by the editor
+   extension shared/notesEngine/src/refineHighlight.ts): the whole note, or
+   just the highlighted selection. A pill says what it is doing; when it is
+   done the text lands in the note and a small "Refined · Revert" bar shows
+   (RefineStatus.svelte). */
+
+/* The text being refined: skeleton bars over its exact span. */
+.cm-refining { color: transparent !important; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  background: linear-gradient(90deg, var(--workspace-hover, #333) 20%, color-mix(in srgb, var(--workspace-accent, #a88bfa), var(--workspace-hover, #333) 55%) 50%, var(--workspace-hover, #333) 80%);
+  background-size: 200% 100%; animation: refine-skeleton 1.4s linear infinite; }
+.cm-refining * { color: transparent !important; }
+@keyframes refine-skeleton { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+
+.refine-host { position: relative; }
+.refine-pill { position: absolute; left: 50%; bottom: 16px; z-index: 5; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); padding: 5px 6px 5px 12px; border: 1px solid var(--workspace-border, #303030); border-radius: 8px; background: var(--workspace-panel, #262626); color: var(--workspace-text, #dadada); font-size: 12px; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: refine-rise .25s ease-out; }
+.refine-pill svg { color: var(--workspace-accent, #a88bfa); animation: refine-twinkle 1.6s ease-in-out infinite; flex-shrink: 0; }
+.refine-pill span { overflow: hidden; text-overflow: ellipsis; }
+.refine-pill button { flex-shrink: 0; padding: 4px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--workspace-muted, #999); font: inherit; cursor: pointer; }
+.refine-pill button:hover { color: var(--workspace-text, #dadada); background: var(--workspace-hover, #333); }
+@keyframes refine-twinkle { 50% { transform: scale(.75) rotate(20deg); opacity: .6; } }
+
+.refine-review { position: absolute; left: 50%; bottom: 16px; z-index: 3; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 6px 8px 6px 12px; border: 1px solid var(--workspace-border, #303030); border-radius: 8px; background: var(--workspace-panel, #262626); color: var(--workspace-muted, #999); font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: refine-rise .25s ease-out; }
+.refine-review p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refine-review p b { color: var(--workspace-text, #dadada); font-weight: 500; }
+.refine-review.is-warning p { color: #fbbf24; }
+.refine-review button { flex-shrink: 0; padding: 4px 10px; border: 0; border-radius: 5px; background: var(--workspace-hover, #333); color: var(--workspace-text, #dadada); font: inherit; cursor: pointer; }
+.refine-review button:focus-visible { outline: 2px solid var(--workspace-accent, #a88bfa); outline-offset: 1px; }
+@keyframes refine-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+.knowledge-icon.is-refining { color: var(--workspace-accent, #a88bfa); background: color-mix(in srgb, var(--workspace-accent, #a88bfa), transparent 85%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-refining, .refine-pill svg { animation: none; }
+}
+
+/* Background refines: a sparkle on the note's tab. */
+.refine-tab-mark { color: var(--workspace-accent, #a88bfa); flex-shrink: 0; }
+.refine-tab-mark.is-busy { animation: refine-twinkle 1.6s ease-in-out infinite; }
+
+/* The model download: first-launch onboarding and Settings → Local AI. */
+.refine-progress { height: 4px; margin: 10px 0 4px; border-radius: 999px; background: var(--workspace-hover, #333); overflow: hidden; }
+.refine-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a88bfa, #60a5fa, #f472b6); transition: width .3s; }
+
+/* First-launch onboarding: a full-window welcome. Rendered at the app root, outside
+   .knowledge-app, so it brings the workspace palette with it. */
+.refine-onboarding { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 32px;
+  --workspace-bg:#1e1e1e; --workspace-panel:#262626; --workspace-hover:#333; --workspace-text:#dadada; --workspace-muted:#999; --workspace-border:#303030; --workspace-accent:#a88bfa;
+  color: var(--workspace-text); font-size: 13px; animation: refine-fade .3s ease-out;
+  background: radial-gradient(ellipse 60% 50% at 50% 35%, color-mix(in srgb, var(--workspace-accent), transparent 86%), transparent 70%), var(--workspace-bg); }
+.refine-onboarding-card { width: min(460px, 100%); display: flex; flex-direction: column; align-items: flex-start; }
+.refine-onboarding-mark { display: inline-flex; padding: 12px; margin-bottom: 22px; border-radius: 14px; color: var(--workspace-accent); position: relative;
+  background: color-mix(in srgb, var(--workspace-accent), transparent 85%); box-shadow: 0 0 40px color-mix(in srgb, var(--workspace-accent), transparent 70%); }
+.refine-onboarding-eyebrow { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--workspace-muted); }
+.refine-onboarding h1 { margin: 0 0 12px; font-size: 26px; font-weight: 600; line-height: 1.2; }
+.refine-onboarding-lede { margin: 0 0 20px; font-size: 14px; line-height: 1.55; }
+.refine-onboarding-points { margin: 0 0 22px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; color: var(--workspace-muted); line-height: 1.45; }
+.refine-onboarding-points li { display: flex; gap: 10px; align-items: flex-start; }
+.refine-onboarding-points svg { flex-shrink: 0; margin-top: 2px; color: var(--workspace-accent); }
+.refine-onboarding .refine-progress { width: 100%; }
+.refine-onboarding-status { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 22px; font-size: 12px; color: var(--workspace-muted); }
+.refine-onboarding-status.is-error { color: #f87171; }
+.refine-onboarding-status svg { color: #7ee787; }
+.refine-onboarding-actions { display: flex; gap: 10px; }
+.refine-onboarding-actions button { padding: 8px 16px; border: 1px solid var(--workspace-border); border-radius: 7px; background: var(--workspace-panel); color: var(--workspace-text); font: inherit; cursor: pointer; }
+.refine-onboarding-actions button:hover { background: var(--workspace-hover); }
+.refine-onboarding-actions button.is-primary { border-color: transparent; background: var(--workspace-accent); color: #1a1033; font-weight: 500; }
+.refine-onboarding-actions button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
+
+
+/* Done: the refined text is already in the note; a small bar offers Revert. */
+.refine-done { z-index: 6; padding: 4px 4px 4px 12px; }
+.refine-done p { display: inline-flex; align-items: center; gap: 6px; }
+.refine-done p svg { color: var(--workspace-accent, #a88bfa); }
+.refine-done.is-warning p svg { color: #fbbf24; }
+.refine-done button { display: inline-flex; align-items: center; gap: 5px; }
+.refine-done .refine-done-close { padding: 4px 6px; background: transparent; color: var(--workspace-muted, #999); }
+.refine-done .refine-done-close:hover { color: var(--workspace-text, #dadada); }
+
+/* Done: the refined text is already in the note; a small bar offers Revert. */
+.refine-done { z-index: 6; padding: 4px 4px 4px 12px; }
+.refine-done p { display: inline-flex; align-items: center; gap: 6px; }
+.refine-done p svg { color: var(--workspace-accent, #a88bfa); }
+.refine-done.is-warning p { color: var(--workspace-muted, #999); }
+.refine-done.is-warning p svg { color: #fbbf24; }
+.refine-done button { display: inline-flex; align-items: center; gap: 5px; }
+.refine-done .refine-done-close { padding: 4px 6px; background: transparent; color: var(--workspace-muted, #999); }
+.refine-done .refine-done-close:hover { color: var(--workspace-text, #dadada); }

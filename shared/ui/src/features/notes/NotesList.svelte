@@ -1,6 +1,6 @@
 <script lang="ts">
   // The note explorer: a flat list of notes, bookmarks and trash, plus the
-  // attachment catalog. Port of v1's features/notes/NotesList.tsx.
+  // attachment catalog.
   // The desktop pane (top-left-area pick, 2026-10-06): a 38px title strip that
   // only holds "new note" (the traffic lights and the sidebar toggle sit to its
   // left), then Notes / Bookmarks / Trash as text tabs with the sort menu — no

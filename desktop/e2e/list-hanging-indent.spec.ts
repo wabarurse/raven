@@ -1,50 +1,26 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import type { Server } from 'http'
-import { startStubApi, stopStubApi } from './stubApi'
-
 // WAB-229: bullet points' new lines start where the line above started.
 //   1. Enter on a nested bullet opens the next bullet at the same indentation.
 //   2. When a bullet's text soft-wraps, every wrapped row starts under the
 //      item's text (a hanging indent), not at the left edge under the marker.
 // Drives the built desktop app end to end.
 
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
+import { expect, test, type Page } from '@playwright/test'
+import { closeBrowser, launch, type App } from './harness'
 
-let app: ElectronApplication
+let app: App
 let page: Page
-let userData: string
-let stubApi: Server | null = null
 const pageErrors: string[] = []
 const consoleErrors: string[] = []
 const EXPECTED_NETWORK_NOISE = /sync|fetch|ECONNREFUSED|net::ERR|localhost:8080/i
 
+// The harness drives Playwright WebKit over the built frontend.
 test.beforeAll(async () => {
-  if (!existsSync(MAIN_ENTRY)) {
-    throw new Error(`Built app not found at ${MAIN_ENTRY} — run \`npm run test:e2e\` (it builds first).`)
-  }
-  userData = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' },
-  })
-  page = await app.firstWindow()
+  app = await launch()
+  page = app.page
   page.on('pageerror', (err) => pageErrors.push(String(err)))
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text())
-  })
+  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
 })
-
-test.afterAll(async () => {
-  await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
-})
+test.afterAll(async () => { await app?.close(); await closeBrowser() })
 
 async function editorLines(): Promise<string[]> {
   return page.evaluate(() =>
@@ -54,9 +30,7 @@ async function editorLines(): Promise<string[]> {
 
 async function savedNoteContent(token: string): Promise<string | null> {
   return page.evaluate(async (tok) => {
-    const rows = await (window as unknown as {
-      sync: { db: { all: <T>(sql: string, params?: unknown[]) => Promise<T[]> } }
-    }).sync.db.all<{ content: string }>(
+    const rows = await window.sync.db.all<{ content: string }>(
       'SELECT content FROM notes WHERE is_deleted = 0 AND content LIKE ?',
       [`%${tok}%`],
     )
@@ -152,7 +126,6 @@ test('wrapped rows of a bullet start under its text, not under the marker', asyn
     }
     await page.keyboard.type(line)
   }
-  if (process.env.WAB229_SCREENSHOT) await page.screenshot({ path: process.env.WAB229_SCREENSHOT })
 
   // The cursor sits on the plain paragraph: every list line shows its widget.
   for (const item of [`first-${stamp}`, `nested-${stamp}`, `task-${stamp}`, `ordered-${stamp}`]) {
@@ -206,7 +179,6 @@ test('list marker glyphs render inside their widget, not shifted left', async ()
     }
     await page.keyboard.type(line)
   }
-  if (process.env.WAB241_SCREENSHOT) await page.screenshot({ path: process.env.WAB241_SCREENSHOT })
 
   const markers = await page.evaluate((tokens) => tokens.map((tok) => {
     const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-content .cm-line')).find((l) => (l.textContent ?? '').includes(tok))

@@ -1,17 +1,16 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'fs'
+// WAB-216: note titles persist independently of the body and label graph nodes.
+import { expect, test } from '@playwright/test'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
+import { join } from 'path'
+import { closeBrowser, launch, type App } from './harness'
+
+test.afterAll(closeBrowser)
 
 test('note titles persist independently of the body and label graph nodes', async () => {
-  const userData = mkdtempSync(join(tmpdir(), 'twozero-titles-'))
-  const server = await startStubApi()
-  let app: ElectronApplication | undefined
+  let app: App | undefined
   try {
-    app = await electron.launch({ args: [resolve(__dirname, '../out/main/index.js')],
-      env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData, ELECTRON_RENDERER_URL: '' } })
-    const page = await app.firstWindow()
+    app = await launch()
+    const page = app.page
     const errors: string[] = []
     page.on('pageerror', error => errors.push(String(error)))
     page.on('console', message => {
@@ -19,6 +18,7 @@ test('note titles persist independently of the body and label graph nodes', asyn
     })
     await page.route('**/api/hnotes', route => route.fulfill({ json: { data: [
       { id: 'drawing', title: 'Named sketchbook', isPinned: false, previewUrl: null, createdAt: '2026', updatedAt: '2026' },
+      { id: 'drawing-2', title: 'Second sketchbook', isPinned: false, previewUrl: null, createdAt: '2026', updatedAt: '2026' },
     ] } }))
     const name = `Atlas project ${Date.now()}`
     const content = `Body for ${name}`
@@ -49,9 +49,12 @@ test('note titles persist independently of the body and label graph nodes', asyn
       return rows[0].id
     }, content)
     await page.route('**/api/links**', route => route.fulfill({ json: { data: [
+      // A triangle: v2 only names vertices with more than one link.
       { id: 'title-graph-link', entityAType: 'note', entityAId: noteId, entityBType: 'hnote', entityBId: 'drawing' },
+      { id: 'title-graph-link-2', entityAType: 'note', entityAId: noteId, entityBType: 'hnote', entityBId: 'drawing-2' },
+      { id: 'title-graph-link-3', entityAType: 'hnote', entityAId: 'drawing', entityBType: 'hnote', entityBId: 'drawing-2' },
     ] } }))
-    await page.reload()
+    await app.reload()
     await page.getByText(name, { exact: true }).first().click()
     await expect(title).toHaveValue(name)
     await expect(editor).toContainText(content)
@@ -74,7 +77,5 @@ test('note titles persist independently of the body and label graph nodes', asyn
     expect(errors).toEqual([])
   } finally {
     await app?.close()
-    await stopStubApi(server)
-    rmSync(userData, { recursive: true, force: true })
   }
 })

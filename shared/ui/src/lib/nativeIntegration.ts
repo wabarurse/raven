@@ -1,12 +1,12 @@
-// Desktop behaviours the Electron main process (or Chromium) provided for free:
+// Native behaviours a bare webview does not provide, wired through the bridge:
 //  - `window.open(url)` and plain web links go to the system browser (the
 //    Google Connect link, `[text](https://…)` links), never into the app's
 //    own webview;
 //  - right-clicking an image offers "Copy Image", including offline blob
 //    images, copying the decoded pixels rather than refetching the URL;
-//  - attachment "Save original" asks where to save (Chromium's download
-//    sheet), and attachment text copies go to the system clipboard.
-import { configureAttachments } from '@v1/components/attachments/runtime'
+//  - attachment "Save original" asks where to save, and attachment text
+//    copies go to the system clipboard.
+import { configureAttachments } from './attachments/runtime'
 import { attachmentBytes } from '@notes-engine/attachments'
 import type { Bridge } from './platform'
 import { toast } from './toast.svelte'

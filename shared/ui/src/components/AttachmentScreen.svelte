@@ -2,7 +2,7 @@
   // Opening a file entity (spotlight, graph, a file link) shows it in the
   // shared lightbox / PDF reader; closing it goes back to notes.
   import { attachmentTarget } from '@notes-engine/attachments'
-  import { openAttachment } from '@v1/components/attachments/preview'
+  import { openAttachment } from '../lib/attachments/preview'
   import { untrack } from 'svelte'
   import { app } from '../lib/appState.svelte'
   import { useFiles } from '../lib/data.svelte'

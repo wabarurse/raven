@@ -6,9 +6,8 @@
 #   make dev            # infra + backend + desktop + mobile (one terminal)
 #   make dev-infra      # just the local Postgres + MinIO
 #   make dev-backend    # Go API against local DB (IS_DEV=true)
-#   make dev-desktop    # Electron against local DB + localhost API
-#   make dev-desktop-v2 # v2 desktop (Svelte + Tauri) against the real server (desktop/.env)
-#   make dev-desktop-v2-local # v2 against the local stack (IS_DEV, localhost API)
+#   make dev-desktop    # desktop (Svelte + Tauri) against local DB + localhost API
+#   make dev-desktop-server # desktop against the real server (desktop/.env)
 #   make dev-mobile     # Capacitor iOS app (simulator/device) against local DB + LAN-IP API
 #   make dev-down       # stop infra (keeps data)   / dev-reset wipes it
 #   make link-deps      # worktree: symlink node_modules from the main checkout
@@ -34,7 +33,7 @@ LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2
 # (config.go yields to explicitly-exported vars — this guarantees isolation).
 DEV_BACKEND := env -u DATABASE_URL -u S3_ENDPOINT -u S3_PUBLIC_ENDPOINT -u S3_ACCESS_KEY -u S3_SECRET_KEY -u S3_BUCKET IS_DEV=true
 
-.PHONY: dev dev-infra dev-backend dev-desktop dev-desktop-v2 dev-desktop-v2-local dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps
+.PHONY: dev dev-infra dev-backend dev-desktop dev-desktop-server dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps
 
 require-lan-ip:
 	@test -n "$(LAN_IP)" || { echo "ERROR: could not auto-detect LAN IP. Re-run with LAN_IP=<your-ip>, e.g. make dev-mobile LAN_IP=192.168.1.42"; exit 1; }
@@ -45,27 +44,24 @@ dev-infra:
 dev-backend: dev-infra
 	cd backend && $(DEV_BACKEND) go run ./cmd/api/main.go
 
-# VITE_API_URL is forced to the local backend so the renderer ignores any prod
-# URL in desktop/.env (process env wins over .env files in Vite).
+# The Svelte + Tauri desktop against the local stack, with IS_DEV isolation
+# (twozero-dev.db, blobs-dev). VITE_API_URL is forced to the local backend so
+# the app ignores any prod URL in desktop/.env (process env wins over .env
+# files in Vite).
 dev-desktop:
-	cd desktop && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run dev
+	cd desktop && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
 
-# WAB-238: the Svelte + Tauri desktop against the real server. The API URL is
-# VITE_API_URL from desktop/.env (a worktree falls back to the main checkout's)
-# or the environment; data goes to the normal twozero.db / blobs/.
-dev-desktop-v2:
-	cd desktop/v2 && { test -e node_modules || npm install; } && npm run tauri:dev
-
-# v2 against the local stack instead, with IS_DEV isolation (twozero-dev.db,
-# blobs-dev) — the v2 counterpart of dev-desktop.
-dev-desktop-v2-local:
-	cd desktop/v2 && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
+# The desktop against the real server. The API URL is VITE_API_URL from
+# desktop/.env (a worktree falls back to the main checkout's) or the
+# environment; data goes to the normal twozero.db / blobs/.
+dev-desktop-server:
+	cd desktop && { test -e node_modules || npm install; } && npm run tauri:dev
 
 
 # WAB-243: the Capacitor app. The API URL and IS_DEV are baked in by `vite build`
 # (VITE_*), then `cap run ios` syncs, builds and launches it (it asks for a target).
 dev-mobile: require-lan-ip
-	cd mobile/v2 && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios
+	cd mobile && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios
 
 # Run everything in one terminal; Ctrl-C tears down the child processes.
 # (Infra stays up so restarts are fast — use `make dev-down` to stop it.)
@@ -73,8 +69,8 @@ dev: require-lan-ip dev-infra
 	@echo "▶ LAN IP for mobile: http://$(LAN_IP):8080"
 	@trap 'kill 0' INT TERM; \
 	( cd backend && $(DEV_BACKEND) go run ./cmd/api/main.go ) & \
-	( cd desktop && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run dev ) & \
-	( cd mobile/v2 && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios ) & \
+	( cd desktop && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev ) & \
+	( cd mobile && { test -e node_modules || npm install; } && VITE_IS_DEV=true VITE_API_URL=http://$(LAN_IP):8080 npm run ios ) & \
 	wait
 
 dev-down:
@@ -91,8 +87,8 @@ link-agents:
 	ln -sf CLAUDE.md AGENTS.md
 
 # A git worktree has no node_modules. Link the main checkout's instead of
-# reinstalling (same lockfile + host, and better-sqlite3 is already rebuilt
-# for Electron there). Best-effort: skips dirs that already have their own.
+# reinstalling (same lockfile + host). Best-effort: skips dirs that already
+# have their own.
 # MAIN defaults to the primary worktree; override: `make link-deps MAIN=/path`.
 MAIN ?= $(shell git worktree list --porcelain | head -1 | sed 's/^worktree //')
 # Implementation lives in scripts/link-deps.mjs so the root npm scripts can run

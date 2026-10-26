@@ -1,150 +1,123 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
-import type { Server } from 'http'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import { startStubApi, stopStubApi } from './stubApi'
-import { setNoteMode } from './noteActions'
+// Saved graph names persist across reloads, and the graph paints a name
+// only on a vertex with more than one link: one reference leaves both notes unnamed, a second names them, and
+// removing one hides the names again.
+import { expect, test } from '@playwright/test'
+import { closeBrowser, launch, setNoteMode, type App } from './harness'
 
-const DESKTOP = resolve(__dirname, '..')
-const MAIN_ENTRY = join(DESKTOP, 'out', 'main', 'index.js')
-
-let app: ElectronApplication
-let page: Page
-let userData: string
-let stubApi: Server | null = null
-const pageErrors: string[] = []
-
+let app: App
+let links: Record<string, string>[] = []
 test.beforeAll(async () => {
-  if (!existsSync(MAIN_ENTRY)) throw new Error(`Built app not found at ${MAIN_ENTRY}`)
-  userData = mkdtempSync(join(tmpdir(), 'twozero-graph-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({
-    args: [MAIN_ENTRY],
-    env: { ...process.env, IS_DEV: 'true', TWOZERO_USER_DATA_DIR: userData },
-  })
-  page = await app.firstWindow()
-  page.on('pageerror', (error) => pageErrors.push(String(error)))
-  page.on('console', (message) => {
-    if (message.type() === 'error') pageErrors.push(message.text())
+  app = await launch({
+    api: ({ method, url, body }) => {
+      if (!url.startsWith('/api/links')) return undefined
+      if (method === 'POST') {
+        const b = JSON.parse(body)
+        const link = { id: 'graph-test-link', entityAType: b.entity_a_type, entityAId: b.entity_a_id, entityBType: b.entity_b_type, entityBId: b.entity_b_id }
+        links.push(link)
+        return link
+      }
+      const id = new URL(url, 'http://x').searchParams.get('entity_id')
+      return links.filter((link) => !id || link.entityAId === id || link.entityBId === id)
+    },
   })
 })
-
-test.afterAll(async () => {
-  await app?.close()
-  await stopStubApi(stubApi)
-  if (userData) rmSync(userData, { recursive: true, force: true })
-})
+test.afterAll(async () => { await app?.close(); await closeBrowser() })
 
 test('created graph names persist when the renderer reloads', async () => {
+  const { page } = app
   const name = `saved-graph-${Date.now().toString(36)}`
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await page.getByRole('button', { name: '+ New graph' }).click()
+  await page.getByRole('button', { name: 'Graph settings' }).click()
+  await page.getByRole('button', { name: 'New graph', exact: true }).click()
   const nameField = page.getByRole('textbox', { name: /Graph name/ }).last()
   await nameField.fill(name)
   await nameField.press('Enter')
 
-  await page.reload()
+  await app.reload()
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
+  await page.getByRole('button', { name: 'Graph settings' }).click()
   await expect(page.getByRole('textbox', { name: /Graph name/ }).last()).toHaveValue(name)
+  await page.keyboard.press('Escape') // the settings popover stays open while editing; close it for the next test
 })
 
 test('graph paints names only for linked nodes and hides them after unlinking', async () => {
+  const { page } = app
   const name = `named-node-${Date.now().toString(36)}`
   const isolated = `isolated-${Date.now().toString(36)}`
   const source = `source-${Date.now().toString(36)}`
-  let links: Record<string, string>[] = []
-  await page.route('**/api/links**', async (route) => {
-    const request = route.request()
-    if (request.method() === 'POST') {
-      const body = request.postDataJSON()
-      const link = {
-        id: 'graph-test-link',
-        entityAType: body.entity_a_type, entityAId: body.entity_a_id,
-        entityBType: body.entity_b_type, entityBId: body.entity_b_id,
-      }
-      links.push(link)
-      await route.fulfill({ json: { data: link } })
-    } else {
-      const id = new URL(request.url()).searchParams.get('entity_id')
-      await route.fulfill({ json: { data: links.filter((link) => !id || link.entityAId === id || link.entityBId === id) } })
-    }
-  })
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
   const editor = page.locator('.cm-content')
+  const title = page.getByRole('textbox', { name: 'Note title' })
   for (const label of [isolated, name, source]) {
     await page.getByRole('button', { name: '+ New' }).click()
-    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue(/^new note \(\d+\)$/)
-    await page.getByRole('textbox', { name: 'Note title' }).fill(label)
-    await page.getByRole('textbox', { name: 'Note title' }).press('Enter')
+    await expect(title).toHaveValue(/^new note \(\d+\)$/)
+    await title.fill(label)
+    await title.press('Enter')
     await editor.click()
     await page.keyboard.type(label)
-    await expect.poll(() => page.evaluate(async (content) => {
-      const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ? AND title = ?', [content, content])
-      return rows.length
-    }, label)).toBe(1)
+    await expect.poll(() => page.evaluate(async (content) => (await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ? AND title = ?', [content, content])).length, label)).toBe(1)
   }
 
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('canvas')).toHaveCount(0)
-  await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
+  await expect(page.locator('.knowledge-graph-canvas canvas')).toHaveCount(0)
+  await expect(page.getByText(/link items to see them in the graph/i)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Notes', exact: true }).click()
-  await editor.click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(`\n[[${name}`)
-  await page.getByRole('option', { name, exact: true }).click()
-  expect(links).toEqual([])
-  await expect.poll(() => page.evaluate(async (title) => {
-    const rows = await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [title])
-    return rows[0]?.content
-  }, source)).toContain(`[[${name}]]`)
-
+  const linkTo = async (from: string, to: string) => {
+    await page.getByRole('button', { name: 'Notes', exact: true }).click()
+    await page.getByRole('complementary', { name: 'Note files' }).getByText(from, { exact: true }).click()
+    await expect(title).toHaveValue(from)
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type(`\n[[${to}`)
+    await page.getByRole('option', { name: to, exact: true }).click()
+    await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, from)).toContain(`[[${to}]]`)
+  }
+  // Every label the graph paints from now on.
   await page.evaluate(() => {
-    const labels: string[] = []
-    ;(window as unknown as { __graphLabels: string[] }).__graphLabels = labels
+    const w = window as unknown as { __graphLabels: string[] }
+    w.__graphLabels = []
     const original = CanvasRenderingContext2D.prototype.fillText
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
-      labels.push(String(text))
-      return maxWidth === undefined
-        ? original.call(this, text, x, y)
-        : original.call(this, text, x, y, maxWidth)
+      w.__graphLabels.push(String(text))
+      return maxWidth === undefined ? original.call(this, text, x, y) : original.call(this, text, x, y, maxWidth)
     }
   })
+  const openGraph = async () => {
+    await page.evaluate(() => { (window as unknown as { __graphLabels: string[] }).__graphLabels = [] })
+    await page.getByRole('button', { name: 'Graph', exact: true }).click()
+    await expect(page.locator('.knowledge-graph-canvas canvas').first()).toBeVisible()
+    await page.waitForTimeout(1_500) // let the simulation paint a few frames
+    return page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
+  }
 
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('canvas')).toBeVisible()
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (window as unknown as { __graphLabels: string[] }).__graphLabels,
-      ),
-    )
-    .toContain(name)
-  const labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
-  expect(labels.some((label) => label.startsWith(source))).toBe(true)
+  // One reference: both ends have a single link, so neither is named.
+  await linkTo(source, name)
+  expect(links).toEqual([])
+  let labels = await openGraph()
+  expect(labels.filter((l) => l.startsWith(source) || l.startsWith(name))).toEqual([])
   expect(labels).not.toContain(isolated)
-  await page.screenshot({ path: join(tmpdir(), 'wab180-connected-graph.png') })
 
-  // Remove the actual Markdown reference, then rebuild the graph from persisted content.
+  // A second reference back: both now have two links and are named.
+  await linkTo(name, source)
+  await openGraph()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)).toContain(name)
+  labels = await page.evaluate(() => (window as unknown as { __graphLabels: string[] }).__graphLabels)
+  expect(labels).toContain(source)
+  expect(labels).not.toContain(isolated)
+
+  // Remove the source's reference and rebuild from persisted content: back to one link each.
   await page.getByRole('button', { name: 'Notes', exact: true }).click()
+  await page.getByRole('complementary', { name: 'Note files' }).getByText(source, { exact: true }).click()
   await setNoteMode(page, 'source')
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type(source)
-  await expect.poll(() => page.evaluate(async title => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [title]))[0]?.content, source)).toBe(source)
-  await page.reload()
-  await page.getByRole('button', { name: 'Graph', exact: true }).click()
-  await expect(page.locator('canvas')).toHaveCount(0)
-  await expect(page.getByText('Link items to see them in the graph.', { exact: false })).toBeVisible()
-  await page.screenshot({ path: join(tmpdir(), 'wab180-empty-graph.png') })
+  await expect.poll(() => page.evaluate(async (t) => (await window.sync.db.all<{ content: string }>('SELECT content FROM notes WHERE title = ?', [t]))[0]?.content, source)).toBe(source)
+  await app.reload()
+  labels = await openGraph()
+  expect(labels.filter((l) => l.startsWith(source) || l.startsWith(name))).toEqual([])
 
   // Filtering the view never deletes the underlying notes.
-  expect(await page.evaluate(async (label) => {
-    const rows = await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [label])
-    return rows.length
-  }, isolated)).toBe(1)
-
-  expect(pageErrors).toEqual([])
+  expect(await page.evaluate(async (label) => (await window.sync.db.all('SELECT id FROM notes WHERE is_deleted = 0 AND content = ?', [label])).length, isolated)).toBe(1)
+  expect(app.errors).toEqual([])
 })

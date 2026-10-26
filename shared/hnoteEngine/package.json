@@ -1,7 +1,0 @@
-{
-  "name": "hnote-engine",
-  "version": "1.0.0",
-  "description": "Handwritten notes for desktop v1: types, server hooks and the view-only HnoteEngine. The phone's PencilKit editor and local-first store live in mobile/ (WAB-243).",
-  "main": "src/index",
-  "types": "src/index"
-}

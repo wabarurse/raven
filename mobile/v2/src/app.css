@@ -1,3 +1,0 @@
-/* The shared UI's stylesheet (v1's global.css + Tailwind scan of shared/ui), plus this app's files. */
-@import '../../../shared/ui/src/ui.css';
-@source './';

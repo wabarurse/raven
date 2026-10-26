@@ -1,5 +1,5 @@
-// A small keyed query cache with the slice of TanStack Query behaviour v1
-// relied on: shared entries per key, prefix invalidation (`['notes']` also
+// A small keyed query cache (a slice of TanStack Query's behaviour): shared
+// entries per key, prefix invalidation (`['notes']` also
 // refreshes `['notes','trash']`), stale time, refetch-on-focus and a
 // data-dependent poll interval. Entries hold Svelte state, so any component
 // reading `query.data` re-renders when a refetch lands.
@@ -146,7 +146,7 @@ function subscribe<T>(o: QueryOptions<T>, entry: Entry<T>): (() => void) | undef
   }
 }
 
-/** A write with a pending flag; failures toast like v1's global mutation onError. */
+/** A write with a pending flag; failures toast. */
 export class Mutation<A extends unknown[], R> {
   pending = $state(false)
   constructor(private readonly fn: (...args: A) => Promise<R>, private readonly options: { toastErrors?: boolean } = {}) {}

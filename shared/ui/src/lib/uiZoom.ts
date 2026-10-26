@@ -1,5 +1,5 @@
 // Interface zoom for the desktop app (⌘= / ⌘- / ⌘0): one CSS `zoom` on the
-// root element (`html { zoom: var(--ui-zoom) }` in desktop/v2's app.css), so
+// root element (`html { zoom: var(--ui-zoom) }` in desktop's app.css), so
 // every pane — ribbon, explorer, tab strip, editor, popovers — scales together
 // like a browser's page zoom. The level is kept per device in localStorage;
 // 100% leaves no trace. No Svelte state: the DOM is the only reader.

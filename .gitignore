@@ -5,6 +5,12 @@
 # Editor / OS
 .DS_Store
 
+# Local env files (desktop/.env holds VITE_API_URL; the checkout must never commit one)
+.env
+
+# TypeScript incremental build state
+*.tsbuildinfo
+
 # Worktree convenience link (make link-deps / scripts/link-deps.mjs) — root-level
 # specs resolve deps via desktop/. No trailing slash: it is a SYMLINK, and
 # `node_modules/` only matches real directories.
@@ -13,13 +19,13 @@ node_modules
 /package-lock.json
 
 # Per-worktree dependency links (make link-deps) — symlinks, so the dir-only
-# `node_modules/` rules above and in desktop/.gitignore do not match them.
+# `node_modules/` rules above and in the apps' .gitignore do not match them.
 desktop/node_modules
-desktop/v2/node_modules
-mobile/v2/node_modules
+mobile/node_modules
 
 # Parallel agent worktrees (git checkouts under .worktrees/) and scratch output.
 # Untracked but unignored, they show up in every `git status` and a `git add -A`
 # would commit whole nested repos.
 .worktrees/
 tmp/
+output/

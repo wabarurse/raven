@@ -2,60 +2,34 @@
 // the width of the text, a drag-resize is written into the markdown as
 // `![alt|width](src)` (so it survives the cursor landing on the line and
 // reopening the note), and clicking an image opens a zoomable preview instead
-// of collapsing the embed to its raw link. Runs the BUILT app (electron-vite
-// build → out/) with an isolated userData dir so it never touches real notes.
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
-import type { Server } from 'http'
-import { startStubApi, stopStubApi } from './stubApi'
+// of collapsing the embed to its raw link.
+import { expect, test, type Page } from '@playwright/test'
+import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { dirname, join } from 'path'
+import { fileURLToPath } from 'url'
+import { closeBrowser, launch, type App } from './harness'
 
-declare global {
-  interface Window {
-    sync: { db: { all: (sql: string, params?: unknown[]) => Promise<unknown[]> } }
-  }
-}
+const here = dirname(fileURLToPath(import.meta.url))
 
-const desktopDir = join(__dirname, '..')
-const mainEntry = join(desktopDir, 'out', 'main', 'index.js')
-
-// A 4:3 image that needs no server: an SVG data URI with no whitespace, so the
-// editor's `![alt](src)` matcher and a real backend (if one is listening) both
-// leave it alone.
+// A 4:3 image that needs no server: an SVG data URI with no whitespace.
 const SVG = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#4ade80"/></svg>',
 )}`
-// Unique token so the rows can be found even when the app syncs with a real backend.
 const TOKEN = `wab192-${Date.now().toString(36)}`
 
-let app: ElectronApplication
+let app: App
 let page: Page
-let userDataDir: string
-let stubApi: Server | null = null
-const pageErrors: string[] = []
-const consoleErrors: string[] = []
+// WebKit reports the benign "ResizeObserver loop completed" notice as a page error.
+const pageErrors = () => app.errors.filter((e) => !e.includes('ResizeObserver loop'))
 
 test.beforeAll(async () => {
-  // A missing build must FAIL, not skip — a skipped e2e proves nothing.
-  if (!existsSync(mainEntry)) {
-    throw new Error(`Built app not found at ${mainEntry}. Run \`npm run test:e2e\` (builds first) or \`electron-vite build\`.`)
-  }
-  userDataDir = mkdtempSync(join(tmpdir(), 'twozero-e2e-'))
-  stubApi = await startStubApi(8080)
-  app = await electron.launch({ args: [desktopDir], env: { ...process.env, TWOZERO_USER_DATA_DIR: userDataDir } })
-  page = await app.firstWindow()
-  page.on('pageerror', (err) => pageErrors.push(String(err)))
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text())
-  })
-  await page.waitForLoadState('domcontentloaded')
+  app = await launch()
+  page = app.page
 })
 
 test.afterAll(async () => {
   await app?.close()
-  await stopStubApi(stubApi)
-  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true })
+  await closeBrowser()
 })
 
 type CmView = { state: { doc: { length: number; toString(): string } }; dispatch: (tr: unknown) => void }
@@ -66,7 +40,8 @@ type CmView = { state: { doc: { length: number; toString(): string } }; dispatch
  * root tile points back at the EditorView.
  */
 function editorView(): CmView {
-  const content = document.querySelector('.cm-content') as (HTMLElement & Record<string, any>) | null
+  // The note's own editor (not a PDF/transclusion editor nested inside it).
+  const content = document.querySelector('.notes-editor > .cm-editor > .cm-scroller > .cm-content') as (HTMLElement & Record<string, any>) | null
   const tile = content?.cmTile ?? content?.cmView
   const view = tile?.root?.view ?? tile?.view
   if (!view) throw new Error('CodeMirror view not found on .cm-content')
@@ -173,9 +148,7 @@ test('an attached image is text-width, resizes into the markdown, survives the c
   await expect.poll(async () => Math.round((await widths()).embed)).toBe(expected)
   expect(await docText()).toContain(`![cat|${expected}](`)
 
-  expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
-  const fatalConsole = consoleErrors.filter((m) => !/sync|fetch|ECONNREFUSED|Failed to load resource|net::ERR/i.test(m))
-  expect(fatalConsole, `console.error(s): ${fatalConsole.join('\n')}`).toEqual([])
+  expect(pageErrors(), `renderer pageerror(s): ${pageErrors().join('\n')}`).toEqual([])
 })
 
 test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview button', async () => {
@@ -184,7 +157,7 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
   await expect(editor).toBeVisible()
   await editor.click()
   await page.keyboard.type(`${TOKEN} pdf`)
-  const pdf = 'data:application/pdf;base64,' + readFileSync(join(__dirname, 'fixtures/attachment.pdf')).toString('base64')
+  const pdf = 'data:application/pdf;base64,' + readFileSync(join(here, 'fixtures/attachment.pdf')).toString('base64')
   await appendMarkdown(`\n\n![📄 report.pdf](${pdf} "open:${pdf}")\n`)
 
   const embed = page.locator('.cm-file-embed[data-embed-kind="pdf"]')
@@ -212,70 +185,52 @@ test('a PDF embed gets the same treatment: text-width, |WxH persisted, preview b
   await page.keyboard.press('Escape')
   await expect(lightbox).toHaveCount(0)
 
-  expect(pageErrors, `renderer pageerror(s): ${pageErrors.join('\n')}`).toEqual([])
+  expect(pageErrors(), `renderer pageerror(s): ${pageErrors().join('\n')}`).toEqual([])
 })
 
+// Copy Image: the app builds its native menu through the bridge (`contextMenu`) and copies PNG
+// bytes decoded from the <img> (`copyImage`); the harness records the menu, so
+// the spec clicks the recorded item and decodes the PNG the app produced.
 for (const source of ['data', 'cached'] as const) {
   test(`Copy Image copies full image pixels from a ${source} note embed and its preview`, async () => {
-    const cache = join(userDataDir, process.env.IS_DEV === 'true' ? 'blobs-dev' : 'blobs')
-    mkdirSync(cache, { recursive: true })
-    writeFileSync(join(cache, 'copy-image.svg'), decodeURIComponent(SVG.split(',')[1]))
-    const src = source === 'data' ? SVG : 'twozero-blob://local/copy-image.svg'
+    mkdirSync(app.native.blobs, { recursive: true })
+    writeFileSync(join(app.native.blobs, 'copy-image.svg'), decodeURIComponent(SVG.split(',')[1]))
+    const src = source === 'data' ? SVG : await page.evaluate(() => window.sync.blob.localUri('copy-image.svg'))
     await page.getByRole('button', { name: '+ New' }).click()
-    await expect(page.locator('.cm-content')).toBeVisible()
-    await expect.poll(docText).toBe('')
+    await expect(page.locator('.cm-content').first()).toBeVisible()
+    // The new note's editor mounts after the create resolves; retry until it is the empty one.
+    await expect.poll(() => docText().catch(() => null)).toBe('')
     await appendMarkdown(`${TOKEN} copy ${source}\n\n![green|120](${src})\n\nafter`)
     const img = page.locator('img.cm-file-embed-img')
     await expect(img).toBeVisible()
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(400)
     const before = await docText()
-
-    // Native menus are outside Playwright's DOM. Capture only popup presentation
-    // to keep the test headless; right-click hit testing, menu construction, its
-    // real click handler and the OS clipboard all remain real Electron behavior.
-    const state = await app.evaluateHandle(({ Menu, clipboard }) => {
-      const state = {
-        menu: null as Electron.Menu | null,
-        popup: Menu.prototype.popup,
-        saved: { text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(), image: clipboard.readImage() },
-      }
-      Menu.prototype.popup = function () { state.menu = this }
-      return state
+    // Capture the PNG bytes the app hands to the native clipboard.
+    await page.evaluate(() => {
+      const w = window as unknown as { __png: number[] | null; __TWOZERO_BRIDGE__: { copyImage: (png: Uint8Array) => Promise<void> } }
+      w.__TWOZERO_BRIDGE__.copyImage = async (png) => { w.__png = Array.from(png) }
     })
-    try {
-      for (const preview of [false, true]) {
-        if (preview) await img.click()
-        const target = preview ? page.locator('img.cm-embed-lightbox-img') : img
-        await app.evaluate(({ clipboard }, state) => {
-          state.menu = null
-          clipboard.writeText('WAB-212 clipboard sentinel')
-        }, state)
-        await target.click({ button: 'right' })
-        await expect.poll(() => app.evaluate((_, state) =>
-          state.menu?.items.map((item) => ({ label: item.label, enabled: item.enabled })) ?? [], state),
-        ).toEqual([{ label: 'Copy Image', enabled: true }])
-        await app.evaluate(({ BrowserWindow }, state) => {
-          const item = state.menu!.items.find((item) => item.label === 'Copy Image')!
-          item.click(undefined as never, BrowserWindow.getAllWindows()[0], {} as never)
-        }, state)
-        await expect.poll(() => app.evaluate(({ clipboard }) => {
-          const image = clipboard.readImage()
-          return { size: image.getSize(), pixel: [...image.toBitmap().subarray(0, 4)] }
-        })).toEqual({ size: { width: 400, height: 300 }, pixel: [128, 222, 74, 255] })
-        expect(await docText()).toBe(before)
-        if (preview) await page.keyboard.press('Escape')
-        else await expect(page.locator('.cm-embed-lightbox')).toHaveCount(0)
-      }
-      await expect.poll(persistedContents).toContain(before)
-      await page.screenshot({ path: test.info().outputPath(`copy-image-${source}.png`) })
-      expect(pageErrors).toEqual([])
-      expect(consoleErrors.filter((m) => !/sync|fetch|ECONNREFUSED|Failed to load resource|net::ERR/i.test(m))).toEqual([])
-    } finally {
-      await app.evaluate(({ Menu, clipboard }, state) => {
-        Menu.prototype.popup = state.popup
-        clipboard.write(state.saved)
-      }, state)
-      await state.dispose()
+    for (const preview of [false, true]) {
+      if (preview) await img.click()
+      const target = preview ? page.locator('img.cm-embed-lightbox-img') : img
+      await page.evaluate(() => { const w = window as unknown as { __png: unknown; __menuItems: unknown }; w.__png = null; w.__menuItems = null })
+      await target.click({ button: 'right' })
+      await expect.poll(() => page.evaluate(() => ((window as unknown as { __menuItems: { text: string; enabled?: boolean }[] | null }).__menuItems ?? []).map((i) => ({ label: i.text, enabled: i.enabled ?? true }))))
+        .toEqual([{ label: 'Copy Image', enabled: true }])
+      await page.evaluate(() => (window as unknown as { __menuItems: { action: () => void }[] }).__menuItems[0].action())
+      await expect.poll(() => page.evaluate(async () => {
+        const png = (window as unknown as { __png: number[] | null }).__png
+        if (!png) return null
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }))
+        const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height
+        const ctx = canvas.getContext('2d')!; ctx.drawImage(bitmap, 0, 0)
+        return { size: { width: bitmap.width, height: bitmap.height }, pixel: [...ctx.getImageData(0, 0, 1, 1).data] }
+      })).toEqual({ size: { width: 400, height: 300 }, pixel: [74, 222, 128, 255] })
+      expect(await docText()).toBe(before)
+      if (preview) await page.keyboard.press('Escape')
+      else await expect(page.locator('.cm-embed-lightbox')).toHaveCount(0)
     }
+    await expect.poll(persistedContents).toContain(before)
+    expect(pageErrors()).toEqual([])
   })
 }
