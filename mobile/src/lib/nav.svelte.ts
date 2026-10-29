@@ -42,7 +42,7 @@ class Nav {
   }
 
   push = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack, entry(route)]; this.visit++ }
-  /** Swap the top route (note → note keeps the stack one deep, like router.replace). */
+  /** Swap the top route for a fresh entry (re-opening the note already on top at a new offset/mode). */
   replace = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack.slice(0, -1), entry(route)]; this.visit++ }
   back = (): void => {
     if (!this.stack.length) return
@@ -55,8 +55,16 @@ class Nav {
 
   openNote = (id: string, offset?: number, options?: { mode?: 'read' | 'live'; focusBody?: boolean }): void => {
     const route: Route = { kind: 'note', id, offset, ...options }
-    if (this.top?.kind === 'note') this.replace(route)
-    else this.push(route)
+    const top = this.top
+    // A note opened from another note stacks on it, so back returns to the
+    // note you came from (page 1 → page 2 → back = page 1), like iOS. Only
+    // the note already on top is never stacked twice: with nothing new to
+    // say it is a no-op, and with an offset/mode/focus it is re-dispatched.
+    if (top?.kind === 'note' && top.id === id) {
+      if (offset !== undefined || options) this.replace(route)
+      return
+    }
+    this.push(route)
   }
 
   rememberScroll = (key: string, offset: number): void => { this.scroll[key] = offset }

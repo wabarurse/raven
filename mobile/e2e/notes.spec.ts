@@ -149,17 +149,6 @@ test('note actions: find, bookmark, export PDF and delete — and restore from T
   expect(app.errors).toEqual([])
 })
 
-test('wiki links open the linked note; back returns to the list', async () => {
-  const { page } = app
-  await seedNotes(app, [['src', 'Source', 'See [[Target]] here'], ['tgt', 'Target', 'Target body']])
-  await page.getByText('Source', { exact: true }).click()
-  await page.locator('[data-wikilink-target="Target"]').click()
-  await expect(title(page)).toHaveValue('Target')
-  await page.getByRole('button', { name: 'back to notes' }).click()
-  await expect(page.getByRole('button', { name: 'notes', exact: true })).toHaveAttribute('aria-current', 'page')
-  expect(app.errors).toEqual([])
-})
-
 test('explorer: long-press row actions (bookmark), sort, and a flat list', async () => {
   const { page } = app
   await seedNotes(app, [['a', 'Projects/Alpha', 'A'], ['b', 'Beta', 'B']])

@@ -99,8 +99,9 @@ test('heading links: the picker inserts section links and they open at the headi
   const link = page.locator('[data-note-target="Project#Plan"]')
   await expect(link).toHaveText('Project › Plan')
   await link.click()
-  await expect(page.locator('.notes-editor .cm-content').first()).toContainText('Second.')
+  // Source stays mounted underneath; inspect the newly pushed note.
+  await expect(page.locator('.mobile-layer.is-top .notes-editor .cm-content')).toContainText('Second.')
   // The note opened at the heading, not at the top.
-  await expect.poll(() => page.locator('.notes-editor .cm-scroller').first().evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+  await expect.poll(() => page.locator('.mobile-layer.is-top .notes-editor .cm-scroller').evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
   expect(app.errors).toEqual([])
 })
