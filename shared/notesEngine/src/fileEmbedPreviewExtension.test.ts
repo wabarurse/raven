@@ -148,6 +148,82 @@ describe('image embeds (WAB-192)', () => {
   })
 })
 
+describe('an embed alone on its line collapses the line onto itself', () => {
+  const lines = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent)
+
+  it('replaces the whole line with a block widget: no leftover line box or widget buffer', () => {
+    const view = mount(`intro\n![cat](${IMG})\noutro`)
+    const wrapper = embed(view)!
+    // The embed is a direct block of the content, not a widget inside a (now empty) text line.
+    expect(wrapper.closest('.cm-line')).toBeNull()
+    expect(wrapper.closest('.cm-file-embed-block')!.parentElement).toBe(view.contentDOM)
+    expect(view.contentDOM.querySelector('.cm-widgetBuffer')).toBeNull()
+    expect(lines(view)).toEqual(['intro', 'outro'])
+    expect(view.contentDOM.textContent).not.toContain('![cat')
+    // Spacing is padding on the block (CodeMirror cannot measure margins), not margin on the embed.
+    expect(parseFloat(wrapper.style.marginTop)).toBe(0)
+    expect(wrapper.parentElement!.style.paddingTop).toBe('4px')
+  })
+
+  it('collapses the same way for a PDF and for a video', () => {
+    const pdf = mount(`intro\n![📄 report.pdf](http://x/t.png "open:http://x/report.pdf")\noutro`)
+    expect(embed(pdf)!.dataset.embedKind).toBe('pdf')
+    expect(embed(pdf)!.closest('.cm-line')).toBeNull()
+    expect(lines(pdf)).toEqual(['intro', 'outro'])
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    try {
+      const video = mount('intro\n![clip](/api/files/clip/content "video")\noutro')
+      expect(embed(video)!.dataset.embedKind).toBe('video')
+      expect(embed(video)!.closest('.cm-line')).toBeNull()
+      expect(lines(video)).toEqual(['intro', 'outro'])
+    } finally { pause.mockRestore(); load.mockRestore() }
+  })
+
+  it('collapses in a read-only view even with the cursor on the line', () => {
+    const doc = `intro\n![cat](${IMG})\noutro`
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(doc.indexOf('![') + 2),
+        extensions: [markdown({ base: markdownLanguage }), EditorState.readOnly.of(true), fileEmbedPreviewExtension('http://localhost:8080')],
+      }),
+    })
+    views.push(view)
+    expect(embed(view)!.closest('.cm-line')).toBeNull()
+    expect(lines(view)).toEqual(['intro', 'outro'])
+  })
+
+  it('brings the source back (embed still shown below) when the cursor enters the line, and collapses again on leaving', () => {
+    const doc = `intro\n![cat](${IMG})\noutro`
+    const view = mount(doc)
+    view.dispatch({ selection: { anchor: doc.indexOf('![') + 2 } })
+    expect(lines(view)).toEqual(['intro', `![cat](${IMG})`, 'outro'])
+    expect(embed(view)).not.toBeNull()
+    view.dispatch({ selection: { anchor: 0 } })
+    expect(lines(view)).toEqual(['intro', 'outro'])
+    expect(embed(view)!.closest('.cm-line')).toBeNull()
+  })
+
+  it('keeps an embed that shares its line with text inline, so no text is swallowed', () => {
+    const view = mount(`see ![cat](${IMG}) here\nnext`)
+    const wrapper = embed(view)!
+    expect(wrapper.closest('.cm-line')).not.toBeNull()
+    expect(view.contentDOM.querySelector('.cm-file-embed-block')).toBeNull()
+    expect(lines(view)[0]).toContain('see')
+    expect(lines(view)[0]).toContain('here')
+  })
+
+  it('keeps two embeds on one line inline', () => {
+    const view = mount(`![a](${IMG}) ![b](${IMG})\nnext`)
+    expect(view.contentDOM.querySelectorAll('.cm-file-embed')).toHaveLength(2)
+    expect(view.contentDOM.querySelector('.cm-file-embed-block')).toBeNull()
+  })
+})
+
 describe('PDF embeds (WAB-192)', () => {
   const PDF = `![📄 report.pdf|500x300](http://x/t.png "open:http://x/report.pdf")`
 

@@ -10,6 +10,7 @@ import { configureHnoteSource } from '@ui/lib/data.svelte'
 import { installNativeIntegration } from '@ui/lib/nativeIntegration'
 import { initBridge, type AppConfig } from '@ui/lib/platform'
 import { bootstrapSync } from '@ui/lib/sync'
+import { configureImageLightbox } from '@notes-engine/imageLightbox'
 import { syncNow } from '@notes-engine/sync/scheduler'
 import App from './App.svelte'
 import { hnotesChanged } from './hnotes/data.svelte'
@@ -38,6 +39,8 @@ async function start(): Promise<void> {
   installKeyboard()
   // Screens and entity links open on mobile's screen stack, not desktop's view switcher.
   app.navigator = navigator
+  // The image preview's top-right buttons sit under the notch and can't be tapped on a phone.
+  configureImageLightbox({ toolbar: false })
 
   // Handwritten notes are local-first on the phone (it is their only writer):
   // their own SQLite file + Documents/hnotes, synced by src/hnotes/sync.ts.

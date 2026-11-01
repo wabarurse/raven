@@ -67,6 +67,22 @@ test('Photo and File import into the note offline, then open, search, copy page 
   // Rename from the file screen's header; closing the viewer goes back.
   await dialog.getByRole('button', { name: 'close preview' }).click()
   await expect(page.getByRole('button', { name: 'notes', exact: true })).toBeVisible()
+
+  // The phone's image preview has no top-right buttons (they sat under the notch, untappable);
+  // the file screen's back button (and a tap on the backdrop) leaves it. The PDF keeps its own.
+  await page.getByRole('button', { name: 'open attachment attachment.png', exact: true }).click()
+  const image = page.getByRole('dialog', { name: 'image preview' })
+  await expect(image.locator('img.cm-embed-lightbox-img')).toBeVisible()
+  await expect(image.getByRole('button')).toHaveCount(0)
+  await expect(image.locator('.cm-embed-lightbox-toolbar')).toHaveCount(0)
+  await page.getByRole('button', { name: 'back to notes' }).click()
+  await expect(image).toHaveCount(0)
+  await page.getByRole('button', { name: 'open attachment attachment.png', exact: true }).click()
+  await expect(image.locator('img.cm-embed-lightbox-img')).toBeVisible()
+  await image.click({ position: { x: 2, y: 2 } })
+  await expect(image).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'notes', exact: true })).toBeVisible()
+
   await page.getByRole('button', { name: 'open attachment attachment.pdf', exact: true }).click()
   await page.getByRole('button', { name: 'rename attachment' }).click()
   await page.getByRole('textbox', { name: 'attachment name' }).fill('Quarterly report.pdf')

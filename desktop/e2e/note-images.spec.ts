@@ -99,6 +99,11 @@ test('an attached image is text-width, resizes into the markdown, survives the c
   const initial = await widths()
   expect(initial.text).toBeGreaterThan(320)
   expect(Math.abs(initial.embed - initial.text)).toBeLessThan(2)
+  // The markdown collapses onto the image: a block widget that replaces its whole
+  // line, not an image inside a (now empty) text line with widget buffers around it.
+  await expect(page.locator('.cm-line .cm-file-embed')).toHaveCount(0)
+  await expect(embed.locator('xpath=ancestor::div[contains(@class,"cm-file-embed-block")]')).toHaveCount(1)
+  expect(await embed.evaluate((el) => !!el.closest('.cm-line'))).toBe(false)
 
   // 2. Clicking the image opens a zoomable preview; the markdown stays hidden.
   await embed.locator('img.cm-file-embed-img').click()

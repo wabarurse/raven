@@ -104,6 +104,56 @@ test('the formatting bar shows while editing, fits the screen, and applies comma
   expect(app.errors).toEqual([])
 })
 
+/** `count` quick taps (touchstart + touchend) on `selector`, 80ms apart. */
+async function tapTimes(page: Page, selector: string, count: number) {
+  await page.locator(selector).first().evaluate(async (node, times) => {
+    const fire = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [{ clientX: 100, clientY: 100 }] })
+      node.dispatchEvent(event)
+    }
+    for (let i = 0; i < times; i++) {
+      fire('touchstart')
+      await new Promise((r) => setTimeout(r, 40))
+      fire('touchend')
+      await new Promise((r) => setTimeout(r, 80))
+    }
+  }, count)
+}
+
+test('double-tap a note in reading view to edit it (a single tap, a link or a checkbox does not)', async () => {
+  const { page } = app
+  await seedNotes(app, [['dt', 'Double tap', 'Plain paragraph words\n\n- [ ] DTTOKEN task\n\n[site](https://example.com/page)']])
+  await page.getByText('Double tap', { exact: true }).click()
+  const editor = page.locator('.notes-editor .cm-content').first()
+  const paragraph = '.notes-editor .cm-line:has-text("Plain paragraph words")'
+  await expect(editor).toHaveAttribute('contenteditable', 'false')
+  await expect(page.getByRole('button', { name: 'edit note', exact: true })).toBeVisible()
+
+  // One tap (the same gesture that opens links and scrolls) stays in reading view.
+  await tapTimes(page, paragraph, 1)
+  await page.waitForTimeout(450)
+  await expect(editor).toHaveAttribute('contenteditable', 'false')
+  // Double tap on a link or checkbox is theirs, not the screen's.
+  await tapTimes(page, '.cm-content [data-href]', 2)
+  await tapTimes(page, '.cm-task-checkbox', 2)
+  await page.waitForTimeout(450)
+  await expect(editor).toHaveAttribute('contenteditable', 'false')
+
+  // Double tap on the text: edit mode, and the header toggle now offers reading view.
+  await tapTimes(page, paragraph, 2)
+  await expect(editor).toHaveAttribute('contenteditable', 'true')
+  await expect(page.getByRole('button', { name: 'reading view', exact: true })).toBeVisible()
+
+  // In edit mode a double tap is the system's select-a-word: it never flips back.
+  await tapTimes(page, paragraph, 2)
+  await page.waitForTimeout(450)
+  await expect(editor).toHaveAttribute('contenteditable', 'true')
+  // The double tap only changed the mode; it wrote nothing into the note.
+  expect(await noteContent(app, 'dt')).toContain('Plain paragraph words')
+  expect(app.errors).toEqual([])
+})
+
 test('note actions: find, bookmark, export PDF and delete — and restore from Trash', async () => {
   const { page } = app
   await seedNotes(app, [['pdf', 'Printable', '# Heading\n\nLine one\nLine two\n\n[site](https://example.com/page)']])

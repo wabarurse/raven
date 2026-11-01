@@ -19,6 +19,10 @@ import { attachmentKind, type AttachmentKind } from './attachmentTypes'
 //    syncs and survives reopening the note;
 //  • when the cursor is on the embed's line the source text is revealed but the
 //    rendered widget stays, as a block below the line, instead of vanishing;
+//  • off the cursor's line an embed that is alone on its line replaces the WHOLE
+//    line as a block widget (like transclusions in `noteEmbeds.ts`), so the
+//    source collapses onto the embed and leaves no empty line box or widget
+//    buffer around it. An embed sharing its line with text stays inline;
 //  • clicking an image (or the ⤢ button on any embed) opens a zoomable preview
 //    (`imageLightbox.ts`) and never moves the cursor into the link.
 
@@ -268,13 +272,26 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
     private cleanup?: () => void
     constructor(
       readonly match: FileEmbedMatch,
-      /** True when rendered as a block under the active line (source visible). */
+      /** True when rendered as a block widget: under the active line (source visible) or in place of a whole line. */
       readonly block: boolean,
     ) {
       super()
     }
 
     toDOM(view: EditorView): HTMLElement {
+      const wrapper = this.build(view)
+      if (!this.block) return wrapper
+      // CodeMirror measures block widgets by their border box, so a margin would
+      // drift the height map: the 4px breathing room is padding on a holder.
+      wrapper.style.margin = '0'
+      const holder = document.createElement('div')
+      holder.className = 'cm-file-embed-block'
+      holder.style.cssText = 'padding:4px 0;'
+      holder.append(wrapper)
+      return holder
+    }
+
+    private build(view: EditorView): HTMLElement {
       const wrapper = document.createElement('div')
       wrapper.className = 'cm-file-embed'
       wrapper.dataset.embedKind = this.match.kind
@@ -397,6 +414,9 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
             line.to,
             Decoration.widget({ widget: new FileEmbedWidget(match, true), side: 1, block: true }),
           )
+        } else if (!doc.sliceString(line.from, match.from).trim() && !doc.sliceString(match.to, line.to).trim()) {
+          // Alone on its line: the whole line collapses onto the embed.
+          builder.add(line.from, line.to, Decoration.replace({ widget: new FileEmbedWidget(match, true), block: true }))
         } else {
           builder.add(match.from, match.to, Decoration.replace({ widget: new FileEmbedWidget(match, false) }))
         }
