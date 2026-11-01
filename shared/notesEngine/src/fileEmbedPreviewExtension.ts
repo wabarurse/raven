@@ -414,8 +414,8 @@ export function fileEmbedPreviewExtension(baseUrl: string, options: { resolve?: 
             line.to,
             Decoration.widget({ widget: new FileEmbedWidget(match, true), side: 1, block: true }),
           )
-        } else if (!doc.sliceString(line.from, match.from).trim() && !doc.sliceString(match.to, line.to).trim()) {
-          // Alone on its line: the whole line collapses onto the embed.
+        } else if (match.to <= line.to && !doc.sliceString(line.from, match.from).trim() && !doc.sliceString(match.to, line.to).trim()) {
+          // Alone on its line (and not spilling onto the next one, as a multi-line alt can): the whole line collapses onto the embed.
           builder.add(line.from, line.to, Decoration.replace({ widget: new FileEmbedWidget(match, true), block: true }))
         } else {
           builder.add(match.from, match.to, Decoration.replace({ widget: new FileEmbedWidget(match, false) }))

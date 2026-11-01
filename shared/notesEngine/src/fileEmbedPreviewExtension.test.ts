@@ -217,6 +217,12 @@ describe('an embed alone on its line collapses the line onto itself', () => {
     expect(lines(view)[0]).toContain('here')
   })
 
+  it('keeps an embed whose alt text spans two lines inline, so the second line is not left behind', () => {
+    const view = mount(`intro\n![cat\nfood](${IMG})\nnext`)
+    expect(view.contentDOM.querySelector('.cm-file-embed-block')).toBeNull()
+    expect(lines(view).join('|')).not.toContain('food')
+  })
+
   it('keeps two embeds on one line inline', () => {
     const view = mount(`![a](${IMG}) ![b](${IMG})\nnext`)
     expect(view.contentDOM.querySelectorAll('.cm-file-embed')).toHaveLength(2)
