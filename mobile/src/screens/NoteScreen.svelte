@@ -10,6 +10,7 @@
   import { BookOpen, ChevronLeft, Ellipsis, Pencil } from '@lucide/svelte'
   import { attachmentMarkdown } from '@notes-engine/attachments'
   import NoteEditor from '@ui/features/notes/NoteEditor.svelte'
+  import { installDoubleTap } from '../lib/doubleTap'
   import { installTableCellLongPress } from '../lib/longPress'
   import { deleteNote, updateNote, uploadFile, useNotes } from '@ui/lib/data.svelte'
   import type { EditorPosition, EditorSurfaceHandle } from '@ui/lib/editor/surface'
@@ -87,6 +88,13 @@
   let body: HTMLDivElement | undefined = $state()
   // A table cell's row/column menu opens by long-press (no right-click on a phone).
   $effect(() => installTableCellLongPress())
+  // Double-tap the text in reading view → edit (the pencil in the header does the same).
+  // Only reading view: while editing a double tap is the system's select-a-word.
+  $effect(() => {
+    const node = body
+    if (!node) return
+    return installDoubleTap(node, { enabled: () => mode === 'read' && !panel, onDoubleTap: () => { impact('light'); setMode('live') } })
+  })
   $effect(() => {
     const node = body
     if (!node) return

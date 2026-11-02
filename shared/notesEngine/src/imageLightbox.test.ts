@@ -3,8 +3,8 @@
 // used to apply the full 25% button step, so a single flick ran the lightbox
 // from 25% to 800%. The wheel now zooms in proportion to the scrolled distance,
 // and no single event can exceed one button step.
-import { afterEach, describe, expect, it } from 'vitest'
-import { closeEmbedLightbox, openEmbedLightbox, wheelZoomFactor } from './imageLightbox'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { closeEmbedLightbox, configureImageLightbox, openEmbedLightbox, wheelZoomFactor } from './imageLightbox'
 
 afterEach(() => {
   closeEmbedLightbox()
@@ -76,5 +76,54 @@ describe('openEmbedLightbox wheel zoom', () => {
     expect(scaleOf(root)).toBe(8)
     for (let i = 0; i < 100; i++) wheel(root, 100000)
     expect(scaleOf(root)).toBe(0.25)
+  })
+})
+
+describe('the image preview toolbar (the phone turns it off)', () => {
+  const src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+  afterEach(() => configureImageLightbox({ toolbar: true }))
+
+  it('has the zoom / share / close buttons by default', () => {
+    const root = openEmbedLightbox({ kind: 'image', src, label: 'cat', share: async () => {} })
+    expect([...root.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'zoom out', 'zoom in', 'reset zoom', 'save or share image', 'close preview',
+    ])
+  })
+
+  it('renders no buttons for images once configured off, yet still zooms, resets and closes', () => {
+    configureImageLightbox({ toolbar: false })
+    let closed = 0
+    const root = openEmbedLightbox({ kind: 'image', src, label: 'cat', share: async () => {}, onClose: () => closed++ })
+    expect(root.querySelector('.cm-embed-lightbox-toolbar')).toBeNull()
+    expect(root.querySelectorAll('button')).toHaveLength(0)
+    wheel(root, -100)
+    expect(scaleOf(root)).toBe(1.1052)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }))
+    expect(scaleOf(root)).toBe(1)
+    // A tap on the backdrop closes it.
+    root.click()
+    expect(document.body.querySelector('.cm-embed-lightbox')).toBeNull()
+    expect(closed).toBe(1)
+  })
+
+  it('an explicit toolbar option beats the app-wide default', () => {
+    configureImageLightbox({ toolbar: false })
+    const root = openEmbedLightbox({ kind: 'image', src, label: 'cat', toolbar: true })
+    expect(root.querySelectorAll('button')).toHaveLength(4) // zoom out, in, reset, close (no share given)
+  })
+
+  it('leaves the pdf and video previews\' buttons alone', () => {
+    configureImageLightbox({ toolbar: false })
+    const pdf = openEmbedLightbox({ kind: 'pdf', src, label: 'doc' })
+    expect(pdf.querySelector('.cm-embed-lightbox-close')).not.toBeNull()
+    closeEmbedLightbox()
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    try {
+      const video = openEmbedLightbox({ kind: 'video', src, label: 'clip', share: async () => {} })
+      expect(video.querySelector('.cm-embed-lightbox-close')).not.toBeNull()
+      expect(video.querySelector('.cm-embed-lightbox-share')).not.toBeNull()
+      closeEmbedLightbox()
+    } finally { pause.mockRestore(); load.mockRestore() }
   })
 })

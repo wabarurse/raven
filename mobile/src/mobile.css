@@ -90,6 +90,8 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 /* Note screen. */
 .mobile-note { background: var(--workspace-bg); }
 .mobile-note-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* No double-tap-to-zoom (and no wait for a second tap): a double tap in reading view enters edit mode. */
+.mobile-note-body { touch-action: manipulation; }
 .mobile-note-body .notes-surface { flex: 1; min-height: 0; }
 .mobile-note-body .knowledge-note-title { width: calc(100% - 40px); margin-top: 16px; }
 .mobile-formatting { display: flex; align-items: center; height: 48px; flex-shrink: 0; padding: 0 4px; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--workspace-border); background: var(--workspace-panel); }
