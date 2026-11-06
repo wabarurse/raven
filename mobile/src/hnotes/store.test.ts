@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { backfillTitlesSql } from '@notes-engine/local/titles'
 import type { SqlAdapter, SqlParam } from '@notes-engine/local/adapter'
 import { serialSql } from '@mobile/lib/sql'
-import { configureHnoteStore, hnoteStore, migrateHnotes } from './store'
+import { MIGRATIONS, configureHnoteStore, hnoteStore, migrateHnotes } from './store'
 import * as repo from './repo'
 import { countPendingChanges, hydrate, isHydrated, lastPushAt, push } from './sync'
 
@@ -81,6 +81,56 @@ test('migrations reach v5 and are idempotent, so an Expo-era hnotes.db opens as-
   expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
   expect(db.prepare("SELECT name FROM pragma_table_info('hnote_pages') WHERE name = 'template'").get()).toBeTruthy()
   expect(db.prepare("SELECT dflt_value FROM pragma_table_info('hnotes') WHERE name = 'layout'").get()).toEqual({ dflt_value: "'pages'" })
+})
+
+/** Swap the store onto a second, un-migrated db file shaped by `setup`, then migrate it. */
+async function migrateLegacyDb(setup: (legacy: DatabaseSync) => void): Promise<DatabaseSync> {
+  db.close()
+  db = new DatabaseSync(join(dir, 'legacy.db'))
+  setup(db)
+  configureHnoteStore({ ...hnoteStore(), sql: serialSql(nodeSql(db)) })
+  await migrateHnotes()
+  return db
+}
+const schemaOf = (database: DatabaseSync) => database.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name").all()
+const seedHnote = (database: DatabaseSync) => database.exec("INSERT INTO hnotes (id, title, is_pinned, created_at, updated_at, dirty) VALUES ('kept', 'Sketches', 1, '2020', '2020', 0)")
+
+test('a v3 (pre-layout, pre-bookmarks) db migrates to v5 with its rows intact', async () => {
+  const legacy = await migrateLegacyDb((d) => { for (const m of MIGRATIONS.slice(0, 3)) d.exec(m); d.exec('PRAGMA user_version = 3'); seedHnote(d) })
+  expect(legacy.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+  expect(legacy.prepare("SELECT id, title, is_pinned, dirty, layout FROM hnotes").all()).toEqual([{ id: 'kept', title: 'Sketches', is_pinned: 1, dirty: 0, layout: 'pages' }])
+  expect(legacy.prepare("SELECT name FROM sqlite_master WHERE name = 'hnote_bookmarks'").get()).toBeTruthy()
+  expect(schemaOf(legacy)).toEqual(schemaOf(new DatabaseSync(join(dir, 'hnotes.db')))) // same shape as a fresh install
+})
+
+test('self-heals a #73-shaped v4 db (bookmarks table present, no layout column) without losing rows', async () => {
+  // What a phone that ran the feat/hnotes-core-polish build has on disk: its v4 was the bookmarks table.
+  const legacy = await migrateLegacyDb((d) => {
+    for (const m of MIGRATIONS.slice(0, 3)) d.exec(m)
+    d.exec('CREATE TABLE hnote_bookmarks (hnote_id TEXT PRIMARY KEY REFERENCES hnotes(id) ON DELETE CASCADE, value INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1)')
+    d.exec('PRAGMA user_version = 4')
+    seedHnote(d)
+    d.exec("INSERT INTO hnote_bookmarks (hnote_id, value, revision) VALUES ('kept', 3, 2)")
+  })
+  expect(legacy.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+  expect(legacy.prepare("SELECT dflt_value FROM pragma_table_info('hnotes') WHERE name = 'layout'").get()).toEqual({ dflt_value: "'pages'" })
+  expect(legacy.prepare('SELECT id, title, is_pinned, dirty, layout FROM hnotes').all()).toEqual([{ id: 'kept', title: 'Sketches', is_pinned: 1, dirty: 0, layout: 'pages' }])
+  expect(legacy.prepare('SELECT * FROM hnote_bookmarks').all()).toEqual([{ hnote_id: 'kept', value: 3, revision: 2 }])
+  // The failing insert from the bug report now works, and a repeat open is a no-op.
+  const created = await repo.createHnote({ title: 'Endless', layout: 'infinite' })
+  expect((await repo.getHnote(created.id))?.layout).toBe('infinite')
+  const before = schemaOf(legacy)
+  await migrateHnotes()
+  expect(schemaOf(legacy)).toEqual(before)
+  expect(legacy.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+  expect(legacy.prepare('SELECT count(*) AS n FROM hnotes').get()).toEqual({ n: 2 })
+})
+
+test('a failed migration step leaves the db at the last applied version and rethrows', async () => {
+  // Pretend v3 ran but the layout step cannot apply: the ALTER hits a column that already exists under a different shape.
+  await expect(migrateLegacyDb((d) => { for (const m of MIGRATIONS.slice(0, 3)) d.exec(m); d.exec('PRAGMA user_version = 3'); d.exec('ALTER TABLE hnotes ADD COLUMN layout BLOB') })).rejects.toThrow(/duplicate column/)
+  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+  expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'hnote_bookmarks'").get()).toBeUndefined()
 })
 
 test('layout is chosen at creation, defaults to pages, and no update can flip it', async () => {
