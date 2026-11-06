@@ -91,7 +91,10 @@ export const deleteLink = new Mutation(async (id: string) => {
 
 // ── handwritten notes (server mirror of the iPad's pushes; view-only) ──────
 
-export type Hnote = { id: string; title: string | null; previewUrl: string | null; isPinned: boolean; createdAt: string; updatedAt: string }
+/** 'pages' = a stack of US-Letter pages; 'infinite' = one canvas that grows as
+ * you write. Fixed when the notebook is created — nothing may change it later. */
+export type HnoteLayout = 'pages' | 'infinite'
+export type Hnote = { id: string; title: string | null; previewUrl: string | null; isPinned: boolean; layout: HnoteLayout; createdAt: string; updatedAt: string }
 export type HnotePage = { id: string; hnoteId: string; position: number; previewUrl: string | null; drawingUrl: string | null; backgroundUrl: string | null; template: string; createdAt: string; updatedAt: string }
 
 export const hnoteKeys = {

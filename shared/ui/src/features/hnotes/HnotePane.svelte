@@ -14,6 +14,9 @@
   const pages = useHnotePages(() => id)
   const sortedPages = $derived([...(pages.data ?? [])].sort((a, b) => a.position - b.position))
   const title = $derived(hnote.data?.title ?? (hnotes.data ?? []).find((h) => h.id === id)?.title ?? 'untitled')
+  // An infinite note is one tall canvas; its single preview renders at natural
+  // height (the img rule caps width only), and the footer says what it is.
+  const infinite = $derived((hnote.data ?? (hnotes.data ?? []).find((h) => h.id === id))?.layout === 'infinite')
   let linking = $state(false)
 </script>
 
@@ -34,14 +37,14 @@
     {/if}
     {#each sortedPages as page (page.id)}
       {#if page.previewUrl}
-        <img src={page.previewUrl} alt={`page ${page.position + 1}`} />
+        <img src={page.previewUrl} alt={infinite ? 'infinite canvas' : `page ${page.position + 1}`} />
       {:else}
-        <div class="knowledge-hnote-placeholder">page {page.position + 1} — no preview yet</div>
+        <div class="knowledge-hnote-placeholder">{infinite ? 'infinite canvas' : `page ${page.position + 1}`} — no preview yet</div>
       {/if}
     {/each}
   </div>
   <footer class="knowledge-status">
-    {#if pages.isSuccess}<span>{sortedPages.length} {sortedPages.length === 1 ? 'page' : 'pages'}</span>{/if}
+    {#if pages.isSuccess}<span>{infinite ? 'infinite canvas' : `${sortedPages.length} ${sortedPages.length === 1 ? 'page' : 'pages'}`}</span>{/if}
     {#if hnotes.data}<span>{hnotes.data.length} handwritten {hnotes.data.length === 1 ? 'note' : 'notes'}</span>{/if}
   </footer>
 </div>

@@ -28,7 +28,7 @@ type SnapshotPage = {
   createdAt: string
   updatedAt: string
 }
-type SnapshotHnote = { id: string; title: string | null; isPinned: boolean; createdAt: string; updatedAt: string; pages: SnapshotPage[] }
+type SnapshotHnote = { id: string; title: string | null; isPinned: boolean; layout?: string; createdAt: string; updatedAt: string; pages: SnapshotPage[] }
 type Snapshot = { serverTime: string; hnotes: SnapshotHnote[] }
 
 export async function isHydrated(): Promise<boolean> {
@@ -61,9 +61,9 @@ async function hydrateHnote(h: SnapshotHnote): Promise<void> {
 
   await sql.tx(async (tx) => {
     await tx.run(
-      `INSERT OR IGNORE INTO hnotes (id, title, is_pinned, preview_path, created_at, updated_at, dirty)
-       VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, ?, 0)`,
-      [h.id, h.title?.trim() || null, h.isPinned ? 1 : 0, coverPath, h.createdAt, h.updatedAt],
+      `INSERT OR IGNORE INTO hnotes (id, title, is_pinned, layout, preview_path, created_at, updated_at, dirty)
+       VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, ?, ?, 0)`,
+      [h.id, h.title?.trim() || null, h.isPinned ? 1 : 0, h.layout === 'infinite' ? 'infinite' : 'pages', coverPath, h.createdAt, h.updatedAt],
     )
     for (const page of h.pages) {
       const paths = pagePaths.get(page.id)!
@@ -121,7 +121,7 @@ async function doHydrate(baseUrl: string): Promise<boolean> {
 
 // ── push ───────────────────────────────────────────────────────────────────
 
-type HnoteRow = { id: string; title: string | null; is_pinned: number; preview_path: string | null; created_at: string; updated_at: string; dirty: number }
+type HnoteRow = { id: string; title: string | null; is_pinned: number; layout: string; preview_path: string | null; created_at: string; updated_at: string; dirty: number }
 type PageRow = {
   id: string
   hnote_id: string
@@ -214,7 +214,8 @@ async function doPush(baseUrl: string): Promise<SyncResult> {
   // 2. Full-state manifest.
   const manifest = {
     clientTime: new Date().toISOString(),
-    hnotes: hnotes.map((h) => ({ id: h.id, title: h.title, isPinned: on(h.is_pinned), hasPreview: h.preview_path !== null, createdAt: h.created_at, updatedAt: h.updated_at })),
+    // `layout` rides along for the server's INSERT only — its upsert never changes an existing row's layout.
+    hnotes: hnotes.map((h) => ({ id: h.id, title: h.title, isPinned: on(h.is_pinned), layout: h.layout ?? 'pages', hasPreview: h.preview_path !== null, createdAt: h.created_at, updatedAt: h.updated_at })),
     pages: pages.map((p) => ({
       id: p.id,
       hnoteId: p.hnote_id,

@@ -39,6 +39,29 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   var minZoom: CGFloat = 0.5 { didSet { updateZoomBounds() } }
   var maxZoom: CGFloat = 5.0 { didSet { updateZoomBounds() } }
 
+  /// "pages" (default) stacks US-Letter pages; "infinite" treats the single
+  /// page as one canvas that grows DOWNWARD as ink or images approach its
+  /// bottom (`growInfiniteCanvasIfNeeded`). Fixed per notebook at creation —
+  /// the web side never flips it on a mounted view.
+  var layout: String = "pages" {
+    didSet {
+      guard layout != oldValue else { return }
+      for pageView in pageViews.values { pageView.imageUnitIsSquare = isInfinite }
+      rebuildPageConstraints()
+      growInfiniteCanvasIfNeeded()
+    }
+  }
+  var isInfinite: Bool { layout == "infinite" }
+  /// Infinite canvas height in multiples of the page WIDTH (so it is zoom- and
+  /// rotation-independent like every other page metric). Starts as one Letter
+  /// page and only ever grows, in half-Letter steps.
+  private var infiniteHeightInWidths: CGFloat = 11 / 8.5
+  /// How close (in natural points, relative to the Letter height) content may
+  /// get to the bottom before the canvas grows: a quarter page of room.
+  private let infiniteGrowMarginFraction: CGFloat = 0.25
+  /// Page height ÷ page width for the current layout.
+  private var pageHeightMultiplier: CGFloat { isInfinite ? infiniteHeightInWidths : 1 / pageAspectRatio }
+
   /// Fixed base content width = the screen's SMALLER dimension, so the page is
   /// the SAME width in portrait and landscape. The page must NOT resize on
   /// rotation: PencilKit strokes are absolute coordinates, so a page that
@@ -335,7 +358,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       let leading = pageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: margin)
       let trailing = pageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -margin)
       let top = pageView.topAnchor.constraint(equalTo: previousBottomAnchor, constant: topGap)
-      let height = pageView.heightAnchor.constraint(equalTo: pageView.widthAnchor, multiplier: 1 / pageAspectRatio)
+      let height = pageView.heightAnchor.constraint(equalTo: pageView.widthAnchor, multiplier: pageHeightMultiplier)
       pageConstraints.append(contentsOf: [leading, trailing, top, height])
       previousBottomAnchor = pageView.bottomAnchor
       topGap = pageGap * committedZoom
@@ -419,7 +442,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       return CGSize(width: stableContentWidth * committedZoom * liveZoom, height: bounds.height * liveZoom)
     }
     let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
-    let pageHeight = pageWidth / pageAspectRatio
+    let pageHeight = pageWidth * pageHeightMultiplier
     let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap * committedZoom)
     return CGSize(width: stableContentWidth * committedZoom * liveZoom, height: totalHeight * liveZoom)
   }
@@ -762,7 +785,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // contentOffset by the LIVE `scrollView.zoomScale` below lands us in that
     // same space.
     let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
-    let pageHeight = pageWidth / pageAspectRatio
+    let pageHeight = pageWidth * pageHeightMultiplier
     let pageStep = pageHeight + pageGap * committedZoom
     let zoomScale = max(scrollView.zoomScale, 0.0001)
 
@@ -779,7 +802,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   private func checkOverscrollCreatePage() {
-    guard !orderedPageIds.isEmpty else { return }
+    // An infinite note has exactly one canvas; it grows by itself, never by pull.
+    guard !orderedPageIds.isEmpty, !isInfinite else { return }
     // expectedContentSize() already includes zoomScale — scrollView.contentSize
     // does too, so multiplying either by zoomScale again (as an earlier version
     // did) inflates the bottom edge past anywhere the user can actually pull,
@@ -870,8 +894,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setTool(currentTool)
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
+        pageView.imageUnitIsSquare = isInfinite
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
+        }
+        pageView.onContentExtentChanged = { [weak self] in
+          self?.growInfiniteCanvasIfNeeded()
         }
         pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged([
@@ -924,6 +952,46 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // zoom for the eraser counter-scale.
     pushDisplayScaleToPages()
     pushLiveZoomToPages()
+  }
+
+  // MARK: - Infinite canvas growth
+
+  /// Grows the infinite canvas (never shrinks it) so the lowest ink/image
+  /// always has `infiniteGrowMarginFraction` of a Letter page of room below
+  /// it, in half-Letter steps. Natural (1×) units throughout: the page view
+  /// reports its content extent divided by `displayScale`, and the height is
+  /// stored relative to the page width, so the result is zoom-independent.
+  /// Runs on every user stroke, on drawing load and on image moves; a no-op
+  /// for paged notebooks.
+  private func growInfiniteCanvasIfNeeded() {
+    guard isInfinite, let id = orderedPageIds.first, let pageView = pageViews[id] else { return }
+    let naturalWidth = stableContentWidth - pageMargin * 2
+    guard naturalWidth > 0 else { return }
+    let letterHeight = naturalWidth / pageAspectRatio
+    let step = letterHeight / 2
+    let needed = pageView.contentExtentNaturalMaxY + letterHeight * infiniteGrowMarginFraction
+    let current = naturalWidth * infiniteHeightInWidths
+    guard needed > current else { return }
+    let grown = ceil(needed / step) * step
+    infiniteHeightInWidths = max(infiniteHeightInWidths, grown / naturalWidth)
+    rebuildPageConstraints()
+    // Keep the grown template visible without waiting for the next pass.
+    setNeedsLayout()
+  }
+
+  /// The document's current laid-out size in points, including live zoom —
+  /// what the self-test reads to watch an infinite canvas grow.
+  func currentContentSize() -> CGSize {
+    layoutIfNeeded()
+    return expectedContentSize()
+  }
+
+  /// Appends a pen stroke through `points` (natural 1× page points) on a page,
+  /// as if the user drew it — the self-test's way to put ink on a canvas.
+  func drawStroke(pageId: String, points: [CGPoint], promise: Promise) {
+    guard let pageView = pageViews[pageId] else { promise.reject("ERR_PAGE", "Unknown page \(pageId)"); return }
+    pageView.appendStroke(naturalPoints: points)
+    promise.resolve(nil)
   }
 
   func setTool(_ tool: String) {
@@ -1015,7 +1083,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Page metrics in laid-out (committedZoom-baked) coords; × live zoom lands
     // in the scroll view's content-offset space.
     let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
-    let pageHeight = pageWidth / pageAspectRatio
+    let pageHeight = pageWidth * pageHeightMultiplier
     let pageStep = pageHeight + pageGap * committedZoom
     let liveZoom = scrollView.zoomScale
     let targetY = min(

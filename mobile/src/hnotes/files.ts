@@ -13,14 +13,16 @@ export async function fileToTemp(file: File, name = file.name): Promise<string> 
 /** file:// URL stripped of its ?v= cache-buster, for handing to native code. */
 export const rawPath = (url: string | null) => (url ? url.split('?')[0] : '')
 
-/** Compose pages (their preview composites, else backgrounds) into one PDF and open the share sheet. */
-export async function sharePagesAsPdf(pages: HnotePage[], filename: string): Promise<void> {
+/** Compose pages (their preview composites, else backgrounds) into one PDF and
+ * open the share sheet. An infinite note's single tall preview is tiled into
+ * US-Letter pages (`tile`) rather than shrunk onto one. */
+export async function sharePagesAsPdf(pages: HnotePage[], filename: string, options: { tile?: boolean } = {}): Promise<void> {
   const sorted = [...pages].sort((a, b) => a.position - b.position)
   const outputPath = cacheUrl(filename.replace(/[/\\]/g, '_'))
   const native = twozeroNative()
   try {
     const { url } = await hnoteCanvas().exportPagesToPdf({
-      pages: sorted.map((p) => ({ previewPath: rawPath(p.previewUrl), backgroundPath: rawPath(p.backgroundUrl) })),
+      pages: sorted.map((p) => ({ previewPath: rawPath(p.previewUrl), backgroundPath: rawPath(p.backgroundUrl), tile: options.tile === true })),
       outputPath,
     })
     await native.share({ url, mime: 'application/pdf' })

@@ -19,6 +19,20 @@ async function more(page: PwPage, action: string) {
 
 const pages = (hnoteId: string) => hnoteRows<Page>(app, 'SELECT * FROM hnote_pages WHERE hnote_id = ? ORDER BY position', [hnoteId])
 
+/** "+ new" → the create sheet (its one choice is the infinite toggle) → create. */
+async function newNotebook(page: PwPage, options: { infinite?: boolean } = {}) {
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'new handwritten note' })
+  const toggle = sheet.getByRole('switch', { name: /infinite note/ })
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  if (options.infinite) {
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  }
+  await sheet.getByRole('button', { name: options.infinite ? 'create infinite note' : 'create notebook' }).click()
+  await expect(sheet).toHaveCount(0)
+}
+
 test('create a notebook, draw (debounced local save), tools, title, templates, images and PDF import', async () => {
   app = await launch()
   const { page } = app
@@ -26,9 +40,10 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await expect(page.getByText('no handwritten notes yet.')).toBeVisible()
   // No manual Sync button: handwritten notes sync on their own.
   await expect(page.getByRole('button', { name: 'sync', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  await newNotebook(page)
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
-  const [hnote] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnotes')
+  const [hnote] = hnoteRows<{ id: string; layout: string }>(app, 'SELECT id, layout FROM hnotes')
+  expect(hnote.layout).toBe('pages')
   // A brand-new notebook gets its first page, and the canvas mounts over the placeholder.
   await expect.poll(() => pages(hnote.id).length).toBe(1)
   await expect.poll(async () => (await app.canvas()).props.pages?.length).toBe(1)
@@ -37,7 +52,7 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   // A new notebook starts on the Pen (B6), shown as the one highlighted tool.
   await expect(page.getByRole('button', { name: 'pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'eraser', exact: true })).toHaveAttribute('aria-pressed', 'false')
-  expect(canvas.props).toMatchObject({ tool: 'pen', color: '#000000', strokeWidth: 5, pageAspectRatio: 8.5 / 11, pageMargin: 16, pageGap: 24, minZoom: 0.5, maxZoom: 5 })
+  expect(canvas.props).toMatchObject({ tool: 'pen', color: '#000000', strokeWidth: 5, layout: 'pages', pageAspectRatio: 8.5 / 11, pageMargin: 16, pageGap: 24, minZoom: 0.5, maxZoom: 5 })
   // The native view sits over the host — measured where the host settles, not
   // where the push animation had it a moment earlier.
   await expect.poll(async () => (await page.getByTestId('hnote-canvas').boundingBox())!.x).toBe(0)
@@ -74,9 +89,16 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
   expect(hnoteRows(app, 'SELECT title FROM hnotes')).toEqual([{ title: 'Sketchbook' }])
 
+  // The picker offers (blank, grid) × (light, dark) — lined is legacy and hidden.
+  await more(page, 'page template')
+  const picker = page.getByRole('dialog', { name: 'page template' })
+  await expect(picker.getByRole('button').filter({ hasNotText: /^done$/i })).toHaveText(['blank light', 'grid light', 'blank dark', 'grid dark'])
+  await picker.getByRole('button', { name: 'grid dark' }).click()
+  await expect.poll(() => pages(hnote.id)[0].template).toBe('grid-dark')
+  await expect.poll(async () => (await app.canvas()).props.pages[0].template).toBe('grid-dark')
   // Pull past the last page → a new page in the current template; the counter follows the view.
   await more(page, 'page template')
-  await page.getByRole('dialog', { name: 'page template' }).getByRole('button', { name: 'grid' }).click()
+  await page.getByRole('dialog', { name: 'page template' }).getByRole('button', { name: 'grid light' }).click()
   await expect.poll(() => pages(hnote.id)[0].template).toBe('grid')
   await app.canvasEmit('requestCreatePage', {})
   await expect.poll(() => pages(hnote.id).map((p) => p.template)).toEqual(['grid', 'grid'])
@@ -124,10 +146,10 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   app = await launch()
   const { page } = app
   await page.getByRole('button', { name: 'handwritten', exact: true }).click()
-  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  await newNotebook(page)
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
   await page.getByRole('button', { name: 'back to handwritten notes' }).click()
-  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  await newNotebook(page)
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (2)')
   const [target, source] = hnoteRows<{ id: string; title: string }>(app, 'SELECT id, title FROM hnotes ORDER BY title')
   await expect.poll(() => pages(source.id).length).toBe(1)
@@ -136,11 +158,12 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   const manager = page.getByRole('dialog', { name: 'pages' })
   await expect.poll(async () => (await app.canvas()).props.hidden).toBe(true)
   await manager.getByRole('button', { name: '+ add' }).click()
-  await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'lined' }).click()
+  await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'grid dark' }).click()
   await manager.getByRole('button', { name: '+ add' }).click()
   await page.getByRole('dialog', { name: 'new page template' }).getByRole('button', { name: 'same as current' }).click()
   await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(3)
-  expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'lined', 'blank'])
+  expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'grid-dark', 'blank'])
+  await expect(manager.locator('.mobile-page-image[data-template=grid-dark]')).toHaveCount(1)
 
   // Drag sideways across the first two thumbnails in Select mode, then tap the third.
   await manager.getByRole('button', { name: 'select' }).click()
@@ -164,7 +187,7 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   await manager.getByRole('button', { name: 'page 3' }).click()
   await manager.getByRole('button', { name: 'duplicate' }).click()
   await expect(manager.getByRole('button', { name: /^page \d$/ })).toHaveCount(5)
-  expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'blank', 'lined', 'lined', 'blank'])
+  expect(pages(source.id).map((p) => p.template)).toEqual(['blank', 'blank', 'grid-dark', 'grid-dark', 'blank'])
 
   await manager.getByRole('button', { name: 'select' }).click()
   await manager.getByRole('button', { name: 'page 5' }).click()
@@ -199,7 +222,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
   await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
-  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  await newNotebook(page, { infinite: true })
   const [hnote] = hnoteRows<{ id: string }>(app, "SELECT id FROM hnotes WHERE id != 'server-hnote'")
   await expect.poll(() => pages(hnote.id).length).toBe(1)
   await app.canvasEmit('drawingChanged', { pageId: pages(hnote.id)[0].id })
@@ -213,7 +236,10 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
     'PUT /api/hnotes/ID/pages/ID/blobs/preview',
     'POST /api/hnotes/sync/push',
   ])
-  expect(JSON.parse(calls.at(-1)!.body).hnotes.map((h: { id: string }) => h.id).sort()).toEqual([hnote.id, 'server-hnote'].sort())
+  const pushed = JSON.parse(calls.at(-1)!.body).hnotes as { id: string; layout: string }[]
+  expect(pushed.map((h) => h.id).sort()).toEqual([hnote.id, 'server-hnote'].sort())
+  // The manifest carries the layout both ways: the new infinite note says so, the pre-layout server row defaults to pages.
+  expect(Object.fromEntries(pushed.map((h) => [h.id, h.layout]))).toEqual({ [hnote.id]: 'infinite', 'server-hnote': 'pages' })
   // The footer now says when, too ("Synced · 1d ago" for a day-old push).
   await expect(page.locator('.knowledge-vault [role=status]')).toHaveText(/^synced/)
 
@@ -232,5 +258,65 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   await page.getByRole('dialog', { name: 'delete notebook' }).getByRole('button', { name: 'delete' }).click()
   await expect(page.getByRole('button', { name: 'From the iPad' })).toHaveCount(0)
   expect(hnoteRows(app, "SELECT entity FROM tombstones WHERE id = 'server-hnote'")).toEqual([{ entity: 'hnote' }])
+  expect(app.errors).toEqual([])
+})
+
+test('infinite note: chosen once at creation, one growing canvas with no page chrome, template applies to it, tiled PDF export', async () => {
+  app = await launch()
+  const { page } = app
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await newNotebook(page, { infinite: true })
+  await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (1)')
+  const [hnote] = hnoteRows<{ id: string; layout: string }>(app, 'SELECT id, layout FROM hnotes')
+  expect(hnote.layout).toBe('infinite')
+  await expect.poll(() => pages(hnote.id).length).toBe(1)
+  // The native view is told it is laying out an infinite canvas.
+  await expect.poll(async () => (await app.canvas()).props.layout).toBe('infinite')
+
+  // No page indicator, no page manager, no PDF import; the template picker is the canvas's.
+  await expect(page.getByRole('button', { name: /open pages$/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'more notebook actions' }).click()
+  const actions = page.getByRole('dialog', { name: 'actions' })
+  await expect(actions.getByRole('button').filter({ hasNotText: /^done$/i })).toHaveText(['add image', 'canvas template', 'export pdf'])
+  await actions.getByRole('button', { name: 'canvas template' }).click()
+  const picker = page.getByRole('dialog', { name: 'canvas template' })
+  await expect(picker.getByRole('button').filter({ hasNotText: /^done$/i })).toHaveText(['blank light', 'grid light', 'blank dark', 'grid dark'])
+  await picker.getByRole('button', { name: 'grid dark' }).click()
+  await expect.poll(() => pages(hnote.id)[0].template).toBe('grid-dark')
+  await expect.poll(async () => (await app.canvas()).props.pages[0].template).toBe('grid-dark')
+
+  // A pull past the bottom never adds a page (the canvas grows natively instead).
+  await app.canvasEmit('requestCreatePage', {})
+  await page.waitForTimeout(300)
+  expect(pages(hnote.id).length).toBe(1)
+
+  // Nothing after creation can turn it back into a notebook: no toggle in the
+  // screen, and the row keeps its layout through every ordinary edit.
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  await page.getByTestId('hnote-title').click()
+  await page.getByRole('textbox', { name: 'notebook title' }).fill('Endless')
+  await page.getByRole('textbox', { name: 'notebook title' }).press('Enter')
+  await expect(page.getByTestId('hnote-title')).toHaveText('Endless')
+  expect(hnoteRows(app, 'SELECT title, layout FROM hnotes')).toEqual([{ title: 'Endless', layout: 'infinite' }])
+
+  // An image on the infinite canvas is sized against the page width (height = width × image aspect), not a Letter page.
+  const imageChooser = page.waitForEvent('filechooser')
+  await more(page, 'add image')
+  await (await imageChooser).setFiles(fixture('attachment.png'))
+  await expect.poll(() => hnoteRows(app, 'SELECT x, width FROM hnote_page_images')).toEqual([{ x: 0.3, width: 0.4 }])
+
+  // Export tiles the one tall preview into Letter pages.
+  const [only] = pages(hnote.id)
+  await app.canvasEmit('drawingChanged', { pageId: only.id })
+  await expect.poll(() => pages(hnote.id)[0].preview_path).not.toBeNull()
+  await more(page, 'export pdf')
+  await expect.poll(() => app.native.shared).toEqual([{ name: `Endless_${hnote.id}.pdf`, mime: 'application/pdf', size: expect.any(Number) }])
+  const exportCall = (await app.canvas()).calls.find(([name]) => name === 'exportPagesToPdf')
+  expect(exportCall?.[1]).toMatchObject({ pages: [expect.objectContaining({ tile: true })] })
+
+  // Back on the list the sheet is the only place with the toggle, and it starts off again.
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
+  await page.getByRole('button', { name: '+ new', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'new handwritten note' }).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   expect(app.errors).toEqual([])
 })

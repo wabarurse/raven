@@ -18,9 +18,13 @@ import (
 // SyncHnote is a device-authored hnote row. Has* flags declare which blobs
 // exist at the canonical keys (uploaded before the manifest).
 type SyncHnote struct {
-	ID         string    `json:"id"`
-	Title      *string   `json:"title"`
-	IsPinned   bool      `json:"isPinned"`
+	ID       string  `json:"id"`
+	Title    *string `json:"title"`
+	IsPinned bool    `json:"isPinned"`
+	// Layout only matters for a row the server has never seen: the upsert
+	// inserts it and never updates it, so a notebook can't change kind later.
+	// Omitted by older clients → 'pages'.
+	Layout     string    `json:"layout,omitempty"`
 	HasPreview bool      `json:"hasPreview"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
@@ -170,14 +174,14 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 		// Re-pushing revives a server-side soft-deleted hnote — correct for a
 		// single-writer device that still has it.
 		_, err := tx.Exec(ctx, `
-			INSERT INTO hnotes (id, title, is_pinned, preview_key, created_at, updated_at)
-			VALUES ($1, COALESCE($2, (SELECT title FROM hnotes WHERE id = $1), ''), $3, $4, $5, $6)
+			INSERT INTO hnotes (id, title, is_pinned, layout, preview_key, created_at, updated_at)
+			VALUES ($1, COALESCE($2, (SELECT title FROM hnotes WHERE id = $1), ''), $3, $4, $5, $6, $7)
 			ON CONFLICT (id) DO UPDATE SET
 				title = EXCLUDED.title,
 				is_pinned = EXCLUDED.is_pinned,
 				preview_key = EXCLUDED.preview_key,
 				deleted_at = NULL`,
-			h.ID, h.Title, h.IsPinned, hnoteCoverKey(h, req.Pages), h.CreatedAt, h.UpdatedAt,
+			h.ID, h.Title, h.IsPinned, NormalizeLayout(h.Layout), hnoteCoverKey(h, req.Pages), h.CreatedAt, h.UpdatedAt,
 		)
 		if err != nil {
 			return SyncPushResponse{}, shared.DBError(err)

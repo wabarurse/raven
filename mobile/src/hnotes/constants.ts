@@ -12,13 +12,23 @@ export const MAX_ZOOM = 5.0
 
 export const DEFAULT_IMAGE_WIDTH_FRACTION = 0.4
 
-/** Per-page background templates rendered procedurally (no PNG assets). */
+/** Per-page background templates rendered procedurally (no PNG assets), as
+ * the picker offers them: (blank, grid) × (light, dark). The stored value is
+ * `hnote_pages.template` on the device and the server; a dark fill is the
+ * value 'dark' or any '-dark' suffix, so adding a pattern never needs a
+ * migration. 'lined' is a legacy value that still renders on existing pages
+ * but is not offered here (append `{ value: 'lined', label: 'lined' }` to
+ * bring it back). */
 export const PAGE_TEMPLATES = [
-  { value: 'blank', label: 'blank white' },
+  { value: 'blank', label: 'blank light' },
+  { value: 'grid', label: 'grid light' },
   { value: 'dark', label: 'blank dark' },
-  { value: 'grid', label: 'grid' },
-  { value: 'lined', label: 'lined' },
+  { value: 'grid-dark', label: 'grid dark' },
 ] as const
+
+/** Notebook layouts: a stack of US-Letter pages, or one canvas that grows
+ * downward as you write. Chosen when the notebook is created; never changes. */
+export const HNOTE_LAYOUTS = ['pages', 'infinite'] as const
 
 export const COLORS = [
   { label: 'black', hex: '#000000' },

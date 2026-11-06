@@ -9,10 +9,10 @@
 // these — nothing here talks to the server.
 import { nextTitleSql } from '@notes-engine/local/titles'
 import type { SqlAdapter } from '@notes-engine/local/adapter'
-import type { Hnote, HnotePage, HnotePageImage } from './types'
+import type { Hnote, HnoteLayout, HnotePage, HnotePageImage } from './types'
 import { backgroundRel, blobUrl, drawingRel, hnoteDirRel, hnoteStore, imageRel, pageDirRel, previewRel } from './store'
 
-type HnoteRow = { id: string; title: string | null; is_pinned: number; preview_path: string | null; created_at: string; updated_at: string }
+type HnoteRow = { id: string; title: string | null; is_pinned: number; layout: string; preview_path: string | null; created_at: string; updated_at: string }
 type PageRow = {
   id: string
   hnote_id: string
@@ -47,6 +47,7 @@ function toHnote(row: HnoteRow): Hnote {
     title: row.title,
     previewUrl: row.preview_path ? blobUrl(row.preview_path, row.updated_at) : null,
     isPinned: Number(row.is_pinned) === 1,
+    layout: row.layout === 'infinite' ? 'infinite' : 'pages',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -93,16 +94,18 @@ export async function getHnote(id: string): Promise<Hnote | null> {
   return row ? toHnote(row) : null
 }
 
-export async function createHnote(body: { title?: string | null; is_pinned?: boolean }): Promise<Hnote> {
+/** `layout` is decided here, once: there is deliberately no update path for it (see `updateHnote`). */
+export async function createHnote(body: { title?: string | null; is_pinned?: boolean; layout?: HnoteLayout }): Promise<Hnote> {
   const id = hnoteStore().randomUUID()
   const ts = now()
   await sql().run(
-    `INSERT INTO hnotes (id, title, is_pinned, created_at, updated_at, dirty) VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, 1)`,
-    [id, body.title?.trim() || null, body.is_pinned ? 1 : 0, ts, ts],
+    `INSERT INTO hnotes (id, title, is_pinned, layout, created_at, updated_at, dirty) VALUES (?, COALESCE(?, ${nextTitleSql('hnote')}), ?, ?, ?, ?, 1)`,
+    [id, body.title?.trim() || null, body.is_pinned ? 1 : 0, body.layout === 'infinite' ? 'infinite' : 'pages', ts, ts],
   )
   return (await getHnote(id))!
 }
 
+/** Title and pin only — a notebook's `layout` cannot change after creation. */
 export async function updateHnote(id: string, body: { title?: string | null; is_pinned?: boolean }): Promise<Hnote | null> {
   const sets: string[] = []
   const args: (string | number | null)[] = []
@@ -233,7 +236,7 @@ export async function setPageBackground(pageId: string, srcUrl: string): Promise
   await sql().run('UPDATE hnote_pages SET background_path = ?, updated_at = ?, dirty = 1, background_dirty = 1 WHERE id = ?', [backgroundPath, now(), pageId])
 }
 
-/** Set the page's procedural background template (blank/dark/grid/lined). */
+/** Set the page's procedural background template (blank/grid, light or dark). */
 export async function setPageTemplate(pageId: string, template: string): Promise<void> {
   if (!(await getPageRow(pageId))) return
   await sql().run('UPDATE hnote_pages SET template = ?, updated_at = ?, dirty = 1 WHERE id = ?', [template, now(), pageId])

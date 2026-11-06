@@ -67,8 +67,11 @@ type HnoteRow struct {
 	Title      *string
 	PreviewKey *string
 	IsPinned   bool
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// Layout is 'pages' or 'infinite'; written once by Create / the sync INSERT,
+	// never by Update (see patchAllowList) or the sync upsert's conflict branch.
+	Layout    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type pgRepository struct {
@@ -79,13 +82,13 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const hnoteColumns = "id, title, preview_key, is_pinned, created_at, updated_at"
+const hnoteColumns = "id, title, preview_key, is_pinned, layout, created_at, updated_at"
 
 func scanHnoteRow(row pgx.Row) (HnoteRow, error) {
 	var h HnoteRow
 	err := row.Scan(
 		&h.ID, &h.Title,
-		&h.PreviewKey, &h.IsPinned, &h.CreatedAt, &h.UpdatedAt,
+		&h.PreviewKey, &h.IsPinned, &h.Layout, &h.CreatedAt, &h.UpdatedAt,
 	)
 	return h, err
 }
@@ -141,10 +144,10 @@ func (r *pgRepository) List(ctx context.Context) ([]HnoteRow, error) {
 
 func (r *pgRepository) Create(ctx context.Context, params CreateParams) (HnoteRow, error) {
 	h, err := scanHnoteRow(r.pool.QueryRow(ctx, `
-		INSERT INTO hnotes (title, is_pinned)
-		VALUES ($1, $2)
+		INSERT INTO hnotes (title, is_pinned, layout)
+		VALUES ($1, $2, $3)
 		RETURNING `+hnoteColumns,
-		params.Title, params.IsPinned,
+		params.Title, params.IsPinned, NormalizeLayout(params.Layout),
 	))
 	if err != nil {
 		return HnoteRow{}, shared.DBError(err)

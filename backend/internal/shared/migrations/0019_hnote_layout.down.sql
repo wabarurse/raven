@@ -1,0 +1,1 @@
+ALTER TABLE hnotes DROP COLUMN layout;
