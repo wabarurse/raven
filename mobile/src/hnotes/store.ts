@@ -134,6 +134,12 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE hnotes ADD COLUMN layout TEXT NOT NULL DEFAULT 'pages' CHECK (layout IN ('pages', 'infinite'));
   `,
+  // v5: explicit bookmark edits are independent of the single-writer ink manifest.
+  `CREATE TABLE hnote_bookmarks (
+    hnote_id TEXT PRIMARY KEY REFERENCES hnotes(id) ON DELETE CASCADE,
+    value INTEGER NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1
+  );`,
 ]
 
 /** Open-time setup: WAL, foreign keys (page/image cascades), then pending migrations. */

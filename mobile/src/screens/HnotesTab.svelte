@@ -4,22 +4,20 @@
   // first, + New (a small sheet: the one creation-only choice, "infinite
   // note"), long-press or swipe a row to delete. Sync is automatic; the
   // footer says where it stands, pull down or tap to run it now.
-  import { FilePlus2 } from '@lucide/svelte'
-  import { useHnotes } from '@ui/lib/data.svelte'
+  import HnoteList from '@ui/features/hnotes/HnoteList.svelte'
   import HnoteSyncPill from '../components/HnoteSyncPill.svelte'
   import Sheet from '../components/Sheet.svelte'
-  import { actionSheet, confirmDestructive } from '../lib/actionSheet.svelte'
+  import { confirmDestructive } from '../lib/actionSheet.svelte'
   import { impact, notify } from '../lib/haptics'
-  import { longPress } from '../lib/longPress'
+  import { installRowLongPress } from '../lib/longPress'
   import { nav } from '../lib/nav.svelte'
   import { pullToRefresh } from '../lib/pullToRefresh'
   import { keepScroll } from '../lib/scrollMemory'
-  import { createHnote, deleteHnote, hnoteSync } from '../hnotes/data.svelte'
+  import { createHnote, deleteHnote, updateHnote, hnoteSync } from '../hnotes/data.svelte'
   import type { Hnote } from '../hnotes/types'
 
   const SCROLLER = '.knowledge-file-scroll'
-  const hnotes = useHnotes()
-  const formatDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  $effect(() => installRowLongPress())
   let pull = $state(0)
   let refreshing = $state(false)
   let creating = $state(false)
@@ -45,8 +43,6 @@
   }
 
   async function actions(hnote: Hnote) {
-    const title = hnote.title ?? 'untitled'
-    if ((await actionSheet.choose(title, [{ text: 'delete', destructive: true }])) !== 0) return
     notify('warning')
     if (await confirmDestructive('delete notebook', 'delete this handwritten note? this cannot be undone.', 'delete')) deleteHnote.mutate(hnote.id)
   }
@@ -58,27 +54,12 @@
   <div class="mobile-refresh" class:is-active={refreshing} style="--pull: {pull}" aria-hidden={!refreshing && pull === 0}>
     <span class="mobile-spinner" class:is-static={!refreshing}></span>
   </div>
-  <aside class="knowledge-files is-full" aria-label="handwritten notes">
-    <div class="knowledge-file-tabs">
-      <span class="knowledge-pane-title mobile-pane-title">handwritten</span>
-      <span class="knowledge-tab-space"></span>
-      <button type="button" class="knowledge-icon" aria-label="+ new" title="new handwritten note" disabled={createHnote.pending} onclick={openCreate}><FilePlus2 size={17} /></button>
-    </div>
-    <div class="knowledge-file-scroll">
-      {#if hnotes.isSuccess && !(hnotes.data ?? []).length}
-        <p class="knowledge-empty-list">no handwritten notes yet. tap + to start one.</p>
-      {/if}
-      {#each hnotes.data ?? [] as hnote (hnote.id)}
-        <div class="knowledge-file-row" style="padding-left: 12px" use:longPress={() => void actions(hnote)}>
-          <button type="button" class="knowledge-file-name" aria-label={hnote.title ?? 'untitled'} onclick={() => { impact('light'); nav.push({ kind: 'hnote', id: hnote.id }) }}>
-            <span>{hnote.title ?? 'untitled'}</span>
-          </button>
-          <span class="knowledge-file-meta">{formatDate(hnote.updatedAt)}</span>
-        </div>
-      {/each}
-    </div>
-    <div class="knowledge-vault"><span>raven</span><HnoteSyncPill /></div>
-  </aside>
+  <HnoteList layout="full" oncreate={openCreate} creating={createHnote.pending}
+    onselect={(id) => { impact('light'); nav.push({ kind: 'hnote', id }) }}
+    onbookmark={(hnote) => updateHnote.mutate(hnote.id, { is_pinned: !hnote.isPinned })}
+    ondelete={(hnote) => void actions(hnote)}>
+    {#snippet footer()}<HnoteSyncPill />{/snippet}
+  </HnoteList>
 </div>
 
 {#if creating}

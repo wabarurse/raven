@@ -21,6 +21,7 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
   private let files = FileManager.default
   private let queue = DispatchQueue(label: "com.wabarurse.twozero2.native")
+  private let cleanupQueue = DispatchQueue(label: "com.wabarurse.twozero2.cleanup", qos: .utility)
   private var databases: [String: SQLiteDatabase] = [:]
   private var printer: PdfPrinter?
 
@@ -45,9 +46,9 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
     return db
   }
 
-  /// Run `body` on the serial queue, resolving with its result or rejecting with its error.
-  private func run(_ call: CAPPluginCall, _ body: @escaping () throws -> PluginCallResultData?) {
-    queue.async {
+  /// Run work off-main, defaulting to the serial database/file queue.
+  private func run(_ call: CAPPluginCall, on worker: DispatchQueue? = nil, _ body: @escaping () throws -> PluginCallResultData?) {
+    (worker ?? queue).async {
       do {
         if let result = try body() { call.resolve(result) } else { call.resolve() }
       } catch {
@@ -213,7 +214,8 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
   /// Delete a scratch file/dir — only inside the caches or temp directories.
   @objc func fileRemove(_ call: CAPPluginCall) {
-    run(call) {
+    // Cache deletion must not hold up SQLite reads or the editor's next action.
+    run(call, on: cleanupQueue) {
       let url = BlobLoader.fileURL(fromPathOrUri: call.getString("url") ?? "").standardizedFileURL
       let allowed = [self.caches, FileManager.default.temporaryDirectory].map { $0.standardizedFileURL.path }
       guard allowed.contains(where: { url.path.hasPrefix($0 + "/") }) else { throw BlobError(message: "Refusing to delete \(url.path)") }
@@ -230,7 +232,8 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
     let name = (call.getString("fileName") ?? "note.pdf").replacingOccurrences(of: "/", with: "_")
     let share = call.getBool("share") ?? true
     DispatchQueue.main.async {
-      let destination = self.temp.appendingPathComponent(name)
+      let exportDirectory = self.temp.appendingPathComponent("export-\(UUID().uuidString)", isDirectory: true)
+      let destination = (share ? exportDirectory : self.temp).appendingPathComponent(name)
       let printer = PdfPrinter()
       self.printer = printer
       printer.render(html: html) { data in
@@ -240,12 +243,12 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
           try self.prepare(destination)
           try data.write(to: destination, options: .atomic)
         } catch {
+          if share { self.cleanupQueue.async { try? self.files.removeItem(at: exportDirectory) } }
           call.resolve(["ok": false, "error": error.localizedDescription])
           return
         }
         if !share { call.resolve(["ok": true, "url": destination.absoluteString]); return }
-        self.presentShare(destination) { completed in
-          try? self.files.removeItem(at: destination)
+        self.presentShare(destination, cleanup: exportDirectory) { completed in
           call.resolve(completed ? ["ok": true] : ["ok": false, "canceled": true])
         }
       }
@@ -274,17 +277,25 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
       url = BlobLoader.fileURL(fromPathOrUri: call.getString("url") ?? "")
     }
     DispatchQueue.main.async {
-      self.presentShare(url) { completed in
-        if let cleanup { try? self.files.removeItem(at: cleanup) }
+      self.presentShare(url, cleanup: cleanup) { completed in
         call.resolve(completed ? ["ok": true] : ["ok": false, "canceled": true])
       }
     }
   }
 
-  private func presentShare(_ url: URL, completion: @escaping (Bool) -> Void) {
-    guard let presenter = bridge?.viewController else { completion(false); return }
+  private func finishShare(_ completed: Bool, cleanup: URL?, completion: (Bool) -> Void) {
+    if let cleanup { cleanupQueue.async { try? self.files.removeItem(at: cleanup) } }
+    // UIKit calls this on dismissal. Never keep the main thread or the caller
+    // waiting for file coordination/deletion after cancelling or sharing.
+    completion(completed)
+  }
+
+  private func presentShare(_ url: URL, cleanup: URL? = nil, completion: @escaping (Bool) -> Void) {
+    guard let presenter = bridge?.viewController else { finishShare(false, cleanup: cleanup, completion: completion); return }
     let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    sheet.completionWithItemsHandler = { _, completed, _, _ in completion(completed) }
+    sheet.completionWithItemsHandler = { _, completed, _, _ in
+      self.finishShare(completed, cleanup: cleanup, completion: completion)
+    }
     // iPad presents it as a popover anchored to the middle of the screen.
     if let popover = sheet.popoverPresentationController {
       popover.sourceView = presenter.view
@@ -293,6 +304,45 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
     }
     presenter.present(sheet, animated: true)
   }
+
+  #if DEBUG
+  @MainActor static func shareCleanupSelfTest() async throws -> [String] {
+    let plugin = TwozeroNativePlugin()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("share-cleanup-\(UUID().uuidString)")
+    let first = root.appendingPathComponent("first")
+    let second = root.appendingPathComponent("second")
+    for folder in [first, second] {
+      let pdf = folder.appendingPathComponent("Notebook.pdf")
+      try plugin.prepare(pdf)
+      try Data("export fixture".utf8).write(to: pdf)
+    }
+    // Hold the disk worker to model slow file-provider cleanup. The main actor
+    // must receive cancellation before that worker is released.
+    let gate = DispatchSemaphore(value: 0)
+    var released = false
+    plugin.cleanupQueue.async { gate.wait() }
+    defer {
+      if !released { gate.signal() }
+      try? FileManager.default.removeItem(at: root)
+    }
+    var result: Bool?
+    plugin.finishShare(false, cleanup: first) { result = $0 }
+    guard result == false && plugin.files.fileExists(atPath: first.path) else {
+      throw BlobError(message: "Share cancellation waited for cleanup")
+    }
+    gate.signal()
+    released = true
+    await withCheckedContinuation { done in plugin.cleanupQueue.async { done.resume() } }
+    guard !plugin.files.fileExists(atPath: first.path), plugin.files.fileExists(atPath: second.path) else {
+      throw BlobError(message: "Old share cleanup removed a newer export")
+    }
+    plugin.finishShare(true, cleanup: second) { result = $0 }
+    guard result == true else { throw BlobError(message: "Successful share did not finish") }
+    await withCheckedContinuation { done in plugin.cleanupQueue.async { done.resume() } }
+    guard !plugin.files.fileExists(atPath: second.path) else { throw BlobError(message: "Share scratch files were not removed") }
+    return ["share cancellation returns before slow cleanup", "old share cleanup preserves newer exports", "successful share also cleans up in the background"]
+  }
+  #endif
 
   // MARK: - Links + clipboard
 

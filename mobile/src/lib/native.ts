@@ -69,6 +69,8 @@ export type CanvasProps = {
 
 export type CanvasEvents = {
   drawingChanged: { pageId: string }
+  imagesRestored: { pageId: string; images: CanvasImage[] }
+  historyChanged: { pageId: string; canUndo: boolean; canRedo: boolean }
   activePageChange: { pageId: string; index: number }
   requestCreatePage: Record<string, never>
   requestPenTool: Record<string, never>
@@ -80,6 +82,7 @@ export type CanvasEvents = {
 }
 
 export interface HnoteCanvasPlugin {
+  testCore(): Promise<{ checks: string[] }>
   /** Create the native canvas over the webview at `rect` (CSS px from the viewport's top-left). */
   mount(options: { rect: CanvasRect } & CanvasProps): Promise<void>
   update(options: CanvasProps & { rect?: CanvasRect; hidden?: boolean }): Promise<void>

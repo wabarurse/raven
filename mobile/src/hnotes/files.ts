@@ -18,7 +18,10 @@ export const rawPath = (url: string | null) => (url ? url.split('?')[0] : '')
  * US-Letter pages (`tile`) rather than shrunk onto one. */
 export async function sharePagesAsPdf(pages: HnotePage[], filename: string, options: { tile?: boolean } = {}): Promise<void> {
   const sorted = [...pages].sort((a, b) => a.position - b.position)
-  const outputPath = cacheUrl(filename.replace(/[/\\]/g, '_'))
+  // Each share owns its directory, so delayed cleanup cannot delete a newer
+  // export with the same visible filename.
+  const exportDir = cacheUrl(`hnote-export-${crypto.randomUUID()}`)
+  const outputPath = `${exportDir}/${encodeURIComponent(filename.replace(/[/\\]/g, '_'))}`
   const native = twozeroNative()
   try {
     const { url } = await hnoteCanvas().exportPagesToPdf({
@@ -27,7 +30,8 @@ export async function sharePagesAsPdf(pages: HnotePage[], filename: string, opti
     })
     await native.share({ url, mime: 'application/pdf' })
   } finally {
-    await native.fileRemove({ url: outputPath }).catch(() => {})
+    // Dismissal returns control immediately; deleting a PDF is background work.
+    void native.fileRemove({ url: exportDir }).catch(() => {})
   }
 }
 

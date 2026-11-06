@@ -36,7 +36,8 @@ internal struct HnotePageRecord {
 /// One movable, resizable, rotatable image layer on a page. x/y/width/height are
 /// normalized 0..1 fractions of the page's rendered size (top-left anchored),
 /// rotation is radians — matches `internal/hnotes/service.go`'s `HnotePageImage` DTO.
-internal struct HnoteImageRecord {
+internal struct HnoteImageRecord: Equatable {
+  var json: [String: Any] { ["id": id, "url": url, "x": x, "y": y, "width": width, "height": height, "rotation": rotation] }
   var id: String = ""
   var url: String = ""
   var x: Double = 0

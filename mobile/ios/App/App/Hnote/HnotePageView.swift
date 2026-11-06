@@ -60,6 +60,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private let templateBackgroundView = TemplateBackgroundView()
   private var currentTemplate = "blank"
   private let canvasView = MenulessCanvasView()
+  // Our history stores base-coordinate drawings, so zoom never destroys undo.
+  private let history = UndoManager()
+  private var penBefore: PKDrawing?
+  private var eraserBefore: PKDrawing?
+  private var imageRecords: [HnoteImageRecord] = []
+  private var imagesInitialized = false
+  private var restoringImages = false
+  var onImagesRestored: (([[String: Any]]) -> Void)?
+  var onHistoryChanged: ((Bool, Bool) -> Void)?
   private let eraserOverlay = UIView()
   /// The whole-stroke eraser's collision radius in SCREEN points — the size the
   /// user actually sees, independent of zoom. The effective page-space radius
@@ -132,6 +141,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// the canvas is laid out. Applied (scaled to `displayScale`) on the first
   /// non-empty `layoutSubviews`. Cleared once applied so it never clobbers edits.
   private var pendingDrawing: PKDrawing?
+  private var drawingInitialized = false
+  private var drawingLoading = false
+  private var drawingLoadFailed = false
+  private var previewPending = false
 
   /// How much the *displayed* drawing's coordinates are scaled up relative to the
   /// stored (1×) base, so the ink physically grows with the page when zoomed and
@@ -243,6 +256,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     self.pageId = pageId
     super.init(frame: .zero)
     backgroundColor = .white
+    history.groupsByEvent = false
+    history.levelsOfUndo = 100
     setupTemplateBackground()
     setupBackgroundImageView()
     setupCanvas()
@@ -262,8 +277,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// GoodNotes-style shortcut: two fingers, two taps anywhere on the canvas undoes
   /// the last action, regardless of which tool is active.
+  private(set) var undoTap: UITapGestureRecognizer!
   private func setupUndoGesture() {
-    let undoTap = UITapGestureRecognizer(target: self, action: #selector(handleUndoGesture))
+    undoTap = UITapGestureRecognizer(target: self, action: #selector(handleUndoGesture))
     undoTap.numberOfTouchesRequired = 2
     undoTap.numberOfTapsRequired = 2
     // Finger-only, like every other recognizer on this page. Without this the
@@ -277,13 +293,29 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   @objc private func handleUndoGesture() {
-    canvasView.undoManager?.undo()
+    performUndo()
   }
 
   /// Promise-free undo for gesture-driven callers (the Ground view's
   /// finger double-tap) — same effect as `undoDrawing(promise:)`.
   func performUndo() {
-    canvasView.undoManager?.undo()
+    commitAndClearSelection()
+    history.undo()
+    onHistoryChanged?(history.canUndo, history.canRedo)
+  }
+
+  func performRedo() {
+    commitAndClearSelection()
+    history.redo()
+    onHistoryChanged?(history.canUndo, history.canRedo)
+  }
+
+  private func recordUndo(_ action: @escaping (HnotePageView) -> Void) {
+    let grouping = !history.isUndoing && !history.isRedoing
+    if grouping { history.beginUndoGrouping() }
+    history.registerUndo(withTarget: self, handler: action)
+    if grouping { history.endUndoGrouping() }
+    onHistoryChanged?(history.canUndo, history.canRedo)
   }
 
   /// The procedural page template (grid/lined/blank/dark) — the bottom-most
@@ -388,6 +420,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let pan = PencilOnlyPanGestureRecognizer(target: self, action: #selector(handleEraserPan(_:)))
     pan.maximumNumberOfTouches = 1
     eraserOverlay.addGestureRecognizer(pan)
+    let tap = UITapGestureRecognizer(target: self, action: #selector(handleEraserTap(_:)))
+    tap.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+    tap.require(toFail: pan)
+    eraserOverlay.addGestureRecognizer(tap)
   }
 
   /// Centers the eraser cursor ring at `point` (eraserOverlay coordinates, which
@@ -599,6 +635,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       if canvasView.drawing.strokes.isEmpty {
         applyBaseDrawing(drawing)
       }
+      applyTool()
+      contentDidLoad()
     }
 
     // Image geometry is normalized to this view's bounds, so a bounds-size
@@ -619,6 +657,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// removes the entire stroke on contact. We achieve that by disabling PKCanvasView's
   /// own drawing while "eraser" is active and hit-testing strokes ourselves instead.
   private func applyTool() {
+    guard !drawingLoading, !drawingLoadFailed, pendingDrawing == nil else {
+      canvasView.isUserInteractionEnabled = false
+      eraserOverlay.isHidden = true
+      lassoOverlay.isHidden = true
+      return
+    }
     switch currentTool {
     case "eraser":
       canvasView.isUserInteractionEnabled = false
@@ -638,7 +682,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       // and tilt-sensitive. PencilKit already does the curve smoothing /
       // interpolation and velocity dynamics internally — there is no 2D-canvas
       // pointermove loop or hand-rolled Chaikin/Bézier pass to add here.
-      canvasView.tool = PKInkingTool(.pen, color: currentColor, width: currentStrokeWidth)
+      canvasView.tool = PKInkingTool(.pen, color: currentColor, width: currentStrokeWidth * displayScale)
     }
   }
 
@@ -656,6 +700,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       return
     }
 
+    backgroundImageView.image = nil
     backgroundLoadTask = BlobLoader.load(urlString) { [weak self] data in
       guard let self, let data, let image = UIImage(data: data) else { return }
       DispatchQueue.main.async {
@@ -664,6 +709,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         // this load is still the one currently requested.
         guard self.currentBackgroundUrl == urlString else { return }
         self.backgroundImageView.image = image
+        self.contentDidLoad()
       }
     }
   }
@@ -682,19 +728,25 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func setDrawingUrl(_ path: String) {
     guard path != currentDrawingUrl else { return }
     currentDrawingUrl = path
-    guard !path.isEmpty else { return }
+    guard !drawingInitialized, !path.isEmpty else { return }
+    drawingLoading = true
+    drawingLoadFailed = false
+    applyTool()
     let url = BlobLoader.fileURL(fromPathOrUri: path)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else {
         // Transient read/decode failure: clear the cached url so a later
         // `setPages` re-attempts the preload rather than giving up forever.
         DispatchQueue.main.async {
-          if self?.currentDrawingUrl == path { self?.currentDrawingUrl = "" }
+          if self?.currentDrawingUrl == path { self?.currentDrawingUrl = ""; self?.drawingLoading = false; self?.drawingLoadFailed = true }
         }
         return
       }
       DispatchQueue.main.async {
         guard let self, self.currentDrawingUrl == path else { return }
+        self.drawingLoading = false
+        guard !self.drawingInitialized else { return }
+        self.drawingInitialized = true
         // Only preload into an EMPTY canvas — never stomp strokes the user has
         // already drawn/loaded for this same url. `drawing` is BASE (1×); it's
         // scaled to the current `displayScale` at apply time.
@@ -704,6 +756,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         } else {
           self.pendingDrawing = drawing
         }
+        self.applyTool()
+        self.contentDidLoad()
       }
     }
   }
@@ -714,6 +768,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// adding/removing as needed and pushing updated geometry to any layer that
   /// isn't currently mid-gesture (so we never fight the user's own drag).
   func setImages(_ images: [HnoteImageRecord]) {
+    if imagesInitialized && imageRecords != images && !restoringImages {
+      registerImageUndo(from: imageRecords, to: images)
+    }
+    imagesInitialized = true
+    imageRecords = images
     let incomingIds = Set(images.map(\.id))
 
     for (id, layerView) in imageLayerViews where !incomingIds.contains(id) {
@@ -726,6 +785,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         existing.apply(record, pageBounds: imageReferenceBounds)
       } else {
         let layerView = ImageLayerView(record: record)
+        layerView.onContentLoaded = { [weak self] in self?.contentDidLoad() }
         layerView.onTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged?(imageId, x, y, width, height, rotation)
           self?.onContentExtentChanged?()
@@ -750,9 +810,21 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     onContentExtentChanged?()
   }
 
+  private func registerImageUndo(from before: [HnoteImageRecord], to after: [HnoteImageRecord]) {
+    recordUndo { target in
+      target.restoringImages = true
+      target.setImages(before)
+      target.restoringImages = false
+      target.onImagesRestored?(before.map(\.json))
+      target.registerImageUndo(from: after, to: before)
+    }
+  }
+
   // MARK: - Prop handlers
 
   func setTool(_ tool: String) {
+    guard currentTool != tool else { return }
+    commitAndClearSelection()
     currentTool = tool
     applyTool()
     deselectAllImages()
@@ -787,13 +859,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     guard scale > 0, abs(scale - displayScale) > 0.0001 else { return }
     let factor = scale / displayScale
     displayScale = scale
+    applyTool()
     if !canvasView.drawing.strokes.isEmpty {
       suppressDrawingChange = true
       canvasView.drawing = canvasView.drawing.transformed(
         using: CGAffineTransform(scaleX: factor, y: factor)
       )
       suppressDrawingChange = false
-      canvasView.undoManager?.removeAllActions()
+      canvasView.undoManager?.removeAllActions() // only PencilKit's unused display-coordinate history
     }
     clearLassoSelection()
   }
@@ -832,19 +905,34 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   // MARK: - Stroke eraser gesture
 
+  @objc private func handleEraserTap(_ gesture: UITapGestureRecognizer) {
+    guard gesture.state == .ended else { return }
+    eraserBefore = canvasView.drawing
+    eraseStrokes(near: gesture.location(in: canvasView))
+    finishErasing()
+    onEraserStrokeEnded?()
+  }
+
   @objc private func handleEraserPan(_ gesture: UIPanGestureRecognizer) {
     let point = gesture.location(in: canvasView)
     switch gesture.state {
-    case .began, .changed:
+    case .began:
+      eraserBefore = canvasView.drawing
+      showEraserCursor(at: point)
+      eraseStrokes(near: point)
+    case .changed:
       showEraserCursor(at: point)
       eraseStrokes(near: point)
     case .ended:
+      finishErasing()
       hideEraserCursor()
       // GoodNotes-style: lifting the pencil after an erase auto-reverts to the
       // pen. the web side owns tool state (drives the toolbar highlight), so ask it to
       // switch rather than flipping `currentTool` behind its back.
       onEraserStrokeEnded?()
-    default: // .cancelled, .failed
+    default: // .cancelled, .failed — restore the gesture, rather than half erasing
+      if let before = eraserBefore { canvasView.drawing = before }
+      eraserBefore = nil
       hideEraserCursor()
     }
   }
@@ -875,13 +963,25 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     guard didErase else { return }
     let after = PKDrawing(strokes: remaining)
     canvasView.drawing = after
-    registerDrawingUndo(from: before, to: after)
+  }
+
+  private func finishErasing() {
+    guard let before = eraserBefore else { return }
+    eraserBefore = nil
+    if before.strokes.count != canvasView.drawing.strokes.count { registerDrawingUndo(from: before, to: canvasView.drawing) }
   }
 
   private func registerDrawingUndo(from before: PKDrawing, to after: PKDrawing) {
-    canvasView.undoManager?.registerUndo(withTarget: self) { target in
-      target.canvasView.drawing = before
-      target.registerDrawingUndo(from: after, to: before)
+    registerBaseDrawingUndo(from: baseFromDisplay(before), to: baseFromDisplay(after))
+  }
+
+  private func registerBaseDrawingUndo(from before: PKDrawing, to after: PKDrawing) {
+    drawingInitialized = true
+    recordUndo { target in
+      target.applyBaseDrawing(before)
+      target.clearLassoSelection()
+      target.onDrawingChanged?()
+      target.registerBaseDrawingUndo(from: after, to: before)
     }
   }
 
@@ -898,13 +998,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // identity transform, so this is a no-op for them). Without it the eraser only
     // caught strokes drawn since the last zoom.
     let transform = stroke.transform
+    var previous: CGPoint?
     for strokePoint in stroke.path {
       let location = strokePoint.location.applying(transform)
-      let dx = location.x - point.x
-      let dy = location.y - point.y
-      if dx * dx + dy * dy <= radiusSquared {
-        return true
-      }
+      let start = previous ?? location
+      let dx = location.x - start.x, dy = location.y - start.y
+      let length = dx * dx + dy * dy
+      let fraction = length > 0 ? max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0
+      let x = start.x + fraction * dx - point.x, y = start.y + fraction * dy - point.y
+      if x * x + y * y <= radiusSquared { return true }
+      previous = location
     }
     return false
   }
@@ -1031,40 +1134,6 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     var image: UIImage!
     UITraitCollection(userInterfaceStyle: .light).performAsCurrent { image = body() }
     return image
-  }
-
-  /// Runs `body` (a whole-page `drawHierarchy` rasterization for a preview/export)
-  /// with the interactive tool chrome hidden — the lasso selection outline, the
-  /// selection box, and the eraser overlay/ring. A preview captured while a lasso
-  /// selection is active (e.g. the save scheduled by moving/recoloring it) would
-  /// otherwise bake the dashed outline + box into the PNG, and thus into the
-  /// exported PDF. Prior `isHidden` state is restored afterward.
-  /// Whether any interactive tool chrome (lasso outline, selection box, eraser
-  /// overlay) is currently on screen. A preview render must force a screen commit
-  /// (`drawHierarchy(afterScreenUpdates: true)`) ONLY in that case, so the
-  /// just-applied `isHidden` in `renderingWithoutChrome` takes effect before the
-  /// raster (else the dashed chrome leaks into the PNG — the Round-5 bug). During
-  /// normal pen writing nothing is visible, so the far cheaper
-  /// `afterScreenUpdates: false` is correct — avoiding the synchronous
-  /// CoreAnimation commit that, on a dense page, hitches the main thread long
-  /// enough to drop in-flight pencil strokes ("drops during fast/dense writing").
-  private var isToolChromeVisible: Bool {
-    !lassoOverlay.isHidden || !selectionBoxView.isHidden || !eraserOverlay.isHidden
-  }
-
-  private func renderingWithoutChrome<T>(_ body: () -> T) -> T {
-    let lassoWasHidden = lassoOverlay.isHidden
-    let boxWasHidden = selectionBoxView.isHidden
-    let eraserWasHidden = eraserOverlay.isHidden
-    lassoOverlay.isHidden = true
-    selectionBoxView.isHidden = true
-    eraserOverlay.isHidden = true
-    defer {
-      lassoOverlay.isHidden = lassoWasHidden
-      selectionBoxView.isHidden = boxWasHidden
-      eraserOverlay.isHidden = eraserWasHidden
-    }
-    return body()
   }
 
   /// Safely tears down the current lasso selection on a deselect (tap outside,
@@ -1518,8 +1587,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
-  /// The live Confirm/Cancel screenshot preview, if one is showing. Held so a
-  /// second capture (or a Cancel/Share tap) can tear the previous one down.
+  /// The live screenshot preview, if one is showing. Held so a second capture
+  /// or a Cancel/Copy/Share tap can tear the previous one down.
   private var screenshotPreviewOverlay: UIView?
 
   /// Rectangular capture of the selection area — the FULL page content inside the
@@ -1535,7 +1604,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// context (`PKDrawing.image(from:)` is GPU-backed and needs no tree commit;
   /// the image layers use `afterScreenUpdates: false` since they're already on
   /// screen and unchanged), so it's fast and chrome is simply never drawn. The
-  /// result is shown in a Confirm/Cancel preview before anything is shared.
+  /// result is previewed before the user copies or shares it.
   private func screenshotSelection() {
     guard let box = currentSelectionRect() else { return }
     let captureRect = box
@@ -1570,12 +1639,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     presentScreenshotPreview(image)
   }
 
-  /// Floating Confirm/Cancel preview of a just-captured screenshot, shown in
-  /// SCREEN space (added to the window, so it isn't zoomed or clipped by the page
-  /// living inside the zoomed scroll-view content). "Share" writes the PNG and
-  /// fires `onSelectionScreenshot`; "Cancel" just dismisses, leaving the
-  /// selection intact so the user can re-lasso or adjust.
-  private func presentScreenshotPreview(_ image: UIImage) {
+  /// Screenshot preview in screen space, outside the zoomed page. Copy puts the
+  /// rendered PNG on the pasteboard; Share sends a temp PNG to the web share
+  /// handler. Cancel dismisses while preserving the lasso selection.
+  private func presentScreenshotPreview(_ image: UIImage, pasteboard: UIPasteboard = .general) {
     guard let host = window ?? superview else {
       // No host to attach to — fall back to sharing directly rather than losing
       // the capture entirely.
@@ -1609,15 +1676,31 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     )
     cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
+    var copyConfig = UIButton.Configuration.tinted()
+    copyConfig.title = "Copy"
+    let copyButton = UIButton(
+      configuration: copyConfig,
+      primaryAction: UIAction { [weak self] _ in
+        guard let png = image.pngData() else { return }
+        pasteboard.setItems([["public.png": png]], options: [:])
+        self?.dismissScreenshotPreview()
+        UIAccessibility.post(notification: .announcement, argument: "Image copied")
+      }
+    )
+    copyButton.accessibilityIdentifier = "hnote-screenshot-copy"
+    copyButton.translatesAutoresizingMaskIntoConstraints = false
+
     var shareConfig = UIButton.Configuration.filled()
     shareConfig.title = "Share"
     let shareButton = UIButton(
       configuration: shareConfig,
       primaryAction: UIAction { [weak self] _ in self?.finalizeScreenshot(image) }
     )
+    shareButton.accessibilityIdentifier = "hnote-screenshot-share"
     shareButton.translatesAutoresizingMaskIntoConstraints = false
 
     card.addSubview(cancelButton)
+    card.addSubview(copyButton)
     card.addSubview(shareButton)
 
     // Fixed 328pt-wide preview; height derived from the capture's aspect ratio
@@ -1641,8 +1724,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       cancelButton.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 16),
       cancelButton.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
 
+      copyButton.leadingAnchor.constraint(greaterThanOrEqualTo: cancelButton.trailingAnchor, constant: 12),
+      copyButton.trailingAnchor.constraint(equalTo: shareButton.leadingAnchor, constant: -12),
+      copyButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
+      copyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
       shareButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
       shareButton.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
+      shareButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
     ])
 
     host.addSubview(overlay)
@@ -1682,6 +1771,19 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   // MARK: - PKCanvasViewDelegate
 
+  public func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+    drawingInitialized = true
+    penBefore = baseFromDisplay(canvasView.drawing)
+  }
+
+  public func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+    guard let before = penBefore else { return }
+    penBefore = nil
+    let after = baseFromDisplay(canvasView.drawing)
+    if before.dataRepresentation() != after.dataRepresentation() { registerBaseDrawingUndo(from: before, to: after) }
+    onDrawingChanged?()
+  }
+
   public func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
     // Ignore our own programmatic rescales (zoom bake / base-drawing loads) —
     // only real user edits should schedule a save.
@@ -1696,7 +1798,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
       // Always persist at BASE (1×) scale, independent of the current zoom.
-      let data = self.baseFromDisplay(self.canvasView.drawing).dataRepresentation()
+      let data = self.baseFromDisplay(self.selectionDragBeforeDrawing ?? self.resizeBeforeDrawing ?? self.canvasView.drawing).dataRepresentation()
       let base64 = data.base64EncodedString()
       promise.resolve(base64)
     }
@@ -1706,6 +1808,27 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// strokes together — not just `canvasView.drawing` in isolation. This is
   /// what backs both the hnote's cover thumbnail and each page's own preview,
   /// so it needs to show everything actually on the page.
+  private func drawComposite(in context: CGContext, scale: CGFloat) {
+    (backgroundColor ?? .white).setFill()
+    context.fill(bounds)
+    templateBackgroundView.layer.render(in: context)
+    backgroundImageView.layer.render(in: context)
+    for record in imageRecords {
+      guard let view = imageLayerViews[record.id] else { continue }
+      context.saveGState()
+      context.translateBy(x: view.center.x, y: view.center.y)
+      context.concatenate(view.transform)
+      context.translateBy(x: -view.bounds.width / 2, y: -view.bounds.height / 2)
+      view.drawImageContent()
+      context.restoreGState()
+    }
+    // Stable, light-trait ink, independent of the visible canvas/selection.
+    let drawing = selectionDragBeforeDrawing ?? resizeBeforeDrawing ?? canvasView.drawing
+    UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+      drawing.image(from: bounds, scale: scale / displayScale).draw(in: bounds)
+    }
+  }
+
   func exportPreview(scale: Double, promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
@@ -1721,12 +1844,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let needsScreenCommit = self.isToolChromeVisible
-      let image = self.renderingWithoutChrome {
-        renderer.image { _ in
-          self.drawHierarchy(in: self.bounds, afterScreenUpdates: needsScreenCommit)
-        }
-      }
+      let image = renderer.image { context in self.drawComposite(in: context.cgContext, scale: CGFloat(scale)) }
       // Encode off the main thread (see `exportPreviewToFile`) so a dense-page
       // preview never hitches active writing.
       DispatchQueue.global(qos: .userInitiated).async {
@@ -1767,7 +1885,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func undoDrawing(promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
-      self.canvasView.undoManager?.undo()
+      self.performUndo()
       promise.resolve(nil)
     }
   }
@@ -1775,10 +1893,111 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func redoDrawing(promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
-      self.canvasView.undoManager?.redo()
+      self.performRedo()
       promise.resolve(nil)
     }
   }
+
+  #if DEBUG
+  /// Deterministic native regression checks use real PKDrawing/UndoManager and
+  /// rendering. Physical Pencil latency and touch recognition remain device QA.
+  static func coreSelfTest(in host: UIView) throws -> [String] {
+    let page = HnotePageView(pageId: "self-test-core")
+    page.frame = CGRect(x: 0, y: 0, width: 320, height: 414)
+    host.addSubview(page)
+    defer { page.dismissScreenshotPreview(); page.removeFromSuperview() }
+    page.layoutIfNeeded()
+    var checks: [String] = []
+    func check(_ value: Bool, _ name: String) throws {
+      guard value else { throw NSError(domain: "HnoteSelfTest", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
+      checks.append(name)
+    }
+    func stroke(_ y: CGFloat) -> PKStroke {
+      let points = [CGPoint(x: 30, y: y), CGPoint(x: 230, y: y)].enumerated().map { index, point in
+        PKStrokePoint(location: point, timeOffset: Double(index) * 0.1, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+      }
+      return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+    }
+    let fixture = PKDrawing(strokes: [stroke(60), stroke(120)])
+    page.applyBaseDrawing(fixture)
+    page.setImages([])
+    try check(page.undoTap.numberOfTouchesRequired == 2 && page.undoTap.numberOfTapsRequired == 2 && page.undoTap.allowedTouchTypes == [UITouch.TouchType.direct.rawValue as NSNumber], "two-finger double-tap is finger-only")
+    let eraseTap = page.eraserOverlay.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }.first
+    try check(eraseTap?.allowedTouchTypes == [UITouch.TouchType.pencil.rawValue as NSNumber], "object eraser supports pencil taps without capturing fingers")
+    // One sweep across two sparse strokes is ONE action, not two partial undos.
+    page.eraserBefore = page.canvasView.drawing
+    page.eraseStrokes(near: CGPoint(x: 120, y: 60))
+    page.eraseStrokes(near: CGPoint(x: 120, y: 120))
+    page.finishErasing()
+    try check(page.canvasView.drawing.strokes.isEmpty, "object eraser hits between sampled points")
+    page.performUndo()
+    try check(page.canvasView.drawing.strokes.count == 2 && !page.history.canUndo, "one undo restores the whole eraser gesture")
+    page.performRedo()
+    try check(page.canvasView.drawing.strokes.isEmpty, "eraser redo")
+    page.performUndo()
+    page.setDisplayScale(2)
+    page.performRedo()
+    page.performUndo()
+    try check(abs(page.canvasView.drawing.strokes[0].renderBounds.midX - fixture.strokes[0].renderBounds.midX * 2) < 1, "undo survives zoom with correct coordinates")
+    // A real PencilKit stroke, captured through the same delegate as the Pencil.
+    page.canvasViewDidBeginUsingTool(page.canvasView)
+    page.canvasView.drawing = PKDrawing(strokes: page.canvasView.drawing.strokes + [stroke(180)])
+    page.canvasViewDidEndUsingTool(page.canvasView)
+    page.performUndo()
+    try check(page.canvasView.drawing.strokes.count == 2, "pencil stroke undo")
+    page.performRedo()
+    try check(page.canvasView.drawing.strokes.count == 3, "pencil stroke redo")
+    page.selectedStrokeIndices = [0]
+    page.deleteSelection()
+    page.performUndo()
+    try check(page.canvasView.drawing.strokes.count == 3, "lasso delete undo")
+    let media = HnoteImageRecord(id: "image", url: "", x: 0.1, y: 0.2, width: 0.3, height: 0.2, rotation: 0)
+    var restored: [[String: Any]] = []
+    page.onImagesRestored = { restored = $0 }
+    page.setImages([media])
+    page.setImages([])
+    page.performUndo()
+    try check(page.imageRecords == [media] && restored.count == 1, "media deletion undo restores geometry and persistence event")
+    page.performUndo()
+    try check(page.imageRecords.isEmpty, "media insertion undo")
+    let renderer = UIGraphicsImageRenderer(bounds: page.bounds)
+    let clean = renderer.image { page.drawComposite(in: $0.cgContext, scale: 1) }.pngData()
+    page.lassoOverlay.isHidden = false
+    page.selectionBoxView.isHidden = false
+    page.eraserOverlay.isHidden = false
+    let selected = renderer.image { page.drawComposite(in: $0.cgContext, scale: 1) }.pngData()
+    try check(clean != nil && clean == selected, "preview excludes selection and eraser chrome")
+    let serialized = page.baseFromDisplay(page.canvasView.drawing).dataRepresentation()
+    let reopened = try PKDrawing(data: serialized)
+    try check(reopened.strokes.count == 3, "nonempty drawing roundtrip")
+
+    // Exercise the actual preview buttons with a private pasteboard so the
+    // simulator test never overwrites the user's clipboard via Universal Clipboard.
+    let pasteboard = UIPasteboard.withUniqueName()
+    defer { UIPasteboard.remove(withName: pasteboard.name) }
+    pasteboard.setItems([["com.apple.pencilkit.drawing": fixture.dataRepresentation()]], options: [:])
+    let capture = UIImage(data: clean!)!
+    var sharedPath: String?
+    page.onSelectionScreenshot = { sharedPath = $0 }
+    defer { if let sharedPath, let url = URL(string: sharedPath) { try? FileManager.default.removeItem(at: url) } }
+    func previewButton(_ identifier: String) -> UIButton? {
+      page.screenshotPreviewOverlay?.subviews.first?.subviews.compactMap { $0 as? UIButton }
+        .first { $0.accessibilityIdentifier == identifier }
+    }
+    page.presentScreenshotPreview(capture, pasteboard: pasteboard)
+    let copy = previewButton("hnote-screenshot-copy")
+    try check(copy != nil && previewButton("hnote-screenshot-share") != nil, "lasso screenshot preview offers Copy and Share")
+    copy?.sendActions(for: .primaryActionTriggered)
+    try check(pasteboard.hasImages && pasteboard.data(forPasteboardType: "public.png") == capture.pngData(), "screenshot Copy places the full PNG image on the clipboard")
+    try check(pasteboard.data(forPasteboardType: "com.apple.pencilkit.drawing") == nil, "screenshot Copy replaces earlier editable-stroke clipboard content")
+    try check(page.screenshotPreviewOverlay == nil && sharedPath == nil && page.canvasView.drawing.strokes.count == 3, "screenshot Copy dismisses without sharing or changing ink")
+    page.presentScreenshotPreview(capture, pasteboard: pasteboard)
+    previewButton("hnote-screenshot-share")?.sendActions(for: .primaryActionTriggered)
+    let sharedData = sharedPath.flatMap { URL(string: $0) }.flatMap { try? Data(contentsOf: $0) }
+    try check(sharedData == capture.pngData() && page.screenshotPreviewOverlay == nil, "screenshot Share still exports the same PNG")
+    return checks
+  }
+  #endif
 
   // MARK: - File-based drawing I/O
   //
@@ -1811,8 +2030,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func exportDrawingToFile(path: String, promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
+      guard !self.drawingLoading, !self.drawingLoadFailed, self.pendingDrawing == nil else { promise.reject("ERR_LOADING", "Drawing is still loading"); return }
       // Persist at BASE (1×) scale, independent of the current display zoom.
-      let data = self.baseFromDisplay(self.canvasView.drawing).dataRepresentation()
+      let data = self.baseFromDisplay(self.selectionDragBeforeDrawing ?? self.resizeBeforeDrawing ?? self.canvasView.drawing).dataRepresentation()
       let url = BlobLoader.fileURL(fromPathOrUri: path)
       DispatchQueue.global(qos: .userInitiated).async {
         do {
@@ -1825,9 +2045,29 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
   }
 
+  private var contentReady: Bool {
+    !drawingLoading && !drawingLoadFailed && pendingDrawing == nil &&
+      (currentBackgroundUrl.isEmpty || backgroundImageView.image != nil) &&
+      imageLayerViews.values.allSatisfy { $0.hasImageContent }
+  }
+
+  private func contentDidLoad() {
+    // Reopening a notebook is a read, not an edit. Retry only if a save actually
+    // encountered an unfinished load; new media already schedules its own save.
+    if previewPending && contentReady {
+      previewPending = false
+      onDrawingChanged?()
+    }
+  }
+
   func exportPreviewToFile(scale: Double, path: String, promise: Promise) {
     DispatchQueue.main.async { [weak self] in
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
+      guard self.contentReady else {
+        self.previewPending = true
+        promise.reject("ERR_LOADING", "Page content is still loading")
+        return
+      }
       guard self.bounds.width > 0, self.bounds.height > 0 else {
         promise.reject("ERR_EMPTY_BOUNDS", "Page has no size yet")
         return
@@ -1840,17 +2080,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       format.scale = CGFloat(scale) / self.displayScale
       format.opaque = true
       let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      // Only force a screen commit when tool chrome must be hidden first (rare);
-      // the normal writing path skips it so autosave doesn't hitch the main
-      // thread and drop strokes. `drawHierarchy` itself must stay on main (it
-      // walks the live view tree) — but PNG encoding + the file write below run
-      // off it.
-      let needsScreenCommit = self.isToolChromeVisible
-      let image = self.renderingWithoutChrome {
-        renderer.image { _ in
-          self.drawHierarchy(in: self.bounds, afterScreenUpdates: needsScreenCommit)
-        }
-      }
+      // Composite document layers directly, so exports never depend on live
+      // selection chrome or a synchronous screen commit.
+      let image = renderer.image { context in self.drawComposite(in: context.cgContext, scale: CGFloat(scale)) }
       let url = BlobLoader.fileURL(fromPathOrUri: path)
       // Encode the PNG off the main thread — a dense-page raster is large, and
       // `pngData()` on the main queue is its own writing-time hitch. The rendered
@@ -1991,6 +2223,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
 
   /// (imageId, x, y, width, height, rotation) — normalized 0..1 page fractions,
   /// rotation in radians. Fired once per gesture, on `.ended`.
+  var onContentLoaded: (() -> Void)?
+  var hasImageContent: Bool { imageView.image != nil }
   var onTransformChanged: ((String, Double, Double, Double, Double, Double) -> Void)?
 
   /// Fired the moment this layer transitions from unselected to selected, so
@@ -2158,6 +2392,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     setSelected(true)
   }
 
+  func drawImageContent() { imageView.image?.draw(in: bounds) }
+
   func setSelected(_ selected: Bool) {
     guard isSelected != selected else { return }
     isSelected = selected
@@ -2321,11 +2557,13 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     guard urlString != loadedUrl else { return }
     loadedUrl = urlString
     loadTask?.cancel()
+    imageView.image = nil
     loadTask = BlobLoader.load(urlString) { [weak self] data in
       guard let self, let data, let image = UIImage(data: data) else { return }
       DispatchQueue.main.async {
         guard self.loadedUrl == urlString else { return }
         self.imageView.image = image
+        self.onContentLoaded?()
       }
     }
   }

@@ -14,6 +14,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   public let identifier = "HnoteCanvasPlugin"
   public let jsName = "HnoteCanvas"
   public let pluginMethods: [CAPPluginMethod] = [
+    CAPPluginMethod(name: "testCore", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "mount", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "unmount", returnType: CAPPluginReturnPromise),
@@ -31,6 +32,23 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   private var ground: TwozeroHnoteGroundView?
   /// The placeholder's rect in CSS px (= points), relative to the webview's viewport.
   private var rect = CGRect.zero
+
+  @objc func testCore(_ call: CAPPluginCall) {
+    #if DEBUG
+    guard ProcessInfo.processInfo.arguments.contains("--raven-self-test") else { call.reject("Self-test only"); return }
+    Task { @MainActor in
+      guard let host = self.bridge?.webView?.superview else { call.reject("No host"); return }
+      do {
+        let ink = try HnotePageView.coreSelfTest(in: host)
+        let motion = try await TwozeroHnoteGroundView.motionSelfTest(in: host)
+        let sharing = try await TwozeroNativePlugin.shareCleanupSelfTest()
+        call.resolve(["checks": ink + motion + sharing])
+      } catch { call.reject(error.localizedDescription) }
+    }
+    #else
+    call.reject("Self-test only")
+    #endif
+  }
 
   // MARK: - Lifecycle
 
@@ -106,6 +124,8 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   private func wire(_ view: TwozeroHnoteGroundView) {
     let forward: [(EventDispatcher, String)] = [
       (view.onDrawingChanged, "drawingChanged"),
+      (view.onImagesRestored, "imagesRestored"),
+      (view.onHistoryChanged, "historyChanged"),
       (view.onActivePageChange, "activePageChange"),
       (view.onRequestCreatePage, "requestCreatePage"),
       (view.onRequestPenTool, "requestPenTool"),

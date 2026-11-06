@@ -118,13 +118,19 @@ export function configureHnoteSource(source: HnoteSource): void {
 export const useHnotes = (enabled: () => boolean = () => true) =>
   createQuery<Hnote[]>(() => ({ key: hnoteKeys.all, enabled: enabled(), staleTime: hnoteSource.staleTime, refetchOnFocus: hnoteSource.refetchOnFocus, fn: () => hnoteSource.list() }))
 
+/** Library metadata is editable on desktop; ink remains owned by the iPad. */
+export const bookmarkHnote = new Mutation(async (id: string, bookmarked: boolean) => {
+  await apiFetch<Hnote>(apiBaseUrl(), `/api/hnotes/${id}`, { method: 'PATCH', body: JSON.stringify({ is_pinned: bookmarked }) })
+  await queryCache.invalidate(hnoteKeys.all)
+})
+
 export const useHnote = (id: () => string) =>
-  createQuery<Hnote>(() => ({ key: hnoteKeys.detail(id()), enabled: !!id(), staleTime: 60 * 60_000, fn: () => apiFetch<Hnote>(apiBaseUrl(), `/api/hnotes/${id()}`) }))
+  createQuery<Hnote>(() => ({ key: hnoteKeys.detail(id()), enabled: !!id(), staleTime: 0, refetchOnFocus: true, refetchInterval: () => 15_000, fn: () => apiFetch<Hnote>(apiBaseUrl(), `/api/hnotes/${id()}`) }))
 
 export const useHnotePages = (id: () => string) =>
   createQuery<HnotePage[]>(() => {
     const hnoteId = id()
-    return { key: hnoteKeys.pages(hnoteId), enabled: !!hnoteId, staleTime: 30_000, refetchOnFocus: true, fn: () => apiFetch<HnotePage[]>(apiBaseUrl(), `/api/hnotes/${hnoteId}/pages`) }
+    return { key: hnoteKeys.pages(hnoteId), enabled: !!hnoteId, staleTime: 0, refetchOnFocus: true, refetchInterval: () => 15_000, fn: () => apiFetch<HnotePage[]>(apiBaseUrl(), `/api/hnotes/${hnoteId}/pages`) }
   })
 
 // ── connections (server) ───────────────────────────────────────────────────
