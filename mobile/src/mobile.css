@@ -169,26 +169,18 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-tab-content { position: relative; }
 .mobile-tab-pane { position: absolute; inset: 0; display: flex; flex-direction: column; }
 
-/* ── Press feedback ────────────────────────────────────────────────────────
-   A tap has to look acknowledged, and hover styling must not stick to a
-   finger that merely dragged past a row. */
+/* ── No press feedback ─────────────────────────────────────────────────────
+   A finger gets no glow: no :active fill, no long-press build-up, no dimmed
+   icons (body also clears -webkit-tap-highlight-color). On touch, :hover only
+   ever fires from a tap and then sticks, so hover fills are off there too. */
 @media (hover: none) {
-  .knowledge-file-row:hover, .attachment-file-row:hover { background: transparent; }
+  .knowledge-file-row:hover, .attachment-file-row:hover, .mobile-hnote-action:hover,
+  .knowledge-context-menu [role=menuitem]:hover:not(:focus-visible) { background: transparent; }
 }
-.knowledge-file-row, .attachment-file-row {
-  transition: background-color 100ms ease-out, transform 160ms cubic-bezier(.32, .72, 0, 1);
-}
-.knowledge-file-row:active, .attachment-file-row:active,
-.knowledge-file-row.is-pressing, .attachment-file-row.is-pressing {
-  background: var(--workspace-hover);
-}
-/* The long-press fills the row in as the hold builds, so the gesture is visible. */
-.knowledge-file-row.is-pressing, .attachment-file-row.is-pressing { animation: mobile-press 500ms ease-out forwards; }
-@keyframes mobile-press { from { background: color-mix(in srgb, var(--workspace-hover), transparent 70%); } to { background: var(--workspace-hover); transform: scale(.985); } }
-/* Swipe left on a row → the same actions, with the row following the finger. */
+/* The transform transition is the swipe's snap-back once the finger lets go. */
+.knowledge-file-row, .attachment-file-row { transition: transform 160ms cubic-bezier(.32, .72, 0, 1); }
+/* Swipe left on a row → the same actions as a long-press, with the row following the finger. */
 .knowledge-file-row.is-swiping, .attachment-file-row.is-swiping { transform: translate3d(var(--swipe, 0), 0, 0); transition: none; background: var(--workspace-hover); }
-.mobile-row:active:not(:disabled), .mobile-tab-bar button:active, .mobile-tool:active, .mobile-chip:active:not(:disabled) { background: var(--workspace-hover); }
-.mobile-icon:active:not(:disabled), .mobile-text-button:active { opacity: .55; }
 
 /* ── Scrolling stays inside the list ───────────────────────────────────── */
 .knowledge-file-scroll, .mobile-note-body .cm-scroller, .mobile-page-grid {
@@ -267,7 +259,7 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-hnote-heading .mobile-header-title, .mobile-hnote-heading .mobile-title-input { min-height: 28px; }
 .mobile-hnote-heading .mobile-save-state { padding: 0 4px 3px; min-width: 0; text-align: center; font-size: 10px; }
 .mobile-hnote-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--workspace-text); font-size: 13px; white-space: nowrap; }
-.mobile-hnote-action:hover { background: var(--workspace-hover); }
+@media (hover: hover) { .mobile-hnote-action:hover { background: var(--workspace-hover); } }
 .mobile-hnote-action:disabled { opacity: .4; }
 .mobile-hnote-action:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -2px; }
 .mobile-hnote-count { color: var(--workspace-muted); font-size: 11px; font-variant-numeric: tabular-nums; }

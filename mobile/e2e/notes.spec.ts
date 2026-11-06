@@ -9,17 +9,28 @@ test.beforeEach(async () => { app = await launch() })
 test.afterEach(async () => { await app.close() })
 test.afterAll(closeBrowser)
 
-/** A steady touch on `selector` (the long-press that opens row actions). */
-async function longPress(page: Page, selector: string) {
-  await page.locator(selector).first().evaluate(async (row) => {
+/** How a row paints: at rest, mid-hold and after the finger lifts. */
+type Paint = { background: string; animation: string; transform: string; classes: string }
+
+/** A steady touch on `selector` (the long-press that opens row actions); returns how the row painted along the way. */
+async function longPress(page: Page, selector: string): Promise<{ rest: Paint; held: Paint }> {
+  return page.locator(selector).first().evaluate(async (row) => {
     const fire = (type: string) => {
       const event = new Event(type, { bubbles: true, cancelable: true })
       Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [{ clientX: 100, clientY: 100 }] })
       row.dispatchEvent(event)
     }
+    const paint = () => {
+      const css = getComputedStyle(row)
+      return { background: css.backgroundColor, animation: css.animationName, transform: css.transform, classes: row.className }
+    }
+    const rest = paint()
     fire('touchstart')
-    await new Promise((r) => setTimeout(r, 650))
+    await new Promise((r) => setTimeout(r, 300))
+    const held = paint()
+    await new Promise((r) => setTimeout(r, 350))
     fire('touchend')
+    return { rest, held }
   })
 }
 
@@ -207,7 +218,11 @@ test('explorer: long-press row actions (bookmark), sort, and a flat list', async
   await expect(page.locator('.knowledge-folder')).toHaveCount(0)
   // The "…" is not shown on phone rows; a long-press opens the same actions.
   await expect(page.getByRole('button', { name: 'actions for Beta' })).toHaveCSS('opacity', '0')
-  await longPress(page, '.knowledge-file-row:has-text("Beta")')
+  const { rest, held } = await longPress(page, '.knowledge-file-row:has-text("Beta")')
+  // The hold draws nothing while it builds: no fill, no animation, no scale, no press class.
+  expect(held).toEqual(rest)
+  expect(held.animation).not.toMatch(/press/)
+  expect(held.classes).not.toMatch(/pressing/)
   await page.getByRole('menuitem', { name: 'bookmark' }).click()
   await expect.poll(() => page.evaluate(async () => (await window.sync.db.all<{ is_pinned: number }>("SELECT is_pinned FROM notes WHERE id = 'b'"))[0]?.is_pinned)).toBe(1)
   // The long-press did not also open the note.

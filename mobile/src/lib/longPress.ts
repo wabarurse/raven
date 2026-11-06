@@ -4,10 +4,9 @@
 //    long-press opens the row's own "…" menu (hidden by mobile.css).
 // Either way the tap that ends a long-press doesn't also open the row.
 //
-// Two things make the gesture findable rather than a secret: the row fills in
-// under the finger while the press builds (`.is-pressing`, animated in
-// mobile.css) and taps back when it fires, and a short swipe left opens the
-// same actions — the affordance people try first.
+// The press itself draws nothing (no fill or glow builds under the finger —
+// mobile.css also clears :active styling); it only taps back when it fires.
+// A short swipe left opens the same actions — the affordance people try first.
 import { impact } from './haptics'
 
 const HOLD_MS = 500
@@ -24,7 +23,6 @@ function track(target: EventTarget, onHold: (row: Element) => void, rowFor: (eve
   let pressed: Element | null = null
   let endedAt = 0
   const release = () => {
-    pressed?.classList.remove('is-pressing')
     if (swiping) { swiping.style.removeProperty('--swipe'); swiping.classList.remove('is-swiping') }
     swiping = null
   }
@@ -40,7 +38,6 @@ function track(target: EventTarget, onHold: (row: Element) => void, rowFor: (eve
     pressed = row
     if (!row || !touch) return
     start = { x: touch.clientX, y: touch.clientY }
-    row.classList.add('is-pressing')
     // Run the action first: it may itself click the row's "…" button, and
     // only the tap that ends this press should be swallowed.
     timer = setTimeout(() => { start = null; release(); impact('medium'); onHold(row); fired = true }, HOLD_MS)
@@ -52,7 +49,6 @@ function track(target: EventTarget, onHold: (row: Element) => void, rowFor: (eve
     // A swipe left is the discoverable way in; anything else cancels the press.
     if (!swiping && dx < -SLOP && Math.abs(dx) > Math.abs(dy) && pressed instanceof HTMLElement) {
       clearTimeout(timer)
-      pressed.classList.remove('is-pressing')
       swiping = pressed
       swiping.classList.add('is-swiping')
     }
