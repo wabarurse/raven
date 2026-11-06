@@ -151,7 +151,14 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   await page.getByRole('button', { name: 'back to handwritten notes' }).click()
   await newNotebook(page)
   await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (2)')
-  const [target, source] = hnoteRows<{ id: string; title: string }>(app, 'SELECT id, title FROM hnotes ORDER BY title')
+  // A third, infinite notebook exists but must never be offered as a move target.
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
+  await newNotebook(page, { infinite: true })
+  await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (3)')
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
+  await page.getByRole('button', { name: /new hnote \(2\)/ }).click()
+  await expect(page.getByTestId('hnote-title')).toHaveText('new hnote (2)')
+  const [target, source] = hnoteRows<{ id: string; title: string }>(app, "SELECT id, title FROM hnotes WHERE layout = 'pages' ORDER BY title")
   await expect.poll(() => pages(source.id).length).toBe(1)
 
   await more(page, 'pages')
@@ -192,7 +199,10 @@ test('page manager: jump, add, select (tap and drag), duplicate, move to another
   await manager.getByRole('button', { name: 'select' }).click()
   await manager.getByRole('button', { name: 'page 5' }).click()
   await manager.getByRole('button', { name: 'move to…' }).click()
-  await page.getByRole('dialog', { name: 'move pages to' }).getByRole('button', { name: target.title }).click()
+  const moveSheet = page.getByRole('dialog', { name: 'move pages to' })
+  await expect(moveSheet.getByRole('button', { name: /new hnote \(3\)/ })).toHaveCount(0)
+  await expect(moveSheet.getByRole('button', { name: /new hnote/ })).toHaveCount(1)
+  await moveSheet.getByRole('button', { name: target.title }).click()
   await expect.poll(() => [pages(source.id).length, pages(target.id).length]).toEqual([4, 2])
 
   await manager.getByRole('button', { name: 'select' }).click()

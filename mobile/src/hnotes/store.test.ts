@@ -92,6 +92,10 @@ test('layout is chosen at creation, defaults to pages, and no update can flip it
   await repo.updateHnote(infinite.id, { title: 'Still endless', layout: 'pages' } as never)
   expect((await repo.getHnote(infinite.id))?.layout).toBe('infinite')
   expect(() => db.exec(`UPDATE hnotes SET layout = 'spiral' WHERE id = '${paged.id}'`)).toThrow(/CHECK/)
+  // Pages never move into an infinite note: it stays one canvas.
+  const page = await repo.createPage(paged.id)
+  await expect(repo.movePages([page.id], infinite.id)).rejects.toThrow(/infinite/)
+  expect((await repo.listPages(paged.id)).map((p) => p.id)).toEqual([page.id])
 })
 
 test('persists numbered Hnote defaults and keeps user titles during unrelated changes', async () => {

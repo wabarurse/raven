@@ -27,7 +27,8 @@
   let moving = $state(false)
   let exporting = $state(false)
   const sorted = $derived([...pages].sort((a, b) => a.position - b.position))
-  const moveTargets = $derived((hnotes.data ?? []).filter((h) => h.id !== hnoteId))
+  // An infinite note is one canvas and never takes pages, so it is not a move target.
+  const moveTargets = $derived((hnotes.data ?? []).filter((h) => h.id !== hnoteId && h.layout !== 'infinite'))
 
   function reset() { selecting = false; selected = new Set(); moving = false }
   function toggle(pageId: string) {

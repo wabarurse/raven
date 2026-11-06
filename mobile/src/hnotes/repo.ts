@@ -353,6 +353,8 @@ export async function duplicatePages(hnoteId: string, pageIds: string[]): Promis
 
 /** Move pages to the end of another document (blob dirs relocate with them). */
 export async function movePages(pageIds: string[], targetHnoteId: string): Promise<void> {
+  // An infinite note is one canvas; refuse here too so no caller can grow it a page at a time.
+  if ((await getHnote(targetHnoteId))?.layout === 'infinite') throw new Error('cannot move pages into an infinite note')
   const rows = (await sql().all<PageRow>(`SELECT * FROM hnote_pages WHERE id IN (${pageIds.map(() => '?').join(',')}) ORDER BY position`, pageIds))
     .filter((row) => row.hnote_id !== targetHnoteId)
   if (rows.length === 0) return
