@@ -151,6 +151,57 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// up to the web side as `onDrawingChanged({ pageId })` to drive debounced auto-save.
   var onDrawingChanged: (() -> Void)?
 
+  /// Fired whenever the lowest content on the page may have moved — a user
+  /// stroke, a loaded drawing, an image placed or dragged — so an infinite
+  /// canvas (`TwozeroHnoteGroundView.growInfiniteCanvasIfNeeded`) can grow.
+  var onContentExtentChanged: (() -> Void)?
+
+  /// On an infinite canvas image geometry is normalised against a square of
+  /// the page WIDTH (x, y, width, height all in widths) instead of the page
+  /// bounds, so the canvas growing taller never moves or stretches an image.
+  /// Paged notebooks keep the Letter-page normalisation the server already stores.
+  var imageUnitIsSquare = false {
+    didSet {
+      guard imageUnitIsSquare != oldValue else { return }
+      for layerView in imageLayerViews.values { layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds) }
+    }
+  }
+  /// The rect image fractions are projected against — see `imageUnitIsSquare`.
+  var imageReferenceBounds: CGRect {
+    imageUnitIsSquare ? CGRect(origin: .zero, size: CGSize(width: bounds.width, height: bounds.width)) : bounds
+  }
+
+  /// The bottom edge of the lowest ink or image on the page, in NATURAL (1×)
+  /// page points — zoom divided back out, so the Ground view can size an
+  /// infinite canvas independently of the current zoom. 0 for an empty page.
+  var contentExtentNaturalMaxY: CGFloat {
+    var maxY: CGFloat = 0
+    if !canvasView.drawing.strokes.isEmpty { maxY = canvasView.drawing.bounds.maxY }
+    for layerView in imageLayerViews.values { maxY = max(maxY, layerView.frame.maxY) }
+    return maxY / max(displayScale, 0.0001)
+  }
+
+  /// Appends a pen stroke through `points` (natural 1× page points) as if the
+  /// user drew it: same delegate path, so autosave and canvas growth both see
+  /// it. Used by the native self-test, which cannot touch the screen.
+  func appendStroke(naturalPoints: [CGPoint]) {
+    guard naturalPoints.count >= 2 else { return }
+    let ink = PKInk(.pen, color: .black)
+    let strokePoints = naturalPoints.enumerated().map { index, point in
+      PKStrokePoint(
+        location: CGPoint(x: point.x * displayScale, y: point.y * displayScale),
+        timeOffset: TimeInterval(index) * 0.01,
+        size: CGSize(width: 4 * displayScale, height: 4 * displayScale),
+        opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
+      )
+    }
+    let path = PKStrokePath(controlPoints: strokePoints, creationDate: Date())
+    canvasView.drawing.strokes.append(PKStroke(ink: ink, path: path))
+    // Assigning `.drawing` programmatically does not call the delegate on every iOS; do it ourselves.
+    onDrawingChanged?()
+    onContentExtentChanged?()
+  }
+
   /// Fired when a finger drag/pinch/rotation on an image layer ends — forwarded
   /// up to the web side as `onImageTransformChanged({ pageId, imageId, x, y, width, height,
   /// rotation })` to drive debounced auto-save of that layer's geometry.
@@ -251,13 +302,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     ])
   }
 
-  /// Sets the procedural page template and the page's base fill color. "dark"
-  /// paints a dark page (pick a light pen to write on it); the others are white.
+  /// Sets the procedural page template and the page's base fill color. The
+  /// value is (pattern) × (fill): "blank" / "grid" / "lined" on white, "dark"
+  /// (blank) or any "-dark" suffix ("grid-dark") on a dark page — pick a light
+  /// pen to write on those. Mirrors `mobile/src/hnotes/constants.ts`.
   func setTemplate(_ template: String) {
     let t = template.isEmpty ? "blank" : template
     guard t != currentTemplate else { return }
     currentTemplate = t
-    backgroundColor = (t == "dark") ? UIColor(white: 0.11, alpha: 1) : .white
+    backgroundColor = TemplateBackgroundView.isDark(t) ? UIColor(white: 0.11, alpha: 1) : .white
     templateBackgroundView.template = t
   }
 
@@ -554,7 +607,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     if bounds.size != lastKnownBoundsSize {
       lastKnownBoundsSize = bounds.size
       for layerView in imageLayerViews.values {
-        layerView.reapplyForBoundsChange(pageBounds: bounds)
+        layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds)
       }
     }
   }
@@ -670,11 +723,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
     for record in images {
       if let existing = imageLayerViews[record.id] {
-        existing.apply(record, pageBounds: bounds)
+        existing.apply(record, pageBounds: imageReferenceBounds)
       } else {
         let layerView = ImageLayerView(record: record)
         layerView.onTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged?(imageId, x, y, width, height, rotation)
+          self?.onContentExtentChanged?()
         }
         layerView.onRequestSelect = { [weak self] in
           guard let self else { return }
@@ -689,10 +743,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         // model). A layer is lifted above the canvas only while selected — see
         // `selectImage`/`deselectAllImages`.
         insertSubview(layerView, belowSubview: canvasView)
-        layerView.apply(record, pageBounds: bounds)
+        layerView.apply(record, pageBounds: imageReferenceBounds)
         imageLayerViews[record.id] = layerView
       }
     }
+    onContentExtentChanged?()
   }
 
   // MARK: - Prop handlers
@@ -762,6 +817,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     suppressDrawingChange = true
     canvasView.drawing = scaledForDisplay(base)
     suppressDrawingChange = false
+    onContentExtentChanged?()
   }
 
   /// Live document zoom, pushed down by the Ground view whenever it changes, so
@@ -1456,8 +1512,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       return
     }
     let aspectRatio = image.size.height / max(image.size.width, 1)
-    let nx = Double(point.x / bounds.width)
-    let ny = Double(point.y / bounds.height)
+    let reference = imageReferenceBounds
+    let nx = Double(point.x / reference.width)
+    let ny = Double(point.y / reference.height)
     onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
@@ -1630,6 +1687,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // only real user edits should schedule a save.
     guard !suppressDrawingChange else { return }
     onDrawingChanged?()
+    onContentExtentChanged?()
   }
 
   // MARK: - Async functions
@@ -1815,14 +1873,25 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
 /// Procedural page template drawn behind the canvas (no PNG asset — crisp at
 /// any zoom because `bakeZoomIntoLayout` enlarges the page and this view's
-/// `draw(_:)` re-rasters at the larger size). "blank"/"dark" paint nothing (the
-/// page's own `backgroundColor` shows); "grid" draws a light-gray square grid;
+/// `draw(_:)` re-rasters at the larger size, and it tiles an infinite canvas
+/// of any height for the same reason). "blank"/"dark" paint nothing (the
+/// page's own `backgroundColor` shows); "grid" / "grid-dark" draw a square
+/// grid (gray on white, lighter gray on the dark fill so it stays visible);
 /// "lined" draws horizontal rules. A PDF `backgroundUrl` sits above this view
 /// and covers it when present.
 private class TemplateBackgroundView: UIView {
   var template: String = "blank" { didSet { setNeedsDisplay() } }
   private let spacing: CGFloat = 28
   private let lineColor = UIColor(white: 0.84, alpha: 1)
+  private let darkLineColor = UIColor(white: 0.32, alpha: 1)
+
+  /// Whether a template value asks for the dark page fill ("dark" or "*-dark").
+  static func isDark(_ template: String) -> Bool { template == "dark" || template.hasSuffix("-dark") }
+  /// The pattern part of a template value: "grid-dark" → "grid", "dark" → "blank".
+  static func pattern(of template: String) -> String {
+    if template == "dark" { return "blank" }
+    return template.hasSuffix("-dark") ? String(template.dropLast("-dark".count)) : template
+  }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -1833,29 +1902,30 @@ private class TemplateBackgroundView: UIView {
   required init?(coder: NSCoder) { fatalError("TemplateBackgroundView does not support storyboard/XIB instantiation") }
 
   override func draw(_ rect: CGRect) {
-    switch template {
-    case "grid": drawGrid(in: rect)
-    case "lined": drawLined(in: rect)
+    let color = Self.isDark(template) ? darkLineColor : lineColor
+    switch Self.pattern(of: template) {
+    case "grid": drawGrid(in: rect, color: color)
+    case "lined": drawLined(in: rect, color: color)
     default: break // blank / dark: page backgroundColor shows
     }
   }
 
-  private func drawGrid(in rect: CGRect) {
+  private func drawGrid(in rect: CGRect, color: UIColor) {
     let path = UIBezierPath()
     var x = spacing
     while x <= rect.maxX { path.move(to: CGPoint(x: x, y: rect.minY)); path.addLine(to: CGPoint(x: x, y: rect.maxY)); x += spacing }
     var y = spacing
     while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
-    lineColor.setStroke()
+    color.setStroke()
     path.lineWidth = 1
     path.stroke()
   }
 
-  private func drawLined(in rect: CGRect) {
+  private func drawLined(in rect: CGRect, color: UIColor) {
     let path = UIBezierPath()
     var y = spacing
     while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
-    lineColor.setStroke()
+    color.setStroke()
     path.lineWidth = 1
     path.stroke()
   }
@@ -2192,7 +2262,7 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     }
     guard !ownActive, !handlesActive else { return }
     isInteracting = false
-    reportTransform(pageBounds: superview.bounds)
+    reportTransform(pageBounds: (superview as? HnotePageView)?.imageReferenceBounds ?? superview.bounds)
   }
 
   private func reportTransform(pageBounds: CGRect) {

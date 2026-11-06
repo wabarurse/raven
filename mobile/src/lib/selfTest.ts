@@ -67,7 +67,7 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
   await check('hnote store migrated + transaction', async () => {
     const { sql } = hnoteStore()
     const version = (await sql.get<{ user_version: number }>('PRAGMA user_version'))?.user_version
-    expect(version === 3, 'user_version ' + version)
+    expect(version === 4, 'user_version ' + version)
     await sql.tx(async (tx) => { await tx.run("INSERT INTO sync_state (key, value) VALUES ('self-test', '1') ON CONFLICT(key) DO UPDATE SET value = '1'") }).catch(() => {})
     await sql.tx(async (tx) => { await tx.run("UPDATE sync_state SET value = '2' WHERE key = 'self-test'"); throw new Error('rollback') }).catch(() => {})
     const row = await sql.get<{ value: string }>("SELECT value FROM sync_state WHERE key = 'self-test'")
@@ -92,6 +92,43 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
       expect(composed.pageCount === 1, 'composed pages ' + composed.pageCount)
       await native.fileRemove({ url: pdf.url })
       await native.fileRemove({ url: cacheUrl('self-test-pages') })
+    } finally {
+      await canvas.unmount().catch(() => {})
+      await repo.deleteHnote(hnote.id)
+      await hnoteStore().sql.run("DELETE FROM tombstones WHERE id = ?", [hnote.id])
+    }
+  })
+  await check('PencilKit infinite canvas: grid-dark template, grows with ink, tiled PDF', async () => {
+    const hnote = await repo.createHnote({ title: 'Self-test infinite', layout: 'infinite' })
+    try {
+      expect(hnote.layout === 'infinite', 'layout ' + hnote.layout)
+      const page = await repo.createPage(hnote.id, undefined, 'grid-dark')
+      const rect = { x: 0, y: 0, width: 320, height: 400 }
+      await canvas.mount({ rect, layout: 'infinite', pageMargin: 16, pageGap: 24, pageAspectRatio: 8.5 / 11, pages: [{ id: page.id, drawingUrl: '', backgroundUrl: '', template: 'grid-dark', images: [] }], tool: 'pen', color: '#ffffff', strokeWidth: 5 })
+      await new Promise((r) => setTimeout(r, 500))
+      const before = await canvas.contentSize()
+      expect(before.height > 0, 'no content size')
+      // Ink near the bottom of the one Letter-sized canvas must grow it downward.
+      const pageWidth = Math.min(screen.width, screen.height) - 32
+      const bottom = pageWidth / (8.5 / 11) - 10
+      await canvas.drawStroke({ pageId: page.id, points: [{ x: 20, y: bottom }, { x: pageWidth - 20, y: bottom }] })
+      await new Promise((r) => setTimeout(r, 300))
+      const after = await canvas.contentSize()
+      expect(after.height > before.height + 100, `did not grow: ${before.height} → ${after.height}`)
+      expect(Math.abs(after.width - before.width) < 1, `width changed: ${before.width} → ${after.width}`)
+      // The tall preview must tile into more than one Letter page, and the
+      // dark grid template must render as a dark (not white) image.
+      const preview = cacheUrl('self-test-infinite-preview.png')
+      await canvas.exportPreviewToFile({ pageId: page.id, scale: 1, path: preview })
+      const png = await fetch(webUrl(preview))
+      expect(png.ok && (await png.arrayBuffer()).byteLength > 0, 'preview not served: ' + png.status)
+      const pdf = await canvas.exportPagesToPdf({ pages: [{ previewPath: preview, backgroundPath: '', tile: true }], outputPath: cacheUrl('self-test-infinite.pdf') })
+      const composed = await canvas.rasterizePdf({ path: pdf.url, outputDir: cacheUrl('self-test-infinite-pages'), dpi: 20 })
+      expect(composed.pageCount >= 2, 'tiled pages ' + composed.pageCount)
+      await native.fileRemove({ url: pdf.url })
+      await native.fileRemove({ url: cacheUrl('self-test-infinite-pages') })
+      await native.fileRemove({ url: preview })
+      return `${Math.round(before.height)} → ${Math.round(after.height)}pt, ${composed.pageCount} pdf pages`
     } finally {
       await canvas.unmount().catch(() => {})
       await repo.deleteHnote(hnote.id)

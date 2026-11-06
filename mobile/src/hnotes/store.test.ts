@@ -75,11 +75,27 @@ function tempFile(name: string, body: string): string {
   return pathToFileURL(path).href
 }
 
-test('migrations reach v3 and are idempotent, so an Expo-era hnotes.db opens as-is', async () => {
-  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+test('migrations reach v4 and are idempotent, so an Expo-era hnotes.db opens as-is', async () => {
+  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
   await migrateHnotes()
-  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+  expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
   expect(db.prepare("SELECT name FROM pragma_table_info('hnote_pages') WHERE name = 'template'").get()).toBeTruthy()
+  expect(db.prepare("SELECT dflt_value FROM pragma_table_info('hnotes') WHERE name = 'layout'").get()).toEqual({ dflt_value: "'pages'" })
+})
+
+test('layout is chosen at creation, defaults to pages, and no update can flip it', async () => {
+  const paged = await repo.createHnote({ title: 'Paged' })
+  const infinite = await repo.createHnote({ title: 'Endless', layout: 'infinite' })
+  expect(paged.layout).toBe('pages')
+  expect(infinite.layout).toBe('infinite')
+  // updateHnote takes no layout; even a smuggled one must not reach the row.
+  await repo.updateHnote(infinite.id, { title: 'Still endless', layout: 'pages' } as never)
+  expect((await repo.getHnote(infinite.id))?.layout).toBe('infinite')
+  expect(() => db.exec(`UPDATE hnotes SET layout = 'spiral' WHERE id = '${paged.id}'`)).toThrow(/CHECK/)
+  // Pages never move into an infinite note: it stays one canvas.
+  const page = await repo.createPage(paged.id)
+  await expect(repo.movePages([page.id], infinite.id)).rejects.toThrow(/infinite/)
+  expect((await repo.listPages(paged.id)).map((p) => p.id)).toEqual([page.id])
 })
 
 test('persists numbered Hnote defaults and keeps user titles during unrelated changes', async () => {
@@ -186,7 +202,7 @@ test('push uploads dirty blobs, then one full manifest, and clears only what it 
   ])
   expect(posted.map((p) => p.url)).toEqual(['http://api/api/hnotes/sync/push'])
   const manifest = JSON.parse(posted[0].body)
-  expect(manifest.hnotes).toEqual([expect.objectContaining({ id: hnote.id, title: 'Doc', hasPreview: true })])
+  expect(manifest.hnotes).toEqual([expect.objectContaining({ id: hnote.id, title: 'Doc', hasPreview: true, layout: 'pages' })])
   expect(manifest.pages).toEqual([expect.objectContaining({ id: page.id, position: 0, hasDrawing: true, template: 'blank' })])
   expect(manifest.deletes.pages).toEqual([{ id: gone.id, hnoteId: hnote.id }])
   expect(await countPendingChanges()).toBe(0)
@@ -200,8 +216,9 @@ test('hydrate imports the server snapshot once, blobs before rows, clean and ski
     serverTime: 'now',
     hnotes: [
       { id: local.id, title: 'Server copy', isPinned: false, createdAt: '2020', updatedAt: '2020', pages: [] },
+      { id: 'h0', title: 'Old server', isPinned: false, createdAt: '2019', updatedAt: '2019', pages: [] }, // pre-layout server: no field
       {
-        id: 'h1', title: null, isPinned: true, createdAt: '2021', updatedAt: '2021',
+        id: 'h1', title: null, isPinned: true, layout: 'infinite', createdAt: '2021', updatedAt: '2021',
         pages: [{ id: 'p1', position: 0, drawingUrl: 'http://s/d', previewUrl: 'http://s/p', backgroundUrl: null, template: 'lined', createdAt: '2021', updatedAt: '2021',
           images: [{ id: 'i1', x: 0, y: 0, width: 0.5, height: 0.5, rotation: 0, url: 'http://s/i', createdAt: '2021', updatedAt: '2021' }] }],
       },
@@ -213,7 +230,8 @@ test('hydrate imports the server snapshot once, blobs before rows, clean and ski
   expect(downloads.map((d) => d.rel)).toEqual(['hnotes/h1/pages/p1/drawing', 'hnotes/h1/pages/p1/preview.png', 'hnotes/h1/pages/p1/images/i1.png'])
   expect((await repo.getHnote(local.id))?.title).toBe('Local wins')
   const hydrated = await repo.getHnote('h1')
-  expect(hydrated).toMatchObject({ title: 'new hnote (1)', isPinned: true })
+  expect(hydrated).toMatchObject({ title: 'new hnote (1)', isPinned: true, layout: 'infinite' })
+  expect((await repo.getHnote('h0'))?.layout).toBe('pages')
   expect(hydrated?.previewUrl).toContain('hnotes/h1/pages/p1/preview.png')
   const [page] = await repo.listPages('h1')
   expect(page).toMatchObject({ template: 'lined', images: [expect.objectContaining({ id: 'i1' })] })

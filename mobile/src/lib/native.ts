@@ -59,6 +59,9 @@ export type CanvasProps = {
   strokeWidth?: number
   minZoom?: number
   maxZoom?: number
+  /** 'pages' (default): US-Letter pages stacked with `pageGap`; 'infinite': the
+   * single page is one canvas that grows downward as ink nears its bottom. */
+  layout?: 'pages' | 'infinite'
   pageAspectRatio?: number
   pageMargin?: number
   pageGap?: number
@@ -88,8 +91,14 @@ export interface HnoteCanvasPlugin {
   scrollToPage(options: { index: number; animated: boolean }): Promise<void>
   /** PDFKit: every page of a PDF to page-0001.png … in `outputDir`; returns file:// URLs in order. */
   rasterizePdf(options: { path: string; outputDir: string; dpi: number }): Promise<{ pageCount: number; pagePaths: string[] }>
-  /** Compose page previews (or backgrounds) into one US-Letter PDF at `outputPath`. */
-  exportPagesToPdf(options: { pages: { previewPath: string; backgroundPath: string }[]; outputPath: string }): Promise<{ url: string }>
+  /** Compose page previews (or backgrounds) into one US-Letter PDF at `outputPath`.
+   * `tile` (an infinite note's tall preview) cuts the image into letter-shaped
+   * strips, one PDF page each, instead of shrinking it to fit a single page. */
+  exportPagesToPdf(options: { pages: { previewPath: string; backgroundPath: string; tile?: boolean }[]; outputPath: string }): Promise<{ url: string }>
+  /** The document's laid-out size in points (× live zoom) — how the self-test watches an infinite canvas grow. */
+  contentSize(): Promise<{ width: number; height: number }>
+  /** Append a pen stroke through `points` (natural page points, 1× zoom) as if drawn — the self-test's ink. */
+  drawStroke(options: { pageId: string; points: { x: number; y: number }[] }): Promise<void>
   addListener<E extends keyof CanvasEvents>(event: E, listener: (data: CanvasEvents[E]) => void): Promise<PluginListenerHandle>
 }
 

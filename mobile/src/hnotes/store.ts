@@ -128,6 +128,12 @@ const MIGRATIONS: string[] = [
   `,
   // v3 — repair legacy unnamed Hnotes without changing named ones.
   backfillTitlesSql('hnote'),
+  // v4 — notebook layout: 'pages' (a stack of US-Letter pages) or 'infinite'
+  // (one canvas that grows as you write). Fixed at creation; every existing
+  // notebook is a 'pages' one. Mirrors server migration 0019_hnote_layout.
+  `
+  ALTER TABLE hnotes ADD COLUMN layout TEXT NOT NULL DEFAULT 'pages' CHECK (layout IN ('pages', 'infinite'));
+  `,
 ]
 
 /** Open-time setup: WAL, foreign keys (page/image cascades), then pending migrations. */

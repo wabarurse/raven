@@ -1,7 +1,7 @@
 // Handwritten notes, in the exact DTO shapes the server API uses — the local
 // repo returns these with file:// URLs in the url fields, so the native canvas
 // consumes them unchanged. `Hnote` matches shared/ui's list type.
-export type { Hnote } from '@ui/lib/data.svelte'
+export type { Hnote, HnoteLayout } from '@ui/lib/data.svelte'
 
 export type HnotePageImage = {
   id: string
@@ -22,8 +22,9 @@ export type HnotePage = {
   drawingUrl: string | null
   previewUrl: string | null
   backgroundUrl: string | null
-  /** Page template rendered procedurally behind the canvas: 'blank' | 'dark' |
-   * 'grid' | 'lined'. Ignored when backgroundUrl (PDF import) is set. */
+  /** Page template rendered procedurally behind the canvas: 'blank' | 'grid'
+   * (light fill), 'dark' | 'grid-dark' (dark fill), plus legacy 'lined'.
+   * Ignored when backgroundUrl (PDF import) is set. */
   template: string
   images: HnotePageImage[]
   createdAt: string

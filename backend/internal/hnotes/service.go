@@ -25,12 +25,32 @@ type Storage interface {
 
 // Hnote is the API DTO.
 type Hnote struct {
-	ID         string    `json:"id"`
-	Title      *string   `json:"title"`
-	PreviewURL *string   `json:"previewUrl"`
-	IsPinned   bool      `json:"isPinned"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID         string  `json:"id"`
+	Title      *string `json:"title"`
+	PreviewURL *string `json:"previewUrl"`
+	IsPinned   bool    `json:"isPinned"`
+	// Layout is LayoutPages or LayoutInfinite — fixed at creation.
+	Layout    string    `json:"layout"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Notebook layouts. 'pages' is a stack of US-Letter pages; 'infinite' is one
+// canvas that grows as you write. A notebook's layout is decided when it is
+// created and nothing on the server may change it afterwards: it is absent
+// from patchAllowList and from the sync upsert's conflict branch.
+const (
+	LayoutPages    = "pages"
+	LayoutInfinite = "infinite"
+)
+
+// NormalizeLayout maps any client value onto a valid layout; anything but
+// 'infinite' (including the empty value an older client sends) is 'pages'.
+func NormalizeLayout(layout string) string {
+	if layout == LayoutInfinite {
+		return LayoutInfinite
+	}
+	return LayoutPages
 }
 
 // HnotePage is the API DTO for a single page within an hnote.
@@ -66,9 +86,11 @@ type HnotePageImage struct {
 type CreateParams struct {
 	Title    *string
 	IsPinned bool
+	Layout   string
 }
 
 // patchAllowList maps permitted JSON keys to their exact column names.
+// `layout` is deliberately not here: it is creation-only.
 var patchAllowList = map[string]string{
 	"title":     "title",
 	"is_pinned": "is_pinned",
@@ -124,6 +146,7 @@ func (s *service) toDTO(ctx context.Context, row HnoteRow) (Hnote, error) {
 		ID:        row.ID,
 		Title:     row.Title,
 		IsPinned:  row.IsPinned,
+		Layout:    NormalizeLayout(row.Layout),
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
 	}
@@ -243,6 +266,12 @@ func (s *service) Create(ctx context.Context, body map[string]json.RawMessage) (
 		var v bool
 		if err := json.Unmarshal(raw, &v); err == nil {
 			params.IsPinned = v
+		}
+	}
+	if raw, ok := body["layout"]; ok {
+		var v string
+		if err := json.Unmarshal(raw, &v); err == nil {
+			params.Layout = NormalizeLayout(v)
 		}
 	}
 

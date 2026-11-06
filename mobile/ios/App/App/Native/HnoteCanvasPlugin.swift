@@ -24,6 +24,8 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "scrollToPage", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "rasterizePdf", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "exportPagesToPdf", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "contentSize", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "drawStroke", returnType: CAPPluginReturnPromise),
   ]
 
   private var ground: TwozeroHnoteGroundView?
@@ -74,6 +76,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     if let value = call.getDouble("pageAspectRatio") { view.pageAspectRatio = CGFloat(value) }
     if let value = call.getDouble("pageMargin") { view.pageMargin = CGFloat(value) }
     if let value = call.getDouble("pageGap") { view.pageGap = CGFloat(value) }
+    if let value = call.getString("layout") { view.layout = value }
     if let tool = call.getString("tool") { view.setTool(tool) }
     if let color = call.getString("color") { view.setColor(color) }
     if let width = call.getDouble("strokeWidth") { view.setStrokeWidth(width) }
@@ -156,6 +159,25 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     withGround(call) { $0.redo(pageId: pageId, promise: self.promise(call)) }
   }
 
+  /// The document's laid-out size (points × live zoom) — the self-test watches
+  /// an infinite canvas grow through this.
+  @objc func contentSize(_ call: CAPPluginCall) {
+    withGround(call) { view in
+      let size = view.currentContentSize()
+      call.resolve(["width": Double(size.width), "height": Double(size.height)])
+    }
+  }
+
+  /// Appends a pen stroke through natural page points, as if drawn (self-test).
+  @objc func drawStroke(_ call: CAPPluginCall) {
+    guard let pageId = call.getString("pageId"), let raw = call.getArray("points") as? [[String: Any]] else {
+      call.reject("pageId and points are required")
+      return
+    }
+    let points = raw.map { CGPoint(x: number($0["x"]), y: number($0["y"])) }
+    withGround(call) { $0.drawStroke(pageId: pageId, points: points, promise: self.promise(call)) }
+  }
+
   @objc func scrollToPage(_ call: CAPPluginCall) {
     let index = call.getInt("index") ?? 0
     let animated = call.getBool("animated") ?? true
@@ -207,11 +229,14 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   /// Compose pages into a single US-Letter PDF at outputPath. Each page draws
-  /// its preview composite (or background, or stays blank) aspect-fit.
+  /// its preview composite (or background, or stays blank) aspect-fit. A page
+  /// flagged `tile` (an infinite note's one tall canvas) is instead scaled to
+  /// the Letter width and cut into Letter-height strips, one PDF page each, so
+  /// the export stays legible however long the canvas has grown.
   @objc func exportPagesToPdf(_ call: CAPPluginCall) {
     guard let outputPath = call.getString("outputPath") else { call.reject("outputPath is required"); return }
     let pages = (call.getArray("pages") as? [[String: Any]] ?? []).map {
-      (preview: $0["previewPath"] as? String ?? "", background: $0["backgroundPath"] as? String ?? "")
+      (preview: $0["previewPath"] as? String ?? "", background: $0["backgroundPath"] as? String ?? "", tile: $0["tile"] as? Bool ?? false)
     }
     DispatchQueue.global(qos: .userInitiated).async {
       let pageBounds = CGRect(x: 0, y: 0, width: 612, height: 792)
@@ -221,12 +246,25 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
         try FileManager.default.createDirectory(at: outUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
         try renderer.writePDF(to: outUrl) { context in
           for page in pages {
-            context.beginPage()
             let source = page.preview.isEmpty ? page.background : page.preview
             guard !source.isEmpty,
               let data = try? Data(contentsOf: BlobLoader.fileURL(fromPathOrUri: source)),
               let image = UIImage(data: data), image.size.width > 0, image.size.height > 0
-            else { continue } // blank page
+            else { context.beginPage(); continue } // blank page
+            if page.tile {
+              // Fit the width; every Letter-height strip gets its own page. The
+              // image is drawn shifted up by the strip offset and the page's
+              // own media box clips the rest.
+              let scale = pageBounds.width / image.size.width
+              let drawHeight = image.size.height * scale
+              let count = max(1, Int(ceil(drawHeight / pageBounds.height - 0.001)))
+              for strip in 0..<count {
+                context.beginPage()
+                image.draw(in: CGRect(x: 0, y: -CGFloat(strip) * pageBounds.height, width: pageBounds.width, height: drawHeight))
+              }
+              continue
+            }
+            context.beginPage()
             let scale = min(pageBounds.width / image.size.width, pageBounds.height / image.size.height)
             let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
             image.draw(in: CGRect(

@@ -10,7 +10,7 @@ import { createQuery, Mutation, queryCache } from '@ui/lib/query.svelte'
 import { apiBaseUrl } from '@ui/lib/config'
 import * as repo from './repo'
 import { countPendingChanges, isPushing, lastPushAt, push } from './sync'
-import type { Hnote, HnotePage, HnotePageImage, SyncStatus } from './types'
+import type { Hnote, HnoteLayout, HnotePage, HnotePageImage, SyncStatus } from './types'
 
 // Local reads are cheap but not free — cache until a write invalidates.
 const LOCAL = { staleTime: Infinity } as const
@@ -65,7 +65,8 @@ const write = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
     return result
   })
 
-export const createHnote = write((body: { title?: string | null; is_pinned?: boolean } = {}) => repo.createHnote(body))
+/** `layout` ('pages' | 'infinite') is the one creation-only choice: no mutation here can change it later. */
+export const createHnote = write((body: { title?: string | null; is_pinned?: boolean; layout?: HnoteLayout } = {}) => repo.createHnote(body))
 export const updateHnote = write((id: string, body: { title?: string | null; is_pinned?: boolean }) => repo.updateHnote(id, body))
 export const deleteHnote = write((id: string) => repo.deleteHnote(id))
 /** Appends at the end; a template may be passed to inherit the active page's. */

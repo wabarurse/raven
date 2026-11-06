@@ -6,7 +6,9 @@
   // undo/redo, the page indicator (tap to jump) and "⋯" (import PDF, add
   // image, page template, pages, export PDF) on the right. Two rows ate ~15%
   // of the phone's screen. Drawings save locally (debounced) and sync
-  // automatically.
+  // automatically. An "infinite" notebook (layout fixed at creation) is one
+  // page whose canvas grows as you write: no page indicator, page manager or
+  // pull-to-add; the template picker styles that whole canvas.
   import { onDestroy, onMount, tick } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
   import { ChevronLeft, Ellipsis, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
@@ -48,6 +50,10 @@
   let creatingOverscrollPage = false
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const title = $derived(hnote.data?.title ?? 'untitled')
+  const infinite = $derived(hnote.data?.layout === 'infinite')
+  // Image geometry is normalised to the page: (width, height) of a Letter page,
+  // or (width, width) on an infinite canvas whose height keeps changing.
+  const imageUnitAspect = $derived(infinite ? 1 : PAGE_ASPECT_RATIO)
 
   // JSON-plain copies: the Capacitor bridge can't carry Svelte state proxies.
   const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
@@ -84,10 +90,10 @@
   // Mount once pages exist and the host has its size; afterwards push prop changes.
   $effect(() => {
     const props: CanvasProps = { pages: groundPages, tool, color, strokeWidth }
-    if (!host || !pages.isSuccess) return
+    if (!host || !pages.isSuccess || !hnote.isSuccess) return
     if (!mounted) {
       mounted = true
-      void canvas.mount(plain({ rect: rect(), ...props, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
+      void canvas.mount(plain({ rect: rect(), ...props, layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
     } else void canvas.update(plain(props))
   })
   $effect(() => { if (mounted) void canvas.update({ hidden }) })
@@ -111,7 +117,7 @@
       canvas.addListener('selectionScreenshot', ({ path }) => void shareScreenshot(path)),
       canvas.addListener('imageDeleteRequested', ({ imageId }) => deletePageImage.mutate(imageId)),
       canvas.addListener('pasteImage', ({ pageId, path, aspectRatio, x, y }) => {
-        const width = DEFAULT_IMAGE_WIDTH_FRACTION, height = width * PAGE_ASPECT_RATIO * aspectRatio
+        const width = DEFAULT_IMAGE_WIDTH_FRACTION, height = width * imageUnitAspect * aspectRatio
         addPageImage.run(pageId, path, { x: x - width / 2, y: y - height / 2, width, height }).catch((err) => console.error('Paste image failed', err))
       }),
     ]
@@ -170,7 +176,7 @@
 
   function overscrollCreatePage() {
     const list = pages.data ?? []
-    if (!list.length || creatingOverscrollPage) return
+    if (infinite || !list.length || creatingOverscrollPage) return
     creatingOverscrollPage = true
     const template = list.find((p) => p.id === activePageId)?.template ?? 'blank'
     createPage.run(id, template)
@@ -204,7 +210,7 @@
       const size = await imageSize(file)
       const width = DEFAULT_IMAGE_WIDTH_FRACTION
       // Image pixel aspect ratio → normalized page coordinates.
-      const height = width * PAGE_ASPECT_RATIO * (size.height / size.width)
+      const height = width * imageUnitAspect * (size.height / size.width)
       tmp = await fileToTemp(file)
       await addPageImage.run(activePageId, tmp, { x: 0.5 - width / 2, y: 0.5 - height / 2, width, height })
     } catch (err) {
@@ -222,7 +228,7 @@
     try {
       // Previews are what the PDF renders — persist any pending edits first.
       await flushAll()
-      await sharePagesAsPdf(list, `${hnote.data?.title ?? 'hnote'}_${id}.pdf`)
+      await sharePagesAsPdf(list, `${hnote.data?.title ?? 'hnote'}_${id}.pdf`, { tile: infinite })
     } catch (err) {
       console.warn('Export PDF failed', err)
       toast.error('export failed — could not export this document.')
@@ -236,23 +242,29 @@
   }
 
   async function removePage(pageId: string) {
+    // An infinite note is its single canvas; the two-finger long-press must never delete it.
+    if (infinite) return
     notify('warning')
     if (await confirmDestructive('delete page', 'delete this page? this cannot be undone.', 'delete')) deletePage.mutate(pageId)
   }
 
   async function more() {
-    const index = await actionSheet.choose(undefined, [{ text: 'import pdf' }, { text: 'add image' }, { text: 'page template' }, { text: 'pages' }, { text: exporting ? 'exporting…' : 'export pdf', disabled: exporting }])
-    if (index === 0) pdfInput?.click()
-    else if (index === 1) imageInput?.click()
-    else if (index === 2) void pickTemplate()
-    else if (index === 3) managing = true
-    else if (index === 4) void exportPdf()
+    // An infinite note has no pages to manage or import into; its template picker styles the whole canvas.
+    const options = infinite
+      ? [{ text: 'add image' }, { text: 'canvas template' }, { text: exporting ? 'exporting…' : 'export pdf', disabled: exporting }]
+      : [{ text: 'import pdf' }, { text: 'add image' }, { text: 'page template' }, { text: 'pages' }, { text: exporting ? 'exporting…' : 'export pdf', disabled: exporting }]
+    const chosen = options[await actionSheet.choose(undefined, options)]?.text
+    if (chosen === 'import pdf') pdfInput?.click()
+    else if (chosen === 'add image') imageInput?.click()
+    else if (chosen === 'page template' || chosen === 'canvas template') void pickTemplate()
+    else if (chosen === 'pages') managing = true
+    else if (chosen?.startsWith('export')) void exportPdf()
   }
 
   async function pickTemplate() {
     if (!activePageId) return
     const pageId = activePageId
-    const index = await actionSheet.choose('page template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
+    const index = await actionSheet.choose(infinite ? 'canvas template' : 'page template', PAGE_TEMPLATES.map((t) => ({ text: t.label })))
     const template = PAGE_TEMPLATES[index]
     if (template) setPageTemplate.mutate(pageId, template.value)
   }
@@ -309,7 +321,7 @@
       <span class="mobile-grow"></span>
       <button type="button" class="mobile-tool" aria-label="undo" onclick={() => activePageId && void canvas.undo({ pageId: activePageId })}><Undo2 size={19} /></button>
       <button type="button" class="mobile-tool" aria-label="redo" onclick={() => activePageId && void canvas.redo({ pageId: activePageId })}><Redo2 size={19} /></button>
-      {#if pageCount}
+      {#if pageCount && !infinite}
         <button type="button" class="mobile-page-indicator" aria-label={'page ' + (activePageIndex + 1) + ' of ' + pageCount + ' — open pages'} onclick={() => { impact('light'); managing = true }}>{activePageIndex + 1}/{pageCount}</button>
       {/if}
       <button type="button" class="mobile-tool" aria-label="more notebook actions" onclick={() => void more()}><Ellipsis size={19} /></button>
@@ -321,7 +333,7 @@
   </div>
 </div>
 
-{#if managing}
+{#if managing && !infinite}
   <PageManager
     hnoteId={id}
     pages={pages.data ?? []}
