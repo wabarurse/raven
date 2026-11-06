@@ -278,6 +278,8 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
       exportPagesToPdf: (o: Record<string, unknown>) => { log('exportPagesToPdf', o); return call('canvas.exportPagesToPdf', o) },
       // Only the simulator self-test grows a real canvas; here the size is a fixed stand-in.
       contentSize: async () => ({ width: 390, height: 505 }),
+      canvasRect: async () => ({ x: 0, y: 0, width: 390, height: 505 }),
+      panBy: async (o: unknown) => log('panBy', o),
       drawStroke: async (o: unknown) => log('drawStroke', o),
       addListener: async (event: string, cb: (data: unknown) => void) => {
         if (!listeners.has(event)) listeners.set(event, new Set())

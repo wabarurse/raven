@@ -164,45 +164,107 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// up to the web side as `onDrawingChanged({ pageId })` to drive debounced auto-save.
   var onDrawingChanged: (() -> Void)?
 
-  /// Fired whenever the lowest content on the page may have moved — a user
-  /// stroke, a loaded drawing, an image placed or dragged — so an infinite
-  /// canvas (`TwozeroHnoteGroundView.growInfiniteCanvasIfNeeded`) can grow.
+  /// Fired whenever the content's extent may have changed — a user stroke
+  /// ending, a loaded drawing, an image placed or dragged — so an infinite
+  /// canvas (`TwozeroHnoteGroundView.syncInfiniteWindow`) can re-sync its
+  /// window and reachable area.
   var onContentExtentChanged: (() -> Void)?
 
   /// On an infinite canvas image geometry is normalised against a square of
-  /// the page WIDTH (x, y, width, height all in widths) instead of the page
-  /// bounds, so the canvas growing taller never moves or stretches an image.
-  /// Paged notebooks keep the Letter-page normalisation the server already stores.
+  /// `canvasUnitWidth` anchored at the CANVAS origin (x, y, width, height all
+  /// in unit widths) instead of the page bounds, so the window sliding over
+  /// the canvas never moves or stretches an image. Paged notebooks keep the
+  /// Letter-page normalisation the server already stores.
   var imageUnitIsSquare = false {
     didSet {
       guard imageUnitIsSquare != oldValue else { return }
       for layerView in imageLayerViews.values { layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds) }
+      // An infinite canvas's template is anchored to canvas space and scales
+      // with the zoom (Freeform-style); a page's grid keeps its on-screen pitch.
+      templateBackgroundView.canvasScale = imageUnitIsSquare ? displayScale : 1
     }
   }
   /// The rect image fractions are projected against — see `imageUnitIsSquare`.
   var imageReferenceBounds: CGRect {
-    imageUnitIsSquare ? CGRect(origin: .zero, size: CGSize(width: bounds.width, height: bounds.width)) : bounds
+    guard imageUnitIsSquare else { return bounds }
+    let side = (canvasUnitWidth > 0 ? canvasUnitWidth : bounds.width / max(displayScale, 0.0001)) * displayScale
+    return CGRect(origin: CGPoint(x: -canvasOrigin.x * displayScale, y: -canvasOrigin.y * displayScale), size: CGSize(width: side, height: side))
+  }
+
+  // MARK: - Canvas space (infinite layout)
+  //
+  // The persisted drawing lives in ONE coordinate system, "canvas space":
+  // natural (1×) points with the origin wherever the note was first opened,
+  // negative coordinates allowed — PKDrawing is happy with them and sync /
+  // the desktop preview only ever see the file, so nothing about the origin
+  // needs persisting (no table, no migration): the reachable area is derived
+  // from the drawing's own bounds. This view is a WINDOW onto that canvas
+  // (`TwozeroHnoteGroundView` slides it as the user pans): its top-left sits at
+  // `canvasOrigin`, and the displayed drawing is the base drawing translated by
+  // `−canvasOrigin` then scaled by `displayScale`, so page coordinates ==
+  // PKCanvasView coordinates still holds for every tool (lasso, eraser, paste,
+  // screenshot) exactly as on a paged notebook. For a paged notebook the
+  // origin is always zero and the model degenerates to the plain `displayScale`.
+
+  /// Canvas-space (natural) point at this view's top-left. Zero for pages.
+  private(set) var canvasOrigin: CGPoint = .zero
+  /// Natural width of the image unit square on an infinite canvas (the ground
+  /// view's stable viewport width); 0 → fall back to the page width.
+  var canvasUnitWidth: CGFloat = 0 {
+    didSet {
+      guard canvasUnitWidth != oldValue else { return }
+      for layerView in imageLayerViews.values { layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds) }
+    }
+  }
+
+  /// Moves the window to `origin` (natural canvas coordinates): the displayed
+  /// drawing and every image layer shift by the opposite amount, so canvas
+  /// content stays put on the canvas. Programmatic — not an edit (no save, no
+  /// undo entry; our own history holds BASE drawings, which are origin-free).
+  /// Any lasso selection is dropped because its box is in old page coordinates.
+  func setCanvasOrigin(_ origin: CGPoint) {
+    setViewport(origin: origin, displayScale: displayScale)
+  }
+
+  /// True between a Pencil touching down and lifting (PencilKit's own tool),
+  /// so the ground view never re-sets the drawing under a stroke in progress.
+  private(set) var isInkingInProgress = false
+
+  /// Bounding box of all ink and images in NATURAL canvas coordinates, or nil
+  /// for an empty page. Zoom and window origin divided back out, so the ground
+  /// view can frame an infinite canvas and the exporters can crop to it.
+  var contentExtentNatural: CGRect? {
+    var extent: CGRect?
+    func include(_ rect: CGRect) { extent = extent.map { $0.union(rect) } ?? rect }
+    if !canvasView.drawing.strokes.isEmpty { include(canvasView.drawing.bounds) }
+    for layerView in imageLayerViews.values { include(layerView.frame) }
+    guard let display = extent else { return nil }
+    return naturalRect(fromPage: display)
   }
 
   /// The bottom edge of the lowest ink or image on the page, in NATURAL (1×)
-  /// page points — zoom divided back out, so the Ground view can size an
-  /// infinite canvas independently of the current zoom. 0 for an empty page.
-  var contentExtentNaturalMaxY: CGFloat {
-    var maxY: CGFloat = 0
-    if !canvasView.drawing.strokes.isEmpty { maxY = canvasView.drawing.bounds.maxY }
-    for layerView in imageLayerViews.values { maxY = max(maxY, layerView.frame.maxY) }
-    return maxY / max(displayScale, 0.0001)
+  /// page points. 0 for an empty page. (Paged-notebook callers.)
+  var contentExtentNaturalMaxY: CGFloat { contentExtentNatural?.maxY ?? 0 }
+
+  /// Page (display) → natural canvas coordinates and back.
+  func naturalRect(fromPage rect: CGRect) -> CGRect {
+    let s = max(displayScale, 0.0001)
+    return CGRect(x: rect.minX / s + canvasOrigin.x, y: rect.minY / s + canvasOrigin.y, width: rect.width / s, height: rect.height / s)
+  }
+  func pageRect(fromNatural rect: CGRect) -> CGRect {
+    CGRect(x: (rect.minX - canvasOrigin.x) * displayScale, y: (rect.minY - canvasOrigin.y) * displayScale,
+           width: rect.width * displayScale, height: rect.height * displayScale)
   }
 
-  /// Appends a pen stroke through `points` (natural 1× page points) as if the
-  /// user drew it: same delegate path, so autosave and canvas growth both see
+  /// Appends a pen stroke through `points` (natural canvas points) as if the
+  /// user drew it: same delegate path, so autosave and canvas framing both see
   /// it. Used by the native self-test, which cannot touch the screen.
   func appendStroke(naturalPoints: [CGPoint]) {
     guard naturalPoints.count >= 2 else { return }
     let ink = PKInk(.pen, color: .black)
     let strokePoints = naturalPoints.enumerated().map { index, point in
       PKStrokePoint(
-        location: CGPoint(x: point.x * displayScale, y: point.y * displayScale),
+        location: CGPoint(x: (point.x - canvasOrigin.x) * displayScale, y: (point.y - canvasOrigin.y) * displayScale),
         timeOffset: TimeInterval(index) * 0.01,
         size: CGSize(width: 4 * displayScale, height: 4 * displayScale),
         opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
@@ -856,31 +918,57 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// back out. Undo history is cleared because its captured drawings are in the
   /// old coordinate scale and would restore mis-sized strokes after a rescale.
   func setDisplayScale(_ scale: CGFloat) {
-    guard scale > 0, abs(scale - displayScale) > 0.0001 else { return }
-    let factor = scale / displayScale
+    setViewport(origin: canvasOrigin, displayScale: scale)
+  }
+
+  /// Sets the window origin (canvas space) and display scale together in ONE
+  /// pass over the drawing: display = (base − origin) × scale. Called per zoom
+  /// bake and per window slide on an infinite canvas; a no-op when nothing
+  /// changes. Undo history is cleared because PencilKit's captured drawings are
+  /// in the old display coordinates (our own `history` holds base drawings and
+  /// is unaffected). A lasso selection is committed and dropped: its box is in
+  /// the old page coordinates.
+  func setViewport(origin: CGPoint, displayScale scale: CGFloat) {
+    guard scale > 0 else { return }
+    let scaleChanged = abs(scale - displayScale) > 0.0001
+    guard scaleChanged || origin != canvasOrigin else { return }
+    // old display → base → new display, as one affine transform.
+    let transform = CGAffineTransform(scaleX: 1 / displayScale, y: 1 / displayScale)
+      .concatenating(CGAffineTransform(translationX: canvasOrigin.x - origin.x, y: canvasOrigin.y - origin.y))
+      .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+    let originChanged = origin != canvasOrigin
     displayScale = scale
-    applyTool()
+    canvasOrigin = origin
+    if scaleChanged { applyTool() }
+    if originChanged { commitAndClearSelection() } else { clearLassoSelection() }
     if !canvasView.drawing.strokes.isEmpty {
       suppressDrawingChange = true
-      canvasView.drawing = canvasView.drawing.transformed(
-        using: CGAffineTransform(scaleX: factor, y: factor)
-      )
+      canvasView.drawing = canvasView.drawing.transformed(using: transform)
       suppressDrawingChange = false
       canvasView.undoManager?.removeAllActions() // only PencilKit's unused display-coordinate history
     }
-    clearLassoSelection()
+    if originChanged || imageUnitIsSquare {
+      for layerView in imageLayerViews.values { layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds) }
+    }
+    templateBackgroundView.canvasOffset = CGPoint(x: -canvasOrigin.x * displayScale, y: -canvasOrigin.y * displayScale)
+    templateBackgroundView.canvasScale = imageUnitIsSquare ? displayScale : 1
   }
 
   /// Scales a BASE (1×, on-disk) drawing up to the current `displayScale` for
   /// display, and vice-versa for storage.
   private func scaledForDisplay(_ base: PKDrawing) -> PKDrawing {
-    guard abs(displayScale - 1) > 0.0001 else { return base }
-    return base.transformed(using: CGAffineTransform(scaleX: displayScale, y: displayScale))
+    guard abs(displayScale - 1) > 0.0001 || canvasOrigin != .zero else { return base }
+    // Translate into window space first, then scale: display = (base − origin) × s.
+    let transform = CGAffineTransform(translationX: -canvasOrigin.x, y: -canvasOrigin.y)
+      .concatenating(CGAffineTransform(scaleX: displayScale, y: displayScale))
+    return base.transformed(using: transform)
   }
 
   private func baseFromDisplay(_ displayed: PKDrawing) -> PKDrawing {
-    guard abs(displayScale - 1) > 0.0001 else { return displayed }
-    return displayed.transformed(using: CGAffineTransform(scaleX: 1 / displayScale, y: 1 / displayScale))
+    guard abs(displayScale - 1) > 0.0001 || canvasOrigin != .zero else { return displayed }
+    let transform = CGAffineTransform(scaleX: 1 / displayScale, y: 1 / displayScale)
+      .concatenating(CGAffineTransform(translationX: canvasOrigin.x, y: canvasOrigin.y))
+    return displayed.transformed(using: transform)
   }
 
   /// Sets `canvasView.drawing` from a BASE (1×) drawing, scaled to the current
@@ -1582,8 +1670,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     let aspectRatio = image.size.height / max(image.size.width, 1)
     let reference = imageReferenceBounds
-    let nx = Double(point.x / reference.width)
-    let ny = Double(point.y / reference.height)
+    let nx = Double((point.x - reference.minX) / reference.width)
+    let ny = Double((point.y - reference.minY) / reference.height)
     onPasteImage?(fileUrl.absoluteString, Double(aspectRatio), nx, ny)
   }
 
@@ -1773,10 +1861,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   public func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
     drawingInitialized = true
+    isInkingInProgress = true
     penBefore = baseFromDisplay(canvasView.drawing)
   }
 
   public func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+    isInkingInProgress = false
+    defer {
+      // The ground view may have deferred a window slide while the Pencil was
+      // down (see `TwozeroHnoteGroundView.recenterInfiniteWindowIfNeeded`).
+      onContentExtentChanged?()
+    }
     guard let before = penBefore else { return }
     penBefore = nil
     let after = baseFromDisplay(canvasView.drawing)
@@ -1809,10 +1904,42 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// what backs both the hnote's cover thumbnail and each page's own preview,
   /// so it needs to show everything actually on the page.
   private func drawComposite(in context: CGContext, scale: CGFloat) {
+    drawComposite(in: context, scale: scale, crop: bounds)
+  }
+
+  /// The page rect a preview/PDF export renders. A paged notebook renders its
+  /// whole page. An infinite canvas renders its content's bounding box with a
+  /// margin — the window itself is an arbitrary slice of a boundless canvas —
+  /// never smaller than a unit square, and a Letter-shaped unit rect at the
+  /// canvas origin when it's empty. Natural canvas units, then → page coords.
+  var exportCrop: CGRect {
+    guard imageUnitIsSquare else { return bounds }
+    let unit = canvasUnitWidth > 0 ? canvasUnitWidth : bounds.width / max(displayScale, 0.0001)
+    let margin = unit * 0.06
+    var natural: CGRect
+    if let extent = contentExtentNatural {
+      natural = extent.insetBy(dx: -margin, dy: -margin)
+      if natural.width < unit { natural = natural.insetBy(dx: -(unit - natural.width) / 2, dy: 0) }
+      if natural.height < unit { natural = natural.insetBy(dx: 0, dy: -(unit - natural.height) / 2) }
+    } else {
+      natural = CGRect(x: 0, y: 0, width: unit, height: unit * 11 / 8.5)
+    }
+    return pageRect(fromNatural: natural.integral)
+  }
+
+  /// `crop` is in page coordinates (which may extend past `bounds` on an
+  /// infinite canvas — the template and ink are defined everywhere; images and
+  /// a PDF backdrop are simply absent out there). The context's origin is
+  /// expected at `crop.origin` (see the renderers below).
+  private func drawComposite(in context: CGContext, scale: CGFloat, crop: CGRect) {
     (backgroundColor ?? .white).setFill()
-    context.fill(bounds)
-    templateBackgroundView.layer.render(in: context)
-    backgroundImageView.layer.render(in: context)
+    context.fill(crop)
+    TemplateBackgroundView.drawTemplate(
+      currentTemplate, in: crop, context: context,
+      canvasOffset: CGPoint(x: -canvasOrigin.x * displayScale, y: -canvasOrigin.y * displayScale),
+      canvasScale: imageUnitIsSquare ? displayScale : 1
+    )
+    if backgroundImageView.image != nil { backgroundImageView.layer.render(in: context) }
     for record in imageRecords {
       guard let view = imageLayerViews[record.id] else { continue }
       context.saveGState()
@@ -1825,8 +1952,24 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // Stable, light-trait ink, independent of the visible canvas/selection.
     let drawing = selectionDragBeforeDrawing ?? resizeBeforeDrawing ?? canvasView.drawing
     UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-      drawing.image(from: bounds, scale: scale / displayScale).draw(in: bounds)
+      drawing.image(from: crop, scale: scale / displayScale).draw(in: crop)
     }
+  }
+
+  /// Renders `exportCrop` at `scale` pixels per NATURAL point. The crop is in
+  /// page coordinates = natural × `displayScale` (zoom is baked into layout),
+  /// so divide it back out to keep the preview a consistent natural-size image
+  /// — pixels = (naturalSize × displayScale) × (scale / displayScale) =
+  /// naturalSize × scale, regardless of the current zoom.
+  private func renderExport(scale: CGFloat) -> UIImage {
+    let crop = exportCrop
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale / displayScale
+    format.opaque = true
+    // `bounds:` with a non-zero origin makes the context's origin `crop.origin`,
+    // so page coordinates can be drawn as-is.
+    let renderer = UIGraphicsImageRenderer(bounds: crop, format: format)
+    return renderer.image { context in self.drawComposite(in: context.cgContext, scale: scale, crop: crop) }
   }
 
   func exportPreview(scale: Double, promise: Promise) {
@@ -1836,15 +1979,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         promise.reject("ERR_EMPTY_BOUNDS", "Page has no size yet")
         return
       }
-      let format = UIGraphicsImageRendererFormat()
-      // `self.bounds` is the page at `displayScale×` (zoom is baked into layout),
-      // so divide it back out to keep the preview a consistent natural-size image
-      // — pixels = (naturalSize × displayScale) × (scale / displayScale) =
-      // naturalSize × scale, regardless of the current zoom.
-      format.scale = CGFloat(scale) / self.displayScale
-      format.opaque = true
-      let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
-      let image = renderer.image { context in self.drawComposite(in: context.cgContext, scale: CGFloat(scale)) }
+      let image = self.renderExport(scale: CGFloat(scale))
       // Encode off the main thread (see `exportPreviewToFile`) so a dense-page
       // preview never hitches active writing.
       DispatchQueue.global(qos: .userInitiated).async {
@@ -1971,6 +2106,38 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let reopened = try PKDrawing(data: serialized)
     try check(reopened.strokes.count == 3, "nonempty drawing roundtrip")
 
+    // Infinite canvas: the page is a window onto canvas space. Sliding the
+    // window (negative origin included) moves the DISPLAYED ink by the opposite
+    // amount at the current zoom, leaves the BASE drawing untouched, keeps our
+    // undo stack usable, and anchors the template/export crop to the canvas.
+    let baseDrawingBefore = page.baseFromDisplay(page.canvasView.drawing)
+    let baseBefore = baseDrawingBefore.bounds
+    let shownBefore = page.canvasView.drawing.bounds
+    page.imageUnitIsSquare = true
+    page.canvasUnitWidth = 320
+    page.setViewport(origin: CGPoint(x: -150, y: -75), displayScale: 2)
+    let shownAfter = page.canvasView.drawing.bounds
+    try check(abs(shownAfter.minX - (shownBefore.minX + 300)) < 0.5 && abs(shownAfter.minY - (shownBefore.minY + 150)) < 0.5, "window slide shifts displayed ink by −origin × scale")
+    let baseAfter = page.baseFromDisplay(page.canvasView.drawing).bounds
+    try check(abs(baseAfter.minX - baseBefore.minX) < 0.5 && abs(baseAfter.minY - baseBefore.minY) < 0.5, "window slide leaves the persisted canvas-space drawing untouched")
+    // PencilKit's rendered-bounds padding does not scale with the ink, so the
+    // extent (display bounds mapped back) and the base bounds agree to a few pt.
+    let extent = page.contentExtentNatural!
+    try check(abs(extent.minX - baseBefore.minX) < 4 && abs(extent.minY - baseBefore.minY) < 4, "content extent is reported in canvas space (extent \(extent.minX), \(extent.minY) vs base \(baseBefore.minX), \(baseBefore.minY))")
+    page.performUndo()
+    // Undo drops the third (pencil) stroke; the two left keep their canvas-space place.
+    let undone = page.baseFromDisplay(page.canvasView.drawing).bounds
+    let firstTwoBefore = PKDrawing(strokes: Array(baseDrawingBefore.strokes.prefix(2))).bounds
+    try check(page.canvasView.drawing.strokes.count == 2 && abs(undone.minX - firstTwoBefore.minX) < 0.5 && abs(undone.minY - firstTwoBefore.minY) < 0.5, "undo after a window slide restores canvas-space ink (\(page.canvasView.drawing.strokes.count) strokes, base origin \(undone.origin) vs \(firstTwoBefore.origin))")
+    page.performRedo()
+    let naturalCrop = page.naturalRect(fromPage: page.exportCrop)
+    try check(naturalCrop.contains(baseAfter) && naturalCrop.width >= 320 && naturalCrop.minY < baseAfter.minY, "infinite export crop is the content bounding box with a margin")
+    page.setViewport(origin: CGPoint(x: -1000, y: -1000), displayScale: 1)
+    try check(abs(page.naturalRect(fromPage: page.exportCrop).minX - naturalCrop.minX) < 0.5, "export crop is independent of the window")
+    page.setViewport(origin: .zero, displayScale: 2)
+    page.imageUnitIsSquare = false
+    page.canvasUnitWidth = 0
+
     // Exercise the actual preview buttons with a private pasteboard so the
     // simulator test never overwrites the user's clipboard via Universal Clipboard.
     let pasteboard = UIPasteboard.withUniqueName()
@@ -2072,17 +2239,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         promise.reject("ERR_EMPTY_BOUNDS", "Page has no size yet")
         return
       }
-      let format = UIGraphicsImageRendererFormat()
-      // `self.bounds` is the page at `displayScale×` (zoom is baked into layout),
-      // so divide it back out to keep the preview a consistent natural-size image
-      // — pixels = (naturalSize × displayScale) × (scale / displayScale) =
-      // naturalSize × scale, regardless of the current zoom.
-      format.scale = CGFloat(scale) / self.displayScale
-      format.opaque = true
-      let renderer = UIGraphicsImageRenderer(bounds: self.bounds, format: format)
       // Composite document layers directly, so exports never depend on live
       // selection chrome or a synchronous screen commit.
-      let image = renderer.image { context in self.drawComposite(in: context.cgContext, scale: CGFloat(scale)) }
+      let image = self.renderExport(scale: CGFloat(scale))
       let url = BlobLoader.fileURL(fromPathOrUri: path)
       // Encode the PNG off the main thread — a dense-page raster is large, and
       // `pngData()` on the main queue is its own writing-time hitch. The rendered
@@ -2103,19 +2262,36 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 }
 
-/// Procedural page template drawn behind the canvas (no PNG asset — crisp at
-/// any zoom because `bakeZoomIntoLayout` enlarges the page and this view's
-/// `draw(_:)` re-rasters at the larger size, and it tiles an infinite canvas
-/// of any height for the same reason). "blank"/"dark" paint nothing (the
-/// page's own `backgroundColor` shows); "grid" / "grid-dark" draw a square
-/// grid (gray on white, lighter gray on the dark fill so it stays visible);
-/// "lined" draws horizontal rules. A PDF `backgroundUrl` sits above this view
-/// and covers it when present.
+/// Procedural page template drawn behind the canvas (no PNG asset). Backed by
+/// a `CATiledLayer`, so a window the size of several screens (an infinite
+/// canvas) costs a few 512pt tiles instead of a full-size backing store, and
+/// each tile re-rasters crisp at the page's current size (crisp-zoom's
+/// `bakeZoomIntoLayout` enlarges the page; the tiles follow). "blank"/"dark"
+/// paint nothing (the page's own `backgroundColor` shows); "grid" / "grid-dark"
+/// draw a square grid (gray on white, lighter gray on the dark fill so it stays
+/// visible); "lined" draws horizontal rules. A PDF `backgroundUrl` sits above
+/// this view and covers it when present.
+///
+/// On an infinite canvas the pattern is anchored to CANVAS space: `canvasOffset`
+/// is where the canvas origin sits in this view (so sliding the window keeps
+/// every line attached to the same canvas point) and `canvasScale` scales the
+/// pitch with the zoom (with a 2× level-of-detail ladder so it never gets
+/// denser than ~14pt or sparser than ~56pt on screen). Pages leave both at
+/// their defaults: origin-anchored, fixed on-screen pitch.
 private class TemplateBackgroundView: UIView {
-  var template: String = "blank" { didSet { setNeedsDisplay() } }
-  private let spacing: CGFloat = 28
-  private let lineColor = UIColor(white: 0.84, alpha: 1)
-  private let darkLineColor = UIColor(white: 0.32, alpha: 1)
+  var template: String = "blank" { didSet { if template != oldValue { redraw() } } }
+  var canvasOffset: CGPoint = .zero { didSet { if canvasOffset != oldValue { redraw() } } }
+  var canvasScale: CGFloat = 1 { didSet { if canvasScale != oldValue { redraw() } } }
+
+  static let baseSpacing: CGFloat = 28
+  private static let lineColor = UIColor(white: 0.84, alpha: 1)
+  private static let darkLineColor = UIColor(white: 0.32, alpha: 1)
+
+  private class TemplateTiledLayer: CATiledLayer {
+    // No per-tile fade: a freshly exposed region of the grid should simply be there.
+    override class func fadeDuration() -> CFTimeInterval { 0 }
+  }
+  override class var layerClass: AnyClass { TemplateTiledLayer.self }
 
   /// Whether a template value asks for the dark page fill ("dark" or "*-dark").
   static func isDark(_ template: String) -> Bool { template == "dark" || template.hasSuffix("-dark") }
@@ -2125,41 +2301,68 @@ private class TemplateBackgroundView: UIView {
     return template.hasSuffix("-dark") ? String(template.dropLast("-dark".count)) : template
   }
 
+  /// On-screen pitch for a canvas scale: 28pt × scale, folded by powers of two
+  /// into [14, 56) so a zoomed-out canvas shows a coarser grid, not a dense mesh.
+  static func spacing(forScale scale: CGFloat) -> CGFloat {
+    var spacing = baseSpacing * max(scale, 0.0001)
+    while spacing < baseSpacing / 2 { spacing *= 2 }
+    while spacing >= baseSpacing * 2 { spacing /= 2 }
+    return spacing
+  }
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
     isUserInteractionEnabled = false
-    contentScaleFactor = UIScreen.main.scale
+    isOpaque = false
+    let scale = UIScreen.main.scale
+    contentScaleFactor = scale
+    if let tiled = layer as? CATiledLayer {
+      tiled.contentsScale = scale
+      tiled.tileSize = CGSize(width: 512 * scale, height: 512 * scale)
+      tiled.levelsOfDetail = 1
+      tiled.levelsOfDetailBias = 0
+    }
   }
   required init?(coder: NSCoder) { fatalError("TemplateBackgroundView does not support storyboard/XIB instantiation") }
 
+  private func redraw() { layer.setNeedsDisplay() }
+
+  /// Tiles are drawn on CATiledLayer's background threads; `rect` is the tile.
   override func draw(_ rect: CGRect) {
-    let color = Self.isDark(template) ? darkLineColor : lineColor
-    switch Self.pattern(of: template) {
-    case "grid": drawGrid(in: rect, color: color)
-    case "lined": drawLined(in: rect, color: color)
-    default: break // blank / dark: page backgroundColor shows
+    guard let context = UIGraphicsGetCurrentContext() else { return }
+    Self.drawTemplate(template, in: rect, context: context, canvasOffset: canvasOffset, canvasScale: canvasScale)
+  }
+
+  /// Draws the template pattern covering `rect` into `context` (view/page
+  /// coordinates). Pure, so the exporters can paint the same pattern over an
+  /// arbitrary crop without going through a layer render.
+  static func drawTemplate(_ template: String, in rect: CGRect, context: CGContext, canvasOffset: CGPoint, canvasScale: CGFloat) {
+    let color = isDark(template) ? darkLineColor : lineColor
+    let pattern = pattern(of: template)
+    guard pattern == "grid" || pattern == "lined" else { return } // blank / dark: page backgroundColor shows
+    let spacing = spacing(forScale: canvasScale)
+    let path = CGMutablePath()
+    func lines(from start: CGFloat, to end: CGFloat, phase: CGFloat, _ add: (CGFloat) -> Void) {
+      // First line at or after `start` that lies on the lattice `phase + k·spacing`.
+      var position = phase + floor((start - phase) / spacing) * spacing
+      if position < start { position += spacing }
+      while position <= end { add(position); position += spacing }
     }
-  }
-
-  private func drawGrid(in rect: CGRect, color: UIColor) {
-    let path = UIBezierPath()
-    var x = spacing
-    while x <= rect.maxX { path.move(to: CGPoint(x: x, y: rect.minY)); path.addLine(to: CGPoint(x: x, y: rect.maxY)); x += spacing }
-    var y = spacing
-    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
-    color.setStroke()
-    path.lineWidth = 1
-    path.stroke()
-  }
-
-  private func drawLined(in rect: CGRect, color: UIColor) {
-    let path = UIBezierPath()
-    var y = spacing
-    while y <= rect.maxY { path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y)); y += spacing }
-    color.setStroke()
-    path.lineWidth = 1
-    path.stroke()
+    if pattern == "grid" {
+      lines(from: rect.minX, to: rect.maxX, phase: canvasOffset.x) { x in
+        path.move(to: CGPoint(x: x, y: rect.minY)); path.addLine(to: CGPoint(x: x, y: rect.maxY))
+      }
+    }
+    lines(from: rect.minY, to: rect.maxY, phase: canvasOffset.y) { y in
+      path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y))
+    }
+    context.saveGState()
+    context.setStrokeColor(color.cgColor)
+    context.setLineWidth(1)
+    context.addPath(path)
+    context.strokePath()
+    context.restoreGState()
   }
 }
 
@@ -2505,8 +2708,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     guard pageBounds.width > 0, pageBounds.height > 0 else { return }
     let width = bounds.width / pageBounds.width
     let height = bounds.height / pageBounds.height
-    let x = (center.x / pageBounds.width) - width / 2
-    let y = (center.y / pageBounds.height) - height / 2
+    let x = ((center.x - pageBounds.minX) / pageBounds.width) - width / 2
+    let y = ((center.y - pageBounds.minY) / pageBounds.height) - height / 2
 
     // Keep our own record of "where this is" current immediately, rather than
     // waiting on the round-trip through the web side's debounced PATCH — a device
@@ -2526,8 +2729,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     let height = pageBounds.height * record.height
     bounds = CGRect(origin: .zero, size: CGSize(width: width, height: height))
     center = CGPoint(
-      x: pageBounds.width * (record.x + record.width / 2),
-      y: pageBounds.height * (record.y + record.height / 2)
+      x: pageBounds.minX + pageBounds.width * (record.x + record.width / 2),
+      y: pageBounds.minY + pageBounds.height * (record.y + record.height / 2)
     )
     currentRotation = CGFloat(record.rotation)
     transform = CGAffineTransform(rotationAngle: currentRotation)

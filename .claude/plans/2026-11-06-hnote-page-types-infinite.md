@@ -45,36 +45,76 @@ CHECK (layout IN ('pages','infinite'))`:
 The switch (`role="switch"`, "infinite note") exists only in the HnotesTab
 create sheet; after creation nothing in the UI, the API or sync can change it.
 
-### Growth behaviour
+### Growth behaviour (superseded 2026-11-07 — see "Freeform-style canvas")
 
-An infinite note is one page whose height, in multiples of the page width, is
-stored in the existing page-widths array (start 11/8.5 = Letter). The ground
-view grows it DOWNWARD in half-Letter steps whenever ink or an image comes
-within a quarter Letter-height of the bottom (`growInfiniteCanvasIfNeeded`,
-fed by `onContentExtentChanged`). The template pattern tiles the whole canvas.
-Page indicator, PageManager, add-page, overscroll-to-add and the two-finger
-long-press delete are all disabled for infinite notes. Images dropped on an
-infinite canvas are normalised against a square of page width.
+As shipped in #80 an infinite note was one Letter-sized page growing DOWNWARD
+in half-Letter steps, with page chrome around it. The owner's verdict on
+device: "i dont see how its an infinite note, it should take up the entire
+note area… like apple freeform". Replaced by the model below.
 
-### PDF export
+### Freeform-style canvas (branch `fix-hnote-infinite-freeform`)
 
-`exportPagesToPdf({ tile: true })` slices the tall canvas into US-Letter
-strips, so an infinite note exports as N portrait pages (the self-test
-asserts 2 pages after growth from 503 to 742 pt).
+The drawing is kept in ONE canvas-space coordinate system (natural 1× points,
+origin where #80 notes started their ink, negative coordinates allowed —
+PencilKit stores them as-is). The single `HnotePageView` is a square WINDOW
+onto that space, `infiniteWindowSide` = 3 × the larger screen dimension on a
+side, zero margins/gaps and no outline/shadow, so it fills the note area edge
+to edge; `HnoteScreen` sends `pageMargin: 0, pageGap: 0` for an infinite
+canvas. The window never grows: it SLIDES. `HnotePageView.setViewport(origin:
+displayScale:)` maps canvas → page in one affine pass (`(p − origin) × scale`),
+and the ground view's `recenterInfiniteWindowIfNeeded` (every scroll frame,
+deferred while a Pencil stroke is in progress or a pinch is live) moves the
+canvas origin by the viewport's drift and `contentOffset` back by the same
+amount once the drift exceeds a sixth of the window — so there is always at
+least half a screen of drawable room past every visible edge, in all four
+directions, at any zoom. A zoom bake re-places the window around the focus
+point. Nothing about the window position is persisted: a reopened note
+starts with the viewport's top-left at the canvas origin (where #80 notes
+drew), so no migration, no local table. `canvasUnitWidth` (Letter page width
+= screen min − 32) stays the unit images are normalised against, so #80 image
+geometry keeps its size and place.
+
+The template is a `CATiledLayer`-backed `TemplateBackgroundView` with a
+`canvasOffset`/`canvasScale`, so the grid is phase-locked to canvas space and
+tiles the whole visible area at every pan/zoom; the grid pitch (28pt) folds by
+powers of two into [14, 56) on screen so a zoomed-out canvas shows a coarser
+grid rather than a mesh. Ink far from the origin stays crisp because
+PencilKit renders the drawing in window coordinates, never a huge content view.
+
+Self-test hooks on the `HnoteCanvas` plugin: `canvasRect()` (natural area
+reachable so far: every window position visited ∪ the content's extent) and
+`panBy({dx, dy})` (screen-point pan as if dragged, then let the window
+follow).
+
+### PDF export and previews
+
+`HnotePageView.exportCrop` is the content's bounding box (ink + images) plus a
+6 % page-width margin, widened to at least one page-width square; an empty
+canvas exports a Letter rect. `exportPreviewToFile` renders that crop, so the
+page preview (desktop `PagePreview`, "infinite canvas") shows the drawn
+region, not the window. `exportPagesToPdf({ tile: true })` tiles that preview
+into a 2-D grid of US-Letter pages (rows × columns, the narrower side fitted).
 
 ## Tests
 
 mobile `store.test.ts` (v4 schema, layout CHECK, manifest/hydrate layout),
 `e2e/hnotes.spec.ts` (picker labels, grid-dark thumbnails, manifest layout
 both ways, the infinite spec: switch present only at creation, no page chrome,
-template applies, tiled export), the native self-test (new "PencilKit infinite
-canvas: grid-dark template, grows with ink, tiled PDF" check) and the Go tests
+template applies, tiled export), the native self-test ("PencilKit infinite canvas: fills the viewport, extends in all four
+directions, canvas-space ink, grid-dark, tiled PDF": window ≥ viewport,
+`panBy` left/up/right/down each extends `canvasRect`, a stroke at (−900, −700)
+keeps its position across an `exportDrawingToFile` → remount round trip, the
+bounding-box preview tiles into ≥ 2 Letter pages; `coreSelfTest` checks a
+window slide shifts displayed ink without touching the base drawing) and the Go tests
 above.
 
 ## Open choices (defaults shipped)
 
 - `lined` hidden from the picker (one-line revert).
-- Vertical-only, downward growth; horizontal growth would also need a width.
+- ~~Vertical-only, downward growth~~ → Freeform-style sliding window (above).
+- Window position is not persisted (reopen at the origin); a "last viewport"
+  memory would be a local-only addition if wanted.
+- No minimap / "jump to content" affordance yet for ink far from the origin.
 - Desktop: one tall preview, not a page strip.
 
 ## Migration-number note
