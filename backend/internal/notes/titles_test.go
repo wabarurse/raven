@@ -157,3 +157,29 @@ func TestTitlesAcrossCRUDAndSync(t *testing.T) {
 		t.Fatalf("Hnote empty rename: %+v / %v", h, err)
 	}
 }
+
+// Library metadata is editable on desktop while the iPad keeps uploading full
+// drawing manifests. Neither stale true nor stale false may undo that choice.
+func TestHnoteManifestPreservesExplicitBookmarks(t *testing.T) {
+	pool := titleTestPool(t)
+	ctx := context.Background()
+	svc := hnotes.NewService(hnotes.NewRepository(pool), nil, "http://test")
+	sync := hnotes.NewSyncService(pool, svc)
+	note, err := svc.Create(ctx, body(`{"title":"Sketchbook"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bookmarked := range []bool{true, false} {
+		if _, err := svc.Update(ctx, note.ID, body(fmt.Sprintf(`{"is_pinned":%t}`, bookmarked))); err != nil {
+			t.Fatal(err)
+		}
+		_, err := sync.Push(ctx, hnotes.SyncPushRequest{Hnotes: []hnotes.SyncHnote{{ID: note.ID, Title: note.Title, IsPinned: !bookmarked, CreatedAt: note.CreatedAt, UpdatedAt: note.UpdatedAt}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := svc.GetByID(ctx, note.ID)
+		if err != nil || current.IsPinned != bookmarked {
+			t.Fatalf("bookmark overwritten by stale manifest: %+v / %v", current, err)
+		}
+	}
+}

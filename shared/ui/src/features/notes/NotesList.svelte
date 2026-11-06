@@ -8,15 +8,14 @@
   // `layout="full"` is the phone screen (mobile's Notes tab): full width, one
   // row of icon tabs (files, search, bookmarks) + "new note" + sort, and no
   // resize handle.
-  import { ArrowDownAZ, ArrowLeft, Bookmark, ChevronRight, FilePlus2, Files, Globe, RotateCcw, Search, SquarePen, Trash2, X } from '@lucide/svelte'
+  import { Bookmark, ChevronRight, Globe, RotateCcw, Trash2 } from '@lucide/svelte'
   import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
   import SyncStatus from '../../components/SyncStatus.svelte'
-  import Menu from '../../components/ui/Menu.svelte'
-  import MenuItem from '../../components/ui/MenuItem.svelte'
+  import LibraryHeader from '../../components/LibraryHeader.svelte'
+  import LibraryRow from '../../components/LibraryRow.svelte'
   import PaneResizeHandle from '../../components/ui/PaneResizeHandle.svelte'
-  import RowActions from '../../components/ui/RowActions.svelte'
   import { createNote, deleteNote, hardDeleteNote, restoreNote, updateNote, useNotes, useTrashedNotes } from '../../lib/data.svelte'
   import { readString, writeString } from '../../lib/storage'
 
@@ -35,10 +34,7 @@
     vaultName?: string
   } = $props()
 
-  type Section = 'files' | 'search' | 'bookmarks' | 'trash'
-  const SORTS = [['title', 'file name (a to z)'], ['updated', 'modified time (new to old)'], ['created', 'created time (new to old)']] as const
-
-  let section = $state<Section>('files')
+  let section = $state('files')
   let query = $state('')
   // Modified (new to old): editing a note moves it to the top, which is the
   // order that reads as "most recent first" rather than random.
@@ -81,11 +77,6 @@
     collapsed = next
   }
 
-  const TABS = [['files', Files, 'files'], ['search', Search, 'search notes'], ['bookmarks', Bookmark, 'bookmarks']] as const
-  // The desktop pane's places, as words: Trash is one of them, not a footer button.
-  const PLACES = [['files', 'notes'], ['bookmarks', 'bookmarks'], ['trash', 'trash']] as const
-  const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-
   /** Split a snippet around the search term so the match can be emphasised. */
   function highlight(text: string, term: string): { text: string; match: boolean }[] {
     const needle = term.trim().replace(/^"|"$/g, '')
@@ -101,29 +92,26 @@
     if (at < text.length) parts.push({ text: text.slice(at), match: false })
     return parts
   }
-  let searchInput: HTMLInputElement | undefined = $state()
-  $effect(() => { searchInput?.focus() })
 </script>
 
 {#snippet row(result: Result)}
   {@const note = byId.get(result.note.id)!}
-  <div class="knowledge-file-row {selectedNoteId === note.id ? 'is-selected' : ''}" style="padding-left: 12px">
-    <button type="button" class="knowledge-file-name" title={note.title} onclick={() => section !== 'trash' && onselect(note.id, section === 'search' ? result.offset : undefined)}>
-      {#if note.isBookmarked}<Bookmark size={11} fill="currentColor" />{/if}<span>{note.title}</span>
-      {#if section === 'search' && query}<small>{#each highlight(result.excerpt, query) as part, i (i)}{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</small>{/if}
-    </button>
-    {#if note.isPublic}<span class="knowledge-file-public" role="img" aria-label="public" title="public"><Globe size={12} aria-hidden="true" /></span>{/if}
-    {#if layout === 'full' && section !== 'trash'}<span class="knowledge-file-meta">{shortDate(note.updatedAt)}</span>{/if}
-    {#if section === 'trash'}
-      <button type="button" aria-label={'restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
-      <button type="button" aria-label={'delete forever ' + note.title} class="knowledge-icon" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={14} /></button>
-    {:else}
-      <RowActions name={note.title} actions={[
-        { label: note.isBookmarked ? 'remove bookmark' : 'bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
-        { label: 'move to trash', icon: Trash2, destructive: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
-      ]} />
-    {/if}
-  </div>
+  <LibraryRow title={note.title} selected={selectedNoteId === note.id} bookmarked={note.isBookmarked}
+    date={layout === 'full' && section !== 'trash' ? note.updatedAt : undefined}
+    onselect={() => section !== 'trash' && onselect(note.id, section === 'search' ? result.offset : undefined)}
+    actions={section === 'trash' ? [] : [
+      { label: note.isBookmarked ? 'remove bookmark' : 'bookmark', icon: Bookmark, onselect: () => updateNote.mutate(note.id, { is_bookmarked: !note.isBookmarked }) },
+      { label: 'move to trash', icon: Trash2, destructive: true, separatorBefore: true, onselect: () => { if (note.id === selectedNoteId) onselect(''); deleteNote.mutate(note.id) } },
+    ]}>
+    {#if section === 'search' && query}<small>{#each highlight(result.excerpt, query) as part, i (i)}{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</small>{/if}
+    {#snippet trailing()}
+      {#if note.isPublic}<span class="knowledge-file-public" role="img" aria-label="public" title="public"><Globe size={12} aria-hidden="true" /></span>{/if}
+      {#if section === 'trash'}
+        <button type="button" aria-label={'restore ' + note.title} class="knowledge-icon" onclick={() => restoreNote.mutate(note.id)}><RotateCcw size={14} /></button>
+        <button type="button" aria-label={'delete forever ' + note.title} class="knowledge-icon" onclick={() => hardDeleteNote.mutate(note.id)}><Trash2 size={14} /></button>
+      {/if}
+    {/snippet}
+  </LibraryRow>
 {/snippet}
 
 {#snippet dateGroups()}
@@ -140,54 +128,9 @@
 
 <aside class="knowledge-files" class:is-full={layout === 'full'} aria-label="note files" style={layout === 'full' ? undefined : `width: ${width}px`}>
   {#if layout === 'pane'}<PaneResizeHandle label="resize file explorer" value={width} onchange={(next) => { width = next; writeString('twozero.notes.filesWidth', String(next)) }} />{/if}
-  {#if layout === 'full'}
-    <div class="knowledge-file-tabs">
-      <span class="knowledge-pane-title mobile-pane-title">{section === 'trash' ? 'trash' : section === 'bookmarks' ? 'bookmarks' : section === 'search' ? 'search' : 'notes'}</span>
-      {#if section === 'trash'}
-        <button type="button" class="knowledge-icon" aria-label="back to files" onclick={() => (section = 'files')}><ArrowLeft size={17} /></button>
-      {:else}
-        {#each TABS as [id, Icon, label] (id)}
-          <button type="button" class="knowledge-icon" aria-label={label} title={label} aria-pressed={section === id} onclick={() => (section = id)}><Icon size={17} /></button>
-        {/each}
-      {/if}
-      <span class="knowledge-tab-space"></span>
-      {#if section === 'files'}
-      <button type="button" class="knowledge-icon" aria-label={'trash (' + (trashed.data?.length ?? 0) + ')'} title="trash" onclick={() => (section = 'trash')}><Trash2 size={17} /></button>
-      <button type="button" class="knowledge-icon" aria-label="+ new" title="new note" disabled={createNote.pending} onclick={newNote}><FilePlus2 size={17} /></button>
-      <Menu label="change sort order" class="knowledge-icon" contentClass="knowledge-sort-menu">
-        {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
-        {#each SORTS as [value, label] (value)}
-          <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
-        {/each}
-      </Menu>
-      {/if}
-    </div>
-  {:else}
-  <div class="knowledge-file-strip" data-tauri-drag-region>
-    <button type="button" class="knowledge-icon" aria-label="+ new" title="new note" disabled={createNote.pending} onclick={newNote}><SquarePen size={17} /></button>
-  </div>
-  <div class="knowledge-file-places" role="tablist" aria-label="show">
-    {#each PLACES as [id, label] (id)}
-      <button type="button" role="tab" aria-selected={section === id} onclick={() => (section = id)}>{label}</button>
-    {/each}
-    <span class="knowledge-tab-space"></span>
-    <Menu label="change sort order" class="knowledge-icon">
-      {#snippet trigger()}<ArrowDownAZ size={17} />{/snippet}
-      {#each SORTS as [value, label] (value)}
-        <MenuItem onselect={() => { sort = value; writeString('twozero.notes.sort', value) }}>{sort === value ? '✓ ' : ''}{label}</MenuItem>
-      {/each}
-    </Menu>
-  </div>
-  {/if}
-  {#if section === 'search'}
-    <div class="knowledge-search">
-      <Search size={15} />
-      <input bind:this={searchInput} aria-label="search notes" placeholder="search notes" bind:value={query}
-        type="search" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search" />
-      {#if query}<button type="button" class="knowledge-search-clear" aria-label="clear search" onclick={() => { query = ''; searchInput?.focus() }}><X size={14} /></button>{/if}
-    </div>
-  {/if}
-  {#if layout === 'full' && (section === 'bookmarks' || section === 'trash')}<div class="knowledge-section-label">{section === 'trash' ? 'trash' : 'bookmarks'}</div>{/if}
+  <LibraryHeader label="notes" searchLabel="search notes" {layout} bind:section bind:query bind:sort
+    oncreate={newNote} creating={createNote.pending} trashCount={trashed.data?.length ?? 0}
+    onsort={(value) => writeString('twozero.notes.sort', value)} />
   <div class="knowledge-file-scroll">
     {#if grouped}{@render dateGroups()}{:else}{#each visible as result (result.note.id)}{@render row(result)}{/each}{/if}
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'no notes match that search.' : 'type to search your notes.') : section === 'bookmarks' ? 'bookmark a note to see it here.' : section === 'trash' ? 'nothing in trash.' : 'no notes yet. tap + to write one.'}</p>{/if}

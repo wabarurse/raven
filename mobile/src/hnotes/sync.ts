@@ -157,7 +157,11 @@ let pushing: Promise<SyncResult> | null = null
 
 /** Single-flight push; concurrent callers share the running attempt. */
 export function push(baseUrl: string): Promise<SyncResult> {
-  return (pushing ??= doPush(baseUrl).finally(() => { pushing = null }))
+  return (pushing ??= (async () => {
+    const result = await doPush(baseUrl)
+    await syncBookmarks(baseUrl)
+    return result
+  })().finally(() => { pushing = null }))
 }
 
 export function isPushing(): boolean {
@@ -170,7 +174,8 @@ export async function countPendingChanges(): Promise<number> {
       (SELECT COUNT(*) FROM hnotes WHERE dirty = 1)
       + (SELECT COUNT(*) FROM hnote_pages WHERE dirty = 1 OR drawing_dirty = 1 OR background_dirty = 1)
       + (SELECT COUNT(*) FROM hnote_page_images WHERE dirty = 1 OR image_dirty = 1)
-      + (SELECT COUNT(*) FROM tombstones) AS n`,
+      + (SELECT COUNT(*) FROM tombstones)
+      + (SELECT COUNT(*) FROM hnote_bookmarks) AS n`,
   )
   return Number(row?.n ?? 0)
 }
@@ -248,22 +253,31 @@ async function doPush(baseUrl: string): Promise<SyncResult> {
   return { pushed: true, serverTime: response.serverTime }
 }
 
+/** Explicit metadata writes win over stale ink manifests. Offline changes stay
+ * in the outbox; a pull never overwrites a bookmark edited during the request. */
+async function syncBookmarks(baseUrl: string): Promise<void> {
+  const { sql } = hnoteStore()
+  const pending = await sql.all<{ hnote_id: string; value: number; revision: number }>('SELECT * FROM hnote_bookmarks')
+  for (const row of pending) {
+    await apiFetch(baseUrl, `/api/hnotes/${row.hnote_id}`, { method: 'PATCH', body: JSON.stringify({ is_pinned: Number(row.value) === 1 }) })
+    await sql.run('DELETE FROM hnote_bookmarks WHERE hnote_id = ? AND revision = ?', [row.hnote_id, row.revision])
+  }
+  const remote = await apiFetch<{ id: string; isPinned: boolean }[]>(baseUrl, '/api/hnotes')
+  await sql.tx(async (tx) => {
+    for (const h of remote) await tx.run(
+      'UPDATE hnotes SET is_pinned = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM hnote_bookmarks WHERE hnote_id = ?)',
+      [h.isPinned ? 1 : 0, h.id, h.id])
+  })
+}
+
 // ── schedule ───────────────────────────────────────────────────────────────
 //
 // Deliberately without background tasks: every edit is already durable
 // on-device, so the server mirror only needs to catch up when the app is used:
 //  - after every local write: a debounced push (data.svelte.ts, hnoteSync);
-//  - on foreground: hydrate if never hydrated, then push if anything is
-//    pending or the last successful push is older than PUSH_INTERVAL_MS;
+//  - on foreground: hydrate if never hydrated, push pending ink and pull bookmarks;
 //  - on background: fire-and-forget push (iOS may kill it mid-flight —
 //    harmless, the protocol is idempotent and the foreground rule catches up).
-
-export const PUSH_INTERVAL_MS = 24 * 60 * 60 * 1000
-
-async function pushIsDue(): Promise<boolean> {
-  const last = await lastPushAt()
-  return !last || Date.now() - new Date(last).getTime() > PUSH_INTERVAL_MS
-}
 
 /** Run one lifecycle step; `onHydrated` fires when a pass actually pulled server data. */
 export async function onAppState(active: boolean, baseUrl: string, onHydrated?: () => void): Promise<void> {
@@ -272,7 +286,8 @@ export async function onAppState(active: boolean, baseUrl: string, onHydrated?: 
       const wasHydrated = await isHydrated()
       const hydrated = await hydrate(baseUrl)
       if (hydrated && !wasHydrated) onHydrated?.()
-      if ((await countPendingChanges()) > 0 || (await pushIsDue())) await push(baseUrl)
+      await push(baseUrl) // includes bookmark pulls even when this device has no ink edits
+      onHydrated?.()
     } else {
       await push(baseUrl)
     }
