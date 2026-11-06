@@ -27,6 +27,8 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "exportPagesToPdf", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "contentSize", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "drawStroke", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "canvasRect", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "panBy", returnType: CAPPluginReturnPromise),
   ]
 
   private var ground: TwozeroHnoteGroundView?
@@ -179,13 +181,29 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     withGround(call) { $0.redo(pageId: pageId, promise: self.promise(call)) }
   }
 
-  /// The document's laid-out size (points × live zoom) — the self-test watches
-  /// an infinite canvas grow through this.
+  /// The document's laid-out size (points × live zoom) — the self-test checks
+  /// an infinite canvas at least fills the viewport through this.
   @objc func contentSize(_ call: CAPPluginCall) {
     withGround(call) { view in
       let size = view.currentContentSize()
       call.resolve(["width": Double(size.width), "height": Double(size.height)])
     }
+  }
+
+  /// The natural canvas area reachable so far (x/y/width/height; negative x/y
+  /// once the user has panned left/up) — the self-test watches an infinite
+  /// canvas extend in all four directions through this.
+  @objc func canvasRect(_ call: CAPPluginCall) {
+    withGround(call) { view in
+      let rect = view.currentCanvasRect()
+      call.resolve(["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)])
+    }
+  }
+
+  /// Pans the viewport by screen points as if the user had dragged (self-test).
+  @objc func panBy(_ call: CAPPluginCall) {
+    let dx = CGFloat(call.getDouble("dx") ?? 0), dy = CGFloat(call.getDouble("dy") ?? 0)
+    withGround(call) { $0.panBy(dx: dx, dy: dy, promise: self.promise(call)) }
   }
 
   /// Appends a pen stroke through natural page points, as if drawn (self-test).
@@ -272,15 +290,25 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
               let image = UIImage(data: data), image.size.width > 0, image.size.height > 0
             else { context.beginPage(); continue } // blank page
             if page.tile {
-              // Fit the width; every Letter-height strip gets its own page. The
-              // image is drawn shifted up by the strip offset and the page's
-              // own media box clips the rest.
-              let scale = pageBounds.width / image.size.width
-              let drawHeight = image.size.height * scale
-              let count = max(1, Int(ceil(drawHeight / pageBounds.height - 0.001)))
-              for strip in 0..<count {
-                context.beginPage()
-                image.draw(in: CGRect(x: 0, y: -CGFloat(strip) * pageBounds.height, width: pageBounds.width, height: drawHeight))
+              // The preview is the canvas's content bounding box. Fit its
+              // narrower side to the page (a tall canvas fits the width and cuts
+              // into Letter-height rows, a wide one fits the height and cuts into
+              // Letter-width columns) and give every tile of the resulting grid
+              // its own page, row-major. Each tile draws the whole image shifted
+              // so its slice lands on the page; the media box clips the rest.
+              let tall = image.size.height / image.size.width >= pageBounds.height / pageBounds.width
+              let scale = tall ? pageBounds.width / image.size.width : pageBounds.height / image.size.height
+              let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+              let columns = max(1, Int(ceil(drawSize.width / pageBounds.width - 0.001)))
+              let rows = max(1, Int(ceil(drawSize.height / pageBounds.height - 0.001)))
+              for row in 0..<rows {
+                for column in 0..<columns {
+                  context.beginPage()
+                  image.draw(in: CGRect(
+                    x: -CGFloat(column) * pageBounds.width, y: -CGFloat(row) * pageBounds.height,
+                    width: drawSize.width, height: drawSize.height
+                  ))
+                }
               }
               continue
             }

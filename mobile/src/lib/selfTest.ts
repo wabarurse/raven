@@ -103,26 +103,50 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
       await hnoteStore().sql.run("DELETE FROM tombstones WHERE id = ?", [hnote.id])
     }
   })
-  await check('PencilKit infinite canvas: grid-dark template, grows with ink, tiled PDF', async () => {
+  await check('PencilKit infinite canvas: fills the viewport, extends in all four directions, canvas-space ink, grid-dark, tiled PDF', async () => {
     const hnote = await repo.createHnote({ title: 'Self-test infinite', layout: 'infinite' })
+    const drawingPath = cacheUrl('self-test-infinite-drawing.drawing')
     try {
       expect(hnote.layout === 'infinite', 'layout ' + hnote.layout)
       const page = await repo.createPage(hnote.id, undefined, 'grid-dark')
       const rect = { x: 0, y: 0, width: 320, height: 400 }
-      await canvas.mount({ rect, layout: 'infinite', pageMargin: 16, pageGap: 24, pageAspectRatio: 8.5 / 11, pages: [{ id: page.id, drawingUrl: '', backgroundUrl: '', template: 'grid-dark', images: [] }], tool: 'pen', color: '#ffffff', strokeWidth: 5 })
+      const mountProps = { rect, layout: 'infinite' as const, pageMargin: 0, pageGap: 0, pageAspectRatio: 8.5 / 11, tool: 'pen' as const, color: '#ffffff', strokeWidth: 5 }
+      await canvas.mount({ ...mountProps, pages: [{ id: page.id, drawingUrl: '', backgroundUrl: '', template: 'grid-dark', images: [] }] })
       await new Promise((r) => setTimeout(r, 500))
-      const before = await canvas.contentSize()
-      expect(before.height > 0, 'no content size')
-      // Ink near the bottom of the one Letter-sized canvas must grow it downward.
-      const pageWidth = Math.min(screen.width, screen.height) - 32
-      const bottom = pageWidth / (8.5 / 11) - 10
-      await canvas.drawStroke({ pageId: page.id, points: [{ x: 20, y: bottom }, { x: pageWidth - 20, y: bottom }] })
+      // The canvas window fills the whole note area (no margins, no page gap)…
+      const size = await canvas.contentSize()
+      expect(size.width >= rect.width && size.height >= rect.height, `window ${size.width}×${size.height} smaller than viewport`)
+      // …and starts with the viewport's top-left at the canvas origin, already reaching past every edge.
+      const before = await canvas.canvasRect()
+      expect(before.x <= 0 && before.y <= 0 && before.x + before.width >= rect.width && before.y + before.height >= rect.height, `initial reach ${JSON.stringify(before)}`)
+      // Panning each way slides the window: the reachable canvas extends in that direction, with no edge.
+      const travel = Math.max(screen.width, screen.height) * 2
+      await canvas.panBy({ dx: -travel, dy: 0 })
+      const left = await canvas.canvasRect()
+      expect(left.x < before.x - travel / 2, `did not extend left: ${before.x} → ${left.x}`)
+      await canvas.panBy({ dx: 0, dy: -travel })
+      const up = await canvas.canvasRect()
+      expect(up.y < before.y - travel / 2, `did not extend up: ${before.y} → ${up.y}`)
+      await canvas.panBy({ dx: 2 * travel, dy: 0 })
+      const right = await canvas.canvasRect()
+      expect(right.x + right.width > before.x + before.width + travel / 2, 'did not extend right')
+      await canvas.panBy({ dx: 0, dy: 2 * travel })
+      const down = await canvas.canvasRect()
+      expect(down.y + down.height > before.y + before.height + travel / 2, 'did not extend down')
+      // Ink lives in one canvas-space coordinate system, negative coordinates
+      // included: a stroke far up-left of the origin survives a save/reload.
+      await canvas.drawStroke({ pageId: page.id, points: [{ x: -900, y: -700 }, { x: -600, y: -700 }] })
+      await canvas.drawStroke({ pageId: page.id, points: [{ x: 20, y: 20 }, { x: 300, y: 20 }] })
       await new Promise((r) => setTimeout(r, 300))
-      const after = await canvas.contentSize()
-      expect(after.height > before.height + 100, `did not grow: ${before.height} → ${after.height}`)
-      expect(Math.abs(after.width - before.width) < 1, `width changed: ${before.width} → ${after.width}`)
-      // The tall preview must tile into more than one Letter page, and the
-      // dark grid template must render as a dark (not white) image.
+      await canvas.exportDrawingToFile({ pageId: page.id, path: drawingPath })
+      await canvas.unmount()
+      await canvas.mount({ ...mountProps, pages: [{ id: page.id, drawingUrl: drawingPath, backgroundUrl: '', template: 'grid-dark', images: [] }] })
+      await new Promise((r) => setTimeout(r, 700))
+      const reloaded = await canvas.canvasRect()
+      expect(reloaded.x <= -900 && reloaded.y <= -700, `reloaded ink lost its canvas position: ${JSON.stringify(reloaded)}`)
+      // The preview is the content's bounding box (both strokes, ~1200pt wide), not
+      // the window: the tiled PDF cuts it into more than one Letter page, and the
+      // dark grid template renders as a dark (not white) image.
       const preview = cacheUrl('self-test-infinite-preview.png')
       await canvas.exportPreviewToFile({ pageId: page.id, scale: 1, path: preview })
       const png = await fetch(webUrl(preview))
@@ -133,9 +157,10 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
       await native.fileRemove({ url: pdf.url })
       await native.fileRemove({ url: cacheUrl('self-test-infinite-pages') })
       await native.fileRemove({ url: preview })
-      return `${Math.round(before.height)} → ${Math.round(after.height)}pt, ${composed.pageCount} pdf pages`
+      return `reach ${Math.round(down.width)}×${Math.round(down.height)}pt from (${Math.round(down.x)}, ${Math.round(down.y)}), ${composed.pageCount} pdf pages`
     } finally {
       await canvas.unmount().catch(() => {})
+      await native.fileRemove({ url: drawingPath }).catch(() => {})
       await repo.deleteHnote(hnote.id)
       await hnoteStore().sql.run("DELETE FROM tombstones WHERE id = ?", [hnote.id])
     }

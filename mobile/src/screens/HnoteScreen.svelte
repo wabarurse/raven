@@ -1,9 +1,11 @@
 <script lang="ts">
   // Native PencilKit canvas with page controls beside the title and direct
   // media/export actions beside the writing tools. Saves locally, then syncs.
-  // An "infinite" notebook (layout fixed at creation) is one page whose canvas
-  // grows as you write: no page indicator, page manager, pull-to-add or PDF
-  // import; "canvas template" beside the title styles that whole canvas.
+  // An "infinite" notebook (layout fixed at creation) is one Freeform-style
+  // boundless canvas: it fills the whole note area (no page margins/gaps — the
+  // native view slides a window over canvas space as you pan or zoom in any
+  // direction), so no page indicator, page manager, pull-to-add or PDF import;
+  // "canvas template" beside the title styles that whole canvas.
   import { onDestroy, onMount, tick } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
   import { ChevronLeft, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
@@ -103,7 +105,7 @@
     if (!host || !pages.isSuccess || !hnote.isSuccess) return
     if (!mounted) {
       mounted = true
-      canvasReady = canvas.mount(plain({ rect: rect(), ...props, layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
+      canvasReady = canvas.mount(plain({ rect: rect(), ...props, layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
     } else canvasReady = canvasReady.then(() => canvas.update(plain(props)))
     // Ink, template and media must all reach desktop through a fresh composite.
     for (const page of groundPages) {

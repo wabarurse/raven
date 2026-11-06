@@ -15,8 +15,9 @@
   const pages = useHnotePages(() => id)
   const sortedPages = $derived([...(pages.data ?? [])].sort((a, b) => a.position - b.position))
   const title = $derived(hnote.data?.title ?? (hnotes.data ?? []).find((h) => h.id === id)?.title ?? 'untitled')
-  // An infinite note is one tall canvas; its single preview renders at natural
-  // height (the img rule caps width only), and the footer says what it is.
+  // An infinite note is one boundless canvas; its single preview is the drawn
+  // region's bounding box (any aspect — the img rule caps width only, so a tall
+  // or wide canvas shows whole), and the footer says what it is.
   const infinite = $derived((hnote.data ?? (hnotes.data ?? []).find((h) => h.id === id))?.layout === 'infinite')
   let linking = $state(false)
 </script>

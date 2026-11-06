@@ -41,28 +41,60 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   var minZoom: CGFloat = 0.5 { didSet { updateZoomBounds() } }
   var maxZoom: CGFloat = 5.0 { didSet { updateZoomBounds() } }
 
-  /// "pages" (default) stacks US-Letter pages; "infinite" treats the single
-  /// page as one canvas that grows DOWNWARD as ink or images approach its
-  /// bottom (`growInfiniteCanvasIfNeeded`). Fixed per notebook at creation —
-  /// the web side never flips it on a mounted view.
+  /// "pages" (default) stacks US-Letter pages; "infinite" is a Freeform-style
+  /// boundless canvas (see "Infinite canvas" below). Fixed per notebook at
+  /// creation — the web side never flips it on a mounted view.
   var layout: String = "pages" {
     didSet {
       guard layout != oldValue else { return }
-      for pageView in pageViews.values { pageView.imageUnitIsSquare = isInfinite }
+      for pageView in pageViews.values { configureLayoutMode(pageView) }
       rebuildPageConstraints()
-      growInfiniteCanvasIfNeeded()
+      syncInfiniteWindow()
     }
   }
   var isInfinite: Bool { layout == "infinite" }
-  /// Infinite canvas height in multiples of the page WIDTH (so it is zoom- and
-  /// rotation-independent like every other page metric). Starts as one Letter
-  /// page and only ever grows, in half-Letter steps.
-  private var infiniteHeightInWidths: CGFloat = 11 / 8.5
-  /// How close (in natural points, relative to the Letter height) content may
-  /// get to the bottom before the canvas grows: a quarter page of room.
-  private let infiniteGrowMarginFraction: CGFloat = 0.25
-  /// Page height ÷ page width for the current layout.
-  private var pageHeightMultiplier: CGFloat { isInfinite ? infiniteHeightInWidths : 1 / pageAspectRatio }
+  /// Page height ÷ page width for the current layout (an infinite window is square).
+  private var pageHeightMultiplier: CGFloat { isInfinite ? 1 : 1 / pageAspectRatio }
+
+  // MARK: Infinite canvas
+  //
+  // Apple Freeform model: the drawing lives in one boundless canvas space
+  // (`HnotePageView.canvasOrigin` — natural points, negative allowed, persisted
+  // as-is), and the single page view is a square WINDOW onto it, `infiniteWindowSide`
+  // laid-out points on a side (three screens, so a viewport at any zoom fits with
+  // room to spare) with zero margins/gaps and no page chrome — it fills the note
+  // area edge to edge in every direction. The window never grows; instead it
+  // SLIDES: whenever the viewport drifts more than a sixth of the window from its
+  // centre (`recenterInfiniteWindowIfNeeded`, per scroll frame), the window's
+  // canvas origin moves by that drift and `contentOffset` moves back by the same
+  // amount, so nothing on screen moves and there is never a reachable edge. A zoom
+  // bake re-places the window around the focal point the same way. The page's
+  // template and image layers are anchored to canvas space, so they stay put too.
+
+  /// Laid-out side of the window: constant across zoom (the natural area it
+  /// covers is side ÷ `committedZoom`) and rotation.
+  private var infiniteWindowSide: CGFloat {
+    let s = UIScreen.main.bounds
+    return 3 * max(s.width, s.height)
+  }
+  /// Canvas-space (natural) point at the window's top-left.
+  private var infiniteOrigin: CGPoint = .zero
+  /// Union of every window position so far plus the content: the canvas area
+  /// made reachable, in natural points. What `canvasRect()` reports (self-test).
+  private var infiniteReach: CGRect = .null
+  /// Reentrancy guard for the window slide's own `contentOffset` write.
+  private var isSlidingWindow = false
+  /// Set once the window has been placed for the first time (so a later layout
+  /// pass before any user motion can re-place it, e.g. on rotation, but a
+  /// content load never yanks the viewport).
+  private var infiniteWindowPlaced = false
+  private var infinitePage: HnotePageView? { orderedPageIds.first.flatMap { pageViews[$0] } }
+  /// The natural width an infinite canvas normalises image geometry against —
+  /// the Letter-page width #80 shipped (screen min − 2 × its 16pt page margin),
+  /// so images on existing infinite notes keep their size and place. A fixed
+  /// constant, NOT `pageMargin`: the web side now sends 0 margins for an
+  /// infinite canvas because there is no page chrome to inset.
+  private var infiniteUnitWidth: CGFloat { stableContentWidth - 2 * 16 }
 
   /// Fixed base content width = the screen's SMALLER dimension, so the page is
   /// the SAME width in portrait and landscape. The page must NOT resize on
@@ -495,9 +527,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // uniform `committedZoom`× of its natural layout (pages, margins, gaps all
     // multiplied together). Uniformity is what makes zoom-focal preservation in
     // `bakeZoomIntoLayout` exact — a fixed gap while pages grew would break it.
-    let margin = pageMargin * committedZoom
+    // An infinite window has no margins or gaps at all: it IS the note area.
+    let margin = isInfinite ? 0 : pageMargin * committedZoom
     var previousBottomAnchor = contentView.topAnchor
-    var topGap = pageGap * committedZoom / 2
+    var topGap = isInfinite ? 0 : pageGap * committedZoom / 2
 
     for id in orderedPageIds {
       guard let pageView = pageViews[id] else { continue }
@@ -507,12 +540,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       let height = pageView.heightAnchor.constraint(equalTo: pageView.widthAnchor, multiplier: pageHeightMultiplier)
       pageConstraints.append(contentsOf: [leading, trailing, top, height])
       previousBottomAnchor = pageView.bottomAnchor
-      topGap = pageGap * committedZoom
+      topGap = isInfinite ? 0 : pageGap * committedZoom
     }
 
     if let lastId = orderedPageIds.last, let lastPageView = pageViews[lastId] {
       pageConstraints.append(
-        contentView.bottomAnchor.constraint(equalTo: lastPageView.bottomAnchor, constant: pageGap * committedZoom / 2)
+        contentView.bottomAnchor.constraint(equalTo: lastPageView.bottomAnchor, constant: isInfinite ? 0 : pageGap * committedZoom / 2)
       )
     } else {
       pageConstraints.append(
@@ -535,8 +568,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     contentWidthConstraint?.isActive = false
     // Stable base (screen min, rotation-invariant) × baked zoom — NOT the live
     // `bounds.width`, which swaps on rotation and would clip absolute-coord ink.
+    // An infinite window keeps a constant laid-out side; zoom changes the
+    // natural area it covers instead (see "Infinite canvas").
     let constraint = contentView.widthAnchor.constraint(
-      equalToConstant: stableContentWidth * committedZoom
+      equalToConstant: isInfinite ? infiniteWindowSide : stableContentWidth * committedZoom
     )
     constraint.isActive = true
     contentWidthConstraint = constraint
@@ -564,7 +599,16 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// `committedZoom` actually changes (bake) or a page is (re)created — the
   /// per-page rescale is not something to run every pinch frame.
   private func pushDisplayScaleToPages() {
-    for pageView in pageViews.values { pageView.setDisplayScale(committedZoom) }
+    for pageView in pageViews.values {
+      if isInfinite { pageView.setViewport(origin: infiniteOrigin, displayScale: committedZoom) }
+      else { pageView.setDisplayScale(committedZoom) }
+    }
+  }
+
+  /// Per-page layout-mode flags (set on creation and when `layout` arrives).
+  private func configureLayoutMode(_ pageView: HnotePageView) {
+    pageView.canvasUnitWidth = isInfinite ? infiniteUnitWidth : 0
+    pageView.imageUnitIsSquare = isInfinite
   }
 
   /// The document's content size *as Auto Layout will eventually resolve it*,
@@ -587,6 +631,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard !orderedPageIds.isEmpty else {
       return CGSize(width: stableContentWidth * committedZoom * liveZoom, height: bounds.height * liveZoom)
     }
+    if isInfinite { return CGSize(width: infiniteWindowSide * liveZoom, height: infiniteWindowSide * liveZoom) }
     let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom
     let pageHeight = pageWidth * pageHeightMultiplier
     let totalHeight = CGFloat(orderedPageIds.count) * (pageHeight + pageGap * committedZoom)
@@ -603,6 +648,19 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // UIKit owns offset/insets throughout a pinch, drag and its native bounce.
     // A bridge-driven layout pass must not recenter underneath that movement.
     if !isBakingZoom && (hasNativeMotion || isSettlingOffset) { return }
+    if isInfinite {
+      // The window is always larger than the viewport: no centering insets.
+      // Until the user moves, place the window so the viewport's top-left is the
+      // canvas origin (where #80 notes started their ink); after that the user's
+      // gesture owns the offset and the window follows it by sliding.
+      if scrollView.contentInset != .zero { scrollView.contentInset = .zero }
+      if !hasUserScrolledOrZoomed || !infiniteWindowPlaced {
+        placeInfiniteWindow(viewportCenterNatural: CGPoint(
+          x: scrollView.bounds.width / 2 / committedZoom, y: scrollView.bounds.height / 2 / committedZoom
+        ))
+      }
+      return
+    }
     let size = expectedContentSize()
     let horizontalInset = max((scrollView.bounds.width - size.width) / 2, 0)
     let verticalInset = max((scrollView.bounds.height - size.height) / 2, 0)
@@ -778,6 +836,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     let screenCenterInScroll = CGPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY)
     let focusInContent = scrollView.convert(screenCenterInScroll, to: contentView)
     let scaledFocus = CGPoint(x: focusInContent.x * appliedFactor, y: focusInContent.y * appliedFactor)
+    // Infinite canvas: the same point in canvas space, to re-place the window around.
+    let focusNatural = CGPoint(x: infiniteOrigin.x + focusInContent.x / committedZoom, y: infiniteOrigin.y + focusInContent.y / committedZoom)
 
     // Freeze the current on-screen appearance and lay it over the scroll view
     // BEFORE the swap. `afterScreenUpdates: false` captures what's already
@@ -823,17 +883,25 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       // `scaledFocus − halfViewport` (the visible half-size — NOT the bounds
       // center, which double-counts the old contentOffset and flings the page).
       updateContentInsetForCentering()
-      seamlessTarget = CGPoint(
-        x: scaledFocus.x - scrollView.bounds.width / 2,
-        y: scaledFocus.y - scrollView.bounds.height / 2
-      )
-      // Hold the EXACT focal-preserving position for now (even if it's past a valid
-      // edge), so the ink stays precisely where the pinch left it and the frozen
-      // cover stays pixel-aligned for the sharpen. If it's out of range we spring to
-      // the valid rest below instead of clamping instantly — an instant clamp is what
-      // made zooming near an edge "not zoom into the right area" (the focal point got
-      // yanked away on release). A centered zoom needs no subsequent movement.
-      scrollView.contentOffset = seamlessTarget
+      if isInfinite {
+        // The window keeps its laid-out size; re-place it (origin + offset + the
+        // page's drawing transform, in one pass) so the focal point is at the
+        // window's centre and still under the viewport's centre. Never out of range.
+        placeInfiniteWindow(viewportCenterNatural: focusNatural)
+        seamlessTarget = scrollView.contentOffset
+      } else {
+        seamlessTarget = CGPoint(
+          x: scaledFocus.x - scrollView.bounds.width / 2,
+          y: scaledFocus.y - scrollView.bounds.height / 2
+        )
+        // Hold the EXACT focal-preserving position for now (even if it's past a valid
+        // edge), so the ink stays precisely where the pinch left it and the frozen
+        // cover stays pixel-aligned for the sharpen. If it's out of range we spring to
+        // the valid rest below instead of clamping instantly — an instant clamp is what
+        // made zooming near an edge "not zoom into the right area" (the focal point got
+        // yanked away on release). A centered zoom needs no subsequent movement.
+        scrollView.contentOffset = seamlessTarget
+      }
       // Now that the pages are physically enlarged, scale each drawing's
       // coordinates by the same factor so the ink fills the bigger page (crisp,
       // correct size) instead of staying fixed-size and shrinking.
@@ -882,7 +950,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   public func scrollViewDidScroll(_ scrollView: UIScrollView) {
     // Skip the reentrant callback fired by the bake's own `contentOffset` write —
     // it would read half-updated geometry and could flash the pull-to-add UI.
-    guard !isBakingZoom else { return }
+    guard !isBakingZoom, !isSlidingWindow else { return }
+    recenterInfiniteWindowIfNeeded()
     // Keep the frozen cover locked to the page. The content can still be moving here
     // from sources `scrollViewWillBeginDragging` never sees — deceleration and
     // rubber-band bounce left over from the pan half of a two-finger gesture (that
@@ -907,6 +976,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   private func updateActivePageIfNeeded() {
     guard !orderedPageIds.isEmpty, bounds.width > 0 else { return }
+    if isInfinite {
+      guard activePageIndex != 0 else { return }
+      activePageIndex = 0
+      onActivePageChange(["pageId": orderedPageIds[0], "index": 0])
+      return
+    }
     // Page metrics in laid-out (committedZoom-baked) coordinates — dividing
     // contentOffset by the LIVE `scrollView.zoomScale` below lands us in that
     // same space.
@@ -1019,14 +1094,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setTool(currentTool)
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
-        pageView.imageUnitIsSquare = isInfinite
+        configureLayoutMode(pageView)
         pageView.onImagesRestored = { [weak self] images in self?.onImagesRestored(["pageId": page.id, "images": images]) }
         pageView.onHistoryChanged = { [weak self] undo, redo in self?.onHistoryChanged(["pageId": page.id, "canUndo": undo, "canRedo": redo]) }
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
         }
         pageView.onContentExtentChanged = { [weak self] in
-          self?.growInfiniteCanvasIfNeeded()
+          self?.syncInfiniteWindow()
         }
         pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged([
@@ -1082,36 +1157,106 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     pushLiveZoomToPages()
   }
 
-  // MARK: - Infinite canvas growth
+  // MARK: - Infinite canvas window
 
-  /// Grows the infinite canvas (never shrinks it) so the lowest ink/image
-  /// always has `infiniteGrowMarginFraction` of a Letter page of room below
-  /// it, in half-Letter steps. Natural (1×) units throughout: the page view
-  /// reports its content extent divided by `displayScale`, and the height is
-  /// stored relative to the page width, so the result is zoom-independent.
-  /// Runs on every user stroke, on drawing load and on image moves; a no-op
-  /// for paged notebooks.
-  private func growInfiniteCanvasIfNeeded() {
-    guard isInfinite, let id = orderedPageIds.first, let pageView = pageViews[id] else { return }
-    let naturalWidth = stableContentWidth - pageMargin * 2
-    guard naturalWidth > 0 else { return }
-    let letterHeight = naturalWidth / pageAspectRatio
-    let step = letterHeight / 2
-    let needed = pageView.contentExtentNaturalMaxY + letterHeight * infiniteGrowMarginFraction
-    let current = naturalWidth * infiniteHeightInWidths
-    guard needed > current else { return }
-    let grown = ceil(needed / step) * step
-    infiniteHeightInWidths = max(infiniteHeightInWidths, grown / naturalWidth)
-    rebuildPageConstraints()
-    // Keep the grown template visible without waiting for the next pass.
-    setNeedsLayout()
+  /// Places the window so `viewportCenterNatural` (a canvas point) sits at the
+  /// window's centre AND under the viewport's centre, in one instantaneous
+  /// change (no animation, nothing visibly moves when called from a slide/bake).
+  /// `scrollView.zoomScale` must be 1 (it is, outside a live pinch).
+  private func placeInfiniteWindow(viewportCenterNatural center: CGPoint) {
+    // Not before the scroll view has its size: a placement against a zero
+    // viewport would land half a window off and pollute `infiniteReach`.
+    guard isInfinite, bounds.width > 0, scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return }
+    let side = infiniteWindowSide
+    let half = side / 2 / committedZoom
+    let origin = CGPoint(x: center.x - half, y: center.y - half)
+    let offset = CGPoint(x: side / 2 - scrollView.bounds.width / 2, y: side / 2 - scrollView.bounds.height / 2)
+    let shift = CGPoint(x: offset.x - scrollView.contentOffset.x, y: offset.y - scrollView.contentOffset.y)
+    isSlidingWindow = true
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    UIView.performWithoutAnimation {
+      infiniteOrigin = origin
+      infiniteWindowPlaced = true
+      if scrollView.contentOffset != offset { scrollView.contentOffset = offset }
+      // Anything else that remembers an offset moves with it.
+      coverAnchorOffset.x += shift.x; coverAnchorOffset.y += shift.y
+      settleFrom.x += shift.x; settleFrom.y += shift.y
+      settleTo.x += shift.x; settleTo.y += shift.y
+      infinitePage?.setViewport(origin: origin, displayScale: committedZoom)
+    }
+    CATransaction.commit()
+    isSlidingWindow = false
+    extendInfiniteReach()
+  }
+
+  /// Slides the window back under the viewport once the viewport has drifted
+  /// more than a sixth of the window from its centre, so the user never reaches
+  /// an edge (the viewport is at most a third of the window, so after a slide
+  /// there is always at least a sixth of a window — half a screen — of drawable
+  /// room beyond every visible edge). Runs on every scroll frame, including
+  /// mid-drag and mid-deceleration (UIScrollView applies gestures as per-frame
+  /// deltas, so moving `contentOffset` underneath is seamless). Deferred while
+  /// a Pencil stroke is in progress (re-setting the drawing under PencilKit
+  /// would drop the stroke) and during a live pinch (the bake re-places).
+  private func recenterInfiniteWindowIfNeeded() {
+    guard isInfinite, infiniteWindowPlaced, !isBakingZoom, !isSlidingWindow, bounds.width > 0, let page = infinitePage else { return }
+    guard scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return }
+    guard !scrollView.isZooming, !scrollView.isZoomBouncing, abs(scrollView.zoomScale - 1) < 0.0001 else { return }
+    guard !page.isInkingInProgress else { return }
+    let side = infiniteWindowSide
+    let center = CGPoint(x: scrollView.contentOffset.x + scrollView.bounds.width / 2, y: scrollView.contentOffset.y + scrollView.bounds.height / 2)
+    let drift = CGPoint(x: center.x - side / 2, y: center.y - side / 2)
+    guard abs(drift.x) > side / 6 || abs(drift.y) > side / 6 else { return }
+    // Whole laid-out points, so the slide is pixel-exact on screen.
+    let shift = CGPoint(x: drift.x.rounded(), y: drift.y.rounded())
+    placeInfiniteWindow(viewportCenterNatural: CGPoint(
+      x: infiniteOrigin.x + (side / 2 + shift.x) / committedZoom,
+      y: infiniteOrigin.y + (side / 2 + shift.y) / committedZoom
+    ))
+  }
+
+  /// Content changed or layout mode arrived: re-sync the page's viewport and
+  /// slide if the (deferred) viewport drift calls for it.
+  private func syncInfiniteWindow() {
+    guard isInfinite else { return }
+    if !infiniteWindowPlaced { updateContentInsetForCentering() }
+    recenterInfiniteWindowIfNeeded()
+    extendInfiniteReach()
+  }
+
+  private func extendInfiniteReach() {
+    guard isInfinite, infiniteWindowPlaced else { return }
+    let side = infiniteWindowSide / committedZoom
+    var reach = infiniteReach.union(CGRect(origin: infiniteOrigin, size: CGSize(width: side, height: side)))
+    if let extent = infinitePage?.contentExtentNatural { reach = reach.union(extent) }
+    infiniteReach = reach
   }
 
   /// The document's current laid-out size in points, including live zoom —
-  /// what the self-test reads to watch an infinite canvas grow.
+  /// what the self-test reads to check an infinite canvas fills the viewport.
   func currentContentSize() -> CGSize {
     layoutIfNeeded()
     return expectedContentSize()
+  }
+
+  /// Natural canvas area reachable so far (every window position visited plus
+  /// the content's extent) — how the self-test watches an infinite canvas grow
+  /// in all four directions. The whole page for a paged notebook.
+  func currentCanvasRect() -> CGRect {
+    layoutIfNeeded()
+    if isInfinite { extendInfiniteReach(); return infiniteReach.isNull ? .zero : infiniteReach }
+    let width = stableContentWidth - pageMargin * 2
+    return CGRect(x: 0, y: 0, width: width, height: width * pageHeightMultiplier)
+  }
+
+  /// Pans the viewport by (dx, dy) screen points as if the user had dragged,
+  /// then lets the window follow — the self-test's way to travel the canvas.
+  func panBy(dx: CGFloat, dy: CGFloat, promise: Promise) {
+    hasUserScrolledOrZoomed = true
+    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x + dx, y: scrollView.contentOffset.y + dy)
+    recenterInfiniteWindowIfNeeded()
+    promise.resolve(nil)
   }
 
   /// Appends a pen stroke through `points` (natural 1× page points) on a page,
@@ -1208,6 +1353,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       promise.reject("ERR_PAGE_INDEX", "Index \(index) out of range")
       return
     }
+    if isInfinite { promise.resolve(nil); return } // one canvas; the viewport is wherever the user left it
     // Page metrics in laid-out (committedZoom-baked) coords; × live zoom lands
     // in the scroll view's content-offset space.
     let pageWidth = (stableContentWidth - pageMargin * 2) * committedZoom

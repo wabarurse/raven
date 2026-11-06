@@ -60,7 +60,9 @@ export type CanvasProps = {
   minZoom?: number
   maxZoom?: number
   /** 'pages' (default): US-Letter pages stacked with `pageGap`; 'infinite': the
-   * single page is one canvas that grows downward as ink nears its bottom. */
+   * single page is a Freeform-style boundless canvas that fills the note area
+   * (no margins/gaps) and pans/zooms freely in every direction; the drawing is
+   * persisted in one canvas-space coordinate system (negative coordinates allowed). */
   layout?: 'pages' | 'infinite'
   pageAspectRatio?: number
   pageMargin?: number
@@ -95,13 +97,18 @@ export interface HnoteCanvasPlugin {
   /** PDFKit: every page of a PDF to page-0001.png … in `outputDir`; returns file:// URLs in order. */
   rasterizePdf(options: { path: string; outputDir: string; dpi: number }): Promise<{ pageCount: number; pagePaths: string[] }>
   /** Compose page previews (or backgrounds) into one US-Letter PDF at `outputPath`.
-   * `tile` (an infinite note's tall preview) cuts the image into letter-shaped
-   * strips, one PDF page each, instead of shrinking it to fit a single page. */
+   * `tile` (an infinite note's content-bounding-box preview) cuts the image into a
+   * grid of Letter pages (rows for a tall canvas, columns for a wide one), one PDF
+   * page each, instead of shrinking it to fit a single page. */
   exportPagesToPdf(options: { pages: { previewPath: string; backgroundPath: string; tile?: boolean }[]; outputPath: string }): Promise<{ url: string }>
-  /** The document's laid-out size in points (× live zoom) — how the self-test watches an infinite canvas grow. */
+  /** The document's laid-out size in points (× live zoom) — how the self-test checks an infinite canvas fills the viewport. */
   contentSize(): Promise<{ width: number; height: number }>
   /** Append a pen stroke through `points` (natural page points, 1× zoom) as if drawn — the self-test's ink. */
   drawStroke(options: { pageId: string; points: { x: number; y: number }[] }): Promise<void>
+  /** The natural canvas area reachable so far (negative x/y after panning left/up on an infinite canvas) — self-test only. */
+  canvasRect(): Promise<{ x: number; y: number; width: number; height: number }>
+  /** Pans the viewport by screen points as if dragged — self-test only. */
+  panBy(options: { dx: number; dy: number }): Promise<void>
   addListener<E extends keyof CanvasEvents>(event: E, listener: (data: CanvasEvents[E]) => void): Promise<PluginListenerHandle>
 }
 

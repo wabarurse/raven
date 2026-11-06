@@ -320,7 +320,7 @@ test('handwritten notes sync on their own (blobs, then the manifest), delete by 
   expect(app.errors).toEqual([])
 })
 
-test('infinite note: chosen once at creation, one growing canvas with no page chrome, template applies to it, tiled PDF export', async () => {
+test('infinite note: chosen once at creation, one Freeform-style canvas filling the note area with no page chrome, template applies to it, tiled PDF export', async () => {
   app = await launch()
   const { page } = app
   await page.getByRole('button', { name: 'handwritten', exact: true }).click()
@@ -329,8 +329,17 @@ test('infinite note: chosen once at creation, one growing canvas with no page ch
   const [hnote] = hnoteRows<{ id: string; layout: string }>(app, 'SELECT id, layout FROM hnotes')
   expect(hnote.layout).toBe('infinite')
   await expect.poll(() => pages(hnote.id).length).toBe(1)
-  // The native view is told it is laying out an infinite canvas.
+  // The native view is told it is laying out an infinite canvas that fills the
+  // whole note area: its rect is the host's rect and there is no page chrome
+  // (zero page margin and gap — a paged notebook gets 16 / 24). Panning and
+  // growth in all four directions are native and covered by the simulator
+  // self-test (`npm run test:ios`).
   await expect.poll(async () => (await app.canvas()).props.layout).toBe('infinite')
+  await expect.poll(async () => (await page.getByTestId('hnote-canvas').boundingBox())!.x).toBe(0)
+  const noteArea = (await page.getByTestId('hnote-canvas').boundingBox())!
+  expect(noteArea.width).toBe(390)
+  await expect.poll(async () => (await app.canvas()).props.rect).toEqual({ x: noteArea.x, y: noteArea.y, width: noteArea.width, height: noteArea.height })
+  expect((await app.canvas()).props).toMatchObject({ pageMargin: 0, pageGap: 0 })
 
   // No page controls, no page manager, no PDF import; the template button beside the title styles the canvas.
   for (const absent of ['add page', 'pages', 'import pdf']) await expect(page.getByRole('button', { name: absent, exact: true })).toHaveCount(0)
