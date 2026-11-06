@@ -104,9 +104,13 @@
   })
   const savePosition = (position: EditorPosition) => { positions[id] = position; writeJson('twozero.notes.positions', positions) }
 
-  async function back() { await flush(); nav.back() }
-  async function navigate(noteId: string, at?: number) {
-    await flush()
+  // Navigate first, save after: the screen moves the frame it was tapped in,
+  // and the draft's queue finishes the write in the background (the editor
+  // flushes again on unmount, and a failed save toasts), so waiting for the
+  // SQLite round-trip before popping bought nothing but a late, stuttering pop.
+  function back() { void flush(); nav.back() }
+  function navigate(noteId: string, at?: number) {
+    void flush()
     panel = null
     if (noteId === id) { if (at !== undefined) handle?.jump(at); return }
     nav.openNote(noteId, at)
@@ -175,7 +179,7 @@
     <!-- onpointerdown is swallowed so a tap while the keyboard is up activates
          the button instead of only dismissing the keyboard (the handlers blur). -->
     <header class="mobile-header is-sticky">
-      <button type="button" class="mobile-text-button" aria-label="back to notes" onpointerdown={(e) => e.preventDefault()} onclick={() => void back()}><ChevronLeft size={20} />notes</button>
+      <button type="button" class="mobile-text-button" aria-label="back to notes" onpointerdown={(e) => e.preventDefault()} onclick={back}><ChevronLeft size={20} />notes</button>
       {#if scrolled}
         <span class="mobile-header-title" transition:fade={{ duration: 160 }}>{note.title}</span>
       {:else}
@@ -202,7 +206,7 @@
         onModeChange={(next) => setMode(next === 'read' ? 'read' : 'live')}
         position={positions[id]}
         onPosition={savePosition}
-        onNavigateToNote={(next, at) => void navigate(next, at)}
+        onNavigateToNote={navigate}
         onEditingChange={(value) => (editing = value)}
         onReady={(h, save) => {
           handle = h

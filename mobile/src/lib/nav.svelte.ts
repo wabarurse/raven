@@ -21,6 +21,10 @@ export type Entry = Route & { key: number }
 let seq = 0
 const entry = (route: Route): Entry => ({ ...route, key: ++seq })
 
+/** How long a screen takes to push, pop or settle (ms) — the one clock every move runs on. */
+export const SCREEN_MS = 340
+
+
 class Nav {
   tab = $state<Tab>('notes')
   stack = $state<Entry[]>([])
@@ -31,6 +35,18 @@ class Nav {
   /** 0…1 while an edge-swipe drags the top screen right; 0 when not dragging. */
   drag = $state(0)
   dragging = $state(false)
+  /** A push or pop is still animating (set with each move, cleared SCREEN_MS later). */
+  settling = $state(false)
+  private settleTimer: ReturnType<typeof setTimeout> | null = null
+  /** Layers are in motion: a finger is dragging or a move has not settled. Lists hold still while it is true. */
+  get moving(): boolean {
+    return this.dragging || this.settling
+  }
+  private began(): void {
+    this.settling = true
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = setTimeout(() => { this.settling = false; this.settleTimer = null }, SCREEN_MS + 40)
+  }
   /** Scroll offset each list had when it was last left, keyed by tab. */
   scroll = $state<Record<string, number>>({})
 
@@ -41,17 +57,24 @@ class Nav {
     return this.stack.length
   }
 
-  push = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack, entry(route)]; this.visit++ }
+  push = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack, entry(route)]; this.visit++; this.began() }
   /** Swap the top route for a fresh entry (re-opening the note already on top at a new offset/mode). */
-  replace = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack.slice(0, -1), entry(route)]; this.visit++ }
+  replace = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack.slice(0, -1), entry(route)]; this.visit++; this.began() }
   back = (): void => {
     if (!this.stack.length) return
     this.direction = 'pop'
     this.stack = this.stack.slice(0, -1)
     this.visit++
+    this.began()
   }
   /** Show a tab with nothing pushed over it. */
-  goTab = (tab: Tab): void => { this.direction = this.stack.length ? 'pop' : 'none'; this.tab = tab; this.stack = []; this.visit++ }
+  goTab = (tab: Tab): void => {
+    this.direction = this.stack.length ? 'pop' : 'none'
+    if (this.stack.length) this.began()
+    this.tab = tab
+    this.stack = []
+    this.visit++
+  }
 
   openNote = (id: string, offset?: number, options?: { mode?: 'read' | 'live'; focusBody?: boolean }): void => {
     const route: Route = { kind: 'note', id, offset, ...options }

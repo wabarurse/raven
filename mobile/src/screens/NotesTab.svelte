@@ -36,9 +36,11 @@
   <div class="mobile-refresh" class:is-active={refreshing} style="--pull: {pull}" aria-hidden={!refreshing && pull === 0}>
     <span class="mobile-spinner" class:is-static={!refreshing}></span>
   </div>
+  <!-- hold: nothing in the list reorders under a screen sliding over or off it. -->
   <NotesList
     layout="full"
     vaultName="raven"
+    hold={nav.moving}
     onselect={open}
     oncreate={(id) => nav.openNote(id, undefined, { mode: 'live', focusBody: true })}
   />

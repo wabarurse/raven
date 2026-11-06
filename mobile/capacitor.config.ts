@@ -19,8 +19,12 @@ const config: CapacitorConfig = {
     limitsNavigationsToAppBoundDomains: false,
   },
   plugins: {
-    // The webview shrinks above the keyboard, so the formatting bar sits on it.
-    Keyboard: { resize: 'native' as KeyboardResize, resizeOnFullScreen: true },
+    // The webview keeps its size; the app insets itself by the keyboard's
+    // height (src/lib/device.svelte.ts → --keyboard-inset), riding the
+    // keyboard's own 250ms animation. `native` would instead snap the webview
+    // frame ~0.45s after the keyboard started rising (and back the instant it
+    // starts to hide), so the formatting bar jumped twice per keyboard.
+    Keyboard: { resize: 'none' as KeyboardResize },
   },
 }
 

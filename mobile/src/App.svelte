@@ -16,7 +16,7 @@
   import SyncErrorPill from './components/SyncErrorPill.svelte'
   import { impact } from './lib/haptics'
   import { nav, type Entry, type Tab } from './lib/nav.svelte'
-  import { edgeSwipe, screenIn, screenOut } from './lib/screenTransition'
+  import { edgeSwipe, layerMotion, screenIn, screenOut } from './lib/screenTransition'
   import FileScreen from './screens/FileScreen.svelte'
   import FirstRun from './screens/FirstRun.svelte'
   import HnoteScreen from './screens/HnoteScreen.svelte'
@@ -57,7 +57,8 @@
                keeps its scroll) but is inert and out of the accessibility
                tree: nothing under the top screen is reachable. -->
           <div class="mobile-layer" class:is-under={i < last} class:is-top={i === last}
-            inert={i < last} aria-hidden={i < last ? 'true' : undefined} in:screenIn out:screenOut>
+            inert={i < last} aria-hidden={i < last ? 'true' : undefined}
+            use:layerMotion={i < last} in:screenIn out:screenOut>
             {#if layer === null}
               <main class="mobile-tab-content">
                 <!-- Fade the arriving tab in; the old one leaves at once, so
