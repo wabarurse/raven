@@ -24,7 +24,20 @@
     return () => clearInterval(handle)
   })
 
-  const busy = $derived(status === 'pulling' || status === 'pushing')
+  // Every autosave runs the status through pending → pushing → idle within a
+  // couple of seconds; shown raw, the pill flips three labels and flashes a
+  // progress bar for each save. A transient state only shows once it has
+  // lasted a moment; a settled one (idle, error) shows at once.
+  const TRANSIENT_MS = 500
+  let shown = $state(getSyncStatus())
+  $effect(() => {
+    const next = status
+    if (next === 'idle' || next === 'error') { shown = next; return }
+    const handle = setTimeout(() => (shown = next), TRANSIENT_MS)
+    return () => clearTimeout(handle)
+  })
+
+  const busy = $derived(shown === 'pulling' || shown === 'pushing')
   /** 0…1 while a delta is being applied, or null for an indeterminate bar. */
   const ratio = $derived(busy && progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : null)
 
@@ -40,12 +53,12 @@
   const label = $derived(
     busy
       ? progress && progress.total > 0 ? `syncing… ${progress.done}/${progress.total}` : 'syncing…'
-      : status === 'error' ? 'saved locally · retry sync'
-      : status === 'pending' ? 'waiting to sync'
+      : shown === 'error' ? 'saved locally · retry sync'
+      : shown === 'pending' ? 'waiting to sync'
       : syncedAt ? `synced · ${ago(syncedAt, now)}`
       : 'synced',
   )
-  const Icon = $derived(busy ? RefreshCw : status === 'error' ? CloudOff : Cloud)
+  const Icon = $derived(busy ? RefreshCw : shown === 'error' ? CloudOff : Cloud)
 </script>
 
 {#if busy}

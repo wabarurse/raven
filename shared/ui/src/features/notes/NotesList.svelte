@@ -8,6 +8,7 @@
   // `layout="full"` is the phone screen (mobile's Notes tab): full width, one
   // row of icon tabs (files, search, bookmarks) + "new note" + sort, and no
   // resize handle.
+  import { untrack } from 'svelte'
   import { Bookmark, ChevronRight, Globe, RotateCcw, Trash2 } from '@lucide/svelte'
   import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
@@ -25,6 +26,7 @@
     oncreate,
     layout = 'pane',
     vaultName = 'raven',
+    hold = false,
   }: {
     selectedNoteId?: string
     onselect: (id: string, offset?: number) => void
@@ -32,6 +34,13 @@
     oncreate?: (id: string) => void
     layout?: 'pane' | 'full'
     vaultName?: string
+    /**
+     * Keep the rows in their current order while true (the phone sets it while
+     * a screen slides over or off the list): a save landing mid-move would
+     * otherwise shuffle rows under the animation. Rows still update in place
+     * and removed ones drop out; the re-sort happens when it clears.
+     */
+    hold?: boolean
   } = $props()
 
   let section = $state('files')
@@ -48,7 +57,7 @@
   const source = $derived((section === 'trash' ? trashed.data : notes.data) ?? [])
   const byId = $derived(new Map(source.map((n) => [n.id, n])))
   const index = $derived(buildNoteIndex(source))
-  const visible = $derived(
+  const sorted = $derived(
     searchNotes(index, section === 'search' ? query : '')
       .filter((r) => section !== 'bookmarks' || byId.get(r.note.id)?.isBookmarked)
       .sort((a, b) => {
@@ -58,7 +67,20 @@
           || (sort === 'title' ? first.title.localeCompare(second.title) : sort === 'updated' ? second.updatedAt.localeCompare(first.updatedAt) : second.createdAt.localeCompare(first.createdAt))
       }),
   )
-  type Result = (typeof visible)[number]
+  type Result = (typeof sorted)[number]
+  // The order held while `hold` is on: ids in the order they were last shown.
+  let heldOrder = $state<string[] | null>(null)
+  $effect.pre(() => {
+    if (!hold) heldOrder = null
+    else if (!heldOrder) heldOrder = untrack(() => sorted.map((r) => r.note.id))
+  })
+  const visible = $derived.by(() => {
+    if (!hold || !heldOrder) return sorted
+    const current = new Map(sorted.map((r) => [r.note.id, r]))
+    const kept = heldOrder.map((id) => current.get(id)).filter((r): r is Result => r !== undefined)
+    const seen = new Set(heldOrder)
+    return [...sorted.filter((r) => !seen.has(r.note.id)), ...kept]
+  })
   const loaded = $derived(section === 'trash' ? trashed.isSuccess : notes.isSuccess)
   // WAB-252: sorted by a time, the sidebar folds the list under date groups
   // (today, yesterday, this week, …). The phone list already dates every row,

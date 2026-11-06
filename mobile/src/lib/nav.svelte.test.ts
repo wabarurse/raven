@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { nav, navigator } from './nav.svelte'
-import { screenEasing } from './screenTransition'
+import { SCREEN_EASING, SCREEN_MS, move, remaining } from './screenTransition'
 
 beforeEach(() => {
   nav.stack = []
@@ -118,13 +118,47 @@ describe('nav stack', () => {
   })
 })
 
-describe('screenEasing', () => {
-  it('is cubic-bezier(.32,.72,0,1): pinned at both ends and front-loaded', () => {
-    expect(screenEasing(0)).toBeCloseTo(0, 3)
-    expect(screenEasing(1)).toBeCloseTo(1, 3)
-    // Most of the distance is covered early — that is what makes it feel snappy.
-    expect(screenEasing(0.25)).toBeGreaterThan(0.5)
-    expect(screenEasing(0.5)).toBeGreaterThan(0.8)
-    for (let x = 0; x <= 1; x += 0.1) expect(screenEasing(x)).toBeGreaterThanOrEqual(screenEasing(Math.max(0, x - 0.1)))
+describe('screen motion', () => {
+  it('a partial move takes a proportional share of the full duration, never under the floor', () => {
+    expect(remaining(1)).toBe(SCREEN_MS)
+    expect(remaining(0.5)).toBe(SCREEN_MS / 2)
+    expect(remaining(0.01)).toBe(120)
+    expect(remaining(2)).toBe(SCREEN_MS)
+    expect(remaining(-1)).toBe(120)
+  })
+
+  it('move() runs exactly one transform animation per element on the shared curve, replacing a running one', () => {
+    const node = document.createElement('div')
+    const started: { keyframes: Keyframe[]; options: KeyframeAnimationOptions }[] = []
+    const animations: { cancel: ReturnType<typeof vi.fn>; onfinish: (() => void) | null; oncancel: (() => void) | null }[] = []
+    node.animate = ((keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      started.push({ keyframes, options })
+      const animation = { cancel: vi.fn(), onfinish: null, oncancel: null }
+      animations.push(animation)
+      return animation as unknown as Animation
+    }) as typeof node.animate
+
+    const first = move(node, 'translate3d(100%, 0, 0)', 'translate3d(0, 0, 0)', 340)
+    expect(first).toBe(animations[0])
+    expect(started[0].options).toMatchObject({ duration: 340, easing: SCREEN_EASING, fill: 'both' })
+    expect(started[0].keyframes.map((k) => k.transform)).toEqual(['translate3d(100%, 0, 0)', 'translate3d(0, 0, 0)'])
+    expect(node.style.willChange).toBe('transform')
+
+    // A second move on the same element takes over: the first is cancelled, not stacked.
+    move(node, 'translate3d(50%, 0, 0)', 'translate3d(0, 0, 0)', 170)
+    expect(animations[0].cancel).toHaveBeenCalledTimes(1)
+    expect(started).toHaveLength(2)
+
+    // Once it ends, will-change is released and the (non-held) animation dropped.
+    animations[1].onfinish?.()
+    expect(node.style.willChange).toBe('')
+    expect(animations[1].cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('move() with a zero duration (reduced motion) does nothing', () => {
+    const node = document.createElement('div')
+    node.animate = vi.fn() as unknown as typeof node.animate
+    expect(move(node, 'a', 'b', 0)).toBeNull()
+    expect(node.animate).not.toHaveBeenCalled()
   })
 })

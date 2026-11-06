@@ -14,7 +14,12 @@ html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #1e1e
 body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; color: var(--workspace-text); }
 #root { display: flex; }
 
-.mobile-app { flex-direction: column; position: relative; font-size: 15px; height: 100dvh; }
+/* The shell pads its bottom by the software keyboard's height (--keyboard-inset,
+   set by device.svelte.ts from keyboardWillShow/Hide) instead of the webview
+   resizing; the transition tracks the keyboard's own 250ms slide. */
+.mobile-app { flex-direction: column; position: relative; font-size: 15px; height: 100dvh; padding-bottom: var(--keyboard-inset, 0px); transition: padding-bottom 250ms cubic-bezier(.38, .7, .125, 1); }
+/* Under the keyboard the home-indicator inset is covered: bars sitting on the keys drop it. */
+.mobile-app { --safe-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--keyboard-inset, 0px))); }
 .mobile-tab-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mobile-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--workspace-panel); color: var(--workspace-text); position: relative; }
 .mobile-safe-top { padding-top: env(safe-area-inset-top); }
@@ -37,7 +42,7 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 @keyframes mobile-spin { to { transform: rotate(360deg); } }
 
 /* Tab bar + sync pill. */
-.mobile-tab-bar { display: flex; flex-shrink: 0; background: #1a1a1a; border-top: 1px solid var(--workspace-border); padding-bottom: env(safe-area-inset-bottom); }
+.mobile-tab-bar { display: flex; flex-shrink: 0; background: #1a1a1a; border-top: 1px solid var(--workspace-border); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
 .mobile-tab-bar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 5px; color: #8e8e8e; background: transparent; border: 0; font-size: 11px; }
 .mobile-tab-bar button[aria-current=page] { color: var(--workspace-accent); }
 .mobile-sync-pill { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 56px); z-index: 30; padding: 6px 12px; border-radius: 999px; background: rgba(23, 23, 23, .92); color: #c4c4c4; font-size: 12px; border: 1px solid var(--workspace-border); }
@@ -63,9 +68,9 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-pane-title { font-size: 17px !important; font-weight: 600; color: var(--workspace-text) !important; padding-left: 8px; }
 
 /* Bottom sheets and the action sheet. */
-.mobile-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; justify-content: flex-end; }
-.mobile-sheet { max-height: 85%; display: flex; flex-direction: column; background: var(--workspace-panel); border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); outline: 0; will-change: transform; transition: transform 220ms cubic-bezier(.32, .72, 0, 1); }
-.mobile-sheet.is-dragging { transition: none; }
+.mobile-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--keyboard-inset, 0px); }
+/* Slides, settles and leaves through screenTransition.ts (one Web Animation); a drag sets its transform inline. */
+.mobile-sheet { max-height: 85%; display: flex; flex-direction: column; background: var(--workspace-panel); border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); outline: 0; }
 .mobile-sheet-grip { flex-shrink: 0; touch-action: none; }
 .mobile-sheet-grab { width: 36px; height: 5px; border-radius: 3px; background: #555; margin: 8px auto 0; flex-shrink: 0; }
 .mobile-sheet-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 20px; flex-shrink: 0; }
@@ -102,7 +107,7 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-note-body { touch-action: manipulation; }
 .mobile-note-body .notes-surface { flex: 1; min-height: 0; }
 .mobile-note-body .knowledge-note-title { width: calc(100% - 40px); margin-top: 16px; }
-.mobile-formatting { display: flex; align-items: center; height: 48px; flex-shrink: 0; padding: 0 4px; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--workspace-border); background: var(--workspace-panel); }
+.mobile-formatting { display: flex; align-items: center; height: 48px; flex-shrink: 0; padding: 0 4px; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); border-top: 1px solid var(--workspace-border); background: var(--workspace-panel); }
 .mobile-formatting button { width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: #c4c4c4; background: transparent; border: 0; }
 .mobile-formatting-dismiss { color: var(--workspace-accent) !important; }
 
@@ -150,20 +155,19 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
    over what it came from and an edge-swipe can drag between the two
    (src/lib/screenTransition.ts). --drag is the live swipe progress, 0…1. */
 .mobile-stack { position: relative; flex: 1; min-height: 0; --drag: 0; }
+/* No `transition` here on purpose: every move between these resting states
+   is one Web Animation started by screenTransition.ts; a CSS transition on
+   the same property would run a second, out-of-step animation. */
 .mobile-layer {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   background: var(--workspace-bg); overflow: hidden;
-  transition: transform 300ms cubic-bezier(.32, .72, 0, 1);
 }
-/* The screen underneath parallaxes a third of the way, as iOS does. */
+/* The screen underneath rests a third of the way left, as iOS does. */
 .mobile-layer.is-under { transform: translate3d(-30%, 0, 0); }
 .mobile-layer.is-top { box-shadow: -8px 0 24px rgba(0, 0, 0, .45); }
-.mobile-stack.is-dragging .mobile-layer { transition: none; }
+/* While a finger drags, the layers follow it directly. */
 .mobile-stack.is-dragging .mobile-layer.is-top { transform: translate3d(calc(var(--drag) * 100%), 0, 0); }
 .mobile-stack.is-dragging .mobile-layer.is-under { transform: translate3d(calc(-30% + var(--drag) * 30%), 0, 0); }
-@media (prefers-reduced-motion: reduce) {
-  .mobile-layer { transition: none; }
-}
 
 /* Tabs cross-fade; the tab bar itself never moves. */
 .mobile-tab-content { position: relative; }
@@ -218,9 +222,7 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-skeleton-line.is-title { height: 26px; width: 65%; margin-bottom: 10px; }
 @keyframes mobile-shimmer { to { background-position: -300% 0; } }
 
-/* Rows that arrive mid-sync fade in rather than pop. */
-.knowledge-files.is-full .knowledge-file-row { animation: mobile-row-in 180ms ease-out; }
-@keyframes mobile-row-in { from { opacity: 0; } to { opacity: 1; } }
+/* Rows that arrive fade in (LibraryRow's `arrive` intro) — not a CSS animation here, which would restart on every re-sort. */
 
 /* ── Note header: opaque and blurred, with the title once the H1 leaves ── */
 .mobile-header.is-sticky { background: color-mix(in srgb, var(--workspace-bg), transparent 15%); -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); z-index: 4; }

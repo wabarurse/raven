@@ -9,7 +9,7 @@
 // `npm run build:ios` / `npm run test:ios` build the web app and `cap sync ios` first.
 // RAVEN_SIMULATOR picks the device (name or UDID; default: the first available iPhone).
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -56,8 +56,15 @@ async function selfTest() {
     const report = join(container, 'Documents', 'self-test.json')
     rmSync(report, { force: true })
     sh('xcrun', ['simctl', 'launch', '--terminate-running-process', device.udid, bundleId, '--raven-self-test'])
+    // RAVEN_IOS_SCREENSHOTS=<dir>: grab the simulator screen twice a second while the
+    // self-test runs (to eyeball e.g. the formatting bar sitting on the keyboard).
+    const shots = process.env.RAVEN_IOS_SCREENSHOTS
+    if (shots) mkdirSync(shots, { recursive: true })
     const deadline = Date.now() + 120_000
-    while (!existsSync(report) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 1000))
+    for (let i = 0; !existsSync(report) && Date.now() < deadline; i++) {
+      if (shots) spawnSync('xcrun', ['simctl', 'io', device.udid, 'screenshot', join(shots, `${String(i).padStart(4, '0')}.png`)], { stdio: 'ignore' })
+      await new Promise((r) => setTimeout(r, shots ? 500 : 1000))
+    }
     if (!existsSync(report)) { console.error('self-test timed out (no Documents/self-test.json)'); process.exit(1) }
     const result = JSON.parse(readFileSync(report, 'utf8'))
     for (const c of result.checks) console.log(`${c.ok ? '✓' : c.optional ? '○' : '✗'} ${c.name}${c.detail ? ' — ' + c.detail : ''}`)

@@ -7,7 +7,10 @@ import { apiBaseUrl } from '@ui/lib/config'
 import type { Bridge } from '@ui/lib/platform'
 import { hnoteStore } from '@mobile/hnotes/store'
 import * as repo from '@mobile/hnotes/repo'
+import { createNote, hardDeleteNote } from '@ui/lib/data.svelte'
+import { device, dismissKeyboard } from './device.svelte'
 import { cacheUrl, fileUrl, webUrl } from './files'
+import { nav } from './nav.svelte'
 import { hnoteCanvas, twozeroNative } from './native'
 
 /** `optional` checks are reported but never fail the run (the server may be down). */
@@ -140,6 +143,44 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
       await hnoteStore().sql.run("DELETE FROM tombstones WHERE id = ?", [hnote.id])
     }
   })
+  await check('keyboard: the shell insets itself under the keyboard, the webview does not resize', async () => {
+    // Open a fresh note in edit mode and focus the editor: the software
+    // keyboard rises. The simulator shows one unless "connect hardware
+    // keyboard" is on (⌘⇧K toggles it).
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const until = async (cond: () => boolean, what: string, ms = 4000) => {
+      const end = Date.now() + ms
+      while (!cond()) { if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(50) }
+    }
+    const heightBefore = window.innerHeight
+    const note = await createNote.run({ title: 'self-test keyboard', content: 'self-test keyboard\n\nbody' })
+    try {
+      nav.openNote(note.id, undefined, { mode: 'live', focusBody: true })
+      await until(() => document.querySelector('.notes-editor .cm-content') !== null, 'the editor')
+      // Capacitor lets a programmatic focus raise the keyboard (keyboardShouldRequireUserInteraction = false).
+      document.querySelector<HTMLElement>('.notes-editor .cm-content')!.focus()
+      await until(() => device.keyboardInset > 0, 'keyboardWillShow (is "connect hardware keyboard" on in the simulator?)')
+      const inset = device.keyboardInset
+      await sleep(700) // past the keyboard's 250ms slide and past where `resize: native` would have shrunk the webview (~450ms)
+      expect(window.innerHeight === heightBefore, `webview resized under the keyboard: ${heightBefore} → ${window.innerHeight}`)
+      expect(getComputedStyle(document.documentElement).getPropertyValue('--keyboard-inset').trim() === `${inset}px`, `--keyboard-inset not published (${getComputedStyle(document.documentElement).getPropertyValue('--keyboard-inset')})`)
+      const bar = document.querySelector('.mobile-formatting')
+      expect(bar !== null, 'formatting bar not shown while editing')
+      const bottom = bar!.getBoundingClientRect().bottom
+      expect(Math.abs(bottom - (window.innerHeight - inset)) <= 1, `formatting bar bottom ${bottom}, keyboard top ${window.innerHeight - inset}`)
+      expect(document.activeElement?.closest('.cm-content') !== null, 'editor lost focus')
+      dismissKeyboard()
+      await until(() => device.keyboardInset === 0, 'keyboardWillHide')
+      await sleep(400)
+      expect(getComputedStyle(document.querySelector('.mobile-app')!).paddingBottom === '0px', 'shell still padded after the keyboard hid')
+      expect(window.innerHeight === heightBefore, 'webview resized after the keyboard hid')
+      return `keyboard ${inset}px over a ${heightBefore}px webview; bar bottom ${bottom}px`
+    } finally {
+      nav.goTab('notes')
+      await hardDeleteNote.run(note.id).catch(() => {})
+    }
+  })
+
   await check('server reachable from the webview (/health)', async () => {
     const res = await fetch(apiBaseUrl() + '/health')
     expect(res.ok, `${apiBaseUrl()} → ${res.status}`)

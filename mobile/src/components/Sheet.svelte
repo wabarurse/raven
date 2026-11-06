@@ -3,9 +3,12 @@
   // Done, scrollable content. It fades its backdrop in and slides up, and the
   // grab handle drags it back down — a sheet that only ever appears and
   // disappears feels like a web page, not an app.
+  //
+  // Every move (in, out, the settle after a short drag) is one animation on
+  // the shared screen clock (src/lib/screenTransition.ts); the drag itself
+  // sets the transform inline under the finger.
   import type { Snippet } from 'svelte'
-  import { fade, fly } from 'svelte/transition'
-  import { SCREEN_MS, screenEasing } from '../lib/screenTransition'
+  import { backdropFade, sheetGrab, sheetIn, sheetOut, sheetSettle } from '../lib/screenTransition'
 
   let { title, message, onclose, children }: {
     title: string
@@ -26,6 +29,7 @@
     if (!touch) return
     startY = touch.clientY
     dragging = true
+    if (panel) sheetGrab(panel)
   }
   function move(event: TouchEvent) {
     const touch = event.touches[0]
@@ -36,22 +40,23 @@
   function up() {
     if (!dragging) return
     dragging = false
-    // Past a third of its own height, or it springs back.
+    // Past a third of its own height, or it eases back. `offset` is left in
+    // place on a close so the out transition can leave from there.
     if (offset > (panel?.offsetHeight ?? 320) / 3) onclose()
-    else offset = 0
+    else { if (panel) sheetSettle(panel, offset); offset = 0 }
   }
 </script>
 
-<div class="mobile-backdrop" role="presentation" onclick={onclose} transition:fade={{ duration: 160 }}>
+<div class="mobile-backdrop" role="presentation" onclick={onclose} in:backdropFade out:backdropFade>
   <div
     bind:this={panel}
     class="mobile-sheet"
-    class:is-dragging={dragging}
     style="transform: translate3d(0, {offset}px, 0)"
     role="dialog"
     aria-label={title}
     tabindex="-1"
-    transition:fly={{ y: 400, duration: SCREEN_MS, easing: screenEasing, opacity: 1 }}
+    in:sheetIn
+    out:sheetOut={() => offset}
     onclick={(e) => e.stopPropagation()}
     onkeydown={(e) => { if (e.key === 'Escape') onclose() }}
   >
