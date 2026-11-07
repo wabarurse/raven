@@ -23,6 +23,8 @@ final class HnoteCanvasController: ObservableObject {
   /// notebook screen shows the canvas only once this is true, and never hides
   /// it again — a later media edit must not bring the placeholder back.
   @Published private(set) var isReady = false
+  /// True when `isReady` was opened by the `readyTimeout` safety net rather than a "ready" report.
+  private(set) var timedOut = false
   /// A second line under "loading…" (the sync status while a blob is still
   /// downloading on a first launch); the notebook model sets it.
   @Published var loadingDetail: String?
@@ -43,7 +45,12 @@ final class HnoteCanvasController: ObservableObject {
 
   private var pageIds: [String] = []
 
-  init(layout: HnoteLayout) {
+  private var gateTimeout: Task<Void, Never>?
+
+  /// `readyTimeout`: the safety net — whatever the ground view reports (or
+  /// fails to), the canvas is revealed and a warning logged after this long,
+  /// so a bug can never leave "loading…" up forever.
+  init(layout: HnoteLayout, readyTimeout: TimeInterval = CanvasConstants.loadGateTimeout) {
     ground = TwozeroHnoteGroundView()
     ground.minZoom = CanvasConstants.minZoom
     ground.maxZoom = CanvasConstants.maxZoom
@@ -52,6 +59,13 @@ final class HnoteCanvasController: ObservableObject {
     ground.pageGap = CanvasConstants.pageGap
     ground.layout = layout.rawValue
     wire()
+    gateTimeout = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(max(0, readyTimeout) * 1_000_000_000))
+      guard !Task.isCancelled, let self, !self.isReady else { return }
+      NSLog("[ravenh] notebook page not ready after %.0f ms (%@); showing it anyway", readyTimeout * 1000, self.loadState)
+      self.isReady = true
+      self.timedOut = true
+    }
   }
 
   private func wire() {
@@ -89,6 +103,7 @@ final class HnoteCanvasController: ObservableObject {
       self.loadState = state
       if state == "ready", !self.isReady {
         self.isReady = true
+        self.gateTimeout?.cancel()
         self.onReady?(p["elapsedMs"] as? Int ?? 0)
       }
       self.onLoadStateChanged?(state)

@@ -21,7 +21,7 @@
   import { PageSaveQueue } from '../hnotes/saveQueue'
   import { readString, writeString } from '@ui/lib/storage'
   import { listPages } from '../hnotes/repo'
-  import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
+  import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOAD_GATE_TIMEOUT_MS, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
   import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, hnoteSync, importPdf, savePageDrawing, setPageTemplate, syncLabel, updateHnote, updatePageImage, useHnote, useHnotePages, useSyncStatus } from '../hnotes/data.svelte'
   import { fileToTemp, imageSize, sharePagesAsPdf } from '../hnotes/files'
 
@@ -94,8 +94,21 @@
   const hidden = $derived(managing || editingTitle || !!actionSheet.current || !canvasShown)
   // The canvas is a native view over the webview, so a web sheet can only be
   // seen if it is hidden — which left a black rectangle behind the sheet.
-  // Show the page's own saved preview in its place while that is true.
-  const still = $derived(hidden && !managing ? (pages.data ?? []).find((p) => p.id === activePageId)?.previewUrl : null)
+  // Show the page's own saved preview in its place while that is true — only
+  // over an already-shown canvas: during the load gate the placeholder is the
+  // whole point, and a contain-fit preview swapping to the live page at a
+  // different framing would be exactly the pop the gate removes.
+  const still = $derived(hidden && !managing && canvasShown ? (pages.data ?? []).find((p) => p.id === activePageId)?.previewUrl : null)
+  // Safety net: whatever the native view reports (or fails to), the page is
+  // revealed after LOAD_GATE_TIMEOUT_MS so a bug can never leave "loading…" up.
+  let gateTimeout: ReturnType<typeof setTimeout> | undefined
+  function armGateTimeout() {
+    gateTimeout ??= setTimeout(() => {
+      if (canvasShown) return
+      console.warn(`hnote ${id}: page not ready after ${LOAD_GATE_TIMEOUT_MS} ms (${canvasLoadState}); showing it anyway`)
+      canvasLoaded = true
+    }, LOAD_GATE_TIMEOUT_MS)
+  }
 
   function rect() {
     const box = host!.getBoundingClientRect()
@@ -121,6 +134,7 @@
     if (!mounted) {
       mounted = true
       // Mounted hidden: nothing of the canvas is visible before its page is loaded (see the load gate).
+      armGateTimeout()
       canvasReady = canvas.mount(plain({ rect: rect(), ...props, hidden: untrack(() => hidden), layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
     } else canvasReady = canvasReady.then(() => canvas.update(plain(props)))
     // Ink, template and media must all reach desktop through a fresh composite.
@@ -168,6 +182,7 @@
     return () => { clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
   })
   onDestroy(() => {
+    clearTimeout(gateTimeout)
     for (const l of listeners) void l.then((h) => h.remove())
     // Flush pending saves (they export from the live canvas), then take it down.
     void flushAll().catch(() => flushAll()).catch((err) => console.error('Could not save notebook on exit', err)).finally(() => canvas.unmount())

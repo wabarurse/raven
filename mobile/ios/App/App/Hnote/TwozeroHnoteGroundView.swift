@@ -392,17 +392,25 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     for layout in ["pages", "infinite"] {
       let scroll = MotionScrollView()
       let ground = TwozeroHnoteGroundView(testScrollView: scroll)
-      ground.frame = CGRect(x: 0, y: 0, width: 834, height: 1050)
+      // As wide as the page itself (`stableContentWidth` = the screen's short
+      // side, so this holds on every device, not just an 834pt iPad) and taller
+      // than a 0.6× page, so the zoomed-out page has room on both axes.
+      ground.frame = CGRect(x: 0, y: 0, width: ground.stableContentWidth, height: ground.stableContentWidth * 1.26)
       host.addSubview(ground)
       defer { ground.stopSettle(); ground.removeZoomCover(); ground.removeFromSuperview() }
       ground.layout = layout
       ground.setPages([HnotePageRecord(json: ["id": "zoom-out-pan-\(layout)", "template": "blank"])])
       ground.layoutIfNeeded()
 
-      // Pinch out to 0.6× about the viewport centre and release. The focal
-      // point stays put, so the document is still centred after the bake.
+      // Pinch out to 0.6× and release. The focal point stays put: a page is
+      // pinched about its own centre so the bake leaves the document centred
+      // (what the rest-position check below asserts); the infinite window about
+      // the viewport centre, where the window was placed.
       let target: CGFloat = 0.6
-      let centreBefore = scroll.convert(CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: ground.contentView)
+      let unscaled = ground.expectedContentSize()
+      let centreBefore = layout == "pages"
+        ? CGPoint(x: unscaled.width / 2, y: unscaled.height / 2)
+        : scroll.convert(CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: ground.contentView)
       ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
       scroll.simulatedPinch = true
       let staging = ZoomStagingDelegate(ground.contentView)
@@ -422,7 +430,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       let travel: (x: CGFloat, y: CGFloat)
       if layout == "pages" {
         try check(room.width > 100 && room.height > 100, "\(layout): a 0.6× page is smaller than the viewport on both axes (room \(Int(room.width))×\(Int(room.height)))")
-        try check(near(rest, CGPoint(x: -room.width / 2, y: -room.height / 2)), "\(layout): the zoomed-out page rests centred before any pan")
+        try check(near(rest, CGPoint(x: -room.width / 2, y: -room.height / 2)), "\(layout): the zoomed-out page rests centred before any pan (offset \(Int(rest.x)),\(Int(rest.y)) vs room \(Int(room.width))×\(Int(room.height)), content \(Int(size.width))×\(Int(size.height)), inset \(Int(scroll.contentInset.left)),\(Int(scroll.contentInset.top)))")
         travel = (room.width / 2, room.height / 2)
       } else {
         try check(room == .zero && size.width > scroll.bounds.width * 1.4 && size.height > scroll.bounds.height * 1.4, "\(layout): the 0.6× window still covers the viewport with room to spare")

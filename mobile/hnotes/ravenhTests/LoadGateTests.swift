@@ -108,6 +108,33 @@ final class LoadGateTests: XCTestCase {
     XCTAssertTrue(controller.isReady, "ready is latched")
   }
 
+  /// The safety net: a controller that never hears "ready" (here: no pages at
+  /// all, so the ground view has nothing to report on) still reveals the canvas
+  /// after the timeout — and one that does hear it in time is not marked as timed out.
+  func testGateOpensAnywayAfterTheTimeout() async throws {
+    let stuck = HnoteCanvasController(layout: .pages, readyTimeout: 0.3)
+    stuck.ground.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+    host.addSubview(stuck.ground)
+    defer { stuck.ground.removeFromSuperview() }
+    stuck.ground.layoutIfNeeded()
+    try await Task.sleep(nanoseconds: 100_000_000)
+    XCTAssertFalse(stuck.isReady, "nothing reported yet and the timeout has not elapsed")
+    await waitUntil("the timeout reveals the canvas") { stuck.isReady }
+    XCTAssertTrue(stuck.timedOut)
+    XCTAssertEqual(stuck.loadState, "loading", "the ground view still never said ready")
+
+    let app = try makeApp()
+    let hnote = try app.repo.createHnote(layout: .pages)
+    let prompt = NotebookModel(hnoteId: hnote.id, app: app)
+    defer { prompt.leave() }
+    prompt.canvas.ground.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+    host.addSubview(prompt.canvas.ground)
+    defer { prompt.canvas.ground.removeFromSuperview() }
+    prompt.canvas.ground.layoutIfNeeded()
+    await waitUntil("a real page is ready long before the timeout") { prompt.isReady }
+    XCTAssertFalse(prompt.canvas.timedOut)
+  }
+
   func testPageWhoseBlobCannotBeReadShowsOnceNothingIsSyncing() async throws {
     let app = try makeApp()
     let hnote = try app.repo.createHnote(layout: .pages)
