@@ -2284,12 +2284,38 @@ private class TemplateBackgroundView: UIView {
   var canvasScale: CGFloat = 1 { didSet { if canvasScale != oldValue { redraw() } } }
 
   static let baseSpacing: CGFloat = 28
-  private static let lineColor = UIColor(white: 0.84, alpha: 1)
-  private static let darkLineColor = UIColor(white: 0.32, alpha: 1)
+  // Plain CGColors: read from tile threads, nothing to resolve against traits.
+  private static let lineColor = CGColor(gray: 0.84, alpha: 1)
+  private static let darkLineColor = CGColor(gray: 0.32, alpha: 1)
 
+  /// What a tile needs to draw itself, copied under a lock for the tile threads.
+  struct Pattern: Equatable {
+    var template = "blank"
+    var canvasOffset = CGPoint.zero
+    var canvasScale: CGFloat = 1
+  }
+
+  /// Tiles draw HERE, on CATiledLayer's own threads, from a snapshot of the
+  /// pattern — never through `UIView.draw(_:)`. Routing tiles through the
+  /// view's `drawLayer(_:in:)` lets several tile threads record trait usage on
+  /// the same view at once (iOS 17's `_UITraitChangeRegistry` is not
+  /// thread-safe), which showed up as heap corruption and a crash after a
+  /// full-window redraw (a long pan or a viewport restore on an infinite canvas).
   private class TemplateTiledLayer: CATiledLayer {
+    private let lock = NSLock()
+    private var current = Pattern()
+    var pattern: Pattern {
+      get { lock.lock(); defer { lock.unlock() }; return current }
+      set { lock.lock(); current = newValue; lock.unlock() }
+    }
     // No per-tile fade: a freshly exposed region of the grid should simply be there.
     override class func fadeDuration() -> CFTimeInterval { 0 }
+    override func draw(in ctx: CGContext) {
+      let snapshot = pattern
+      TemplateBackgroundView.drawTemplate(
+        snapshot.template, in: ctx.boundingBoxOfClipPath, context: ctx,
+        canvasOffset: snapshot.canvasOffset, canvasScale: snapshot.canvasScale)
+    }
   }
   override class var layerClass: AnyClass { TemplateTiledLayer.self }
 
@@ -2326,12 +2352,9 @@ private class TemplateBackgroundView: UIView {
   }
   required init?(coder: NSCoder) { fatalError("TemplateBackgroundView does not support storyboard/XIB instantiation") }
 
-  private func redraw() { layer.setNeedsDisplay() }
-
-  /// Tiles are drawn on CATiledLayer's background threads; `rect` is the tile.
-  override func draw(_ rect: CGRect) {
-    guard let context = UIGraphicsGetCurrentContext() else { return }
-    Self.drawTemplate(template, in: rect, context: context, canvasOffset: canvasOffset, canvasScale: canvasScale)
+  private func redraw() {
+    (layer as? TemplateTiledLayer)?.pattern = Pattern(template: template, canvasOffset: canvasOffset, canvasScale: canvasScale)
+    layer.setNeedsDisplay()
   }
 
   /// Draws the template pattern covering `rect` into `context` (view/page
@@ -2358,7 +2381,7 @@ private class TemplateBackgroundView: UIView {
       path.move(to: CGPoint(x: rect.minX, y: y)); path.addLine(to: CGPoint(x: rect.maxX, y: y))
     }
     context.saveGState()
-    context.setStrokeColor(color.cgColor)
+    context.setStrokeColor(color)
     context.setLineWidth(1)
     context.addPath(path)
     context.strokePath()
