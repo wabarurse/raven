@@ -32,7 +32,9 @@ enum ApiTokenStore {
     var item = query
     item[kSecValueData as String] = Data(value.utf8)
     item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-    return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    let status = SecItemAdd(item as CFDictionary, nil)
+    if status != errSecSuccess { NSLog("[ravenh] keychain write failed: %d", status) }
+    return status == errSecSuccess
   }
 }
 

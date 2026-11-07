@@ -250,7 +250,8 @@ final class SyncTests: XCTestCase {
         return self.ok(["serverTime": "t", "hnotes": [[
           "id": "srv1", "title": "from server", "isPinned": false, "layout": "pages", "createdAt": "t", "updatedAt": "t",
           "pages": [["id": "p1", "position": 0, "template": "blank", "drawingUrl": "http://api.test/api/hnotes/srv1/pages/p1/blobs/drawing",
-                     "previewUrl": "http://minio.test/bucket/srv1/p1/preview.png?X-Amz-Signature=1", "images": []]],
+                     "previewUrl": "http://minio.test/bucket/srv1/p1/preview.png?X-Amz-Signature=1", "images": [],
+                     "createdAt": "t", "updatedAt": "t"]],
         ]]])
       }
       if request.url.hasSuffix("/api/hnotes") { return self.ok([]) }
