@@ -15,13 +15,16 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const derived = join(root, 'ios', 'DerivedData')
-const app = join(derived, 'Build', 'Products', 'Debug-iphonesimulator', 'App.app')
+// Target, shared scheme and product are `raven`; the project/dir names around them
+// (`ios/App/App.xcodeproj`, `ios/App/App/`) are fixed by @capacitor/cli.
+const scheme = 'raven'
+const app = join(derived, 'Build', 'Products', 'Debug-iphonesimulator', `${scheme}.app`)
 const bundleId = 'com.wabarurse.twozero2'
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', ...opts })
 
 function build() {
   const result = spawnSync('xcodebuild', [
-    '-project', join(root, 'ios', 'App', 'App.xcodeproj'), '-scheme', 'App', '-configuration', 'Debug',
+    '-project', join(root, 'ios', 'App', 'App.xcodeproj'), '-scheme', scheme, '-configuration', 'Debug',
     '-sdk', 'iphonesimulator', '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', derived,
     'CODE_SIGNING_ALLOWED=NO', 'build',
   ], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
