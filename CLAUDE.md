@@ -95,6 +95,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Backend: `updated_at` is set by DB trigger only; every list query filters `deleted_at IS NULL`;
   migrations are `.up.sql`/`.down.sql` pairs under `backend/internal/shared/migrations/` and run
   from `twozero-api` only.
+- API auth is one shared bearer token: `RAVEN_API_TOKEN` (`backend/internal/shared/auth.go`,
+  `RequireAPIToken`). Set → every `/api/*` route needs `Authorization: Bearer <token>` (401
+  `UNAUTHORIZED` otherwise) except the Google OAuth callback and `GET /api/files/{id}/content|thumbnail`
+  (the public share pages embed them); `/health` and `/share/…` mount at the root and stay open.
+  Unset → open API + startup warning (never break an updating deployment). Clients keep the token
+  per device (`twozero.apiToken` via `shared/ui/src/lib/config.ts` in desktop/mobile, Keychain in
+  ravenh) and send it from `apiFetch`, the Bridge blob ops (Rust `blobs.rs`, Swift
+  `TwozeroNativePlugin`, both e2e harnesses), the hnotes sync paths and ravenh's `ApiClient`; a 401
+  surfaces as "api token rejected" in the sync status. Any new HTTP call to the API must send it.
 - Editor keyboard shortcuts are CodeMirror `keymap` bindings: the keymaps live in
   `shared/notesEngine/src/editorExtensions.ts` (+ `taskListShortcut.ts`, `listIndentExtension.ts`)
   and `shared/ui/src/lib/editor/surface.ts` registers them (`Prec.high`, after strata-editor's

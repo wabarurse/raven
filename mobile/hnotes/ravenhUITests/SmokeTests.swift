@@ -138,4 +138,32 @@ final class SmokeTests: XCTestCase {
     waitForExpectations(timeout: 15)
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sync-error").firstMatch.exists)
   }
+
+  func testApiTokenIsKeptInSettingsAcrossRelaunch() throws {
+    var app = launch(reset: true)
+    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    app.buttons["settings-button"].tap()
+    XCTAssertTrue(app.navigationBars["settings"].waitForExistence(timeout: 5))
+    let stored = app.descendants(matching: .any).matching(identifier: "api-token-stored").firstMatch
+    XCTAssertTrue(stored.waitForExistence(timeout: 5))
+    XCTAssertTrue((stored.label + (stored.value as? String ?? "")).contains("no token on this device"))
+    let field = app.secureTextFields["api-token-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText("ui-test-token")
+    app.buttons["save-token-button"].tap()
+    let saved = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "a token is on this device", "a token is on this device")
+    expectation(for: saved, evaluatedWith: stored)
+    waitForExpectations(timeout: 5)
+
+    // Keychain-backed: a relaunch (without reset) still has it; reset clears it.
+    app.terminate()
+    app = launch(reset: false)
+    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    app.buttons["settings-button"].tap()
+    let again = app.descendants(matching: .any).matching(identifier: "api-token-stored").firstMatch
+    XCTAssertTrue(again.waitForExistence(timeout: 5))
+    XCTAssertTrue((again.label + (again.value as? String ?? "")).contains("a token is on this device"))
+    XCTAssertTrue(app.buttons["clear-token-button"].exists)
+  }
 }

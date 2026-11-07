@@ -28,7 +28,17 @@ export const binary = join(root, 'src-tauri', 'target', 'debug', 'raven-desktop'
 
 type SqlParam = string | number | null
 type Row = Record<string, unknown>
-export type ApiHandler = (req: { method: string; url: string; body: string }) => unknown | undefined
+/** `authorization` is the request's header, so a spec can prove the stored api token was sent (or not). */
+export type ApiCall = { method: string; url: string; body: string; authorization?: string }
+/** Return `reject(status)` to answer with an error status (e.g. 401 the way the real server does). */
+export type ApiHandler = (req: ApiCall) => unknown | undefined
+export class ApiReject { constructor(readonly status: number, readonly body: unknown = { code: 'UNAUTHORIZED', message: 'api token missing or rejected' }) {} }
+export const reject = (status: number, body?: unknown) => new ApiReject(status, body)
+/** Return `raw(bytes, type)` to answer with a body as-is (an image the way `/api/hnotes/…/blobs/preview` serves one). */
+export class ApiRaw { constructor(readonly bytes: Buffer, readonly contentType: string) {} }
+export const raw = (bytes: Buffer, contentType: string) => new ApiRaw(bytes, contentType)
+/** What the fake API hands back for `GET /api/connections/google/start` (asked for as JSON, with the api token); the app opens it. */
+export const GOOGLE_CONSENT_URL = 'https://accounts.google.com/o/oauth2/auth?state=e2e'
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.json': 'application/json', '.mjs': 'text/javascript' }
 
@@ -47,25 +57,41 @@ function listen(server: Server): Promise<number> {
  * The backend the app syncs with: the sync wire envelopes, empty lists for
  * other GETs, `{}` otherwise — plus whatever a spec's `api` handler returns.
  */
-export async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string; calls: { method: string; url: string; body: string }[] }> {
-  const calls: { method: string; url: string; body: string }[] = []
+export async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string; calls: ApiCall[] }> {
+  const calls: ApiCall[] = []
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', (chunk) => (body += chunk))
     req.on('end', () => {
       const url = req.url ?? '/'
-      const call = { method: req.method ?? 'GET', url, body }
+      const call: ApiCall = { method: req.method ?? 'GET', url, body }
+      if (typeof req.headers.authorization === 'string') call.authorization = req.headers.authorization
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+      // CORS preflights never reach the spec's handler and are never recorded as API calls.
+      if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return }
       calls.push(call)
       const now = new Date().toISOString()
-      let data = api?.(call)
+      // Like the real server, /health answers outside the /api token guard.
+      let data = url === '/health' ? { status: 'ok' } : api?.(call)
+      if (data instanceof ApiReject) {
+        res.writeHead(data.status, { 'content-type': 'application/json', ...cors })
+        res.end(JSON.stringify(data.body))
+        return
+      }
+      if (data instanceof ApiRaw) {
+        res.writeHead(200, { 'content-type': data.contentType, ...cors })
+        res.end(data.bytes)
+        return
+      }
       if (data === undefined) {
         if (url.startsWith('/api/sync/pull')) data = { serverTime: now, notes: [], files: [] }
         else if (url.startsWith('/api/sync/push')) data = { serverTime: now, applied: { notes: 0, files: 0 } }
+        else if (url === '/api/connections/google/start') data = { url: GOOGLE_CONSENT_URL }
         else if (call.method === 'GET') data = []
         else data = {}
       }
-      res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' })
-      res.end(req.method === 'OPTIONS' ? '' : JSON.stringify({ data }))
+      res.writeHead(200, { 'content-type': 'application/json', ...cors })
+      res.end(JSON.stringify({ data }))
     })
   })
   const port = await listen(server)
@@ -135,16 +161,19 @@ class NativeSide {
         const p = this.blobPath(args[0] as string)
         return existsSync(p) ? [...readFileSync(p)] : null
       }
+      // Same contract as blobs.rs: the renderer's headers (the api token for
+      // our own API) go on the wire verbatim; a non-2xx rejects with the status.
       case 'blob.downloadFromUrl': {
-        const res = await fetch(args[0] as string)
+        const res = await fetch(args[0] as string, { headers: (args[2] as Record<string, string> | undefined) ?? {} })
         if (!res.ok) throw new Error(`blob download failed (${res.status}): ${args[0]}`)
         return this.call('blob.writeBytes', [args[1], [...new Uint8Array(await res.arrayBuffer())]])
       }
       case 'blob.uploadTo': {
         const p = this.blobPath(args[1] as string)
         if (!existsSync(p)) return null
-        const res = await fetch(args[0] as string, { method: 'PUT', body: readFileSync(p), headers: { 'content-type': (args[2] as string) || 'application/octet-stream' } })
-        if (!res.ok) throw new Error(`blob upload failed (${res.status})`)
+        const headers = { 'content-type': (args[2] as string) || 'application/octet-stream', ...((args[3] as Record<string, string> | undefined) ?? {}) }
+        const res = await fetch(args[0] as string, { method: 'PUT', body: readFileSync(p), headers })
+        if (!res.ok) throw new Error(`blob upload failed (${res.status}): ${args[0]}`)
         return null
       }
       case 'blob.remove': rmSync(this.blobPath(args[0] as string), { force: true }); return null
@@ -170,7 +199,7 @@ class NativeSide {
 export type App = {
   page: Page
   native: NativeSide
-  api: { url: string; calls: { method: string; url: string; body: string }[] }
+  api: { url: string; calls: ApiCall[] }
   errors: string[]
   /** Reload the page (re-reads SQLite). */
   reload: () => Promise<void>
@@ -179,7 +208,8 @@ export type App = {
 
 let browser: Browser | undefined
 
-export async function launch(options: { api?: ApiHandler; dir?: string } = {}): Promise<App> {
+/** `apiToken` is stored the way Settings → api token stores it (per device, `twozero.apiToken`) before the app loads. */
+export async function launch(options: { api?: ApiHandler; dir?: string; apiToken?: string } = {}): Promise<App> {
   if (!existsSync(join(distDir, 'index.html'))) throw new Error(`Built frontend not found at ${distDir}. Run \`npm run test:e2e\` (builds first).`)
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'raven-e2e-'))
   const native = new NativeSide(dir)
@@ -198,6 +228,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
   // request that leaves this machine is an error a spec sees, not a quiet write to real data.
   page.on('request', (request) => { if (!isLoopback(request.url())) errors.push(`request left loopback: ${request.method()} ${request.url()}`) })
   await page.exposeBinding('__ravenNative', async (_source, op: string, args: unknown[]) => native.call(op, args))
+  if (options.apiToken !== undefined) await page.addInitScript((token) => localStorage.setItem('twozero.apiToken', token), options.apiToken)
   await page.addInitScript(({ apiUrl, blobBase }) => {
     type Native = (op: string, args: unknown[]) => Promise<unknown>
     const call = (op: string, ...args: unknown[]) => (window as unknown as { __ravenNative: Native }).__ravenNative(op, args)
@@ -218,8 +249,8 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
         has: (rel) => call('blob.has', rel) as never,
         writeBytes: (rel, bytes) => call('blob.writeBytes', rel, Array.from(bytes)) as never,
         readBytes: async (rel) => { const b = (await call('blob.readBytes', rel)) as number[] | null; return b ? new Uint8Array(b) : null },
-        downloadFromUrl: (url, rel) => call('blob.downloadFromUrl', url, rel) as never,
-        uploadTo: (url, rel, ct) => call('blob.uploadTo', url, rel, ct) as never,
+        downloadFromUrl: (url, rel, headers) => call('blob.downloadFromUrl', url, rel, headers ?? {}) as never,
+        uploadTo: (url, rel, ct, headers) => call('blob.uploadTo', url, rel, ct, headers ?? {}) as never,
         remove: (rel) => call('blob.remove', rel) as never,
         localUri: (rel) => blobBase + rel.split('/').map(encodeURIComponent).join('/'),
       },

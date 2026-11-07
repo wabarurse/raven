@@ -67,6 +67,8 @@ services:
       S3_BUCKET: twozero2
       ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
       API_PUBLIC_BASE_URL: http://localhost:8080
+      # Open by default; `RAVEN_API_TOKEN=… docker compose …` turns auth on.
+      RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
       GOOGLE_CLIENT_ID: ""
       GOOGLE_CLIENT_SECRET: ""
       GOOGLE_OAUTH_REDIRECT_URL: ""

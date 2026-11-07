@@ -7,6 +7,8 @@ struct MockRequest {
   let method: String
   let url: String
   let body: Data
+  /// The request's `Authorization` header, so a test can prove the api token was sent (or not).
+  var authorization: String? = nil
   var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }
   var text: String { String(decoding: body, as: UTF8.self) }
 }
@@ -53,7 +55,7 @@ final class MockServer: URLProtocol {
 
   override func startLoading() {
     let body = request.httpBody ?? Self.drain(request.httpBodyStream)
-    let reply = Self.record(MockRequest(method: request.httpMethod ?? "GET", url: request.url?.absoluteString ?? "", body: body))
+    let reply = Self.record(MockRequest(method: request.httpMethod ?? "GET", url: request.url?.absoluteString ?? "", body: body, authorization: request.value(forHTTPHeaderField: "Authorization")))
     let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: reply.body)
@@ -88,7 +90,7 @@ final class TestStack {
   let sync: HnoteSyncClient
   let repairs: [String]
 
-  init(dbName: String = "SQLite/hnotes.db", prepare: ((SQLiteDatabase) throws -> Void)? = nil) throws {
+  init(dbName: String = "SQLite/hnotes.db", token: String? = nil, prepare: ((SQLiteDatabase) throws -> Void)? = nil) throws {
     root = FileManager.default.temporaryDirectory.appendingPathComponent("ravenh-tests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let dbUrl = root.appendingPathComponent(dbName)
@@ -98,7 +100,8 @@ final class TestStack {
     repairs = try HnoteSchema.migrate(db)
     blobs = HnoteBlobs(root: root, session: MockServer.session)
     repo = HnoteRepo(db: db, blobs: blobs)
-    sync = HnoteSyncClient(db: db, blobs: blobs, session: MockServer.session)
+    // A fixed token (or none): the tests never touch the Keychain.
+    sync = HnoteSyncClient(db: db, blobs: blobs, session: MockServer.session, token: { token })
   }
 
   deinit { try? FileManager.default.removeItem(at: root) }

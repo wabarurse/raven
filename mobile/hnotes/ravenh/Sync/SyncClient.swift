@@ -94,10 +94,12 @@ actor HnoteSyncClient {
   private var hydrating: Task<Bool, Error>?
   private var pushing: Task<SyncResult, Error>?
 
-  init(db: SQLiteDatabase, blobs: HnoteBlobs, session: URLSession = .shared) {
+  /// `token` is read per request so a token saved in Settings applies to the
+  /// next sync without rebuilding the client; tests inject a fixed one.
+  init(db: SQLiteDatabase, blobs: HnoteBlobs, session: URLSession = .shared, token: @escaping @Sendable () -> String? = { ApiTokenStore.read() }) {
     self.db = db
     self.blobs = blobs
-    self.api = ApiClient(session: session)
+    self.api = ApiClient(session: session, token: token)
   }
 
   // MARK: - Status
@@ -146,7 +148,7 @@ actor HnoteSyncClient {
     for h in snapshot.hnotes {
       if try db.get("SELECT id FROM hnotes WHERE id = ?", [h.id]) != nil { continue } // device already has it — local state wins
       do {
-        try await hydrateHnote(h)
+        try await hydrateHnote(h, baseUrl: baseUrl)
       } catch {
         NSLog("[ravenh] hydration failed for hnote %@; will retry next launch: %@", h.id, error.localizedDescription)
         try? db.run("DELETE FROM hnotes WHERE id = ?", [h.id])
@@ -158,7 +160,9 @@ actor HnoteSyncClient {
     return allSucceeded
   }
 
-  private func hydrateHnote(_ h: SnapshotHnote) async throws {
+  private func hydrateHnote(_ h: SnapshotHnote, baseUrl: URL) async throws {
+    // Snapshot URLs may be our API (token) or presigned object-store URLs (no token).
+    let auth = { (remote: URL) in self.api.authHeaders(for: remote, base: baseUrl) }
     // Blobs before rows: a crash mid-download leaves stray files (overwritten
     // on retry) but never a row pointing at a missing blob.
     struct PagePaths { var drawing: String?; var preview: String?; var background: String? }
@@ -170,21 +174,21 @@ actor HnoteSyncClient {
       var paths = PagePaths()
       if let remote = page.drawingUrl.flatMap(URL.init(string:)) {
         paths.drawing = HnotePaths.drawing(h.id, page.id)
-        try await blobs.download(remote, rel: paths.drawing!)
+        try await blobs.download(remote, rel: paths.drawing!, headers: auth(remote))
       }
       if let remote = page.previewUrl.flatMap(URL.init(string:)) {
         paths.preview = HnotePaths.preview(h.id, page.id)
-        try await blobs.download(remote, rel: paths.preview!)
+        try await blobs.download(remote, rel: paths.preview!, headers: auth(remote))
       }
       if let remote = page.backgroundUrl.flatMap(URL.init(string:)) {
         paths.background = HnotePaths.background(h.id, page.id)
-        try await blobs.download(remote, rel: paths.background!)
+        try await blobs.download(remote, rel: paths.background!, headers: auth(remote))
       }
       pagePaths[page.id] = paths
       for image in page.images ?? [] {
         guard let remote = URL(string: image.url) else { continue }
         let rel = HnotePaths.image(h.id, page.id, image.id)
-        try await blobs.download(remote, rel: rel)
+        try await blobs.download(remote, rel: rel, headers: auth(remote))
         imagePaths[image.id] = rel
       }
     }
@@ -262,17 +266,17 @@ actor HnoteSyncClient {
     for page in pages {
       let blobBase = "/api/hnotes/\(page.string("hnote_id"))/pages/\(page.string("id"))/blobs"
       if page.bool("drawing_dirty"), let drawing = page.optString("drawing_path") {
-        try await blobs.upload(try endpoint("\(blobBase)/drawing"), rel: drawing)
-        if let preview = page.optString("preview_path") { try await blobs.upload(try endpoint("\(blobBase)/preview"), rel: preview) }
+        try await blobs.upload(try endpoint("\(blobBase)/drawing"), rel: drawing, headers: api.authHeaders())
+        if let preview = page.optString("preview_path") { try await blobs.upload(try endpoint("\(blobBase)/preview"), rel: preview, headers: api.authHeaders()) }
       }
       if page.bool("background_dirty"), let background = page.optString("background_path") {
-        try await blobs.upload(try endpoint("\(blobBase)/background"), rel: background)
+        try await blobs.upload(try endpoint("\(blobBase)/background"), rel: background, headers: api.authHeaders())
       }
     }
     for image in images where image.bool("image_dirty") {
       try await blobs.upload(
         try endpoint("/api/hnotes/\(image.string("hnote_id"))/pages/\(image.string("hnote_page_id"))/blobs/images/\(image.string("id"))"),
-        rel: image.string("image_path"))
+        rel: image.string("image_path"), headers: api.authHeaders())
     }
 
     // 2. Full-state manifest. `layout` rides along for the server's INSERT only —

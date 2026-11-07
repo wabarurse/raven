@@ -27,7 +27,9 @@ type fakeService struct {
 
 func (f *fakeService) List(context.Context) ([]Connection, error)     { return nil, nil }
 func (f *fakeService) Delete(context.Context, string) (string, error) { return "", nil }
-func (f *fakeService) GoogleAuthURL(context.Context) (string, error)  { return "", nil }
+func (f *fakeService) GoogleAuthURL(context.Context) (string, error) {
+	return "https://accounts.google.com/o/oauth2/auth?state=st4te", nil
+}
 func (f *fakeService) HandleGoogleCallback(_ context.Context, code, state string) error {
 	f.gotCode, f.gotState = code, state
 	return f.callbackErr
@@ -164,5 +166,24 @@ func TestLookupLinearIssueRoute(t *testing.T) {
 	newRouter(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/connections/linear/issues/NOPE-1", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
+
+// With RAVEN_API_TOKEN set the app cannot window.open /start (no header on a
+// navigation), so it asks for the consent URL as JSON and opens that instead.
+func TestGoogleStartRedirectsOrReturnsJSON(t *testing.T) {
+	h := newRouter(&fakeService{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/connections/google/start", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://accounts.google.com/o/oauth2/auth?state=st4te" {
+		t.Fatalf("browser navigation: got %d %q, want 302 to the consent URL", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/connections/google/start", nil)
+	req.Header.Set("Accept", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"url":"https://accounts.google.com/o/oauth2/auth?state=st4te"`) {
+		t.Fatalf("Accept json: got %d %s, want 200 with the url", rec.Code, rec.Body.String())
 	}
 }

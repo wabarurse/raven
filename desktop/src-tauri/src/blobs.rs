@@ -5,6 +5,7 @@
 //! `fetch` so embeds render offline.
 
 use percent_encoding::percent_decode_str;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use tauri::http::{header, Response, StatusCode};
 use tauri::ipc::{InvokeBody, Request};
@@ -97,6 +98,16 @@ fn http() -> reqwest::Client {
     reqwest::Client::new()
 }
 
+/// Extra request headers from the renderer — the api token for our own API
+/// (`Authorization: Bearer …`); the renderer decides per URL, this side sends
+/// them verbatim.
+fn with_headers(mut req: reqwest::RequestBuilder, headers: Option<HashMap<String, String>>) -> reqwest::RequestBuilder {
+    for (name, value) in headers.unwrap_or_default() {
+        req = req.header(name, value);
+    }
+    req
+}
+
 #[tauri::command]
 pub async fn blob_has(state: tauri::State<'_, Blobs>, rel: String) -> Result<bool, String> {
     Ok(state.has(&rel))
@@ -125,8 +136,13 @@ pub async fn blob_read_bytes(state: tauri::State<'_, Blobs>, rel: String) -> Res
 }
 
 #[tauri::command]
-pub async fn blob_download_from_url(state: tauri::State<'_, Blobs>, url: String, rel: String) -> Result<(), String> {
-    let res = http().get(&url).send().await.map_err(|e| e.to_string())?;
+pub async fn blob_download_from_url(
+    state: tauri::State<'_, Blobs>,
+    url: String,
+    rel: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<(), String> {
+    let res = with_headers(http().get(&url), headers).send().await.map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(format!("blob download failed ({}): {url}", res.status().as_u16()));
     }
@@ -135,12 +151,22 @@ pub async fn blob_download_from_url(state: tauri::State<'_, Blobs>, url: String,
 }
 
 #[tauri::command]
-pub async fn blob_upload_to(state: tauri::State<'_, Blobs>, url: String, rel: String, content_type: String) -> Result<(), String> {
+pub async fn blob_upload_to(
+    state: tauri::State<'_, Blobs>,
+    url: String,
+    rel: String,
+    content_type: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<(), String> {
     let Some(bytes) = state.read(&rel) else {
         return Ok(()); // row says dirty but blob vanished — nothing to upload
     };
     let ct = if content_type.is_empty() { "application/octet-stream".to_string() } else { content_type };
-    let res = http().put(&url).header(header::CONTENT_TYPE, ct).body(bytes).send().await.map_err(|e| e.to_string())?;
+    let res = with_headers(http().put(&url).header(header::CONTENT_TYPE, ct), headers)
+        .body(bytes)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(format!("blob upload failed ({}): {url}", res.status().as_u16()));
     }
@@ -161,6 +187,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blobs = Blobs { root: dir.path().join(dir_name(true)) };
         (dir, blobs)
+    }
+
+    /// The renderer's api token (and nothing else) reaches the wire on blob transfers.
+    #[test]
+    fn with_headers_sends_the_renderer_headers_verbatim() {
+        let mut headers = HashMap::new();
+        headers.insert("Authorization".to_string(), "Bearer s3cret".to_string());
+        let req = with_headers(http().put("http://127.0.0.1:9/api/sync/files/x/blob"), Some(headers)).build().unwrap();
+        assert_eq!(req.headers().get("authorization").unwrap(), "Bearer s3cret");
+        let bare = with_headers(http().get("http://127.0.0.1:9/api/files/x/content"), None).build().unwrap();
+        assert!(bare.headers().get("authorization").is_none());
+        let empty = with_headers(http().get("http://127.0.0.1:9/x"), Some(HashMap::new())).build().unwrap();
+        assert!(empty.headers().get("authorization").is_none());
     }
 
     #[test]

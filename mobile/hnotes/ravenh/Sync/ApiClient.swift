@@ -11,6 +11,12 @@ struct ApiError: Error, LocalizedError {
 /// wrong base URL is obvious, non-2xx replies carry the status and body.
 struct ApiClient {
   var session: URLSession = .shared
+  /// The api token at call time (Settings can change it between calls); nil = send nothing.
+  var token: @Sendable () -> String? = { ApiTokenStore.read() }
+
+  /// `Authorization` for a request to our API (`base`); empty for any other URL.
+  func authHeaders(for url: URL, base: URL) -> [String: String] { ApiAuth.headers(token: token(), for: url, base: base) }
+  func authHeaders() -> [String: String] { ApiAuth.headers(token: token()) }
 
   private struct Envelope<T: Decodable>: Decodable { let data: T }
   private struct ErrorBody: Decodable { let error: String?; let message: String? }
@@ -22,6 +28,7 @@ struct ApiClient {
     var request = URLRequest(url: url)
     request.httpMethod = method
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    for (name, value) in authHeaders() { request.setValue(value, forHTTPHeaderField: name) }
     request.httpBody = json
     let data: Data
     let response: URLResponse
@@ -32,6 +39,7 @@ struct ApiClient {
     }
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
+      if status == 401 { throw ApiError(status: 401, message: ApiAuth.rejectedMessage) }
       let text = String(data: data, encoding: .utf8) ?? ""
       if let parsed = try? JSONDecoder().decode(ErrorBody.self, from: data), let message = parsed.message ?? parsed.error {
         throw ApiError(status: status, message: message)

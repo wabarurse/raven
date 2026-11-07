@@ -68,10 +68,17 @@ func (h *Handler) linearIssue(w http.ResponseWriter, r *http.Request) error {
 	return shared.WriteData(w, http.StatusOK, issue)
 }
 
+// googleStart mints the consent URL. A browser navigation gets a 302; a client
+// asking for JSON (`Accept: application/json`) gets `{"data":{"url":…}}` and
+// opens it itself — the only way to reach this route with the api token, since
+// window.open cannot attach a header.
 func (h *Handler) googleStart(w http.ResponseWriter, r *http.Request) error {
 	url, err := h.svc.GoogleAuthURL(r.Context())
 	if err != nil {
 		return err
+	}
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		return shared.WriteData(w, http.StatusOK, map[string]string{"url": url})
 	}
 	http.Redirect(w, r, url, http.StatusFound)
 	return nil

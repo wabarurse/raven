@@ -42,7 +42,10 @@ function xcodebuild(action, extra, filter) {
 }
 
 function build(device) {
-  xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`, 'CODE_SIGNING_ALLOWED=NO'], /error:|BUILD FAILED|\*\* /)
+  // Simulator builds sign with "Sign to Run Locally" (no certificate or profile
+  // needed). Keep signing on: without the application-identifier entitlement the
+  // Keychain refuses every write (-34018) and the api-token tests cannot pass.
+  xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`], /error:|BUILD FAILED|\*\* /)
   // The app icon is desktop/src-tauri/icons/icon.icon (shared with the other apps), compiled into the asset catalog.
   const info = JSON.parse(sh('plutil', ['-convert', 'json', '-o', '-', join(app, 'Info.plist')]))
   const icon = info.CFBundleIcons?.CFBundlePrimaryIcon?.CFBundleIconName

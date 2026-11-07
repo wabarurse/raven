@@ -63,6 +63,11 @@ final class AppModel: ObservableObject {
   @Published var serverUrlSetting: String {
     didSet { UserDefaults.standard.set(serverUrlSetting, forKey: AppConfig.serverUrlKey) }
   }
+  /// The api token (server env RAVEN_API_TOKEN), Keychain-backed; "" = none. The
+  /// sync client reads the Keychain per request, so a save applies to the next sync.
+  @Published var apiTokenSetting: String {
+    didSet { ApiTokenStore.write(apiTokenSetting) }
+  }
   /// Self-heal report from the open-time migration pass (Settings shows it).
   let schemaRepairs: [String]
 
@@ -70,12 +75,13 @@ final class AppModel: ObservableObject {
 
   init(root: URL = AppConfig.documents, session: URLSession = .shared) throws {
     self.root = root
-    if AppConfig.resetAtLaunch, FileManager.default.fileExists(atPath: root.path) {
+    if AppConfig.resetAtLaunch {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
         try? FileManager.default.removeItem(at: item)
       }
       // The notebooks' remembered viewports (local, UserDefaults) go with them.
       ViewportStore().removeAll()
+      ApiTokenStore.write(nil)
     }
     db = try SQLiteDatabase(url: AppConfig.databaseUrl(in: root))
     schemaRepairs = try HnoteSchema.migrate(db)
@@ -83,6 +89,7 @@ final class AppModel: ObservableObject {
     repo = HnoteRepo(db: db, blobs: blobs)
     sync = HnoteSyncClient(db: db, blobs: blobs, session: session)
     serverUrlSetting = UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? AppConfig.defaultServerUrl
+    apiTokenSetting = ApiTokenStore.read() ?? ""
     reload()
   }
 
@@ -148,9 +155,11 @@ final class AppModel: ObservableObject {
     do {
       let pulled = try await sync.onAppState(active: active, baseUrl: url)
       status.lastError = nil
+      status.tokenRejected = false
       if pulled || active { reload() }
     } catch {
-      status.lastError = error.localizedDescription
+      status.tokenRejected = ApiAuth.isTokenRejected(error)
+      status.lastError = status.tokenRejected ? ApiAuth.rejectedMessage : error.localizedDescription
       reload()
     }
   }

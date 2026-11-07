@@ -1,3 +1,4 @@
+import { isApiTokenRejected } from '../apiFetch'
 import { getBaseUrl, getSql } from '../local/adapter'
 import { migrate } from '../local/schema'
 import { pull } from './pull'
@@ -40,7 +41,7 @@ export function syncNow(): Promise<void> {
       markSynced()
       setSyncStatus(await countPending() ? 'pending' : 'idle')
     } catch (err) {
-      setSyncStatus('error')
+      setSyncStatus('error', isApiTokenRejected(err) ? 'token' : 'other')
       console.warn(`[sync] unavailable; local changes retained for retry`, err)
     }
   })().finally(() => {

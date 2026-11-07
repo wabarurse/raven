@@ -65,6 +65,15 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .knowledge-files.is-full .knowledge-empty-list { padding: 18px 16px; font-size: 14px; }
 .knowledge-files.is-full .knowledge-vault { height: 48px; padding: 0 16px; font-size: 14px; justify-content: space-between; }
 .knowledge-files.is-full .knowledge-sync { color: var(--workspace-muted); background: transparent; border: 0; font-size: 12px; }
+.knowledge-files.is-full .knowledge-vault-settings { width: 44px; height: 44px; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; color: var(--workspace-muted); background: transparent; border: 0; }
+.knowledge-files.is-full .knowledge-vault > span { flex: 0 1 auto; }
+
+/* Settings sheet: label over value/input, one row each. */
+.mobile-settings-row { gap: 6px; }
+.mobile-settings-label { font-size: 12px; color: var(--workspace-muted); text-transform: lowercase; }
+.mobile-settings-value { font-size: 14px; overflow-wrap: anywhere; }
+.mobile-settings-input { width: 100%; padding: 10px 12px; border: 1px solid var(--workspace-border); border-radius: 8px; background: var(--workspace-bg); color: var(--workspace-text); font-size: 16px; outline-color: var(--workspace-accent); }
+.mobile-settings-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--workspace-muted); }
 .mobile-pane-title { font-size: 17px !important; font-weight: 600; color: var(--workspace-text) !important; padding-left: 8px; }
 
 /* Bottom sheets and the action sheet. */

@@ -95,9 +95,12 @@ struct HnoteBlobs {
     return true
   }
 
-  /// Download a server blob to `rel`, throwing on a non-2xx reply.
-  func download(_ remote: URL, rel: String) async throws {
-    let (location, response) = try await session.download(from: remote)
+  /// Download a server blob to `rel`, throwing on a non-2xx reply. `headers`
+  /// (the api token, for our own API only) go on the wire verbatim.
+  func download(_ remote: URL, rel: String, headers: [String: String] = [:]) async throws {
+    var request = URLRequest(url: remote)
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    let (location, response) = try await session.download(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
       try? files.removeItem(at: location)
@@ -110,12 +113,13 @@ struct HnoteBlobs {
 
   /// PUT the stored bytes (a missing file is skipped — the row outlived its
   /// blob, nothing to upload), throwing on a non-2xx reply.
-  func upload(_ remote: URL, rel: String, contentType: String = "application/octet-stream") async throws {
+  func upload(_ remote: URL, rel: String, contentType: String = "application/octet-stream", headers: [String: String] = [:]) async throws {
     let source = url(rel)
     guard files.fileExists(atPath: source.path) else { return }
     var request = URLRequest(url: remote)
     request.httpMethod = "PUT"
     request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     let (_, response) = try await session.upload(for: request, fromFile: source)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
