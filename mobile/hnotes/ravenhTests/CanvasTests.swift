@@ -25,17 +25,27 @@ final class CanvasTests: XCTestCase {
     XCTAssertGreaterThan(checks.count, 5)
   }
 
-  /// "I can zoom in and pan but I can't zoom out and pan in the same way":
-  /// both layouts at 0.6× must pan in all four directions by the expected amount.
-  func testZoomedOutCanvasPansInAllFourDirections() async throws {
+  /// "When zooming in and out (with or without panning) the page should stay
+  /// centered with equal space on both sides": a paged notebook below fit is
+  /// centred mid-pinch, at rest, and again after a drag away in every direction;
+  /// above fit a pan stays where the finger left it. The infinite canvas (no
+  /// centre) still pans 1:1 at 0.6× in all four directions.
+  func testZoomedOutPageStaysCentredAndSpringsBack() async throws {
     // Caught here rather than rethrown: Xcode 26's XCTest reports an error thrown
     // out of an async test as an opaque "InvalidTransition", hiding the check name.
     let checks: [String]
     do { checks = try await TwozeroHnoteGroundView.zoomOutPanSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
-    for layout in ["pages", "infinite"] {
-      for direction in ["right", "left", "down", "up"] {
-        XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("pan \(direction) stays") }, "\(layout) pans \(direction): \(checks)")
-      }
+    for scale in ["0.9", "0.75", "0.6", "0.5"] {
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("mid-pinch at \(scale)× the page is centred") }, "pages centred mid-pinch at \(scale)×: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan inside the pinch at \(scale)× leaves the page centred") }, "pages centred through a pan inside the pinch at \(scale)×: \(checks)")
+    }
+    for direction in ["right", "left", "down", "up", "diagonally"] {
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("after a drag \(direction) at 0.6× the page springs back to the centre") }, "pages spring back after a drag \(direction): \(checks)")
+    }
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("a resize re-centres the page") }, "pages re-centre on rotation: \(checks)")
+    for direction in ["right", "left", "down", "up"] {
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan \(direction) stays where the finger left it at 2×") }, "pages pan freely above fit \(direction): \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("pan \(direction) stays where the finger left it at 0.6×") }, "infinite pans \(direction): \(checks)")
     }
   }
 
