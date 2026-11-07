@@ -2,20 +2,36 @@ import PencilKit
 import UIKit
 
 /// The document scroll view. Its own pan and pinch recognizers are UIKit's (the
-/// scroll view is their delegate and that cannot be reassigned), so the one
-/// hook left for "do not start moving the document right now" is the
-/// view-level `gestureRecognizerShouldBegin` — which UIKit asks before either
-/// leaves `.possible`. The ground view answers through `strokeActive`:
-/// PencilKit's own word (`canvasViewDidBeginUsingTool` … `DidEndUsingTool`, or
-/// an eraser / lasso pan) that a stroke is in progress, and nothing else — no
-/// contact radii, no landing-time windows. The failure requirement on the
-/// drawing recognizer (`TwozeroHnoteGroundView.coordinateWithPencilKit`) is
-/// what keeps a pan or pinch from beginning while PencilKit is still deciding;
-/// this refusal covers the stroke itself, which the requirement alone does
-/// not once the drawing recognizer has recognised.
+/// scroll view is their delegate and that cannot be reassigned), so the two
+/// hooks for "defer to PencilKit" are the delegate methods UIKit asks the
+/// scroll view itself, both answered by the ground view with PencilKit's own
+/// state and nothing else — no contact radii, no landing-time windows:
+///
+/// - `gestureRecognizer(_:shouldRequireFailureOf:)` — UIKit asks it once per
+///   recognition attempt, for every other recognizer the touches reached. The
+///   pan and pinch answer "yes" for the `PKCanvasView.drawingGestureRecognizer`
+///   of a page currently in the document (`requiresFailureOf`, backed by the
+///   ground view's live page set), so neither can begin while PencilKit is
+///   still deciding whether the touches are a stroke, and both fail outright
+///   when it recognises one. Answered lazily like this, rather than with a
+///   static `require(toFail:)`, the requirement follows the page set: a
+///   deleted page's recognizer is simply no longer a live one, and nothing
+///   retains it (`require(toFail:)` is permanent and would have kept every
+///   deleted page's canvas alive until the notebook closed).
+/// - `gestureRecognizerShouldBegin` — asked before either leaves `.possible`;
+///   `strokeActive` (PencilKit's `canvasViewDidBeginUsingTool` …
+///   `DidEndUsingTool`, or an eraser / lasso pan) refuses the pan / pinch for
+///   the stroke itself, which the failure requirement alone does not cover
+///   once the drawing recognizer has recognised.
 class HnoteCanvasScrollView: UIScrollView {
   var strokeActive: () -> Bool = { false }
   var motionRefused: ((UIGestureRecognizer) -> Void)?
+  /// Is `other` the drawing recognizer of a page currently in the document?
+  var requiresFailureOf: (UIGestureRecognizer) -> Bool = { _ in false }
+  /// How many times UIKit asked and was told "yes, wait for PencilKit"
+  /// (`gestureReadout` shows it as `rqf=`; the `.anyInput` matrix case asserts
+  /// it moves, which proves the lazy requirement is really consulted).
+  private(set) var failureRequirementsAnswered = 0
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === panGestureRecognizer || gestureRecognizer === pinchGestureRecognizer, strokeActive() {
@@ -23,6 +39,21 @@ class HnoteCanvasScrollView: UIScrollView {
       return false
     }
     return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  /// `UIGestureRecognizerDelegate.gestureRecognizer(_:shouldRequireFailureOf:)`
+  /// for the scroll view's own pan and pinch (UIKit made the scroll view their
+  /// delegate; `UIScrollView` declares no implementation of this method in
+  /// its interface, so this is declared by selector rather than `override`).
+  /// Any pair that is not "our pan / pinch vs a live drawing recognizer" keeps
+  /// UIKit's default answer: no requirement.
+  @objc(gestureRecognizer:shouldRequireFailureOfGestureRecognizer:)
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer === panGestureRecognizer || gestureRecognizer === pinchGestureRecognizer else { return false }
+    guard requiresFailureOf(other) else { return false }
+    failureRequirementsAnswered += 1
+    HnoteGestureLog.log("\(gestureRecognizer === panGestureRecognizer ? "pan" : "pinch") waits for PencilKit's drawing recognizer (\(HnotePageView.describe(other.state)))")
+    return true
   }
 }
 
@@ -96,10 +127,6 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// Reads `UITouch.type` off every touch under the document: the first Pencil
   /// touch flips the drawing policy, and the gesture log names touch types.
   private let touchWatcher = HnoteTouchTypeWatcher()
-  /// The pages whose `drawingGestureRecognizer` the scroll view's pan and pinch
-  /// already `require(toFail:)` (`coordinateWithPencilKit`); a requirement
-  /// cannot be withdrawn, so each recognizer is wired exactly once.
-  private var coordinatedDrawingRecognizers: Set<ObjectIdentifier> = []
   /// A Pencil stroke (or eraser / lasso pan) is in progress on some page.
   var isStrokeActive: Bool { pageViews.values.contains { $0.isInkingInProgress } }
   /// A live pinch that ended (or was cancelled) while a stroke was in progress:
@@ -676,8 +703,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   /// The pencil guard, end to end against the real recognizers and delegate
-  /// path: the scroll view's pan and pinch are finger-only and `require(toFail:)`
-  /// every page's PencilKit drawing recognizer; while a stroke is in progress
+  /// path: the scroll view's pan and pinch are finger-only and require every
+  /// live page's PencilKit drawing recognizer to fail (answered to UIKit per
+  /// attempt, so a deleted page is released with its canvas and leaves no
+  /// requirement behind); while a stroke is in progress
   /// (PencilKit's own `canvasViewDidBeginUsingTool`) a pan or pinch is refused
   /// before it begins and the offset / zoom / infinite window do not move, a
   /// zoom bake and settle wait for the Pencil to lift and then run; once the
@@ -745,7 +774,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       try check(pan.allowedTouchTypes == direct && pinch.allowedTouchTypes == direct, "\(layout): the pan and pinch only ever listen to fingers, never the Pencil")
       let drawingHost = page.drawingGestureRecognizer.view
       try check(drawingHost == nil || drawingHost!.isDescendant(of: page), "\(layout): PencilKit exposes the page's drawing recognizer (PKCanvasView.drawingGestureRecognizer, on \(drawingHost.map { String(describing: type(of: $0)) } ?? "no view yet"))")
-      try check(ground.isCoordinatedWithPencilKit(page), "\(layout): the pan and pinch require PencilKit's drawing recognizer to fail (wired as the page was created)")
+      try check(ground.isCoordinatedWithPencilKit(page), "\(layout): the pan and pinch require PencilKit's drawing recognizer to fail (asked of the scroll view per attempt, from the page's creation)")
+      try check(!scroll.gestureRecognizer(pan, shouldRequireFailureOf: pinch) && !scroll.gestureRecognizer(pinch, shouldRequireFailureOf: pan) && !scroll.gestureRecognizer(ground.touchWatcher, shouldRequireFailureOf: page.drawingGestureRecognizer), "\(layout): no other pair is given a failure requirement (pan and pinch still recognise together)")
+      try check(class_getInstanceMethod(UIScrollView.self, #selector(HnoteCanvasScrollView.gestureRecognizer(_:shouldRequireFailureOf:))) == nil && pan.delegate === scroll && pinch.delegate === scroll, "\(layout): UIScrollView has no implementation of shouldRequireFailureOf of its own to shadow, and the pan and pinch ask the scroll view")
       try check(page.drawingPolicy == .anyInput || HnotePencilPresence.prefersPencilOnlyDrawing, "\(layout): before any Pencil is seen a finger may draw unless the system toggle says otherwise")
       try check(pan.minimumNumberOfTouches == panTouchCount(for: page.drawingPolicy), "\(layout): the pan's finger count follows the drawing policy from the start (\(page.drawingPolicy == .anyInput ? "finger inks: two-finger pan" : "pencil-only: one-finger pan"))")
 
@@ -764,6 +795,30 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         try check(ground.isCoordinatedWithPencilKit(second) && second.drawingPolicy == .pencilOnly, "\(layout): a page added later is coordinated with PencilKit and pencil-only too")
         ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"])])
         ground.layoutIfNeeded()
+        try check(!ground.isCoordinatedWithPencilKit(second) && ground.isCoordinatedWithPencilKit(page), "\(layout): a deleted page's drawing recognizer is no longer required to fail; the remaining page's still is")
+
+        // Pages added and deleted over a session (review of #99: a static
+        // `require(toFail:)` retained each one's PKCanvasView until the
+        // notebook closed): every deleted page and its drawing recognizer is
+        // released once UIKit has let go of the removed subtree.
+        var deleted: [(page: () -> HnotePageView?, recognizer: () -> UIGestureRecognizer?)] = []
+        for i in 0..<40 {
+          let id = "\(pageId)-cycle-\(i)"
+          ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"]), HnotePageRecord(json: ["id": id, "template": "blank"])])
+          ground.layoutIfNeeded()
+          guard let added = ground.pageViews[id] else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "cycle page \(i) missing"]) }
+          guard ground.isCoordinatedWithPencilKit(added) else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "cycle page \(i) is not coordinated with PencilKit"]) }
+          weak var weakPage = added
+          weak var weakRecognizer = added.drawingGestureRecognizer
+          deleted.append((page: { weakPage }, recognizer: { weakRecognizer }))
+          ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"])])
+          ground.layoutIfNeeded()
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let livePages = deleted.filter { $0.page() != nil }.count
+        let liveRecognizers = deleted.filter { $0.recognizer() != nil }.count
+        try check(livePages == 0 && liveRecognizers == 0, "\(layout): 40 pages added and deleted: every deleted page and its drawing recognizer were released (nothing holds a failure requirement on them)")
+        try check(ground.pageViews.count == 1 && ground.isCoordinatedWithPencilKit(page), "\(layout): after the churn the one remaining page is still coordinated with PencilKit")
       }
 
       // PencilKit reports a stroke: nothing may move the document until it ends.
@@ -921,12 +976,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // a writing hand from moving the document — with `.pencilOnly` the canvas
     // ignores that palm, so it falls straight through to this pan, which once
     // slid the page under the stroke ("it moves somewhere else while I write")
-    // — is PencilKit's own arbitration: the pan and pinch `require(toFail:)`
-    // every page's `drawingGestureRecognizer` (`coordinateWithPencilKit`, as
-    // each page is created), and may not begin while a stroke is in progress
-    // (`HnoteCanvasScrollView.strokeActive`). Nothing here reads contact
-    // sizes or timings.
+    // — is PencilKit's own arbitration: the pan and pinch require every live
+    // page's `drawingGestureRecognizer` to fail (`isLiveDrawingRecognizer`,
+    // answered to UIKit per attempt by `HnoteCanvasScrollView`), and may not
+    // begin while a stroke is in progress (`HnoteCanvasScrollView.strokeActive`).
+    // Nothing here reads contact sizes or timings.
     applyPanTouchCount()
+    scrollView.requiresFailureOf = { [weak self] other in self?.isLiveDrawingRecognizer(other) ?? false }
     scrollView.strokeActive = { [weak self] in self?.isStrokeActive ?? false }
     scrollView.motionRefused = { [weak self] recognizer in
       guard let self else { return }
@@ -1267,32 +1323,35 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   // MARK: - PencilKit coordination (the "pencil guard")
 
-  /// Makes the document pan and pinch defer to PencilKit for one page: both
-  /// `require(toFail:)` the page's `PKCanvasView.drawingGestureRecognizer`
-  /// (public since iOS 13), so neither can begin while that recognizer is
-  /// still deciding whether the touches are a stroke, and both fail outright
-  /// when it recognises one. UIKit evaluates the requirement per touch
-  /// sequence: a recognizer that is not receiving the touches at all does not
-  /// hold the pan up — with `.pencilOnly` the drawing recognizer never receives
-  /// a finger, so finger scrolling begins as promptly as before (the gesture
-  /// matrix in `ravenhUITests/GestureMatrixTests` measures this on the
-  /// simulator, where every touch is a finger). With `.anyInput` one finger
+  /// Whether `recognizer` is the `PKCanvasView.drawingGestureRecognizer`
+  /// (public since iOS 13) of a page currently in the document — the answer
+  /// `HnoteCanvasScrollView` gives UIKit when it asks, per recognition attempt,
+  /// whether the document pan / pinch must wait for that recognizer to fail
+  /// (`gestureRecognizer(_:shouldRequireFailureOf:)`). So neither can begin
+  /// while PencilKit is still deciding whether the touches are a stroke, and
+  /// both fail outright when it recognises one. UIKit asks only about
+  /// recognizers the touches reached: with `.pencilOnly` the drawing recognizer
+  /// never receives a finger, so finger scrolling begins as promptly as before
+  /// (the gesture matrix in `ravenhUITests/GestureMatrixTests` measures this on
+  /// the simulator, where every touch is a finger). With `.anyInput` one finger
   /// goes to PencilKit (it inks) and the pan needs two fingers anyway
   /// (`panTouchCount(for:)`), which the drawing recognizer gives up on.
-  /// Called for every page as it is created — pages persist (an infinite
-  /// note is one page; a paged notebook keeps each page's view until it is
-  /// deleted), so a page change or window slide needs no re-wiring; a
-  /// requirement cannot be withdrawn, so each recognizer is wired once.
-  private func coordinateWithPencilKit(_ pageView: HnotePageView) {
-    let drawing = pageView.drawingGestureRecognizer
-    guard coordinatedDrawingRecognizers.insert(ObjectIdentifier(drawing)).inserted else { return }
-    scrollView.panGestureRecognizer.require(toFail: drawing)
-    scrollView.pinchGestureRecognizer?.require(toFail: drawing)
+  /// Looked up in the live page set each time rather than wired once with
+  /// `require(toFail:)`: that requirement is permanent and retains the
+  /// recognizer, which would have kept every deleted page's `PKCanvasView`
+  /// alive until the notebook closed (review of #99); here a removed page
+  /// stops being a live one the moment `setPages` drops it and is released.
+  private func isLiveDrawingRecognizer(_ recognizer: UIGestureRecognizer) -> Bool {
+    pageViews.values.contains { $0.drawingGestureRecognizer === recognizer }
   }
 
-  /// Whether `coordinateWithPencilKit` has wired a page (self-test readout).
+  /// Whether the pan and pinch currently require a page's drawing recognizer
+  /// to fail — the delegate method itself, as UIKit would call it (self-test).
   func isCoordinatedWithPencilKit(_ pageView: HnotePageView) -> Bool {
-    coordinatedDrawingRecognizers.contains(ObjectIdentifier(pageView.drawingGestureRecognizer))
+    let drawing = pageView.drawingGestureRecognizer
+    let pan = scrollView.gestureRecognizer(scrollView.panGestureRecognizer, shouldRequireFailureOf: drawing)
+    let pinch = scrollView.pinchGestureRecognizer.map { scrollView.gestureRecognizer($0, shouldRequireFailureOf: drawing) } ?? true
+    return pan && pinch
   }
 
   /// The page under the viewport (the first before the first scroll), or the
@@ -1310,7 +1369,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     let drawing = page.map { HnotePageView.describe($0.drawingGestureRecognizer.state) } ?? "none"
     let policy = page.map { $0.drawingPolicy == .pencilOnly ? "pencilOnly" : "anyInput" } ?? "none"
     let pinch = scrollView.pinchGestureRecognizer?.numberOfTouches ?? 0
-    return "drawing=\(drawing) policy=\(policy) stroke=\(isStrokeActive) panTouches=\(scrollView.panGestureRecognizer.numberOfTouches) pinchTouches=\(pinch)"
+    return "drawing=\(drawing) policy=\(policy) stroke=\(isStrokeActive) rqf=\(scrollView.failureRequirementsAnswered) panTouches=\(scrollView.panGestureRecognizer.numberOfTouches) pinchTouches=\(pinch)"
   }
 
   /// What a UI test can read about the document (XCUITest cannot see inside
@@ -1898,7 +1957,6 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
           self?.syncInfiniteWindow()
         }
         pageView.onInkingStateChanged = { [weak self] active in self?.strokeStateDidChange(active) }
-        coordinateWithPencilKit(pageView)
         pageView.onLoadStateChanged = { [weak self] _ in self?.scheduleReadyReport() }
         pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged([

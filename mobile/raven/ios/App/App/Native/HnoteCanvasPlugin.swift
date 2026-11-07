@@ -40,10 +40,16 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   /// stroke" hooks and the `gesture-readout` label — the same hooks ravenh's
   /// notebook screen shows under the flag, since XCUITest cannot see inside
   /// PencilKit and the web toolbar cannot reach the native view's state.
+  /// Debug builds only (`scripts/ios.mjs` builds `-configuration Debug` for
+  /// the self-test and the matrix); a Release build has no strip to switch on.
+  #if DEBUG
   static var isUITest: Bool { UserDefaults.standard.bool(forKey: "RAVENH_UI_TEST") }
   private var uiTestBar: UIStackView?
   private var uiTestReadout: UILabel?
   private var uiTestTimer: Timer?
+  #else
+  static var isUITest: Bool { false }
+  #endif
 
   @objc func testCore(_ call: CAPPluginCall) {
     #if DEBUG
@@ -80,11 +86,14 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       container.addSubview(view)
       self.ground = view
       self.apply(call, to: view)
+      #if DEBUG
       if Self.isUITest { self.installUITestBar(in: container) }
+      #endif
       call.resolve()
     }
   }
 
+  #if DEBUG
   private func installUITestBar(in container: UIView) {
     uiTestBar?.removeFromSuperview()
     uiTestTimer?.invalidate()
@@ -136,6 +145,25 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     ground?.holdTestStroke(seconds: 4)
   }
 
+  private func removeUITestBar() {
+    uiTestBar?.removeFromSuperview()
+    uiTestBar = nil
+    uiTestTimer?.invalidate()
+    uiTestTimer = nil
+  }
+
+  /// The strip follows the canvas's frame and visibility.
+  private func layoutUITestBar(over view: UIView) {
+    guard let bar = uiTestBar else { return }
+    bar.frame = CGRect(x: view.frame.minX, y: view.frame.minY, width: view.frame.width, height: 32)
+    bar.isHidden = view.isHidden
+    view.superview?.bringSubviewToFront(bar)
+  }
+  #else
+  private func removeUITestBar() {}
+  private func layoutUITestBar(over view: UIView) {}
+  #endif
+
   @objc func update(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
       guard let view = self.ground else { call.resolve(); return }
@@ -148,10 +176,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       self.ground?.removeFromSuperview()
       self.ground = nil
-      self.uiTestBar?.removeFromSuperview()
-      self.uiTestBar = nil
-      self.uiTestTimer?.invalidate()
-      self.uiTestTimer = nil
+      self.removeUITestBar()
       call.resolve()
     }
   }
@@ -187,11 +212,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       width: rect.width,
       height: rect.height
     )
-    if let bar = uiTestBar {
-      bar.frame = CGRect(x: view.frame.minX, y: view.frame.minY, width: view.frame.width, height: 32)
-      bar.isHidden = view.isHidden
-      view.superview?.bringSubviewToFront(bar)
-    }
+    layoutUITestBar(over: view)
   }
 
   private func number(_ value: Any?) -> CGFloat {

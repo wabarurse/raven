@@ -313,9 +313,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// What the canvas does with a finger right now (test readout).
   var drawingPolicy: PKCanvasViewDrawingPolicy { canvasView.drawingPolicy }
 
-  /// PencilKit's own stroke recognizer for this page. The ground view's pan
-  /// and pinch `require(toFail:)` it, so the document never moves while
-  /// PencilKit is recognising a stroke (`TwozeroHnoteGroundView.coordinateWithPencilKit`).
+  /// PencilKit's own stroke recognizer for this page. While the page is in the
+  /// document the ground view's pan and pinch require it to fail (answered to
+  /// UIKit per attempt, `TwozeroHnoteGroundView.isLiveDrawingRecognizer`), so
+  /// the document never moves while PencilKit is recognising a stroke.
   var drawingGestureRecognizer: UIGestureRecognizer { canvasView.drawingGestureRecognizer }
 
   /// Strokes on the canvas right now (UI-test readout).

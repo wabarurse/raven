@@ -208,15 +208,20 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   pans / pulls to add a page; without one (`.anyInput`: iPhone, Pencil-less iPad) PencilKit's own
   model applies — one finger inks, two fingers pan / pinch through the outer scroll view
   (`TwozeroHnoteGroundView.panTouchCount(for:)`). Palm protection is PencilKit's own arbitration,
-  never a guess at the touch: the ground scroll view's pan and pinch `require(toFail:)` every page's
-  `PKCanvasView.drawingGestureRecognizer` (`coordinateWithPencilKit`, wired as each page is created)
-  and are refused while PencilKit reports a stroke in progress
+  never a guess at the touch: the ground scroll view's pan and pinch require every live page's
+  `PKCanvasView.drawingGestureRecognizer` to fail — answered to UIKit per attempt by
+  `HnoteCanvasScrollView.gestureRecognizer(_:shouldRequireFailureOf:)` from the live page set
+  (`isLiveDrawingRecognizer`), never a static `require(toFail:)`, which is permanent and would retain
+  every deleted page's canvas — and are refused while PencilKit reports a stroke in progress
   (`HnoteCanvasScrollView.strokeActive` ← `canvasViewDidBeginUsingTool` / eraser / lasso); a stroke
   beginning mid-gesture stops the pan/pinch/deceleration/settle, and the zoom bake, settle and
   window slide wait for the Pencil to lift. No contact radii, no landing-time windows (the #97
   heuristics broke zoom + pan on device and are gone). Any change here must keep
   `ravenhUITests/GestureMatrixTests` and `mobile/raven/ios/App/ravenUITests/GestureMatrixTests`
-  (the same matrix through the web UI) green — both run in the test scripts below.
+  (the same matrix through the web UI; pencil-only paged + infinite, and the `.anyInput` case: one
+  finger inks, two pan, pinch zooms) green — both run in the test scripts below. The UI-test hooks
+  (`-RAVENH_UI_TEST`, `-RAVENH_RESET`, the Capacitor `-RAVEN_TEST_API_URL`) exist in Debug builds
+  only; both test scripts build Debug.
 - Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui`, `matrix` or
   `build` as the argument; `RAVEN_SIMULATOR` picks the device; `RAVEN_IOS_VIDEO=<file.mp4>` records
   the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process

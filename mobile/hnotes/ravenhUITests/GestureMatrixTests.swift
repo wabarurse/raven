@@ -26,6 +26,9 @@ final class GestureMatrixTests: XCTestCase {
     var policy = ""
     var drawing = ""
     var strokeActive = false
+    /// How often UIKit asked the scroll view whether its pan / pinch must wait
+    /// for PencilKit's drawing recognizer and was told yes (`rqf=`).
+    var failureRequirements = 0
     var raw = ""
 
     init?(_ label: String) {
@@ -53,6 +56,7 @@ final class GestureMatrixTests: XCTestCase {
         case "policy": policy = value
         case "drawing": drawing = value
         case "stroke": strokeActive = value == "true"
+        case "rqf": failureRequirements = Int(value) ?? failureRequirements
         default: break
         }
       }
@@ -73,14 +77,22 @@ final class GestureMatrixTests: XCTestCase {
 
   func testPagedNotebookGestureMatrix() throws { try runMatrix(infinite: false) }
   func testInfiniteNoteGestureMatrix() throws { try runMatrix(infinite: true) }
+  func testAnyInputFingerInksTwoFingersPanPinchZooms() throws { try runAnyInputMatrix() }
+
+  /// `-hnote.pencilSeen 1`: an Apple Pencil has been seen → `.pencilOnly`, one
+  /// finger pans; `0`: never seen (an iPhone, a Pencil-less iPad) → `.anyInput`,
+  /// one finger inks and two pan. (The launch-argument domain outranks what an
+  /// earlier run may have persisted.)
+  private func launch(pencilSeen: Bool) {
+    app = XCUIApplication()
+    app.launchArguments = ["-RAVENH_UI_TEST", "1", "-RAVEN_TEST_API_URL", "http://127.0.0.1:1", "-RAVENH_RESET", "1", "-hnote.pencilSeen", pencilSeen ? "1" : "0", "-RAVENH_GESTURE_LOG", "1"]
+    app.launch()
+  }
 
   // MARK: - The matrix
 
   private func runMatrix(infinite: Bool) throws {
-    app = XCUIApplication()
-    // `-hnote.pencilSeen 1`: an Apple Pencil has been seen → `.pencilOnly`, one finger pans.
-    app.launchArguments = ["-RAVENH_UI_TEST", "1", "-RAVEN_TEST_API_URL", "http://127.0.0.1:1", "-RAVENH_RESET", "1", "-hnote.pencilSeen", "1", "-RAVENH_GESTURE_LOG", "1"]
-    app.launch()
+    launch(pencilSeen: true)
     try createNotebook(infinite: infinite)
 
     var r = try readout(where: { $0.policy == "pencilOnly" && $0.pages == 1 }, "the new notebook is pencil-only (an Apple Pencil has been seen)")
@@ -208,6 +220,72 @@ final class GestureMatrixTests: XCTestCase {
     }
 
     // Undo is enabled only when strokes really reached PencilKit.
+    XCTAssertTrue(app.buttons["undo"].isEnabled)
+    app.buttons["back-button"].tap()
+    XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch.waitForExistence(timeout: 10))
+  }
+
+  // MARK: - The `.anyInput` case (review of #99)
+
+  /// No Pencil ever seen (an iPhone, a Pencil-less iPad): PencilKit's own model
+  /// applies — one finger inks, two fingers pan, a pinch zooms — and, since the
+  /// one finger reaches both the drawing recognizer and the document pan, UIKit
+  /// really consults the lazy failure requirement (`rqf` moves). An infinite
+  /// note, so the two-finger pan has room in every direction.
+  private func runAnyInputMatrix() throws {
+    launch(pencilSeen: false)
+    try createNotebook(infinite: true)
+
+    var r = try readout(where: { $0.policy == "anyInput" && $0.pages == 1 }, "the new note takes any input (no Apple Pencil has been seen)")
+    XCTAssertFalse(r.strokeActive)
+    XCTAssertEqual(r.strokes, 0)
+    let start = r
+    let centre = CGPoint(x: canvas.midX, y: canvas.midY)
+    let s = min(420, 0.8 * min(canvas.width, canvas.height))
+
+    // One finger: inks, moves nothing.
+    var before = r
+    MultiTouch.drag(from: CGPoint(x: centre.x - 100 * k, y: centre.y + 100 * k), to: CGPoint(x: centre.x + 100 * k, y: centre.y - 100 * k))
+    r = try readout(where: { $0.strokes == before.strokes + 1 && !$0.strokeActive }, "under anyInput a one-finger drag inks a stroke (had \(before.strokes))")
+    XCTAssertEqual(r.centre.x, before.centre.x, accuracy: 1, "one finger did not pan (x): \(r.raw)")
+    XCTAssertEqual(r.centre.y, before.centre.y, accuracy: 1, "one finger did not pan (y): \(r.raw)")
+    XCTAssertEqual(r.zoom, before.zoom, accuracy: 0.001, "one finger did not zoom: \(r.raw)")
+    log("anyInput one-finger ink", r)
+
+    // Two fingers: pan, no ink.
+    before = r
+    MultiTouch.twoFingerDrag(from: centre, by: CGVector(dx: 0, dy: -160 * k))
+    r = try readout(where: { $0.centre.y > before.centre.y + 60 * k / before.zoom }, "under anyInput a two-finger drag up pans (centre.y was \(before.centre.y))")
+    XCTAssertEqual(r.strokes, before.strokes, "two fingers did not ink: \(r.raw)")
+    log("anyInput two-finger drag", r)
+
+    // Pinch out: zooms, no ink.
+    before = r
+    MultiTouch.pinch(at: centre, from: 0.48 * s, to: s)
+    r = try readout(where: { $0.zoom > before.zoom * 1.3 }, "under anyInput a pinch out zooms in (was \(before.zoom))")
+    XCTAssertEqual(r.strokes, before.strokes, "the pinch did not ink: \(r.raw)")
+    log("anyInput pinch out", r)
+
+    // Pinch in: zooms back out, no ink.
+    before = r
+    MultiTouch.pinch(at: centre, from: s, to: 0.4 * s)
+    r = try readout(where: { $0.zoom < before.zoom * 0.7 }, "under anyInput a pinch in zooms out (was \(before.zoom))")
+    XCTAssertEqual(r.strokes, before.strokes, "the pinch did not ink: \(r.raw)")
+    log("anyInput pinch in", r)
+
+    // One finger again, after the motion: still inks.
+    before = r
+    MultiTouch.drag(from: CGPoint(x: centre.x - 80 * k, y: centre.y - 80 * k), to: CGPoint(x: centre.x + 80 * k, y: centre.y + 80 * k))
+    r = try readout(where: { $0.strokes == before.strokes + 1 && !$0.strokeActive }, "after panning and zooming a one-finger drag still inks (had \(before.strokes))")
+    log("anyInput ink after motion", r)
+    try inkLands(&r, "through the test-ink hook under anyInput")
+
+    // The failure requirement is answered lazily to UIKit from the live page
+    // set (no `require(toFail:)`): with fingers reaching PencilKit's drawing
+    // recognizer and the document pan alike, UIKit asked and was told to wait.
+    XCTAssertGreaterThan(r.failureRequirements, start.failureRequirements, "UIKit consulted the pan / pinch failure requirement on PencilKit's drawing recognizer during real touches: \(r.raw)")
+
+    // Strokes really reached PencilKit.
     XCTAssertTrue(app.buttons["undo"].isEnabled)
     app.buttons["back-button"].tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch.waitForExistence(timeout: 10))

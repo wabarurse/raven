@@ -34,10 +34,16 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
   /// `-RAVEN_TEST_API_URL <url>` (a launch argument; the XCUITest gesture matrix
   /// passes a closed loopback port): pins the API so no request can leave the
-  /// machine, like the e2e harness's `testApiBaseUrl`.
+  /// machine, like the e2e harness's `testApiBaseUrl`. Debug builds only
+  /// (`scripts/ios.mjs` builds `-configuration Debug`); a Release build keeps
+  /// the server baked in at build time.
   private var testApiBaseUrl: String? {
+    #if DEBUG
     let url = UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
     return (url?.isEmpty ?? true) ? nil : url
+    #else
+    return nil
+    #endif
   }
 
   @objc func config(_ call: CAPPluginCall) {
