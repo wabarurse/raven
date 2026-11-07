@@ -102,7 +102,8 @@ final class GestureMatrixTests: XCTestCase {
 
     // Pinch out: zooms in. (`s`: the widest finger spread that fits the canvas
     // — UIKit's pinch begins a little after the fingers start moving and
-    // scales from there, so a small spread zooms proportionally less.)
+    // scales from there, so a small spread zooms proportionally less. Every
+    // zoom assertion is relative to the zoom before the gesture.)
     let centre = CGPoint(x: canvas.midX, y: canvas.midY)
     let s = min(420, 0.8 * min(canvas.width, canvas.height))
     var before = r
@@ -212,6 +213,8 @@ final class GestureMatrixTests: XCTestCase {
       // released there, adds a page.
       before = r
       MultiTouch.drag(from: CGPoint(x: centre.x, y: canvas.maxY - 80), to: CGPoint(x: centre.x, y: canvas.minY + 120), duration: 0.6, settle: 1.5)
+      // (Settled: on a short viewport both pages fit at this zoom, and the
+      // #95 centring may hand `active` back to the first page after the add.)
       r = try readout(where: { $0.pages == 2 }, "pull-to-add adds a second page (had \(before.pages))")
       log("pull to add", r)
       try inkLands(&r, "after pull-to-add (on the active page)")
@@ -320,16 +323,24 @@ final class GestureMatrixTests: XCTestCase {
     _ = try readout(where: { $0.pages >= 1 }, "the page is laid out")
   }
 
-  /// The first readout matching `predicate` within `timeout`, or a failure
-  /// naming `what` and the last readout seen.
+  /// The first readout that matches `predicate` and has stopped changing
+  /// (identical to the sample 0.4 s before it: deceleration, the zoom bake,
+  /// the #95 centring and the window placement are over) within `timeout`,
+  /// or a failure naming `what` and the last readout seen. Settled, so that a
+  /// step never reads a transient — pull-to-add briefly reports the new page
+  /// as active before the centring on a short viewport puts the old one back
+  /// (the iPhone flake in the review of #99) — and so that the next gesture
+  /// never starts while the app is still busy with this one.
   private func readout(where predicate: (Readout) -> Bool, _ what: String, timeout: TimeInterval = 8, file: StaticString = #filePath, line: UInt = #line) throws -> Readout {
     let label = app.staticTexts["gesture-readout"]
     let deadline = Date().addingTimeInterval(timeout)
     var last: Readout?
+    var previous: Readout?
     repeat {
       if label.exists, let r = Readout(label.label) {
         last = r
-        if predicate(r) { return r }
+        if predicate(r), let p = previous, p.raw == r.raw { return r }
+        previous = r
       }
       Thread.sleep(forTimeInterval: 0.4)
     } while Date() < deadline
@@ -337,15 +348,9 @@ final class GestureMatrixTests: XCTestCase {
     throw NSError(domain: "GestureMatrix", code: 1, userInfo: [NSLocalizedDescriptionKey: what])
   }
 
-  /// A readout that has stopped changing (deceleration and settles are over):
-  /// the same offset / zoom / centre twice, 0.4 s apart.
+  /// A readout that has stopped changing, whatever it says.
   private func settledReadout(_ what: String, timeout: TimeInterval = 8, file: StaticString = #filePath, line: UInt = #line) throws -> Readout {
-    var previous: Readout?
-    return try readout(where: { r in
-      defer { previous = r }
-      guard let p = previous else { return false }
-      return p.offset == r.offset && p.zoom == r.zoom && p.centre == r.centre
-    }, "a settled readout \(what)", timeout: timeout, file: file, line: line)
+    try readout(where: { _ in true }, "a settled readout \(what)", timeout: timeout, file: file, line: line)
   }
 
   /// The test-ink hook puts one more stroke on the active page.

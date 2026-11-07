@@ -84,9 +84,25 @@ Shared canvas (`mobile/hnotes/ravenh/Canvas/*` = `mobile/raven/ios/App/App/Hnote
   `-RAVEN_TEST_API_URL`, ravenh `AppConfig.isUITest` / `resetAtLaunch`); both scripts build Debug.
 - `CanvasTests.testEraserAndLassoPansDeferTheWindowSlide` (the #85 follow-up) is back: eraser / lasso
   pans set the same `isInkingInProgress` that defers the slide and refuses the document pan / pinch.
+- iPhone flake (re-review of #99, pre-existing at 5be7005): two modes, both in the test, neither in the app.
+  (a) `readout(where:)` returned on the first match, so pull-to-add was read while the new page was
+  transiently active (on a 715pt viewport both pages fit and the #95 centring hands `active` back) and
+  the next gesture could start while the app was still settling. Now every readout must also be
+  unchanged across two samples 0.4 s apart. (b) A bare synthesized pinch under-zoomed (~1.15× instead
+  of ~1.5×) now and then. Measured with the touch watcher's `moves=`/`spread=` log: XCTest's synthesizer
+  plays a path whose centroid does not move in ~0.17 s (9 touch frames) regardless of the requested
+  duration (0.5 s and 1.0 s alike; a 1-finger drag of 2 s plays in 1.24 s, a two-finger drag of 1 s in
+  0.7 s), and the final spread always arrives. UIKit's pinch scales from the spread at the frame it
+  begins (frame 3 of 9 → 283/190 = 1.4925, the number every good run shows); a ~100 ms main-thread stall
+  at touch-down coalesces the early frames into one jump and the baseline lands near the end (→ 1.15).
+  A real pinch spans 300 ms+ and never hits this; no app change. `MultiTouch.pinch` / `pinchThenDrag`
+  now lead in with a 24pt two-finger drift (centroid motion → played in real time; the spread is
+  constant through any stall; the pinch begins when the spread starts changing: 1.764 on 7 of 8
+  tries vs 1.42–1.71 before). `dragThenPinch`, which already had a drag lead-in, never flaked.
+  Scratch evidence: `evidence-gesture-matrix/fix99/pinchloop*.log`.
 
 ## Validation
-- `npm run test:ravenh` and `npm run test:ios` on dedicated iPad Pro 13" (M5) iOS 26.5 simulators
-  (deleted after), the matrix also on an iPhone 17 simulator for both apps; `check:mobile` (svelte-check
+- `npm run test:ravenh` and `npm run test:ios` on dedicated iPad Pro 13" (M5) and iPhone 17 iOS 26.5
+  simulators (deleted after), the matrix 3/3 consecutive runs per device per app; `check:mobile` (svelte-check
   0/0, vitest 44/45 — the known pre-existing doubleTap failure, identical on main).
 - Videos + frame sheets: `~/.orca/projects/orch-peg6/tool-outputs/evidence-gesture-matrix/`.

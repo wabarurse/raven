@@ -63,10 +63,17 @@ class HnoteCanvasScrollView: UIScrollView {
 /// each touch — `UITouch.type` — and does two things with it: tells the ground
 /// view the first time an Apple Pencil touches (`HnotePencilPresence`), and,
 /// under `-RAVENH_GESTURE_LOG 1`, logs each touch's type next to the drawing
-/// recognizer's state. It decides nothing about panning or zooming.
+/// recognizer's state (plus, per touch sequence, how many move events UIKit
+/// delivered and how far apart the fingers ended — what a pinch or pan was
+/// really made of, so a short zoom can be told apart from a short gesture).
+/// It decides nothing about panning or zooming.
 final class HnoteTouchTypeWatcher: UIGestureRecognizer {
   var onPencilTouch: (() -> Void)?
   var describeState: () -> String = { "" }
+  /// Move events seen since the first finger of the current sequence landed
+  /// (gesture log only).
+  private var movesInSequence = 0
+  private var touchesDown = 0
 
   init() {
     super.init(target: nil, action: nil)
@@ -85,18 +92,37 @@ final class HnoteTouchTypeWatcher: UIGestureRecognizer {
     }
   }
 
-  private func log(_ phase: String, _ touches: Set<UITouch>) {
+  private func log(_ phase: String, _ touches: Set<UITouch>, _ event: UIEvent, detail: String = "") {
     guard HnoteGestureLog.enabled else { return }
     let kinds = touches.map { Self.name($0.type) }.sorted().joined(separator: ",")
-    HnoteGestureLog.log("touch \(phase) [\(kinds)] \(describeState())")
+    HnoteGestureLog.log("touch \(phase) [\(kinds)]\(detail) \(describeState())")
+  }
+
+  /// How far apart the two outermost touches of `event` are, in the window
+  /// (the pinch's own measure of the gesture), or nil with one finger.
+  private func spread(_ event: UIEvent) -> CGFloat? {
+    let points = (event.allTouches ?? []).filter { $0.phase != .cancelled }.map { $0.location(in: nil) }
+    guard points.count >= 2 else { return nil }
+    var best: CGFloat = 0
+    for a in points { for b in points { best = max(best, hypot(a.x - b.x, a.y - b.y)) } }
+    return best
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     if touches.contains(where: { $0.type == .pencil }) { onPencilTouch?() }
-    log("began", touches)
+    if touchesDown == 0 { movesInSequence = 0 }
+    touchesDown += touches.count
+    log("began", touches, event, detail: spread(event).map { String(format: " spread=%.0f", $0) } ?? "")
   }
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { log("ended", touches) }
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { log("cancelled", touches) }
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { movesInSequence += 1 }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    touchesDown = max(0, touchesDown - touches.count)
+    log("ended", touches, event, detail: " moves=\(movesInSequence)" + (spread(event).map { String(format: " spread=%.0f", $0) } ?? ""))
+  }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    touchesDown = max(0, touchesDown - touches.count)
+    log("cancelled", touches, event, detail: " moves=\(movesInSequence)")
+  }
   override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
   override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
