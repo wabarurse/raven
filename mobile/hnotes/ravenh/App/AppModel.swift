@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
         try? FileManager.default.removeItem(at: item)
       }
+      // The notebooks' remembered viewports (local, UserDefaults) go with them.
+      ViewportStore().removeAll()
     }
     db = try SQLiteDatabase(url: AppConfig.databaseUrl(in: root))
     schemaRepairs = try HnoteSchema.migrate(db)

@@ -27,6 +27,8 @@ final class NotebookModel: ObservableObject {
     didSet { canvas.setStrokeWidth(strokeWidth); UserDefaults.standard.set(strokeWidth, forKey: "ravenh.strokeWidth") }
   }
 
+  /// Where an infinite canvas was looking last time, on this device only.
+  let viewports: ViewportStore
   private var saves: PageSaveQueue!
   private var composites: [String: String] = [:]
   private var creatingOverscrollPage = false
@@ -41,9 +43,10 @@ final class NotebookModel: ObservableObject {
   var canUndo: Bool { activePageId.flatMap { histories[$0]?.canUndo } ?? false }
   var canRedo: Bool { activePageId.flatMap { histories[$0]?.canRedo } ?? false }
 
-  init(hnoteId: String, app: AppModel) {
+  init(hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore()) {
     self.hnoteId = hnoteId
     self.app = app
+    self.viewports = viewports
     let hnote = try? app.repo.getHnote(hnoteId)
     self.hnote = hnote
     canvas = HnoteCanvasController(layout: hnote?.layout ?? .pages)
@@ -57,6 +60,9 @@ final class NotebookModel: ObservableObject {
     canvas.setStrokeWidth(strokeWidth)
     wireCanvas()
     reloadPages()
+    // An infinite note reopens where it was left, not at the origin. Applied by
+    // the canvas's first layout, so the origin is never shown first.
+    if hnote?.layout == .infinite, let last = viewports.load(hnoteId) { canvas.restoreViewport(last) }
   }
 
   // MARK: - Pages → canvas
@@ -159,9 +165,26 @@ final class NotebookModel: ObservableObject {
     }
   }
 
+  /// Remember where an infinite canvas is looking (local only), so the next
+  /// open — or the next launch, if the app is killed in the background —
+  /// restores it. A no-op for paged notebooks.
+  func rememberViewport() {
+    guard infinite, let viewport = canvas.viewport else { return }
+    viewports.save(viewport, for: hnoteId)
+  }
+
+  /// "jump to content": frame the drawing's bounding box, for when the viewport
+  /// is lost somewhere on the boundless canvas. An empty canvas goes home to the origin.
+  func jumpToContent() {
+    guard infinite else { return }
+    canvas.jumpToContent()
+    rememberViewport()
+  }
+
   /// Leaving the screen: flush pending saves (they export from the live
   /// canvas, which this model keeps alive until they land).
   func leave() {
+    rememberViewport()
     Task { [self] in
       do { try await flushAll() } catch {
         do { try await flushAll() } catch { NSLog("[ravenh] could not save notebook on exit: %@", error.localizedDescription) }
@@ -301,6 +324,23 @@ final class NotebookModel: ObservableObject {
     let points = stride(from: 0, through: 200, by: 10).map { CGPoint(x: 60 + Double($0), y: 120 + 40 * sin(Double($0) / 25)) }
     try? await canvas.drawStroke(pageId: pageId, points: points)
   }
+
+  /// UI-test hook: pan an infinite canvas far enough that the test ink is off screen.
+  func panTestViewportAway() async {
+    guard infinite else { return }
+    try? await canvas.pan(dx: 900, dy: 1400)
+    viewportReadout = viewportDescription
+  }
+
+  /// UI-test hook: the viewport and whether the drawing's bounding box is on
+  /// screen, as text the test can read (XCUITest cannot see inside PencilKit).
+  @Published var viewportReadout = ""
+  var viewportDescription: String {
+    guard let viewport = canvas.viewport else { return "viewport: none" }
+    let seen = canvas.contentIsVisible.map { $0 ? "content visible" : "content off screen" } ?? "no content"
+    return String(format: "viewport %.0f,%.0f x%.2f — %@", viewport.centerX, viewport.centerY, viewport.zoom, seen)
+  }
+  func refreshViewportReadout() { viewportReadout = viewportDescription }
 }
 
 struct ShareItem: Identifiable {
