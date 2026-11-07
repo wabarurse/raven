@@ -42,6 +42,23 @@ class Nav {
   get moving(): boolean {
     return this.dragging || this.settling
   }
+  /**
+   * The screen a back popped is still sliding off. Back input during that
+   * outro — a second tap, an edge-swipe starting — is ignored, as a navigation
+   * controller does, or it would pop the screen just revealed as well. Set by
+   * `back()`, cleared by `left()` when the outro ends (screenOut knows how long
+   * it really takes: shorter after a swipe, nothing under reduced motion), or
+   * by the fallback timer if no screen animates out.
+   */
+  leaving = $state(false)
+  private leavingTimer: ReturnType<typeof setTimeout> | null = null
+  /** The popped screen is gone (or will be in `after` ms): back is accepted again. */
+  left = (after = 0): void => {
+    if (this.leavingTimer) clearTimeout(this.leavingTimer)
+    this.leavingTimer = null
+    if (after > 0) { this.leavingTimer = setTimeout(() => this.left(), after); return }
+    this.leaving = false
+  }
   private began(): void {
     this.settling = true
     if (this.settleTimer) clearTimeout(this.settleTimer)
@@ -61,11 +78,13 @@ class Nav {
   /** Swap the top route for a fresh entry (re-opening the note already on top at a new offset/mode). */
   replace = (route: Route): void => { this.direction = 'push'; this.stack = [...this.stack.slice(0, -1), entry(route)]; this.visit++; this.began() }
   back = (): void => {
-    if (!this.stack.length) return
+    if (!this.stack.length || this.leaving) return
     this.direction = 'pop'
     this.stack = this.stack.slice(0, -1)
     this.visit++
     this.began()
+    this.leaving = true
+    this.left(SCREEN_MS + 40)
   }
   /** Show a tab with nothing pushed over it. */
   goTab = (tab: Tab): void => {

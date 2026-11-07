@@ -1,15 +1,22 @@
-import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { afterEach, describe, expect, it, beforeEach, vi } from 'vitest'
 import { nav, navigator } from './nav.svelte'
 import { SCREEN_EASING, SCREEN_MS, move, remaining } from './screenTransition'
 
 beforeEach(() => {
+  vi.useFakeTimers()
   nav.stack = []
   nav.tab = 'notes'
   nav.direction = 'none'
   nav.drag = 0
   nav.dragging = false
+  nav.settling = false
+  nav.left()
   nav.scroll = {}
 })
+afterEach(() => { vi.useRealTimers() })
+
+/** Let the last move's animation finish, as the next tap in a calm sequence would. */
+const settled = () => vi.advanceTimersByTime(SCREEN_MS + 40)
 
 describe('nav stack', () => {
   it('records the direction each move went, so the screen can animate it', () => {
@@ -22,9 +29,60 @@ describe('nav stack', () => {
     expect(nav.depth).toBe(0)
 
     // Nothing left to pop: the direction must not flip to 'pop' on a no-op.
+    settled()
     nav.direction = 'none'
     nav.back()
     expect(nav.direction).toBe('none')
+  })
+
+  it('ignores a second back while the screen is still leaving: a double tap from depth 2 lands on depth 1, not the list', () => {
+    nav.openNote('a')
+    nav.openNote('b')
+    settled()
+    nav.back()
+    expect(nav.leaving).toBe(true)
+    expect(nav.top).toMatchObject({ kind: 'note', id: 'a' })
+    const visit = nav.visit
+    // The second tap, 80ms later, on whatever is under the finger (the leaving B or the revealed A).
+    vi.advanceTimersByTime(80)
+    nav.back()
+    expect(nav.depth).toBe(1)
+    expect(nav.top).toMatchObject({ kind: 'note', id: 'a' })
+    expect(nav.visit).toBe(visit)
+    // Once B has gone, back works again.
+    settled()
+    expect(nav.leaving).toBe(false)
+    nav.back()
+    expect(nav.depth).toBe(0)
+  })
+
+  it('the outro tells nav how long the screen really takes to leave: a swipe shortens it, reduced motion ends it at once', () => {
+    nav.openNote('a')
+    nav.openNote('b')
+    settled()
+    nav.back()
+    nav.left(120) // screenOut: a committed swipe had already carried it most of the way
+    vi.advanceTimersByTime(119)
+    expect(nav.leaving).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(nav.leaving).toBe(false)
+
+    nav.openNote('b')
+    settled()
+    nav.back()
+    nav.left(0) // screenOut under reduced motion: nothing animates, nothing to wait for
+    expect(nav.leaving).toBe(false)
+    nav.back()
+    expect(nav.depth).toBe(0)
+  })
+
+  it('a push still settling does not count as leaving (an edge-swipe may take it over and pop it)', () => {
+    nav.openNote('a')
+    nav.openNote('b')
+    expect(nav.settling).toBe(true)
+    expect(nav.leaving).toBe(false)
+    nav.back()
+    expect(nav.depth).toBe(1)
   })
 
   it('stacks a note opened from a note, so back returns to it: list → A → B → back = A → back = list', () => {
@@ -43,6 +101,7 @@ describe('nav stack', () => {
     expect(nav.direction).toBe('pop')
     expect(nav.top).toMatchObject({ kind: 'note', id: 'a', key: firstKey })
     expect(nav.visit).toBe(visit + 2)
+    settled()
     nav.back()
     expect(nav.depth).toBe(0)
     expect(nav.tab).toBe('notes')
@@ -87,6 +146,7 @@ describe('nav stack', () => {
     expect(nav.top).toMatchObject({ kind: 'note', id: 'b' })
     navigator.openEntity('hnote', 'h')
     expect(nav.depth).toBe(3)
+    settled()
     nav.back()
     expect(nav.top).toMatchObject({ kind: 'note', id: 'b' })
   })

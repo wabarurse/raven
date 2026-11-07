@@ -164,6 +164,46 @@ test('back: the pop starts the frame after the tap even when the save is slow, a
   expect(app.errors).toEqual([])
 })
 
+test('back twice, quickly, from depth 2 lands on depth 1: the leaving screen takes no input and the revealed one none until it has gone', async () => {
+  const { page } = app
+  // list → A → (wiki link) B: depth 2.
+  await seedNotes(app, [['a', 'Stack A', 'Go to [[Stack B]] now'], ['b', 'Stack B', 'Second page body']])
+  const title = page.getByRole('textbox', { name: 'note title', exact: true })
+  await page.getByText('Stack A', { exact: true }).click()
+  await expect(title).toHaveValue('Stack A')
+  await page.locator('.mobile-layer.is-top [data-wikilink-target="Stack B"]').click()
+  await expect(title).toHaveValue('Stack B')
+  await expect.poll(() => page.locator('.mobile-layer.is-top').evaluate((n) => n.getBoundingClientRect().x)).toBe(0)
+  await expect(page.locator('.mobile-layer')).toHaveCount(3)
+  await page.waitForTimeout(400) // let the push settle so a back is accepted at all
+
+  // Two taps at the back button's position, ~80ms apart (hit-tested at the
+  // point, as a finger is — WebKit's touchscreen.tap synthesises no click): the
+  // second lands on whatever is there by then — B sliding off, or A's own back button.
+  const box = (await page.getByRole('button', { name: 'back to notes' }).boundingBox())!
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.click(x, y)
+  const during = await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame)
+    const leaving = document.querySelector<HTMLElement>('.mobile-layer.is-leaving')
+    return { layers: document.querySelectorAll('.mobile-layer').length, inert: leaving?.inert ?? null, pointerEvents: leaving ? getComputedStyle(leaving).pointerEvents : null }
+  })
+  await page.waitForTimeout(60)
+  await page.mouse.click(x, y)
+  // B was still leaving when the first tap landed, and was out of reach.
+  expect(during).toEqual({ layers: 3, inert: true, pointerEvents: 'none' })
+  // The outro finishes on A, not the list.
+  await expect(page.locator('.mobile-layer')).toHaveCount(2)
+  await expect(title).toHaveValue('Stack A')
+  await expect(page.locator('.mobile-tab-bar [aria-current="page"]')).toHaveCount(0)
+  await page.waitForTimeout(400)
+  await expect(title).toHaveValue('Stack A')
+  // Once B has gone, back works as before.
+  await page.mouse.click(x, y)
+  await expect(page.getByRole('button', { name: 'notes', exact: true })).toHaveAttribute('aria-current', 'page')
+  expect(app.errors).toEqual([])
+})
+
 test('a released edge-swipe eases back as one animation; a committed one pops from where the finger left it', async () => {
   const { page } = app
   await page.getByText('Motion note', { exact: true }).click()
