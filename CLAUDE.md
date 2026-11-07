@@ -199,6 +199,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
   argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
   "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs.
+  `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every canvas pan/pinch begin/end/blocked and stroke
+  begin/end as `HNOTE_GESTURE …` lines with the touches on the glass (the palm-rejection diagnostics).
+- Canvas gestures (shared files): with a Pencil the canvas is `.pencilOnly` (`HnotePencilPresence`:
+  the system "Only Draw with Apple Pencil" switch, or any Pencil ever seen — persisted); fingers pan
+  with TWO fingers only, and no pan/pinch/zoom bake/window slide/settle ever runs while a stroke is
+  in progress (`HnoteCanvasScrollView.gestureRecognizerShouldBegin`, `HnoteTouchObserver`).
 - Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui` or `build` as
   the argument; `RAVEN_SIMULATOR` picks the device). `ravenhTests` = store (migrations, self-heal,
   repo), sync against an in-process `URLProtocol` mock (`TestStack.swift`), save queue, and the

@@ -44,8 +44,9 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
         let ink = try HnotePageView.coreSelfTest(in: host)
         let motion = try await TwozeroHnoteGroundView.motionSelfTest(in: host)
         let zoomOutPan = try await TwozeroHnoteGroundView.zoomOutPanSelfTest(in: host)
+        let pencilGuard = try await TwozeroHnoteGroundView.pencilGuardSelfTest(in: host)
         let sharing = try await TwozeroNativePlugin.shareCleanupSelfTest()
-        call.resolve(["checks": ink + motion + zoomOutPan + sharing])
+        call.resolve(["checks": ink + motion + zoomOutPan + pencilGuard + sharing])
       } catch { call.reject(error.localizedDescription) }
     }
     #else

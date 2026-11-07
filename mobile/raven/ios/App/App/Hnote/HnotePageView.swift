@@ -14,6 +14,56 @@ private class PencilOnlyPanGestureRecognizer: UIPanGestureRecognizer {
   }
 }
 
+/// Whether a finger may ink. Apple Notes' rule, approximated without an API for
+/// "is a Pencil paired": a finger draws only while no Apple Pencil has ever
+/// been seen by this app AND the system "Only Draw with Apple Pencil" switch
+/// (`UIPencilInteraction.prefersPencilOnlyDrawing`) is off. The first Pencil
+/// touch or hover flips the app to `.pencilOnly` for good (persisted), so a
+/// palm resting on the glass never becomes a stroke — the iPad case. An iPhone
+/// or a Pencil-less iPad keeps finger drawing with a two-finger pan.
+enum HnotePencilPresence {
+  static let seenKey = "hnote.pencilSeen"
+  /// Swappable so the self-test never touches the app's real defaults.
+  static var defaults: UserDefaults = .standard
+
+  static var pencilSeen: Bool { defaults.bool(forKey: seenKey) }
+
+  static var prefersPencilOnlyDrawing: Bool { UIPencilInteraction.prefersPencilOnlyDrawing }
+
+  static func drawingPolicy(prefersPencilOnly: Bool, pencilSeen: Bool) -> PKCanvasViewDrawingPolicy {
+    prefersPencilOnly || pencilSeen ? .pencilOnly : .anyInput
+  }
+
+  static var drawingPolicy: PKCanvasViewDrawingPolicy {
+    drawingPolicy(prefersPencilOnly: prefersPencilOnlyDrawing, pencilSeen: pencilSeen)
+  }
+
+  /// Records that an Apple Pencil touched or hovered. True the first time.
+  @discardableResult
+  static func markPencilSeen() -> Bool {
+    guard !pencilSeen else { return false }
+    defaults.set(true, forKey: seenKey)
+    return true
+  }
+}
+
+/// Opt-in gesture diagnostics: launch the app with `-RAVENH_GESTURE_LOG 1`
+/// (either app; the argument lands in `UserDefaults`) or `RAVENH_GESTURE_LOG=1`
+/// in the environment, and every pan / pinch begin and end, every blocked one,
+/// every stroke begin / end and the touches on the glass at that moment
+/// (type and contact radius) go to the console as `HNOTE_GESTURE …` lines —
+/// what to send back if the canvas still moves while writing.
+enum HnoteGestureLog {
+  static let enabled: Bool =
+    UserDefaults.standard.bool(forKey: "RAVENH_GESTURE_LOG")
+    || ProcessInfo.processInfo.environment["RAVENH_GESTURE_LOG"] == "1"
+
+  static func log(_ message: @autoclosure () -> String) {
+    guard enabled else { return }
+    NSLog("HNOTE_GESTURE %@", message())
+  }
+}
+
 /// `PKCanvasView` with its built-in edit menu suppressed. Long-pressing/tapping
 /// the canvas otherwise surfaces PencilKit's own ink menu — "Select All" (all
 /// strokes) and "Paste" (paste a drawing) — the stray text-looking menu the
@@ -237,8 +287,28 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// True between a Pencil touching down and lifting — PencilKit's own tool,
   /// or one of our eraser / lasso pans, which also read and write the drawing
   /// in display space across the gesture — so the ground view never slides the
-  /// window (re-sets the drawing) under an interaction in progress.
-  private(set) var isInkingInProgress = false
+  /// window (re-sets the drawing) under an interaction in progress, and never
+  /// lets a finger or palm pan, pinch, bake a zoom or settle the document
+  /// while it is (`TwozeroHnoteGroundView.strokeStateDidChange`).
+  private(set) var isInkingInProgress = false {
+    didSet { if isInkingInProgress != oldValue { onInkingStateChanged?(isInkingInProgress) } }
+  }
+  /// Fired synchronously on every `isInkingInProgress` transition — `true` the
+  /// moment the Pencil touches down (PencilKit's `canvasViewDidBeginUsingTool`,
+  /// or an eraser / lasso pan beginning), `false` when it lifts, BEFORE the
+  /// end-of-stroke bookkeeping (undo registration, the deferred window slide).
+  var onInkingStateChanged: ((Bool) -> Void)?
+
+  /// Re-reads the Pencil-presence decision (`HnotePencilPresence.drawingPolicy`)
+  /// into the canvas. The ground view calls it on every page the first time it
+  /// sees an Apple Pencil, so a finger stops inking from that touch on.
+  func applyDrawingPolicy() {
+    let policy = HnotePencilPresence.drawingPolicy
+    if canvasView.drawingPolicy != policy { canvasView.drawingPolicy = policy }
+  }
+
+  /// What the canvas does with a finger right now (test readout).
+  var drawingPolicy: PKCanvasViewDrawingPolicy { canvasView.drawingPolicy }
 
   /// Ends a custom-gesture interaction and runs the window slide the ground
   /// view may have deferred while it was in progress.
@@ -446,12 +516,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   private func setupCanvas() {
-    // .pencilOnly (Apple's recommended default) means finger touches on the canvas
-    // are ignored rather than drawing — isScrollEnabled=false and disabling the
-    // canvas's own pinch recognizer mean a finger touch isn't claimed by this view
-    // at all, so it bubbles up to the Ground-level scroll view that owns
-    // zooming/panning the whole document.
-    canvasView.drawingPolicy = .pencilOnly
+    // `.pencilOnly` once an Apple Pencil is around (or the system "Only Draw
+    // with Apple Pencil" switch is on): finger touches on the canvas are
+    // ignored rather than drawing, so a resting palm can never ink. Without a
+    // Pencil (iPhone, a Pencil-less iPad) a finger draws — see
+    // `HnotePencilPresence`. isScrollEnabled=false and disabling the canvas's
+    // own pinch recognizer mean a finger touch isn't claimed by this view for
+    // scrolling at all, so it bubbles up to the Ground-level scroll view that
+    // owns zooming/panning the whole document (two fingers, never while inking).
+    canvasView.drawingPolicy = HnotePencilPresence.drawingPolicy
     canvasView.isScrollEnabled = false
     canvasView.pinchGestureRecognizer?.isEnabled = false
     // .clear, not .white: an opaque canvas would paint over `backgroundImageView`
@@ -1673,7 +1746,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   @objc private func handlePasteLongPress(_ gesture: UILongPressGestureRecognizer) {
-    guard gesture.state == .began, pasteboardHasContent() else { return }
+    // A palm resting beside a stroke in progress is not a request to paste.
+    guard gesture.state == .began, !isInkingInProgress, pasteboardHasContent() else { return }
     let point = gesture.location(in: self)
     lastPastePoint = point
     editMenuMode = .paste
@@ -2120,6 +2194,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
   /// `appendStroke` under the name the tests use, so a rename there is loud.
   func appendTestStroke(points: [CGPoint]) { appendStroke(naturalPoints: points) }
+  /// A Pencil touching down / lifting, through the same PencilKit delegate
+  /// calls the real one makes (the ground view's pencil-guard self-test).
+  func beginTestStroke() { canvasViewDidBeginUsingTool(canvasView) }
+  func endTestStroke() { canvasViewDidEndUsingTool(canvasView) }
   /// Turns this standalone page into an infinite-canvas window (what the
   /// ground view does when `layout == "infinite"`).
   func setLayoutMode(_ layout: String) {
