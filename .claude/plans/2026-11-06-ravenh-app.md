@@ -137,3 +137,26 @@ then `test-without-building` per bundle.
   outro pops two levels (both inherited from the Capacitor canvas).
 - Device testing on the owner's iPad (phase 1 was verified on the iPhone 17
   Pro simulator only).
+
+## 2026-11-07 — UI matched to the raven app (branch `ravenh-match-raven-ui`)
+
+Owner: "the new ravenh app is supposed to look like the raven app in terms of ui". Phase 1 shipped
+with stock iOS chrome (nav bars, Form, List, SF Symbols, system accent). This pass restyles every
+screen to the Capacitor app's Handwritten tab / notebook screen without touching behaviour, store,
+sync, schema or the canvas files: `ravenh/UI/Theme.swift` (workspace.css + mobile.css tokens, dark-only
+like raven, raven's type scale on the system font), `UI/Chrome.swift` (header + back, icon/tool/pill/
+chip/row buttons with a no-feedback ButtonStyle, bottom sheet + action sheet, anchored row menu,
+sync pill with raven's wording), `UI/Lucide.swift` (raven's Lucide icons drawn from SVG path data).
+Screens: list = HnotesTab/HnoteList (files/search/bookmarks places, + new, sort menu, 46pt rows with
+bookmark flag + modified date, "ravenh" footer with the sync pill and a settings gear), create sheet =
+raven's bottom sheet, notebook = HnoteScreen (48pt header, one scrolling tool row), page manager =
+PageManager.svelte (pill buttons, 3-column grid, chip bar), settings = desktop `.knowledge-settings`
+language. Evidence: `~/.orca/projects/orch-peg6/tool-outputs/evidence-ravenh-ui/index.md`
+(raven via `mobile/e2e/ref-shots.mts`, ravenh via the opt-in `ravenhUITests/ScreenshotTour`, side-by-sides,
+light == dark pixel compare). Not reproduced: row swipe-to-reveal, page-manager drag-select, toast errors.
+Rebased onto #91 (api token): the token lives in the raven-styled Settings as the desktop's server
+section has it — "api token" name/description row with the secure field, a "no token stored on this
+device" / "a token is stored on this device" row with clear + save token, a status note — same
+accessibility identifiers (`api-token-field`, `api-token-stored`, `save-token-button`,
+`clear-token-button`); the footer sync pill says "api token rejected · check settings" on a 401. iOS
+blanks secure fields in screenshots, so the token field looks empty in the evidence PNGs by design.

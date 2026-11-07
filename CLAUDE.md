@@ -180,8 +180,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
   bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/ios/App/App/Hnote/` as of #85,
   Freeform infinite canvas included, plus `CanvasHost` = `HnoteCanvasPlugin` minus Capacitor and
-  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (list, create sheet, notebook, page
-  manager, settings). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
+  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (list + create sheet, notebook, page
+  manager, settings), `ravenh/UI` (the raven look: `Theme` = the workspace.css/mobile.css tokens and
+  type scale — dark-only like raven, same hex under both appearances — `Chrome` = header/back, icon,
+  tool, pill, chip and sheet-row buttons with no press highlight, the bottom sheet + action sheet,
+  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data).
+  The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
+  `UI/`, never the canvas files. Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
   server hydrates it; nothing migrates from the Capacitor app.
 - Keep the canvas files a drop-in from the Capacitor app: change `HnotePageView.swift` /
   `TwozeroHnoteGroundView.swift` in one place and copy; app-specific glue lives in `CanvasHost.swift`.
@@ -193,6 +198,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   repo), sync against an in-process `URLProtocol` mock (`TestStack.swift`), save queue, and the
   canvas's own self-tests; `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch →
   notebook persists, and settings shows the pinned server + failed sync. Never a production request.
+  `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
+  and writes PNGs for side-by-sides against the Capacitor app's `mobile/e2e/ref-shots.mts`.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

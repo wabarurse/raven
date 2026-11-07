@@ -1,90 +1,166 @@
 import SwiftUI
 
-/// Server URL, "sync now" and the sync status (last push, pending changes,
-/// syncing, last error). Lowercase like the rest of the app.
+/// Settings in raven's settings language (shared/ui features/settings +
+/// `.knowledge-settings`): "settings", then "server" / "sync" / "about"
+/// sections of name + description rows with their control underneath (the
+/// phone stacks what the desktop puts side by side). Server URL, the api
+/// token (the server's RAVEN_API_TOKEN, Keychain-backed — the same rows as the
+/// desktop's server section), "sync now" and the sync status (last push,
+/// pending changes, syncing, last error).
 struct SettingsScreen: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
   @State private var draft = ""
   @State private var tokenDraft = ""
+  @State private var tokenNote: String?
+  @FocusState private var editing: Bool
+  @FocusState private var editingToken: Bool
 
   var body: some View {
-    Form {
-      Section {
-        if model.serverUrlIsOverridden {
-          LabeledContent("server", value: AppConfig.testServerUrl ?? "")
-          Text("pinned by RAVEN_TEST_API_URL for this run.").font(.footnote).foregroundStyle(.secondary)
-        } else {
-          TextField("https://…", text: $draft)
-            .keyboardType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityLabel("server url")
-            .accessibilityIdentifier("server-url-field")
-            .onSubmit(commit)
-          if draft != model.serverUrlSetting {
-            Button("use this server", action: commit)
+    VStack(spacing: 0) {
+      ScreenHeader {
+        BackButton(label: "handwritten", accessibilityLabel: "back to handwritten notes") { dismiss() }
+      } center: {
+        Text("settings").font(Type.headerTitle).foregroundStyle(Theme.text)
+      } trailing: {
+        // Keeps the title centred (the back control's width).
+        Color.clear.frame(width: 44, height: 44)
+      }
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          heading("server").padding(.top, -28)
+          setting("raven server", "handwritten notes sync with this address. the default comes from the build (\(AppConfig.defaultServerUrl)); a change applies to this device.", first: true) {
+            if model.serverUrlIsOverridden {
+              Text(AppConfig.testServerUrl ?? "").font(Type.settingControl).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("server-url")
+              note("pinned by RAVEN_TEST_API_URL for this run.")
+            } else {
+              TextField("https://…", text: $draft)
+                .font(Type.settingControl).foregroundStyle(Theme.text)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($editing)
+                .onSubmit(commit)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Theme.bg, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(editing ? Theme.accent : Theme.border))
+                .accessibilityLabel("server url")
+                .accessibilityIdentifier("server-url-field")
+            }
           }
-          if model.serverUrlSetting != AppConfig.defaultServerUrl {
-            Button("reset to default") { draft = AppConfig.defaultServerUrl; commit() }
+          if !model.serverUrlIsOverridden {
+            setting(nil, "now using \(model.serverUrlSetting)") {
+              HStack(spacing: 8) {
+                SettingsButton(title: "use this server", disabled: draft == model.serverUrlSetting, action: commit)
+                SettingsButton(title: "use default", disabled: model.serverUrlSetting == AppConfig.defaultServerUrl) {
+                  draft = AppConfig.defaultServerUrl
+                  commit()
+                }
+              }
+            }
+          }
+          note("every notebook is saved on this device first; the server keeps a mirror for your other devices.")
+
+          // The api token rows, as the desktop's server section has them.
+          setting("api token", "the server's RAVEN_API_TOKEN, sent with every sync and file transfer. leave empty for a server without one; the same token goes on each device.") {
+            SecureField("the server's RAVEN_API_TOKEN", text: $tokenDraft)
+              .font(Type.settingControl).foregroundStyle(Theme.text)
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .focused($editingToken)
+              .onSubmit { commitToken(tokenDraft) }
+              .padding(.horizontal, 10).padding(.vertical, 8)
+              .background(Theme.bg, in: RoundedRectangle(cornerRadius: 5))
+              .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(editingToken ? Theme.accent : Theme.border))
+              .accessibilityLabel("api token")
+              .accessibilityIdentifier("api-token-field")
+          }
+          setting(nil, model.apiTokenSetting.isEmpty ? "no token stored on this device" : "a token is stored on this device", descriptionIdentifier: "api-token-stored") {
+            HStack(spacing: 8) {
+              SettingsButton(title: "clear", disabled: model.apiTokenSetting.isEmpty) { commitToken("") }
+                .accessibilityIdentifier("clear-token-button")
+              SettingsButton(title: "save token", disabled: tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) == model.apiTokenSetting) { commitToken(tokenDraft) }
+                .accessibilityIdentifier("save-token-button")
+            }
+          }
+          if let tokenNote { note(tokenNote) }
+
+          heading("sync")
+          setting("sync now", "push what changed here and pull what changed elsewhere.", first: true) {
+            HStack(spacing: 8) {
+              SettingsButton(title: model.status.syncing ? "syncing…" : "sync now", disabled: model.status.syncing) {
+                Task { await model.runSync(active: true) }
+              }
+              .accessibilityIdentifier("sync-now-button")
+              if model.status.syncing { Spinner() }
+            }
+          }
+          value("status", statusText).accessibilityIdentifier("sync-status")
+          value("pending changes", "\(model.status.pendingChanges)")
+          value("last push", model.status.lastPushAt.map(RelativeDate.string) ?? "never")
+          value("hydrated", model.hydrated ? "yes" : "not yet")
+          if let error = model.status.lastError {
+            Text(error).font(Type.settingDescription).foregroundStyle(Color(hex: "#f28b82")).padding(.bottom, 14)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("sync-error")
+          }
+
+          heading("about")
+          value("version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–", first: true)
+          value("local store", "Documents/SQLite/hnotes.db")
+          if !model.schemaRepairs.isEmpty {
+            value("schema repaired", model.schemaRepairs.joined(separator: ", "))
           }
         }
-      } header: { Text("server") } footer: {
-        Text("every notebook is saved on this device first; the server keeps a mirror for your other devices.")
+        .padding(.top, 28).padding(.horizontal, 16).padding(.bottom, 48)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
       }
-
-      Section {
-        SecureField("the server's RAVEN_API_TOKEN", text: $tokenDraft)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .accessibilityLabel("api token")
-          .accessibilityIdentifier("api-token-field")
-          .onSubmit(commitToken)
-        if tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) != model.apiTokenSetting {
-          Button("save token", action: commitToken).accessibilityIdentifier("save-token-button")
-        }
-        if !model.apiTokenSetting.isEmpty {
-          Button("clear token", role: .destructive) { tokenDraft = ""; commitToken() }.accessibilityIdentifier("clear-token-button")
-        }
-        LabeledContent("stored", value: model.apiTokenSetting.isEmpty ? "no token on this device" : "a token is on this device")
-          .accessibilityIdentifier("api-token-stored")
-      } header: { Text("api token") } footer: {
-        Text("sent with every sync and file transfer, kept in the keychain. leave empty for a server without one; the same token goes on each device.")
-      }
-
-      Section("sync") {
-        Button {
-          Task { await model.runSync(active: true) }
-        } label: {
-          HStack {
-            Text("sync now")
-            Spacer()
-            if model.status.syncing { ProgressView().controlSize(.small) }
-          }
-        }
-        .disabled(model.status.syncing)
-        .accessibilityIdentifier("sync-now-button")
-        LabeledContent("status", value: statusText).accessibilityIdentifier("sync-status")
-        LabeledContent("pending changes", value: "\(model.status.pendingChanges)")
-        LabeledContent("last push", value: model.status.lastPushAt.map(RelativeDate.string) ?? "never")
-        LabeledContent("hydrated", value: model.hydrated ? "yes" : "not yet")
-        if let error = model.status.lastError {
-          Text(error).font(.footnote).foregroundStyle(.red).accessibilityIdentifier("sync-error")
-        }
-      }
-
-      Section("about") {
-        LabeledContent("version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
-        LabeledContent("local store", value: "Documents/SQLite/hnotes.db")
-        if !model.schemaRepairs.isEmpty {
-          LabeledContent("schema repaired", value: model.schemaRepairs.joined(separator: ", "))
-        }
-      }
+      .scrollDismissesKeyboard(.immediately)
     }
-    .navigationTitle("settings")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("done") { dismiss() } } }
+    .background(Theme.bg)
+    .toolbar(.hidden, for: .navigationBar)
+    .navigationBarBackButtonHidden(true)
     .onAppear { draft = model.serverUrlSetting; tokenDraft = model.apiTokenSetting }
+  }
+
+  // MARK: `.knowledge-settings` pieces
+
+  private func heading(_ title: String) -> some View {
+    Text(title).font(Type.settingsH2).foregroundStyle(Theme.text).padding(.top, 28).padding(.bottom, 4)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  /// `.knowledge-setting`: name + description, then the control.
+  private func setting<Control: View>(_ name: String?, _ description: String, first: Bool = false, descriptionIdentifier: String? = nil, @ViewBuilder control: () -> Control) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 3) {
+        if let name { Text(name).font(Type.settingName).foregroundStyle(Theme.text) }
+        Text(description).font(Type.settingDescription).foregroundStyle(Theme.muted).lineSpacing(3)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(descriptionIdentifier ?? "")
+      }
+      control()
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, 14)
+    .overlay(alignment: .top) { if !first { Rectangle().fill(Theme.border).frame(height: 1) } }
+  }
+
+  /// A read-only name / value row.
+  private func value(_ name: String, _ value: String, first: Bool = false) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 24) {
+      Text(name).font(Type.settingName).foregroundStyle(Theme.text)
+      Spacer(minLength: 0)
+      Text(value).font(Type.settingControl).foregroundStyle(Theme.muted).multilineTextAlignment(.trailing)
+    }
+    .padding(.vertical, 14)
+    .overlay(alignment: .top) { if !first { Rectangle().fill(Theme.border).frame(height: 1) } }
+    .accessibilityElement(children: .combine)
+  }
+
+  /// `.knowledge-setting-note`
+  private func note(_ text: String) -> some View {
+    Text(text).font(Type.settingDescription).foregroundStyle(Theme.muted).padding(.bottom, 14)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private var statusText: String {
@@ -94,10 +170,14 @@ struct SettingsScreen: View {
     return model.status.pendingChanges > 0 ? "pending" : "up to date"
   }
 
-  private func commitToken() {
-    let trimmed = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+  /// Saves the token (""/whitespace = none) and syncs at once, so an
+  /// "api token rejected" pass recovers without waiting for the next foreground.
+  private func commitToken(_ value: String) {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
     tokenDraft = trimmed
+    editingToken = false
     model.apiTokenSetting = trimmed
+    tokenNote = trimmed.isEmpty ? "api token cleared — syncs are sent without one." : "api token saved — syncing now."
     Task { await model.runSync(active: true) }
   }
 
@@ -105,6 +185,7 @@ struct SettingsScreen: View {
     let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     guard !trimmed.isEmpty else { return }
     draft = trimmed
+    editing = false
     model.serverUrlSetting = trimmed
     Task { await model.runSync(active: true) }
   }

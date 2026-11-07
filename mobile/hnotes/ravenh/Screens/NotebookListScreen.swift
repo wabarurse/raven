@@ -3,141 +3,276 @@ import SwiftUI
 enum NotebookSort: String, CaseIterable, Identifiable {
   case updated, created, title
   var id: String { rawValue }
+  /// LibraryHeader's sort menu wording.
   var label: String {
     switch self {
-    case .updated: return "recently edited"
-    case .created: return "recently created"
-    case .title: return "title"
+    case .title: return "file name (a to z)"
+    case .updated: return "modified time (new to old)"
+    case .created: return "created time (new to old)"
     }
   }
 }
 
-/// The notebook list: bookmarked first, then the chosen sort. "+ new" opens
-/// the create sheet; long-press (context menu) or swipe for bookmark / delete.
+/// The header's three places (LibraryHeader `section`).
+enum ListSection: String { case files, search, bookmarks }
+
+enum Route: Hashable {
+  case notebook(String)
+  case settings
+}
+
+/// The Handwritten tab of the raven app (HnotesTab.svelte + HnoteList.svelte,
+/// layout "full"): one header row — "handwritten", files / search / bookmarks,
+/// then + new and sort — phone-sized rows (bookmark flag, title, modified
+/// date), the "ravenh" footer with the sync pill. Long-press a row for
+/// bookmark / delete; "+ new" opens the create sheet; pull down to sync now.
 struct NotebookListScreen: View {
   @EnvironmentObject private var model: AppModel
   @AppStorage("ravenh.sort") private var sortRaw = NotebookSort.updated.rawValue
-  @State private var path: [String] = []
+  @State private var path: [Route] = []
+  @State private var section = ListSection.files
+  @State private var query = ""
   @State private var creating = false
-  @State private var showSettings = false
-  @State private var pendingDelete: Hnote?
+  @State private var createInfinite = false
+  @State private var createTemplate = PageTemplate.all[0].value
+  @State private var actionSheet: ActionSheetRequest?
+  @State private var menu: (entries: [MenuEntry], anchor: CGRect)?
+  /// The row whose long-press just opened the menu: the lift that ends that
+  /// press is not a tap on the row (longPress.ts).
+  @State private var longPressed: String?
+  @State private var frames: [String: CGRect] = [:]
   @State private var error: String?
+  @FocusState private var searchFocused: Bool
 
   private var sort: NotebookSort { NotebookSort(rawValue: sortRaw) ?? .updated }
 
-  private var sorted: [Hnote] {
-    model.hnotes.sorted { a, b in
-      if a.isPinned != b.isPinned { return a.isPinned }
-      switch sort {
-      case .title: return a.displayTitle.localizedCaseInsensitiveCompare(b.displayTitle) == .orderedAscending
-      case .created: return a.createdAt > b.createdAt
-      case .updated: return a.updatedAt > b.updatedAt
+  private var visible: [Hnote] {
+    let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+    return model.hnotes
+      .filter { section != .bookmarks || $0.isPinned }
+      .filter { section != .search || $0.displayTitle.lowercased().contains(needle) }
+      .sorted { a, b in
+        if a.isPinned != b.isPinned { return a.isPinned }
+        switch sort {
+        case .title: return a.displayTitle.localizedCaseInsensitiveCompare(b.displayTitle) == .orderedAscending
+        case .created: return a.createdAt > b.createdAt
+        case .updated: return a.updatedAt > b.updatedAt
+        }
       }
-    }
   }
 
   var body: some View {
     NavigationStack(path: $path) {
-      Group {
-        if sorted.isEmpty {
-          emptyState
-        } else {
-          List {
-            ForEach(sorted) { hnote in
-              NavigationLink(value: hnote.id) {
-                NotebookRow(hnote: hnote)
-              }
-              .accessibilityIdentifier("notebook-row")
-              .accessibilityValue(hnote.previewUrl == nil ? "no ink yet" : "has ink")
-              .contextMenu { rowActions(hnote) }
-              .swipeActions(edge: .leading) {
-                Button { toggleBookmark(hnote) } label: {
-                  Label(hnote.isPinned ? "unbookmark" : "bookmark", systemImage: hnote.isPinned ? "bookmark.slash" : "bookmark")
-                }.tint(.orange)
-              }
-              .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { pendingDelete = hnote } label: { Label("delete", systemImage: "trash") }
-              }
-            }
+      screen
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(for: Route.self) { route in
+          switch route {
+          case .notebook(let id): NotebookScreen(hnoteId: id, app: model)
+          case .settings: SettingsScreen()
           }
-          .listStyle(.plain)
         }
+    }
+    .tint(Theme.accent)
+  }
+
+  private var screen: some View {
+    VStack(spacing: 0) {
+      header
+      if section == .search { searchField }
+      if section == .bookmarks {
+        Text("bookmarks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 18).padding(.bottom, 12)
       }
-      .navigationTitle(Chrome.appName)
-      .navigationBarTitleDisplayMode(.large)
-      .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Button { showSettings = true } label: { Image(systemName: "gearshape") }
-            .accessibilityLabel("settings")
-            .accessibilityIdentifier("settings-button")
+      list
+      footer
+    }
+    .background(Theme.panel)
+    .coordinateSpace(name: "screen")
+    .onPreferenceChange(FrameKey.self) { frames = $0 }
+    .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil; longPressed = nil } } }
+    .ravenSheet(presented: creating) { createSheet }
+    .ravenActionSheet($actionSheet)
+    .alert("something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button("ok", role: .cancel) {}
+    } message: { Text(error ?? "") }
+  }
+
+  // MARK: Header (`.knowledge-file-tabs.is-full`)
+
+  private var header: some View {
+    HStack(spacing: 2) {
+      Text(section == .files ? "handwritten" : section == .search ? "search" : "bookmarks")
+        .font(Type.paneTitle).foregroundStyle(Theme.text).lineLimit(1)
+        .padding(.leading, 8)
+        .accessibilityIdentifier("pane-title")
+        .accessibilityAddTraits(.isHeader)
+      IconButton(icon: "files", pressed: section == .files, label: "files") { section = .files }
+      IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { section = .search; searchFocused = true }
+      IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { section = .bookmarks }
+      Spacer(minLength: 8)
+      if section == .files {
+        IconButton(icon: "file-plus-2", label: "+ new") { openCreate() }
+          .accessibilityIdentifier("new-notebook-button")
+        IconButton(icon: "arrow-down-a-z", label: "change sort order") {
+          menu = (NotebookSort.allCases.map { option in
+            MenuEntry(label: option.label, checked: option == sort) { sortRaw = option.rawValue }
+          }, frames["sort"] ?? .zero)
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-          Menu {
-            Picker("sort", selection: $sortRaw) {
-              ForEach(NotebookSort.allCases) { option in Text(option.label).tag(option.rawValue) }
-            }
-          } label: { Image(systemName: "arrow.up.arrow.down") }
-            .accessibilityLabel("sort")
-          Button { creating = true } label: { Image(systemName: "plus") }
-            .accessibilityLabel("new notebook")
-            .accessibilityIdentifier("new-notebook-button")
+        .reportFrame("sort", in: "screen")
+      }
+    }
+    .padding(.horizontal, 12).padding(.vertical, 4)
+  }
+
+  /// `.knowledge-search` on the phone.
+  private var searchField: some View {
+    HStack(spacing: 6) {
+      LucideIcon(name: "search", size: 15).foregroundStyle(Theme.muted)
+      TextField("search handwritten notes", text: $query)
+        .font(Type.row).foregroundStyle(Theme.text)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .submitLabel(.search)
+        .focused($searchFocused)
+        .padding(.vertical, 10).padding(.leading, 4)
+        .accessibilityLabel("search handwritten notes")
+      if !query.isEmpty {
+        Button { query = ""; searchFocused = true } label: {
+          LucideIcon(name: "x", size: 14).foregroundStyle(Theme.muted).frame(width: 28, height: 28)
         }
+        .buttonStyle(.raven)
+        .accessibilityLabel("clear search")
       }
-      .navigationDestination(for: String.self) { id in
-        NotebookScreen(hnoteId: id, app: model)
-      }
-      .sheet(isPresented: $creating) {
-        CreateNotebookSheet { layout, template in
-          create(layout: layout, template: template)
+    }
+    .padding(.horizontal, 8)
+    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 6))
+    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
+    .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+  }
+
+  // MARK: Rows (`.knowledge-file-scroll` / `.knowledge-file-row`)
+
+  private var list: some View {
+    ScrollView {
+      LazyVStack(spacing: 1) {
+        if visible.isEmpty {
+          Text(emptyText)
+            .font(Type.empty).foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 18)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .presentationDetents([.medium, .large])
+        ForEach(visible) { hnote in row(hnote) }
       }
-      .sheet(isPresented: $showSettings) {
-        NavigationStack { SettingsScreen() }
-      }
-      .confirmationDialog("delete this handwritten note? this cannot be undone.", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
-        Button("delete", role: .destructive) {
-          if let hnote = pendingDelete { delete(hnote) }
-          pendingDelete = nil
-        }
-        Button("cancel", role: .cancel) { pendingDelete = nil }
-      }
-      .alert("something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-        Button("ok", role: .cancel) {}
-      } message: { Text(error ?? "") }
-      .overlay(alignment: .bottom) { syncBadge }
+      .padding(.horizontal, 8).padding(.bottom, 24)
+    }
+    .scrollDismissesKeyboard(.immediately)
+    .refreshable { await model.runSync(active: true) }
+  }
+
+  private var emptyText: String {
+    switch section {
+    case .bookmarks: return "bookmark a handwritten note to see it here."
+    case .search: return "no handwritten notes match that search."
+    case .files: return model.status.syncing && !model.hydrated ? "loading handwritten notes…" : "no handwritten notes yet. tap + to start one."
     }
   }
 
-  private var emptyState: some View {
-    ContentUnavailableView {
-      Label("no handwritten notes yet", systemImage: "pencil.and.scribble")
-    } description: {
-      Text(model.status.syncing && !model.hydrated ? "loading your notebooks from the server…" : "tap + to start a notebook.")
-    } actions: {
-      Button("new notebook") { creating = true }.buttonStyle(.borderedProminent)
-    }
-  }
-
-  @ViewBuilder private var syncBadge: some View {
-    if model.status.syncing {
-      HStack(spacing: 8) {
-        ProgressView().controlSize(.small)
-        Text("syncing…").font(.footnote)
+  private func row(_ hnote: Hnote) -> some View {
+    Button {
+      if longPressed == hnote.id { longPressed = nil; return }
+      path.append(.notebook(hnote.id))
+    } label: {
+      HStack(spacing: 0) {
+        HStack(spacing: 5) {
+          if hnote.isPinned { LucideIcon(name: "bookmark", size: 11, filled: true) }
+          Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
+        }
+        .font(Type.row).foregroundStyle(Theme.text)
+        .frame(minHeight: 30)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(shortDate(hnote.updatedAt)).font(Type.rowSmall).foregroundStyle(Theme.muted)
+          .padding(.leading, 8).padding(.trailing, 8)
       }
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      .background(.thinMaterial, in: Capsule())
-      .padding(.bottom, 8)
-      .transition(.opacity)
+      .padding(.leading, 12).padding(.trailing, 3)
+      .frame(minHeight: 46)
+      .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Color.clear))
+    }
+    .buttonStyle(.raven)
+    .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      longPressed = hnote.id
+      menu = (rowActions(hnote), frames[hnote.id] ?? .zero)
+    })
+    .reportFrame(hnote.id, in: "screen")
+    .accessibilityLabel(hnote.displayTitle)
+    .accessibilityIdentifier("notebook-row")
+    .accessibilityValue(hnote.previewUrl == nil ? "no ink yet" : "has ink")
+  }
+
+  private func rowActions(_ hnote: Hnote) -> [MenuEntry] {
+    [
+      MenuEntry(label: hnote.isPinned ? "remove bookmark" : "bookmark", icon: "bookmark") { toggleBookmark(hnote) },
+      MenuEntry(label: "delete", icon: "trash-2", destructive: true, separatorBefore: true) {
+        actionSheet = .confirmDestructive("delete notebook", "delete this handwritten note? this cannot be undone.", "delete") { delete(hnote) }
+      },
+    ]
+  }
+
+  private func shortDate(_ iso: String) -> String {
+    guard let date = Timestamps.date(iso) else { return "" }
+    return date.formatted(.dateTime.month(.abbreviated).day())
+  }
+
+  // MARK: Footer (`.knowledge-vault`)
+
+  private var footer: some View {
+    HStack(spacing: 9) {
+      Text(Chrome.appName).font(Type.footer).foregroundStyle(Theme.text)
+      Button { path.append(.settings) } label: {
+        LucideIcon(name: "settings", size: 15).foregroundStyle(Theme.muted).frame(width: 44, height: 44)
+      }
+      .buttonStyle(.raven)
+      .accessibilityLabel("settings")
+      .accessibilityIdentifier("settings-button")
+      Spacer()
+      SyncStatusView(status: model.status, lastPushAt: model.status.lastPushAt) { Task { await model.runSync(active: true) } }
+    }
+    .padding(.horizontal, 16)
+    .frame(height: 48)
+    .overlay(alignment: .top) {
+      if model.status.syncing { SyncBar() } else { Rectangle().fill(Theme.border).frame(height: 1) }
     }
   }
 
-  @ViewBuilder private func rowActions(_ hnote: Hnote) -> some View {
-    Button { toggleBookmark(hnote) } label: {
-      Label(hnote.isPinned ? "remove bookmark" : "bookmark", systemImage: hnote.isPinned ? "bookmark.slash" : "bookmark")
-    }
-    Button(role: .destructive) { pendingDelete = hnote } label: { Label("delete", systemImage: "trash") }
+  // MARK: Create sheet (HnotesTab's "new handwritten note")
+
+  private func openCreate() {
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    createInfinite = false
+    creating = true
   }
+
+  private var createSheet: some View {
+    BottomSheet(title: "new handwritten note", onClose: { creating = false }) {
+      SheetRow("infinite note", detail: "one canvas that grows as you write, instead of pages. this can't be changed later.", first: true) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        createInfinite.toggle()
+      } trailing: { RavenToggle(on: createInfinite) }
+        .accessibilityIdentifier("infinite-toggle")
+        .accessibilityValue(createInfinite ? "on" : "off")
+      SheetRow(createInfinite ? "canvas template" : "first page", detail: PageTemplate.all.first { $0.value == createTemplate }?.label) {
+        actionSheet = ActionSheetRequest(title: createInfinite ? "canvas template" : "first page template", options: PageTemplate.all.map { template in
+          SheetOption(text: template.label) { createTemplate = template.value }
+        })
+      }
+      SheetRow(createInfinite ? "create infinite note" : "create notebook", primary: true) {
+        create(layout: createInfinite ? .infinite : .pages, template: createTemplate)
+      }
+      .accessibilityIdentifier("create-button")
+    }
+  }
+
+  // MARK: Mutations (unchanged from phase 1)
 
   private func create(layout: HnoteLayout, template: String) {
     do {
@@ -145,7 +280,7 @@ struct NotebookListScreen: View {
       try model.repo.createPage(hnote.id, template: template)
       model.changed()
       creating = false
-      path.append(hnote.id)
+      path.append(.notebook(hnote.id))
     } catch {
       self.error = error.localizedDescription
     }
@@ -167,32 +302,6 @@ struct NotebookListScreen: View {
   }
 }
 
-struct NotebookRow: View {
-  let hnote: Hnote
-
-  var body: some View {
-    HStack(spacing: 12) {
-      BlobThumbnail(url: hnote.previewUrl, template: nil)
-        .frame(width: 44, height: 58)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 6) {
-          Text(hnote.displayTitle).font(.body).lineLimit(1)
-          if hnote.isPinned { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.orange) }
-        }
-        HStack(spacing: 6) {
-          Text(hnote.layout == .infinite ? "infinite" : "pages")
-          Text("·")
-          Text(RelativeDate.string(hnote.updatedAt))
-        }
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-    }
-    .padding(.vertical, 2)
-  }
-}
-
 /// A page preview (or template-coloured placeholder) loaded off the main
 /// thread from the blob store; the ?v= cache-buster is part of the identity so
 /// a rewritten preview reloads.
@@ -203,15 +312,13 @@ struct BlobThumbnail: View {
 
   var body: some View {
     ZStack {
-      Rectangle().fill(isDark ? Color(white: 0.12) : Color(white: 0.97))
+      TemplateBackground(template: template)
       if let image {
-        Image(uiImage: image).resizable().scaledToFill()
+        Image(uiImage: image).resizable().scaledToFit()
       }
     }
     .task(id: url) { await load() }
   }
-
-  private var isDark: Bool { template == "dark" || template?.hasSuffix("-dark") == true }
 
   private func load() async {
     guard let file = HnotePdf.rawFileUrl(url) else { image = nil; return }

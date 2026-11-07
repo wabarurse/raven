@@ -15,15 +15,13 @@ final class SmokeTests: XCTestCase {
   func testCreateDrawRelaunchPersists() throws {
     continueAfterFailure = false
     var app = launch(reset: true)
-    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
     XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "notebook-row").count, 0)
 
     app.buttons["new-notebook-button"].tap()
-    // The sheet opens at the medium detent; the create row is below the fold
-    // on a phone, so scroll it into the accessibility tree first.
-    XCTAssertTrue(app.navigationBars["new"].waitForExistence(timeout: 5))
+    // The create sheet (raven's bottom sheet): its rows are all on screen.
+    XCTAssertTrue(app.staticTexts["new handwritten note"].waitForExistence(timeout: 5))
     let create = app.buttons["create-button"]
-    for _ in 0..<4 where !create.exists { app.swipeUp() }
     XCTAssertTrue(create.waitForExistence(timeout: 5))
     create.tap()
 
@@ -41,7 +39,7 @@ final class SmokeTests: XCTestCase {
     XCTAssertTrue(app.buttons["undo"].isEnabled)
 
     // Back to the list: the new notebook is there with a preview.
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.buttons["back-button"].tap()
     let row = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     XCTAssertEqual(row.value as? String, "has ink")
@@ -53,7 +51,7 @@ final class SmokeTests: XCTestCase {
     XCTAssertTrue(again.firstMatch.waitForExistence(timeout: 10))
     XCTAssertEqual(again.count, 1)
     XCTAssertEqual(again.firstMatch.value as? String, "has ink")
-    XCTAssertTrue(app.staticTexts["new hnote (1)"].exists)
+    XCTAssertEqual(again.firstMatch.label, "new hnote (1)")
   }
 
   /// An infinite note: pan away from the ink, close, reopen (and relaunch) →
@@ -63,18 +61,16 @@ final class SmokeTests: XCTestCase {
   func testInfiniteNoteRemembersViewportAndJumpsToContent() throws {
     continueAfterFailure = false
     var app = launch(reset: true)
-    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
     app.buttons["new-notebook-button"].tap()
-    XCTAssertTrue(app.navigationBars["new"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["new handwritten note"].waitForExistence(timeout: 5))
     let toggle = app.descendants(matching: .any).matching(identifier: "infinite-toggle").firstMatch
-    for _ in 0..<4 where !toggle.exists { app.swipeUp() }
     XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
-    // A SwiftUI Toggle in a Form reads as a switch (the knob is a nested switch on some iOS versions).
-    let knob = toggle.switches.firstMatch
-    (knob.exists ? knob : toggle).tap()
-    XCTAssertTrue(toggle.waitForExistence(timeout: 2))
+    // The toggle row (raven's `.mobile-toggle-row`) is one button whose value is on/off.
+    toggle.tap()
+    expectation(for: NSPredicate(format: "value == %@", "on"), evaluatedWith: toggle)
+    waitForExpectations(timeout: 2)
     let create = app.buttons["create-button"]
-    for _ in 0..<4 where !create.exists { app.swipeUp() }
     XCTAssertTrue(create.waitForExistence(timeout: 5))
     create.tap()
 
@@ -97,7 +93,7 @@ final class SmokeTests: XCTestCase {
     XCTAssertNotEqual(away, home)
 
     // Close and reopen: the same viewport, still looking away from the ink.
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.buttons["back-button"].tap()
     let row = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     row.tap()
@@ -126,10 +122,10 @@ final class SmokeTests: XCTestCase {
 
   func testSettingsShowsPinnedServerAndSyncStatus() throws {
     let app = launch(reset: true)
-    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
     app.buttons["settings-button"].tap()
-    XCTAssertTrue(app.navigationBars["settings"].waitForExistence(timeout: 5))
-    // LabeledContent reads as "server, <url>".
+    XCTAssertTrue(app.buttons["sync-now-button"].waitForExistence(timeout: 5))
+    // The pinned server is shown read-only.
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "http://127.0.0.1:1")).firstMatch.exists)
     app.buttons["sync-now-button"].tap()
     let status = app.descendants(matching: .any).matching(identifier: "sync-status").firstMatch
@@ -141,29 +137,30 @@ final class SmokeTests: XCTestCase {
 
   func testApiTokenIsKeptInSettingsAcrossRelaunch() throws {
     var app = launch(reset: true)
-    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
     app.buttons["settings-button"].tap()
-    XCTAssertTrue(app.navigationBars["settings"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["sync-now-button"].waitForExistence(timeout: 5))
     let stored = app.descendants(matching: .any).matching(identifier: "api-token-stored").firstMatch
     XCTAssertTrue(stored.waitForExistence(timeout: 5))
-    XCTAssertTrue((stored.label + (stored.value as? String ?? "")).contains("no token on this device"))
+    XCTAssertTrue((stored.label + (stored.value as? String ?? "")).contains("no token stored on this device"))
     let field = app.secureTextFields["api-token-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText("ui-test-token")
     app.buttons["save-token-button"].tap()
-    let saved = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "a token is on this device", "a token is on this device")
+    let saved = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "a token is stored on this device", "a token is stored on this device")
     expectation(for: saved, evaluatedWith: stored)
     waitForExpectations(timeout: 5)
 
     // Keychain-backed: a relaunch (without reset) still has it; reset clears it.
     app.terminate()
     app = launch(reset: false)
-    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
     app.buttons["settings-button"].tap()
     let again = app.descendants(matching: .any).matching(identifier: "api-token-stored").firstMatch
     XCTAssertTrue(again.waitForExistence(timeout: 5))
-    XCTAssertTrue((again.label + (again.value as? String ?? "")).contains("a token is on this device"))
+    XCTAssertTrue((again.label + (again.value as? String ?? "")).contains("a token is stored on this device"))
     XCTAssertTrue(app.buttons["clear-token-button"].exists)
+    XCTAssertTrue(app.buttons["clear-token-button"].isEnabled)
   }
 }
