@@ -1,5 +1,110 @@
 import UIKit
 
+/// The document scroll view. Its own pan and pinch recognizers are UIKit's (the
+/// scroll view is their delegate and that cannot be reassigned), so the one hook
+/// left for "do not start moving the document right now" is the view-level
+/// `gestureRecognizerShouldBegin` — which UIKit asks before either leaves
+/// `.possible`. The ground view answers through `motionBlocked`: no pan or pinch
+/// may begin while a Pencil stroke is in progress, nor from a finger that
+/// landed during one (a resting palm), until that finger lifts.
+class HnoteCanvasScrollView: UIScrollView {
+  var motionBlocked: ((UIGestureRecognizer) -> Bool)?
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if gestureRecognizer === panGestureRecognizer || gestureRecognizer === pinchGestureRecognizer,
+       motionBlocked?(gestureRecognizer) == true {
+      return false
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+}
+
+/// A recognizer that never recognizes: attached to the ground view it is told
+/// about every touch under it (recognizers on an ancestor see the touches of
+/// every descendant, the PencilKit canvas included) without delaying or
+/// cancelling anything, and keeps the book the pencil guard reads: which
+/// touches are down, which are Pencil touches, and which fingers are "tainted"
+/// — down while a stroke was in progress — and therefore a palm, not a pan,
+/// for as long as they stay on the glass.
+final class HnoteTouchObserver: UIGestureRecognizer {
+  struct Contact {
+    let type: UITouch.TouchType
+    var radius: CGFloat
+  }
+  private(set) var contacts: [ObjectIdentifier: Contact] = [:]
+  private(set) var tainted: Set<ObjectIdentifier> = []
+  /// Whether a stroke is in progress right now (a finger landing then is tainted).
+  var strokeActive: () -> Bool = { false }
+  var onPencilTouch: (() -> Void)?
+
+  init() {
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+  }
+
+  var hasTaintedTouch: Bool { !tainted.isEmpty }
+  var directTouchCount: Int { contacts.values.filter { $0.type != .pencil }.count }
+
+  /// "2 touches: direct r11 pencil" — the log's view of the glass.
+  var summary: String {
+    let parts = contacts.map { key, contact -> String in
+      let kind = contact.type == .pencil ? "pencil" : contact.type == .direct ? "direct" : "other(\(contact.type.rawValue))"
+      return "\(kind) r\(Int(contact.radius.rounded()))\(tainted.contains(key) ? " palm" : "")"
+    }.sorted()
+    return "\(contacts.count) touch\(contacts.count == 1 ? "" : "es")\(parts.isEmpty ? "" : ": " + parts.joined(separator: " "))"
+  }
+
+  /// Every finger down right now was there while a stroke happened: a palm.
+  func taintCurrentDirectTouches() {
+    for (key, contact) in contacts where contact.type != .pencil { tainted.insert(key) }
+  }
+
+  func track(_ key: ObjectIdentifier, type: UITouch.TouchType, radius: CGFloat) {
+    contacts[key] = Contact(type: type, radius: radius)
+    if type == .pencil {
+      onPencilTouch?()
+    } else if strokeActive() {
+      tainted.insert(key)
+    }
+  }
+
+  func untrack(_ key: ObjectIdentifier) {
+    contacts.removeValue(forKey: key)
+    tainted.remove(key)
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    for touch in touches { track(ObjectIdentifier(touch), type: touch.type, radius: touch.majorRadius) }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    for touch in touches { contacts[ObjectIdentifier(touch)]?.radius = touch.majorRadius }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    for touch in touches { untrack(ObjectIdentifier(touch)) }
+    if contacts.isEmpty { state = .failed }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    for touch in touches { untrack(ObjectIdentifier(touch)) }
+    if contacts.isEmpty { state = .failed }
+  }
+
+  override func reset() {
+    super.reset()
+    contacts.removeAll()
+    tainted.removeAll()
+  }
+
+  // Out of UIKit's exclusivity arbitration both ways: a recognizing pan, pinch
+  // or PencilKit tool neither stops this book from being kept, nor is held up by it.
+  override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+  override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
 /// Owns the whole multi-page hnote document: a native `UIScrollView` provides
 /// pinch-zoom with focal-point anchoring and paging/panning with momentum and
 /// positional rubber-band bounce, with one `HnotePageView` per page stacked
@@ -21,8 +126,18 @@ import UIKit
 public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onImagesRestored = EventDispatcher()
   let onHistoryChanged = EventDispatcher()
-  private let scrollView: UIScrollView
+  private let scrollView: HnoteCanvasScrollView
   private let contentView = UIView()
+  /// The pencil guard's book of touches on the glass (see `HnoteTouchObserver`).
+  private let touchObserver = HnoteTouchObserver()
+  /// A Pencil stroke (or eraser / lasso pan) is in progress on some page.
+  var isStrokeActive: Bool { pageViews.values.contains { $0.isInkingInProgress } }
+  /// A live pinch that ended (or was cancelled) while a stroke was in progress:
+  /// its zoom bake re-sets every page's drawing, so it waits for the Pencil to
+  /// lift (`runDeferredMotionWork`). The scale UIKit reported at the end.
+  private var deferredBakeScale: CGFloat?
+  /// `settleWhenIdle` found a stroke in progress; retried when it ends.
+  private var settleDeferredByStroke = false
 
   private var pageViews: [String: HnotePageView] = [:]
   private var orderedPageIds: [String] = []
@@ -225,14 +340,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private let openedAt = CFAbsoluteTimeGetCurrent()
 
   public required init(appContext: AppContext? = nil) {
-    scrollView = UIScrollView()
+    scrollView = HnoteCanvasScrollView()
     super.init(appContext: appContext)
     backgroundColor = UIColor(white: 23.0 / 255.0, alpha: 1)
     setupScrollView()
   }
 
   #if DEBUG
-  private init(testScrollView: UIScrollView) {
+  private init(testScrollView: HnoteCanvasScrollView) {
     scrollView = testScrollView
     super.init(appContext: nil)
     setupScrollView()
@@ -242,7 +357,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// Flags stand in for touches so timing regressions are reproducible headlessly.
   /// A scroll view whose touch-state flags can be set by a test, so the
   /// gesture-dependent paths (`hasNativeMotion`) run without real touches.
-  final class MotionScrollView: UIScrollView {
+  final class MotionScrollView: HnoteCanvasScrollView {
     var simulatedPinch = false
     var simulatedDrag = false
     var simulatedTracking = false
@@ -589,6 +704,144 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     return checks
   }
+
+  /// The pencil guard, end to end against the real recognizers and delegate
+  /// path: while a Pencil stroke is in progress (PencilKit's own
+  /// `canvasViewDidBeginUsingTool`) a direct-touch pan or pinch is refused
+  /// before it begins, the offset / zoom / infinite window do not move, a
+  /// finger that landed during the stroke stays a palm after it, and once
+  /// everything has lifted a two-finger pan works again. Also the Pencil-
+  /// presence drawing policy, against a throwaway `UserDefaults` suite.
+  @MainActor static func pencilGuardSelfTest(in host: UIView) async throws -> [String] {
+    var checks: [String] = []
+    func check(_ condition: Bool, _ name: String) throws {
+      guard condition else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
+      checks.append(name)
+    }
+    func near(_ a: CGFloat, _ b: CGFloat, _ tolerance: CGFloat = 0.75) -> Bool { abs(a - b) < tolerance }
+    func near(_ a: CGPoint, _ b: CGPoint) -> Bool { near(a.x, b.x) && near(a.y, b.y) }
+
+    // Drawing policy: the system toggle or a Pencil ever seen → pencil-only.
+    try check(HnotePencilPresence.drawingPolicy(prefersPencilOnly: false, pencilSeen: false) == .anyInput, "no Pencil ever seen and the system toggle off: a finger draws")
+    try check(HnotePencilPresence.drawingPolicy(prefersPencilOnly: true, pencilSeen: false) == .pencilOnly, "the system 'only draw with Apple Pencil' toggle wins on its own")
+    try check(HnotePencilPresence.drawingPolicy(prefersPencilOnly: false, pencilSeen: true) == .pencilOnly, "a Pencil seen once makes the canvas pencil-only")
+    let realDefaults = HnotePencilPresence.defaults
+    let suiteName = "hnote.pencilGuardSelfTest.\(UUID().uuidString)"
+    let testDefaults = UserDefaults(suiteName: suiteName)!
+    HnotePencilPresence.defaults = testDefaults
+    defer {
+      HnotePencilPresence.defaults = realDefaults
+      testDefaults.removePersistentDomain(forName: suiteName)
+    }
+    try check(!HnotePencilPresence.pencilSeen, "the test defaults start with no Pencil seen")
+    try check(HnotePencilPresence.markPencilSeen() && HnotePencilPresence.pencilSeen && !HnotePencilPresence.markPencilSeen(), "the first Pencil touch is recorded once and persists")
+    testDefaults.removeObject(forKey: HnotePencilPresence.seenKey)
+
+    for layout in ["pages", "infinite"] {
+      let scroll = MotionScrollView()
+      let ground = TwozeroHnoteGroundView(testScrollView: scroll)
+      ground.frame = CGRect(x: 0, y: 0, width: ground.stableContentWidth, height: ground.stableContentWidth * 1.26)
+      host.addSubview(ground)
+      defer { ground.stopSettle(); ground.removeZoomCover(); ground.removeFromSuperview() }
+      ground.layout = layout
+      let pageId = "pencil-guard-\(layout)"
+      ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"])])
+      ground.layoutIfNeeded()
+      guard let page = ground.pageViews[pageId] else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "\(layout): page view missing"]) }
+      let pan = scroll.panGestureRecognizer
+      guard let pinch = scroll.pinchGestureRecognizer else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "\(layout): no pinch recognizer"]) }
+      let direct = [UITouch.TouchType.direct.rawValue as NSNumber]
+      let observer = ground.touchObserver
+      func panMayBegin() -> Bool { scroll.gestureRecognizerShouldBegin(pan) }
+      func pinchMayBegin() -> Bool { scroll.gestureRecognizerShouldBegin(pinch) }
+      func windowCentre() -> CGPoint? { ground.currentInfiniteViewport()?.center }
+      func drag(_ dx: CGFloat, _ dy: CGFloat) async throws {
+        scroll.simulatedTracking = true
+        scroll.simulatedDrag = true
+        ground.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset = CGPoint(x: scroll.contentOffset.x + dx, y: scroll.contentOffset.y + dy)
+        scroll.simulatedTracking = false
+        scroll.simulatedDrag = false
+        ground.scrollViewDidEndDragging(scroll, willDecelerate: false)
+        try await Task.sleep(nanoseconds: 320_000_000)
+      }
+
+      try check(pan.allowedTouchTypes == direct && pinch.allowedTouchTypes == direct, "\(layout): the pan and pinch only ever listen to fingers, never the Pencil")
+      try check(pan.minimumNumberOfTouches == 2, "\(layout): one finger never pans the document (two-finger pan, like a pinch)")
+      try check(page.drawingPolicy == .anyInput || HnotePencilPresence.prefersPencilOnlyDrawing, "\(layout): before any Pencil is seen a finger may draw unless the system toggle says otherwise")
+      try check(!ground.isStrokeActive && panMayBegin() && pinchMayBegin(), "\(layout): with nothing on the glass a two-finger pan or pinch may begin")
+
+      // A palm lands first, then the Pencil touches down (the writing posture).
+      // (The stand-in touch objects are kept alive: a freed one's address — and
+      // so its `ObjectIdentifier` — would be reused by the next.)
+      let touchTokens = (0..<3).map { _ in NSObject() }
+      let palm = ObjectIdentifier(touchTokens[0])
+      observer.track(palm, type: .direct, radius: 18)
+      try check(!observer.hasTaintedTouch && panMayBegin(), "\(layout): a finger down with no stroke is a potential pan")
+      let offsetBefore = scroll.contentOffset
+      let zoomBefore = scroll.zoomScale
+      let committedBefore = ground.committedZoom
+      let centreBefore = windowCentre()
+      page.beginTestStroke()
+      try check(ground.isStrokeActive, "\(layout): PencilKit's canvasViewDidBeginUsingTool marks a stroke in progress")
+      try check(observer.hasTaintedTouch, "\(layout): the finger that was down when the stroke began is a palm")
+      try check(!panMayBegin() && !pinchMayBegin(), "\(layout): a direct-touch pan or pinch is refused while the stroke is in progress")
+      // A second finger lands mid-stroke (the hand shifting): also a palm.
+      let palm2 = ObjectIdentifier(touchTokens[1])
+      observer.track(palm2, type: .direct, radius: 22)
+      try check(observer.tainted.count == 2 && observer.directTouchCount == 2, "\(layout): a finger landing mid-stroke is a palm too")
+      // What UIKit would do if the recognizers had begun anyway: the delegate
+      // path must not slide the window or recentre under the Pencil.
+      scroll.simulatedTracking = true
+      let far = ground.infiniteWindowSide / 3
+      scroll.contentOffset = CGPoint(x: offsetBefore.x + (layout == "infinite" ? far : 0), y: offsetBefore.y + far)
+      ground.scrollViewDidScroll(scroll)
+      scroll.simulatedTracking = false
+      if layout == "infinite", let centreBefore, let centreNow = windowCentre() {
+        try check(near(centreNow.x - centreBefore.x, far / committedBefore) && near(centreNow.y - centreBefore.y, far / committedBefore), "\(layout): the infinite window does not slide under a stroke in progress (the offset moved, the window did not)")
+      }
+      scroll.contentOffset = offsetBefore
+      try check(near(scroll.contentOffset, offsetBefore) && near(scroll.zoomScale, zoomBefore, 0.001) && near(ground.committedZoom, committedBefore, 0.001), "\(layout): offset and zoom are what they were when the Pencil touched down")
+      // A pinch that was somehow ending as the Pencil came down: its bake waits.
+      let staging = ZoomStagingDelegate(ground.contentView)
+      scroll.delegate = staging; scroll.zoomScale = 1.3; scroll.delegate = ground
+      ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+      try check(ground.deferredBakeScale == 1.3 && near(ground.committedZoom, committedBefore, 0.001) && !ground.isSettlingOffset, "\(layout): a zoom bake and settle are deferred while the stroke is in progress")
+
+      page.endTestStroke()
+      try check(!ground.isStrokeActive, "\(layout): canvasViewDidEndUsingTool ends the stroke")
+      try check(observer.hasTaintedTouch && !panMayBegin() && !pinchMayBegin(), "\(layout): the palm still on the glass after the stroke cannot start a pan or pinch")
+      try await Task.sleep(nanoseconds: 400_000_000)
+      try check(ground.deferredBakeScale == nil && near(ground.committedZoom, committedBefore * 1.3, 0.001) && near(scroll.zoomScale, 1, 0.001), "\(layout): the deferred zoom bake runs once the Pencil lifts")
+      observer.untrack(palm)
+      observer.untrack(palm2)
+      try check(!observer.hasTaintedTouch && observer.contacts.isEmpty && panMayBegin() && pinchMayBegin(), "\(layout): once every finger lifts a two-finger pan or pinch may begin again")
+      try check(!ground.isSettlingOffset, "\(layout): the document is at rest after the deferred bake")
+      let rest = scroll.contentOffset
+      let expected = CGPoint(x: rest.x, y: rest.y + 60)
+      try check(near(ground.clampedOffset(expected), expected), "\(layout): a 60pt pan down lands inside the valid range at 1.3×")
+      try await drag(0, 60)
+      try check(near(scroll.contentOffset, expected), "\(layout): after the stroke a two-finger pan moves the document again and it stays where the fingers left it")
+
+      // A stroke starting during a live pan cancels it where it is.
+      scroll.simulatedTracking = true
+      scroll.simulatedDrag = true
+      ground.scrollViewWillBeginDragging(scroll)
+      let mid = scroll.contentOffset
+      page.beginTestStroke()
+      try check(pan.isEnabled && near(scroll.contentOffset, mid), "\(layout): a stroke beginning mid-pan stops the pan where it is (recognizer re-armed)")
+      scroll.simulatedTracking = false
+      scroll.simulatedDrag = false
+      page.endTestStroke()
+      try await Task.sleep(nanoseconds: 50_000_000)
+
+      // The first Pencil touch flips every page to pencil-only, for good.
+      observer.track(ObjectIdentifier(touchTokens[2]), type: .pencil, radius: 1)
+      try check(HnotePencilPresence.pencilSeen && page.drawingPolicy == .pencilOnly, "\(layout): the first Apple Pencil touch makes every page pencil-only (a palm can no longer ink)")
+      testDefaults.removeObject(forKey: HnotePencilPresence.seenKey)
+    }
+    return checks
+  }
   #endif
 
   public required init?(coder: NSCoder) {
@@ -678,6 +931,24 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // ("-[UIScrollViewPanGestureRecognizer setDelegate:]") and crashes the app.
     scrollView.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     scrollView.pinchGestureRecognizer?.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    // Two fingers to pan, like a pinch (Apple Notes / Freeform with a Pencil):
+    // a single finger — the side of a writing hand above all — must never move
+    // the document. With `.pencilOnly` the canvas ignores that palm, so until
+    // now it fell straight through to this pan and slid the page under the
+    // stroke ("it moves somewhere else while I write"). Where a finger draws
+    // (no Pencil, see `HnotePencilPresence`) one finger inks and two pan.
+    scrollView.panGestureRecognizer.minimumNumberOfTouches = 2
+    // And neither may begin while the Pencil is down, or from a finger that
+    // was down while it was (`HnoteCanvasScrollView`, `HnoteTouchObserver`).
+    scrollView.motionBlocked = { [weak self] recognizer in self?.shouldBlockMotion(recognizer) ?? false }
+    touchObserver.strokeActive = { [weak self] in self?.isStrokeActive ?? false }
+    touchObserver.onPencilTouch = { [weak self] in self?.notePencilSeen("touch") }
+    addGestureRecognizer(touchObserver)
+    // A hovering Pencil (2nd generation / Pro on iPads that report it) counts
+    // as seen before it even touches, so the first palm of a session cannot ink.
+    let hover = UIHoverGestureRecognizer(target: self, action: #selector(handlePencilHover(_:)))
+    hover.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+    addGestureRecognizer(hover)
 
     // Undo is a TWO-finger double-tap only (handled per-page in
     // `HnotePageView.setupUndoGesture`). A single-finger double-tap is
@@ -1003,6 +1274,90 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     centreFittingAxes(size: applyCenteringInsets())
   }
 
+  // MARK: - Pencil guard
+
+  /// Asked by the scroll view before its pan or pinch leaves `.possible`.
+  private func shouldBlockMotion(_ recognizer: UIGestureRecognizer) -> Bool {
+    let stroke = isStrokeActive
+    let palm = touchObserver.hasTaintedTouch
+    let kind = recognizer === scrollView.pinchGestureRecognizer ? "pinch" : "pan"
+    guard stroke || palm else { return false }
+    HnoteGestureLog.log("\(kind) blocked (\(stroke ? "stroke in progress" : "finger down since a stroke")) \(touchObserver.summary)")
+    return true
+  }
+
+  /// A page's `isInkingInProgress` flipped (synchronously, from PencilKit's
+  /// delegate or an eraser / lasso pan).
+  private func strokeStateDidChange(_ active: Bool) {
+    if active { strokeDidBegin() } else { strokeDidEnd() }
+  }
+
+  /// The Pencil is down: nothing else may move the document until it lifts.
+  /// Every finger on the glass right now is a palm; a pan, pinch, deceleration
+  /// or settle already in flight stops where it is.
+  private func strokeDidBegin() {
+    touchObserver.taintCurrentDirectTouches()
+    var stopped: [String] = []
+    if scrollView.isZooming, let pinch = scrollView.pinchGestureRecognizer {
+      // Disabling a recognizer mid-gesture cancels it; UIKit then reports the
+      // end of the zoom, which `scrollViewDidEndZooming` defers.
+      pinch.isEnabled = false
+      pinch.isEnabled = true
+      stopped.append("pinch")
+    }
+    // Only a pan that has actually begun: a finger merely being tracked has a
+    // pan still in `.possible`, which `shouldBlockMotion` refuses when it asks.
+    if scrollView.isDragging {
+      scrollView.panGestureRecognizer.isEnabled = false
+      scrollView.panGestureRecognizer.isEnabled = true
+      stopped.append("pan")
+    }
+    if scrollView.isDecelerating {
+      scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+      stopped.append("deceleration")
+    }
+    if isSettlingOffset {
+      stopSettle()
+      settleDeferredByStroke = true
+      stopped.append("settle")
+    }
+    HnoteGestureLog.log("stroke began \(touchObserver.summary) offset=\(scrollView.contentOffset) zoom=\(scrollView.zoomScale)\(stopped.isEmpty ? "" : " stopped: " + stopped.joined(separator: ", "))")
+  }
+
+  private func strokeDidEnd() {
+    HnoteGestureLog.log("stroke ended \(touchObserver.summary) offset=\(scrollView.contentOffset) zoom=\(scrollView.zoomScale)")
+    // Next main turn: the page finishes its own end-of-stroke work first (undo
+    // registration, the deferred window slide), then the document may move again.
+    DispatchQueue.main.async { [weak self] in self?.runDeferredMotionWork() }
+  }
+
+  /// The zoom bake and / or settle that a stroke held back.
+  private func runDeferredMotionWork() {
+    guard superview != nil, !isStrokeActive else { return }
+    if let scale = deferredBakeScale {
+      deferredBakeScale = nil
+      settleDeferredByStroke = false
+      HnoteGestureLog.log("deferred zoom bake at \(scale)")
+      bakeZoomIntoLayout(finalScale: scale)
+      settleWhenIdle()
+    } else if settleDeferredByStroke {
+      settleDeferredByStroke = false
+      settleWhenIdle()
+    }
+  }
+
+  /// An Apple Pencil touched or hovered: from now on only it draws (persisted,
+  /// see `HnotePencilPresence`), on every page of this and every later notebook.
+  private func notePencilSeen(_ how: String) {
+    guard HnotePencilPresence.markPencilSeen() else { return }
+    for pageView in pageViews.values { pageView.applyDrawingPolicy() }
+    HnoteGestureLog.log("apple pencil seen (\(how)): canvas is now pencil-only")
+  }
+
+  @objc private func handlePencilHover(_ recognizer: UIHoverGestureRecognizer) {
+    if recognizer.state == .began { notePencilSeen("hover") }
+  }
+
   // MARK: - UIScrollViewDelegate
 
   public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
@@ -1010,6 +1365,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    HnoteGestureLog.log("pan began \(touchObserver.summary) stroke=\(isStrokeActive) offset=\(scrollView.contentOffset)")
     hasUserScrolledOrZoomed = true
     // A pan started right after a zoom must take over cleanly: first hand any
     // in-flight settle spring to the finger, then drop the post-zoom snapshot cover
@@ -1021,6 +1377,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+    HnoteGestureLog.log("pinch began \(touchObserver.summary) stroke=\(isStrokeActive) zoom=\(scrollView.zoomScale)")
     hasUserScrolledOrZoomed = true
     cancelSettleAnimationIfNeeded()
     removeZoomCover()
@@ -1039,6 +1396,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.superview != nil, !self.isBakingZoom,
             !self.hasNativeMotion, !self.isSettlingOffset else { return }
+      // Never under the Pencil: the stroke's end retries (`runDeferredMotionWork`).
+      if self.isStrokeActive { self.settleDeferredByStroke = true; return }
       // Insets first (the range to settle into), then the spring — not
       // `updateContentInsetForCentering`, whose instant centring would replace
       // the settle's motion on a fitting axis with a jump.
@@ -1118,8 +1477,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Every pinch frame: a paged document that is smaller than the viewport on
     // an axis is put back in the middle of it (equal margins), whatever the
     // pinch's focal maths or the two-finger pan inside the pinch did on that
-    // axis; an axis the page overflows keeps zooming about the fingers.
-    recentreDuringPinch()
+    // axis; an axis the page overflows keeps zooming about the fingers. Never
+    // while the Pencil is down (a pinch cannot begin then, but one may be ending).
+    if !isStrokeActive { recentreDuringPinch() }
     // Keep the eraser ring sized correctly against the fast (blurry) live
     // transform; the crisp re-render happens once, on release, in `bakeZoomIntoLayout`.
     pushLiveZoomToPages()
@@ -1127,6 +1487,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
     guard !isBakingZoom else { return }
+    HnoteGestureLog.log("pinch ended at \(scale) \(touchObserver.summary) stroke=\(isStrokeActive)")
+    // The bake re-sets every page's drawing: under a stroke in progress it
+    // would drop the stroke, so it waits for the Pencil to lift.
+    if isStrokeActive { deferredBakeScale = scale; return }
     bakeZoomIntoLayout(finalScale: scale)
     settleWhenIdle()
   }
@@ -1281,7 +1645,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // The two-finger pan inside a pinch moves the offset without a scale change
     // (`scrollViewDidZoom` does not fire for it): a fitting axis goes straight
     // back to the centre. Idempotent, so the write's own reentrant callback is a no-op.
-    if scrollView.isZooming { recentreDuringPinch() }
+    if scrollView.isZooming, !isStrokeActive { recentreDuringPinch() }
     recenterInfiniteWindowIfNeeded()
     // Keep the frozen cover locked to the page. The content can still be moving here
     // from sources `scrollViewWillBeginDragging` never sees — deceleration and
@@ -1372,6 +1736,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    HnoteGestureLog.log("pan ended \(touchObserver.summary) stroke=\(isStrokeActive) decelerate=\(decelerate) offset=\(scrollView.contentOffset)")
     // Motion has fully stopped (no bounce/momentum to come) — apply any inset
     // recenter that was deferred while dragging. The decelerating case ends in
     // `scrollViewDidEndDecelerating` instead.
@@ -1436,6 +1801,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.onContentExtentChanged = { [weak self] in
           self?.syncInfiniteWindow()
         }
+        pageView.onInkingStateChanged = { [weak self] active in self?.strokeStateDidChange(active) }
         pageView.onLoadStateChanged = { [weak self] _ in self?.scheduleReadyReport() }
         pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged([

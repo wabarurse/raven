@@ -49,6 +49,26 @@ final class CanvasTests: XCTestCase {
     }
   }
 
+  /// "It glitches when I write, like it's moving somewhere else — it might be
+  /// palm rejection": with a Pencil stroke in progress a resting palm (a direct
+  /// touch) must never pan, pinch, slide the window or bake a zoom; one finger
+  /// never pans; after the Pencil lifts and the hand lifts, a two-finger pan
+  /// works again; the first Pencil seen makes the canvas pencil-only.
+  func testFingerAndPalmNeverMoveTheCanvasWhileThePencilDraws() async throws {
+    let checks: [String]
+    do { checks = try await TwozeroHnoteGroundView.pencilGuardSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
+    for layout in ["pages", "infinite"] {
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("one finger never pans the document") }, "\(layout): two-finger pan: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("pan or pinch is refused while the stroke is in progress") }, "\(layout): pan/pinch blocked mid-stroke: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("offset and zoom are what they were when the Pencil touched down") }, "\(layout): nothing moved: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("zoom bake and settle are deferred") }, "\(layout): bake deferred: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("palm still on the glass after the stroke cannot start a pan") }, "\(layout): palm stays a palm: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("after the stroke a two-finger pan moves the document again") }, "\(layout): pan works after the stroke: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("first Apple Pencil touch makes every page pencil-only") }, "\(layout): pencil-only after a Pencil: \(checks)")
+    }
+    XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("window does not slide under a stroke in progress") }, "infinite: no window slide mid-stroke: \(checks)")
+  }
+
   /// Review follow-up on #85: an eraser or lasso pan must defer the window
   /// slide the same way a PencilKit stroke does.
   func testEraserAndLassoPansDeferTheWindowSlide() throws {
