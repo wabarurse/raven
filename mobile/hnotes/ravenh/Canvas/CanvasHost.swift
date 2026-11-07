@@ -1,0 +1,151 @@
+import SwiftUI
+import UIKit
+
+/// The one object a notebook screen talks to for ink: it owns a
+/// `TwozeroHnoteGroundView`, turns its Expo-style events into closures and its
+/// promise-style functions into async calls. This is the Capacitor
+/// `HnoteCanvasPlugin` minus the bridge — the ground/page views underneath are
+/// untouched, so the Freeform-style canvas being built on
+/// fix-hnote-infinite-freeform drops in by replacing those files.
+@MainActor
+final class HnoteCanvasController {
+  let ground: TwozeroHnoteGroundView
+
+  var onDrawingChanged: ((_ pageId: String) -> Void)?
+  var onHistoryChanged: ((_ pageId: String, _ canUndo: Bool, _ canRedo: Bool) -> Void)?
+  var onImagesRestored: ((_ pageId: String, _ images: [HnoteImageRecord]) -> Void)?
+  var onActivePageChange: ((_ index: Int, _ pageId: String) -> Void)?
+  var onRequestCreatePage: (() -> Void)?
+  var onRequestPenTool: (() -> Void)?
+  var onPageLongPress: ((_ pageId: String) -> Void)?
+  var onImageTransformChanged: ((_ pageId: String, _ imageId: String, _ geometry: ImageGeometry) -> Void)?
+  var onSelectionScreenshot: ((_ path: String) -> Void)?
+  var onImageDeleteRequested: ((_ pageId: String, _ imageId: String) -> Void)?
+  var onPasteImage: ((_ pageId: String, _ path: String, _ aspectRatio: Double, _ x: Double, _ y: Double) -> Void)?
+
+  private var pageIds: [String] = []
+
+  init(layout: HnoteLayout) {
+    ground = TwozeroHnoteGroundView()
+    ground.minZoom = CanvasConstants.minZoom
+    ground.maxZoom = CanvasConstants.maxZoom
+    ground.pageAspectRatio = CanvasConstants.pageAspectRatio
+    ground.pageMargin = CanvasConstants.pageMargin
+    ground.pageGap = CanvasConstants.pageGap
+    ground.layout = layout.rawValue
+    wire()
+  }
+
+  private func wire() {
+    ground.onDrawingChanged.handler = { [weak self] p in self?.onDrawingChanged?(p["pageId"] as? String ?? "") }
+    ground.onHistoryChanged.handler = { [weak self] p in
+      self?.onHistoryChanged?(p["pageId"] as? String ?? "", p["canUndo"] as? Bool ?? false, p["canRedo"] as? Bool ?? false)
+    }
+    ground.onImagesRestored.handler = { [weak self] p in
+      let images = (p["images"] as? [[String: Any]] ?? []).map(HnoteImageRecord.init(json:))
+      self?.onImagesRestored?(p["pageId"] as? String ?? "", images)
+    }
+    ground.onActivePageChange.handler = { [weak self] p in
+      self?.onActivePageChange?(p["index"] as? Int ?? 0, p["pageId"] as? String ?? "")
+    }
+    ground.onRequestCreatePage.handler = { [weak self] _ in self?.onRequestCreatePage?() }
+    ground.onRequestPenTool.handler = { [weak self] _ in self?.onRequestPenTool?() }
+    ground.onPageLongPress.handler = { [weak self] p in self?.onPageLongPress?(p["pageId"] as? String ?? "") }
+    ground.onImageTransformChanged.handler = { [weak self] p in
+      let n = { (key: String) in (p[key] as? NSNumber)?.doubleValue ?? 0 }
+      self?.onImageTransformChanged?(
+        p["pageId"] as? String ?? "", p["imageId"] as? String ?? "",
+        ImageGeometry(x: n("x"), y: n("y"), width: n("width"), height: n("height"), rotation: n("rotation")))
+    }
+    ground.onSelectionScreenshot.handler = { [weak self] p in self?.onSelectionScreenshot?(p["path"] as? String ?? "") }
+    ground.onImageDeleteRequested.handler = { [weak self] p in
+      self?.onImageDeleteRequested?(p["pageId"] as? String ?? "", p["imageId"] as? String ?? "")
+    }
+    ground.onPasteImage.handler = { [weak self] p in
+      let n = { (key: String) in (p[key] as? NSNumber)?.doubleValue ?? 0 }
+      self?.onPasteImage?(p["pageId"] as? String ?? "", p["path"] as? String ?? "", n("aspectRatio"), n("x"), n("y"))
+    }
+  }
+
+  // MARK: - Props
+
+  /// Push the current page list (ids, drawing/background URLs, template,
+  /// image layers). The ground view diffs by id and re-syncs the rest.
+  func setPages(_ pages: [HnotePage]) {
+    pageIds = pages.map(\.id)
+    ground.setPages(pages.map { page in
+      HnotePageRecord(json: [
+        "id": page.id,
+        "drawingUrl": page.drawingUrl ?? "",
+        "backgroundUrl": page.backgroundUrl ?? "",
+        "template": page.template,
+        "images": page.images.map { ["id": $0.id, "url": $0.url, "x": $0.x, "y": $0.y, "width": $0.width, "height": $0.height, "rotation": $0.rotation] },
+      ])
+    })
+  }
+
+  func setTool(_ tool: CanvasTool) { ground.setTool(tool.rawValue) }
+  func setColor(_ hex: String) { ground.setColor(hex) }
+  func setStrokeWidth(_ width: Double) { ground.setStrokeWidth(width) }
+
+  // MARK: - Page-keyed async functions
+
+  private func call(_ body: (Promise) -> Void) async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      body(Promise(
+        resolve: { _ in continuation.resume() },
+        reject: { code, message in continuation.resume(throwing: CanvasError(code: code, message: message)) }
+      ))
+    }
+  }
+
+  func exportDrawingToFile(pageId: String, url: URL) async throws {
+    try await call { ground.exportDrawingToFile(pageId: pageId, path: url.absoluteString, promise: $0) }
+  }
+
+  func exportPreviewToFile(pageId: String, url: URL, scale: Double = 2) async throws {
+    try await call { ground.exportPreviewToFile(pageId: pageId, scale: scale, path: url.absoluteString, promise: $0) }
+  }
+
+  func undo(pageId: String) async throws { try await call { ground.undo(pageId: pageId, promise: $0) } }
+  func redo(pageId: String) async throws { try await call { ground.redo(pageId: pageId, promise: $0) } }
+
+  func scrollToPage(index: Int, animated: Bool = true) async throws {
+    try await call { ground.scrollToPage(index: index, animated: animated, promise: $0) }
+  }
+
+  /// Appends a pen stroke as if the user drew it — the UI smoke test's way to
+  /// put ink on a page (the simulator has no Pencil).
+  func drawStroke(pageId: String, points: [CGPoint]) async throws {
+    try await call { ground.drawStroke(pageId: pageId, points: points, promise: $0) }
+  }
+
+  func currentContentSize() -> CGSize { ground.currentContentSize() }
+}
+
+struct CanvasError: Error, LocalizedError {
+  let code: String
+  let message: String
+  var errorDescription: String? { message }
+}
+
+enum CanvasTool: String, CaseIterable, Identifiable {
+  case pen, eraser, lasso
+  var id: String { rawValue }
+  var symbol: String {
+    switch self {
+    case .pen: return "pencil.tip"
+    case .eraser: return "eraser"
+    case .lasso: return "lasso"
+    }
+  }
+}
+
+/// Hosts the controller's ground view in SwiftUI. The view is created once per
+/// controller and simply re-attached on body updates.
+struct HnoteCanvasView: UIViewRepresentable {
+  let controller: HnoteCanvasController
+
+  func makeUIView(context: Context) -> TwozeroHnoteGroundView { controller.ground }
+  func updateUIView(_ uiView: TwozeroHnoteGroundView, context: Context) {}
+}

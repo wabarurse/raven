@@ -19,6 +19,7 @@
     "pretest:e2e:mobile": "node scripts/link-deps.mjs",
     "test:e2e:mobile": "npm --prefix mobile run test:e2e",
     "test:ios": "npm --prefix mobile run test:ios",
+    "test:ravenh": "node mobile/hnotes/scripts/test.mjs",
     "test:sync": "node scripts/verify-notes-sync.mjs",
     "link:deps": "node scripts/link-deps.mjs",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md"
