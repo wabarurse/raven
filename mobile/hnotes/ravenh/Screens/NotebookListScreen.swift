@@ -161,6 +161,7 @@ struct NotebookListScreen: View {
   private func delete(_ hnote: Hnote) {
     do {
       try model.repo.deleteHnote(hnote.id)
+      ViewportStore().forget(hnote.id)
       model.changed()
     } catch { self.error = error.localizedDescription }
   }

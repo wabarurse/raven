@@ -654,6 +654,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       // canvas origin (where #80 notes started their ink); after that the user's
       // gesture owns the offset and the window follows it by sliding.
       if scrollView.contentInset != .zero { scrollView.contentInset = .zero }
+      // A remembered viewport (set before this first layout) wins over the origin.
+      if pendingInfiniteViewport != nil { applyPendingInfiniteViewportIfPossible() }
       if !hasUserScrolledOrZoomed || !infiniteWindowPlaced {
         placeInfiniteWindow(viewportCenterNatural: CGPoint(
           x: scrollView.bounds.width / 2 / committedZoom, y: scrollView.bounds.height / 2 / committedZoom
@@ -1257,6 +1259,104 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x + dx, y: scrollView.contentOffset.y + dy)
     recenterInfiniteWindowIfNeeded()
     promise.resolve(nil)
+  }
+
+  // MARK: - Infinite canvas viewport (remembered per notebook by the app)
+
+  /// A viewport request made before the scroll view has a size (a notebook
+  /// being opened): applied by the first placement instead of the origin.
+  private var pendingInfiniteViewport: (center: CGPoint, zoom: CGFloat)?
+
+  /// The viewport as the app remembers it between opens: the canvas point
+  /// (natural coordinates) under the centre of the screen plus the baked zoom.
+  /// nil for a paged notebook or before the window has been placed.
+  func currentInfiniteViewport() -> (center: CGPoint, zoom: CGFloat)? {
+    guard isInfinite, infiniteWindowPlaced, scrollView.bounds.width > 0 else { return nil }
+    let center = CGPoint(
+      x: infiniteOrigin.x + (scrollView.contentOffset.x + scrollView.bounds.width / 2) / committedZoom,
+      y: infiniteOrigin.y + (scrollView.contentOffset.y + scrollView.bounds.height / 2) / committedZoom
+    )
+    return (center, committedZoom)
+  }
+
+  /// Puts `center` (a canvas point) under the centre of the screen at `zoom`
+  /// (clamped to the zoom range), instantly — the same single-frame window
+  /// placement a zoom bake or slide does. Before the first layout the request
+  /// is kept and applied in place of the origin placement, so a reopened
+  /// notebook never shows the origin first.
+  func setInfiniteViewport(center: CGPoint, zoom: CGFloat) {
+    guard isInfinite, center.x.isFinite, center.y.isFinite, zoom.isFinite, zoom > 0 else { return }
+    pendingInfiniteViewport = (center, zoom)
+    applyPendingInfiniteViewportIfPossible()
+  }
+
+  /// Frames the drawing's bounding box, plus `margin` screen points on every
+  /// side, in the viewport (zoom clamped to the range, so a huge drawing is
+  /// framed at the minimum zoom around its centre). An empty canvas goes back
+  /// to where a new note starts — the origin at 1× — and returns false.
+  @discardableResult
+  func fitInfiniteContent(margin: CGFloat = 24) -> Bool {
+    guard isInfinite, scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return false }
+    guard let extent = infinitePage?.contentExtentNatural, extent.width.isFinite, extent.height.isFinite else {
+      setInfiniteViewport(center: CGPoint(x: scrollView.bounds.width / 2, y: scrollView.bounds.height / 2), zoom: 1)
+      return false
+    }
+    let available = CGSize(
+      width: max(scrollView.bounds.width - 2 * margin, 1),
+      height: max(scrollView.bounds.height - 2 * margin, 1)
+    )
+    let zoom = min(available.width / max(extent.width, 1), available.height / max(extent.height, 1))
+    setInfiniteViewport(center: CGPoint(x: extent.midX, y: extent.midY), zoom: zoom)
+    return true
+  }
+
+  /// The natural canvas rect on screen right now (nil before the window is placed).
+  func currentInfiniteVisibleRect() -> CGRect? {
+    guard let (center, zoom) = currentInfiniteViewport() else { return nil }
+    let size = CGSize(width: scrollView.bounds.width / zoom, height: scrollView.bounds.height / zoom)
+    return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+  }
+
+  /// The drawing's bounding box in natural canvas coordinates (nil when empty
+  /// or not an infinite canvas) — what "jump to content" frames.
+  func infiniteContentExtent() -> CGRect? { isInfinite ? infinitePage?.contentExtentNatural : nil }
+
+  /// Whether any of the drawing's bounding box is on screen — nil when there is
+  /// no content (or no infinite window) to speak of. A test hook.
+  func infiniteContentIsVisible() -> Bool? {
+    guard let visible = currentInfiniteVisibleRect(), let extent = infiniteContentExtent() else { return nil }
+    return visible.intersects(extent)
+  }
+
+  private func applyPendingInfiniteViewportIfPossible() {
+    guard let request = pendingInfiniteViewport, isInfinite, bounds.width > 0,
+          scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return }
+    pendingInfiniteViewport = nil
+    // The request owns the viewport from here on: no later layout pass may
+    // re-place the window at the origin, and no settle/cover from an earlier
+    // gesture may keep moving the old one.
+    hasUserScrolledOrZoomed = true
+    stopSettle()
+    removeZoomCover()
+    let zoom = request.zoom.clampedZoom(minZoom, maxZoom)
+    isBakingZoom = true
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    UIView.performWithoutAnimation {
+      if abs(zoom - committedZoom) > 0.0001 {
+        committedZoom = zoom
+        scrollView.zoomScale = 1
+        updateZoomBounds()
+        rebuildPageConstraints()
+        layoutIfNeeded()
+      }
+      // Re-places the window (origin + offset + the page's drawing transform at
+      // the new scale) with the requested point at its centre.
+      placeInfiniteWindow(viewportCenterNatural: request.center)
+    }
+    CATransaction.commit()
+    isBakingZoom = false
+    pushLiveZoomToPages()
   }
 
   /// Appends a pen stroke through `points` (natural 1× page points) on a page,

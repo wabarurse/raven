@@ -56,6 +56,74 @@ final class SmokeTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["new hnote (1)"].exists)
   }
 
+  /// An infinite note: pan away from the ink, close, reopen (and relaunch) →
+  /// the same viewport, not the origin; "jump to content" brings the ink back
+  /// on screen. The viewport readout is a UI-test-only label (XCUITest cannot
+  /// see inside PencilKit).
+  func testInfiniteNoteRemembersViewportAndJumpsToContent() throws {
+    continueAfterFailure = false
+    var app = launch(reset: true)
+    XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))
+    app.buttons["new-notebook-button"].tap()
+    XCTAssertTrue(app.navigationBars["new"].waitForExistence(timeout: 5))
+    let toggle = app.descendants(matching: .any).matching(identifier: "infinite-toggle").firstMatch
+    for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+    // A SwiftUI Toggle in a Form reads as a switch (the knob is a nested switch on some iOS versions).
+    let knob = toggle.switches.firstMatch
+    (knob.exists ? knob : toggle).tap()
+    XCTAssertTrue(toggle.waitForExistence(timeout: 2))
+    let create = app.buttons["create-button"]
+    for _ in 0..<4 where !create.exists { app.swipeUp() }
+    XCTAssertTrue(create.waitForExistence(timeout: 5))
+    create.tap()
+
+    let ink = app.buttons["test-ink-button"]
+    XCTAssertTrue(ink.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["jump-to-content-button"].exists, "infinite notes get the jump action")
+    ink.tap()
+    let readout = app.staticTexts["viewport-readout"]
+    func waitForReadout(_ predicate: String, _ argument: String, timeout: TimeInterval = 10) {
+      expectation(for: NSPredicate(format: predicate, argument), evaluatedWith: readout)
+      waitForExpectations(timeout: timeout)
+    }
+    waitForReadout("label CONTAINS %@", "content visible")
+    let home = try XCTUnwrap(readout.label.split(separator: " — ").first.map(String.init))
+
+    // Pan far enough that the ink is off screen; the readout follows.
+    app.buttons["test-pan-button"].tap()
+    waitForReadout("label CONTAINS %@", "content off screen")
+    let away = try XCTUnwrap(readout.label.split(separator: " — ").first.map(String.init))
+    XCTAssertNotEqual(away, home)
+
+    // Close and reopen: the same viewport, still looking away from the ink.
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let row = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    row.tap()
+    XCTAssertTrue(readout.waitForExistence(timeout: 10))
+    waitForReadout("label CONTAINS %@", "content off screen")
+    XCTAssertEqual(readout.label.split(separator: " — ").first.map(String.init), away, "reopened at the remembered viewport, not the origin")
+
+    // Relaunch (no reset): remembered across launches too.
+    app.terminate()
+    app = launch(reset: false)
+    let again = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
+    XCTAssertTrue(again.waitForExistence(timeout: 10))
+    again.tap()
+    let readoutAgain = app.staticTexts["viewport-readout"]
+    XCTAssertTrue(readoutAgain.waitForExistence(timeout: 10))
+    expectation(for: NSPredicate(format: "label CONTAINS %@", "content off screen"), evaluatedWith: readoutAgain)
+    waitForExpectations(timeout: 10)
+    XCTAssertEqual(readoutAgain.label.split(separator: " — ").first.map(String.init), away)
+
+    // Jump to content: the ink's bounding box is on screen again.
+    app.buttons["jump-to-content-button"].tap()
+    expectation(for: NSPredicate(format: "label CONTAINS %@", "content visible"), evaluatedWith: readoutAgain)
+    waitForExpectations(timeout: 10)
+    XCTAssertNotEqual(readoutAgain.label.split(separator: " — ").first.map(String.init), away)
+  }
+
   func testSettingsShowsPinnedServerAndSyncStatus() throws {
     let app = launch(reset: true)
     XCTAssertTrue(app.navigationBars["ravenh"].waitForExistence(timeout: 10))

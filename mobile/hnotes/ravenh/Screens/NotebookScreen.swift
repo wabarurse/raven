@@ -76,10 +76,19 @@ struct NotebookScreen: View {
       }
     }
     .onChange(of: scenePhase) { _, phase in
-      // Backgrounding doesn't leave this screen; flush so debounced saves aren't lost.
-      if phase != .active { Task { try? await model.flushAll() } }
+      // Backgrounding doesn't leave this screen; flush so debounced saves aren't
+      // lost, and remember the viewport in case the app is killed back there.
+      if phase != .active { model.rememberViewport(); Task { try? await model.flushAll() } }
     }
     .onDisappear { model.leave() }
+    .task {
+      // UI-test readout of the viewport (XCUITest cannot see inside PencilKit).
+      guard AppConfig.isUITest else { return }
+      while !Task.isCancelled {
+        model.refreshViewportReadout()
+        try? await Task.sleep(nanoseconds: 250_000_000)
+      }
+    }
   }
 
   @ToolbarContentBuilder private var navigationItems: some ToolbarContent {
@@ -101,6 +110,9 @@ struct NotebookScreen: View {
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
       if model.infinite {
+        Button { model.jumpToContent() } label: { Image(systemName: "scope") }
+          .accessibilityLabel("jump to content")
+          .accessibilityIdentifier("jump-to-content-button")
         Menu {
           ForEach(PageTemplate.all) { template in
             Button(template.label) { model.setCanvasTemplate(template.value) }
@@ -133,6 +145,12 @@ struct NotebookScreen: View {
           // Leading, so it is on screen (hittable) at any phone width.
           Button("test ink") { Task { await model.drawTestStroke() } }
             .accessibilityIdentifier("test-ink-button")
+          if model.infinite {
+            Button("test pan") { Task { await model.panTestViewportAway() } }
+              .accessibilityIdentifier("test-pan-button")
+            Text(model.viewportReadout).font(.caption2).lineLimit(1).fixedSize()
+              .accessibilityIdentifier("viewport-readout")
+          }
         }
         ForEach(CanvasTool.allCases) { tool in
           Button { model.tool = tool } label: {

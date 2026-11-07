@@ -101,6 +101,8 @@ enum CanvasConstants {
   static let minZoom: Double = 0.5
   static let maxZoom: Double = 5.0
   static let defaultImageWidthFraction: Double = 0.4
+  /// Screen points kept clear around the drawing when "jump to content" frames it.
+  static let jumpToContentMargin: Double = 32
 
   static let colors: [(label: String, hex: String)] = [
     ("black", "#000000"),

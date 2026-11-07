@@ -121,6 +121,33 @@ final class HnoteCanvasController {
   }
 
   func currentContentSize() -> CGSize { ground.currentContentSize() }
+
+  // MARK: - Infinite canvas viewport
+
+  /// Where an infinite canvas is looking right now (nil for a paged notebook or
+  /// before the first layout) — what the notebook remembers for its next open.
+  var viewport: CanvasViewport? {
+    guard let current = ground.currentInfiniteViewport() else { return nil }
+    return CanvasViewport(centerX: current.center.x, centerY: current.center.y, zoom: current.zoom)
+  }
+
+  /// Shows a remembered viewport. Safe before the view is on screen: the ground
+  /// view applies it with its first layout instead of the origin.
+  func restoreViewport(_ viewport: CanvasViewport) {
+    ground.setInfiniteViewport(center: CGPoint(x: viewport.centerX, y: viewport.centerY), zoom: viewport.zoom)
+  }
+
+  /// Frames the drawing's bounding box (plus a margin). False when the canvas is
+  /// still empty — nothing to jump to.
+  @discardableResult
+  func jumpToContent() -> Bool { ground.fitInfiniteContent(margin: CanvasConstants.jumpToContentMargin) }
+
+  /// Whether the drawing's bounding box intersects what is on screen (nil for
+  /// a paged notebook or an empty canvas) — how a test checks "jump to content" worked.
+  var contentIsVisible: Bool? { ground.infiniteContentIsVisible() }
+
+  /// Pans by screen points, as a finger would — the UI test's way to lose the content.
+  func pan(dx: CGFloat, dy: CGFloat) async throws { try await call { ground.panBy(dx: dx, dy: dy, promise: $0) } }
 }
 
 struct CanvasError: Error, LocalizedError {
