@@ -1,7 +1,8 @@
 # raven — agent brief
 
 Self-hosted personal platform: Go API (`backend/`), Svelte + Tauri desktop (`desktop/`), Svelte +
-Capacitor iOS app (`mobile/`), the Svelte UI both of those render (`shared/ui/`), and the
+Capacitor iOS app (`mobile/`), the native SwiftUI handwritten-notes iOS app "ravenh"
+(`mobile/hnotes/`), the Svelte UI the first two render (`shared/ui/`), and the
 framework-free engines every app shares (`shared/notesEngine`, `shared/graph`). Shared e2e
 fixtures and matrices live in `tests/`, root helper scripts in `scripts/`.
 Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
@@ -33,6 +34,7 @@ npm run test:e2e                                # tauri build --debug, then Play
 npm run check:mobile                            # mobile: svelte-check 0/0 + vitest (hnotes store/sync on node:sqlite).
 npm run test:e2e:mobile                         # vite build, then Playwright WebKit at a phone viewport over mobile/e2e/harness.ts.
 npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test.
+npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit + UI smoke tests. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
@@ -146,6 +148,34 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:
   SQLite, blobs, PDF, PencilKit). Root shortcuts: `npm run check:mobile`, `npm run test:e2e:mobile`,
   `npm run test:ios`.
+
+## ravenh (native SwiftUI handwritten notes, `mobile/hnotes/`)
+- The second iOS app (decision 2026-11-06: hnotes go fully native, notes stay Svelte; phase 2 removes
+  the Handwritten tab from the Capacitor app and renames `mobile/` → `mobile/notes`). Plan:
+  `.claude/plans/2026-11-06-ravenh-app.md`. Open `mobile/hnotes/ravenh.xcodeproj`, scheme `ravenh`,
+  ⌘R on an iPad/iPhone (iOS 17+). Bundle id `com.twozero.ravenh`, display name "ravenh", lowercase
+  chrome, icon = `desktop/src-tauri/icons/icon.icon` (referenced by the project; compiled by Xcode's
+  asset catalog, `ASSETCATALOG_COMPILER_APPICON_NAME=icon`). No third-party dependencies; no web view.
+- Layout: `ravenh/App` (`RavenhApp`, `AppModel` — server URL/sync status/foreground push, `AppConfig`
+  launch flags, `PageSaveQueue` = port of `mobile/src/hnotes/saveQueue.ts`), `ravenh/Store` (raw
+  `sqlite3` wrapper, `Schema.swift` = port of `store.ts` MIGRATIONS v1–v5 + `SCHEMA_REPAIRS` self-heal,
+  `HnoteRepo` = `repo.ts`, `Blobs` = `files.ts` under `Documents/hnotes/<hnote>/<page>/…` mirroring the
+  server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
+  bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/ios/App/App/Hnote/` as of #85,
+  Freeform infinite canvas included, plus `CanvasHost` = `HnoteCanvasPlugin` minus Capacitor and
+  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (list, create sheet, notebook, page
+  manager, settings). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
+  server hydrates it; nothing migrates from the Capacitor app.
+- Keep the canvas files a drop-in from the Capacitor app: change `HnotePageView.swift` /
+  `TwozeroHnoteGroundView.swift` in one place and copy; app-specific glue lives in `CanvasHost.swift`.
+- Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
+  argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
+  "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs.
+- Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui` or `build` as
+  the argument; `RAVEN_SIMULATOR` picks the device). `ravenhTests` = store (migrations, self-heal,
+  repo), sync against an in-process `URLProtocol` mock (`TestStack.swift`), save queue, and the
+  canvas's own self-tests; `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch →
+  notebook persists, and settings shows the pinned server + failed sync. Never a production request.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,
