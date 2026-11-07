@@ -144,6 +144,52 @@ final class SyncTests: XCTestCase {
     XCTAssertTrue(second)
   }
 
+  /// Delete a notebook while the push cannot reach the server (hydration never
+  /// completed either): the next hydrate pass must not bring it back from the
+  /// snapshot, and its tombstone still goes up with the next successful push.
+  func testHydrateNeverResurrectsALocallyDeletedNotebook() async throws {
+    let snapshot: [String: Any] = [
+      "serverTime": "now",
+      "hnotes": [
+        ["id": "keep", "title": "Keep", "isPinned": false, "createdAt": "2020", "updatedAt": "2020", "pages": []],
+        ["id": "gone", "title": "Gone", "isPinned": false, "createdAt": "2020", "updatedAt": "2020", "pages": []],
+        ["id": "bad", "title": "Bad", "isPinned": false, "createdAt": "2020", "updatedAt": "2020",
+         "pages": [["id": "bp", "position": 0, "drawingUrl": "http://s.test/missing", "createdAt": "2020", "updatedAt": "2020"]]],
+      ],
+    ]
+    var missing = true
+    var pushes: [[String: Any]] = []
+    MockServer.handler = { request in
+      if request.url.hasSuffix("/api/hnotes/sync/snapshot") { return self.ok(snapshot) }
+      if request.url.hasSuffix("/missing") && missing { return .text("gone", status: 404) }
+      if request.url.hasSuffix("/api/hnotes/sync/push") {
+        pushes.append(request.json)
+        return self.ok(["serverTime": "pushed"])
+      }
+      if request.url.hasSuffix("/api/hnotes") { return self.ok([]) }
+      return .text("bytes")
+    }
+    // First pass: "bad" fails, so the store is not marked hydrated.
+    let first = try await stack.sync.hydrate(api)
+    XCTAssertFalse(first)
+    XCTAssertNotNil(try stack.repo.getHnote("gone"))
+
+    // The user deletes "gone" on the device; the push is attempted later.
+    try stack.repo.deleteHnote("gone")
+    XCTAssertNil(try stack.repo.getHnote("gone"))
+
+    // Second pass (next foreground): hydrate again, then push.
+    missing = false
+    let second = try await stack.sync.hydrate(api)
+    XCTAssertTrue(second)
+    XCTAssertNil(try stack.repo.getHnote("gone"), "a tombstoned notebook must not be re-hydrated from the server")
+    XCTAssertEqual(Set(try stack.repo.listHnotes().map(\.id)), ["keep", "bad"])
+    _ = try await stack.sync.push(api)
+    let deletes = (pushes.last?["deletes"] as? [String: Any])?["hnotes"] as? [String]
+    XCTAssertEqual(deletes, ["gone"], "the deletion is pushed to the server")
+    XCTAssertEqual(try stack.db.get("SELECT COUNT(*) AS n FROM tombstones")?.int("n"), 0)
+  }
+
   func testHydrateRollsBackAFailedHnoteAndRetriesNextTime() async throws {
     let snapshot: [String: Any] = [
       "serverTime": "now",

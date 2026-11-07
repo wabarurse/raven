@@ -227,7 +227,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process
   `URLProtocol` mock (`TestStack.swift`), save queue, and the canvas's own self-tests;
   `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → notebook persists, and
-  settings shows the pinned server + failed sync; `ravenhUITests/GestureMatrixTests` = real
+  settings shows the pinned server + failed sync; `ravenhUITests/RowActionsTests` = the list's
+  row actions (plain gestures on the row, never a `Button` + gesture): hold ≥0.5 s or swipe left
+  → anchored menu → bookmark flags the row / lists it under bookmarks, delete confirms then removes
+  it, both land in the sync outbox (`outbox-readout`, UI-test-only) and survive a relaunch;
+  `ravenhUITests/GestureMatrixTests` = real
   multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
   notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,
   pinch→pan and pan→pinch in one gesture, pull-to-add, #95 centring, nothing moves while the

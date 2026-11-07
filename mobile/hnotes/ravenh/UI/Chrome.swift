@@ -430,6 +430,9 @@ struct AnchoredMenu: View {
         Color.black.opacity(0.001).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: onClose)
         let width: CGFloat = 192
         let height = entries.reduce(CGFloat(8)) { $0 + 44 + ($1.separatorBefore ? 9 : 0) }
+        // No measured anchor (a row whose frame was never reported): centre the
+        // menu rather than pinning it to the top-left corner / off screen.
+        let anchor = anchor == .zero ? CGRect(x: (geo.size.width + width) / 2, y: geo.size.height / 3, width: 0, height: 0) : anchor
         let x = min(max(8, anchor.maxX - width), geo.size.width - width - 8)
         let below = anchor.maxY + 4
         let y = below + height > geo.size.height - 8 ? max(8, anchor.minY - 4 - height) : below

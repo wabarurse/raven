@@ -147,6 +147,10 @@ actor HnoteSyncClient {
     var allSucceeded = true
     for h in snapshot.hnotes {
       if try db.get("SELECT id FROM hnotes WHERE id = ?", [h.id]) != nil { continue } // device already has it — local state wins
+      // Deleted here but not pushed yet (offline, failed push): the tombstone
+      // is the local state, and the deletion goes up on the next push — never
+      // resurrect the notebook from the server copy.
+      if try db.get("SELECT id FROM tombstones WHERE entity = 'hnote' AND id = ?", [h.id]) != nil { continue }
       do {
         try await hydrateHnote(h, baseUrl: baseUrl)
       } catch {
