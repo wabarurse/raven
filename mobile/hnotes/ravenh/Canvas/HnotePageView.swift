@@ -19,8 +19,9 @@ private class PencilOnlyPanGestureRecognizer: UIPanGestureRecognizer {
 /// been seen by this app AND the system "Only Draw with Apple Pencil" switch
 /// (`UIPencilInteraction.prefersPencilOnlyDrawing`) is off. The first Pencil
 /// touch or hover flips the app to `.pencilOnly` for good (persisted), so a
-/// palm resting on the glass never becomes a stroke — the iPad case. An iPhone
-/// or a Pencil-less iPad keeps finger drawing with a two-finger pan.
+/// palm resting on the glass never becomes a stroke — the iPad case, where one
+/// finger pans. An iPhone or a Pencil-less iPad keeps finger drawing with a
+/// two-finger pan (`TwozeroHnoteGroundView.panTouchCount(for:)`).
 enum HnotePencilPresence {
   static let seenKey = "hnote.pencilSeen"
   /// Swappable so the self-test never touches the app's real defaults.
@@ -523,7 +524,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // `HnotePencilPresence`. isScrollEnabled=false and disabling the canvas's
     // own pinch recognizer mean a finger touch isn't claimed by this view for
     // scrolling at all, so it bubbles up to the Ground-level scroll view that
-    // owns zooming/panning the whole document (two fingers, never while inking).
+    // owns zooming/panning the whole document (one finger with a Pencil around,
+    // two where a finger inks; never while inking, never from a palm).
     canvasView.drawingPolicy = HnotePencilPresence.drawingPolicy
     canvasView.isScrollEnabled = false
     canvasView.pinchGestureRecognizer?.isEnabled = false
