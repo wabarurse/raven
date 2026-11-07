@@ -32,6 +32,13 @@ export type ApiHandler = (req: { method: string; url: string; body: string }) =>
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.json': 'application/json', '.mjs': 'text/javascript' }
 
+/** True for http(s)/ws(s) URLs on this machine and for non-network schemes (data:, blob:, about:). */
+export function isLoopback(url: string): boolean {
+  const parsed = new URL(url)
+  if (!/^(https?|wss?):$/.test(parsed.protocol)) return true
+  return ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+}
+
 function listen(server: Server): Promise<number> {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done((server.address() as AddressInfo).port)))
 }
@@ -40,7 +47,7 @@ function listen(server: Server): Promise<number> {
  * The backend the app syncs with: the sync wire envelopes, empty lists for
  * other GETs, `{}` otherwise — plus whatever a spec's `api` handler returns.
  */
-async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string; calls: { method: string; url: string; body: string }[] }> {
+export async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string; calls: { method: string; url: string; body: string }[] }> {
   const calls: { method: string; url: string; body: string }[] = []
   const server = createServer((req, res) => {
     let body = ''
@@ -186,6 +193,10 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
   // request as a CORS failure; it is navigation, not a bug, so a spec's reload-heavy setup ignores it.
   const reloadArtifact = (message: string) => /Fetch API cannot load .*\/api\/sync\/.* due to access control checks/.test(message)
   page.on('pageerror', (error) => { if (!reloadArtifact(String(error))) errors.push(String(error)) })
+  // A build with no env bakes the PRODUCTION API URL in (shared/ui/src/lib/apiUrl.ts); the stub
+  // bridge below pins the page to the loopback API instead. Should that ever come undone, every
+  // request that leaves this machine is an error a spec sees, not a quiet write to real data.
+  page.on('request', (request) => { if (!isLoopback(request.url())) errors.push(`request left loopback: ${request.method()} ${request.url()}`) })
   await page.exposeBinding('__ravenNative', async (_source, op: string, args: unknown[]) => native.call(op, args))
   await page.addInitScript(({ apiUrl, blobBase }) => {
     type Native = (op: string, args: unknown[]) => Promise<unknown>

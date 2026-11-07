@@ -12,7 +12,13 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 - **There is no `.env` in this checkout and you must not create one.** Local dev needs no secrets:
   `IS_DEV=true` switches the backend/desktop to the throwaway `docker-compose.dev.yml` stack, and
   `backend/docker-compose.local.yml` carries local-only credentials for the prod compose file.
-  (`desktop/.env` only ever holds `VITE_API_URL`; see `desktop/.env.example`.)
+  (`desktop/.env` is optional and only ever holds `VITE_API_URL`; see `desktop/.env.example`.)
+- **API URL at build time** (`shared/ui/src/lib/apiUrl.ts`, both apps' `vite.config.ts`): explicit
+  `VITE_API_URL` → `http://localhost:8080` when `IS_DEV=true` (`VITE_IS_DEV` on mobile) → the
+  production URL. A release build resolving to loopback prints a loud warning. Tests never see the
+  prod default: both vitest configs pin `VITE_API_URL` to loopback, the e2e harnesses pin
+  `testApiBaseUrl` to their fake API (desktop's fails a spec on any request leaving loopback), and
+  the desktop self-test spec passes `RAVEN_TEST_API_URL` — keep that when adding a test that boots the app.
 - A git worktree has no `node_modules`. `make link-deps` / `npm run link:deps` (both run
   `scripts/link-deps.mjs`) symlink the main checkout's `desktop/` and `mobile/` node_modules,
   plus a root `node_modules` → `desktop/`'s so specs under `tests/` resolve `@playwright/test`;
@@ -66,8 +72,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   external opens / context menus / clipboard, PDF export through the real binary. Add a spec under
   `desktop/e2e/` for anything a user clicks.
 - The real binary never shows a window when `RAVEN_HEADLESS=1` (`desktop/src-tauri/src/headless.rs`;
-  `RAVEN_USER_DATA_DIR` and `RAVEN_TEST_API_URL` isolate its data and API), so a self-test
-  run must not steal the user's screen or focus.
+  `RAVEN_USER_DATA_DIR` and `RAVEN_TEST_API_URL` isolate its data and API — `--self-test` keeps the
+  build's server unless `RAVEN_TEST_API_URL` pins a loopback one), so a self-test run must not
+  steal the user's screen or focus.
 - Mobile's headless proxy is `npm run test:e2e:mobile` (Playwright WebKit at a phone viewport over
   `mobile/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the simulator and runs its
   native self-test there (see "Mobile" below).
@@ -142,7 +149,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Keeps the previous app's bundle id and on-device paths (`Documents/SQLite/*.db`, `Documents/files|
   hnotes/…`) so updates keep unsynced data — don't move them. App icon: `desktop/src-tauri/icons/
   icon.icon`, referenced by the Xcode project (`ios/App/App.xcodeproj`). `VITE_API_URL` (default
-  prod) and `VITE_IS_DEV` are baked in at build.
+  prod, localhost under `VITE_IS_DEV=true`; `shared/ui/src/lib/apiUrl.ts`) and `VITE_IS_DEV` are
+  baked in at build.
 - Checks (from `mobile/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:

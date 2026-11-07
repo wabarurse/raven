@@ -52,8 +52,9 @@ dev-desktop:
 	cd desktop && { test -e node_modules || npm install; } && IS_DEV=true VITE_API_URL=http://localhost:8080 npm run tauri:dev
 
 # The desktop against the real server. The API URL is VITE_API_URL from
-# desktop/.env (a worktree falls back to the main checkout's) or the
-# environment; data goes to the normal twozero.db / blobs/.
+# desktop/.env (optional; a worktree falls back to the main checkout's) or the
+# environment, else production (shared/ui/src/lib/apiUrl.ts); data goes to the
+# normal twozero.db / blobs/.
 dev-desktop-server:
 	cd desktop && { test -e node_modules || npm install; } && npm run tauri:dev
 
