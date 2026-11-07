@@ -32,8 +32,18 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
   /// Launched with `--raven-self-test` (scripts/ios.mjs): the web app runs its native checks.
   private var selfTest: Bool { ProcessInfo.processInfo.arguments.contains("--raven-self-test") }
 
+  /// `-RAVEN_TEST_API_URL <url>` (a launch argument; the XCUITest gesture matrix
+  /// passes a closed loopback port): pins the API so no request can leave the
+  /// machine, like the e2e harness's `testApiBaseUrl`.
+  private var testApiBaseUrl: String? {
+    let url = UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
+    return (url?.isEmpty ?? true) ? nil : url
+  }
+
   @objc func config(_ call: CAPPluginCall) {
-    call.resolve(["documents": documents.absoluteString, "cache": caches.absoluteString, "selfTest": selfTest])
+    var result: [String: Any] = ["documents": documents.absoluteString, "cache": caches.absoluteString, "selfTest": selfTest]
+    if let testApiBaseUrl { result["testApiBaseUrl"] = testApiBaseUrl }
+    call.resolve(result)
   }
 
   // MARK: - SQLite

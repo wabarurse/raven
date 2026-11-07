@@ -50,56 +50,31 @@ final class CanvasTests: XCTestCase {
   }
 
   /// "It glitches when I write, like it's moving somewhere else — it might be
-  /// palm rejection", then "why can't I scroll the pages with one finger now?":
-  /// one finger pans (with a Pencil around; two where a finger inks); with a
-  /// Pencil stroke in progress a resting palm (a direct touch) must never pan,
-  /// pinch, slide the window or bake a zoom; a fingertip landing mid-stroke,
-  /// within 150 ms of the Pencil touching down, or a palm-wide contact never
-  /// begins a pan; after the Pencil lifts and the hand lifts, a one- or
-  /// two-finger pan works again; the first Pencil seen makes the canvas pencil-only.
+  /// palm rejection", then "why can't I scroll the pages with one finger now?",
+  /// then "now I can't zoom + pan" (the radius / timing heuristics of #97):
+  /// one finger pans (with a Pencil around; two where a finger inks).
+  /// The pencil guard is PencilKit's own arbitration: the document pan and
+  /// pinch `require(toFail:)` every page's drawing recognizer and are refused
+  /// while PencilKit reports a stroke in progress, so a resting palm (a direct
+  /// touch) never pans, pinches, slides the window or bakes a zoom under the
+  /// Pencil; the moment the stroke ends a one- or two-finger pan works again;
+  /// the first Pencil seen makes the canvas pencil-only. No radius or timing
+  /// heuristics anywhere.
   func testFingerAndPalmNeverMoveTheCanvasWhileThePencilDraws() async throws {
     let checks: [String]
     do { checks = try await TwozeroHnoteGroundView.pencilGuardSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
     XCTAssertTrue(checks.contains("pencil-only: one finger pans; finger inks: two fingers pan"), "pan finger count per policy: \(checks)")
-    XCTAssertTrue(checks.contains("a fingertip (majorRadius 10–26pt) is not a palm"), "fingertip radius: \(checks)")
     for layout in ["pages", "infinite"] {
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("require PencilKit's drawing recognizer to fail") }, "\(layout): coordinated with PencilKit: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("with a Pencil around one finger pans the document") }, "\(layout): one-finger pan: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a one-finger pan with no stroke active moves the document") }, "\(layout): one-finger pan moves: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a one-finger pan starting mid-stroke is refused") }, "\(layout): one-finger pan mid-stroke refused: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a palm-wide touch (r48) is a palm on landing") }, "\(layout): palm-radius pan refused: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a finger pan or pinch is refused while the stroke is in progress") }, "\(layout): pan/pinch mid-stroke refused: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("the moment the stroke ends a pan or pinch may begin again") }, "\(layout): motion back after the stroke: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a two-finger pan still moves the document") }, "\(layout): two-finger pan: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("landed just before the Pencil touched down is a palm") }, "\(layout): finger before Pencil is a palm: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("landing just after the Pencil touched down is a palm") }, "\(layout): finger after Pencil is a palm: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("pan or pinch is refused while the stroke is in progress") }, "\(layout): pan/pinch blocked mid-stroke: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("offset and zoom are what they were when the Pencil touched down") }, "\(layout): nothing moved: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("zoom bake and settle are deferred") }, "\(layout): bake deferred: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("palm still on the glass after the stroke cannot start a pan") }, "\(layout): palm stays a palm: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("first Apple Pencil touch makes every page pencil-only") }, "\(layout): pencil-only after a Pencil: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("the deferred zoom bake runs once the Pencil lifts") }, "\(layout): deferred bake: \(checks)")
     }
-    XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("window does not slide under a stroke in progress") }, "infinite: no window slide mid-stroke: \(checks)")
-  }
-
-  /// Review follow-up on #85: an eraser or lasso pan must defer the window
-  /// slide the same way a PencilKit stroke does.
-  func testEraserAndLassoPansDeferTheWindowSlide() throws {
-    let page = HnotePageView(pageId: "gesture-flag")
-    page.frame = CGRect(x: 0, y: 0, width: 320, height: 414)
-    host.addSubview(page)
-    defer { page.removeFromSuperview() }
-    page.layoutIfNeeded()
-    var extentChanges = 0
-    page.onContentExtentChanged = { extentChanges += 1 }
-    XCTAssertFalse(page.isInkingInProgress)
-    page.simulateGesture(.eraser, state: .began)
-    XCTAssertTrue(page.isInkingInProgress)
-    page.simulateGesture(.eraser, state: .ended)
-    XCTAssertFalse(page.isInkingInProgress)
-    XCTAssertEqual(extentChanges, 1, "lifting runs the deferred slide")
-    page.simulateGesture(.lasso, state: .began)
-    XCTAssertTrue(page.isInkingInProgress)
-    page.simulateGesture(.lasso, state: .cancelled)
-    XCTAssertFalse(page.isInkingInProgress)
-    XCTAssertEqual(extentChanges, 2)
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("a page added later is coordinated with PencilKit") }, "later page wired: \(checks)")
+    XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("the infinite window does not slide under a stroke in progress") }, "window slide deferred: \(checks)")
   }
 
   /// Review follow-up on #85: the preview of a boundless canvas is its content

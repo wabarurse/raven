@@ -175,6 +175,8 @@ struct NotebookScreen: View {
             // Leading, so it is on screen (hittable) at any phone width.
             HnoteAction("test ink") { Task { await model.drawTestStroke() } }
               .accessibilityIdentifier("test-ink-button")
+            HnoteAction("hold stroke") { model.holdTestStroke() }
+              .accessibilityIdentifier("test-hold-stroke-button")
             if model.infinite {
               HnoteAction("test pan") { Task { await model.panTestViewportAway() } }
                 .accessibilityIdentifier("test-pan-button")
@@ -230,6 +232,12 @@ struct NotebookScreen: View {
           }
           .ravenDisabled(exporting || model.pages.isEmpty)
           .accessibilityLabel("export pdf")
+          if AppConfig.isUITest {
+            // Trailing (long; scrolled off the right edge): the gesture matrix
+            // reads it, nobody needs to see it.
+            Text(model.gestureReadout).font(Type.widthLabel).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+              .accessibilityIdentifier("gesture-readout")
+          }
         }
         .padding(.horizontal, 6).padding(.vertical, 2)
         .frame(minWidth: geo.size.width, minHeight: 48)

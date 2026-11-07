@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:e2e": "vite build && playwright test",
     "build:ios": "vite build && cap sync ios && node scripts/ios.mjs build",
-    "test:ios": "vite build && cap sync ios && node scripts/ios.mjs self-test"
+    "test:ios": "vite build && cap sync ios && node scripts/ios.mjs test"
   },
   "dependencies": {
     "@capacitor/app": "8.1.1",
