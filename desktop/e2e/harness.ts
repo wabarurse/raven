@@ -34,6 +34,9 @@ export type ApiCall = { method: string; url: string; body: string; authorization
 export type ApiHandler = (req: ApiCall) => unknown | undefined
 export class ApiReject { constructor(readonly status: number, readonly body: unknown = { code: 'UNAUTHORIZED', message: 'api token missing or rejected' }) {} }
 export const reject = (status: number, body?: unknown) => new ApiReject(status, body)
+/** Return `raw(bytes, type)` to answer with a body as-is (an image the way `/api/hnotes/…/blobs/preview` serves one). */
+export class ApiRaw { constructor(readonly bytes: Buffer, readonly contentType: string) {} }
+export const raw = (bytes: Buffer, contentType: string) => new ApiRaw(bytes, contentType)
 /** What the fake API hands back for `GET /api/connections/google/start` (asked for as JSON, with the api token); the app opens it. */
 export const GOOGLE_CONSENT_URL = 'https://accounts.google.com/o/oauth2/auth?state=e2e'
 
@@ -73,6 +76,11 @@ export async function startApi(api?: ApiHandler): Promise<{ server: Server; url:
       if (data instanceof ApiReject) {
         res.writeHead(data.status, { 'content-type': 'application/json', ...cors })
         res.end(JSON.stringify(data.body))
+        return
+      }
+      if (data instanceof ApiRaw) {
+        res.writeHead(200, { 'content-type': data.contentType, ...cors })
+        res.end(data.bytes)
         return
       }
       if (data === undefined) {

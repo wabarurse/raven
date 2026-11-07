@@ -4,7 +4,7 @@
 // as "api token rejected" (a Settings problem) rather than a generic failure —
 // recovering without a restart once the right token is saved.
 import { expect, test } from '@playwright/test'
-import { closeBrowser, launch, reject, type App } from './harness'
+import { closeBrowser, launch, raw, reject, type App } from './harness'
 
 const TOKEN = 'e2e-desktop-token'
 let app: App
@@ -74,4 +74,69 @@ test('a 401 reads as "api token rejected", and saving the right token in Setting
   await page.getByRole('button', { name: '+ new', exact: true }).waitFor()
   await expect(page.locator('.knowledge-sync [role=status]').first()).toHaveText(/^synced/)
   expect(app.errors).toEqual([])
+})
+
+// The server hands the Handwritten pane its page previews as URLs on our API
+// (`/api/hnotes/{id}/pages/{pid}/blobs/preview?v=…`), which the token guard
+// covers. An <img src> cannot send the header, so the pane fetches the image
+// with it and shows an object URL; a device without a token fetches plainly.
+const HNOTE = { id: 'hn-a', title: 'Whiteboard', previewUrl: null, isPinned: false, layout: 'pages', createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-03T00:00:00Z' }
+const PREVIEW_PATH = `/api/hnotes/${HNOTE.id}/pages/p1/blobs/preview?v=2026-09-03`
+const PREVIEW_SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="612" height="792"><rect width="612" height="792" fill="#e1ece4"/><text x="48" y="85" font-size="30">preview</text></svg>')
+async function launchWithPreview(apiToken: string | undefined, guard: 'all' | 'preview' | 'none') {
+  let origin = ''
+  app = await launch({
+    apiToken,
+    api: ({ method, url, authorization }) => {
+      if ((guard === 'all' || (guard === 'preview' && url.startsWith(PREVIEW_PATH))) && authorization !== `Bearer ${TOKEN}`) return reject(401)
+      if (method !== 'GET') return undefined
+      if (url === '/api/hnotes') return [HNOTE]
+      if (url === `/api/hnotes/${HNOTE.id}`) return HNOTE
+      if (url === `/api/hnotes/${HNOTE.id}/pages`) return [{ id: 'p1', hnoteId: HNOTE.id, position: 0, previewUrl: origin + PREVIEW_PATH, drawingUrl: null, backgroundUrl: null, template: 'blank', images: [], createdAt: HNOTE.createdAt, updatedAt: HNOTE.updatedAt }]
+      if (url.startsWith(PREVIEW_PATH)) return raw(PREVIEW_SVG, 'image/svg+xml')
+      return undefined
+    },
+  })
+  origin = app.api.url
+  const { page } = app
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await page.getByRole('complementary', { name: 'handwritten notes' }).getByText('Whiteboard').click()
+  return page
+}
+const previewCalls = () => app.api.calls.filter((c) => c.url.startsWith(PREVIEW_PATH))
+
+test('a handwritten page preview on the API is fetched with the stored token and renders', async () => {
+  const page = await launchWithPreview(TOKEN, 'all')
+  const image = page.getByRole('img', { name: 'page 1' })
+  await expect(image).toBeVisible()
+  // It really rendered (bytes decoded), from an object URL, not the API URL an <img> could not authenticate.
+  await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(612)
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  expect(previewCalls().length).toBe(1)
+  expect(previewCalls()[0].authorization).toBe(`Bearer ${TOKEN}`)
+  // The retry after a failure is a fresh, still-authenticated request.
+  await image.dispatchEvent('error')
+  await page.getByRole('button', { name: 'retry page 1' }).click()
+  await expect(page.getByRole('img', { name: 'page 1' })).toBeVisible()
+  await expect.poll(() => previewCalls().length).toBe(2)
+  expect(previewCalls()[1].url).toContain('retry=1')
+  expect(previewCalls()[1].authorization).toBe(`Bearer ${TOKEN}`)
+  expect(app.errors).toEqual([])
+})
+
+test('without a token the preview is fetched plainly and still renders against an open server', async () => {
+  const page = await launchWithPreview(undefined, 'none')
+  const image = page.getByRole('img', { name: 'page 1' })
+  await expect(image).toBeVisible()
+  await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(612)
+  expect(previewCalls().length).toBe(1)
+  expect(previewCalls()[0].authorization).toBeUndefined()
+  expect(app.errors).toEqual([])
+})
+
+test('a preview the server rejects (401) shows the retry placeholder, not a broken image', async () => {
+  const page = await launchWithPreview(undefined, 'preview')
+  await expect(page.getByText('page 1 — preview could not load')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'retry page 1' })).toBeVisible()
+  expect(previewCalls().length).toBe(1)
 })
