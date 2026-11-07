@@ -202,9 +202,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every canvas pan/pinch begin/end/blocked and stroke
   begin/end as `HNOTE_GESTURE …` lines with the touches on the glass (the palm-rejection diagnostics).
 - Canvas gestures (shared files): with a Pencil the canvas is `.pencilOnly` (`HnotePencilPresence`:
-  the system "Only Draw with Apple Pencil" switch, or any Pencil ever seen — persisted); fingers pan
-  with TWO fingers only, and no pan/pinch/zoom bake/window slide/settle ever runs while a stroke is
-  in progress (`HnoteCanvasScrollView.gestureRecognizerShouldBegin`, `HnoteTouchObserver`).
+  the system "Only Draw with Apple Pencil" switch, or any Pencil ever seen — persisted) and ONE finger
+  pans / pulls to add a page; without one (`.anyInput`: iPhone, Pencil-less iPad) a finger inks and
+  the pan takes two (`TwozeroHnoteGroundView.panTouchCount(for:)`). Palm protection is the pencil
+  guard, not the finger count: no pan/pinch/zoom bake/window slide/settle ever runs while a stroke
+  is in progress, and a palm never begins one — `HnoteTouchObserver` classes a direct touch as a
+  palm when it is down during a stroke, lands within 150 ms of a Pencil touch (before or after) or
+  while the Pencil is down, or reads `majorRadius` ≥ 32pt (a fingertip is 10–20) — until it lifts
+  (`HnoteCanvasScrollView.gestureRecognizerShouldBegin`).
 - Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui` or `build` as
   the argument; `RAVEN_SIMULATOR` picks the device). `ravenhTests` = store (migrations, self-heal,
   repo), sync against an in-process `URLProtocol` mock (`TestStack.swift`), save queue, and the

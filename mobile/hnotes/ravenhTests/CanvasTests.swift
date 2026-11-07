@@ -50,20 +50,30 @@ final class CanvasTests: XCTestCase {
   }
 
   /// "It glitches when I write, like it's moving somewhere else — it might be
-  /// palm rejection": with a Pencil stroke in progress a resting palm (a direct
-  /// touch) must never pan, pinch, slide the window or bake a zoom; one finger
-  /// never pans; after the Pencil lifts and the hand lifts, a two-finger pan
-  /// works again; the first Pencil seen makes the canvas pencil-only.
+  /// palm rejection", then "why can't I scroll the pages with one finger now?":
+  /// one finger pans (with a Pencil around; two where a finger inks); with a
+  /// Pencil stroke in progress a resting palm (a direct touch) must never pan,
+  /// pinch, slide the window or bake a zoom; a fingertip landing mid-stroke,
+  /// within 150 ms of the Pencil touching down, or a palm-wide contact never
+  /// begins a pan; after the Pencil lifts and the hand lifts, a one- or
+  /// two-finger pan works again; the first Pencil seen makes the canvas pencil-only.
   func testFingerAndPalmNeverMoveTheCanvasWhileThePencilDraws() async throws {
     let checks: [String]
     do { checks = try await TwozeroHnoteGroundView.pencilGuardSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
+    XCTAssertTrue(checks.contains("pencil-only: one finger pans; finger inks: two fingers pan"), "pan finger count per policy: \(checks)")
+    XCTAssertTrue(checks.contains("a fingertip (majorRadius 10–26pt) is not a palm"), "fingertip radius: \(checks)")
     for layout in ["pages", "infinite"] {
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("one finger never pans the document") }, "\(layout): two-finger pan: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("with a Pencil around one finger pans the document") }, "\(layout): one-finger pan: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a one-finger pan with no stroke active moves the document") }, "\(layout): one-finger pan moves: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a one-finger pan starting mid-stroke is refused") }, "\(layout): one-finger pan mid-stroke refused: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a palm-wide touch (r48) is a palm on landing") }, "\(layout): palm-radius pan refused: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("a two-finger pan still moves the document") }, "\(layout): two-finger pan: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("landed just before the Pencil touched down is a palm") }, "\(layout): finger before Pencil is a palm: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("landing just after the Pencil touched down is a palm") }, "\(layout): finger after Pencil is a palm: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("pan or pinch is refused while the stroke is in progress") }, "\(layout): pan/pinch blocked mid-stroke: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("offset and zoom are what they were when the Pencil touched down") }, "\(layout): nothing moved: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("zoom bake and settle are deferred") }, "\(layout): bake deferred: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("palm still on the glass after the stroke cannot start a pan") }, "\(layout): palm stays a palm: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("after the stroke a two-finger pan moves the document again") }, "\(layout): pan works after the stroke: \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("first Apple Pencil touch makes every page pencil-only") }, "\(layout): pencil-only after a Pencil: \(checks)")
     }
     XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("window does not slide under a stroke in progress") }, "infinite: no window slide mid-stroke: \(checks)")
