@@ -160,6 +160,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   icon.icon`, referenced by the Xcode project (`ios/App/App.xcodeproj`). `VITE_API_URL` (default
   prod, localhost under `VITE_IS_DEV=true`; `shared/ui/src/lib/apiUrl.ts`) and `VITE_IS_DEV` are
   baked in at build.
+- Xcode naming: the target, its shared scheme (`xcshareddata/xcschemes/raven.xcscheme`), `PRODUCT_NAME`
+  and the `.app` are `raven` (`capacitor.config.ts` `ios.scheme: 'raven'`, `scripts/ios.mjs`
+  `-scheme raven`). The paths around them stay `ios/App/App.xcodeproj` and `ios/App/App/` because
+  `@capacitor/cli` hardcodes them (`dist/config.js` `loadIOSConfig`: only `ios.path` and `ios.scheme`
+  are configurable) — don't rename those or `cap sync`/`cap open` stop finding the project.
 - Checks (from `mobile/raven/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:

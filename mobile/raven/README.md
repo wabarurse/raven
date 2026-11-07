@@ -13,7 +13,7 @@ keeps unsynced notes and handwritten pages.
 cd mobile/raven
 npm install                 # once per checkout
 npm run ios                 # vite build → cap sync → build + run on a simulator/device (asks for a target)
-npm run open                # the Xcode project (ios/App/App.xcodeproj; Swift Package Manager)
+npm run open                # the Xcode project (ios/App/App.xcodeproj; Swift Package Manager; target + scheme `raven`)
 ```
 
 From the repo root, `make dev-mobile` builds against the local stack

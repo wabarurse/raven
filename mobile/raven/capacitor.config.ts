@@ -9,9 +9,13 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   backgroundColor: '#1e1e1e',
   ios: {
-    // The Xcode build scheme `cap run ios` uses (not a URL scheme). The project's
-    // only target/scheme is `App` (scripts/ios.mjs passes `-scheme App` too).
-    scheme: 'App',
+    // The Xcode build scheme `cap run ios` / `cap build ios` use (not a URL scheme).
+    // The project's only target, its shared scheme and the .app product are all
+    // named `raven` (scripts/ios.mjs passes `-scheme raven` too). The surrounding
+    // paths stay `ios/App/App.xcodeproj` + `ios/App/App/`: @capacitor/cli 8.5.2
+    // hardcodes them (config.js loadIOSConfig) and only `ios.path` / `ios.scheme`
+    // are configurable.
+    scheme: 'raven',
     backgroundColor: '#1e1e1e',
     // The app draws its own safe-area padding (env(safe-area-inset-*)).
     contentInset: 'never',
