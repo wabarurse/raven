@@ -93,6 +93,8 @@ struct PageTemplate: Identifiable, Hashable {
 enum CanvasConstants {
   /// Local-first persist debounce: exportDrawing/exportPreview cost a render.
   static let localSaveDebounce: TimeInterval = 1.0
+  /// The notebook load gate reveals the canvas anyway after this long (a bug must never leave "loading…" up forever).
+  static let loadGateTimeout: TimeInterval = 4.0
   /// Push to the server this long after the last local write.
   static let pushDebounce: TimeInterval = 5.0
   /// 150 dpi matches what the server-side pdftoppm import used.

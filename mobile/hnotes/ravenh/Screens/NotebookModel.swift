@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 
@@ -17,6 +18,13 @@ final class NotebookModel: ObservableObject {
   @Published private(set) var activePageIndex = 0
   @Published private(set) var histories: [String: (canUndo: Bool, canRedo: Bool)] = [:]
   @Published private(set) var saving = false
+  /// The load gate: true once the current page's drawing, background and media
+  /// are decoded and laid out (mirrors `canvas.isReady`, which `HnoteCanvasView`
+  /// gates on). A page whose blob could not be read opens the gate as soon as
+  /// no sync pass is running — nothing more is coming; while one runs, the
+  /// placeholder shows the sync status instead.
+  @Published private(set) var isReady = false
+  private var subscriptions: Set<AnyCancellable> = []
   @Published var saveError: String?
   @Published var toast: String?
   @Published var tool: CanvasTool = .pen { didSet { canvas.setTool(tool) } }
@@ -59,6 +67,8 @@ final class NotebookModel: ObservableObject {
     canvas.setColor(color)
     canvas.setStrokeWidth(strokeWidth)
     wireCanvas()
+    canvas.$isReady.receive(on: RunLoop.main).sink { [weak self] ready in self?.isReady = ready }.store(in: &subscriptions)
+    app.$status.receive(on: RunLoop.main).sink { [weak self] status in self?.reconsiderLoadGate(syncing: status.syncing) }.store(in: &subscriptions)
     reloadPages()
     // An infinite note reopens where it was left, not at the origin. Applied by
     // the canvas's first layout, so the origin is never shown first.
@@ -94,7 +104,21 @@ final class NotebookModel: ObservableObject {
     }
   }
 
+  private func reconsiderLoadGate(syncing: Bool) {
+    guard !canvas.isReady else { canvas.loadingDetail = nil; return }
+    canvas.loadingDetail = syncing ? "syncing…" : nil
+    if canvas.loadState == "failed", !syncing { canvas.showDespiteFailedLoad() }
+  }
+
   private func wireCanvas() {
+    canvas.onLoadStateChanged = { [weak self] _ in
+      guard let self else { return }
+      self.reconsiderLoadGate(syncing: self.app.status.syncing)
+    }
+    canvas.onReady = { [weak self] elapsedMs in
+      guard let self else { return }
+      NSLog("[ravenh] notebook %@ ready %d ms after open", self.hnoteId, elapsedMs)
+    }
     canvas.onHistoryChanged = { [weak self] pageId, undo, redo in self?.histories[pageId] = (undo, redo) }
     canvas.onImagesRestored = { [weak self] pageId, images in self?.edit { try $0.restorePageImages(pageId, images: images) } }
     canvas.onDrawingChanged = { [weak self] pageId in self?.saves.schedule(pageId) }

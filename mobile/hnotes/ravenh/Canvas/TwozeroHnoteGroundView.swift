@@ -38,7 +38,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   var pageAspectRatio: CGFloat = 8.5 / 11 { didSet { rebuildPageConstraints() } }
   var pageMargin: CGFloat = 16 { didSet { rebuildPageConstraints() } }
   var pageGap: CGFloat = 24 { didSet { rebuildPageConstraints() } }
-  var minZoom: CGFloat = 0.5 { didSet { updateZoomBounds() } }
+  var minZoom: CGFloat = 0.5 {
+    didSet {
+      updateZoomBounds()
+      // An infinite window is sized by how far one pinch can zoom out (see
+      // `infiniteWindowSide`), so a new floor re-lays it out.
+      if isInfinite, minZoom != oldValue { rebuildPageConstraints(); syncInfiniteWindow() }
+    }
+  }
   var maxZoom: CGFloat = 5.0 { didSet { updateZoomBounds() } }
 
   /// "pages" (default) stacks US-Letter pages; "infinite" is a Freeform-style
@@ -61,8 +68,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   // Apple Freeform model: the drawing lives in one boundless canvas space
   // (`HnotePageView.canvasOrigin` — natural points, negative allowed, persisted
   // as-is), and the single page view is a square WINDOW onto it, `infiniteWindowSide`
-  // laid-out points on a side (three screens, so a viewport at any zoom fits with
-  // room to spare) with zero margins/gaps and no page chrome — it fills the note
+  // laid-out points on a side (three screens at 1×, more at a deeper baked zoom, so
+  // the viewport fits through any one pinch with room to spare) with zero margins/gaps and no page chrome — it fills the note
   // area edge to edge in every direction. The window never grows; instead it
   // SLIDES: whenever the viewport drifts more than a sixth of the window from its
   // centre (`recenterInfiniteWindowIfNeeded`, per scroll frame), the window's
@@ -71,11 +78,18 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   // bake re-places the window around the focal point the same way. The page's
   // template and image layers are anchored to canvas space, so they stay put too.
 
-  /// Laid-out side of the window: constant across zoom (the natural area it
-  /// covers is side ÷ `committedZoom`) and rotation.
+  /// Laid-out side of the window, constant across rotation: three screens at
+  /// 1× (the natural area it covers is side ÷ `committedZoom`), growing with the
+  /// baked zoom so that ONE live pinch all the way down to `minZoom` (live scale
+  /// `minZoom ÷ committedZoom`) still leaves the window at least 1.5 screens on
+  /// a side. A fixed three screens shrank to a third of the viewport when the
+  /// user pinched out from a baked 5× — UIScrollView then pins content smaller
+  /// than its bounds to the top-left corner, so the canvas jumped away from
+  /// the fingers and could not be panned until the release re-placed it.
   private var infiniteWindowSide: CGFloat {
     let s = UIScreen.main.bounds
-    return 3 * max(s.width, s.height)
+    let pinchOutReach = committedZoom / max(minZoom, 0.01)
+    return max(3, 1.5 * pinchOutReach) * max(s.width, s.height)
   }
   /// Canvas-space (natural) point at the window's top-left.
   private var infiniteOrigin: CGPoint = .zero
@@ -198,6 +212,17 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onImageDeleteRequested = EventDispatcher()
   let onRequestPenTool = EventDispatcher()
   let onPasteImage = EventDispatcher()
+  /// `{ pageId, state: "loading" | "ready" | "failed", ready: Bool, elapsedMs }`
+  /// for the page the viewport is on — the notebook screen's load gate. Fired
+  /// whenever that page's `HnotePageView.loadState` changes or the viewport
+  /// moves to another page, after the layout pass that produced the change (so
+  /// a "ready" is never heard before the strokes could be drawn). See
+  /// `currentPageLoadState()`.
+  let onReadyChanged = EventDispatcher()
+  /// The last `(pageId, state)` reported through `onReadyChanged`.
+  private var reportedReadyState: (pageId: String, state: String)?
+  private var readyReportScheduled = false
+  private let openedAt = CFAbsoluteTimeGetCurrent()
 
   public required init(appContext: AppContext? = nil) {
     scrollView = UIScrollView()
@@ -215,22 +240,27 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   /// Runs against the real scroll view, layout, snapshot fade and display link.
   /// Flags stand in for touches so timing regressions are reproducible headlessly.
+  /// A scroll view whose touch-state flags can be set by a test, so the
+  /// gesture-dependent paths (`hasNativeMotion`) run without real touches.
+  final class MotionScrollView: UIScrollView {
+    var simulatedPinch = false
+    var simulatedDrag = false
+    var simulatedTracking = false
+    var simulatedDeceleration = false
+    override var isZooming: Bool { simulatedPinch || super.isZooming }
+    override var isDragging: Bool { simulatedDrag || super.isDragging }
+    override var isTracking: Bool { simulatedTracking || super.isTracking }
+    override var isDecelerating: Bool { simulatedDeceleration || super.isDecelerating }
+  }
+  /// Stands in as the delegate while a test sets `zoomScale`, so the programmatic
+  /// set's own delegate callbacks don't run the ground view's release path.
+  final class ZoomStagingDelegate: NSObject, UIScrollViewDelegate {
+    let zoomView: UIView
+    init(_ view: UIView) { zoomView = view }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { zoomView }
+  }
+
   @MainActor static func motionSelfTest(in host: UIView) async throws -> [String] {
-    final class MotionScrollView: UIScrollView {
-      var simulatedPinch = false
-      var simulatedDrag = false
-      var simulatedTracking = false
-      var simulatedDeceleration = false
-      override var isZooming: Bool { simulatedPinch || super.isZooming }
-      override var isDragging: Bool { simulatedDrag || super.isDragging }
-      override var isTracking: Bool { simulatedTracking || super.isTracking }
-      override var isDecelerating: Bool { simulatedDeceleration || super.isDecelerating }
-    }
-    final class ZoomStagingDelegate: NSObject, UIScrollViewDelegate {
-      let zoomView: UIView
-      init(_ view: UIView) { zoomView = view }
-      func viewForZooming(in scrollView: UIScrollView) -> UIView? { zoomView }
-    }
     let scroll = MotionScrollView()
     let ground = TwozeroHnoteGroundView(testScrollView: scroll)
     ground.frame = CGRect(x: 0, y: 0, width: 834, height: 1050)
@@ -335,6 +365,144 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       try check(abs(visibleWidth() - minimumWidth) < 0.5, "page does not grow back while recentering from live scale \(startingScale)")
       try await Task.sleep(nanoseconds: 300_000_000)
       try check(abs(visibleWidth() - minimumWidth) < 0.5 && near(scroll.contentOffset, ground.clampedOffset(scroll.contentOffset)), "deep zoom-out finishes centered at the minimum size from live scale \(startingScale)")
+    }
+    return checks
+  }
+
+  /// Zoomed OUT, the user must be able to pan exactly as when zoomed in: in all
+  /// four directions, with the pan staying where the finger leaves it (no spring
+  /// back to the centre). Pinches both layouts to 0.6×, releases (bake + settle),
+  /// then drags by the expected amount each way and checks the offset holds.
+  /// - Paged: the page is narrower/shorter than the viewport, so the expected
+  ///   travel is half the free room on that axis (centre → edge); a full-room
+  ///   drag is then the end of the range.
+  /// - Infinite: the window is always larger than the viewport, so a drag of up
+  ///   to the slide threshold moves the offset 1:1 and a longer one slides the
+  ///   window underneath while the canvas point under the centre still moves by
+  ///   the dragged distance ÷ zoom.
+  @MainActor static func zoomOutPanSelfTest(in host: UIView) async throws -> [String] {
+    var checks: [String] = []
+    func check(_ condition: Bool, _ name: String) throws {
+      guard condition else { throw NSError(domain: "HnoteZoomOutPanSelfTest", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
+      checks.append(name)
+    }
+    func near(_ a: CGFloat, _ b: CGFloat, _ tolerance: CGFloat = 0.75) -> Bool { abs(a - b) < tolerance }
+    func near(_ a: CGPoint, _ b: CGPoint) -> Bool { near(a.x, b.x) && near(a.y, b.y) }
+
+    for layout in ["pages", "infinite"] {
+      let scroll = MotionScrollView()
+      let ground = TwozeroHnoteGroundView(testScrollView: scroll)
+      // As wide as the page itself (`stableContentWidth` = the screen's short
+      // side, so this holds on every device, not just an 834pt iPad) and taller
+      // than a 0.6× page, so the zoomed-out page has room on both axes.
+      ground.frame = CGRect(x: 0, y: 0, width: ground.stableContentWidth, height: ground.stableContentWidth * 1.26)
+      host.addSubview(ground)
+      defer { ground.stopSettle(); ground.removeZoomCover(); ground.removeFromSuperview() }
+      ground.layout = layout
+      ground.setPages([HnotePageRecord(json: ["id": "zoom-out-pan-\(layout)", "template": "blank"])])
+      ground.layoutIfNeeded()
+
+      // Pinch out to 0.6× and release. The focal point stays put: a page is
+      // pinched about its own centre so the bake leaves the document centred
+      // (what the rest-position check below asserts); the infinite window about
+      // the viewport centre, where the window was placed.
+      let target: CGFloat = 0.6
+      let unscaled = ground.expectedContentSize()
+      let centreBefore = layout == "pages"
+        ? CGPoint(x: unscaled.width / 2, y: unscaled.height / 2)
+        : scroll.convert(CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: ground.contentView)
+      ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
+      scroll.simulatedPinch = true
+      let staging = ZoomStagingDelegate(ground.contentView)
+      scroll.delegate = staging
+      scroll.zoomScale = target
+      scroll.contentOffset = CGPoint(x: centreBefore.x * target - scroll.bounds.width / 2, y: centreBefore.y * target - scroll.bounds.height / 2)
+      scroll.delegate = ground
+      scroll.simulatedPinch = false
+      ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+      try await Task.sleep(nanoseconds: 360_000_000)
+      try check(near(ground.committedZoom, target, 0.001) && near(scroll.zoomScale, 1, 0.001), "\(layout): pinching to 0.6× bakes a 0.6× document")
+      try check(!ground.isSettlingOffset, "\(layout): the zoom-out release has settled")
+
+      let size = ground.expectedContentSize()
+      let room = ground.freePanRoom(for: size)
+      let rest = scroll.contentOffset
+      let travel: (x: CGFloat, y: CGFloat)
+      if layout == "pages" {
+        try check(room.width > 100 && room.height > 100, "\(layout): a 0.6× page is smaller than the viewport on both axes (room \(Int(room.width))×\(Int(room.height)))")
+        try check(near(rest, CGPoint(x: -room.width / 2, y: -room.height / 2)), "\(layout): the zoomed-out page rests centred before any pan (offset \(Int(rest.x)),\(Int(rest.y)) vs room \(Int(room.width))×\(Int(room.height)), content \(Int(size.width))×\(Int(size.height)), inset \(Int(scroll.contentInset.left)),\(Int(scroll.contentInset.top)))")
+        travel = (room.width / 2, room.height / 2)
+      } else {
+        try check(room == .zero && size.width > scroll.bounds.width * 1.4 && size.height > scroll.bounds.height * 1.4, "\(layout): the 0.6× window still covers the viewport with room to spare")
+        travel = (ground.infiniteWindowSide / 6 - 2, ground.infiniteWindowSide / 6 - 2)
+      }
+
+      /// One finger drag by (dx, dy) that ends without momentum, then a wait for
+      /// any settle the release could start.
+      func drag(_ dx: CGFloat, _ dy: CGFloat) async throws {
+        scroll.simulatedTracking = true
+        scroll.simulatedDrag = true
+        ground.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset = CGPoint(x: scroll.contentOffset.x + dx, y: scroll.contentOffset.y + dy)
+        scroll.simulatedTracking = false
+        scroll.simulatedDrag = false
+        ground.scrollViewDidEndDragging(scroll, willDecelerate: false)
+        try await Task.sleep(nanoseconds: 320_000_000)
+      }
+
+      for (name, dx, dy) in [("right", -travel.x, 0), ("left", travel.x, 0), ("down", 0, -travel.y), ("up", 0, travel.y)] as [(String, CGFloat, CGFloat)] {
+        let before = scroll.contentOffset
+        let centreBefore = ground.currentInfiniteViewport()?.center
+        try await drag(dx, dy)
+        let expected = CGPoint(x: before.x + dx, y: before.y + dy)
+        try check(near(ground.clampedOffset(expected), expected), "\(layout): a pan \(name) by \(Int(abs(dx + dy))) points lands inside the valid range at 0.6×")
+        try check(near(scroll.contentOffset, expected), "\(layout): the pan \(name) stays where the finger left it at 0.6×")
+        if let centreBefore, let centreAfter = ground.currentInfiniteViewport()?.center {
+          try check(near(centreAfter.x - centreBefore.x, dx / target) && near(centreAfter.y - centreBefore.y, dy / target), "\(layout): the canvas point under the centre moved by the pan \(name) ÷ zoom")
+        }
+        // Back to where it started so each direction is measured from the centre.
+        try await drag(-dx, -dy)
+        try check(near(scroll.contentOffset, before), "\(layout): panning back from \(name) returns exactly")
+      }
+
+      if layout == "pages" {
+        // The range ends where the page's edge meets the viewport's edge — a
+        // full-room drag past the centre is the far edge, one point more is not.
+        let edge = CGPoint(x: rest.x - room.width / 2, y: rest.y - room.height / 2)
+        try check(near(ground.clampedOffset(edge), edge) && !near(ground.clampedOffset(CGPoint(x: edge.x - 1, y: edge.y - 1)), CGPoint(x: edge.x - 1, y: edge.y - 1)), "\(layout): the pan range ends exactly where the page meets the viewport edge")
+      } else {
+        // Beyond the slide threshold the window moves under the viewport instead
+        // of the offset running out: the offset returns near the window centre,
+        // and the canvas point under the screen centre still travelled the pan.
+        let centreBefore = ground.currentInfiniteViewport()!.center
+        let far = ground.infiniteWindowSide / 3
+        try await drag(-far, -far)
+        let centreAfter = ground.currentInfiniteViewport()!.center
+        try check(near(centreAfter.x - centreBefore.x, -far / target) && near(centreAfter.y - centreBefore.y, -far / target), "\(layout): a pan past the slide threshold still moves the canvas by the dragged distance ÷ zoom")
+        let drift = CGPoint(x: scroll.contentOffset.x + scroll.bounds.width / 2 - ground.infiniteWindowSide / 2, y: scroll.contentOffset.y + scroll.bounds.height / 2 - ground.infiniteWindowSide / 2)
+        try check(abs(drift.x) <= ground.infiniteWindowSide / 6 + 1 && abs(drift.y) <= ground.infiniteWindowSide / 6 + 1, "\(layout): the window slid back under the viewport after the long pan")
+
+        // Zoom IN first (bake 3×), then one pinch all the way out to the floor:
+        // the window must still cover the viewport mid-pinch, or UIScrollView
+        // pins it to the top-left corner and the fingers lose the canvas.
+        for bakeTo in [CGFloat(3), CGFloat(5)] {
+          ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
+          scroll.delegate = staging; scroll.zoomScale = bakeTo / ground.committedZoom; scroll.delegate = ground
+          ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+          try await Task.sleep(nanoseconds: 360_000_000)
+          try check(near(ground.committedZoom, bakeTo, 0.001), "\(layout): baked \(Int(bakeTo))× before pinching out")
+          ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
+          scroll.simulatedPinch = true
+          scroll.delegate = staging; scroll.zoomScale = scroll.minimumZoomScale; scroll.delegate = ground
+          let live = ground.expectedContentSize()
+          try check(near(ground.committedZoom * scroll.zoomScale, ground.minZoom, 0.001), "\(layout): one pinch from \(Int(bakeTo))× reaches the minimum zoom")
+          try check(live.width >= scroll.bounds.width * 1.4 && live.height >= scroll.bounds.height * 1.4, "\(layout): the window still covers the viewport at the bottom of a pinch from \(Int(bakeTo))× (\(Int(live.width))×\(Int(live.height)))")
+          scroll.simulatedPinch = false
+          ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
+          try await Task.sleep(nanoseconds: 360_000_000)
+          try check(near(ground.committedZoom, ground.minZoom, 0.001) && ground.expectedContentSize().width >= scroll.bounds.width * 1.4, "\(layout): the release bakes the minimum zoom with a full window")
+        }
+      }
     }
     return checks
   }
@@ -664,22 +832,38 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       return
     }
     let size = expectedContentSize()
-    let horizontalInset = max((scrollView.bounds.width - size.width) / 2, 0)
-    let verticalInset = max((scrollView.bounds.height - size.height) / 2, 0)
-    let inset = UIEdgeInsets(top: verticalInset, left: horizontalInset, bottom: verticalInset, right: horizontalInset)
+    let room = freePanRoom(for: size)
+    // The WHOLE gap on both sides, not half: with half-gap insets the scroll
+    // view's valid offset range on that axis collapsed to a single point (the
+    // centered rest), so zoomed out — or at 1× in landscape, where the page is
+    // narrower than the viewport — every pan was pure rubber band that sprang
+    // straight back. That was the "I can zoom in and pan but not zoom out and
+    // pan" asymmetry. Full-gap insets give the axis a range of `room` points:
+    // the page can be dragged anywhere inside the viewport (left edge to right
+    // edge, top to bottom) with the same momentum and edge bounce it has when
+    // it is larger than the viewport; the edges are reached when the page's
+    // edge meets the viewport's edge, mirroring the zoomed-in case.
+    let inset = UIEdgeInsets(top: room.height, left: room.width, bottom: room.height, right: room.width)
     if scrollView.contentInset != inset { scrollView.contentInset = inset }
 
-    // `contentInset` only defines the rest position the scroll view springs
-    // back to after a user-driven pan/zoom — it has no effect on the initial
+    // `contentInset` only defines the offset range the scroll view springs
+    // back into after a user-driven pan/zoom — it has no effect on the initial
     // `contentOffset`, which defaults to (0, 0). Without this, the document
     // renders pinned to the top-left on first appearance until some unrelated
     // prop update (e.g. a save-triggered relayout) happens to nudge the
-    // scroll view into its inset rest position. Snap to it directly — every
-    // call, not just once — until the user actually touches the canvas, at
-    // which point their gesture owns the offset and we stop overriding it.
+    // scroll view. Snap to the centered position directly — every call, not
+    // just once — until the user actually touches the canvas, at which point
+    // their gesture owns the offset and we stop overriding it.
     if !hasUserScrolledOrZoomed {
-      scrollView.contentOffset = CGPoint(x: -horizontalInset, y: -verticalInset)
+      scrollView.contentOffset = CGPoint(x: -room.width / 2, y: -room.height / 2)
     }
+  }
+
+  /// How far the document can travel on each axis when it is smaller than the
+  /// viewport there (zero on an axis it fills): the viewport minus the
+  /// document, in scroll-view points. A paged notebook's free-pan range.
+  private func freePanRoom(for size: CGSize) -> CGSize {
+    CGSize(width: max(scrollView.bounds.width - size.width, 0), height: max(scrollView.bounds.height - size.height, 0))
   }
 
   // MARK: - UIScrollViewDelegate
@@ -982,6 +1166,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       guard activePageIndex != 0 else { return }
       activePageIndex = 0
       onActivePageChange(["pageId": orderedPageIds[0], "index": 0])
+      scheduleReadyReport()
       return
     }
     // Page metrics in laid-out (committedZoom-baked) coordinates — dividing
@@ -1002,6 +1187,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard index != activePageIndex else { return }
     activePageIndex = index
     onActivePageChange(["pageId": orderedPageIds[index], "index": index])
+    scheduleReadyReport()
   }
 
   private func checkOverscrollCreatePage() {
@@ -1105,6 +1291,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.onContentExtentChanged = { [weak self] in
           self?.syncInfiniteWindow()
         }
+        pageView.onLoadStateChanged = { [weak self] _ in self?.scheduleReadyReport() }
         pageView.onImageTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged([
             "pageId": page.id, "imageId": imageId,
@@ -1157,6 +1344,51 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // zoom for the eraser counter-scale.
     pushDisplayScaleToPages()
     pushLiveZoomToPages()
+    scheduleReadyReport()
+  }
+
+  // MARK: - Load gate
+
+  /// The page the notebook screen must wait for and its `HnotePageView.loadState`:
+  /// the single canvas of an infinite note, otherwise the page under the
+  /// viewport (the first page before the first scroll). Nil while there are no
+  /// pages at all (a brand-new notebook before its first page is created).
+  func currentPageLoadState() -> (pageId: String, state: String)? {
+    guard !orderedPageIds.isEmpty else { return nil }
+    let index = isInfinite ? 0 : min(max(activePageIndex, 0), orderedPageIds.count - 1)
+    let pageId = orderedPageIds[index]
+    guard let pageView = pageViews[pageId] else { return nil }
+    return (pageId, pageView.loadState)
+  }
+
+  /// True once the current page's drawing, background and media are decoded
+  /// and laid out — what `onReadyChanged` last said "ready" about.
+  var isCurrentPageReady: Bool { currentPageLoadState()?.state == "ready" }
+
+  /// Coalesces to one report per run-loop turn, after the pending layout pass
+  /// (a `pendingDrawing` is applied in `layoutSubviews`; reporting synchronously
+  /// from `setPages` would say "loading" and then "ready" a moment later anyway).
+  private func scheduleReadyReport() {
+    guard !readyReportScheduled else { return }
+    readyReportScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.readyReportScheduled = false
+      self.reportReadyStateIfChanged()
+    }
+  }
+
+  private func reportReadyStateIfChanged() {
+    guard let current = currentPageLoadState() else { return }
+    if let last = reportedReadyState, last.pageId == current.pageId, last.state == current.state { return }
+    reportedReadyState = current
+    let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - openedAt) * 1000)
+    if current.state == "ready" {
+      // Time-to-ready for the notebook as the user sees it: from this view's
+      // creation (the screen opening) to the frame the gate can open on.
+      NSLog("[hnote-canvas] %@ page %@ ready %d ms after open", layout, current.pageId, elapsedMs)
+    }
+    onReadyChanged(["pageId": current.pageId, "state": current.state, "ready": current.state == "ready", "elapsedMs": elapsedMs])
   }
 
   // MARK: - Infinite canvas window

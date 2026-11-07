@@ -132,6 +132,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   private var currentBackgroundUrl: String = ""
   private var backgroundLoadTask: URLSessionDataTask?
+  private var backgroundLoading = false
+  private var backgroundLoadFailed = false
 
   /// The drawing-file URL last handed to `setDrawingUrl`, so a repeated `setPages`
   /// (the web side re-renders the prop array constantly) doesn't reload the same file.
@@ -145,6 +147,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private var drawingLoading = false
   private var drawingLoadFailed = false
   private var previewPending = false
+  /// The last `loadState` handed to `onLoadStateChanged`, so the host hears
+  /// each transition once. See `loadState`.
+  private var reportedLoadState: String?
+  /// When this page last started loading something (first prop push, or a
+  /// later drawing/background/media change) — the time-to-ready log's origin.
+  private var loadStartedAt: CFAbsoluteTime?
 
   /// How much the *displayed* drawing's coordinates are scaled up relative to the
   /// stored (1×) base, so the ink physically grows with the page when zoomed and
@@ -722,6 +730,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       for layerView in imageLayerViews.values {
         layerView.reapplyForBoundsChange(pageBounds: imageReferenceBounds)
       }
+      // "Laid out" is part of ready: a page without bounds has rendered nothing yet.
+      reportLoadStateIfChanged()
     }
   }
 
@@ -769,24 +779,48 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     currentBackgroundUrl = urlString
     backgroundLoadTask?.cancel()
     backgroundLoadTask = nil
+    backgroundLoadFailed = false
 
     guard !urlString.isEmpty else {
       backgroundImageView.image = nil
+      backgroundLoading = false
+      reportLoadStateIfChanged()
       return
     }
 
     backgroundImageView.image = nil
+    backgroundLoading = true
+    noteLoadStarted()
+    reportLoadStateIfChanged()
     backgroundLoadTask = BlobLoader.load(urlString) { [weak self] data in
-      guard let self, let data, let image = UIImage(data: data) else { return }
+      // Decoded here, off the main thread — a PDF page backdrop is a large
+      // bitmap, and a lazily decoded UIImage would otherwise do that work on
+      // the first frame the page is shown (the pop-in the load gate exists to hide).
+      let image = data.flatMap(UIImage.init(data:)).map(HnotePageView.decodedForDisplay)
       DispatchQueue.main.async {
         // The page may have moved on to a different background by the time this
         // completes (fast scroll through a freshly-imported PDF) — only apply if
         // this load is still the one currently requested.
-        guard self.currentBackgroundUrl == urlString else { return }
-        self.backgroundImageView.image = image
+        guard let self, self.currentBackgroundUrl == urlString else { return }
+        self.backgroundLoading = false
+        if let image {
+          self.backgroundImageView.image = image
+        } else {
+          // Missing/corrupt blob (still downloading on a first launch): clear the
+          // cached url so the next `setPages` re-attempts rather than giving up.
+          self.backgroundLoadFailed = true
+          self.currentBackgroundUrl = ""
+        }
         self.contentDidLoad()
       }
     }
+  }
+
+  /// Forces the bitmap decode now (on the calling queue) so the main thread
+  /// only composites. Falls back to the lazy image on older systems.
+  static func decodedForDisplay(_ image: UIImage) -> UIImage {
+    if #available(iOS 15, *) { return image.preparingForDisplay() ?? image }
+    return image
   }
 
   // MARK: - Drawing preload
@@ -803,29 +837,33 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func setDrawingUrl(_ path: String) {
     guard path != currentDrawingUrl else { return }
     currentDrawingUrl = path
-    guard !drawingInitialized, !path.isEmpty else { return }
+    guard !drawingInitialized, !path.isEmpty else { reportLoadStateIfChanged(); return }
     drawingLoading = true
     drawingLoadFailed = false
+    noteLoadStarted()
     applyTool()
+    reportLoadStateIfChanged()
     let url = BlobLoader.fileURL(fromPathOrUri: path)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else {
         // Transient read/decode failure: clear the cached url so a later
         // `setPages` re-attempts the preload rather than giving up forever.
         DispatchQueue.main.async {
-          if self?.currentDrawingUrl == path { self?.currentDrawingUrl = ""; self?.drawingLoading = false; self?.drawingLoadFailed = true }
+          guard let self, self.currentDrawingUrl == path else { return }
+          self.currentDrawingUrl = ""; self.drawingLoading = false; self.drawingLoadFailed = true
+          self.reportLoadStateIfChanged()
         }
         return
       }
       DispatchQueue.main.async {
         guard let self, self.currentDrawingUrl == path else { return }
         self.drawingLoading = false
-        guard !self.drawingInitialized else { return }
+        guard !self.drawingInitialized else { self.reportLoadStateIfChanged(); return }
         self.drawingInitialized = true
         // Only preload into an EMPTY canvas — never stomp strokes the user has
         // already drawn/loaded for this same url. `drawing` is BASE (1×); it's
         // scaled to the current `displayScale` at apply time.
-        guard self.canvasView.drawing.strokes.isEmpty else { return }
+        guard self.canvasView.drawing.strokes.isEmpty else { self.reportLoadStateIfChanged(); return }
         if self.bounds.width > 0, self.bounds.height > 0 {
           self.applyBaseDrawing(drawing)
         } else {
@@ -861,6 +899,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       } else {
         let layerView = ImageLayerView(record: record)
         layerView.onContentLoaded = { [weak self] in self?.contentDidLoad() }
+        noteLoadStarted()
         layerView.onTransformChanged = { [weak self] imageId, x, y, width, height, rotation in
           self?.onImageTransformChanged?(imageId, x, y, width, height, rotation)
           self?.onContentExtentChanged?()
@@ -883,6 +922,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       }
     }
     onContentExtentChanged?()
+    reportLoadStateIfChanged()
   }
 
   private func registerImageUndo(from before: [HnoteImageRecord], to after: [HnoteImageRecord]) {
@@ -2272,6 +2312,54 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       imageLayerViews.values.allSatisfy { $0.hasImageContent }
   }
 
+  // MARK: - Load state (the notebook screen's gate)
+
+  /// Whether something this page needs is still being read/decoded: the saved
+  /// drawing, the PDF/background bitmap or any image layer.
+  private var contentLoading: Bool {
+    drawingLoading || pendingDrawing != nil || backgroundLoading || imageLayerViews.values.contains { $0.isLoading }
+  }
+
+  /// Something this page needs could not be read (blob missing — typically still
+  /// downloading on a first launch — or corrupt) and nothing else is in flight.
+  private var contentFailed: Bool {
+    drawingLoadFailed || backgroundLoadFailed || imageLayerViews.values.contains { $0.loadFailed }
+  }
+
+  /// What the notebook screen gates on: "ready" once the drawing is applied to
+  /// a laid-out canvas, the background is decoded and every image layer has its
+  /// bitmap; "loading" while any of those is in flight; "failed" when nothing is
+  /// in flight but something could not be read (the host decides whether to
+  /// wait for sync or show the page as it is). The template is procedural and
+  /// never loads.
+  var loadState: String {
+    if contentLoading || bounds.width <= 0 || bounds.height <= 0 { return "loading" }
+    return contentFailed ? "failed" : "ready"
+  }
+  var isContentReady: Bool { loadState == "ready" }
+
+  /// Fired on the main thread with the new `loadState` each time it changes.
+  var onLoadStateChanged: ((String) -> Void)?
+
+  private func noteLoadStarted() {
+    if loadStartedAt == nil { loadStartedAt = CFAbsoluteTimeGetCurrent() }
+  }
+
+  private func reportLoadStateIfChanged() {
+    let state = loadState
+    guard state != reportedLoadState else { return }
+    reportedLoadState = state
+    if state != "loading", let started = loadStartedAt {
+      // Time-to-ready for this page: how long its drawing/background/media took
+      // from the first request to the frame the gate can open on.
+      let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+      NSLog("[hnote-canvas] page %@ %@ in %.0f ms — %d strokes, %d images, background %@", pageId, state, ms,
+            canvasView.drawing.strokes.count, imageLayerViews.count, currentBackgroundUrl.isEmpty ? "none" : "yes")
+      loadStartedAt = nil
+    }
+    onLoadStateChanged?(state)
+  }
+
   private func contentDidLoad() {
     // Reopening a notebook is a read, not an edit. Retry only if a save actually
     // encountered an unfinished load; new media already schedules its own save.
@@ -2279,6 +2367,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       previewPending = false
       onDrawingChanged?()
     }
+    reportLoadStateIfChanged()
   }
 
   func exportPreviewToFile(scale: Double, path: String, promise: Promise) {
@@ -2505,6 +2594,10 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   /// rotation in radians. Fired once per gesture, on `.ended`.
   var onContentLoaded: (() -> Void)?
   var hasImageContent: Bool { imageView.image != nil }
+  private(set) var isLoading = false
+  /// The blob could not be read (missing or corrupt); `loadedUrl` is cleared so
+  /// the next `apply` retries.
+  private(set) var loadFailed = false
   var onTransformChanged: ((String, Double, Double, Double, Double, Double) -> Void)?
 
   /// Fired the moment this layer transitions from unselected to selected, so
@@ -2838,11 +2931,20 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     loadedUrl = urlString
     loadTask?.cancel()
     imageView.image = nil
+    isLoading = true
+    loadFailed = false
     loadTask = BlobLoader.load(urlString) { [weak self] data in
-      guard let self, let data, let image = UIImage(data: data) else { return }
+      // Decoded off the main thread (see `setBackgroundUrl`).
+      let image = data.flatMap(UIImage.init(data:)).map(HnotePageView.decodedForDisplay)
       DispatchQueue.main.async {
-        guard self.loadedUrl == urlString else { return }
-        self.imageView.image = image
+        guard let self, self.loadedUrl == urlString else { return }
+        self.isLoading = false
+        if let image {
+          self.imageView.image = image
+        } else {
+          self.loadFailed = true
+          self.loadedUrl = ""
+        }
         self.onContentLoaded?()
       }
     }

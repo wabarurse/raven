@@ -1,6 +1,8 @@
 // Local-first persist debounce: no network in the loop, but exportDrawing/
 // exportPreview still cost a render, so don't run them on every stroke.
 export const LOCAL_SAVE_DEBOUNCE_MS = 1000
+/** The notebook load gate reveals the canvas anyway after this long (a bug must never leave "loading…" up forever). */
+export const LOAD_GATE_TIMEOUT_MS = 4000
 // 150 dpi matches what the server-side pdftoppm import used.
 export const PDF_IMPORT_DPI = 150
 
