@@ -24,8 +24,9 @@ enum Route: Hashable {
 /// The Handwritten tab of the raven app (HnotesTab.svelte + HnoteList.svelte,
 /// layout "full"): one header row — "handwritten", files / search / bookmarks,
 /// then + new and sort — phone-sized rows (bookmark flag, title, modified
-/// date), the "ravenh" footer with the sync pill. Long-press a row for
-/// bookmark / delete; "+ new" opens the create sheet; pull down to sync now.
+/// date), the "ravenh" footer with the sync pill. Long-press or swipe a row
+/// left for bookmark / delete; "+ new" opens the create sheet; pull down to
+/// sync now.
 struct NotebookListScreen: View {
   @EnvironmentObject private var model: AppModel
   @AppStorage("ravenh.sort") private var sortRaw = NotebookSort.updated.rawValue
@@ -37,9 +38,8 @@ struct NotebookListScreen: View {
   @State private var createTemplate = PageTemplate.all[0].value
   @State private var actionSheet: ActionSheetRequest?
   @State private var menu: (entries: [MenuEntry], anchor: CGRect)?
-  /// The row whose long-press just opened the menu: the lift that ends that
-  /// press is not a tap on the row (longPress.ts).
-  @State private var longPressed: String?
+  /// The row whose swipe already opened the menu (one menu per swipe).
+  @State private var swiping: String?
   @State private var frames: [String: CGRect] = [:]
   @State private var error: String?
   @FocusState private var searchFocused: Bool
@@ -89,7 +89,7 @@ struct NotebookListScreen: View {
     .background(Theme.panel)
     .coordinateSpace(name: "screen")
     .onPreferenceChange(FrameKey.self) { frames = $0 }
-    .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil; longPressed = nil } } }
+    .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil } } }
     .ravenSheet(presented: creating) { createSheet }
     .ravenActionSheet($actionSheet)
     .alert("something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -177,36 +177,64 @@ struct NotebookListScreen: View {
     }
   }
 
+  /// A row opens on tap. Its actions open the way raven's rows do
+  /// (mobile/raven/src/lib/longPress.ts): a steady press of 0.5 s — a real finger
+  /// drifts a few points, which is fine; past ~10 pt the list's own scrolling
+  /// takes the touch, the same slop as raven's — or a short swipe left (56 pt),
+  /// the affordance people try first. Plain gestures, not a `Button`: a Button's
+  /// own press recognizer outranks a `.gesture` long press (it never fires)
+  /// and races a `.simultaneousGesture` one (the lift then also "taps" the
+  /// row), and the raven style draws no press state anyway. The lift that
+  /// ends a hold or swipe is not a tap, so the notebook never opens
+  /// underneath the menu.
   private func row(_ hnote: Hnote) -> some View {
-    Button {
-      if longPressed == hnote.id { longPressed = nil; return }
-      path.append(.notebook(hnote.id))
-    } label: {
-      HStack(spacing: 0) {
-        HStack(spacing: 5) {
-          if hnote.isPinned { LucideIcon(name: "bookmark", size: 11, filled: true) }
-          Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
-        }
-        .font(Type.row).foregroundStyle(Theme.text)
-        .frame(minHeight: 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        Text(shortDate(hnote.updatedAt)).font(Type.rowSmall).foregroundStyle(Theme.muted)
-          .padding(.leading, 8).padding(.trailing, 8)
+    HStack(spacing: 0) {
+      HStack(spacing: 5) {
+        if hnote.isPinned { LucideIcon(name: "bookmark", size: 11, filled: true) }
+        Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
       }
-      .padding(.leading, 12).padding(.trailing, 3)
-      .frame(minHeight: 46)
-      .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Color.clear))
+      .font(Type.row).foregroundStyle(Theme.text)
+      .frame(minHeight: 30)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Text(shortDate(hnote.updatedAt)).font(Type.rowSmall).foregroundStyle(Theme.muted)
+        .padding(.leading, 8).padding(.trailing, 8)
     }
-    .buttonStyle(.raven)
-    .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      longPressed = hnote.id
-      menu = (rowActions(hnote), frames[hnote.id] ?? .zero)
-    })
+    .padding(.leading, 12).padding(.trailing, 3)
+    .frame(minHeight: 46)
+    .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Color.clear))
+    .contentShape(Rectangle())
+    .onTapGesture { path.append(.notebook(hnote.id)) }
+    .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
+      openRowMenu(hnote, haptic: .medium)
+    }
+    .simultaneousGesture(
+      DragGesture(minimumDistance: 12, coordinateSpace: .local)
+        .onChanged { drag in
+          let dx = drag.translation.width, dy = drag.translation.height
+          guard swiping != hnote.id, dx <= -Self.swipeDistance, abs(dx) > abs(dy) else { return }
+          swiping = hnote.id
+          openRowMenu(hnote, haptic: .light)
+        }
+        .onEnded { _ in swiping = nil }
+    )
     .reportFrame(hnote.id, in: "screen")
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
     .accessibilityLabel(hnote.displayTitle)
     .accessibilityIdentifier("notebook-row")
-    .accessibilityValue(hnote.previewUrl == nil ? "no ink yet" : "has ink")
+    .accessibilityValue((hnote.isPinned ? "bookmarked, " : "") + (hnote.previewUrl == nil ? "no ink yet" : "has ink"))
+  }
+
+  /// longPress.ts: HOLD_MS 500, SLOP 10 (the scroll view's own hysteresis
+  /// decides in practice), SWIPE 56.
+  static let holdSeconds: TimeInterval = 0.5
+  static let holdSlop: CGFloat = 20
+  static let swipeDistance: CGFloat = 56
+
+  private func openRowMenu(_ hnote: Hnote, haptic: UIImpactFeedbackGenerator.FeedbackStyle) {
+    guard menu == nil else { return }
+    UIImpactFeedbackGenerator(style: haptic).impactOccurred()
+    menu = (rowActions(hnote), frames[hnote.id] ?? .zero)
   }
 
   private func rowActions(_ hnote: Hnote) -> [MenuEntry] {
@@ -235,6 +263,12 @@ struct NotebookListScreen: View {
       .accessibilityLabel("settings")
       .accessibilityIdentifier("settings-button")
       Spacer()
+      if AppConfig.isUITest {
+        // UI tests read the sync outbox here (what the next push sends).
+        Text("bookmarks \(model.outbox.bookmarks) · tombstones \(model.outbox.tombstones)")
+          .font(Type.rowSmall).foregroundStyle(Theme.muted).lineLimit(1)
+          .accessibilityIdentifier("outbox-readout")
+      }
       SyncStatusView(status: model.status, lastPushAt: model.status.lastPushAt) { Task { await model.runSync(active: true) } }
     }
     .padding(.horizontal, 16)

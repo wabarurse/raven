@@ -142,7 +142,16 @@ final class AppModel: ObservableObject {
         + (SELECT COUNT(*) FROM hnote_bookmarks) AS n
       """)?.int("n")) ?? 0
     status.lastPushAt = try? HnoteSchema.syncState(db, "last_push_at")
+    outbox = (
+      bookmarks: (try? db.get("SELECT COUNT(*) AS n FROM hnote_bookmarks")?.int("n")) ?? 0,
+      tombstones: (try? db.get("SELECT COUNT(*) AS n FROM tombstones")?.int("n")) ?? 0
+    )
   }
+
+  /// What the next push sends besides ink: explicit bookmark edits (PATCH per
+  /// hnote) and deletions (manifest tombstones). The UI tests read it through
+  /// the list footer's `outbox-readout` label.
+  @Published private(set) var outbox: (bookmarks: Int, tombstones: Int) = (0, 0)
 
   // MARK: - Sync schedule
 
