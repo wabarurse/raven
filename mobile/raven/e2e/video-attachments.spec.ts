@@ -18,7 +18,7 @@ test('photo picker accepts a video, plays offline in editing and reading, and sh
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'photo or video', exact: true }).click()
   expect(await (await chooser).element().getAttribute('accept')).toBe('image/*,video/*')
-  await (await chooser).setFiles(fileURLToPath(new URL('../../tests/fixtures/video.mp4', import.meta.url)))
+  await (await chooser).setFiles(fileURLToPath(new URL('../../../tests/fixtures/video.mp4', import.meta.url)))
   await videoPreview(page)
   await page.screenshot({ path: test.info().outputPath('video-note.png') })
   await page.locator('.mobile-header').getByRole('button', { name: 'dismiss keyboard', exact: true }).click()

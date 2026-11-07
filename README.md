@@ -20,7 +20,8 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 |------|------|
 | `backend/` | Go API, migrations, compose files |
 | `desktop/` | Svelte + Tauri desktop app (`src/` shell, `src-tauri/` Rust, `e2e/` Playwright) |
-| `mobile/` | Svelte + Capacitor iOS app (`src/`, `ios/`, `e2e/`) |
+| `mobile/raven/` | Svelte + Capacitor iOS notes app "raven" (`src/`, `ios/`, `e2e/`) |
+| `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
 | `shared/ui/` | The Svelte UI both apps render: screens, components, data layer, editor, attachments, styles |
 | `shared/notesEngine/` | Framework-free notes engine: local-first sync, knowledge index, CodeMirror extensions |
 | `shared/graph/` | Framework-free graph model, degrees, cohesion, symbols |

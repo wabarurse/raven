@@ -130,8 +130,9 @@ then `test-without-building` per bundle.
 ## Phase 2 (not in this PR)
 
 - Remove the Handwritten tab, `HnoteCanvas` plugin and `src/hnotes` from the
-  Capacitor app; rename `mobile/` → `mobile/notes` (and update AGENTS.md,
-  scripts, workflows).
+  Capacitor app (separate decision, still open). The directory rename landed on
+  2026-11-07 as `mobile/` → `mobile/raven/` (owner: "rename it to raven";
+  plan `2026-11-07-move-mobile-to-raven.md`) — not `mobile/notes` as written here.
 - Auth on the hnotes sync endpoints (both clients).
 - Remember the infinite canvas viewport on reopen; double-back during the
   outro pops two levels (both inherited from the Capacitor canvas).

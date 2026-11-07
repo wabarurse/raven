@@ -4,7 +4,7 @@
 // themselves (`pretypecheck` / `pretest` / `pretest:e2e` / `prebuild`).
 //
 // A git worktree has no node_modules. Instead of reinstalling, symlink the
-// main checkout's `desktop/` and `mobile/` node_modules (same lockfile +
+// main checkout's `desktop/` and `mobile/raven/` node_modules (same lockfile +
 // host), plus a root `node_modules` -> `desktop/node_modules` so specs
 // under `tests/` resolve `@playwright/test`. Idempotent; skips dirs that
 // already have their own. MAIN=/path overrides the main-worktree detection.
@@ -35,16 +35,18 @@ function isLink(p) {
   }
 }
 
-// Link `target` -> `source` unless something usable is already at `target`.
-// A dangling symlink (stale worktree, moved main checkout) is replaced.
-function link(target, source, label) {
+// Link `target` -> the first existing `sources` entry unless something usable
+// is already at `target`. A dangling symlink (stale worktree, moved main
+// checkout) is replaced.
+function link(target, sources, label) {
   if (existsSync(target)) {
     console.log(`skip ${label} (has node_modules)`)
     return
   }
   if (isLink(target)) unlinkSync(target)
-  if (!existsSync(source)) {
-    console.log(`no ${source} to link`)
+  const source = sources.find((s) => existsSync(s))
+  if (!source) {
+    console.log(`no ${sources[0]} to link`)
     return
   }
   symlinkSync(source, target, process.platform === 'win32' ? 'junction' : 'dir')
@@ -52,7 +54,10 @@ function link(target, source, label) {
 }
 
 const main = mainWorktree()
-for (const d of ['desktop', 'mobile']) {
-  link(join(root, d, 'node_modules'), join(main, d, 'node_modules'), d)
-}
-link(join(root, 'node_modules'), join(root, 'desktop', 'node_modules'), 'root')
+link(join(root, 'desktop', 'node_modules'), [join(main, 'desktop', 'node_modules')], 'desktop')
+// The Capacitor app moved from mobile/ to mobile/raven/ (2026-11-07). A main
+// checkout that still carries its install at the old path works as the
+// fallback until `mv mobile/node_modules mobile/raven/node_modules` (or a
+// reinstall) there.
+link(join(root, 'mobile', 'raven', 'node_modules'), [join(main, 'mobile', 'raven', 'node_modules'), join(main, 'mobile', 'node_modules')], 'mobile/raven')
+link(join(root, 'node_modules'), [join(root, 'desktop', 'node_modules')], 'root')

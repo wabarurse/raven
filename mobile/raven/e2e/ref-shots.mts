@@ -1,6 +1,6 @@
 // One-off: reference screenshots of the Capacitor app's Handwritten tab and
 // notebook screen (the look ravenh has to match), via the e2e harness.
-//   node --experimental-strip-types mobile/e2e/ref-shots.mts <outDir>
+//   node --experimental-strip-types mobile/raven/e2e/ref-shots.mts <outDir>
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { closeBrowser, launch, type App } from './harness.ts'
