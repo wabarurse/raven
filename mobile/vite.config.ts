@@ -7,17 +7,22 @@ import { resolve } from 'path'
 // app renders); its resolution rules pin every package it imports to THIS app's
 // node_modules. See shared/ui/vite.ts.
 import { DEDUPE, uiAliases, uiServeRoots } from '../shared/ui/vite.ts'
-
-/** The mobile app talks to production unless a build says otherwise (as the Expo app did). */
-export const PROD_API_URL = 'https://twozero-api.wq0x2e82a.com'
+// The server a build bakes in — the same rule and prod URL as the desktop.
+import { isLoopbackUrl, loopbackBuildWarning, resolveApiUrl } from '../shared/ui/src/lib/apiUrl.ts'
 
 export const aliases = [
   { find: /^@mobile\//, replacement: resolve(import.meta.dirname, 'src') + '/' },
   ...uiAliases(import.meta.dirname),
 ]
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = { ...loadEnv(mode, import.meta.dirname, 'VITE_'), ...process.env }
+  // VITE_API_URL → http://localhost:8080 under VITE_IS_DEV=true → production
+  // (as the Expo app did). `make dev-mobile` always passes the LAN address: a
+  // phone's localhost is not the Mac.
+  const apiUrl = resolveApiUrl({ VITE_API_URL: env.VITE_API_URL, IS_DEV: env.VITE_IS_DEV })
+  if (command === 'build' && isLoopbackUrl(apiUrl)) console.warn('\n' + loopbackBuildWarning(apiUrl, 'raven mobile') + '\n')
+  else if (command === 'build') console.info(`raven mobile: API URL ${apiUrl}`)
   return {
     plugins: [tailwindcss(), svelte()],
     // Capacitor serves dist/ from capacitor://localhost/; keep paths relative
@@ -26,7 +31,7 @@ export default defineConfig(({ mode }) => {
     clearScreen: false,
     resolve: { alias: aliases, dedupe: DEDUPE },
     define: {
-      'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || PROD_API_URL),
+      'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
       'import.meta.env.VITE_IS_DEV': JSON.stringify(env.VITE_IS_DEV === 'true' ? 'true' : ''),
     },
     server: {

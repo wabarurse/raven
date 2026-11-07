@@ -18,7 +18,9 @@ npm run open                # the Xcode project (ios/App/App.xcodeproj; Swift Pa
 
 From the repo root, `make dev-mobile` builds against the local stack
 (`VITE_IS_DEV=true`, `VITE_API_URL=http://<LAN IP>:8080`). Without `VITE_API_URL` a build talks
-to production. Both are baked in by `vite build` (see `.env.example`).
+to `http://localhost:8080` under `VITE_IS_DEV=true` (the simulator; a phone's localhost is not the
+Mac, hence the LAN IP) and to production otherwise — the same rule as the desktop
+(`shared/ui/src/lib/apiUrl.ts`). Both are baked in by `vite build` (see `.env.example`).
 
 ## Checks
 

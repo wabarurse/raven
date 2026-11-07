@@ -9,5 +9,7 @@ import { aliases } from './vite.config.ts'
 export default defineConfig({
   plugins: [svelte()],
   resolve: { alias: aliases, dedupe: DEDUPE, conditions: ['browser'] },
-  test: { environment: 'jsdom', include: ['src/**/*.test.ts'] },
+  // Unit tests never reach a server: pin the baked API URL to loopback so the
+  // production default (shared/ui/src/lib/apiUrl.ts) can't apply here.
+  test: { environment: 'jsdom', include: ['src/**/*.test.ts'], env: { VITE_API_URL: 'http://127.0.0.1:8080' } },
 })

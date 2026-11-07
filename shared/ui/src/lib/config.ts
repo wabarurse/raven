@@ -1,12 +1,16 @@
+import { PROD_API_URL } from './apiUrl'
 import { readString, removeKey, writeString } from './storage'
 
 // The API origin, fixed once at startup, first match wins:
 //  1. the loopback override an automated run passes (RAVEN_TEST_API_URL);
 //  2. the server chosen in Settings → Server (this device only);
-//  3. VITE_API_URL baked in at build time (desktop/.env);
-//  4. the local dev backend.
+//  3. VITE_API_URL baked in at build time — each app's vite.config.ts resolves
+//     it through `resolveApiUrl` (explicit VITE_API_URL → localhost under
+//     IS_DEV → production);
+//  4. production, should a bundle have nothing baked in. Never localhost: an
+//     installed app that quietly points at a dev server never syncs.
 const SERVER_KEY = 'twozero.server'
-export const BUILD_API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080'
+export const BUILD_API_URL = (import.meta.env.VITE_API_URL as string | undefined) || PROD_API_URL
 let base = BUILD_API_URL
 let pinned = false
 
