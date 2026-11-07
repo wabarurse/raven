@@ -5,10 +5,17 @@
  * Framework-free so any UI can subscribe; the Svelte apps subscribe directly.
  */
 export type SyncStatus = 'idle' | 'pulling' | 'pushing' | 'pending' | 'error'
+/**
+ * Why the last run ended in 'error': the server rejected our api token (401 —
+ * fix it in Settings; retrying won't help) or anything else (offline, 5xx —
+ * the next run retries). Null while status isn't 'error'.
+ */
+export type SyncErrorKind = 'token' | 'other'
 /** Items applied / items this pull knows about; null when nothing is in flight. */
 export type SyncProgress = { done: number; total: number }
 
 let status: SyncStatus = 'pending'
+let errorKind: SyncErrorKind | null = null
 let progress: SyncProgress | null = null
 /** Epoch ms of the last sync that completed without error, or null. */
 let lastSyncedAt: number | null = null
@@ -18,12 +25,24 @@ function notify(): void {
   for (const l of listeners) l()
 }
 
-export function setSyncStatus(next: SyncStatus): void {
-  if (next === status) return
+export function setSyncStatus(next: SyncStatus, kind: SyncErrorKind | null = null): void {
+  const nextKind = next === 'error' ? kind ?? 'other' : null
+  if (next === status && nextKind === errorKind) return
   status = next
+  errorKind = nextKind
   // A run that ended (either way) has no progress left to report.
   if (next !== 'pulling' && next !== 'pushing') progress = null
   notify()
+}
+
+export function getSyncError(): SyncErrorKind | null {
+  return errorKind
+}
+
+/** The wording every sync pill shows for the current error, or null when there is none. */
+export function syncErrorLabel(kind: SyncErrorKind | null = errorKind): string | null {
+  if (kind === 'token') return 'api token rejected'
+  return kind ? 'sync failed' : null
 }
 
 export function getSyncStatus(): SyncStatus {

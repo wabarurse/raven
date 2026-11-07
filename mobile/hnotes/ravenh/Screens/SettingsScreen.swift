@@ -6,6 +6,7 @@ struct SettingsScreen: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
   @State private var draft = ""
+  @State private var tokenDraft = ""
 
   var body: some View {
     Form {
@@ -30,6 +31,25 @@ struct SettingsScreen: View {
         }
       } header: { Text("server") } footer: {
         Text("every notebook is saved on this device first; the server keeps a mirror for your other devices.")
+      }
+
+      Section {
+        SecureField("the server's RAVEN_API_TOKEN", text: $tokenDraft)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityLabel("api token")
+          .accessibilityIdentifier("api-token-field")
+          .onSubmit(commitToken)
+        if tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) != model.apiTokenSetting {
+          Button("save token", action: commitToken).accessibilityIdentifier("save-token-button")
+        }
+        if !model.apiTokenSetting.isEmpty {
+          Button("clear token", role: .destructive) { tokenDraft = ""; commitToken() }.accessibilityIdentifier("clear-token-button")
+        }
+        LabeledContent("stored", value: model.apiTokenSetting.isEmpty ? "no token on this device" : "a token is on this device")
+          .accessibilityIdentifier("api-token-stored")
+      } header: { Text("api token") } footer: {
+        Text("sent with every sync and file transfer, kept in the keychain. leave empty for a server without one; the same token goes on each device.")
       }
 
       Section("sync") {
@@ -64,13 +84,21 @@ struct SettingsScreen: View {
     .navigationTitle("settings")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("done") { dismiss() } } }
-    .onAppear { draft = model.serverUrlSetting }
+    .onAppear { draft = model.serverUrlSetting; tokenDraft = model.apiTokenSetting }
   }
 
   private var statusText: String {
     if model.status.syncing { return "syncing…" }
+    if model.status.tokenRejected { return "api token rejected" }
     if model.status.lastError != nil { return "failed" }
     return model.status.pendingChanges > 0 ? "pending" : "up to date"
+  }
+
+  private func commitToken() {
+    let trimmed = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    tokenDraft = trimmed
+    model.apiTokenSetting = trimmed
+    Task { await model.runSync(active: true) }
   }
 
   private func commit() {

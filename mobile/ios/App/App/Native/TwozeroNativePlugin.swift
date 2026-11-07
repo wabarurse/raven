@@ -124,11 +124,21 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
     }
   }
 
+  /// Extra request headers from the web side — the api token (`Authorization: Bearer …`)
+  /// for our own API. The web side decides per URL; this side sends them verbatim.
+  private func applyHeaders(_ call: CAPPluginCall, to request: inout URLRequest) {
+    for (name, value) in call.getObject("headers") ?? [:] {
+      if let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
+    }
+  }
+
   @objc func blobDownload(_ call: CAPPluginCall) {
     let destination: URL
     do { destination = try blob(call.getString("rel")) } catch { call.reject(error.localizedDescription); return }
     guard let url = URL(string: call.getString("url") ?? "") else { call.reject("Invalid URL"); return }
-    URLSession.shared.downloadTask(with: url) { location, response, error in
+    var request = URLRequest(url: url)
+    applyHeaders(call, to: &request)
+    URLSession.shared.downloadTask(with: request) { location, response, error in
       if let error { call.reject("blob download failed: \(error.localizedDescription)"); return }
       let status = (response as? HTTPURLResponse)?.statusCode ?? 0
       guard let location, (200..<300).contains(status) else { call.reject("blob download failed (\(status)): \(url.absoluteString)"); return }
@@ -152,6 +162,7 @@ public class TwozeroNativePlugin: CAPPlugin, CAPBridgedPlugin {
     request.httpMethod = "PUT"
     let contentType = call.getString("contentType") ?? ""
     request.setValue(contentType.isEmpty ? "application/octet-stream" : contentType, forHTTPHeaderField: "Content-Type")
+    applyHeaders(call, to: &request)
     URLSession.shared.uploadTask(with: request, fromFile: source) { _, response, error in
       if let error { call.reject("blob upload failed: \(error.localizedDescription)"); return }
       let status = (response as? HTTPURLResponse)?.statusCode ?? 0

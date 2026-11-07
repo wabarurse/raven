@@ -5,6 +5,7 @@
 // like notes — there is no manual Sync button. The list itself is the shared
 // `useHnotes` (spotlight, link picker and graph read it too), pointed at the
 // device in main.ts via configureHnoteSource.
+import { isApiTokenRejected } from '@notes-engine/apiFetch'
 import { hnoteKeys } from '@ui/lib/data.svelte'
 import { createQuery, Mutation, queryCache } from '@ui/lib/query.svelte'
 import { apiBaseUrl } from '@ui/lib/config'
@@ -32,6 +33,8 @@ export const PUSH_DEBOUNCE_MS = 5_000
 class HnoteSync {
   /** The last push attempt failed; edits are safe on the device and the next kick retries. */
   failed = $state(false)
+  /** Why: a rejected api token is a Settings problem (retrying alone won't fix it), anything else is "other". */
+  failure = $state<'token' | 'other' | null>(null)
   private timer: ReturnType<typeof setTimeout> | undefined
 
   /** Push soon (debounced) — after every local write and when the app comes back. */
@@ -47,9 +50,11 @@ class HnoteSync {
       await push(apiBaseUrl())
       await hnotesChanged()
       this.failed = false
+      this.failure = null
     } catch (err) {
       console.warn('Handwritten sync failed; will retry', err)
       this.failed = true
+      this.failure = isApiTokenRejected(err) ? 'token' : 'other'
     } finally {
       void queryCache.invalidate(syncStatusKey)
     }
@@ -109,8 +114,8 @@ export const useSyncStatus = () =>
   }))
 
 /** One line for the list footer, worded like the notes SyncStatus. */
-export function syncLabel(status: SyncStatus | undefined, failed: boolean): string {
+export function syncLabel(status: SyncStatus | undefined, failed: boolean, failure: 'token' | 'other' | null = failed ? 'other' : null): string {
   if (status?.syncing) return 'syncing…'
-  if (failed) return 'saved locally · retry sync'
+  if (failed) return failure === 'token' ? 'api token rejected · check settings' : 'saved locally · retry sync'
   return status && status.pendingChanges > 0 ? 'waiting to sync' : 'synced'
 }

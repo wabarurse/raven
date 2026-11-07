@@ -37,6 +37,17 @@ Set `DATABASE_URL`, `S3_*`, and `ENCRYPTION_KEY` (`openssl rand -hex 32`) in
 Dokploy's Environment tab. Do not create a checkout `.env`; local development
 uses the throwaway `IS_DEV=true` stack described in `CLAUDE.md`.
 
+Set `RAVEN_API_TOKEN` (`openssl rand -hex 32`) to require `Authorization:
+Bearer <token>` on every `/api/*` route. `/health`, the public share pages
+(`/share/…`, including the attachment bytes they embed at
+`GET /api/files/{id}/content|thumbnail`) and the Google OAuth callback stay
+open. Unset, the API accepts unauthenticated requests and logs a warning at
+startup, so an existing deployment keeps syncing while you roll the token out:
+enter it under Settings → api token in the desktop app, the mobile notes app and
+ravenh first, then set it in Dokploy and redeploy — clients already carrying the
+token never miss a sync, and a wrong or missing token shows as "api token
+rejected" in each app's sync status.
+
 Set `DOKPLOY_NETWORK_EXTERNAL=true` in Dokploy so the backend attaches to its
 existing `dokploy-network`. When unset, Compose creates an isolated project
 network so the same file is safe to run locally and in CI.

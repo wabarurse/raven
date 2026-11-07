@@ -1,4 +1,5 @@
 import { nextTitleSql } from '../local/titles'
+import { isApiTokenRejected } from '../apiFetch'
 import { syncFetch } from './request'
 import {
   getBaseUrl,
@@ -156,7 +157,7 @@ async function doPull(): Promise<boolean> {
     if (changed) notifyRemoteChange()
     return changed
   }
-  catch (err) { setSyncStatus('error'); throw err }
+  catch (err) { setSyncStatus('error', isApiTokenRejected(err) ? 'token' : 'other'); throw err }
 }
 
 // The proxy content URL has no extension; recover it from a MinIO-style URL if

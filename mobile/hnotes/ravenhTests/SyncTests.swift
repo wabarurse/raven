@@ -229,6 +229,68 @@ final class SyncTests: XCTestCase {
     XCTAssertEqual(MockServer.recorded.filter { $0.url.hasSuffix("/sync/snapshot") }.count, 1)
   }
 
+  func testStoredApiTokenIsSentToOurApiOnlyAndA401ReadsAsRejected() async throws {
+    // Without a token nothing is sent — an open server keeps working.
+    MockServer.handler = { request in
+      if request.url.hasSuffix("/sync/snapshot") { return self.ok(["serverTime": "t", "hnotes": []]) }
+      if request.url.hasSuffix("/api/hnotes") { return self.ok([]) }
+      return self.ok(["serverTime": "t"])
+    }
+    _ = try stack.repo.createHnote(title: "open")
+    _ = try await stack.sync.onAppState(active: true, baseUrl: api)
+    XCTAssertFalse(MockServer.recorded.isEmpty)
+    XCTAssertTrue(MockServer.recorded.allSatisfy { $0.authorization == nil })
+
+    // With a token: every JSON call and blob upload to our API carries it; a
+    // snapshot blob on another host (presigned object store) does not.
+    MockServer.reset()
+    let secured = try TestStack(token: "s3cret")
+    MockServer.handler = { request in
+      if request.url.hasSuffix("/sync/snapshot") {
+        return self.ok(["serverTime": "t", "hnotes": [[
+          "id": "srv1", "title": "from server", "isPinned": false, "layout": "pages", "createdAt": "t", "updatedAt": "t",
+          "pages": [["id": "p1", "position": 0, "template": "blank", "drawingUrl": "http://api.test/api/hnotes/srv1/pages/p1/blobs/drawing",
+                     "previewUrl": "http://minio.test/bucket/srv1/p1/preview.png?X-Amz-Signature=1", "images": []]],
+        ]]])
+      }
+      if request.url.hasSuffix("/api/hnotes") { return self.ok([]) }
+      if request.url.contains("minio.test") || request.url.hasSuffix("/blobs/drawing") && request.method == "GET" { return .text("bytes") }
+      return self.ok(["serverTime": "t"])
+    }
+    let page = try secured.repo.createPage(try secured.repo.createHnote(title: "mine").id)
+    try secured.repo.savePageDrawing(page.id, drawingTmp: secured.tempFile("d", "ink"), previewTmp: secured.tempFile("p", "png"))
+    _ = try await secured.sync.onAppState(active: true, baseUrl: api)
+    let seen = MockServer.recorded
+    let ours = seen.filter { $0.url.hasPrefix("http://api.test/") }
+    let foreign = seen.filter { !$0.url.hasPrefix("http://api.test/") }
+    XCTAssertTrue(ours.contains { $0.url.hasSuffix("/sync/snapshot") })
+    XCTAssertTrue(ours.contains { $0.method == "PUT" })
+    XCTAssertTrue(ours.contains { $0.method == "GET" && $0.url.hasSuffix("/blobs/drawing") })
+    XCTAssertTrue(ours.contains { $0.method == "POST" })
+    XCTAssertEqual(ours.map { $0.authorization }, ours.map { _ in "Bearer s3cret" })
+    XCTAssertEqual(foreign.map { $0.url }, ["http://minio.test/bucket/srv1/p1/preview.png?X-Amz-Signature=1"])
+    XCTAssertTrue(foreign.allSatisfy { $0.authorization == nil })
+
+    // The server's 401 (RAVEN_API_TOKEN set, ours wrong) is the typed "api token rejected" error.
+    MockServer.reset()
+    let wrong = try TestStack(token: "nope")
+    MockServer.handler = { _ in .json(["code": "UNAUTHORIZED", "message": "missing or invalid api token"], status: 401) }
+    _ = try wrong.repo.createHnote(title: "x")
+    do {
+      _ = try await wrong.sync.push(api)
+      XCTFail("expected a throw")
+    } catch {
+      XCTAssertEqual((error as? ApiError)?.status, 401)
+      XCTAssertTrue(ApiAuth.isTokenRejected(error))
+      XCTAssertEqual(error.localizedDescription, ApiAuth.rejectedMessage)
+    }
+    XCTAssertTrue(ApiAuth.isTokenRejected(BlobError(message: "blob download failed (401): http://api.test/x")))
+    XCTAssertFalse(ApiAuth.isTokenRejected(BlobError(message: "blob download failed (500): http://api.test/x")))
+    XCTAssertEqual(ApiAuth.headers(token: "t", for: URL(string: "http://api.test.evil/api/x")!, base: api), [:])
+    XCTAssertEqual(ApiAuth.headers(token: "t", for: URL(string: "http://api.test/api/x")!, base: URL(string: "http://api.test/")!), ["Authorization": "Bearer t"])
+    XCTAssertEqual(ApiAuth.headers(token: nil), [:])
+  }
+
   func testNetworkErrorsNameTheUrl() async throws {
     _ = try stack.repo.createHnote(title: "x")
     let dead = URL(string: "http://127.0.0.1:1")!

@@ -23,8 +23,9 @@ export interface TwozeroNativePlugin {
   blobHas(options: { rel: string }): Promise<{ exists: boolean }>
   blobWrite(options: { rel: string; base64: string }): Promise<void>
   blobRead(options: { rel: string }): Promise<{ base64: string | null }>
-  blobDownload(options: { url: string; rel: string }): Promise<void>
-  blobUpload(options: { url: string; rel: string; contentType: string }): Promise<void>
+  /** `headers` (the api token for our own API) are sent verbatim; a non-2xx rejects with "blob … failed (<status>): <url>". */
+  blobDownload(options: { url: string; rel: string; headers?: Record<string, string> }): Promise<void>
+  blobUpload(options: { url: string; rel: string; contentType: string; headers?: Record<string, string> }): Promise<void>
   /** Remove a file or a whole directory. */
   blobRemove(options: { rel: string }): Promise<void>
   /** Move (or copy) an absolute file URL — a temp export, a picked file — into the store. */

@@ -33,8 +33,8 @@ export async function tauriBridge(): Promise<Bridge> {
       // Raw-bytes IPC: no JSON number arrays for file contents.
       writeBytes: (rel, bytes) => invoke('blob_write_bytes', bytes, { headers: { 'x-blob-rel': encodeURIComponent(rel) } }),
       readBytes: (rel) => invoke<ArrayBuffer>('blob_read_bytes', { rel }).then((b) => new Uint8Array(b), () => null),
-      downloadFromUrl: (url, rel) => invoke('blob_download_from_url', { url, rel }),
-      uploadTo: (url, rel, contentType) => invoke('blob_upload_to', { url, rel, contentType }),
+      downloadFromUrl: (url, rel, headers) => invoke('blob_download_from_url', { url, rel, headers: headers ?? {} }),
+      uploadTo: (url, rel, contentType, headers) => invoke('blob_upload_to', { url, rel, contentType, headers: headers ?? {} }),
       remove: (rel) => invoke('blob_remove', { rel }),
       localUri: (rel) => blobLocalUri(rel),
     },

@@ -25,7 +25,7 @@
     return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`
   }
 
-  const base = $derived(syncLabel(status.data, failed))
+  const base = $derived(syncLabel(status.data, failed, hnoteSync.failure))
   const label = $derived(base === 'synced' && pushedAt ? `synced · ${ago(pushedAt, now)}` : base)
   const Icon = $derived(busy ? RefreshCw : failed ? CloudOff : Cloud)
 </script>

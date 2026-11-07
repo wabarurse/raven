@@ -9,7 +9,7 @@
   // row of icon tabs (files, search, bookmarks) + "new note" + sort, and no
   // resize handle.
   import { untrack } from 'svelte'
-  import { Bookmark, ChevronRight, Globe, RotateCcw, Trash2 } from '@lucide/svelte'
+  import { Bookmark, ChevronRight, Globe, RotateCcw, Settings, Trash2 } from '@lucide/svelte'
   import { groupByDate, plural } from '@notes-engine/dateGroups'
   import { buildNoteIndex, searchNotes } from '@notes-engine/knowledge'
   import AttachmentCatalog from '../../components/AttachmentCatalog.svelte'
@@ -27,6 +27,7 @@
     layout = 'pane',
     vaultName = 'raven',
     hold = false,
+    onsettings,
   }: {
     selectedNoteId?: string
     onselect: (id: string, offset?: number) => void
@@ -41,6 +42,8 @@
      * and removed ones drop out; the re-sort happens when it clears.
      */
     hold?: boolean
+    /** The phone has no settings screen: when given, the footer shows a gear that opens its settings sheet. */
+    onsettings?: () => void
   } = $props()
 
   let section = $state('files')
@@ -158,6 +161,6 @@
     {#if loaded && !visible.length}<p class="knowledge-empty-list">{section === 'search' ? (query ? 'no notes match that search.' : 'type to search your notes.') : section === 'bookmarks' ? 'bookmark a note to see it here.' : section === 'trash' ? 'nothing in trash.' : 'no notes yet. tap + to write one.'}</p>{/if}
     {#if section === 'files' || section === 'search'}<AttachmentCatalog query={section === 'search' ? query : ''} />{/if}
   </div>
-  <div class="knowledge-vault"><span>{vaultName}</span><SyncStatus compact /></div>
+  <div class="knowledge-vault"><span>{vaultName}</span>{#if onsettings}<button type="button" class="knowledge-vault-settings" aria-label="settings" onclick={onsettings}><Settings size={15} /></button>{/if}<SyncStatus compact /></div>
   {#if error}<p role="alert">{error}</p>{/if}
 </aside>

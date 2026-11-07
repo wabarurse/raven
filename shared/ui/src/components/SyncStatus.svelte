@@ -3,12 +3,13 @@
   // never covers data. It also answers "is it syncing?" with something
   // concrete — "Syncing… 24/126" while a delta lands, "Synced · 2m ago"
   // afterwards — plus a thin progress bar the footer positions for itself.
-  import { getLastSyncedAt, getSyncProgress, getSyncStatus, subscribeSyncStatus, syncNow } from '@notes-engine'
+  import { getLastSyncedAt, getSyncError, getSyncProgress, getSyncStatus, subscribeSyncStatus, syncNow } from '@notes-engine'
   import { Cloud, CloudOff, RefreshCw } from '@lucide/svelte'
 
   let { compact = false }: { compact?: boolean } = $props()
 
   let status = $state(getSyncStatus())
+  let errorKind = $state(getSyncError())
   let progress = $state(getSyncProgress())
   let syncedAt = $state(getLastSyncedAt())
   // Re-read the clock so "2m ago" stops being a lie a minute later.
@@ -16,6 +17,7 @@
 
   $effect(() => subscribeSyncStatus(() => {
     status = getSyncStatus()
+    errorKind = getSyncError()
     progress = getSyncProgress()
     syncedAt = getLastSyncedAt()
   }))
@@ -53,7 +55,8 @@
   const label = $derived(
     busy
       ? progress && progress.total > 0 ? `syncing… ${progress.done}/${progress.total}` : 'syncing…'
-      : shown === 'error' ? 'saved locally · retry sync'
+      // A rejected api token is a Settings problem, not a connectivity one: say so, retrying alone won't fix it.
+      : shown === 'error' ? errorKind === 'token' ? 'api token rejected · check settings' : 'saved locally · retry sync'
       : shown === 'pending' ? 'waiting to sync'
       : syncedAt ? `synced · ${ago(syncedAt, now)}`
       : 'synced',

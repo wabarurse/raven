@@ -1,3 +1,4 @@
+import { isApiTokenRejected } from '../apiFetch'
 import { syncFetch } from './request'
 import { getBaseUrl, getBlobs, getSql, newUUID, notifyRemoteChange, nowISO, setSyncState } from '../local/adapter'
 import { originalRel } from '../local/repo'
@@ -159,5 +160,5 @@ async function doPush(): Promise<boolean> {
     if (response.applied?.files < files.length || (!response.notes && response.applied?.notes < notes.length)) await setSyncState('revision_cursor', '0')
     notifyRemoteChange()
     return true
-  } catch (err) { setSyncStatus('error'); throw err }
+  } catch (err) { setSyncStatus('error', isApiTokenRejected(err) ? 'token' : 'other'); throw err }
 }

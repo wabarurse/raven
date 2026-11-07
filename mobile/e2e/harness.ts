@@ -26,8 +26,12 @@ export const fixture = (name: string) => join(root, 'e2e', 'fixtures', name)
 
 type SqlParam = string | number | null
 type Row = Record<string, unknown>
-export type ApiCall = { method: string; url: string; body: string }
+/** `authorization` is the request's header, so a spec can prove the stored api token was sent (or not). */
+export type ApiCall = { method: string; url: string; body: string; authorization?: string }
+/** Return `reject(status)` to answer with an error status (e.g. 401 the way the real server does). */
 export type ApiHandler = (req: ApiCall) => unknown | Promise<unknown> | undefined
+export class ApiReject { constructor(readonly status: number, readonly body: unknown = { code: 'UNAUTHORIZED', message: 'api token missing or rejected' }) {} }
+export const reject = (status: number, body?: unknown) => new ApiReject(status, body)
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.json': 'application/json', '.mjs': 'text/javascript' }
 
@@ -44,13 +48,19 @@ async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string
     req.on('data', (chunk) => (body += chunk))
     req.on('end', () => void (async () => {
       const url = req.url ?? '/'
-      const call = { method: req.method ?? 'GET', url, body }
+      const call: ApiCall = { method: req.method ?? 'GET', url, body }
+      if (typeof req.headers.authorization === 'string') call.authorization = req.headers.authorization
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
       // CORS preflights never reach the spec's handler (a one-shot reply must go to the real request).
       if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return }
       calls.push(call)
       const now = new Date().toISOString()
       let data = await api?.(call)
+      if (data instanceof ApiReject) {
+        res.writeHead(data.status, { 'content-type': 'application/json', ...cors })
+        res.end(JSON.stringify(data.body))
+        return
+      }
       if (data === undefined) {
         if (url.startsWith('/api/sync/pull')) data = { serverTime: now, notes: [], files: [] }
         else if (url.startsWith('/api/sync/push')) data = { serverTime: now, applied: { notes: 0, files: 0 } }
@@ -145,8 +155,10 @@ export class NativeSide {
       case 'blobHas': return { exists: existsSync(this.blob(a.rel)) }
       case 'blobWrite': { const p = this.blob(a.rel); this.prepare(p); writeFileSync(p, Buffer.from(a.base64, 'base64')); return null }
       case 'blobRead': { const p = this.blob(a.rel); return { base64: existsSync(p) ? readFileSync(p).toString('base64') : null } }
+      // Same contract as TwozeroNativePlugin: the web side's headers (the api
+      // token for our own API) go on the wire verbatim; a non-2xx rejects with the status.
       case 'blobDownload': {
-        const res = await fetch(a.url)
+        const res = await fetch(a.url, { headers: a.headers ?? {} })
         if (!res.ok) throw new Error(`blob download failed (${res.status}): ${a.url}`)
         const p = this.blob(a.rel); this.prepare(p); writeFileSync(p, Buffer.from(await res.arrayBuffer()))
         return null
@@ -154,8 +166,8 @@ export class NativeSide {
       case 'blobUpload': {
         const p = this.blob(a.rel)
         if (!existsSync(p)) return null
-        const res = await fetch(a.url, { method: 'PUT', body: readFileSync(p), headers: { 'content-type': a.contentType || 'application/octet-stream' } })
-        if (!res.ok) throw new Error(`blob upload failed (${res.status})`)
+        const res = await fetch(a.url, { method: 'PUT', body: readFileSync(p), headers: { 'content-type': a.contentType || 'application/octet-stream', ...(a.headers ?? {}) } })
+        if (!res.ok) throw new Error(`blob upload failed (${res.status}): ${a.url}`)
         return null
       }
       case 'blobRemove': rmSync(this.blob(a.rel), { recursive: true, force: true }); return null
@@ -236,7 +248,8 @@ export type App = {
 
 let browser: Browser | undefined
 
-export async function launch(options: { api?: ApiHandler; dir?: string } = {}): Promise<App> {
+/** `apiToken` is stored the way Settings → api token stores it (per device, `twozero.apiToken`) before the app loads. */
+export async function launch(options: { api?: ApiHandler; dir?: string; apiToken?: string } = {}): Promise<App> {
   if (!existsSync(join(distDir, 'index.html'))) throw new Error(`Built frontend not found at ${distDir}. Run \`npm run test:e2e\` (builds first).`)
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'raven-mobile-e2e-'))
   const native = new NativeSide(dir)
@@ -255,6 +268,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string } = {}): 
     if (op === 'config') return { ...(result as object), testApiBaseUrl: api.url }
     return result
   })
+  if (options.apiToken !== undefined) await page.addInitScript((token) => localStorage.setItem('twozero.apiToken', token), options.apiToken)
   await page.addInitScript(() => {
     type Call = (op: string, args: Record<string, unknown>) => Promise<unknown>
     const call: Call = (op, args) => (window as unknown as { __ravenNative: Call }).__ravenNative(op, JSON.parse(JSON.stringify(args ?? {})))

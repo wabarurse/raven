@@ -72,9 +72,13 @@ func main() {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Content-Type"},
+		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization"},
 		MaxAge:         300,
 	}))
+	// Shared bearer token for every /api route (RAVEN_API_TOKEN); /health, the
+	// share pages and the few public /api paths listed in shared/auth.go stay
+	// open. Unset = open API + loud warning (see RequireAPIToken).
+	r.Use(shared.RequireAPIToken(cfg.APIToken))
 
 	r.Get("/health", shared.Handler(func(w http.ResponseWriter, req *http.Request) error {
 		return shared.WriteData(w, http.StatusOK, map[string]string{"status": "ok"})

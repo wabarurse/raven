@@ -4,6 +4,7 @@
   // actions; pull down to sync; the list comes back where you left it.
   import { syncNow } from '@notes-engine'
   import NotesList from '@ui/features/notes/NotesList.svelte'
+  import SettingsSheet from '../components/SettingsSheet.svelte'
   import { impact, notify } from '../lib/haptics'
   import { installRowLongPress } from '../lib/longPress'
   import { nav } from '../lib/nav.svelte'
@@ -13,6 +14,7 @@
   const SCROLLER = '.knowledge-file-scroll'
   let pull = $state(0)
   let refreshing = $state(false)
+  let settings = $state(false)
 
   $effect(() => installRowLongPress())
 
@@ -43,5 +45,8 @@
     hold={nav.moving}
     onselect={open}
     oncreate={(id) => nav.openNote(id, undefined, { mode: 'live', focusBody: true })}
+    onsettings={() => { impact('light'); settings = true }}
   />
 </div>
+
+{#if settings}<SettingsSheet onclose={() => (settings = false)} />{/if}

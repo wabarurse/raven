@@ -11,7 +11,7 @@
   //    save, check, remove. Only in apps that refine (desktop).
   import { Link2, Server, Sparkles } from '@lucide/svelte'
   import SyncStatus from '../../components/SyncStatus.svelte'
-  import { apiBaseUrl, apiBaseUrlPinned, BUILD_API_URL, parseServerUrl, saveServerUrl } from '../../lib/config'
+  import { apiBaseUrl, apiBaseUrlPinned, apiToken, BUILD_API_URL, parseServerUrl, saveApiToken, saveServerUrl } from '../../lib/config'
   import { CONNECT_POLL_TIMEOUT_MS, deleteConnection, useConnections, type ConnectionWait } from '../../lib/data.svelte'
   import { errorMessage } from '../../lib/query.svelte'
   import { refineManager } from '../../lib/refine.svelte'
@@ -52,7 +52,16 @@
     try {
       const url = parseServerUrl(server)
       const res = await fetch(url + '/health')
-      serverNote = res.ok ? { text: 'connected — the server answered.' } : { text: `the server answered ${res.status}.`, error: true }
+      if (!res.ok) { serverNote = { text: `the server answered ${res.status}.`, error: true }; return }
+      // /health is public; the sync API is what needs the token. "Changes since
+      // now" proves the token (as typed, saved or not) without downloading notes.
+      const typed = token.trim()
+      const probe = await fetch(url + '/api/sync/pull?since=' + encodeURIComponent(new Date().toISOString()), { headers: typed ? { Authorization: `Bearer ${typed}` } : {} })
+      serverNote = probe.ok
+        ? { text: typed ? 'connected — the server accepted the api token.' : 'connected — the server answered without an api token.' }
+        : probe.status === 401
+          ? { text: typed ? 'the server rejected this api token.' : 'this server requires an api token.', error: true }
+          : { text: `the sync api answered ${probe.status}.`, error: true }
     } catch (error) {
       serverNote = { text: error instanceof TypeError && !/URL/.test(error.message) ? 'could not reach that server.' : errorMessage(error, 'could not reach that server.'), error: true }
     } finally {
@@ -68,6 +77,19 @@
     } catch (error) {
       serverNote = { text: errorMessage(error, 'enter a full address, e.g. https://api.example.com'), error: true }
     }
+  }
+
+  // ── Api token ──
+  // The server's RAVEN_API_TOKEN. Saving hands it to the engine at once, so a
+  // sync that failed with "api token rejected" recovers on the next run.
+  let token = $state(apiToken())
+  let storedToken = $state(apiToken())
+  let tokenNote = $state<string | null>(null)
+
+  function saveToken(value: string | null) {
+    saveApiToken(value)
+    token = storedToken = apiToken()
+    tokenNote = storedToken ? 'api token saved — it is sent with every sync from now on.' : 'api token cleared — syncs are sent without one.'
   }
 </script>
 
@@ -142,6 +164,23 @@
           </div>
         </div>
         {#if serverNote}<p class="knowledge-setting-note {serverNote.error ? 'is-error' : ''}" role={serverNote.error ? 'alert' : 'status'}>{serverNote.text}</p>{/if}
+        <div class="knowledge-setting">
+          <div class="knowledge-setting-info">
+            <div class="knowledge-setting-name">api token</div>
+            <div class="knowledge-setting-description">the server's RAVEN_API_TOKEN, sent with every sync and file transfer. leave empty for a server without one; the same token goes on each device.</div>
+          </div>
+          <div class="knowledge-setting-control">
+            <input type="password" aria-label="api token" bind:value={token} autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+        <div class="knowledge-setting">
+          <div class="knowledge-setting-info"><div class="knowledge-setting-description">{storedToken ? 'a token is stored on this device' : 'no token stored on this device'}</div></div>
+          <div class="knowledge-setting-control">
+            <button type="button" class="knowledge-button" disabled={!storedToken} onclick={() => saveToken(null)}>clear</button>
+            <button type="button" class="knowledge-button is-cta" onclick={() => saveToken(token)}>save token</button>
+          </div>
+        </div>
+        {#if tokenNote}<p class="knowledge-setting-note" role="status">{tokenNote}</p>{/if}
       {/if}
     </div>
   </div>

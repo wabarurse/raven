@@ -5,7 +5,9 @@
   // note"), long-press or swipe a row to delete. Sync is automatic; the
   // footer says where it stands, pull down or tap to run it now.
   import HnoteList from '@ui/features/hnotes/HnoteList.svelte'
+  import { Settings } from '@lucide/svelte'
   import HnoteSyncPill from '../components/HnoteSyncPill.svelte'
+  import SettingsSheet from '../components/SettingsSheet.svelte'
   import Sheet from '../components/Sheet.svelte'
   import { confirmDestructive } from '../lib/actionSheet.svelte'
   import { impact, notify } from '../lib/haptics'
@@ -21,6 +23,7 @@
   let pull = $state(0)
   let refreshing = $state(false)
   let creating = $state(false)
+  let settings = $state(false)
   // The infinite toggle exists only on this sheet: a notebook's layout is set
   // once at creation (repo.createHnote) and no later screen can switch it.
   let infinite = $state(false)
@@ -58,9 +61,11 @@
     onselect={(id) => { impact('light'); nav.push({ kind: 'hnote', id }) }}
     onbookmark={(hnote) => updateHnote.mutate(hnote.id, { is_pinned: !hnote.isPinned })}
     ondelete={(hnote) => void actions(hnote)}>
-    {#snippet footer()}<HnoteSyncPill />{/snippet}
+    {#snippet footer()}<button type="button" class="knowledge-vault-settings" aria-label="settings" onclick={() => { impact('light'); settings = true }}><Settings size={15} /></button><HnoteSyncPill />{/snippet}
   </HnoteList>
 </div>
+
+{#if settings}<SettingsSheet onclose={() => (settings = false)} />{/if}
 
 {#if creating}
   <Sheet title="new handwritten note" onclose={() => (creating = false)}>

@@ -63,6 +63,8 @@ struct SyncStatus: Equatable {
   var syncing: Bool
   /// Last sync error message, cleared by a successful pass.
   var lastError: String?
+  /// The last error was a 401: the server wants an api token this device lacks or has wrong (Settings fixes it, retrying alone does not).
+  var tokenRejected = false
 
   static let idle = SyncStatus(lastPushAt: nil, pendingChanges: 0, syncing: false, lastError: nil)
 }
