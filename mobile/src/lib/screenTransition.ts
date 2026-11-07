@@ -99,7 +99,14 @@ export function screenOut(node: HTMLElement): TransitionConfig {
   if (nav.direction !== 'pop' || !node.classList.contains('is-top')) return { duration: 0 }
   const from = takeHandoff()
   const duration = remaining(1 - from)
+  // Gone as far as input goes: the leaving screen still covers the one it
+  // reveals for the length of the outro, and a tap on it (a second back, a
+  // link) must reach nothing. `inert` takes it out of hit-testing, focus and
+  // the accessibility tree; the class is for the stylesheet and the swipe.
+  node.classList.add('is-leaving')
+  node.inert = true
   move(node, from ? `translate3d(${from * 100}%, 0, 0)` : currentTransform(node), OFF_RIGHT, duration, { hold: true })
+  nav.left(duration)
   return { duration }
 }
 
@@ -154,6 +161,9 @@ export function edgeSwipe(node: HTMLElement): { destroy: () => void } {
     reset()
     const touch = event.touches[0]
     if (!touch || event.touches.length > 1 || !nav.depth) return
+    // A pop is still playing out: the screen it revealed is not up for a
+    // swipe until the one leaving has gone (a push still settling is — see move_).
+    if (nav.leaving) return
     if (touch.clientX > EDGE) return
     const target = event.target as Element | null
     if (target?.closest('.mobile-hnote-canvas, .mobile-backdrop, .mobile-page-manager')) return

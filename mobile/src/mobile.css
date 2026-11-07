@@ -165,6 +165,8 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 /* The screen underneath rests a third of the way left, as iOS does. */
 .mobile-layer.is-under { transform: translate3d(-30%, 0, 0); }
 .mobile-layer.is-top { box-shadow: -8px 0 24px rgba(0, 0, 0, .45); }
+/* A screen sliding off after a back is only a picture: nothing on it is tappable. */
+.mobile-layer.is-leaving { pointer-events: none; }
 /* While a finger drags, the layers follow it directly. */
 .mobile-stack.is-dragging .mobile-layer.is-top { transform: translate3d(calc(var(--drag) * 100%), 0, 0); }
 .mobile-stack.is-dragging .mobile-layer.is-under { transform: translate3d(calc(-30% + var(--drag) * 30%), 0, 0); }
