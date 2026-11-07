@@ -229,7 +229,7 @@ async function startStatic(native: NativeSide): Promise<{ server: Server; url: s
   return { server, url }
 }
 
-export type CanvasRecord = { mounts: number; unmounts: number; props: Record<string, any>; calls: [string, unknown][] }
+export type CanvasRecord = { mounts: number; unmounts: number; props: Record<string, any>; calls: [string, unknown][]; readyReports: { pageId: string; state: string }[] }
 
 export type App = {
   page: Page
@@ -244,6 +244,10 @@ export type App = {
   canvas: () => Promise<CanvasRecord>
   /** Fire a native canvas event (drawingChanged, activePageChange, …). */
   canvasEmit: (event: string, data: Record<string, unknown>) => Promise<void>
+  /** Stop the stand-in canvas from reporting its page ready by itself (it does so
+   * right after every mount/update with pages, as the native view does once the
+   * drawing/background/media are in) — the load-gate spec reports it by hand. */
+  canvasHoldReady: () => Promise<void>
   close: () => Promise<void>
 }
 
@@ -275,14 +279,23 @@ export async function launch(options: { api?: ApiHandler; dir?: string; apiToken
     const call: Call = (op, args) => (window as unknown as { __ravenNative: Call }).__ravenNative(op, JSON.parse(JSON.stringify(args ?? {})))
     const ops = ['config', 'dbAll', 'dbRun', 'dbBatch', 'dbExec', 'blobHas', 'blobWrite', 'blobRead', 'blobDownload', 'blobUpload', 'blobRemove', 'blobImport', 'blobRename', 'blobCopy', 'tempWrite', 'fileRemove', 'exportPdf', 'share', 'openExternal', 'copyText', 'copyImage', 'writeReport']
     ;(window as any).__RAVEN_NATIVE__ = Object.fromEntries(ops.map((op) => [op, (args: Record<string, unknown>) => call(op, args)]))
-    const record = { mounts: 0, unmounts: 0, props: {} as Record<string, unknown>, calls: [] as [string, unknown][] }
+    const record = { mounts: 0, unmounts: 0, props: {} as Record<string, unknown>, calls: [] as [string, unknown][], readyReports: [] as { pageId: string; state: string }[], holdReady: false }
     const listeners = new Map<string, Set<(data: unknown) => void>>()
     ;(window as any).__canvas = record
     ;(window as any).__canvasEmit = (event: string, data: unknown) => { for (const cb of listeners.get(event) ?? []) cb(data) }
     const log = (name: string, args: unknown) => { record.calls.push([name, JSON.parse(JSON.stringify(args ?? null))]) }
+    // The native view says when the page under the viewport has its drawing,
+    // background and media in; here that is "right after the pages arrive".
+    const reportReady = () => {
+      const pages = record.props.pages as { id: string }[] | undefined
+      if (record.holdReady || !pages?.length) return
+      const report = { pageId: pages[0].id, state: 'ready', ready: true, elapsedMs: 0 }
+      record.readyReports.push({ pageId: report.pageId, state: report.state })
+      setTimeout(() => (window as any).__canvasEmit('readyChanged', report), 0)
+    }
     ;(window as any).__RAVEN_HNOTE_CANVAS__ = {
-      mount: async (o: Record<string, unknown>) => { record.mounts++; record.props = { ...JSON.parse(JSON.stringify(o)), hidden: false }; log('mount', o) },
-      update: async (o: Record<string, unknown>) => { Object.assign(record.props, JSON.parse(JSON.stringify(o))); log('update', o) },
+      mount: async (o: Record<string, unknown>) => { record.mounts++; record.props = { hidden: false, ...JSON.parse(JSON.stringify(o)) }; log('mount', o); reportReady() },
+      update: async (o: Record<string, unknown>) => { Object.assign(record.props, JSON.parse(JSON.stringify(o))); log('update', o); if ('pages' in o) reportReady() },
       unmount: async () => { record.unmounts++; log('unmount', null) },
       exportDrawingToFile: async (o: Record<string, unknown>) => { log('exportDrawingToFile', o); await call('canvas.exportDrawingToFile', o) },
       exportPreviewToFile: async (o: Record<string, unknown>) => { log('exportPreviewToFile', o); await call('canvas.exportPreviewToFile', o) },
@@ -314,6 +327,7 @@ export async function launch(options: { api?: ApiHandler; dir?: string; apiToken
     reload: async () => { await page.reload(); await page.locator('nav[aria-label="raven"]').waitFor() },
     canvas: () => page.evaluate(() => (window as any).__canvas as CanvasRecord),
     canvasEmit: (event, data) => page.evaluate(([e, d]) => (window as any).__canvasEmit(e, d), [event, data] as const),
+    canvasHoldReady: () => page.evaluate(() => { (window as any).__canvas.holdReady = true }),
     close: async () => {
       await context.close()
       for (const db of native.dbs.values()) db.close()

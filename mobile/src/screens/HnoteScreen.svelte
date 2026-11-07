@@ -6,7 +6,7 @@
   // native view slides a window over canvas space as you pan or zoom in any
   // direction), so no page indicator, page manager, pull-to-add or PDF import;
   // "canvas template" beside the title styles that whole canvas.
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
   import { ChevronLeft, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
   import { toast } from '@ui/lib/toast.svelte'
@@ -22,13 +22,14 @@
   import { readString, writeString } from '@ui/lib/storage'
   import { listPages } from '../hnotes/repo'
   import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
-  import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, importPdf, savePageDrawing, setPageTemplate, updateHnote, updatePageImage, useHnote, useHnotePages } from '../hnotes/data.svelte'
+  import { addPageImage, restorePageImages, createPage, deletePage, deletePageImage, hnoteSync, importPdf, savePageDrawing, setPageTemplate, syncLabel, updateHnote, updatePageImage, useHnote, useHnotePages, useSyncStatus } from '../hnotes/data.svelte'
   import { fileToTemp, imageSize, sharePagesAsPdf } from '../hnotes/files'
 
   let { id }: { id: string } = $props()
 
   const hnote = useHnote(() => id)
   const pages = useHnotePages(() => id)
+  const sync = useSyncStatus()
   const canvas = hnoteCanvas()
   const native = twozeroNative()
   let tool = $state<HnoteCanvasTool>('pen')
@@ -76,7 +77,21 @@
     template: p.template ?? 'blank',
     images: p.images.map(({ id, url, x, y, width, height, rotation }) => ({ id, url, x, y, width, height, rotation })),
   })))
-  const hidden = $derived(managing || editingTitle || !!actionSheet.current)
+  // ── load gate ─────────────────────────────────────────────────────────
+  // The native view reports the current page's load state (`readyChanged`):
+  // its PKDrawing applied to a laid-out canvas, the PDF/template background
+  // decoded, every image layer's bitmap in. Until the first "ready" the view
+  // stays hidden (it is mounted hidden) and the host shows "loading…" — so the
+  // page appears in one frame with all its content, never an empty canvas
+  // that strokes and media pop into. Latched: later media edits don't re-gate.
+  let canvasLoadState = $state<'loading' | 'ready' | 'failed'>('loading')
+  let canvasLoaded = $state(false)
+  // A "failed" load is a blob that could not be read: on a first launch that
+  // is a download still in flight, so wait while sync runs (the next pages
+  // push retries); once nothing is syncing, show the page as it is.
+  const canvasShown = $derived(canvasLoaded || (canvasLoadState === 'failed' && sync.isSuccess && !sync.data?.syncing))
+  const loadingDetail = $derived(canvasLoadState === 'failed' || sync.data?.syncing ? syncLabel(sync.data, hnoteSync.failed, hnoteSync.failure) : null)
+  const hidden = $derived(managing || editingTitle || !!actionSheet.current || !canvasShown)
   // The canvas is a native view over the webview, so a web sheet can only be
   // seen if it is hidden — which left a black rectangle behind the sheet.
   // Show the page's own saved preview in its place while that is true.
@@ -105,7 +120,8 @@
     if (!host || !pages.isSuccess || !hnote.isSuccess) return
     if (!mounted) {
       mounted = true
-      canvasReady = canvas.mount(plain({ rect: rect(), ...props, layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
+      // Mounted hidden: nothing of the canvas is visible before its page is loaded (see the load gate).
+      canvasReady = canvas.mount(plain({ rect: rect(), ...props, hidden: untrack(() => hidden), layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
     } else canvasReady = canvasReady.then(() => canvas.update(plain(props)))
     // Ink, template and media must all reach desktop through a fresh composite.
     for (const page of groundPages) {
@@ -129,6 +145,10 @@
     const settled = setTimeout(relayout, SCREEN_MS + 20)
     listeners = [
       canvas.addListener('historyChanged', ({ pageId, canUndo, canRedo }) => { histories = { ...histories, [pageId]: { canUndo, canRedo } } }),
+      canvas.addListener('readyChanged', ({ pageId, state, elapsedMs }) => {
+        canvasLoadState = state
+        if (state === 'ready' && !canvasLoaded) { canvasLoaded = true; console.info(`hnote ${id} page ${pageId} ready ${elapsedMs} ms after open`) }
+      }),
       canvas.addListener('imagesRestored', ({ pageId, images }) => edit(restorePageImages.run(pageId, images))),
       canvas.addListener('drawingChanged', ({ pageId }) => scheduleSave(pageId)),
       canvas.addListener('activePageChange', ({ index }) => activePageChange(index)),
@@ -376,7 +396,7 @@
     </div>
   </div>
   <div bind:this={host} class="mobile-hnote-canvas" data-testid="hnote-canvas">
-    {#if !pages.isSuccess}<p class="mobile-center"><span class="mobile-spinner" aria-hidden="true"></span></p>{/if}
+    {#if !canvasShown}<p class="mobile-hnote-loading" role="status" data-testid="hnote-loading">loading…{#if loadingDetail} · {loadingDetail}{/if}</p>{/if}
     {#if still}<img class="mobile-hnote-still" src={webUrl(still)} alt="" aria-hidden="true" />{/if}
   </div>
 </div>

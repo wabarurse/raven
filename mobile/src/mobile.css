@@ -136,6 +136,8 @@ body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mobile-swatch[aria-pressed=true] { border-color: var(--workspace-accent); }
 .mobile-divider { width: 1px; height: 24px; background: var(--workspace-border); margin: 0 6px; }
 .mobile-hnote-canvas { flex: 1; min-height: 0; position: relative; display: flex; }
+/* The load gate's placeholder: the note area's own colour plus the list's loading wording, no spinner. */
+.mobile-hnote-loading { flex: 1; display: flex; align-items: center; justify-content: center; margin: 0; padding: 24px; text-align: center; font-size: 14px; color: var(--workspace-muted); background: #171717; }
 .mobile-list-header { display: flex; align-items: center; gap: 8px; padding: 10px 16px 6px; flex-shrink: 0; }
 .mobile-list-header h1 { flex: 1; font-size: 17px; font-weight: 600; color: var(--workspace-text); }
 .mobile-pill-button { min-height: 36px; min-width: 60px; padding: 0 12px; border-radius: 8px; background: var(--workspace-hover); color: var(--workspace-text); border: 0; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; }

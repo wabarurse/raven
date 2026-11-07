@@ -142,6 +142,54 @@ test('create a notebook, draw (debounced local save), tools, title, templates, i
   expect(app.errors).toEqual([])
 })
 
+test('load gate: "loading…" and no canvas until the native view reports the page ready; a failed blob read shows the page once nothing is syncing', async () => {
+  app = await launch()
+  const { page } = app
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await app.canvasHoldReady()
+  await newNotebook(page)
+  const [hnote] = hnoteRows<{ id: string }>(app, 'SELECT id FROM hnotes')
+  await expect.poll(async () => (await app.canvas()).props.pages?.length).toBe(1)
+  // The native view is mounted hidden and stays hidden; the host shows the placeholder in the note area's colour.
+  const loading = page.getByTestId('hnote-loading')
+  await expect(loading).toHaveText('loading…')
+  await expect(loading).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+  // No spinner anywhere on the notebook screen (the tab underneath keeps its static sync pill).
+  await expect(page.locator('.mobile-hnote .mobile-spinner')).toHaveCount(0)
+  let canvas = await app.canvas()
+  expect(canvas.calls.find(([name]) => name === 'mount')?.[1]).toMatchObject({ hidden: true })
+  expect(canvas.calls.filter(([name, args]) => name === 'update' && (args as { hidden?: boolean }).hidden === false)).toEqual([])
+  expect(canvas.props.hidden).toBe(true)
+  const [first] = pages(hnote.id)
+  // Still loading → still gated.
+  await app.canvasEmit('readyChanged', { pageId: first.id, state: 'loading', ready: false, elapsedMs: 10 })
+  await page.waitForTimeout(50)
+  expect((await app.canvas()).props.hidden).toBe(true)
+  await expect(loading).toBeVisible()
+  // Ready → the placeholder goes and the view is shown, in that order of the same update.
+  await app.canvasEmit('readyChanged', { pageId: first.id, state: 'ready', ready: true, elapsedMs: 42 })
+  await expect(loading).toHaveCount(0)
+  await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
+  expect(app.logs.some((line) => line.includes(`page ${first.id} ready 42 ms after open`))).toBe(true)
+  // Latched: a later load report (an image being added) never re-gates an open notebook.
+  await app.canvasEmit('readyChanged', { pageId: first.id, state: 'loading', ready: false, elapsedMs: 900 })
+  await page.waitForTimeout(50)
+  expect((await app.canvas()).props.hidden).toBe(false)
+  await expect(loading).toHaveCount(0)
+  await page.getByRole('button', { name: 'back to handwritten notes' }).click()
+  await expect.poll(async () => (await app.canvas()).unmounts).toBe(1)
+
+  // A blob that cannot be read (first-launch download still missing) with no
+  // sync in flight: nothing more will arrive, so the page is shown as it is.
+  await page.getByRole('button', { name: 'new hnote (1)', exact: true }).click()
+  await expect.poll(async () => (await app.canvas()).mounts).toBe(2)
+  await expect(loading).toHaveText('loading…')
+  await app.canvasEmit('readyChanged', { pageId: first.id, state: 'failed', ready: false, elapsedMs: 5 })
+  await expect(loading).toHaveCount(0)
+  await expect.poll(async () => (await app.canvas()).props.hidden).toBe(false)
+  expect(app.errors).toEqual([])
+})
+
 test('cancelling export restores controls while old export files clean up independently', async () => {
   app = await launch()
   const { page } = app

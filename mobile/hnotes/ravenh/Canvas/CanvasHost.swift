@@ -8,8 +8,26 @@ import UIKit
 /// untouched, so the Freeform-style canvas being built on
 /// fix-hnote-infinite-freeform drops in by replacing those files.
 @MainActor
-final class HnoteCanvasController {
+final class HnoteCanvasController: ObservableObject {
   let ground: TwozeroHnoteGroundView
+
+  // MARK: - Load gate
+
+  /// The ground view's report on the page under the viewport (the only page
+  /// of an infinite note): "loading" while its PKDrawing, background or any
+  /// image layer is still being read/decoded or the page has no bounds yet,
+  /// "ready" once all of it is applied and laid out, "failed" when a blob could
+  /// not be read and nothing else is in flight (the next `setPages` retries).
+  @Published private(set) var loadState = "loading"
+  /// Latched true on the first "ready" (or by `showDespiteFailedLoad`): the
+  /// notebook screen shows the canvas only once this is true, and never hides
+  /// it again — a later media edit must not bring the placeholder back.
+  @Published private(set) var isReady = false
+  /// A second line under "loading…" (the sync status while a blob is still
+  /// downloading on a first launch); the notebook model sets it.
+  @Published var loadingDetail: String?
+  var onLoadStateChanged: ((_ state: String) -> Void)?
+  var onReady: ((_ elapsedMs: Int) -> Void)?
 
   var onDrawingChanged: ((_ pageId: String) -> Void)?
   var onHistoryChanged: ((_ pageId: String, _ canUndo: Bool, _ canRedo: Bool) -> Void)?
@@ -65,6 +83,24 @@ final class HnoteCanvasController {
       let n = { (key: String) in (p[key] as? NSNumber)?.doubleValue ?? 0 }
       self?.onPasteImage?(p["pageId"] as? String ?? "", p["path"] as? String ?? "", n("aspectRatio"), n("x"), n("y"))
     }
+    ground.onReadyChanged.handler = { [weak self] p in
+      guard let self else { return }
+      let state = p["state"] as? String ?? "loading"
+      self.loadState = state
+      if state == "ready", !self.isReady {
+        self.isReady = true
+        self.onReady?(p["elapsedMs"] as? Int ?? 0)
+      }
+      self.onLoadStateChanged?(state)
+    }
+  }
+
+  /// Opens the gate on a "failed" page: nothing is syncing, so the missing
+  /// blob is not about to arrive and the page is shown as it is (the canvas
+  /// keeps retrying on the next pages push, as before).
+  func showDespiteFailedLoad() {
+    guard !isReady, loadState == "failed" else { return }
+    isReady = true
   }
 
   // MARK: - Props
@@ -168,9 +204,39 @@ enum CanvasTool: String, CaseIterable, Identifiable {
   }
 }
 
-/// Hosts the controller's ground view in SwiftUI. The view is created once per
-/// controller and simply re-attached on body updates.
-struct HnoteCanvasView: UIViewRepresentable {
+/// Hosts the controller's ground view in SwiftUI, behind the load gate: until
+/// the controller is `isReady` the note area shows raven's own placeholder
+/// (the `.mobile-hnote` colour and the list's "loading…" wording, no spinner)
+/// over the still-laying-out canvas, then swaps in one frame — the page never
+/// appears empty with strokes and media popping in afterwards. The ground view
+/// is created once per controller and simply re-attached on body updates; it
+/// stays in the hierarchy underneath the placeholder so its pages get bounds
+/// (PencilKit only renders a drawing into a laid-out canvas).
+struct HnoteCanvasView: View {
+  @ObservedObject var controller: HnoteCanvasController
+
+  var body: some View {
+    ZStack {
+      GroundViewHost(controller: controller)
+        .opacity(controller.isReady ? 1 : 0)
+        .accessibilityHidden(!controller.isReady)
+      if !controller.isReady {
+        VStack(spacing: 6) {
+          Text("loading…").font(Type.empty)
+          if let detail = controller.loadingDetail { Text(detail).font(Type.sync) }
+        }
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.canvas)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hnote-loading")
+      }
+    }
+    .animation(nil, value: controller.isReady)
+  }
+}
+
+private struct GroundViewHost: UIViewRepresentable {
   let controller: HnoteCanvasController
 
   func makeUIView(context: Context) -> TwozeroHnoteGroundView { controller.ground }

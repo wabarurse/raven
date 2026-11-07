@@ -25,6 +25,20 @@ final class CanvasTests: XCTestCase {
     XCTAssertGreaterThan(checks.count, 5)
   }
 
+  /// "I can zoom in and pan but I can't zoom out and pan in the same way":
+  /// both layouts at 0.6× must pan in all four directions by the expected amount.
+  func testZoomedOutCanvasPansInAllFourDirections() async throws {
+    // Caught here rather than rethrown: Xcode 26's XCTest reports an error thrown
+    // out of an async test as an opaque "InvalidTransition", hiding the check name.
+    let checks: [String]
+    do { checks = try await TwozeroHnoteGroundView.zoomOutPanSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
+    for layout in ["pages", "infinite"] {
+      for direction in ["right", "left", "down", "up"] {
+        XCTAssertTrue(checks.contains { $0.hasPrefix(layout) && $0.contains("pan \(direction) stays") }, "\(layout) pans \(direction): \(checks)")
+      }
+    }
+  }
+
   /// Review follow-up on #85: an eraser or lasso pan must defer the window
   /// slide the same way a PencilKit stroke does.
   func testEraserAndLassoPansDeferTheWindowSlide() throws {

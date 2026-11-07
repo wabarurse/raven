@@ -43,8 +43,9 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       do {
         let ink = try HnotePageView.coreSelfTest(in: host)
         let motion = try await TwozeroHnoteGroundView.motionSelfTest(in: host)
+        let zoomOutPan = try await TwozeroHnoteGroundView.zoomOutPanSelfTest(in: host)
         let sharing = try await TwozeroNativePlugin.shareCleanupSelfTest()
-        call.resolve(["checks": ink + motion + sharing])
+        call.resolve(["checks": ink + motion + zoomOutPan + sharing])
       } catch { call.reject(error.localizedDescription) }
     }
     #else
@@ -136,6 +137,9 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       (view.onSelectionScreenshot, "selectionScreenshot"),
       (view.onImageDeleteRequested, "imageDeleteRequested"),
       (view.onPasteImage, "pasteImage"),
+      // The load gate: HnoteScreen keeps the view `hidden` (mounted that way)
+      // and its "loading…" placeholder up until this says the current page is ready.
+      (view.onReadyChanged, "readyChanged"),
     ]
     for (dispatcher, event) in forward {
       dispatcher.handler = { [weak self] payload in self?.notifyListeners(event, data: payload) }

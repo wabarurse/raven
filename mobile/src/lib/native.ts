@@ -82,12 +82,17 @@ export type CanvasEvents = {
   selectionScreenshot: { pageId: string; path: string }
   imageDeleteRequested: { pageId: string; imageId: string }
   pasteImage: { pageId: string; path: string; aspectRatio: number; x: number; y: number }
+  /** The page under the viewport (the only page of an infinite note) and whether its
+   * drawing, background and media are decoded and laid out. `failed`: a blob could not
+   * be read and nothing else is loading (the next `pages` push retries). */
+  readyChanged: { pageId: string; state: 'loading' | 'ready' | 'failed'; ready: boolean; elapsedMs: number }
 }
 
 export interface HnoteCanvasPlugin {
   testCore(): Promise<{ checks: string[] }>
-  /** Create the native canvas over the webview at `rect` (CSS px from the viewport's top-left). */
-  mount(options: { rect: CanvasRect } & CanvasProps): Promise<void>
+  /** Create the native canvas over the webview at `rect` (CSS px from the viewport's top-left).
+   * Mount with `hidden: true` to keep it invisible until `readyChanged` reports the page loaded. */
+  mount(options: { rect: CanvasRect; hidden?: boolean } & CanvasProps): Promise<void>
   update(options: CanvasProps & { rect?: CanvasRect; hidden?: boolean }): Promise<void>
   unmount(): Promise<void>
   exportDrawingToFile(options: { pageId: string; path: string }): Promise<void>
