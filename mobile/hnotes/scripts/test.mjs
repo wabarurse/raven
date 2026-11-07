@@ -4,14 +4,16 @@
 //
 //   node mobile/hnotes/scripts/test.mjs            unit + UI tests
 //   node mobile/hnotes/scripts/test.mjs unit       store / sync / canvas tests only (fast)
-//   node mobile/hnotes/scripts/test.mjs ui         the simulator smoke test only
+//   node mobile/hnotes/scripts/test.mjs ui         the simulator UI tests only (smoke + gesture matrix)
+//   node mobile/hnotes/scripts/test.mjs matrix     the gesture regression matrix only (GestureMatrixTests)
 //   node mobile/hnotes/scripts/test.mjs build      just build the app (unsigned)
 //
 // RAVEN_SIMULATOR picks the device (name or UDID; default: the first available
 // iPhone). No server is contacted: the unit tests talk to an in-process
-// URLProtocol mock and the UI test pins RAVEN_TEST_API_URL to a closed port.
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+// URLProtocol mock and the UI tests pin RAVEN_TEST_API_URL to a closed port.
+// RAVEN_IOS_VIDEO=<file.mp4> records the simulator screen through the UI tests.
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -56,7 +58,27 @@ function build(device) {
 
 function test(device, targets) {
   const only = targets.flatMap((t) => ['-only-testing:' + t])
-  xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], /Test Case .* (passed|failed)|error:|Executed \d+ tests|\*\* TEST/)
+  xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], /Test Case .* (passed|failed)|error:|GESTURE_MATRIX|Executed \d+ tests|\*\* TEST/)
+}
+
+/// `xcrun simctl io recordVideo` for the duration of `run` (RAVEN_IOS_VIDEO).
+async function recording(device, run) {
+  const file = process.env.RAVEN_IOS_VIDEO
+  if (!file) return run()
+  mkdirSync(dirname(resolve(file)), { recursive: true })
+  const recorder = spawn('xcrun', ['simctl', 'io', device.udid, 'recordVideo', '--codec', 'h264', '--force', file], { stdio: ['ignore', 'ignore', 'inherit'] })
+  let exited = false
+  const exit = new Promise((r) => recorder.on('exit', () => { exited = true; r() }))
+  // SIGINT lets simctl finalise the file; also on the way out through `process.exit` (a failed step).
+  const stop = () => { if (!exited) recorder.kill('SIGINT') }
+  process.once('exit', stop)
+  await new Promise((r) => setTimeout(r, 1500))
+  if (exited) { console.error('video recording did not start (is another recording running on this simulator?)'); process.exit(1) }
+  try { return await run() } finally {
+    stop()
+    await exit
+    console.log(`video: ${file}`)
+  }
 }
 
 const command = process.argv[2] ?? 'all'
@@ -66,8 +88,8 @@ if (!booted) sh('xcrun', ['simctl', 'boot', device.udid])
 try {
   build(device)
   if (command === 'build') process.exit(0)
-  const targets = command === 'unit' ? ['ravenhTests'] : command === 'ui' ? ['ravenhUITests'] : ['ravenhTests', 'ravenhUITests']
-  test(device, targets)
+  const targets = command === 'unit' ? ['ravenhTests'] : command === 'ui' ? ['ravenhUITests'] : command === 'matrix' ? ['ravenhUITests/GestureMatrixTests'] : ['ravenhTests', 'ravenhUITests']
+  await recording(device, async () => test(device, targets))
   console.log(`RAVENH TESTS PASSED on ${device.name} (${targets.join(', ')})`)
 } finally {
   if (!booted) sh('xcrun', ['simctl', 'shutdown', device.udid])

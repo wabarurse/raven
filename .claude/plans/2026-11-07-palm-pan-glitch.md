@@ -1,7 +1,7 @@
 ---
 id: fix-ravenh-palm-pan-glitch
 date: 2026-11-07
-status: implemented
+status: superseded # by 2026-11-07-pencilkit-gesture-coordination.md (the radius / timing heuristics broke zoom + pan on device)
 builds_on: [feat-ravenh-app, fix-hnote-infinite-freeform]
 ---
 

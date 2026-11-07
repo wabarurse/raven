@@ -20,8 +20,8 @@ private class PencilOnlyPanGestureRecognizer: UIPanGestureRecognizer {
 /// (`UIPencilInteraction.prefersPencilOnlyDrawing`) is off. The first Pencil
 /// touch or hover flips the app to `.pencilOnly` for good (persisted), so a
 /// palm resting on the glass never becomes a stroke — the iPad case, where one
-/// finger pans. An iPhone or a Pencil-less iPad keeps finger drawing with a
-/// two-finger pan (`TwozeroHnoteGroundView.panTouchCount(for:)`).
+/// finger pans. An iPhone or a Pencil-less iPad keeps PencilKit's own model:
+/// one finger draws, two fingers pan / pinch (`TwozeroHnoteGroundView.panTouchCount(for:)`).
 enum HnotePencilPresence {
   static let seenKey = "hnote.pencilSeen"
   /// Swappable so the self-test never touches the app's real defaults.
@@ -50,10 +50,12 @@ enum HnotePencilPresence {
 
 /// Opt-in gesture diagnostics: launch the app with `-RAVENH_GESTURE_LOG 1`
 /// (either app; the argument lands in `UserDefaults`) or `RAVENH_GESTURE_LOG=1`
-/// in the environment, and every pan / pinch begin and end, every blocked one,
-/// every stroke begin / end and the touches on the glass at that moment
-/// (type and contact radius) go to the console as `HNOTE_GESTURE …` lines —
-/// what to send back if the canvas still moves while writing.
+/// in the environment, and every touch begin / end with its `UITouch.type`
+/// (pencil / direct / pointer), every pan / pinch begin and end, every refused
+/// one and every stroke begin / end go to the console as `HNOTE_GESTURE …`
+/// lines, each with PencilKit's drawing-recognizer state, the drawing policy
+/// and whether a stroke is in progress — what to send back if the canvas
+/// still moves while writing. No contact radii: nothing here reads them.
 enum HnoteGestureLog {
   static let enabled: Bool =
     UserDefaults.standard.bool(forKey: "RAVENH_GESTURE_LOG")
@@ -310,6 +312,41 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// What the canvas does with a finger right now (test readout).
   var drawingPolicy: PKCanvasViewDrawingPolicy { canvasView.drawingPolicy }
+
+  /// PencilKit's own stroke recognizer for this page. While the page is in the
+  /// document the ground view's pan and pinch require it to fail (answered to
+  /// UIKit per attempt, `TwozeroHnoteGroundView.isLiveDrawingRecognizer`), so
+  /// the document never moves while PencilKit is recognising a stroke.
+  var drawingGestureRecognizer: UIGestureRecognizer { canvasView.drawingGestureRecognizer }
+
+  /// Strokes on the canvas right now (UI-test readout).
+  var strokeCount: Int { canvasView.drawing.strokes.count }
+
+  /// UI-test hook: plays PencilKit's "the Pencil is down" (`canvasViewDidBeginUsingTool`)
+  /// for `seconds`, then its lift — the simulator has no Pencil, so this is
+  /// how the gesture matrix checks that fingers cannot move the document
+  /// mid-stroke and can again the moment it ends. Same delegate path a real
+  /// stroke takes, with no ink.
+  func holdStrokeForTest(seconds: TimeInterval) {
+    canvasViewDidBeginUsingTool(canvasView)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+      guard let self else { return }
+      self.canvasViewDidEndUsingTool(self.canvasView)
+    }
+  }
+
+  /// A recognizer state by name, for the gesture log and readouts.
+  static func describe(_ state: UIGestureRecognizer.State) -> String {
+    switch state {
+    case .possible: return "possible"
+    case .began: return "began"
+    case .changed: return "changed"
+    case .ended: return "ended"
+    case .cancelled: return "cancelled"
+    case .failed: return "failed"
+    @unknown default: return "unknown(\(state.rawValue))"
+    }
+  }
 
   /// Ends a custom-gesture interaction and runs the window slide the ground
   /// view may have deferred while it was in progress.

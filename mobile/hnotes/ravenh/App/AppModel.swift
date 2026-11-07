@@ -19,12 +19,26 @@ enum AppConfig {
     return value?.isEmpty == false ? value : nil
   }
 
-  /// `-RAVENH_UI_TEST 1`: exposes the "test ink" toolbar button the simulator
-  /// smoke test taps (PencilKit ignores finger input on the canvas).
-  static var isUITest: Bool { UserDefaults.standard.bool(forKey: "RAVENH_UI_TEST") }
+  /// `-RAVENH_UI_TEST 1`: exposes the "test ink" / "hold stroke" toolbar
+  /// buttons and the `gesture-readout` label the simulator smoke test and the
+  /// gesture matrix use (PencilKit ignores finger input on the canvas). Debug
+  /// builds only (`scripts/test.mjs` builds Debug); never in a Release build.
+  static var isUITest: Bool {
+    #if DEBUG
+    UserDefaults.standard.bool(forKey: "RAVENH_UI_TEST")
+    #else
+    false
+    #endif
+  }
 
-  /// `-RAVENH_RESET 1`: wipe Documents/ at launch so a test starts empty.
-  static var resetAtLaunch: Bool { UserDefaults.standard.bool(forKey: "RAVENH_RESET") }
+  /// `-RAVENH_RESET 1`: wipe Documents/ at launch so a test starts empty (Debug only).
+  static var resetAtLaunch: Bool {
+    #if DEBUG
+    UserDefaults.standard.bool(forKey: "RAVENH_RESET")
+    #else
+    false
+    #endif
+  }
 
   /// True inside the XCTest host process (the unit-test bundle is injected
   /// into the running app). The host app then never talks to a server: the

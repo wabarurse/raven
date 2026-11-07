@@ -172,6 +172,10 @@ final class HnoteCanvasController: ObservableObject {
   }
 
   func currentContentSize() -> CGSize { ground.currentContentSize() }
+  /// UI-test readout (`TwozeroHnoteGroundView.gestureReadout`).
+  func gestureReadout() -> String { ground.gestureReadout() }
+  /// UI-test hook (`TwozeroHnoteGroundView.holdTestStroke`).
+  func holdTestStroke(seconds: TimeInterval) { ground.holdTestStroke(seconds: seconds) }
 
   // MARK: - Infinite canvas viewport
 

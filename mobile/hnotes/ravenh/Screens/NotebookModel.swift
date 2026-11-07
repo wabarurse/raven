@@ -349,6 +349,10 @@ final class NotebookModel: ObservableObject {
     try? await canvas.drawStroke(pageId: pageId, points: points)
   }
 
+  /// UI-test hook: hold PencilKit's stroke state on the active page for four
+  /// seconds (the simulator has no Pencil), see `HnotePageView.holdStrokeForTest`.
+  func holdTestStroke() { canvas.holdTestStroke(seconds: 4) }
+
   /// UI-test hook: pan an infinite canvas far enough that the test ink is off screen.
   func panTestViewportAway() async {
     guard infinite else { return }
@@ -364,7 +368,15 @@ final class NotebookModel: ObservableObject {
     let seen = canvas.contentIsVisible.map { $0 ? "content visible" : "content off screen" } ?? "no content"
     return String(format: "viewport %.0f,%.0f x%.2f — %@", viewport.centerX, viewport.centerY, viewport.zoom, seen)
   }
-  func refreshViewportReadout() { viewportReadout = viewportDescription }
+  func refreshViewportReadout() {
+    viewportReadout = viewportDescription
+    gestureReadout = canvas.gestureReadout()
+  }
+
+  /// UI-test hook (`ravenhUITests/GestureMatrixTests`): the ground view's
+  /// `key=value` readout of offset, zoom, content size, page count, the active
+  /// page's stroke count and centring, and PencilKit's gesture state.
+  @Published var gestureReadout = ""
 }
 
 struct ShareItem: Identifiable {

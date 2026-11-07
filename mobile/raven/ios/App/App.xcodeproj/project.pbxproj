@@ -25,9 +25,24 @@
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		D6FC95B7FEED223AD5CEC6A3 /* TwozeroHnoteGroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210C3C5BECB701374543689D /* TwozeroHnoteGroundView.swift */; };
 		E97C4991AA50BA1269F351E6 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00314D54E232369BF3478D43 /* SQLiteDatabase.swift */; };
+		7A11E57A0000000000000006 /* GestureMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E57A0000000000000004 /* GestureMatrixTests.swift */; };
+		7A11E57A0000000000000007 /* MultiTouch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E57A0000000000000005 /* MultiTouch.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		7A11E57A000000000000000B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = raven;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		7A11E57A0000000000000002 /* ravenUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ravenUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A11E57A0000000000000004 /* GestureMatrixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GestureMatrixTests.swift; sourceTree = "<group>"; };
+		7A11E57A0000000000000005 /* MultiTouch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiTouch.swift; sourceTree = "<group>"; };
 		00314D54E232369BF3478D43 /* SQLiteDatabase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SQLiteDatabase.swift; sourceTree = "<group>"; };
 		0ED225C32284C788F3C60713 /* HnotePageView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HnotePageView.swift; sourceTree = "<group>"; };
 		1E9C6F1FCE0BD2A55D10FF38 /* icon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = icon.icon; path = ../../../../../desktop/src-tauri/icons/icon.icon; sourceTree = "<group>"; };
@@ -56,6 +71,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A11E57A0000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -90,6 +112,7 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				7A11E57A0000000000000003 /* ravenUITests */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -98,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* raven.app */,
+				7A11E57A0000000000000002 /* ravenUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -120,6 +144,15 @@
 				1E9C6F1FCE0BD2A55D10FF38 /* icon.icon */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		7A11E57A0000000000000003 /* ravenUITests */ = {
+			isa = PBXGroup;
+			children = (
+				7A11E57A0000000000000004 /* GestureMatrixTests.swift */,
+				7A11E57A0000000000000005 /* MultiTouch.swift */,
+			);
+			path = ravenUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -145,6 +178,24 @@
 			productReference = 504EC3041FED79650016851F /* raven.app */;
 			productType = "com.apple.product-type.application";
 		};
+		7A11E57A0000000000000001 /* ravenUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A11E57A000000000000000F /* Build configuration list for PBXNativeTarget "ravenUITests" */;
+			buildPhases = (
+				7A11E57A0000000000000008 /* Sources */,
+				7A11E57A0000000000000009 /* Frameworks */,
+				7A11E57A000000000000000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A11E57A000000000000000C /* PBXTargetDependency */,
+			);
+			name = ravenUITests;
+			productName = ravenUITests;
+			productReference = 7A11E57A0000000000000002 /* ravenUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -158,6 +209,10 @@
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
 						ProvisioningStyle = Automatic;
+					};
+					7A11E57A0000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 504EC3031FED79650016851F;
 					};
 				};
 			};
@@ -178,6 +233,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* raven */,
+				7A11E57A0000000000000001 /* ravenUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -194,6 +250,13 @@
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
 				755369C30A72225E4BB67AD0 /* icon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A11E57A000000000000000A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -217,7 +280,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A11E57A0000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A11E57A0000000000000006 /* GestureMatrixTests.swift in Sources */,
+				7A11E57A0000000000000007 /* MultiTouch.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7A11E57A000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 504EC3031FED79650016851F /* raven */;
+			targetProxy = 7A11E57A000000000000000B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -394,6 +474,52 @@
 			};
 			name = Release;
 		};
+		7A11E57A000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TCDF2YFL4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wabarurse.twozero2.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = raven;
+			};
+			name = Debug;
+		};
+		7A11E57A000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TCDF2YFL4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wabarurse.twozero2.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = raven;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -411,6 +537,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A11E57A000000000000000F /* Build configuration list for PBXNativeTarget "ravenUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A11E57A000000000000000D /* Debug */,
+				7A11E57A000000000000000E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

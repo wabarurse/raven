@@ -39,8 +39,8 @@ npm run test:rust                               # cargo test in desktop/src-taur
 npm run test:e2e                                # tauri build --debug, then Playwright WebKit drives the BUILT frontend over desktop/e2e/harness.ts and the real binary (--self-test / --print-pdf). Bar: all green — a skip is NOT a pass.
 npm run check:mobile                            # mobile: svelte-check 0/0 + vitest (hnotes store/sync on node:sqlite).
 npm run test:e2e:mobile                         # vite build, then Playwright WebKit at a phone viewport over mobile/raven/e2e/harness.ts.
-npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test.
-npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit + UI smoke tests. Bar: green; no server contacted.
+npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test, then the XCUITest gesture matrix (ios/App/ravenUITests).
+npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
@@ -168,8 +168,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Checks (from `mobile/raven/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:
-  SQLite, blobs, PDF, PencilKit). Root shortcuts: `npm run check:mobile`, `npm run test:e2e:mobile`,
-  `npm run test:ios`.
+  SQLite, blobs, PDF, PencilKit, then the XCUITest gesture matrix in `ios/App/ravenUITests`;
+  `node scripts/ios.mjs self-test|ui-test|test`). Root shortcuts: `npm run check:mobile`,
+  `npm run test:e2e:mobile`, `npm run test:ios`.
 
 ## ravenh (native SwiftUI handwritten notes, `mobile/hnotes/`)
 - The second iOS app (decision 2026-11-06: hnotes go fully native, notes stay Svelte; phase 2 removes
@@ -199,22 +200,40 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
   argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
   "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs.
-  `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every canvas pan/pinch begin/end/blocked and stroke
-  begin/end as `HNOTE_GESTURE …` lines with the touches on the glass (the palm-rejection diagnostics).
+  `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every touch begin/end with its `UITouch.type`, every
+  canvas pan/pinch begin/end/refused, stroke begin/end, zoom bake and window placement as
+  `HNOTE_GESTURE …` lines, each with PencilKit's drawing-recognizer state and the drawing policy.
 - Canvas gestures (shared files): with a Pencil the canvas is `.pencilOnly` (`HnotePencilPresence`:
   the system "Only Draw with Apple Pencil" switch, or any Pencil ever seen — persisted) and ONE finger
-  pans / pulls to add a page; without one (`.anyInput`: iPhone, Pencil-less iPad) a finger inks and
-  the pan takes two (`TwozeroHnoteGroundView.panTouchCount(for:)`). Palm protection is the pencil
-  guard, not the finger count: no pan/pinch/zoom bake/window slide/settle ever runs while a stroke
-  is in progress, and a palm never begins one — `HnoteTouchObserver` classes a direct touch as a
-  palm when it is down during a stroke, lands within 150 ms of a Pencil touch (before or after) or
-  while the Pencil is down, or reads `majorRadius` ≥ 32pt (a fingertip is 10–20) — until it lifts
-  (`HnoteCanvasScrollView.gestureRecognizerShouldBegin`).
-- Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui` or `build` as
-  the argument; `RAVEN_SIMULATOR` picks the device). `ravenhTests` = store (migrations, self-heal,
-  repo), sync against an in-process `URLProtocol` mock (`TestStack.swift`), save queue, and the
-  canvas's own self-tests; `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch →
-  notebook persists, and settings shows the pinned server + failed sync. Never a production request.
+  pans / pulls to add a page; without one (`.anyInput`: iPhone, Pencil-less iPad) PencilKit's own
+  model applies — one finger inks, two fingers pan / pinch through the outer scroll view
+  (`TwozeroHnoteGroundView.panTouchCount(for:)`). Palm protection is PencilKit's own arbitration,
+  never a guess at the touch: the ground scroll view's pan and pinch require every live page's
+  `PKCanvasView.drawingGestureRecognizer` to fail — answered to UIKit per attempt by
+  `HnoteCanvasScrollView.gestureRecognizer(_:shouldRequireFailureOf:)` from the live page set
+  (`isLiveDrawingRecognizer`), never a static `require(toFail:)`, which is permanent and would retain
+  every deleted page's canvas — and are refused while PencilKit reports a stroke in progress
+  (`HnoteCanvasScrollView.strokeActive` ← `canvasViewDidBeginUsingTool` / eraser / lasso); a stroke
+  beginning mid-gesture stops the pan/pinch/deceleration/settle, and the zoom bake, settle and
+  window slide wait for the Pencil to lift. No contact radii, no landing-time windows (the #97
+  heuristics broke zoom + pan on device and are gone). Any change here must keep
+  `ravenhUITests/GestureMatrixTests` and `mobile/raven/ios/App/ravenUITests/GestureMatrixTests`
+  (the same matrix through the web UI; pencil-only paged + infinite, and the `.anyInput` case: one
+  finger inks, two pan, pinch zooms) green — both run in the test scripts below. The UI-test hooks
+  (`-RAVENH_UI_TEST`, `-RAVENH_RESET`, the Capacitor `-RAVEN_TEST_API_URL`) exist in Debug builds
+  only; both test scripts build Debug.
+- Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui`, `matrix` or
+  `build` as the argument; `RAVEN_SIMULATOR` picks the device; `RAVEN_IOS_VIDEO=<file.mp4>` records
+  the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process
+  `URLProtocol` mock (`TestStack.swift`), save queue, and the canvas's own self-tests;
+  `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → notebook persists, and
+  settings shows the pinned server + failed sync; `ravenhUITests/GestureMatrixTests` = real
+  multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
+  notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,
+  pinch→pan and pan→pinch in one gesture, pull-to-add, #95 centring, nothing moves while the
+  "hold stroke" hook plays PencilKit's stroke-in-progress, and the test-ink hook lands after every
+  step — all read through the `gesture-readout` label (`TwozeroHnoteGroundView.gestureReadout`).
+  Never a production request.
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
@@ -236,7 +255,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   be driven from both `desktop/e2e` and `mobile/raven/e2e`.
 - **E2E (mobile)**: `mobile/raven/e2e/*.spec.ts` over `mobile/raven/e2e/harness.ts` (same idea, phone viewport,
   native plugins stood in). Anything that needs the real PencilKit/SQLite plugins goes in the app's
-  native self-test (`npm run test:ios`).
+  native self-test (`npm run test:ios`); real touches on the PencilKit canvas go in the XCUITest
+  target `mobile/raven/ios/App/ravenUITests` (`node scripts/ios.mjs ui-test`; `-RAVENH_UI_TEST 1`
+  makes `HnoteCanvasPlugin` lay the test-ink / hold-stroke / `gesture-readout` strip over the canvas,
+  `-RAVEN_TEST_API_URL` pins the API).
 - **Backend**: Go `_test.go` next to the package; `go test ./...`.
 
 <!-- parallels-score

@@ -35,6 +35,22 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
   /// The placeholder's rect in CSS px (= points), relative to the webview's viewport.
   private var rect = CGRect.zero
 
+  /// `-RAVENH_UI_TEST 1` (the XCUITest gesture matrix, `ios/App/ravenUITests`):
+  /// a native strip over the top of the canvas with the "test ink" and "hold
+  /// stroke" hooks and the `gesture-readout` label — the same hooks ravenh's
+  /// notebook screen shows under the flag, since XCUITest cannot see inside
+  /// PencilKit and the web toolbar cannot reach the native view's state.
+  /// Debug builds only (`scripts/ios.mjs` builds `-configuration Debug` for
+  /// the self-test and the matrix); a Release build has no strip to switch on.
+  #if DEBUG
+  static var isUITest: Bool { UserDefaults.standard.bool(forKey: "RAVENH_UI_TEST") }
+  private var uiTestBar: UIStackView?
+  private var uiTestReadout: UILabel?
+  private var uiTestTimer: Timer?
+  #else
+  static var isUITest: Bool { false }
+  #endif
+
   @objc func testCore(_ call: CAPPluginCall) {
     #if DEBUG
     guard ProcessInfo.processInfo.arguments.contains("--raven-self-test") else { call.reject("Self-test only"); return }
@@ -64,13 +80,89 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
         return
       }
       let view = TwozeroHnoteGroundView()
+      // Named for XCUITest (the web placeholder's `data-testid` does not reach it).
+      view.accessibilityIdentifier = "hnote-canvas"
       self.wire(view)
       container.addSubview(view)
       self.ground = view
       self.apply(call, to: view)
+      #if DEBUG
+      if Self.isUITest { self.installUITestBar(in: container) }
+      #endif
       call.resolve()
     }
   }
+
+  #if DEBUG
+  private func installUITestBar(in container: UIView) {
+    uiTestBar?.removeFromSuperview()
+    uiTestTimer?.invalidate()
+    func button(_ title: String, _ identifier: String, _ action: Selector) -> UIButton {
+      let b = UIButton(type: .system)
+      b.setTitle(title, for: .normal)
+      b.titleLabel?.font = .systemFont(ofSize: 12)
+      b.accessibilityIdentifier = identifier
+      b.addTarget(self, action: action, for: .touchUpInside)
+      b.setContentHuggingPriority(.required, for: .horizontal)
+      return b
+    }
+    let readout = UILabel()
+    readout.font = .systemFont(ofSize: 9)
+    readout.textColor = .darkGray
+    readout.lineBreakMode = .byTruncatingTail
+    readout.accessibilityIdentifier = "gesture-readout"
+    let bar = UIStackView(arrangedSubviews: [
+      button("test ink", "test-ink-button", #selector(uiTestInk)),
+      button("hold stroke", "test-hold-stroke-button", #selector(uiTestHoldStroke)),
+      readout,
+    ])
+    bar.axis = .horizontal
+    bar.spacing = 8
+    bar.alignment = .center
+    bar.backgroundColor = UIColor.white.withAlphaComponent(0.9)
+    bar.isLayoutMarginsRelativeArrangement = true
+    bar.layoutMargins = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+    container.addSubview(bar)
+    uiTestBar = bar
+    uiTestReadout = readout
+    // `.common` modes: keeps refreshing while a drag or deceleration is tracking
+    // (a default-mode timer pauses then and the matrix would read stale values).
+    let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      self.uiTestReadout?.text = self.ground?.gestureReadout()
+      self.uiTestReadout?.accessibilityLabel = self.uiTestReadout?.text
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    uiTestTimer = timer
+    if let view = ground { layout(view) }
+  }
+
+  @objc private func uiTestInk() {
+    ground?.drawTestStroke(promise: Promise(resolve: { _ in }, reject: { _, _ in }))
+  }
+
+  @objc private func uiTestHoldStroke() {
+    ground?.holdTestStroke(seconds: 4)
+  }
+
+  private func removeUITestBar() {
+    uiTestBar?.removeFromSuperview()
+    uiTestBar = nil
+    uiTestTimer?.invalidate()
+    uiTestTimer = nil
+  }
+
+  /// The strip follows the canvas's frame and visibility.
+  private func layoutUITestBar(over view: UIView) {
+    guard let bar = uiTestBar else { return }
+    bar.frame = CGRect(x: view.frame.minX, y: view.frame.minY, width: view.frame.width, height: 32)
+    bar.isHidden = view.isHidden
+    view.superview?.bringSubviewToFront(bar)
+  }
+  #else
+  private func removeUITestBar() {}
+  private func layoutUITestBar(over view: UIView) {}
+  #endif
 
   @objc func update(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
@@ -84,6 +176,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     DispatchQueue.main.async {
       self.ground?.removeFromSuperview()
       self.ground = nil
+      self.removeUITestBar()
       call.resolve()
     }
   }
@@ -119,6 +212,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       width: rect.width,
       height: rect.height
     )
+    layoutUITestBar(over: view)
   }
 
   private func number(_ value: Any?) -> CGFloat {
