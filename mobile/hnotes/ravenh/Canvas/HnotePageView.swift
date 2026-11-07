@@ -420,7 +420,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Sets the procedural page template and the page's base fill color. The
   /// value is (pattern) × (fill): "blank" / "grid" / "lined" on white, "dark"
   /// (blank) or any "-dark" suffix ("grid-dark") on a dark page — pick a light
-  /// pen to write on those. Mirrors `mobile/src/hnotes/constants.ts`.
+  /// pen to write on those. Mirrors `mobile/raven/src/hnotes/constants.ts`.
   func setTemplate(_ template: String) {
     let t = template.isEmpty ? "blank" : template
     guard t != currentTemplate else { return }

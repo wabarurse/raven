@@ -1,5 +1,5 @@
 // Attachments end to end: paste/upload, cached originals, the PDF reader,
-// stable renames and offline export (the phone has its own spec in mobile/e2e).
+// stable renames and offline export (the phone has its own spec in mobile/raven/e2e).
 import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

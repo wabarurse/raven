@@ -9,7 +9,7 @@ import (
 	"github.com/wabarurse/raven/internal/shared"
 )
 
-// Sync protocol (single-writer, push-only — the client is mobile/src/hnotes/sync.ts):
+// Sync protocol (single-writer, push-only — the clients are mobile/raven/src/hnotes/sync.ts and ravenh's SyncClient.swift):
 // the device uploads dirty blobs first via the PUT blob endpoints (raw bytes,
 // no DB writes), then commits one manifest here. Blobs-first means an
 // interrupted sync leaves only orphaned MinIO objects at deterministic keys —

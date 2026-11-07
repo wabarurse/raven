@@ -5,7 +5,7 @@ import SwiftUI
 /// Where the app's data lives and which server it mirrors to. Everything is
 /// resolvable without a UI so tests can build the same stack in a temp dir.
 enum AppConfig {
-  /// Production API (mobile/vite.config.ts PROD_API_URL).
+  /// Production API (mobile/raven/vite.config.ts PROD_API_URL).
   static let defaultServerUrl = "https://twozero-api.wq0x2e82a.com"
   static let serverUrlKey = "ravenh.serverUrl"
 

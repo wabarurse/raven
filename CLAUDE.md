@@ -1,7 +1,7 @@
 # raven — agent brief
 
-Self-hosted personal platform: Go API (`backend/`), Svelte + Tauri desktop (`desktop/`), Svelte +
-Capacitor iOS app (`mobile/`), the native SwiftUI handwritten-notes iOS app "ravenh"
+Self-hosted personal platform: Go API (`backend/`), Svelte + Tauri desktop (`desktop/`), the Svelte +
+Capacitor iOS notes app "raven" (`mobile/raven/`), the native SwiftUI handwritten-notes iOS app "ravenh"
 (`mobile/hnotes/`), the Svelte UI the first two render (`shared/ui/`), and the
 framework-free engines every app shares (`shared/notesEngine`, `shared/graph`). Shared e2e
 fixtures and matrices live in `tests/`, root helper scripts in `scripts/`.
@@ -20,12 +20,12 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
   `testApiBaseUrl` to their fake API (desktop's fails a spec on any request leaving loopback), and
   the desktop self-test spec passes `RAVEN_TEST_API_URL` — keep that when adding a test that boots the app.
 - A git worktree has no `node_modules`. `make link-deps` / `npm run link:deps` (both run
-  `scripts/link-deps.mjs`) symlink the main checkout's `desktop/` and `mobile/` node_modules,
+  `scripts/link-deps.mjs`) symlink the main checkout's `desktop/` and `mobile/raven/` node_modules,
   plus a root `node_modules` → `desktop/`'s so specs under `tests/` resolve `@playwright/test`;
   dirs that already have their own are skipped. The root `typecheck`, `test`, `check`, `test:e2e`,
   `build`, `check:mobile` and `test:e2e:mobile` scripts run it themselves via npm `pre*` hooks.
   Do not `npm install` per worktree (a worktree needs it only until the main checkout has its own
-  `desktop/node_modules` / `mobile/node_modules`).
+  `desktop/node_modules` / `mobile/raven/node_modules`).
 - `AGENTS.md` is a symlink to this file — `make link-agents` (or `npm run link:agents`) repairs it;
   `git ls-files -s AGENTS.md` must show mode `120000`.
 - Never commit `.parallels/` (runner state; root `.gitignore` covers it).
@@ -38,14 +38,14 @@ npm test                                        # desktop vitest (jsdom): deskto
 npm run test:rust                               # cargo test in desktop/src-tauri (SQLite, blobs, deep links, PDF, headless). Bar: green.
 npm run test:e2e                                # tauri build --debug, then Playwright WebKit drives the BUILT frontend over desktop/e2e/harness.ts and the real binary (--self-test / --print-pdf). Bar: all green — a skip is NOT a pass.
 npm run check:mobile                            # mobile: svelte-check 0/0 + vitest (hnotes store/sync on node:sqlite).
-npm run test:e2e:mobile                         # vite build, then Playwright WebKit at a phone viewport over mobile/e2e/harness.ts.
+npm run test:e2e:mobile                         # vite build, then Playwright WebKit at a phone viewport over mobile/raven/e2e/harness.ts.
 npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test.
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit + UI smoke tests. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
 `npm run check` = typecheck + test + test:rust. Each app's `package.json` has the same scripts
-for running them from `desktop/` or `mobile/` directly.
+for running them from `desktop/` or `mobile/raven/` directly.
 - Deployable containers are only proven by running them. Every compose file is a complete project
   on its own (the local file `extends` the prod one) and all of them publish EPHEMERAL host ports by
   default (`BACKEND_*_PORT` / `DEV_*_PORT`, default 0), so they can run side by side with `make dev`,
@@ -76,7 +76,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   build's server unless `RAVEN_TEST_API_URL` pins a loopback one), so a self-test run must not
   steal the user's screen or focus.
 - Mobile's headless proxy is `npm run test:e2e:mobile` (Playwright WebKit at a phone viewport over
-  `mobile/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the simulator and runs its
+  `mobile/raven/e2e/harness.ts`); `npm run test:ios` builds the real iOS app for the simulator and runs its
   native self-test there (see "Mobile" below).
 
 ## Invariants (break these and review/build fails)
@@ -86,7 +86,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   DOM-only by design; it reaches Tauri/Capacitor only through that `Bridge`.
 - Every external package `shared/` imports resolves through the alias list in `shared/ui/vite.ts`
   (`uiAliases` / `PINNED_PACKAGES` / `DEDUPE`, used by both apps' `vite.config.ts` and
-  `vitest.config.ts`) **and** the `paths` maps in `desktop/tsconfig.json` and `mobile/tsconfig.json`
+  `vitest.config.ts`) **and** the `paths` maps in `desktop/tsconfig.json` and `mobile/raven/tsconfig.json`
   (same list, three places) — add a package to all three, pinned to the same version in both apps'
   `package.json`, or shared code breaks in one of them.
 - Notes are local-first: never call the HTTP API for notes from UI code; go through the shared data
@@ -134,7 +134,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   runtime), `src/styles` (`global.css` tokens + Tailwind theme, `workspace.css`, `notes.css`,
   `refine.css`, `workspace-extras.css`) with `src/ui.css` as the entry each app's `app.css` imports
   after `@import 'tailwindcss'`. Tailwind scans `shared/ui/src` plus each app's `src`.
-- Each app supplies a `Bridge` (`desktop/src/lib/tauriBridge.ts`, `mobile/src/lib/capacitorBridge.ts`)
+- Each app supplies a `Bridge` (`desktop/src/lib/tauriBridge.ts`, `mobile/raven/src/lib/capacitorBridge.ts`)
   and its own shell. Mobile-only hooks: `app.navigator` (screen-stack navigation),
   `configureHnoteSource` (local handwritten notes), `NotesList layout="full"`, `NoteEditor folding={false}`.
 - `shared/ui/vite.ts` is the one alias list both apps' `vite.config.ts`/`vitest.config.ts` use; each
@@ -143,7 +143,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `react` / `react/jsx-runtime` aliases point at an inert stub (`src/lib/stubs/react.ts`) because
   strata-editor bundles a React wrapper we never render. Unit tests run in desktop's vitest.
 
-## Mobile (Svelte + Capacitor, `mobile/`)
+## Mobile (Svelte + Capacitor, `mobile/raven/`)
 - Core features only (simplified after the 2026-09-19 iPhone review): two tabs (Notes =
   shared explorer, Handwritten), a note screen (back, reading toggle, 6-button formatting bar,
   one 5-item actions sheet), the attachment screen, PencilKit notebooks with the page manager,
@@ -160,7 +160,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   icon.icon`, referenced by the Xcode project (`ios/App/App.xcodeproj`). `VITE_API_URL` (default
   prod, localhost under `VITE_IS_DEV=true`; `shared/ui/src/lib/apiUrl.ts`) and `VITE_IS_DEV` are
   baked in at build.
-- Checks (from `mobile/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
+- Checks (from `mobile/raven/`): `npm run typecheck` (svelte-check 0/0) · `npm test` (vitest, node:sqlite)
   · `npm run test:e2e` (build + Playwright WebKit, 390×844, native plugins stood in by the harness)
   · `npm run test:ios` (build, `cap sync`, simulator build, then the app's `--raven-self-test`:
   SQLite, blobs, PDF, PencilKit). Root shortcuts: `npm run check:mobile`, `npm run test:e2e:mobile`,
@@ -168,17 +168,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 
 ## ravenh (native SwiftUI handwritten notes, `mobile/hnotes/`)
 - The second iOS app (decision 2026-11-06: hnotes go fully native, notes stay Svelte; phase 2 removes
-  the Handwritten tab from the Capacitor app and renames `mobile/` → `mobile/notes`). Plan:
+  the Handwritten tab from the Capacitor app; its directory rename landed as `mobile/` → `mobile/raven/`
+  on 2026-11-07). Plan:
   `.claude/plans/2026-11-06-ravenh-app.md`. Open `mobile/hnotes/ravenh.xcodeproj`, scheme `ravenh`,
   ⌘R on an iPad/iPhone (iOS 17+). Bundle id `com.twozero.ravenh`, display name "ravenh", lowercase
   chrome, icon = `desktop/src-tauri/icons/icon.icon` (referenced by the project; compiled by Xcode's
   asset catalog, `ASSETCATALOG_COMPILER_APPICON_NAME=icon`). No third-party dependencies; no web view.
 - Layout: `ravenh/App` (`RavenhApp`, `AppModel` — server URL/sync status/foreground push, `AppConfig`
-  launch flags, `PageSaveQueue` = port of `mobile/src/hnotes/saveQueue.ts`), `ravenh/Store` (raw
+  launch flags, `PageSaveQueue` = port of `mobile/raven/src/hnotes/saveQueue.ts`), `ravenh/Store` (raw
   `sqlite3` wrapper, `Schema.swift` = port of `store.ts` MIGRATIONS v1–v5 + `SCHEMA_REPAIRS` self-heal,
   `HnoteRepo` = `repo.ts`, `Blobs` = `files.ts` under `Documents/hnotes/<hnote>/<page>/…` mirroring the
   server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
-  bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/ios/App/App/Hnote/` as of #85,
+  bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/raven/ios/App/App/Hnote/` as of #85,
   Freeform infinite canvas included, plus `CanvasHost` = `HnoteCanvasPlugin` minus Capacitor and
   `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (list + create sheet, notebook, page
   manager, settings), `ravenh/UI` (the raven look: `Theme` = the workspace.css/mobile.css tokens and
@@ -199,13 +200,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   canvas's own self-tests; `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch →
   notebook persists, and settings shows the pinned server + failed sync. Never a production request.
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
-  and writes PNGs for side-by-sides against the Capacitor app's `mobile/e2e/ref-shots.mts`.
+  and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,
   `shared/notesEngine/src` or `shared/graph/src` — `desktop/vitest.config.ts` runs all four (jsdom;
   `desktop/vitest.setup.ts` stubs the layout APIs CodeMirror needs). Mobile-only modules
-  (`mobile/src`) run in `mobile/vitest.config.ts`. Drive a real `EditorView`; see
+  (`mobile/raven/src`) run in `mobile/raven/vitest.config.ts`. Drive a real `EditorView`; see
   `shared/notesEngine/src/taskListShortcut.test.ts` for the pattern (mount, dispatch a keydown,
   assert `state.doc`, assert rendered widgets). A pure `StateCommand` can also be exercised on a
   bare `EditorState` with a capturing `dispatch` — `listIndentExtension.test.ts` does both.
@@ -216,8 +217,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   makes; the harness records `openExternal`, `contextMenu` and clipboard writes so a spec can
   assert on them. Tag test content with a unique token. Invert an assertion once to prove the spec
   can fail. Behaviour both apps share can go in `tests/` (`tableNavigation.ts` is the pattern) and
-  be driven from both `desktop/e2e` and `mobile/e2e`.
-- **E2E (mobile)**: `mobile/e2e/*.spec.ts` over `mobile/e2e/harness.ts` (same idea, phone viewport,
+  be driven from both `desktop/e2e` and `mobile/raven/e2e`.
+- **E2E (mobile)**: `mobile/raven/e2e/*.spec.ts` over `mobile/raven/e2e/harness.ts` (same idea, phone viewport,
   native plugins stood in). Anything that needs the real PencilKit/SQLite plugins goes in the app's
   native self-test (`npm run test:ios`).
 - **Backend**: Go `_test.go` next to the package; `go test ./...`.
@@ -232,7 +233,7 @@ go: cd backend && go vet ./... && go test ./...
 docker: B="docker compose -p raven-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p raven-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:
   - shared engines import no platform or framework module (native access only through injected adapters / the shared/ui Bridge)
-  - a new external import in shared/ is aliased in shared/ui/vite.ts (uiAliases/PINNED_PACKAGES), desktop/tsconfig.json and mobile/tsconfig.json
+  - a new external import in shared/ is aliased in shared/ui/vite.ts (uiAliases/PINNED_PACKAGES), desktop/tsconfig.json and mobile/raven/tsconfig.json
   - AGENTS.md is a symlink (git mode 120000) to CLAUDE.md
   - no .env committed or created in the checkout
 -->

@@ -1,11 +1,11 @@
 // The UI's only door to the native side. Each app supplies an implementation
 // of this contract — the desktop over Tauri `invoke` (desktop/src/lib/
-// tauriBridge.ts), mobile over Capacitor plugins (mobile/src/lib/
+// tauriBridge.ts), mobile over Capacitor plugins (mobile/raven/src/lib/
 // capacitorBridge.ts) — and registers it once at startup with initBridge().
 //
 // Browser-driven tests replace the whole bridge before the app boots by
 // defining `window.__RAVEN_BRIDGE__` (see desktop/e2e/harness.ts and
-// mobile/e2e/harness.ts).
+// mobile/raven/e2e/harness.ts).
 
 import type { RefineModel } from '@notes-engine/refine'
 

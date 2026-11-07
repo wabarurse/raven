@@ -6,9 +6,9 @@ import { resolve } from 'path'
 // The screens and data layer are shared/ui (the same components the desktop
 // app renders); its resolution rules pin every package it imports to THIS app's
 // node_modules. See shared/ui/vite.ts.
-import { DEDUPE, uiAliases, uiServeRoots } from '../shared/ui/vite.ts'
+import { DEDUPE, uiAliases, uiServeRoots } from '../../shared/ui/vite.ts'
 // The server a build bakes in — the same rule and prod URL as the desktop.
-import { isLoopbackUrl, loopbackBuildWarning, resolveApiUrl } from '../shared/ui/src/lib/apiUrl.ts'
+import { isLoopbackUrl, loopbackBuildWarning, resolveApiUrl } from '../../shared/ui/src/lib/apiUrl.ts'
 
 export const aliases = [
   { find: /^@mobile\//, replacement: resolve(import.meta.dirname, 'src') + '/' },

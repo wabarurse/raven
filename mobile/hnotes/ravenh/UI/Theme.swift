@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The raven app's design tokens (shared/ui/src/styles/workspace.css +
-/// mobile/src/mobile.css), as the Swift side of the same look. raven is a
+/// mobile/raven/src/mobile.css), as the Swift side of the same look. raven is a
 /// dark-only app (`<meta name="color-scheme" content="dark">`, fixed hex
 /// values with no light variant), so these are the same colours under the
 /// light and the dark system appearance.
