@@ -21,12 +21,23 @@ struct RavenhApp: App {
 
   var body: some Scene {
     WindowGroup {
-      if let openError {
-        ContentUnavailableView("could not open the local store", systemImage: "externaldrive.badge.xmark", description: Text(openError))
-      } else {
-        NotebookListScreen()
-          .environmentObject(model)
+      Group {
+        if let openError {
+          VStack(spacing: 8) {
+            Text("could not open the local store").font(Type.sheetTitle).foregroundStyle(Theme.text)
+            Text(openError).font(Type.empty).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+          }
+          .padding(24)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Theme.bg)
+        } else {
+          NotebookListScreen()
+            .environmentObject(model)
+        }
       }
+      // raven is a dark-only app (color-scheme: dark): the system pieces that
+      // remain — keyboard, pickers, share sheet, alerts — come out dark too.
+      .preferredColorScheme(.dark)
     }
     .onChange(of: scenePhase) { _, phase in
       model.onScenePhase(phase)
