@@ -120,21 +120,44 @@ enum MultiTouch {
 
   /// Two fingers on a diagonal through `centre`, `from` points apart at first
   /// and `to` apart at the end: `to > from` zooms in, `to < from` zooms out.
-  static func pinch(at centre: CGPoint, from: CGFloat, to: CGFloat, duration: TimeInterval = 0.5, settle: TimeInterval = 1.2) {
+  ///
+  /// The fingers first drift together by `lead` (a short two-finger pan, the
+  /// spread unchanged) before they part. Measured on the simulator (iPhone 17
+  /// and iPad Pro clones, Xcode 26): the synthesizer plays a path whose
+  /// centroid does not move in ~0.17 s regardless of `duration` — nine
+  /// touch frames for the whole pinch — so if the app's main thread is busy
+  /// for ~100 ms when the fingers land (it is still settling the previous
+  /// step), UIKit coalesces the early frames into one jump, the pinch
+  /// recognizer begins with its baseline near the final spread, and the same
+  /// path zooms ~1.15× instead of ~1.5× (the iPhone flake in the review of
+  /// #99). A path with centroid motion is played in real time; with the
+  /// lead-in the spread is constant during any such stall and the pinch
+  /// begins when the spread starts to change, so the zoom is the ratio of
+  /// the spreads every run. A real finger's pinch spans 300 ms or more and
+  /// never hits this; the app is not involved.
+  static func pinch(at centre: CGPoint, from: CGFloat, to: CGFloat, lead: CGVector = CGVector(dx: 0, dy: 24), duration: TimeInterval = 0.5, settle: TimeInterval = 1.2) {
     var (a, b) = pinchFingers(at: centre, apart: from)
-    a.move(to: offset(centre, -to / 2), over: duration)
-    b.move(to: offset(centre, to / 2), over: duration)
+    let led = CGPoint(x: centre.x + lead.dx, y: centre.y + lead.dy)
+    a.move(to: offset(led, -from / 2), over: 0.4)
+    b.move(to: offset(led, from / 2), over: 0.4)
+    a.move(to: offset(led, -to / 2), over: duration)
+    b.move(to: offset(led, to / 2), over: duration)
     perform([a, b], settle: settle)
   }
 
   /// A pinch that becomes a two-finger pan without lifting: the fingers go
-  /// from `from` to `to` apart, then both move by `drag`.
+  /// from `from` to `to` apart, then both move by `drag`. (Led in along
+  /// `drag`'s direction by a few points, for the reason `pinch` gives.)
   static func pinchThenDrag(at centre: CGPoint, from: CGFloat, to: CGFloat, drag: CGVector, duration: TimeInterval = 0.5, settle: TimeInterval = 1.2) {
     var (a, b) = pinchFingers(at: centre, apart: from)
-    a.move(to: offset(centre, -to / 2), over: duration)
-    b.move(to: offset(centre, to / 2), over: duration)
-    a.move(to: CGPoint(x: offset(centre, -to / 2).x + drag.dx, y: offset(centre, -to / 2).y + drag.dy), over: duration)
-    b.move(to: CGPoint(x: offset(centre, to / 2).x + drag.dx, y: offset(centre, to / 2).y + drag.dy), over: duration)
+    let length = max(1, hypot(drag.dx, drag.dy))
+    let led = CGPoint(x: centre.x + 24 * drag.dx / length, y: centre.y + 24 * drag.dy / length)
+    a.move(to: offset(led, -from / 2), over: 0.4)
+    b.move(to: offset(led, from / 2), over: 0.4)
+    a.move(to: offset(led, -to / 2), over: duration)
+    b.move(to: offset(led, to / 2), over: duration)
+    a.move(to: CGPoint(x: offset(led, -to / 2).x + drag.dx, y: offset(led, -to / 2).y + drag.dy), over: duration)
+    b.move(to: CGPoint(x: offset(led, to / 2).x + drag.dx, y: offset(led, to / 2).y + drag.dy), over: duration)
     perform([a, b], settle: settle)
   }
 
