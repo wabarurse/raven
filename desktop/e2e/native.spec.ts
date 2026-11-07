@@ -3,7 +3,7 @@
 // opening in the system browser, and the `twozero://connected/google` deep
 // link switching to Settings with a refetched connections list.
 import { expect, test } from '@playwright/test'
-import { closeBrowser, launch, seedNotes, setNoteMode, type App } from './harness'
+import { closeBrowser, GOOGLE_CONSENT_URL, launch, seedNotes, setNoteMode, type App } from './harness'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 const HNOTE = { id: 'hn-native', title: 'Board', previewUrl: null, isPinned: false, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' }
@@ -51,7 +51,7 @@ test('web links and Google Connect open in the system browser', async () => {
 
   await page.getByRole('button', { name: 'settings', exact: true }).click()
   await page.getByRole('button', { name: 'connect', exact: true }).click()
-  await expect.poll(async () => (await native(app)).opened).toEqual(['https://example.com', `${app.api.url}/api/connections/google/start`])
+  await expect.poll(async () => (await native(app)).opened).toEqual(['https://example.com', GOOGLE_CONSENT_URL])
   expect(app.errors).toEqual([])
 })
 

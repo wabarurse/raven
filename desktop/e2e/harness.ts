@@ -34,6 +34,8 @@ export type ApiCall = { method: string; url: string; body: string; authorization
 export type ApiHandler = (req: ApiCall) => unknown | undefined
 export class ApiReject { constructor(readonly status: number, readonly body: unknown = { code: 'UNAUTHORIZED', message: 'api token missing or rejected' }) {} }
 export const reject = (status: number, body?: unknown) => new ApiReject(status, body)
+/** What the fake API hands back for `GET /api/connections/google/start` (asked for as JSON, with the api token); the app opens it. */
+export const GOOGLE_CONSENT_URL = 'https://accounts.google.com/o/oauth2/auth?state=e2e'
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.json': 'application/json', '.mjs': 'text/javascript' }
 
@@ -66,7 +68,8 @@ export async function startApi(api?: ApiHandler): Promise<{ server: Server; url:
       if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return }
       calls.push(call)
       const now = new Date().toISOString()
-      let data = api?.(call)
+      // Like the real server, /health answers outside the /api token guard.
+      let data = url === '/health' ? { status: 'ok' } : api?.(call)
       if (data instanceof ApiReject) {
         res.writeHead(data.status, { 'content-type': 'application/json', ...cors })
         res.end(JSON.stringify(data.body))
@@ -75,6 +78,7 @@ export async function startApi(api?: ApiHandler): Promise<{ server: Server; url:
       if (data === undefined) {
         if (url.startsWith('/api/sync/pull')) data = { serverTime: now, notes: [], files: [] }
         else if (url.startsWith('/api/sync/push')) data = { serverTime: now, applied: { notes: 0, files: 0 } }
+        else if (url === '/api/connections/google/start') data = { url: GOOGLE_CONSENT_URL }
         else if (call.method === 'GET') data = []
         else data = {}
       }

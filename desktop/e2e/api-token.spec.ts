@@ -12,6 +12,11 @@ test.afterEach(async () => { await app?.close() })
 test.afterAll(closeBrowser)
 
 const apiCalls = () => app.api.calls.filter((c) => c.url.startsWith('/api/'))
+// Settings opens on "connections"; the api token sits in the "server" section.
+async function openServerSettings(page: App['page']) {
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await page.getByLabel('settings sections').getByRole('button', { name: 'server', exact: true }).click()
+}
 
 test('a stored api token is sent with every API request', async () => {
   app = await launch({ apiToken: TOKEN })
@@ -19,7 +24,7 @@ test('a stored api token is sent with every API request', async () => {
   await page.getByRole('button', { name: '+ new', exact: true }).waitFor()
   // The startup pull and the connections query (Settings) both carry the header.
   await expect.poll(() => apiCalls().some((c) => c.url.startsWith('/api/sync/pull'))).toBe(true)
-  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await openServerSettings(page)
   await expect(page.getByText('a token is stored on this device')).toBeVisible()
   await expect(page.getByLabel('api token')).toHaveValue(TOKEN)
   await expect.poll(() => apiCalls().some((c) => c.url === '/api/connections')).toBe(true)
@@ -35,7 +40,7 @@ test('without a token nothing is sent and an open server syncs as before', async
   await expect.poll(() => apiCalls().some((c) => c.url.startsWith('/api/sync/pull'))).toBe(true)
   expect(apiCalls().every((c) => c.authorization === undefined)).toBe(true)
   await expect(page.locator('.knowledge-sync [role=status]').first()).toHaveText(/^synced/)
-  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await openServerSettings(page)
   await expect(page.getByText('no token stored on this device')).toBeVisible()
   await expect(page.getByLabel('api token')).toHaveValue('')
   expect(app.errors).toEqual([])
@@ -49,7 +54,7 @@ test('a 401 reads as "api token rejected", and saving the right token in Setting
   const status = page.locator('.knowledge-sync [role=status]').first()
   await expect(status).toHaveText('api token rejected · check settings')
 
-  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await openServerSettings(page)
   await page.getByLabel('api token').fill(TOKEN)
   await page.getByRole('button', { name: 'save token', exact: true }).click()
   await expect(page.getByText('api token saved — it is sent with every sync from now on.')).toBeVisible()

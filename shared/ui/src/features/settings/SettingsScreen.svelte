@@ -10,11 +10,13 @@
   //  - Refine (WAB-248): the Anthropic API key the ✦ Refine button uses —
   //    save, check, remove. Only in apps that refine (desktop).
   import { Link2, Server, Sparkles } from '@lucide/svelte'
+  import { apiFetch, isApiTokenRejected } from '@notes-engine/apiFetch'
   import SyncStatus from '../../components/SyncStatus.svelte'
   import { apiBaseUrl, apiBaseUrlPinned, apiToken, BUILD_API_URL, parseServerUrl, saveApiToken, saveServerUrl } from '../../lib/config'
   import { CONNECT_POLL_TIMEOUT_MS, deleteConnection, useConnections, type ConnectionWait } from '../../lib/data.svelte'
   import { errorMessage } from '../../lib/query.svelte'
   import { refineManager } from '../../lib/refine.svelte'
+  import { toast } from '../../lib/toast.svelte'
   import RefineKeySetting from './RefineKeySetting.svelte'
 
   type Section = 'server' | 'connections' | 'ai'
@@ -35,10 +37,18 @@
     return () => window.clearTimeout(timer)
   })
 
-  function connectGoogle() {
+  async function connectGoogle() {
     wait = { application: 'google', startedAt: Date.now() }
-    // Opens in the system browser (window.open is routed to the OS).
-    window.open(`${apiBaseUrl()}/api/connections/google/start`)
+    // Ask for the consent URL with the api token attached (window.open cannot
+    // send a header), then open it in the system browser (window.open is
+    // routed to the OS).
+    try {
+      const { url } = await apiFetch<{ url: string }>(apiBaseUrl(), '/api/connections/google/start', { headers: { Accept: 'application/json' } })
+      window.open(url)
+    } catch (e) {
+      wait = null
+      toast.error(isApiTokenRejected(e) ? 'api token rejected · check the api token below' : 'could not start google sign-in: ' + (e as Error).message)
+    }
   }
 
   // ── Server ──

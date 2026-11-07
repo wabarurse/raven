@@ -55,7 +55,8 @@ async function startApi(api?: ApiHandler): Promise<{ server: Server; url: string
       if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return }
       calls.push(call)
       const now = new Date().toISOString()
-      let data = await api?.(call)
+      // Like the real server, /health answers outside the /api token guard.
+      let data = url === '/health' ? { status: 'ok' } : await api?.(call)
       if (data instanceof ApiReject) {
         res.writeHead(data.status, { 'content-type': 'application/json', ...cors })
         res.end(JSON.stringify(data.body))

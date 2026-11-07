@@ -5,7 +5,7 @@
 // the native open-url / second-instance plumbing is covered by cargo tests
 // (src-tauri deep_link.rs).
 import { expect, test, type Page } from '@playwright/test'
-import { closeBrowser, launch, type App } from './harness'
+import { closeBrowser, GOOGLE_CONSENT_URL, launch, type App } from './harness'
 
 const GOOGLE_ROW = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -45,8 +45,8 @@ test('Settings flips to Connected by polling after Connect is clicked', async ()
 
   const ROW_APPEARS_AFTER = requestsBeforeConnect + 2
   await page.getByRole('button', { name: 'connect', exact: true }).click()
-  // Connect opens the consent page in the system browser.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __native: { opened: string[] } }).__native.opened)).toEqual([`${app.api.url}/api/connections/google/start`])
+  // Connect fetches the consent URL (with the api token) and opens it in the system browser.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __native: { opened: string[] } }).__native.opened)).toEqual([GOOGLE_CONSENT_URL])
   const googleStatus = page.getByRole('status').filter({ hasText: 'waiting for you to finish signing in' })
   await expect(googleStatus).toBeVisible()
   await expect.poll(connectionRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(ROW_APPEARS_AFTER)
