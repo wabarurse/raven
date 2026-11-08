@@ -20,6 +20,10 @@ struct NotebookScreen: View {
   @State private var exporting = false
   @State private var actionSheet: ActionSheetRequest?
   @State private var penSettings = false
+  @State private var imageInsert = false
+  @State private var gallery = false
+  /// The image tool's recent photos, prefetched as the notebook opens.
+  @StateObject private var photos = RecentPhotosProvider.makeDefault()
   @FocusState private var titleFocused: Bool
 
   /// Back to the library (the notebook's tab stays open).
@@ -72,6 +76,7 @@ struct NotebookScreen: View {
     .fileImporter(isPresented: $importingPdf, allowedContentTypes: [.pdf]) { result in
       if case .success(let url) = result { Task { await model.importPdf(url) } }
     }
+    .photosPicker(isPresented: $gallery, selection: $photo, matching: .images)
     .onChange(of: photo) { _, item in
       guard let item else { return }
       Task {
@@ -85,6 +90,8 @@ struct NotebookScreen: View {
       if phase != .active { model.rememberViewport(); Task { try? await model.flushAll() } }
     }
     .onDisappear { model.leave() }
+    // Thumbnails decoded now, so the image tool opens with them in place.
+    .onAppear { photos.prefetch() }
     .task {
       // UI-test readout of the viewport (XCUITest cannot see inside PencilKit).
       guard AppConfig.isUITest else { return }
@@ -234,12 +241,27 @@ struct NotebookScreen: View {
           ToolButton(disabled: !model.canUndo, label: "undo", action: { model.undo() }) { LucideIcon(name: "undo-2", size: 19) }
           ToolButton(disabled: !model.canRedo, label: "redo", action: { model.redo() }) { LucideIcon(name: "redo-2", size: 19) }
           divider
-          PhotosPicker(selection: $photo, matching: .images) {
-            Text("+ image").font(Type.action).foregroundStyle(Theme.text).padding(.horizontal, 8).frame(minHeight: 44)
-          }
-          .buttonStyle(.raven)
-          .ravenDisabled(model.activePageId == nil)
-          .accessibilityLabel("add image")
+          HnoteAction("+ image") { imageInsert = true }
+            .ravenDisabled(model.activePageId == nil)
+            .accessibilityLabel("add image")
+            .accessibilityIdentifier("add-image-button")
+            .popover(isPresented: $imageInsert, arrowEdge: .top) {
+              ImageInsertView(
+                photos: photos,
+                insert: { recent in
+                  imageInsert = false
+                  Task {
+                    if let data = await photos.imageData(for: recent) { await model.addImage(data: data) }
+                    else { model.toast = "add image failed — could not read this photo." }
+                  }
+                },
+                openGallery: {
+                  imageInsert = false
+                  // After the popover is gone: one presentation at a time.
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { gallery = true }
+                })
+              .presentationCompactAdaptation(.popover)
+            }
           if !model.infinite {
             HnoteAction("+ pdf") { importingPdf = true }.accessibilityLabel("import pdf")
           }
