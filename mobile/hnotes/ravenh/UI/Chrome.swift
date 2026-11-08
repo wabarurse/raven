@@ -273,8 +273,8 @@ struct Spinner: View {
   var body: some View {
     Circle()
       .trim(from: 0.25, to: 1)
-      .stroke(Color(hex: "#525252"), style: StrokeStyle(lineWidth: 2, lineCap: .butt))
-      .overlay(Circle().trim(from: 0, to: 0.25).stroke(Color(hex: "#d4d4d4"), lineWidth: 2))
+      .stroke(Theme.grab, style: StrokeStyle(lineWidth: 2, lineCap: .butt))
+      .overlay(Circle().trim(from: 0, to: 0.25).stroke(Theme.text, lineWidth: 2))
       .frame(width: 16, height: 16)
       .rotationEffect(.degrees(turning ? 360 : 0))
       .onAppear { withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { turning = true } }
@@ -461,7 +461,7 @@ struct AnchoredMenu: View {
         .frame(width: width)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusMenu))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusMenu).strokeBorder(Theme.border))
-        .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
+        .shadow(color: Theme.shadow, radius: 12, y: 8)
         .offset(x: x, y: y)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu")
@@ -572,7 +572,7 @@ struct TemplateBackground: View {
 
   var body: some View {
     ZStack {
-      (isDark ? Theme.pageDark : Color.white)
+      (isDark ? Theme.pageDark : Theme.pageLight)
       if isGrid || isLined {
         Canvas { context, size in
           let line = isDark ? Theme.gridDark : Theme.gridLight
