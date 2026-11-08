@@ -19,7 +19,9 @@ struct NotebookScreen: View {
   @State private var importingPdf = false
   @State private var exporting = false
   @State private var actionSheet: ActionSheetRequest?
-  @State private var penSettings = false
+  @State private var colorSettings = false
+  @State private var widthSettings = false
+  @State private var nibSettings = false
   @State private var imageInsert = false
   @State private var gallery = false
   /// The image tool's recent photos, prefetched as the notebook opens.
@@ -197,18 +199,27 @@ struct NotebookScreen: View {
             }
           }
           ForEach(CanvasTool.allCases) { tool in
-            ToolButton(pressed: model.tool == tool, label: tool.rawValue, action: { model.tool = tool }) {
+            ToolButton(pressed: model.tool == tool, label: tool.rawValue, action: {
+              // Tapping the pen in hand again opens its nib popover.
+              if tool == .pen && model.tool == .pen { nibSettings = true } else { model.tool = tool }
+            }) {
               LucideIcon(name: tool.lucide, size: 19)
+            }
+            .popover(isPresented: tool == .pen ? $nibSettings : .constant(false), arrowEdge: .top) {
+              PenNibSettingsView(model: model)
+                .presentationCompactAdaptation(.popover)
             }
           }
           divider
           // GoodNotes-style: the colour swatches and the width presets are
-          // separate rows; the pen in hand is the selected colour × width.
-          // Tapping the selected colour again opens the popover to edit it.
+          // separate rows, each with its own popover button (colour: swatches +
+          // wheel; width: the three presets + slider). The pen in hand is the
+          // selected colour × width. Tapping the selected colour / width again
+          // opens that row's popover.
           ForEach(model.colors.colors) { preset in
             let selected = model.colors.selectedID == preset.id
             Button {
-              if selected && model.tool == .pen { penSettings = true } else { model.selectColor(preset) }
+              if selected && model.tool == .pen { colorSettings = true } else { model.selectColor(preset) }
             } label: {
               ColorSwatch(hex: preset.hex, selected: selected && model.tool == .pen)
                 .padding(.horizontal, 1)
@@ -224,10 +235,27 @@ struct NotebookScreen: View {
               }
             }
           }
+          // The colour popover: swatches + wheel.
+          ToolButton(pressed: colorSettings, label: "colours", action: { colorSettings = true }) {
+            ZStack {
+              Circle().strokeBorder(
+                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { Color(hue: $0, saturation: 0.7, brightness: 1) }, center: .center),
+                lineWidth: 3)
+                .frame(width: 26, height: 26)
+              Circle().fill(Color(hex: model.color)).frame(width: 16, height: 16)
+            }
+          }
+          .accessibilityIdentifier("color-settings")
+          .popover(isPresented: $colorSettings, arrowEdge: .top) {
+            ColorSettingsView(model: model)
+              .presentationCompactAdaptation(.popover)
+          }
           divider
           ForEach(model.widths.widths) { preset in
             let selected = model.widths.selectedID == preset.id
-            Button { model.selectWidth(preset) } label: {
+            Button {
+              if selected && model.tool == .pen { widthSettings = true } else { model.selectWidth(preset) }
+            } label: {
               WidthSwatch(width: preset.width, selected: selected && model.tool == .pen, size: 28)
                 .padding(.horizontal, 2)
                 .frame(height: 40)
@@ -237,19 +265,13 @@ struct NotebookScreen: View {
             .accessibilityIdentifier("width-preset")
             .accessibilityAddTraits(selected ? .isSelected : [])
           }
-          // The pen popover: nib, colour wheel, width slider.
-          ToolButton(pressed: penSettings, label: "pen settings", action: { penSettings = true }) {
-            ZStack {
-              Circle().strokeBorder(
-                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { Color(hue: $0, saturation: 0.7, brightness: 1) }, center: .center),
-                lineWidth: 3)
-                .frame(width: 26, height: 26)
-              Circle().fill(Color(hex: model.color)).frame(width: 16, height: 16)
-            }
+          // The width popover: only widths (the three presets + slider).
+          ToolButton(pressed: widthSettings, label: "stroke width", action: { widthSettings = true }) {
+            Image(systemName: "lineweight").font(.system(size: 18, weight: .medium))
           }
-          .accessibilityIdentifier("pen-settings")
-          .popover(isPresented: $penSettings, arrowEdge: .top) {
-            PenSettingsView(model: model)
+          .accessibilityIdentifier("width-settings")
+          .popover(isPresented: $widthSettings, arrowEdge: .top) {
+            WidthSettingsView(model: model)
               .presentationCompactAdaptation(.popover)
           }
           Spacer(minLength: 0)

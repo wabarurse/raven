@@ -1,123 +1,82 @@
 import SwiftUI
 import UIKit
 
-/// The pen popover off the toolbar's pen-settings button, GoodNotes-style:
-/// colours and widths are separate rows. Nib; the colour swatches (pick, add,
-/// remove) with a colour wheel + brightness slider + the system picker that
-/// recolour the selected swatch; the width presets of the nib's set, the
-/// slider resizing the selected one, with a live stroke preview. Every change
-/// applies to the pen in hand immediately.
-struct PenSettingsView: View {
+/// The toolbar's two pen popovers (round 4: colour and width are separate
+/// controls, each with its own popover, nothing combined), plus the pen
+/// tool's own nib popover. Every change applies to the pen in hand immediately.
+/// Neither popover scrolls: each is laid out at its content's height, which
+/// fits any iPad (and an iPhone in portrait) under the tool bar.
+
+/// The colour popover (toolbar "colour" button): the colour swatches (pick,
+/// add, remove) and the wheel + brightness + system picker that recolour the
+/// selected swatch.
+struct ColorSettingsView: View {
   @ObservedObject var model: NotebookModel
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 14) {
-        Picker("nib", selection: $model.nib) {
-          ForEach(PenNib.allCases, id: \.self) { nib in Text(nib.shortLabel).tag(nib) }
-        }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("pen-nib")
-
-        section("colours")
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
-          ForEach(model.colors.colors) { preset in
-            ZStack(alignment: .topTrailing) {
-              Button { model.selectColor(preset) } label: {
-                ColorSwatch(hex: preset.hex, selected: model.colors.selectedID == preset.id, size: 28)
-                  .frame(width: 42, height: 42)
-              }
-              .buttonStyle(.raven)
-              .accessibilityLabel(preset.displayName)
-              .accessibilityIdentifier("color-option")
-              .accessibilityAddTraits(model.colors.selectedID == preset.id ? .isSelected : [])
-              if model.colors.canRemove {
-                Button { model.removeColor(preset) } label: {
-                  Image(systemName: "xmark.circle.fill").font(.system(size: 13))
-                    .foregroundStyle(Theme.muted, Theme.hover)
-                }
-                .buttonStyle(.raven)
-                .accessibilityLabel("remove colour \(preset.displayName)")
-              }
-            }
-          }
-          Button { model.addColor() } label: {
-            Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
-              .foregroundStyle(Theme.accent)
-              .frame(width: 34, height: 34)
-              .overlay(Circle().strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
-              .frame(width: 42, height: 42)
-          }
-          .buttonStyle(.raven)
-          .ravenDisabled(model.colors.isFull)
-          .accessibilityLabel("add colour")
-          .accessibilityIdentifier("add-color")
-        }
-
-        ColorWheel(hex: colorBinding)
-          .frame(width: 200, height: 200)
-          .frame(maxWidth: .infinity)
-
-        labelled("brightness") {
-          Slider(value: brightness, in: 0...1)
-            .tint(Theme.accent)
-            .accessibilityIdentifier("pen-brightness")
-        }
-
-        HStack {
-          ColorPicker("more colours", selection: systemColor, supportsOpacity: false)
-            .font(Type.action).foregroundStyle(Theme.text)
-          Text(model.color).font(Type.count).foregroundStyle(Theme.muted)
-            .accessibilityIdentifier("pen-color-hex")
-        }
-
-        Rectangle().fill(Theme.border).frame(height: 1)
-        section(model.nib == .highlighter ? "highlighter widths" : "widths")
-        HStack(spacing: 8) {
-          ForEach(model.widths.widths) { preset in
-            let selected = model.widths.selectedID == preset.id
-            Button { model.selectWidth(preset) } label: {
-              WidthSwatch(width: preset.width, selected: selected)
-                .frame(maxWidth: .infinity).frame(height: 40)
+    VStack(alignment: .leading, spacing: 12) {
+      PenPopoverSection(title: "colours")
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
+        ForEach(model.colors.colors) { preset in
+          ZStack(alignment: .topTrailing) {
+            Button { model.selectColor(preset) } label: {
+              ColorSwatch(hex: preset.hex, selected: model.colors.selectedID == preset.id, size: 28)
+                .frame(width: 42, height: 42)
             }
             .buttonStyle(.raven)
             .accessibilityLabel(preset.displayName)
-            .accessibilityIdentifier("width-option")
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("color-option")
+            .accessibilityAddTraits(model.colors.selectedID == preset.id ? .isSelected : [])
+            if model.colors.canRemove {
+              Button { model.removeColor(preset) } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+                  .foregroundStyle(Theme.muted, Theme.hover)
+              }
+              .buttonStyle(.raven)
+              .accessibilityLabel("remove colour \(preset.displayName)")
+            }
           }
         }
-        labelled("width \(String(format: "%.1f", model.strokeWidth)) pt") {
-          Slider(value: widthBinding, in: WidthPresetStore.widthRange, step: 0.5)
-            .tint(Theme.accent)
-            .accessibilityLabel("stroke width")
-            .accessibilityIdentifier("pen-width")
+        Button { model.addColor() } label: {
+          Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.accent)
+            .frame(width: 34, height: 34)
+            .overlay(Circle().strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
+            .frame(width: 42, height: 42)
         }
-        StrokePreview(pen: model.currentPen).frame(height: 34)
+        .buttonStyle(.raven)
+        .ravenDisabled(model.colors.isFull)
+        .accessibilityLabel("add colour")
+        .accessibilityIdentifier("add-color")
       }
-      .padding(16)
+
+      ColorWheel(hex: colorBinding)
+        .frame(width: 180, height: 180)
+        .frame(maxWidth: .infinity)
+
+      PenPopoverLabelled(title: "brightness") {
+        Slider(value: brightness, in: 0...1)
+          .tint(Theme.accent)
+          .accessibilityIdentifier("pen-brightness")
+      }
+
+      HStack {
+        ColorPicker("more colours", selection: systemColor, supportsOpacity: false)
+          .font(Type.action).foregroundStyle(Theme.text)
+        Text(model.color).font(Type.count).foregroundStyle(Theme.muted)
+          .accessibilityIdentifier("pen-color-hex")
+      }
     }
+    .padding(16)
     .frame(width: 300)
-    .frame(minHeight: 520, maxHeight: 660)
+    .fixedSize(horizontal: false, vertical: true)
     .background(Theme.panel)
-  }
-
-  private func section(_ title: String) -> some View {
-    Text(title).font(Type.pill).foregroundStyle(Theme.text)
-  }
-
-  private func labelled<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(Type.action).foregroundStyle(Theme.muted)
-      content()
-    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("color-popover")
   }
 
   private var colorBinding: Binding<String> {
     Binding(get: { model.color }, set: { model.editColor($0) })
-  }
-
-  private var widthBinding: Binding<Double> {
-    Binding(get: { model.strokeWidth }, set: { model.editWidth($0) })
   }
 
   private var brightness: Binding<Double> {
@@ -134,6 +93,87 @@ struct PenSettingsView: View {
     Binding(
       get: { Color(hex: model.color) },
       set: { model.editColor(UIColor($0).hexString) })
+  }
+}
+
+/// The width popover (toolbar "width" button): only widths — the nib's three
+/// width presets and the slider that resizes the selected one, with a live
+/// stroke preview.
+struct WidthSettingsView: View {
+  @ObservedObject var model: NotebookModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      PenPopoverSection(title: model.nib == .highlighter ? "highlighter widths" : "widths")
+      HStack(spacing: 8) {
+        ForEach(model.widths.widths) { preset in
+          let selected = model.widths.selectedID == preset.id
+          Button { model.selectWidth(preset) } label: {
+            WidthSwatch(width: preset.width, selected: selected)
+              .frame(maxWidth: .infinity).frame(height: 40)
+          }
+          .buttonStyle(.raven)
+          .accessibilityLabel(preset.displayName)
+          .accessibilityIdentifier("width-option")
+          .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+      }
+      PenPopoverLabelled(title: "width \(String(format: "%.1f", model.strokeWidth)) pt") {
+        Slider(value: widthBinding, in: WidthPresetStore.widthRange, step: 0.5)
+          .tint(Theme.accent)
+          .accessibilityLabel("stroke width")
+          .accessibilityIdentifier("pen-width")
+      }
+      StrokePreview(pen: model.currentPen).frame(height: 34)
+    }
+    .padding(16)
+    .frame(width: 280)
+    .fixedSize(horizontal: false, vertical: true)
+    .background(Theme.panel)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("width-popover")
+  }
+
+  private var widthBinding: Binding<Double> {
+    Binding(get: { model.strokeWidth }, set: { model.editWidth($0) })
+  }
+}
+
+/// The pen tool's own popover (tap the selected pen tool again): the nib.
+/// The highlighter has its own width set, which the width popover follows.
+struct PenNibSettingsView: View {
+  @ObservedObject var model: NotebookModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      PenPopoverSection(title: "pen")
+      Picker("nib", selection: $model.nib) {
+        ForEach(PenNib.allCases, id: \.self) { nib in Text(nib.shortLabel).tag(nib) }
+      }
+      .pickerStyle(.segmented)
+      .accessibilityIdentifier("pen-nib")
+      StrokePreview(pen: model.currentPen).frame(height: 34)
+    }
+    .padding(16)
+    .frame(width: 280)
+    .fixedSize(horizontal: false, vertical: true)
+    .background(Theme.panel)
+  }
+}
+
+private struct PenPopoverSection: View {
+  let title: String
+  var body: some View { Text(title).font(Type.pill).foregroundStyle(Theme.text) }
+}
+
+private struct PenPopoverLabelled<Content: View>: View {
+  let title: String
+  @ViewBuilder var content: Content
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(Type.action).foregroundStyle(Theme.muted)
+      content
+    }
   }
 }
 

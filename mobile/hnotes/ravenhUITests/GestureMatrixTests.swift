@@ -25,6 +25,10 @@ final class GestureMatrixTests: XCTestCase {
     /// The active page's top edge relative to the canvas viewport's top.
     var pageTop = 0.0
     var viewport = CGSize.zero
+    /// `PageFit.minimumPageWidthFraction` (`fit=`): the resting page's share of the viewport's width.
+    var fit = 1.0
+    /// At the paged fit: the page is `fit` × the viewport wide.
+    var pageAtFitWidth: Bool { abs(pageWidth - fit * viewport.width) < 1.5 }
     var policy = ""
     var drawing = ""
     var strokeActive = false
@@ -61,6 +65,7 @@ final class GestureMatrixTests: XCTestCase {
         case "pageWidth": pageWidth = Double(value) ?? pageWidth
         case "pageTop": pageTop = Double(value) ?? pageTop
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
+        case "fit": fit = Double(value) ?? fit
         case "policy": policy = value
         case "drawing": drawing = value
         case "stroke": strokeActive = value == "true"
@@ -198,20 +203,20 @@ final class GestureMatrixTests: XCTestCase {
     log("drag then pinch", r)
     try inkLands(&r, "after drag-then-pinch")
 
-    // Pinch in past fit: zooms out. Paged (round 3), the floor is the fit: a
-    // pinch past it rubber-bands back to the page spanning the viewport.
+    // Pinch in past fit: zooms out. Paged (round 3/4), the floor is the fit: a
+    // pinch past it rubber-bands back to the centred page at the fit width.
     before = r
     MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
     if infinite {
       r = try readout(where: { $0.zoom < before.zoom * 0.6 }, "pinch in zooms out (was \(before.zoom))")
     } else {
-      r = try readout(where: { $0.zoom < before.zoom * 0.95 && abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 2 }, "pinch in zooms out to the fit, the page spanning the viewport (was \(before.zoom))")
+      r = try readout(where: { $0.zoom < before.zoom * 0.95 && $0.pageAtFitWidth && abs($0.pageDx) < 2 }, "pinch in zooms out to the fit, the page centred at the fit width (was \(before.zoom))")
     }
     log("pinch in", r)
     try inkLands(&r, "after pinching in")
 
-    // A drag after the pinch: the paged document (at the fit, exactly as wide
-    // as the viewport) stays centred across, the infinite canvas keeps the new position.
+    // A drag after the pinch: the paged document (at the fit, narrower than
+    // the viewport) stays centred across, the infinite canvas keeps the new position.
     before = r
     MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y - 60 * k), settle: 1.5)
     r = try settledReadout("after the post-pinch drag")
@@ -243,15 +248,17 @@ final class GestureMatrixTests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch.waitForExistence(timeout: 10))
   }
 
-  // MARK: - The resting fit (canvas feedback round 3)
+  // MARK: - The resting fit (canvas feedback rounds 3 and 4)
 
-  /// "The min size should be a bit bigger, with the top of the page aligning
-  /// with the bottom of the bar": at the minimum zoom a paged notebook's page
-  /// spans the canvas's width and its top edge is the tool bar's bottom edge —
+  /// "The top of the page aligning with the bottom of the bar" (round 3) and
+  /// "smaller min page size (smaller width) … the side edges don't need to"
+  /// (round 4): at the minimum zoom a paged notebook's page is
+  /// `PageFit.minimumPageWidthFraction` of the canvas's width, centred with
+  /// equal side margins, and its top edge is the tool bar's bottom edge —
   /// on open, after a pinch past the fit (a rubber band back), in landscape
   /// after a rotation and back in portrait. Screenshots go to
   /// `RAVENH_SHOTS_DIR` when set (`TEST_RUNNER_RAVENH_SHOTS_DIR`).
-  func testRestingFitSpansTheWidthUnderTheBar() throws {
+  func testRestingFitIsCentredUnderTheBar() throws {
     launch(pencilSeen: true)
     defer { XCUIDevice.shared.orientation = .portrait }
     try createNotebook(infinite: false)
@@ -270,7 +277,7 @@ final class GestureMatrixTests: XCTestCase {
       // Back to the fit's zoom, anchored where the pinch was: the page is
       // taller than the viewport, so it may stay scrolled down — check the
       // zoom and width, then scroll back to the top to reassert the alignment.
-      let r = try readout(where: { abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 1 && $0.pageTop <= 0.5 }, "a pinch past the fit rubber-bands back to it (\(name))")
+      let r = try readout(where: { $0.pageAtFitWidth && abs($0.pageDx) < 1 && $0.pageTop <= 0.5 }, "a pinch past the fit rubber-bands back to it (\(name))")
       log("resting fit \(name), after a pinch past the fit", r)
       if r.pageTop < -1 {
         MultiTouch.drag(from: CGPoint(x: area.midX, y: area.minY + 40), to: CGPoint(x: area.midX, y: area.maxY - 40), duration: 0.6, settle: 1.2)
@@ -281,13 +288,20 @@ final class GestureMatrixTests: XCTestCase {
 
   @discardableResult
   private func assertRestingFit(_ when: String, shot: String?, file: StaticString = #filePath, line: UInt = #line) throws -> Readout {
-    let r = try readout(where: { abs($0.pageTop) < 1 && abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 1 }, "the page spans the viewport, top at the viewport's top (\(when))", file: file, line: line)
+    let r = try readout(where: { abs($0.pageTop) < 1 && $0.pageAtFitWidth && abs($0.pageDx) < 1 }, "the page is centred at the fit width, top at the viewport's top (\(when))", file: file, line: line)
     let bar = app.descendants(matching: .any).matching(identifier: "tool-bar").firstMatch
     let element = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
     XCTAssertTrue(bar.exists && element.exists, "the tool bar and the canvas are on screen (\(when))", file: file, line: line)
     XCTAssertEqual(element.frame.minY + r.pageTop, bar.frame.maxY, accuracy: 1, "the page's top is the bar's bottom (\(when)): bar \(bar.frame), canvas \(element.frame), \(r.raw)", file: file, line: line)
     XCTAssertEqual(r.viewport.width, element.frame.width, accuracy: 1, "the readout's viewport is the canvas (\(when))", file: file, line: line)
-    XCTAssertEqual(r.pageWidth, element.frame.width, accuracy: 1.5, "the page spans the canvas's width (\(when))", file: file, line: line)
+    // Narrower than the canvas (side margins), centred: equal margins left and right.
+    XCTAssertLessThan(r.fit, 0.9, "the minimum page is narrower than the canvas (fit \(r.fit), \(when))", file: file, line: line)
+    XCTAssertGreaterThan(r.fit, 0.75, "…but not tiny (fit \(r.fit), \(when))", file: file, line: line)
+    XCTAssertEqual(r.pageWidth, element.frame.width * r.fit, accuracy: 1.5, "the page is \(r.fit) of the canvas's width (\(when))", file: file, line: line)
+    let leftMargin = element.frame.width / 2 + r.pageDx - r.pageWidth / 2
+    let rightMargin = element.frame.width - (element.frame.width / 2 + r.pageDx + r.pageWidth / 2)
+    XCTAssertGreaterThan(leftMargin, 20, "side margins at the fit (\(when)): \(r.raw)", file: file, line: line)
+    XCTAssertEqual(leftMargin, rightMargin, accuracy: 1.5, "the page is centred across (\(when)): \(r.raw)", file: file, line: line)
     log("resting fit \(when)", r)
     if let shot {
       let screenshot = XCUIScreen.main.screenshot()
@@ -397,7 +411,7 @@ final class GestureMatrixTests: XCTestCase {
     before = r
     MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
     // (Round 3: the floor is the fit, so the pinch ends there, not further out.)
-    r = try readout(where: { $0.zoom < before.zoom * 0.95 && abs($0.pageWidth - $0.viewport.width) < 1.5 }, "pinch in zooms out to the fit (was \(before.zoom))")
+    r = try readout(where: { $0.zoom < before.zoom * 0.95 && $0.pageAtFitWidth }, "pinch in zooms out to the fit (was \(before.zoom))")
     log("pinch in", r)
     if r.content.height > r.viewport.height + 100 {
       before = r

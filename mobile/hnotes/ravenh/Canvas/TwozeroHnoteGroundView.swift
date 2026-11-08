@@ -264,8 +264,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// A paged notebook's page width at zoom 1 (natural points, the drawing's
   /// base coordinates): rotation-invariant, like `stableContentWidth`.
   private var pageNaturalWidth: CGFloat { stableContentWidth - pageMargin * 2 }
-  /// The paged resting fit for the current viewport (`PageFit`): the page spans
-  /// the viewport's width, its top flush under the tool bar.
+  /// The paged resting fit for the current viewport (`PageFit`): the page is
+  /// `minimumPageWidthFraction` of the viewport's width, centred, its top flush
+  /// under the tool bar.
   private var fitZoom: CGFloat { PageFit.zoom(viewportWidth: bounds.width, pageWidth: pageNaturalWidth) }
   /// The bottom of the zoom range: the fit for a paged notebook (a pinch past it
   /// rubber-bands back), `minZoom` for the infinite canvas.
@@ -519,9 +520,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
       scroll.simulatedPinch = true
       zoom(0.01, rubberBand: false)
-      // Round 3: the paged floor is the fit — the page spans the viewport.
+      // Round 4: the paged floor is the fit — the page is
+      // `PageFit.minimumPageWidthFraction` of the viewport, centred.
       let minimumWidth = ground.fitZoom * ground.pageNaturalWidth
-      try check(abs(minimumWidth - ground.bounds.width) < 0.5, "the paged minimum zoom is the fit: the page spans the viewport's width")
+      try check(abs(minimumWidth - ground.bounds.width * PageFit.minimumPageWidthFraction) < 0.5, "the paged minimum zoom is the fit: the page is the minimum fraction of the viewport's width")
       try check(abs(visibleWidth() - minimumWidth) < 0.5, "deep zoom-out reaches the minimum page size from live scale \(startingScale)")
       scroll.simulatedPinch = false
       ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
@@ -600,15 +602,18 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
       let target: CGFloat = 0.6
       if layout == "pages" {
-        // Round 3: the paged floor is the FIT — the page spans the viewport's
-        // width, its top flush under the tool bar (offset 0, no inset above),
-        // a short document's slack below it. A pinch past it is a rubber band.
+        // Round 4: the paged floor is the FIT — the page is
+        // `PageFit.minimumPageWidthFraction` of the viewport's width, centred
+        // with equal side margins, its top flush under the tool bar (offset 0,
+        // no inset above), a short document's slack below it. A pinch past it
+        // is a rubber band.
         func fitDescription() -> String? {
           let m = margins()
           let fit = ground.fitZoom
+          let side = scroll.bounds.width * (1 - PageFit.minimumPageWidthFraction) / 2
           if !near(ground.committedZoom, fit, 0.001) { return "committed \(ground.committedZoom) ≠ fit \(fit)" }
-          if !near(ground.expectedContentSize().width, scroll.bounds.width, 0.5) { return "page \(ground.expectedContentSize().width)pt ≠ viewport \(scroll.bounds.width)pt" }
-          if !near(m.left, 0, 0.5) || !near(m.top, 0, 0.5) || scroll.contentInset.top != 0 { return "margins left \(m.left) top \(m.top) inset top \(scroll.contentInset.top)" }
+          if !near(ground.expectedContentSize().width, scroll.bounds.width * PageFit.minimumPageWidthFraction, 0.5) { return "page \(ground.expectedContentSize().width)pt ≠ \(PageFit.minimumPageWidthFraction) × viewport \(scroll.bounds.width)pt" }
+          if !near(m.left, side, 0.5) || !near(m.right, side, 0.5) || !near(m.top, 0, 0.5) || scroll.contentInset.top != 0 { return "margins left \(m.left) right \(m.right) (want \(side)) top \(m.top) inset top \(scroll.contentInset.top)" }
           return nil
         }
         /// Mid-pinch below fit: centred across, hanging from the top.
@@ -624,7 +629,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
           pinchFrame(to: scale, offset: offset)
         }
         try check(scroll.alwaysBounceVertical && !scroll.alwaysBounceHorizontal && scroll.bouncesZoom, "\(layout): a fitting page is elastic vertically, inert horizontally, zoom rubber-bands past its limits")
-        try check(fitDescription() == nil, "\(layout): the page opens at the fit — full width, top flush under the bar (\(fitDescription() ?? ""))")
+        try check(fitDescription() == nil, "\(layout): the page opens at the fit — centred, top flush under the bar (\(fitDescription() ?? ""))")
         try check(near(scroll.minimumZoomScale, 1, 0.001), "\(layout): at the fit the live pinch floor is the fit itself")
         let rest = scroll.contentOffset
 
@@ -1168,6 +1173,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     super.layoutSubviews()
     if let refit { finishRefit(refit) }
     updateContentInsetForCentering()
+    syncInfiniteCanvasViewport()
   }
 
   /// Paged: if the viewport width changed since the last fit, re-bakes the zoom
@@ -1231,8 +1237,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // `bakeZoomIntoLayout` exact — a fixed gap while pages grew would break it.
     // An infinite window has no margins or gaps at all: it IS the note area.
     // Paged (round 3): no side margins and no gap above the first page — at the
-    // fit the page spans the viewport and its top is flush under the tool bar
-    // (`PageFit`); `pageMargin` now only sets the page's natural width.
+    // fit the page's top is flush under the tool bar and its side margins are
+    // the centring insets (`PageFit`, round 4); `pageMargin` now only sets the
+    // page's natural width.
     let margin: CGFloat = 0
     var previousBottomAnchor = contentView.topAnchor
     var topGap: CGFloat = 0
@@ -1527,8 +1534,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     if let page = activePageView {
       parts.append("strokes=\(page.strokeCount)")
       parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
+      // The PencilKit surface (a stroke's Metal drawable is this × the screen
+      // scale) and whether it covers everything of the page in view.
+      let visible = scrollView.convert(scrollView.bounds, to: page)
+      parts.append(String(format: "canvas=%.0fx%.0f", page.canvasFrameSize.width, page.canvasFrameSize.height))
+      parts.append("covers=\(page.canvasCovers(visible) ? 1 : 0) reframes=\(page.canvasReframeCount)")
       let frame = page.convert(page.bounds, to: self)
-      parts.append(String(format: "pageDx=%.1f pageWidth=%.0f pageTop=%.1f viewport=%.0fx%.0f", frame.midX - bounds.midX, frame.width, frame.minY, bounds.width, bounds.height))
+      parts.append(String(format: "pageDx=%.1f pageWidth=%.0f pageTop=%.1f viewport=%.0fx%.0f fit=%.3f", frame.midX - bounds.midX, frame.width, frame.minY, bounds.width, bounds.height, PageFit.minimumPageWidthFraction))
     }
     parts.append(String(format: "follow=%.1f stalls=%d", panFollow.maxInRangeError, panFollow.stalls))
     parts.append(gestureStateSummary)
@@ -1772,6 +1784,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Keep the eraser ring sized correctly against the fast (blurry) live
     // transform; the crisp re-render happens once, on release, in `bakeZoomIntoLayout`.
     pushLiveZoomToPages()
+    syncInfiniteCanvasViewport()
   }
 
   public func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
@@ -1891,6 +1904,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isBakingZoom = false
+    syncInfiniteCanvasViewport()
     if panFollow.active { panFollowNeedsRebase = true }
     // The bake left the content at `seamlessTarget`, which is exactly the framing the
     // cover was captured at — so that's the offset where the two are pixel-aligned.
@@ -1938,6 +1952,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // back to the centre. Idempotent, so the write's own reentrant callback is a no-op.
     if scrollView.isZooming, !isStrokeActive { recentreDuringPinch() }
     recenterInfiniteWindowIfNeeded()
+    syncInfiniteCanvasViewport()
     // Keep the frozen cover locked to the page. The content can still be moving here
     // from sources `scrollViewWillBeginDragging` never sees — deceleration and
     // rubber-band bounce left over from the pan half of a two-finger gesture (that
@@ -2300,6 +2315,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isSlidingWindow = false
+    syncInfiniteCanvasViewport()
     extendInfiniteReach()
   }
 
@@ -2335,7 +2351,23 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard isInfinite else { return }
     if !infiniteWindowPlaced { updateContentInsetForCentering() }
     recenterInfiniteWindowIfNeeded()
+    syncInfiniteCanvasViewport()
     extendInfiniteReach()
+  }
+
+  /// The viewport in the infinite page's coordinates (live zoom included).
+  private var infiniteVisibleRect: CGRect? {
+    guard isInfinite, let page = infinitePage, scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return nil }
+    return scrollView.convert(scrollView.bounds, to: page)
+  }
+
+  /// Keeps the infinite page's PKCanvasView viewport-sized (see
+  /// `HnotePageView.setCanvasVisibleRect`): a window-sized canvas is several
+  /// screens of Metal surface, which PencilKit cannot back while inking, and
+  /// the page's ink disappeared for the length of every stroke.
+  private func syncInfiniteCanvasViewport() {
+    guard let page = infinitePage, let visible = infiniteVisibleRect else { return }
+    page.setCanvasVisibleRect(visible)
   }
 
   private func extendInfiniteReach() {
