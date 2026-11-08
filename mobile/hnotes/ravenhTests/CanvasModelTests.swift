@@ -121,6 +121,15 @@ final class CanvasModelTests: XCTestCase {
     XCTAssertEqual(CanvasPalette.standard.gridLineDark, Theme.UIKit.gridLineDark)
   }
 
+  /// The lasso, selection border / handles and the armed pull-to-add hint are
+  /// raven violet (the chrome's accent), not iOS blue.
+  func testCanvasSelectionChromeIsRavenViolet() {
+    XCTAssertEqual(Theme.UIKit.canvasPalette.accent, Theme.UIKit.accent)
+    XCTAssertEqual(CanvasPalette.current.accent, Theme.UIKit.accent)
+    XCTAssertEqual(CanvasPalette.standard.accent, Theme.UIKit.accent)
+    XCTAssertNotEqual(CanvasPalette.current.accent, UIColor.systemBlue)
+  }
+
   func testInksStartWithWhiteAndCarryTheSampleColours() {
     XCTAssertEqual(CanvasPalette.inks.first?.label, "white")
     let hexes = Set(CanvasPalette.inks.map { $0.hex.uppercased() })

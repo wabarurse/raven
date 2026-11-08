@@ -16,6 +16,9 @@ struct CanvasPalette {
   var pageDark: UIColor
   var gridLineLight: UIColor
   var gridLineDark: UIColor
+  /// Selection chrome drawn on the canvas — the lasso outline, the selection
+  /// border and its handles, the armed "release to add page" hint: raven violet.
+  var accent: UIColor = UIColor(hexString: "#b39dfb") ?? .systemPurple
 
   /// Defaults: page #2b2b2b (as the chrome's `Theme.Palette.pageDark`); the
   /// dark grid alpha reproduces the sample's line-to-page contrast (≈ #58585a

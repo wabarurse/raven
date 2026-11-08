@@ -1093,9 +1093,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
     if armed {
       pullToAddIcon.image = UIImage(systemName: "plus.circle.fill")
-      pullToAddIcon.tintColor = .systemBlue
+      pullToAddIcon.tintColor = CanvasPalette.current.accent
       pullToAddLabel.text = "Release to Add Page"
-      pullToAddLabel.textColor = .systemBlue
+      pullToAddLabel.textColor = CanvasPalette.current.accent
       if !didArmPullToAdd {
         didArmPullToAdd = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()

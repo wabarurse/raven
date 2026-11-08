@@ -694,7 +694,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       lassoOverlay.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    lassoShapeLayer.strokeColor = UIColor.systemBlue.cgColor
+    lassoShapeLayer.strokeColor = CanvasPalette.current.accent.cgColor
     // Transparent fill: the selection is a dashed border ONLY, so the notes
     // being selected stay fully visible underneath (GoodNotes-style). A tinted
     // fill obscured exactly the ink the user is trying to see while selecting.
@@ -753,7 +753,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
     // Bottom-right scale grip, hidden until the "Resize" menu action reveals it.
     selectionResizeHandle.backgroundColor = .white
-    selectionResizeHandle.layer.borderColor = UIColor.systemBlue.cgColor
+    selectionResizeHandle.layer.borderColor = CanvasPalette.current.accent.cgColor
     selectionResizeHandle.layer.borderWidth = 2
     selectionResizeHandle.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
     selectionResizeHandle.layer.cornerRadius = 12
@@ -2776,7 +2776,7 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
       imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
     selectionBorderLayer.fillColor = UIColor.clear.cgColor
-    selectionBorderLayer.strokeColor = UIColor.systemBlue.cgColor
+    selectionBorderLayer.strokeColor = CanvasPalette.current.accent.cgColor
     selectionBorderLayer.lineWidth = 1.5
     selectionBorderLayer.lineDashPattern = [4, 3]
     selectionBorderLayer.isHidden = true
@@ -2835,7 +2835,7 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
     for kind in ImageHandle.allCases {
       let view = HandleView(handle: kind)
       view.backgroundColor = (kind == .close) ? UIColor.systemRed : .white
-      view.layer.borderColor = UIColor.systemBlue.cgColor
+      view.layer.borderColor = CanvasPalette.current.accent.cgColor
       view.layer.borderWidth = 2
       view.layer.cornerRadius = handleSize / 2
       view.isHidden = true
