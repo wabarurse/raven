@@ -1,23 +1,6 @@
 import SwiftUI
 
-enum NotebookSort: String, CaseIterable, Identifiable {
-  case updated, created, title
-  var id: String { rawValue }
-  /// LibraryHeader's sort menu wording.
-  var label: String {
-    switch self {
-    case .title: return "file name (a to z)"
-    case .updated: return "modified time (new to old)"
-    case .created: return "created time (new to old)"
-    }
-  }
-}
-
-/// The header's three places (LibraryHeader `section`).
-enum ListSection: String { case files, search, bookmarks }
-
 enum Route: Hashable {
-  case notebook(String)
   case settings
 }
 
@@ -26,13 +9,12 @@ enum Route: Hashable {
 /// then + new and sort — phone-sized rows (bookmark flag, title, modified
 /// date), the "ravenh" footer with the sync pill. Long-press or swipe a row
 /// left for bookmark / delete; "+ new" opens the create sheet; pull down to
-/// sync now.
+/// sync now. A tapped row opens in a tab (`NotebookTabs`, via the model).
+/// State and writes live in `LibraryModel`; this view lays out and forwards.
 struct NotebookListScreen: View {
   @EnvironmentObject private var model: AppModel
-  @AppStorage("ravenh.sort") private var sortRaw = NotebookSort.updated.rawValue
+  @ObservedObject var library: LibraryModel
   @State private var path: [Route] = []
-  @State private var section = ListSection.files
-  @State private var query = ""
   @State private var creating = false
   @State private var createInfinite = false
   @State private var createTemplate = PageTemplate.all[0].value
@@ -41,25 +23,11 @@ struct NotebookListScreen: View {
   /// The row whose swipe already opened the menu (one menu per swipe).
   @State private var swiping: String?
   @State private var frames: [String: CGRect] = [:]
-  @State private var error: String?
   @FocusState private var searchFocused: Bool
 
-  private var sort: NotebookSort { NotebookSort(rawValue: sortRaw) ?? .updated }
-
-  private var visible: [Hnote] {
-    let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-    return model.hnotes
-      .filter { section != .bookmarks || $0.isPinned }
-      .filter { section != .search || $0.displayTitle.lowercased().contains(needle) }
-      .sorted { a, b in
-        if a.isPinned != b.isPinned { return a.isPinned }
-        switch sort {
-        case .title: return a.displayTitle.localizedCaseInsensitiveCompare(b.displayTitle) == .orderedAscending
-        case .created: return a.createdAt > b.createdAt
-        case .updated: return a.updatedAt > b.updatedAt
-        }
-      }
-  }
+  private var section: ListSection { library.section }
+  private var sort: NotebookSort { library.sort }
+  private var visible: [Hnote] { library.visible }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -67,7 +35,6 @@ struct NotebookListScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: Route.self) { route in
           switch route {
-          case .notebook(let id): NotebookScreen(hnoteId: id, app: model)
           case .settings: SettingsScreen()
           }
         }
@@ -92,9 +59,9 @@ struct NotebookListScreen: View {
     .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil } } }
     .ravenSheet(presented: creating) { createSheet }
     .ravenActionSheet($actionSheet)
-    .alert("something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+    .alert("something went wrong", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
       Button("ok", role: .cancel) {}
-    } message: { Text(error ?? "") }
+    } message: { Text(library.error ?? "") }
   }
 
   // MARK: Header (`.knowledge-file-tabs.is-full`)
@@ -106,16 +73,16 @@ struct NotebookListScreen: View {
         .padding(.leading, 8)
         .accessibilityIdentifier("pane-title")
         .accessibilityAddTraits(.isHeader)
-      IconButton(icon: "files", pressed: section == .files, label: "files") { section = .files }
-      IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { section = .search; searchFocused = true }
-      IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { section = .bookmarks }
+      IconButton(icon: "files", pressed: section == .files, label: "files") { library.section = .files }
+      IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { library.section = .search; searchFocused = true }
+      IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { library.section = .bookmarks }
       Spacer(minLength: 8)
       if section == .files {
         IconButton(icon: "file-plus-2", label: "+ new") { openCreate() }
           .accessibilityIdentifier("new-notebook-button")
         IconButton(icon: "arrow-down-a-z", label: "change sort order") {
           menu = (NotebookSort.allCases.map { option in
-            MenuEntry(label: option.label, checked: option == sort) { sortRaw = option.rawValue }
+            MenuEntry(label: option.label, checked: option == sort) { library.sort = option }
           }, frames["sort"] ?? .zero)
         }
         .reportFrame("sort", in: "screen")
@@ -128,15 +95,15 @@ struct NotebookListScreen: View {
   private var searchField: some View {
     HStack(spacing: 6) {
       LucideIcon(name: "search", size: 15).foregroundStyle(Theme.muted)
-      TextField("search handwritten notes", text: $query)
+      TextField("search handwritten notes", text: $library.query)
         .font(Type.row).foregroundStyle(Theme.text)
         .textInputAutocapitalization(.never).autocorrectionDisabled()
         .submitLabel(.search)
         .focused($searchFocused)
         .padding(.vertical, 10).padding(.leading, 4)
         .accessibilityLabel("search handwritten notes")
-      if !query.isEmpty {
-        Button { query = ""; searchFocused = true } label: {
+      if !library.query.isEmpty {
+        Button { library.query = ""; searchFocused = true } label: {
           LucideIcon(name: "x", size: 14).foregroundStyle(Theme.muted).frame(width: 28, height: 28)
         }
         .buttonStyle(.raven)
@@ -169,13 +136,7 @@ struct NotebookListScreen: View {
     .refreshable { await model.runSync(active: true) }
   }
 
-  private var emptyText: String {
-    switch section {
-    case .bookmarks: return "bookmark a handwritten note to see it here."
-    case .search: return "no handwritten notes match that search."
-    case .files: return model.status.syncing && !model.hydrated ? "loading handwritten notes…" : "no handwritten notes yet. tap + to start one."
-    }
-  }
+  private var emptyText: String { library.emptyText }
 
   /// A row opens on tap. Its actions open the way raven's rows do
   /// (mobile/raven/src/lib/longPress.ts): a steady press of 0.5 s — a real finger
@@ -203,7 +164,7 @@ struct NotebookListScreen: View {
     .frame(minHeight: 46)
     .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Color.clear))
     .contentShape(Rectangle())
-    .onTapGesture { path.append(.notebook(hnote.id)) }
+    .onTapGesture { library.open(hnote) }
     .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
       openRowMenu(hnote, haptic: .medium)
     }
@@ -239,9 +200,9 @@ struct NotebookListScreen: View {
 
   private func rowActions(_ hnote: Hnote) -> [MenuEntry] {
     [
-      MenuEntry(label: hnote.isPinned ? "remove bookmark" : "bookmark", icon: "bookmark") { toggleBookmark(hnote) },
+      MenuEntry(label: hnote.isPinned ? "remove bookmark" : "bookmark", icon: "bookmark") { library.toggleBookmark(hnote) },
       MenuEntry(label: "delete", icon: "trash-2", destructive: true, separatorBefore: true) {
-        actionSheet = .confirmDestructive("delete notebook", "delete this handwritten note? this cannot be undone.", "delete") { delete(hnote) }
+        actionSheet = .confirmDestructive("delete notebook", "delete this handwritten note? this cannot be undone.", "delete") { library.delete(hnote) }
       },
     ]
   }
@@ -306,33 +267,8 @@ struct NotebookListScreen: View {
     }
   }
 
-  // MARK: Mutations (unchanged from phase 1)
-
   private func create(layout: HnoteLayout, template: String) {
-    do {
-      let hnote = try model.repo.createHnote(layout: layout)
-      try model.repo.createPage(hnote.id, template: template)
-      model.changed()
-      creating = false
-      path.append(.notebook(hnote.id))
-    } catch {
-      self.error = error.localizedDescription
-    }
-  }
-
-  private func toggleBookmark(_ hnote: Hnote) {
-    do {
-      _ = try model.repo.updateHnote(hnote.id, isPinned: !hnote.isPinned)
-      model.changed()
-    } catch { self.error = error.localizedDescription }
-  }
-
-  private func delete(_ hnote: Hnote) {
-    do {
-      try model.repo.deleteHnote(hnote.id)
-      ViewportStore().forget(hnote.id)
-      model.changed()
-    } catch { self.error = error.localizedDescription }
+    if library.create(layout: layout, template: template) { creating = false }
   }
 }
 

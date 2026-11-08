@@ -1,42 +1,89 @@
 import SwiftUI
 
-/// The raven app's design tokens (shared/ui/src/styles/workspace.css +
-/// mobile/raven/src/mobile.css), as the Swift side of the same look. raven is a
-/// dark-only app (`<meta name="color-scheme" content="dark">`, fixed hex
-/// values with no light variant), so these are the same colours under the
-/// light and the dark system appearance.
+/// The design tokens. Started as raven's workspace.css / mobile.css values;
+/// since 2026-11-08 the palette is a softer, lifted charcoal (GoodNotes' dark
+/// mode, not raven's near-black): every surface sits a step above the one
+/// behind it — canvas ground < chrome < panels < raised controls — with warm
+/// greys and enough luminance between them that the layers read without
+/// borders doing all the work. Still dark-only (same hex under both system
+/// appearances); still raven's violet accent. Change a colour here, never at
+/// the call site — the canvas reads its colours through `Theme.UIKit`
+/// (installed into the canvas layer's `CanvasPalette` at launch).
 enum Theme {
-  // --workspace-* (workspace.css / mobile.css :root)
-  static let bg = Color(hex: "#1e1e1e")        // --workspace-bg: layers, headers, toolbar, page manager
-  static let panel = Color(hex: "#262626")     // --workspace-panel: the list screen, sheets, menus
-  static let hover = Color(hex: "#333333")     // --workspace-hover: pressed icons, pills, chips
-  static let text = Color(hex: "#dadada")      // --workspace-text
-  static let muted = Color(hex: "#999999")     // --workspace-muted
-  static let border = Color(hex: "#303030")    // --workspace-border
-  static let accent = Color(hex: "#a88bfa")    // --workspace-accent (violet)
+  // Surfaces, back to front
+  static let canvas = Color(hex: Palette.ground)    // behind the pages (notebook ground)
+  static let bg = Color(hex: Palette.chrome)        // headers, toolbar, tab strip, page manager
+  static let panel = Color(hex: Palette.panel)      // the library, sheets, menus
+  static let hover = Color(hex: Palette.raised)     // pressed icons, pills, chips, the active tab
+  static let button = Color(hex: Palette.button)    // settings' small grey button
+  static let border = Color(hex: Palette.border)    // hairlines
 
-  // mobile.css one-offs
-  static let canvas = Color(hex: "#171717")    // .mobile-hnote
-  static let icon = Color(hex: "#c4c4c4")      // .mobile-icon / .mobile-tool / .mobile-formatting button
-  static let onAccent = Color(hex: "#111111")  // text on an accent fill (.mobile-tool[aria-pressed])
-  static let destructive = Color(hex: "#f87171") // .mobile-row.is-destructive / .mobile-chip.is-destructive
-  static let errorText = Color(hex: "#fca5a5") // .mobile-error-text
-  static let grab = Color(hex: "#555555")      // .mobile-sheet-grab / .mobile-toggle off
-  static let thumbLabel = Color(hex: "#a3a3a3") // .mobile-page-thumb / .mobile-page-actions > span
-  static let button = Color(hex: "#363636")    // .knowledge-button (settings)
-  static let backdrop = Color.black.opacity(0.6) // .mobile-backdrop
-  static let menuHighlight = Color.white.opacity(0.08) // .knowledge-context-menu [role=menuitem]:hover (#ffffff14)
-  static let swatchRing = Color.white.opacity(0.25) // .mobile-swatch inset ring
-  static let pageDark = Color(hex: "#1c1c1e")  // .mobile-page-image[data-template=dark]
-  static let gridLight = Color.black.opacity(0.16)
-  static let gridDark = Color.white.opacity(0.22)
+  // Content
+  static let text = Color(hex: "#ececec")
+  static let muted = Color(hex: "#a3a3a8")
+  static let icon = Color(hex: "#cfcfd3")            // toolbar / icon glyphs
+  static let thumbLabel = Color(hex: "#b0b0b5")      // page numbers, "n selected"
+  static let accent = Color(hex: "#b39dfb")          // raven violet, lifted a touch for the lighter ground
+  static let onAccent = Color(hex: "#1b1b1f")        // text / glyphs on an accent fill
+  static let destructive = Color(hex: "#f58b8b")
+  static let errorText = Color(hex: "#fcb0b0")
+  static let grab = Color(hex: "#6b6b70")            // sheet grab handle, toggle off
+  static let backdrop = Color.black.opacity(0.42)    // behind sheets — dims, doesn't black out
+  static let menuHighlight = Color.white.opacity(0.08)
+  static let swatchRing = Color.white.opacity(0.28)
+  static let shadow = Color.black.opacity(0.28)      // page thumbnails, menus
+  /// GoodNotes' selection blue: selected page thumbnails, their check badge
+  /// and the select-pages sheet's actions. The violet accent stays raven's
+  /// "current / pressed" colour.
+  static let selection = Color(hex: Palette.selection)
+  static let selectionDestructive = Color(hex: "#ff453a") // the select-pages "trash"
+  static let thumbBorder = Color.white.opacity(0.22) // the hairline round a page thumbnail
+
+  // Paper (thumbnails here; the live canvas via `Theme.UIKit`)
+  static let pageLight = Color(hex: Palette.pageLight)
+  static let pageDark = Color(hex: Palette.pageDark)
+  static let gridLight = Color.black.opacity(Palette.gridLightAlpha)
+  static let gridDark = Color.white.opacity(Palette.gridDarkAlpha)
 
   // Radii (px → pt, 1:1 like CSS px on iOS)
   static let radiusRow: CGFloat = 4       // .knowledge-file-row
   static let radiusIcon: CGFloat = 5      // .knowledge-icon
   static let radiusMenu: CGFloat = 6      // .knowledge-context-menu
   static let radiusTool: CGFloat = 8      // .mobile-tool / .mobile-pill-button / .mobile-chip
+  static let radiusTab: CGFloat = 9       // the notebook tab strip
   static let radiusSheet: CGFloat = 16    // .mobile-sheet
+
+  /// The raw values both the SwiftUI tokens above and the UIKit twins below
+  /// are built from, so the chrome and the canvas can never drift apart.
+  enum Palette {
+    static let ground = "#222224"
+    static let chrome = "#2a2a2c"
+    static let panel = "#2d2d2f"
+    static let raised = "#3a3a3d"
+    static let button = "#444447"
+    static let border = "#38383b"
+    static let pageLight = "#ffffff"
+    /// The "dark" templates' paper: the soft charcoal of the user's own
+    /// GoodNotes pages (#2b2b2b), a step above the ground so a dark page
+    /// still reads as a sheet of paper.
+    static let pageDark = "#2b2b2b"
+    static let hint = "#9a9aa0"
+    static let selection = "#0a84ff"
+    static let gridLightAlpha = 0.16
+    /// ≈ #404040 lines on #2b2b2b, like the reference page.
+    static let gridDarkAlpha = 0.11
+  }
+
+  /// UIKit twins for the canvas layer (it is UIKit, and it must not import
+  /// SwiftUI tokens). `RavenhApp` installs them into `CanvasPalette.current`.
+  enum UIKit {
+    static let canvasGround = UIColor(hex: Palette.ground)
+    static let pageLight = UIColor(hex: Palette.pageLight)
+    static let pageDark = UIColor(hex: Palette.pageDark)
+    static let gridLineLight = UIColor.black.withAlphaComponent(Palette.gridLightAlpha)
+    static let gridLineDark = UIColor.white.withAlphaComponent(Palette.gridDarkAlpha)
+    static let canvasHint = UIColor(hex: Palette.hint)
+  }
 }
 
 /// raven's type scale: the system font (`-apple-system, BlinkMacSystemFont,
@@ -58,6 +105,10 @@ enum Type {
   static let sheetMessage = Font.system(size: 13)                   // .mobile-sheet-header p
   static let pill = Font.system(size: 14, weight: .medium)          // .mobile-pill-button
   static let thumb = Font.system(size: 12)                          // .mobile-page-thumb
+  static let pageNumber = Font.system(size: 15, weight: .semibold)  // under a page manager thumbnail
+  static let pageAction = Font.system(size: 13)                     // select-pages action labels
+  static let sheetButton = Font.system(size: 17)                    // select all / done / close
+  static let tab = Font.system(size: 13, weight: .medium)           // a notebook tab's title
   static let check = Font.system(size: 13, weight: .semibold)       // .mobile-check
   static let error = Font.system(size: 13)                          // .mobile-error
   static let menuItem = Font.system(size: 16)                       // [role=menu] [role=menuitem] on the phone
@@ -82,6 +133,14 @@ extension View {
   /// `.disabled` plus the stylesheet's opacity for a disabled control.
   func ravenDisabled(_ disabled: Bool, opacity: Double = 0.4) -> some View {
     self.disabled(disabled).opacity(disabled ? opacity : 1)
+  }
+}
+
+extension UIColor {
+  convenience init(hex: String) {
+    var value: UInt64 = 0
+    Scanner(string: hex.replacingOccurrences(of: "#", with: "")).scanHexInt64(&value)
+    self.init(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
   }
 }
 

@@ -187,16 +187,38 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
   bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/raven/ios/App/App/Hnote/` as of #85,
   Freeform infinite canvas included, plus `CanvasHost` = `HnoteCanvasPlugin` minus Capacitor and
-  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (list + create sheet, notebook, page
-  manager, settings), `ravenh/UI` (the raven look: `Theme` = the workspace.css/mobile.css tokens and
-  type scale — dark-only like raven, same hex under both appearances — `Chrome` = header/back, icon,
+  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (one folder per feature, a view
+  plus an `ObservableObject` view model that owns its state and actions: `Root/RootScreen` = the tab
+  strip over the library or the front notebook; `Tabs/` = `NotebookTabs` (open/activate/close/prune,
+  persisted through `TabPersistence` — UserDefaults `ravenh.tabs`, an in-memory twin for tests) +
+  `NotebookTabStrip`; `Library/` = `LibraryModel` (section, search, sort `ravenh.sort`, open/create/
+  bookmark/delete — delete also closes the tab) + `NotebookListScreen`; `PageManager/` = the GoodNotes
+  "select pages" sheet: `PageManagerModel` (browse/select modes, selection, `PageAction`s) over the
+  `PageManagerSource` protocol, which `NotebookModel` adopts in `NotebookModel+PageManager.swift` — the
+  screen never touches `NotebookModel` directly; `NotebookScreen` (the notebook shell; `onBack`
+  returns to the library, its tab stays open); `SettingsScreen`), `ravenh/UI` (the raven look:
+  `Theme` = the tokens and type scale — dark-only, a softer charcoal than raven's desktop (ground
+  #222224, chrome #2a2a2c, page `pageDark` #2b2b2b like GoodNotes' dark paper, `selection` #0a84ff
+  for the page manager's GoodNotes blue; current page keeps raven's violet `accent`), with
+  `Theme.UIKit` twins for UIKit/the canvas — same hex under both appearances — `Chrome` = header/back, icon,
   tool, pill, chip and sheet-row buttons with no press highlight, the bottom sheet + action sheet,
   the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data).
   The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
-  `UI/`, never the canvas files. Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
+  `UI/Theme.swift` tokens, never hex in a screen; the canvas reads its colours from
+  `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit` at app
+  start (the seam between the chrome and canvas branches; whichever merges second wires it). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
   server hydrates it; nothing migrates from the Capacitor app.
-- Keep the canvas files a drop-in from the Capacitor app: change `HnotePageView.swift` /
-  `TwozeroHnoteGroundView.swift` in one place and copy; app-specific glue lives in `CanvasHost.swift`.
+- ravenh's canvas has diverged from the Capacitor copy (user decision 2026-11-08; the Capacitor
+  Handwritten tab goes in phase 2): fix canvas bugs in `ravenh/Canvas` on its own terms, and port to
+  `mobile/raven/ios/App/App/Hnote/` only while that tab still ships and only if the bug exists there.
+- Tabs (GoodNotes' document tabs): opening a notebook opens/activates its tab; only the front tab's
+  `NotebookScreen` is alive (`.id(hnoteId)`, `leave()` flushes on switch); the strip shows once a
+  notebook is open; the open tabs and the front one are restored on relaunch (`-RAVENH_RESET` clears
+  them); tabs whose notebook is gone are pruned.
+- Page manager actions: copy (duplicates in place, no clipboard), export (PDF share), move (to
+  another notebook), trash (confirms). Rotate and mark as seen are shown disabled (`PageAction
+  .isSupported == false`) until the schema + sync carry page rotation / seen state; page bookmarks
+  aren't in the schema either.
 - Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
   argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
   "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs.
@@ -226,11 +248,16 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `build` as the argument; `RAVEN_SIMULATOR` picks the device; `RAVEN_IOS_VIDEO=<file.mp4>` records
   the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process
   `URLProtocol` mock (`TestStack.swift`), save queue, and the canvas's own self-tests;
-  `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → notebook persists, and
+  `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → the notebook reopens as the
+  front tab, and
   settings shows the pinned server + failed sync; `ravenhUITests/RowActionsTests` = the list's
   row actions (plain gestures on the row, never a `Button` + gesture): hold ≥0.5 s or swipe left
   → anchored menu → bookmark flags the row / lists it under bookmarks, delete confirms then removes
   it, both land in the sync outbox (`outbox-readout`, UI-test-only) and survive a relaunch;
+  `ravenhUITests/TabsTests` = open two notebooks → switch → close → relaunch restores the tabs
+  and the front one, deleting a notebook closes its tab; `ravenhUITests/SelectPagesTests` = the
+  page manager: numbered thumbs + current page, select mode header/action row, multi-select,
+  select all, copy, trash with confirmation, disabled rotate / mark as seen, tap opens a page;
   `ravenhUITests/GestureMatrixTests` = real
   multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
   notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,

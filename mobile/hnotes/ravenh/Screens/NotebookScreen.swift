@@ -11,7 +11,6 @@ import UniformTypeIdentifiers
 struct NotebookScreen: View {
   @EnvironmentObject private var app: AppModel
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.dismiss) private var dismiss
   @StateObject private var model: NotebookModel
   @State private var managing = false
   @State private var editingTitle = false
@@ -22,9 +21,13 @@ struct NotebookScreen: View {
   @State private var actionSheet: ActionSheetRequest?
   @FocusState private var titleFocused: Bool
 
-  init(hnoteId: String, app: AppModel) {
+  /// Back to the library (the notebook's tab stays open).
+  private let onBack: () -> Void
+
+  init(hnoteId: String, app: AppModel, onBack: @escaping () -> Void) {
     // StateObject's autoclosure runs once, on the first body evaluation.
     _model = StateObject(wrappedValue: NotebookModel(hnoteId: hnoteId, app: app))
+    self.onBack = onBack
   }
 
   var body: some View {
@@ -49,7 +52,7 @@ struct NotebookScreen: View {
     .toolbar(.hidden, for: .navigationBar)
     .navigationBarBackButtonHidden(true)
     // The page manager is a layer over the whole screen (`.mobile-page-manager`), shown at once.
-    .overlay { if managing && !model.infinite { PageManagerScreen(model: model) { managing = false } } }
+    .overlay { if managing && !model.infinite { PageManagerScreen(source: model) { managing = false } } }
     .ravenActionSheet($actionSheet)
     // While the page manager is up it presents the share sheet itself.
     .sheet(item: Binding(get: { managing ? nil : model.shareItem }, set: { model.shareItem = $0 })) { item in
@@ -95,7 +98,7 @@ struct NotebookScreen: View {
 
   private var header: some View {
     ScreenHeader {
-      BackButton(label: "handwritten", accessibilityLabel: "back to handwritten notes") { dismiss() }
+      BackButton(label: "handwritten", accessibilityLabel: "back to handwritten notes") { onBack() }
     } center: {
       VStack(spacing: 0) {
         if editingTitle {
@@ -120,6 +123,7 @@ struct NotebookScreen: View {
           }
           .buttonStyle(.raven)
           .accessibilityLabel("rename notebook")
+          .accessibilityValue(model.title)
           .accessibilityIdentifier("hnote-title")
         }
         Text(model.saveError != nil ? "save failed" : model.saving ? "saving…" : "saved")

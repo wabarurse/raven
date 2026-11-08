@@ -98,7 +98,7 @@ struct SettingsScreen: View {
           value("last push", model.status.lastPushAt.map(RelativeDate.string) ?? "never")
           value("hydrated", model.hydrated ? "yes" : "not yet")
           if let error = model.status.lastError {
-            Text(error).font(Type.settingDescription).foregroundStyle(Color(hex: "#f28b82")).padding(.bottom, 14)
+            Text(error).font(Type.settingDescription).foregroundStyle(Theme.errorText).padding(.bottom, 14)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("sync-error")
           }
