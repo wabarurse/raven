@@ -162,7 +162,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// `settleWhenIdle` found a stroke in progress; retried when it ends.
   private var settleDeferredByStroke = false
 
-  private var pageViews: [String: HnotePageView] = [:]
+  private(set) var pageViews: [String: HnotePageView] = [:]
   private var orderedPageIds: [String] = []
   private var pageConstraints: [NSLayoutConstraint] = []
 
@@ -365,7 +365,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   public required init(appContext: AppContext? = nil) {
     scrollView = HnoteCanvasScrollView()
     super.init(appContext: appContext)
-    backgroundColor = UIColor(white: 23.0 / 255.0, alpha: 1)
+    backgroundColor = CanvasPalette.current.ground
     setupScrollView()
   }
 
@@ -1047,11 +1047,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     insertSubview(pullToAddContainer, belowSubview: scrollView)
 
     pullToAddIcon.contentMode = .scaleAspectFit
-    pullToAddIcon.tintColor = UIColor(white: 0.6, alpha: 1)
+    pullToAddIcon.tintColor = CanvasPalette.current.hint
     pullToAddIcon.translatesAutoresizingMaskIntoConstraints = false
 
     pullToAddLabel.text = "Pull to Add Page"
-    pullToAddLabel.textColor = UIColor(white: 0.6, alpha: 1)
+    pullToAddLabel.textColor = CanvasPalette.current.hint
     pullToAddLabel.font = .systemFont(ofSize: 15, weight: .medium)
     pullToAddLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1107,10 +1107,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       }
     } else {
       pullToAddIcon.image = UIImage(systemName: "arrow.up.circle")
-      pullToAddIcon.tintColor = UIColor(white: 0.6, alpha: 1)
+      pullToAddIcon.tintColor = CanvasPalette.current.hint
       pullToAddIcon.transform = .identity
       pullToAddLabel.text = "Pull to Add Page"
-      pullToAddLabel.textColor = UIColor(white: 0.6, alpha: 1)
+      pullToAddLabel.textColor = CanvasPalette.current.hint
       didArmPullToAdd = false
     }
   }

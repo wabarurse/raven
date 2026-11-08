@@ -7,6 +7,10 @@ import UIKit
 /// Install before the first notebook opens: pages snapshot it when their
 /// template is set (tile threads never read this mutable global).
 struct CanvasPalette {
+  /// Behind the pages (the scroll view's ground).
+  var ground: UIColor
+  /// Secondary glyphs drawn on the ground ("pull to add page").
+  var hint: UIColor
   var pageLight: UIColor
   /// GoodNotes' soft charcoal page.
   var pageDark: UIColor
@@ -17,6 +21,8 @@ struct CanvasPalette {
   /// dark grid alpha reproduces the sample's line-to-page contrast (≈ #58585a
   /// lines on #333333).
   static let standard = CanvasPalette(
+    ground: UIColor(hexString: "#222224") ?? UIColor(white: 0.13, alpha: 1),
+    hint: UIColor(hexString: "#9a9aa0") ?? UIColor(white: 0.6, alpha: 1),
     pageLight: .white,
     pageDark: UIColor(hexString: "#2b2b2b") ?? UIColor(white: 0.17, alpha: 1),
     gridLineLight: UIColor.black.withAlphaComponent(0.16),

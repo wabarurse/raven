@@ -3140,7 +3140,7 @@ private extension CGFloat {
   }
 }
 
-private extension UIColor {
+extension UIColor {
   /// Parses "#RRGGBB" or "#RRGGBBAA" hex strings.
   convenience init?(hexString: String) {
     var hex = hexString.trimmingCharacters(in: .whitespacesAndNewlines)

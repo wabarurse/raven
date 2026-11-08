@@ -70,13 +70,20 @@ enum Theme {
     static let hint = "#9a9aa0"
     static let selection = "#0a84ff"
     static let gridLightAlpha = 0.16
-    /// ≈ #404040 lines on #2b2b2b, like the reference page.
-    static let gridDarkAlpha = 0.11
+    /// White at 17% on #2b2b2b ≈ #4f4f4f: the same line-to-paper contrast as
+    /// the user's GoodNotes sample (#58585a lines on #333333). Shared with the
+    /// canvas through `UIKit.gridLineDark`.
+    static let gridDarkAlpha = 0.17
   }
 
   /// UIKit twins for the canvas layer (it is UIKit, and it must not import
   /// SwiftUI tokens). `RavenhApp` installs them into `CanvasPalette.current`.
   enum UIKit {
+    /// Everything the canvas layer paints, as one value.
+    static var canvasPalette: CanvasPalette {
+      CanvasPalette(ground: canvasGround, hint: canvasHint, pageLight: pageLight, pageDark: pageDark,
+                    gridLineLight: gridLineLight, gridLineDark: gridLineDark)
+    }
     static let canvasGround = UIColor(hex: Palette.ground)
     static let pageLight = UIColor(hex: Palette.pageLight)
     static let pageDark = UIColor(hex: Palette.pageDark)
