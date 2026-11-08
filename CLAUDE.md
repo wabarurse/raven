@@ -229,11 +229,16 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   strokes; a custom stroke renderer would plug in behind `PenFactory`. The GoodNotes "fountain pen,
   100 % sharpness, 50 % pressure" is approximated with PencilKit `.pen` at ×0.85 width — PencilKit's
   `.fountainPen` is an azimuth chisel and has no pressure-curve knob.
-- Pen presets + image tool (canvas feedback round 2): `ToolPreset` (nib + colour + width, Codable) /
-  `ToolPresetFactory` (defaults white/orange/blue/pink) / `ToolPresetStore` (ObservableObject, JSON in
-  UserDefaults `ravenh.toolPresets.v1`, local only) in `Canvas/Model/ToolPreset.swift`; the toolbar
-  shows presets as swatches and a pen popover (`Screens/PenSettingsView.swift`: nib, colour wheel +
-  brightness, system ColorPicker, width slider, save/remove). `Photos/RecentPhotos.swift`:
+- Pen presets + image tool (canvas feedback rounds 2–3): GoodNotes-style, colours and widths are
+  SEPARATE rows (`Canvas/Model/PenPresets.swift`): `ColorPresetStore` (swatches, defaults
+  white/orange/blue/pink, add/recolour/remove, never empty, `ravenh.colorPresets.v1`) and
+  `WidthPresetStore` (3 widths per kind, slider-editable; `.pen` 2/5/10 shared by the pen nibs,
+  `.highlighter` 3/5/8 of its own; `ravenh.widthPresets.<kind>.v1`), both ObservableObjects with JSON
+  + selection in UserDefaults, local only. `NotebookModel` composes the pen in hand = selected colour ×
+  the nib's selected width. Round 2's combined `ravenh.toolPresets.v1` (`LegacyToolPreset`) migrates
+  once into deduplicated colours/widths. The pen popover (`Screens/PenSettingsView.swift`: nib,
+  swatches + colour wheel + brightness + system ColorPicker recolouring the selected swatch, widths +
+  slider). `Photos/RecentPhotos.swift`:
   `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
   1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
   notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
@@ -244,7 +249,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   loaded and laid out (`TwozeroHnoteGroundView.notebookLoadProgress`, reported as
   `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
   the timeout safety net re-arms on progress and the gate is latched — it never closes again).
-  Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce.
+  Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce. A paged notebook's
+  zoom floor is the FIT (round 3, `Canvas/Model/PageFit.swift`): the page spans the viewport width
+  with its top flush under the tool bar (`tool-bar`; no margins / top gap), pinching past it bounces
+  back, and a viewport width change (rotation) refits a page at rest (a zoomed-in one keeps its zoom)
+  — `GestureMatrixTests.testRestingFitSpansTheWidthUnderTheBar` asserts page top == bar bottom.
 - Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
   which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
   `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the

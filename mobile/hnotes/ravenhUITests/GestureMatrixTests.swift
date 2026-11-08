@@ -83,6 +83,8 @@ final class GestureMatrixTests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
     XCTAssertTrue(MultiTouch.available, "multi-touch synthesis is unavailable: the matrix cannot run")
+    // The matrix's coordinates are portrait; a rotation test must not leak into the next test.
+    XCUIDevice.shared.orientation = .portrait
   }
 
   func testPagedNotebookGestureMatrix() throws { try runMatrix(infinite: false) }
@@ -256,15 +258,18 @@ final class GestureMatrixTests: XCTestCase {
     for (name, orientation) in [("portrait", UIDeviceOrientation.portrait), ("landscape", .landscapeLeft), ("portrait-again", .portrait)] {
       XCUIDevice.shared.orientation = orientation
       Thread.sleep(forTimeInterval: 1)
-      try assertRestingFit("\(name), at rest", shot: "fit-\(name)")
+      let rest = try assertRestingFit("\(name), at rest", shot: "fit-\(name)")
+      XCTAssertEqual(rest.viewport.width > rest.viewport.height, orientation.isLandscape, "the device really is in \(name): \(rest.raw)")
+      // The pinch past the fit, in portrait: the synthesized touches are in
+      // portrait coordinates (landscape gets the rotation refit only).
+      guard orientation == .portrait else { continue }
       let element = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
       let area = element.frame.insetBy(dx: 24, dy: 40)
       let s = min(420, 0.8 * min(area.width, area.height))
       MultiTouch.pinch(at: CGPoint(x: area.midX, y: area.midY), from: s, to: 0.33 * s)
-      // Back to the fit's zoom, anchored where the pinch was: where the page is
-      // taller than the viewport (landscape) it may stay scrolled down, so
-      // only the zoom and width are checked here, then the top is scrolled
-      // back to reassert the alignment.
+      // Back to the fit's zoom, anchored where the pinch was: the page is
+      // taller than the viewport, so it may stay scrolled down — check the
+      // zoom and width, then scroll back to the top to reassert the alignment.
       let r = try readout(where: { abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 1 && $0.pageTop <= 0.5 }, "a pinch past the fit rubber-bands back to it (\(name))")
       log("resting fit \(name), after a pinch past the fit", r)
       if r.pageTop < -1 {
