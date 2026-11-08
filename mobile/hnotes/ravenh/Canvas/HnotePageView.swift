@@ -327,7 +327,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// lets a finger or palm pan, pinch, bake a zoom or settle the document
   /// while it is (`TwozeroHnoteGroundView.strokeStateDidChange`).
   private(set) var isInkingInProgress = false {
-    didSet { if isInkingInProgress != oldValue { onInkingStateChanged?(isInkingInProgress) } }
+    didSet {
+      guard isInkingInProgress != oldValue else { return }
+      onInkingStateChanged?(isInkingInProgress)
+      // A canvas re-frame deferred while the stroke was down lands now.
+      if !isInkingInProgress { refreshCanvasViewport() }
+    }
   }
   /// Fired synchronously on every `isInkingInProgress` transition — `true` the
   /// moment the Pencil touches down (PencilKit's `canvasViewDidBeginUsingTool`,
@@ -360,6 +365,113 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// saving must never add one (`canvasReloadCount` in the gesture readout).
   private(set) var drawingReloadCount = 0
   var canvasWindowAttachCount: Int { canvasView.windowAttachCount }
+
+  // MARK: Viewport-sized canvas (infinite write glitch fix)
+  //
+  // PencilKit renders a stroke in progress through a CAMetalLayer the size of
+  // the PKCanvasView's FRAME, and while the Pencil is down that layer shows the
+  // page's existing ink too. An infinite canvas's window is several screens on
+  // a side (`TwozeroHnoteGroundView.infiniteWindowSide`: 4128pt = 8256px square
+  // at 1×, 20 640pt at a baked 5× — past Metal's 16 384px texture limit), so
+  // PencilKit could not get a drawable ("PKMetalRendererController: No drawable
+  // available; skipping frame") and the page's ink vanished for the length of
+  // the stroke, coming back when the Pencil lifted. So on an infinite canvas the
+  // PKCanvasView is only as big as the part of the window on screen (plus a
+  // margin) and scrolls its own CONTENT to match: frame.origin == contentOffset
+  // and contentSize == the page's bounds, so drawing coordinates (content
+  // coordinates) are still page coordinates and nothing on screen moves. A
+  // paged page (one screen at the fit zoom) keeps filling the page.
+
+  /// The page rect the canvas covers when viewport-sized; nil = fills the page.
+  private(set) var canvasViewportFrame: CGRect?
+  private var canvasEdgeConstraints: [NSLayoutConstraint] = []
+  /// A visible rect that arrived mid-stroke (moving the canvas then would drop
+  /// the stroke); applied when the Pencil lifts.
+  private var pendingCanvasVisibleRect: CGRect?
+  /// How many times the canvas was re-framed (test readout).
+  private(set) var canvasReframeCount = 0
+  /// Extra canvas around the visible rect on each side, as a fraction of its
+  /// size, so ordinary panning re-frames only every quarter screen or so.
+  static let canvasViewportMargin: CGFloat = 0.25
+
+  /// The PKCanvasView's on-screen size in points (test readout: a stroke's
+  /// Metal drawable is this × the screen scale).
+  var canvasFrameSize: CGSize { canvasView.frame.size }
+
+  /// True when the canvas covers all of `visible` (page coordinates) that lies
+  /// on the page — i.e. no ink in view can be outside PencilKit's surface.
+  func canvasCovers(_ visible: CGRect) -> Bool {
+    let needed = visible.intersection(bounds)
+    if needed.isNull || needed.isEmpty { return true }
+    return canvasView.frame.insetBy(dx: -0.5, dy: -0.5).contains(needed)
+  }
+
+  /// Sizes the canvas to `visible` (the viewport in page coordinates) plus a
+  /// margin, or back to the whole page for nil. A no-op while the current frame
+  /// still covers `visible` and is not far larger than it.
+  func setCanvasVisibleRect(_ visible: CGRect?) {
+    guard let visible else {
+      pendingCanvasVisibleRect = nil
+      guard canvasViewportFrame != nil else { return }
+      canvasViewportFrame = nil
+      UIView.performWithoutAnimation {
+        canvasView.contentOffset = .zero
+        canvasView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate(canvasEdgeConstraints)
+        canvasView.frame = bounds
+      }
+      return
+    }
+    guard bounds.width > 0, bounds.height > 0 else { pendingCanvasVisibleRect = visible; return }
+    let needed = visible.intersection(bounds)
+    guard !needed.isNull, needed.width > 0, needed.height > 0 else { return }
+    if let current = canvasViewportFrame {
+      let covers = current.insetBy(dx: -0.5, dy: -0.5).contains(needed)
+      let padded = needed.insetBy(dx: -needed.width * Self.canvasViewportMargin * 2, dy: -needed.height * Self.canvasViewportMargin * 2)
+      let oversized = current.width * current.height > padded.width * padded.height * 1.05
+      if covers && !oversized && bounds.contains(current) { return }
+    }
+    if isInkingInProgress { pendingCanvasVisibleRect = visible; return }
+    pendingCanvasVisibleRect = nil
+    let frame = needed
+      .insetBy(dx: -needed.width * Self.canvasViewportMargin, dy: -needed.height * Self.canvasViewportMargin)
+      .intersection(bounds)
+      .integral
+      .intersection(bounds)
+    applyCanvasViewportFrame(frame)
+  }
+
+  private func applyCanvasViewportFrame(_ frame: CGRect) {
+    canvasViewportFrame = frame
+    canvasReframeCount += 1
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    UIView.performWithoutAnimation {
+      if !canvasView.translatesAutoresizingMaskIntoConstraints {
+        NSLayoutConstraint.deactivate(canvasEdgeConstraints)
+        canvasView.translatesAutoresizingMaskIntoConstraints = true
+      }
+      canvasView.contentSize = bounds.size
+      canvasView.frame = frame
+      canvasView.contentOffset = frame.origin
+    }
+    CATransaction.commit()
+  }
+
+  /// Re-applies a deferred visible rect once the stroke is over, and keeps the
+  /// canvas's content in step with a page resize (a zoom bake).
+  private func refreshCanvasViewport() {
+    if let pending = pendingCanvasVisibleRect, !isInkingInProgress {
+      setCanvasVisibleRect(pending)
+      return
+    }
+    guard let frame = canvasViewportFrame else { return }
+    if canvasView.contentSize != bounds.size || !bounds.contains(frame) {
+      let clamped = frame.intersection(bounds)
+      if clamped.isNull || clamped.isEmpty { canvasViewportFrame = nil; setCanvasVisibleRect(bounds); return }
+      applyCanvasViewportFrame(clamped)
+    }
+  }
 
   /// UI-test hook: plays PencilKit's "the Pencil is down" (`canvasViewDidBeginUsingTool`)
   /// for `seconds`, then its lift — the simulator has no Pencil, so this is
@@ -643,12 +755,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     canvasView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(canvasView)
 
-    NSLayoutConstraint.activate([
+    // Never let safe areas shift the canvas's content (see `setCanvasVisibleRect`).
+    canvasView.contentInsetAdjustmentBehavior = .never
+    canvasEdgeConstraints = [
       canvasView.topAnchor.constraint(equalTo: topAnchor),
       canvasView.leadingAnchor.constraint(equalTo: leadingAnchor),
       canvasView.trailingAnchor.constraint(equalTo: trailingAnchor),
       canvasView.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
+    ]
+    NSLayoutConstraint.activate(canvasEdgeConstraints)
   }
 
   private func setupEraserOverlay() {
@@ -880,6 +995,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     super.layoutSubviews()
     eraserOverlay.frame = bounds
     lassoOverlay.frame = bounds
+    refreshCanvasViewport()
 
     // Apply a drawing that was decoded before the page had a size — now that it
     // does, PencilKit will actually render it. Only into an empty canvas, so a

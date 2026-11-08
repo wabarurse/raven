@@ -1168,6 +1168,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     super.layoutSubviews()
     if let refit { finishRefit(refit) }
     updateContentInsetForCentering()
+    syncInfiniteCanvasViewport()
   }
 
   /// Paged: if the viewport width changed since the last fit, re-bakes the zoom
@@ -1527,6 +1528,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     if let page = activePageView {
       parts.append("strokes=\(page.strokeCount)")
       parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
+      // The PencilKit surface (a stroke's Metal drawable is this × the screen
+      // scale) and whether it covers everything of the page in view.
+      let visible = scrollView.convert(scrollView.bounds, to: page)
+      parts.append(String(format: "canvas=%.0fx%.0f", page.canvasFrameSize.width, page.canvasFrameSize.height))
+      parts.append("covers=\(page.canvasCovers(visible) ? 1 : 0) reframes=\(page.canvasReframeCount)")
       let frame = page.convert(page.bounds, to: self)
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f pageTop=%.1f viewport=%.0fx%.0f", frame.midX - bounds.midX, frame.width, frame.minY, bounds.width, bounds.height))
     }
@@ -1772,6 +1778,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Keep the eraser ring sized correctly against the fast (blurry) live
     // transform; the crisp re-render happens once, on release, in `bakeZoomIntoLayout`.
     pushLiveZoomToPages()
+    syncInfiniteCanvasViewport()
   }
 
   public func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
@@ -1891,6 +1898,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isBakingZoom = false
+    syncInfiniteCanvasViewport()
     if panFollow.active { panFollowNeedsRebase = true }
     // The bake left the content at `seamlessTarget`, which is exactly the framing the
     // cover was captured at — so that's the offset where the two are pixel-aligned.
@@ -1938,6 +1946,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // back to the centre. Idempotent, so the write's own reentrant callback is a no-op.
     if scrollView.isZooming, !isStrokeActive { recentreDuringPinch() }
     recenterInfiniteWindowIfNeeded()
+    syncInfiniteCanvasViewport()
     // Keep the frozen cover locked to the page. The content can still be moving here
     // from sources `scrollViewWillBeginDragging` never sees — deceleration and
     // rubber-band bounce left over from the pan half of a two-finger gesture (that
@@ -2300,6 +2309,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isSlidingWindow = false
+    syncInfiniteCanvasViewport()
     extendInfiniteReach()
   }
 
@@ -2335,7 +2345,23 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     guard isInfinite else { return }
     if !infiniteWindowPlaced { updateContentInsetForCentering() }
     recenterInfiniteWindowIfNeeded()
+    syncInfiniteCanvasViewport()
     extendInfiniteReach()
+  }
+
+  /// The viewport in the infinite page's coordinates (live zoom included).
+  private var infiniteVisibleRect: CGRect? {
+    guard isInfinite, let page = infinitePage, scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return nil }
+    return scrollView.convert(scrollView.bounds, to: page)
+  }
+
+  /// Keeps the infinite page's PKCanvasView viewport-sized (see
+  /// `HnotePageView.setCanvasVisibleRect`): a window-sized canvas is several
+  /// screens of Metal surface, which PencilKit cannot back while inking, and
+  /// the page's ink disappeared for the length of every stroke.
+  private func syncInfiniteCanvasViewport() {
+    guard let page = infinitePage, let visible = infiniteVisibleRect else { return }
+    page.setCanvasVisibleRect(visible)
   }
 
   private func extendInfiniteReach() {
