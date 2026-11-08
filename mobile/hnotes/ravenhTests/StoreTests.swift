@@ -172,6 +172,29 @@ final class StoreTests: XCTestCase {
     XCTAssertEqual(tombstone?.string("hnote_id"), hnote.id)
   }
 
+  /// The home card's cover: page 1's preview (versioned by the hnote's
+  /// updated_at, so a re-rendered page 1 is a new URL) on page 1's template.
+  func testCoverFollowsFirstPagePreviewAndTemplate() throws {
+    let repo = stack.repo
+    let hnote = try repo.createHnote(title: "Cover")
+    XCTAssertNil(try repo.getHnote(hnote.id)?.coverTemplate, "no pages, no cover template")
+    let first = try repo.createPage(hnote.id, template: "grid-dark")
+    let second = try repo.createPage(hnote.id, template: "lined")
+    XCTAssertEqual(try repo.getHnote(hnote.id)?.coverTemplate, "grid-dark")
+    XCTAssertEqual(try repo.listHnotes().first { $0.id == hnote.id }?.coverTemplate, "grid-dark")
+    XCTAssertNil(try repo.getHnote(hnote.id)?.previewUrl, "no preview until page 1 is saved")
+
+    try repo.savePageDrawing(first.id, drawingTmp: stack.tempFile("d1", "ink"), previewTmp: stack.tempFile("p1", "png"))
+    let v1 = try XCTUnwrap(repo.getHnote(hnote.id)?.previewUrl)
+    Thread.sleep(forTimeInterval: 0.01) // a later updated_at
+    try repo.savePageDrawing(first.id, drawingTmp: stack.tempFile("d2", "ink2"), previewTmp: stack.tempFile("p2", "png2"))
+    let v2 = try XCTUnwrap(repo.getHnote(hnote.id)?.previewUrl)
+    XCTAssertNotEqual(v1, v2, "page 1 re-rendered → a new cover URL (the thumbnail cache reloads)")
+
+    try repo.reorderPage(second.id, to: 0)
+    XCTAssertEqual(try repo.getHnote(hnote.id)?.coverTemplate, "lined", "the cover follows the new page 1")
+  }
+
   func testPageImagesKeepGeometryAndBlobs() throws {
     let repo = stack.repo
     let a = try repo.createHnote(title: "A")

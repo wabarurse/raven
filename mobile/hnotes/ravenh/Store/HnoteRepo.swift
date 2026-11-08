@@ -30,9 +30,13 @@ final class HnoteRepo {
       isPinned: row.bool("is_pinned"),
       layout: row.optString("layout") == "infinite" ? .infinite : .pages,
       createdAt: row.string("created_at"),
-      updatedAt: row.string("updated_at")
+      updatedAt: row.string("updated_at"),
+      coverTemplate: row.optString("cover_template")
     )
   }
+
+  /// `hnotes.*` plus the first page's template (the cover placeholder).
+  private static let hnoteColumns = "h.*, (SELECT template FROM hnote_pages p WHERE p.hnote_id = h.id ORDER BY p.position LIMIT 1) AS cover_template"
 
   private func toImage(_ row: Row) -> HnotePageImage {
     HnotePageImage(
@@ -65,11 +69,11 @@ final class HnoteRepo {
   // MARK: - Hnotes
 
   func listHnotes() throws -> [Hnote] {
-    try db.all("SELECT * FROM hnotes ORDER BY is_pinned DESC, updated_at DESC").map(toHnote)
+    try db.all("SELECT \(Self.hnoteColumns) FROM hnotes h ORDER BY h.is_pinned DESC, h.updated_at DESC").map(toHnote)
   }
 
   func getHnote(_ id: String) throws -> Hnote? {
-    try db.get("SELECT * FROM hnotes WHERE id = ?", [id]).map(toHnote)
+    try db.get("SELECT \(Self.hnoteColumns) FROM hnotes h WHERE h.id = ?", [id]).map(toHnote)
   }
 
   /// `layout` is decided here, once: there is deliberately no update path for it.

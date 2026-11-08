@@ -10,11 +10,15 @@ enum HnoteLayout: String, Codable, CaseIterable {
 struct Hnote: Identifiable, Equatable, Hashable {
   let id: String
   var title: String?
+  /// The first page's rendered preview (the cover; versioned, so it changes
+  /// whenever page 1 is re-rendered). Nil until page 1 has been saved once.
   var previewUrl: String?
   var isPinned: Bool
   var layout: HnoteLayout
   var createdAt: String
   var updatedAt: String
+  /// The first page's template: the cover placeholder until a preview exists.
+  var coverTemplate: String? = nil
 
   var displayTitle: String { title?.isEmpty == false ? title! : "untitled" }
 }

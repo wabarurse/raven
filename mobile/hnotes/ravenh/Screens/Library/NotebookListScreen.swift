@@ -6,9 +6,9 @@ enum Route: Hashable {
 
 /// The Handwritten tab of the raven app (HnotesTab.svelte + HnoteList.svelte,
 /// layout "full"): one header row — "handwritten", files / search / bookmarks,
-/// then + new and sort — phone-sized rows (bookmark flag, title, modified
-/// date), the "ravenh" footer with the sync pill. Long-press or swipe a row
-/// left for bookmark / delete; "+ new" opens the create sheet; pull down to
+/// then + new and sort — a GoodNotes-style grid of cards (page 1 as the cover,
+/// bookmark flag, title, modified date, ⋯), the "ravenh" footer with the sync
+/// pill. The ⋯, a long-press or a swipe left on a card opens bookmark / delete; "+ new" opens the create sheet; pull down to
 /// sync now. A tapped row opens in a tab (`NotebookTabs`, via the model).
 /// State and writes live in `LibraryModel`; this view lays out and forwards.
 struct NotebookListScreen: View {
@@ -116,21 +116,35 @@ struct NotebookListScreen: View {
     .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
   }
 
-  // MARK: Rows (`.knowledge-file-scroll` / `.knowledge-file-row`)
+  // MARK: Cards (GoodNotes' document grid)
+
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  /// Notebooks whose cover shows page 1's preview (not the placeholder) — the
+  /// card's accessibility value, which UI tests read.
+  @State private var coversShown: Set<String> = []
+
+  /// As many ~170 pt columns as fit on iPad, ~140 pt on iPhone (two on a phone).
+  private var columns: [GridItem] {
+    sizeClass == .regular
+      ? [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 28, alignment: .top)]
+      : [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 18, alignment: .top)]
+  }
 
   private var list: some View {
     ScrollView {
-      LazyVStack(spacing: 1) {
-        if visible.isEmpty {
-          Text(emptyText)
-            .font(Type.empty).foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.vertical, 18)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        ForEach(visible) { hnote in row(hnote) }
+      if visible.isEmpty {
+        Text(emptyText)
+          .font(Type.empty).foregroundStyle(Theme.muted)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16).padding(.vertical, 18)
+          .fixedSize(horizontal: false, vertical: true)
       }
-      .padding(.horizontal, 8).padding(.bottom, 24)
+      // Lazy: covers decode (off-main, through `ThumbnailProvider`) only as
+      // cards scroll into view.
+      LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? 30 : 22) {
+        ForEach(visible) { hnote in card(hnote) }
+      }
+      .padding(.horizontal, sizeClass == .regular ? 28 : 18).padding(.top, 8).padding(.bottom, 24)
     }
     .scrollDismissesKeyboard(.immediately)
     .refreshable { await model.runSync(active: true) }
@@ -138,31 +152,34 @@ struct NotebookListScreen: View {
 
   private var emptyText: String { library.emptyText }
 
-  /// A row opens on tap. Its actions open the way raven's rows do
-  /// (mobile/raven/src/lib/longPress.ts): a steady press of 0.5 s — a real finger
-  /// drifts a few points, which is fine; past ~10 pt the list's own scrolling
-  /// takes the touch, the same slop as raven's — or a short swipe left (56 pt),
-  /// the affordance people try first. Plain gestures, not a `Button`: a Button's
-  /// own press recognizer outranks a `.gesture` long press (it never fires)
-  /// and races a `.simultaneousGesture` one (the lift then also "taps" the
-  /// row), and the raven style draws no press state anyway. The lift that
-  /// ends a hold or swipe is not a tap, so the notebook never opens
-  /// underneath the menu.
-  private func row(_ hnote: Hnote) -> some View {
-    HStack(spacing: 0) {
-      HStack(spacing: 5) {
-        if hnote.isPinned { LucideIcon(name: "bookmark", size: 11, filled: true) }
-        Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
+  /// One notebook: page 1 as the cover, title and date underneath, and a ⋯
+  /// button that opens the row menu. The card opens on tap; its actions also
+  /// open the way raven's rows do (mobile/raven/src/lib/longPress.ts): a
+  /// steady press of 0.5 s — a real finger drifts a few points, which is
+  /// fine; past ~10 pt the list's own scrolling takes the touch — or a short
+  /// swipe left (56 pt). Plain gestures, not a `Button`: a Button's own press
+  /// recognizer outranks a `.gesture` long press (it never fires) and races a
+  /// `.simultaneousGesture` one (the lift then also "taps" the card). The
+  /// lift that ends a hold or swipe is not a tap, so the notebook never opens
+  /// underneath the menu. The ⋯ is a real Button BESIDE that gesture area
+  /// (its own accessibility element), so tapping it never opens the notebook.
+  private func card(_ hnote: Hnote) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      cover(hnote)
+      HStack(alignment: .top, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 4) {
+            if hnote.isPinned { LucideIcon(name: "bookmark", size: 11, filled: true).foregroundStyle(Theme.accent) }
+            Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
+          }
+          .font(Type.row).foregroundStyle(Theme.text)
+          Text(shortDate(hnote.updatedAt)).font(Type.rowSmall).foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 2)
+        Color.clear.frame(width: 34, height: 1) // the ⋯ sits here
       }
-      .font(Type.row).foregroundStyle(Theme.text)
-      .frame(minHeight: 30)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      Text(shortDate(hnote.updatedAt)).font(Type.rowSmall).foregroundStyle(Theme.muted)
-        .padding(.leading, 8).padding(.trailing, 8)
     }
-    .padding(.leading, 12).padding(.trailing, 3)
-    .frame(minHeight: 46)
-    .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Color.clear))
     .contentShape(Rectangle())
     .onTapGesture { library.open(hnote) }
     .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
@@ -183,7 +200,42 @@ struct NotebookListScreen: View {
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(hnote.displayTitle)
     .accessibilityIdentifier("notebook-row")
-    .accessibilityValue((hnote.isPinned ? "bookmarked, " : "") + (hnote.previewUrl == nil ? "no ink yet" : "has ink"))
+    .accessibilityValue(rowValue(hnote))
+    .overlay(alignment: .bottomTrailing) { moreButton(hnote) }
+  }
+
+  /// "bookmarked, has ink, cover" — read by the UI tests.
+  private func rowValue(_ hnote: Hnote) -> String {
+    (hnote.isPinned ? "bookmarked, " : "")
+      + (hnote.previewUrl == nil ? "no ink yet" : "has ink")
+      + (coversShown.contains(hnote.id) ? ", cover" : ", placeholder")
+  }
+
+  /// Page 1 on its paper: the stored cover preview (follows page 1 — see
+  /// `HnoteRepo.refreshCoverPreview`), or the first page's template until one exists.
+  private func cover(_ hnote: Hnote) -> some View {
+    BlobThumbnail(url: hnote.previewUrl, template: hnote.coverTemplate, maxPixel: 480) { shown in
+      if shown { coversShown.insert(hnote.id) } else { coversShown.remove(hnote.id) }
+    }
+    .aspectRatio(CanvasConstants.pageAspectRatio, contentMode: .fit)
+    .clipShape(RoundedRectangle(cornerRadius: 4))
+    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.thumbBorder, lineWidth: 1))
+    .shadow(color: Theme.shadow, radius: 4, y: 2)
+  }
+
+  /// The visible ⋯: the same menu (bookmark / delete) as the long-press and
+  /// swipe, anchored at the button.
+  private func moreButton(_ hnote: Hnote) -> some View {
+    Button { openRowMenu(hnote, haptic: .light, anchor: "more-\(hnote.id)") } label: {
+      LucideIcon(name: "ellipsis", size: 18).foregroundStyle(Theme.muted)
+        .frame(width: 40, height: 40)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.raven)
+    .offset(x: 8, y: 6)
+    .reportFrame("more-\(hnote.id)", in: "screen")
+    .accessibilityLabel("more actions for \(hnote.displayTitle)")
+    .accessibilityIdentifier("notebook-row-more")
   }
 
   /// longPress.ts: HOLD_MS 500, SLOP 10 (the scroll view's own hysteresis
@@ -192,10 +244,10 @@ struct NotebookListScreen: View {
   static let holdSlop: CGFloat = 20
   static let swipeDistance: CGFloat = 56
 
-  private func openRowMenu(_ hnote: Hnote, haptic: UIImpactFeedbackGenerator.FeedbackStyle) {
+  private func openRowMenu(_ hnote: Hnote, haptic: UIImpactFeedbackGenerator.FeedbackStyle, anchor: String? = nil) {
     guard menu == nil else { return }
     UIImpactFeedbackGenerator(style: haptic).impactOccurred()
-    menu = (rowActions(hnote), frames[hnote.id] ?? .zero)
+    menu = (rowActions(hnote), frames[anchor ?? hnote.id] ?? frames[hnote.id] ?? .zero)
   }
 
   private func rowActions(_ hnote: Hnote) -> [MenuEntry] {
@@ -269,34 +321,6 @@ struct NotebookListScreen: View {
 
   private func create(layout: HnoteLayout, template: String) {
     if library.create(layout: layout, template: template) { creating = false }
-  }
-}
-
-/// A page preview (or template-coloured placeholder) loaded off the main
-/// thread from the blob store; the ?v= cache-buster is part of the identity so
-/// a rewritten preview reloads.
-struct BlobThumbnail: View {
-  let url: String?
-  let template: String?
-  @State private var image: UIImage?
-
-  var body: some View {
-    ZStack {
-      TemplateBackground(template: template)
-      if let image {
-        Image(uiImage: image).resizable().scaledToFit()
-      }
-    }
-    .task(id: url) { await load() }
-  }
-
-  private func load() async {
-    guard let file = HnotePdf.rawFileUrl(url) else { image = nil; return }
-    let loaded: UIImage? = await Task.detached(priority: .utility) {
-      guard let data = try? Data(contentsOf: file), let full = UIImage(data: data) else { return nil }
-      return full.preparingThumbnail(of: CGSize(width: 240, height: 240 * max(0.5, full.size.height / max(full.size.width, 1)))) ?? full
-    }.value
-    image = loaded
   }
 }
 

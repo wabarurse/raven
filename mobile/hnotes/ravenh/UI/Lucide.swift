@@ -161,6 +161,11 @@ enum Lucide {
       ("rect", ["width": "7", "height": "7", "x": "14", "y": "14", "rx": "1"]),
       ("rect", ["width": "7", "height": "7", "x": "3", "y": "14", "rx": "1"]),
     ],
+    "ellipsis": [
+      ("circle", ["cx": "12", "cy": "12", "r": "1"]),
+      ("circle", ["cx": "19", "cy": "12", "r": "1"]),
+      ("circle", ["cx": "5", "cy": "12", "r": "1"]),
+    ],
     "plus": [
       ("path", ["d": "M5 12h14"]),
       ("path", ["d": "M12 5v14"]),

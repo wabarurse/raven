@@ -204,7 +204,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   delete is red, `actionDestructive`), with
   `Theme.UIKit` twins for UIKit/the canvas — same hex under both appearances — `Chrome` = header/back, icon,
   tool, pill, chip and sheet-row buttons with no press highlight, the bottom sheet + action sheet,
-  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data).
+  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data;
+  `ThumbnailProvider` + `BlobThumbnail` = every page/cover thumbnail: ImageIO-downsampled off the
+  main thread into an `NSCache`, keyed by the versioned `?v=` URL + pixel size, one decode per key,
+  the template paper as placeholder). Sheets sit over a light flat dim (`Theme.backdrop`, drawn
+  once by `RavenSheetModifier`, fades only) — never a blur or material (user decision 2026-11-08).
   The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
   `UI/Theme.swift` tokens, never hex in a screen; the canvas reads its colours from
   `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit.canvasPalette` in
@@ -233,6 +237,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
   the timeout safety net re-arms on progress and the gate is latched — it never closes again).
   Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce.
+- Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
+  which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
+  `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the
+  placeholder), title, date and a visible ⋯ (`notebook-row-more`) that opens the same row menu
+  (bookmark / delete) as the long-press and swipe left on the card (`notebook-row`; its
+  accessibility value ends in `cover` once the preview is showing, `placeholder` otherwise). A
+  notebook whose page 1 has never been saved on this device and arrived without a preview shows
+  the placeholder until it is opened (opening saves a preview).
 - Tabs (GoodNotes' document tabs): opening a notebook opens/activates its tab; only the front tab's
   `NotebookScreen` is alive (`.id(hnoteId)`, `leave()` flushes on switch); the strip shows once a
   notebook is open; the open tabs and the front one are restored on relaunch (`-RAVENH_RESET` clears
