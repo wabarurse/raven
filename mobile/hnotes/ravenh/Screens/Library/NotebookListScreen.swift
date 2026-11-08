@@ -215,6 +215,9 @@ struct NotebookListScreen: View {
   /// `HnoteRepo.refreshCoverPreview`), or the first page's template until one exists.
   private func cover(_ hnote: Hnote) -> some View {
     BlobThumbnail(url: hnote.previewUrl, template: hnote.coverTemplate, maxPixel: 480) { shown in
+      // Only real changes touch the state (a cached cover re-reports on every
+      // scroll-in; re-rendering the grid for that would cost smoothness).
+      guard shown != coversShown.contains(hnote.id) else { return }
       if shown { coversShown.insert(hnote.id) } else { coversShown.remove(hnote.id) }
     }
     .aspectRatio(CanvasConstants.pageAspectRatio, contentMode: .fit)
