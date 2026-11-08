@@ -172,6 +172,36 @@ enum MultiTouch {
     perform([a, b], settle: settle)
   }
 
+  /// A finger that rests on the glass for `rest` seconds before dragging —
+  /// how a person actually starts a careful pan (or puts a hand down, then
+  /// moves). Every recognizer that recognises on a held touch (a long-press)
+  /// gets its chance first; the drag must still move the content.
+  static func restThenDrag(from: CGPoint, to: CGPoint, rest: TimeInterval = 0.8, duration: TimeInterval = 0.8, settle: TimeInterval = 1.0) {
+    var f = Finger(start: from, lift: 0)
+    f.hold(until: rest)
+    f.move(to: to, over: duration, startingAt: rest)
+    perform([f], settle: settle)
+  }
+
+  /// Two fingers rest for `rest` seconds, then spread from `from` to `to` apart.
+  static func restThenPinch(at centre: CGPoint, from: CGFloat, to: CGFloat, rest: TimeInterval = 0.8, duration: TimeInterval = 0.6, settle: TimeInterval = 1.2) {
+    var (a, b) = pinchFingers(at: centre, apart: from)
+    a.hold(until: rest); b.hold(until: rest)
+    a.move(to: offset(centre, -to / 2), over: duration, startingAt: rest)
+    b.move(to: offset(centre, to / 2), over: duration, startingAt: rest)
+    perform([a, b], settle: settle)
+  }
+
+  /// Two fingers rest, then pan together by `by`.
+  static func restThenTwoFingerDrag(from centre: CGPoint, by: CGVector, rest: TimeInterval = 0.8, duration: TimeInterval = 0.6, settle: TimeInterval = 1.2) {
+    var (a, b) = pinchFingers(at: centre, apart: 120)
+    a.hold(until: rest); b.hold(until: rest)
+    let ea = offset(centre, -60), eb = offset(centre, 60)
+    a.move(to: CGPoint(x: ea.x + by.dx, y: ea.y + by.dy), over: duration, startingAt: rest)
+    b.move(to: CGPoint(x: eb.x + by.dx, y: eb.y + by.dy), over: duration, startingAt: rest)
+    perform([a, b], settle: settle)
+  }
+
   private static func pinchFingers(at centre: CGPoint, apart: CGFloat) -> (Finger, Finger) {
     (Finger(start: offset(centre, -apart / 2), lift: 0), Finger(start: offset(centre, apart / 2), lift: 0))
   }

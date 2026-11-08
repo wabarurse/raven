@@ -67,6 +67,31 @@ enum HnoteGestureLog {
   }
 }
 
+/// The delegate of every held-touch recognizer on the canvas (the one-finger
+/// paste long-press, the two-finger page long-press): it lets them recognise
+/// ALONGSIDE the document's own pan and pinch instead of excluding them.
+///
+/// THE "BARRIERS" (canvas feedback round 2, "zoom + pan feels like there are
+/// barriers on the page"): a long-press recognises after 0.5 s of a touch
+/// moving under 10 pt — which is how a person starts a careful pan or a pinch
+/// (fingers down, a beat, then move). UIKit's default arbitration lets only one
+/// of two recognizers own a touch, so the long-press won and the scroll view's
+/// pan / pinch, still `.possible`, never began: the page sat dead under the
+/// finger for the rest of that touch (`GestureMatrixTests`' rest-then-drag /
+/// rest-then-pinch cases reproduce it — touch began, 30 moves, no pan). With
+/// this delegate the press still recognises (paste menu, page actions) and
+/// the document still moves; each press's handler stands down once the
+/// document really moves under it. Simultaneity is the only thing changed:
+/// no failure requirement, nothing involving PencilKit's drawing recognizer.
+final class HeldPressYieldsToDocument: NSObject, UIGestureRecognizerDelegate {
+  static let shared = HeldPressYieldsToDocument()
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    guard let scroll = other.view as? HnoteCanvasScrollView else { return false }
+    return other === scroll.panGestureRecognizer || other === scroll.pinchGestureRecognizer
+  }
+}
+
 /// `PKCanvasView` with its built-in edit menu suppressed. Long-pressing/tapping
 /// the canvas otherwise surfaces PencilKit's own ink menu — "Select All" (all
 /// strokes) and "Paste" (paste a drawing) — the stray text-looking menu the
@@ -1812,13 +1837,30 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func setupPasteGesture() {
     let lp = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteLongPress(_:)))
     lp.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    // Recognises alongside the document pan / pinch — never blocks them.
+    lp.delegate = HeldPressYieldsToDocument.shared
     addGestureRecognizer(lp)
+    pasteLongPress = lp
     pageTapGesture?.require(toFail: lp)
   }
+  private(set) var pasteLongPress: UILongPressGestureRecognizer?
+  private var pastePressOrigin: CGPoint?
 
   @objc private func handlePasteLongPress(_ gesture: UILongPressGestureRecognizer) {
+    // The held finger turned into a pan (the press recognises alongside the
+    // document's pan, `HeldPressYieldsToDocument`): the paste menu goes away.
+    if gesture.state == .changed, let origin = pastePressOrigin {
+      let p = gesture.location(in: window)
+      if hypot(p.x - origin.x, p.y - origin.y) > 10 {
+        pastePressOrigin = nil
+        if editMenuMode == .paste { editMenuInteraction.dismissMenu() }
+      }
+      return
+    }
+    if gesture.state != .began { pastePressOrigin = nil }
     // A palm resting beside a stroke in progress is not a request to paste.
     guard gesture.state == .began, !isInkingInProgress, pasteboardHasContent() else { return }
+    pastePressOrigin = gesture.location(in: window)
     let point = gesture.location(in: self)
     lastPastePoint = point
     editMenuMode = .paste

@@ -314,6 +314,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// finger tracking and UIKit's own rubber-band — both confirmed lag-free — so this
   /// gives the identical spring motion with no render-server involvement.
   private var settleLink: CADisplayLink?
+  /// Does the content follow the finger during a drag? (`PanFollow`, the
+  /// gesture matrix's "no barriers" measurement, read back as `follow=`.)
+  private(set) var panFollow = PanFollow()
+  private var panFollowNeedsRebase = false
   private var settleFrom: CGPoint = .zero
   private var settleTo: CGPoint = .zero
   private var settleStart: CFTimeInterval = 0
@@ -1426,6 +1430,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       let frame = page.convert(page.bounds, to: self)
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f viewport=%.0fx%.0f", frame.midX - bounds.midX, frame.width, bounds.width, bounds.height))
     }
+    parts.append(String(format: "follow=%.1f stalls=%d", panFollow.maxInRangeError, panFollow.stalls))
     parts.append(gestureStateSummary)
     return parts.joined(separator: " ")
   }
@@ -1541,6 +1546,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     HnoteGestureLog.log("pan began \(gestureStateSummary) offset=\(scrollView.contentOffset)")
+    panFollow.begin(offset: scrollView.contentOffset, translation: scrollView.panGestureRecognizer.translation(in: self))
+    // Anchored on the first drag frame: how UIKit absorbs its begin slop is
+    // its business; what must hold is 1:1 tracking from there on.
+    panFollowNeedsRebase = true
     hasUserScrolledOrZoomed = true
     // A pan started right after a zoom must take over cleanly: first hand any
     // in-flight settle spring to the finger, then drop the post-zoom snapshot cover
@@ -1778,6 +1787,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
     CATransaction.commit()
     isBakingZoom = false
+    if panFollow.active { panFollowNeedsRebase = true }
     // The bake left the content at `seamlessTarget`, which is exactly the framing the
     // cover was captured at — so that's the offset where the two are pixel-aligned.
     // Any later offset change is tracked against this in `scrollViewDidScroll`.
@@ -1844,6 +1854,35 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // through the overscrolled region. A real pull still fires it — creation is
     // gated on finger-lift in `scrollViewDidEndDragging`, which a settle never hits.
     if !isSettlingOffset { checkOverscrollCreatePage() }
+    trackPanFollow()
+  }
+
+  /// The valid (non-rubber-band) offset range right now.
+  private func validOffsetRange() -> CGRect {
+    let inset = scrollView.adjustedContentInset
+    let size = scrollView.contentSize
+    let minX = -inset.left, minY = -inset.top
+    let maxX = max(minX, size.width - scrollView.bounds.width + inset.right)
+    let maxY = max(minY, size.height - scrollView.bounds.height + inset.bottom)
+    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+  }
+
+  /// One drag frame into `panFollow`: during the pinch half of a gesture the
+  /// fingers legitimately do not map 1:1, so measuring restarts after it.
+  private func trackPanFollow() {
+    guard panFollow.active, scrollView.isDragging else { return }
+    let translation = scrollView.panGestureRecognizer.translation(in: self)
+    if scrollView.isZooming || scrollView.isZoomBouncing || scrollView.pinchGestureRecognizer?.state == .changed || scrollView.pinchGestureRecognizer?.state == .began {
+      panFollowNeedsRebase = true; return
+    }
+    if panFollowNeedsRebase {
+      panFollowNeedsRebase = false
+      panFollow.rebase(offset: scrollView.contentOffset, translation: translation)
+      return
+    }
+    if let error = panFollow.frame(offset: scrollView.contentOffset, translation: translation, range: validOffsetRange()), error > 1 {
+      HnoteGestureLog.log("pan off the finger by \(error) at offset=\(scrollView.contentOffset) expected=\(panFollow.expected(translation: translation)) range=\(validOffsetRange())")
+    }
   }
 
   private func updateActivePageIfNeeded() {
@@ -1913,7 +1952,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-    HnoteGestureLog.log("pan ended \(gestureStateSummary) decelerate=\(decelerate) offset=\(scrollView.contentOffset)")
+    HnoteGestureLog.log("pan ended \(gestureStateSummary) decelerate=\(decelerate) offset=\(scrollView.contentOffset) follow=\(panFollow.maxInRangeError) stalls=\(panFollow.stalls)/\(panFollow.frames)")
+    panFollow.end()
     // Motion has fully stopped (no bounce/momentum to come) — apply any inset
     // recenter that was deferred while dragging. The decelerating case ends in
     // `scrollViewDidEndDecelerating` instead.
@@ -1939,9 +1979,27 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// stay free for the system's own edit/paste menu (e.g. over a pasted image
   /// or lasso-captured selection) — see `HnotePageView.setupUndoGesture` for the
   /// matching two-finger pattern already used for undo on this same surface.
+  /// Where the document was when a two-finger hold recognised: the page
+  /// actions open on lift only if it is still there (a hold that became a
+  /// pinch or a pan was a zoom, not a request for the page menu).
+  private var pageHoldStart: (offset: CGPoint, zoom: CGFloat)?
+
   @objc private func handlePageLongPress(_ recognizer: UILongPressGestureRecognizer) {
-    guard recognizer.state == .began, let pageView = recognizer.view as? HnotePageView else { return }
-    onPageLongPress(["pageId": pageView.pageId])
+    switch recognizer.state {
+    case .began:
+      pageHoldStart = (scrollView.contentOffset, committedZoom * scrollView.zoomScale)
+    case .ended:
+      defer { pageHoldStart = nil }
+      guard let start = pageHoldStart, let pageView = recognizer.view as? HnotePageView else { return }
+      let offset = scrollView.contentOffset
+      let still = hypot(offset.x - start.offset.x, offset.y - start.offset.y) < 2
+        && abs(committedZoom * scrollView.zoomScale - start.zoom) < 0.001
+        && !scrollView.isDragging && !scrollView.isZooming
+      HnoteGestureLog.log("page hold ended still=\(still)")
+      if still { onPageLongPress(["pageId": pageView.pageId]) }
+    default:
+      pageHoldStart = nil
+    }
   }
 
   // MARK: - Prop handlers
@@ -2009,7 +2067,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePageLongPress(_:)))
         longPress.numberOfTouchesRequired = 2
-      longPress.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+        longPress.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+        // Recognises alongside the pinch / two-finger pan (two fingers resting
+        // before a pinch is normal), and so acts on lift, only if the document
+        // did not move under it — see `handlePageLongPress`.
+        longPress.delegate = HeldPressYieldsToDocument.shared
         pageView.addGestureRecognizer(longPress)
 
         contentView.addSubview(pageView)
@@ -2128,6 +2190,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       coverAnchorOffset.x += shift.x; coverAnchorOffset.y += shift.y
       settleFrom.x += shift.x; settleFrom.y += shift.y
       settleTo.x += shift.x; settleTo.y += shift.y
+      if panFollow.active { panFollowNeedsRebase = true }
       infinitePage?.setViewport(origin: origin, displayScale: committedZoom)
     }
     CATransaction.commit()
