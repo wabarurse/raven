@@ -202,25 +202,42 @@ struct NotebookScreen: View {
             }
           }
           divider
-          // The saved pens (presets): one tap picks up nib + colour + width;
-          // long-press to remove. Add / edit in the pen popover.
-          ForEach(model.presets.presets) { preset in
-            let selected = model.selectedPreset?.id == preset.id
-            Button { model.apply(preset) } label: {
-              PresetSwatch(preset: preset, selected: selected)
+          // GoodNotes-style: the colour swatches and the width presets are
+          // separate rows; the pen in hand is the selected colour × width.
+          // Tapping the selected colour again opens the popover to edit it.
+          ForEach(model.colors.colors) { preset in
+            let selected = model.colors.selectedID == preset.id
+            Button {
+              if selected && model.tool == .pen { penSettings = true } else { model.selectColor(preset) }
+            } label: {
+              ColorSwatch(hex: preset.hex, selected: selected && model.tool == .pen)
                 .padding(.horizontal, 1)
                 .frame(height: 40)
             }
             .buttonStyle(.raven)
             .accessibilityLabel(preset.displayName)
-            .accessibilityIdentifier("preset-swatch")
+            .accessibilityIdentifier("color-swatch")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .contextMenu {
-              Button(role: .destructive) { model.removePreset(preset) } label: { Text("remove preset") }
+              if model.colors.canRemove {
+                Button(role: .destructive) { model.removeColor(preset) } label: { Text("remove colour") }
+              }
             }
           }
-          // The pen in hand: its colour, a dot for its width; opens the colour
-          // wheel / width slider / presets popover.
+          divider
+          ForEach(model.widths.widths) { preset in
+            let selected = model.widths.selectedID == preset.id
+            Button { model.selectWidth(preset) } label: {
+              WidthSwatch(width: preset.width, selected: selected && model.tool == .pen, size: 28)
+                .padding(.horizontal, 2)
+                .frame(height: 40)
+            }
+            .buttonStyle(.raven)
+            .accessibilityLabel(preset.displayName)
+            .accessibilityIdentifier("width-preset")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+          }
+          // The pen popover: nib, colour wheel, width slider.
           ToolButton(pressed: penSettings, label: "pen settings", action: { penSettings = true }) {
             ZStack {
               Circle().strokeBorder(
@@ -228,8 +245,6 @@ struct NotebookScreen: View {
                 lineWidth: 3)
                 .frame(width: 26, height: 26)
               Circle().fill(Color(hex: model.color)).frame(width: 16, height: 16)
-              Circle().fill(Theme.onAccent.opacity(0.55))
-                .frame(width: min(3 + model.strokeWidth * 0.5, 12), height: min(3 + model.strokeWidth * 0.5, 12))
             }
           }
           .accessibilityIdentifier("pen-settings")
@@ -285,6 +300,10 @@ struct NotebookScreen: View {
     .frame(height: 48)
     .background(Theme.bg)
     .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    // The page's resting fit hangs from this bar's bottom edge (the UI test
+    // measures it).
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("tool-bar")
   }
 
   /// `.mobile-divider`

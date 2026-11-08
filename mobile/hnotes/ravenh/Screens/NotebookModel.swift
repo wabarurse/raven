@@ -28,41 +28,67 @@ final class NotebookModel: ObservableObject {
   @Published var saveError: String?
   @Published var toast: String?
   @Published var tool: CanvasTool = .pen { didSet { canvas.setTool(tool) } }
-  @Published var color = UserDefaults.standard.string(forKey: "ravenh.color") ?? CanvasConstants.colors[0].hex {
-    didSet { canvas.setColor(color); UserDefaults.standard.set(color, forKey: "ravenh.color") }
-  }
-  @Published var strokeWidth = UserDefaults.standard.object(forKey: "ravenh.strokeWidth") as? Double ?? CanvasConstants.strokeWidths[1].value {
-    didSet { canvas.setStrokeWidth(strokeWidth); UserDefaults.standard.set(strokeWidth, forKey: "ravenh.strokeWidth") }
-  }
   @Published var nib = UserDefaults.standard.string(forKey: "ravenh.nib").flatMap(PenNib.init(rawValue:)) ?? .fountain {
-    didSet { canvas.setNib(nib); UserDefaults.standard.set(nib.rawValue, forKey: "ravenh.nib") }
+    didSet {
+      canvas.setNib(nib)
+      UserDefaults.standard.set(nib.rawValue, forKey: "ravenh.nib")
+      // The highlighter has its own width set.
+      if WidthPresetStore.Kind(nib: nib) != WidthPresetStore.Kind(nib: oldValue) { canvas.setStrokeWidth(strokeWidth) }
+    }
   }
-  /// The saved pens shown as the toolbar's quick swatches (this device only).
-  let presets: ToolPresetStore
 
+  // The active tool, composed GoodNotes-style from two independent rows: the
+  // selected colour × the selected width (of the nib's width set). This device only.
+  let colors: ColorPresetStore
+  let penWidths: WidthPresetStore
+  let highlighterWidths: WidthPresetStore
+
+  /// The width row the nib in hand uses.
+  var widths: WidthPresetStore { nib == .highlighter ? highlighterWidths : penWidths }
+  var color: String { colors.selectedHex }
+  var strokeWidth: Double { widths.selectedWidth }
   /// The pen in hand (nib + colour + width).
   var currentPen: Pen { Pen(nib: nib, colorHex: color, width: CGFloat(strokeWidth)) }
-  /// The saved preset the pen in hand is, if any (the toolbar marks it).
-  var selectedPreset: ToolPreset? { tool == .pen ? presets.preset(matching: currentPen) : nil }
 
-  /// Picks up a saved pen: switches to the pen tool with its nib, colour and width.
-  func apply(_ preset: ToolPreset) {
+  /// Picks a colour swatch (and the pen, if another tool was in hand).
+  func selectColor(_ preset: ColorPreset) {
     if tool != .pen { tool = .pen }
-    if nib != preset.nib { nib = preset.nib }
-    if color != preset.colorHex { color = preset.colorHex }
-    if strokeWidth != preset.width { strokeWidth = preset.width }
+    colors.select(id: preset.id)
+    canvas.setColor(color)
   }
 
-  /// Saves the pen in hand as a preset (no-op if it is already one; nil when the row is full).
+  /// Picks a width preset (and the pen, if another tool was in hand).
+  func selectWidth(_ preset: WidthPreset) {
+    if tool != .pen { tool = .pen }
+    widths.select(id: preset.id)
+    canvas.setStrokeWidth(strokeWidth)
+  }
+
+  /// The colour wheel / picker: recolours the selected swatch.
+  func editColor(_ hex: String) {
+    guard let selected = colors.selected else { return }
+    colors.update(id: selected.id, hex: hex)
+    canvas.setColor(color)
+  }
+
+  /// The width slider: resizes the selected width preset.
+  func editWidth(_ width: Double) {
+    guard let selected = widths.selected else { return }
+    widths.update(id: selected.id, width: width)
+    canvas.setStrokeWidth(strokeWidth)
+  }
+
+  /// A new swatch next to the one in hand, selected so the wheel edits it.
   @discardableResult
-  func saveCurrentAsPreset() -> ToolPreset? {
-    objectWillChange.send()
-    return presets.add(ToolPresetFactory.preset(from: currentPen))
+  func addColor() -> ColorPreset? {
+    let added = colors.addVariant()
+    canvas.setColor(color)
+    return added
   }
 
-  func removePreset(_ preset: ToolPreset) {
-    objectWillChange.send()
-    presets.remove(id: preset.id)
+  func removeColor(_ preset: ColorPreset) {
+    colors.remove(id: preset.id)
+    canvas.setColor(color)
   }
 
   /// Where an infinite canvas was looking last time, on this device only.
@@ -81,8 +107,13 @@ final class NotebookModel: ObservableObject {
   var canUndo: Bool { activePageId.flatMap { histories[$0]?.canUndo } ?? false }
   var canRedo: Bool { activePageId.flatMap { histories[$0]?.canRedo } ?? false }
 
-  init(hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore(), presets: ToolPresetStore? = nil) {
-    self.presets = presets ?? ToolPresetStore()
+  init(
+    hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore(),
+    colors: ColorPresetStore? = nil, penWidths: WidthPresetStore? = nil, highlighterWidths: WidthPresetStore? = nil
+  ) {
+    self.colors = colors ?? ColorPresetStore()
+    self.penWidths = penWidths ?? WidthPresetStore(kind: .pen)
+    self.highlighterWidths = highlighterWidths ?? WidthPresetStore(kind: .highlighter)
     self.hnoteId = hnoteId
     self.app = app
     self.viewports = viewports
@@ -99,6 +130,10 @@ final class NotebookModel: ObservableObject {
     canvas.setStrokeWidth(strokeWidth)
     canvas.setNib(nib)
     wireCanvas()
+    // The toolbar and popover observe this model; the rows change underneath it.
+    for store in [self.colors.objectWillChange, self.penWidths.objectWillChange, self.highlighterWidths.objectWillChange] {
+      store.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
+    }
     canvas.$isReady.receive(on: RunLoop.main).sink { [weak self] ready in self?.isReady = ready }.store(in: &subscriptions)
     app.$status.receive(on: RunLoop.main).sink { [weak self] status in self?.reconsiderLoadGate(syncing: status.syncing) }.store(in: &subscriptions)
     reloadPages()
