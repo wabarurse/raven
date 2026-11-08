@@ -1422,6 +1422,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     ]
     if let page = activePageView {
       parts.append("strokes=\(page.strokeCount)")
+      parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
       let frame = page.convert(page.bounds, to: self)
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f viewport=%.0fx%.0f", frame.midX - bounds.midX, frame.width, bounds.width, bounds.height))
     }

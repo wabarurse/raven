@@ -89,8 +89,14 @@ private class MenulessCanvasView: PKCanvasView {
     super.addInteraction(interaction)
   }
 
+  /// How many times this canvas has (re)entered a window. PencilKit drops and
+  /// re-renders every tile when its view is re-parented, which reads as the
+  /// whole page flashing — writing must never cause one (the flash regression test).
+  private(set) var windowAttachCount = 0
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window != nil { windowAttachCount += 1 }
     for gr in gestureRecognizers ?? [] where gr is UILongPressGestureRecognizer {
       gr.isEnabled = false
     }
@@ -321,6 +327,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// Strokes on the canvas right now (UI-test readout).
   var strokeCount: Int { canvasView.drawing.strokes.count }
+  /// Wholesale programmatic `canvasView.drawing` replacements that re-render
+  /// the entire page (a load, an undo, a zoom bake / window slide re-scale).
+  /// Each one is a full PencilKit re-tile, the visible "flash"; writing and
+  /// saving must never add one (`canvasReloadCount` in the gesture readout).
+  private(set) var drawingReloadCount = 0
+  var canvasWindowAttachCount: Int { canvasView.windowAttachCount }
 
   /// UI-test hook: plays PencilKit's "the Pencil is down" (`canvasViewDidBeginUsingTool`)
   /// for `seconds`, then its lift — the simulator has no Pencil, so this is
@@ -1110,6 +1122,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       suppressDrawingChange = true
       canvasView.drawing = canvasView.drawing.transformed(using: transform)
       suppressDrawingChange = false
+      drawingReloadCount += 1
       canvasView.undoManager?.removeAllActions() // only PencilKit's unused display-coordinate history
     }
     if originChanged || imageUnitIsSquare {
@@ -1143,6 +1156,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     suppressDrawingChange = true
     canvasView.drawing = scaledForDisplay(base)
     suppressDrawingChange = false
+    drawingReloadCount += 1
     onContentExtentChanged?()
   }
 
