@@ -1,19 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// The pen popover off the toolbar's pen-settings button: nib, a colour wheel
-/// (hue round, saturation out from the centre) with a brightness slider, the
-/// system colour picker for exact values, a width slider with a live stroke
-/// preview, and the saved presets (save the pen in hand / remove one). Every
-/// change applies to the pen in hand immediately.
+/// The pen popover off the toolbar's pen-settings button, GoodNotes-style:
+/// colours and widths are separate rows. Nib; the colour swatches (pick, add,
+/// remove) with a colour wheel + brightness slider + the system picker that
+/// recolour the selected swatch; the width presets of the nib's set, the
+/// slider resizing the selected one, with a live stroke preview. Every change
+/// applies to the pen in hand immediately.
 struct PenSettingsView: View {
   @ObservedObject var model: NotebookModel
-  @ObservedObject var presets: ToolPresetStore
-
-  init(model: NotebookModel) {
-    self.model = model
-    self.presets = model.presets
-  }
 
   var body: some View {
     ScrollView {
@@ -24,8 +19,43 @@ struct PenSettingsView: View {
         .pickerStyle(.segmented)
         .accessibilityIdentifier("pen-nib")
 
-        ColorWheel(hex: $model.color)
-          .frame(width: 210, height: 210)
+        section("colours")
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
+          ForEach(model.colors.colors) { preset in
+            ZStack(alignment: .topTrailing) {
+              Button { model.selectColor(preset) } label: {
+                ColorSwatch(hex: preset.hex, selected: model.colors.selectedID == preset.id, size: 28)
+                  .frame(width: 42, height: 42)
+              }
+              .buttonStyle(.raven)
+              .accessibilityLabel(preset.displayName)
+              .accessibilityIdentifier("color-option")
+              .accessibilityAddTraits(model.colors.selectedID == preset.id ? .isSelected : [])
+              if model.colors.canRemove {
+                Button { model.removeColor(preset) } label: {
+                  Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+                    .foregroundStyle(Theme.muted, Theme.hover)
+                }
+                .buttonStyle(.raven)
+                .accessibilityLabel("remove colour \(preset.displayName)")
+              }
+            }
+          }
+          Button { model.addColor() } label: {
+            Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+              .foregroundStyle(Theme.accent)
+              .frame(width: 34, height: 34)
+              .overlay(Circle().strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
+              .frame(width: 42, height: 42)
+          }
+          .buttonStyle(.raven)
+          .ravenDisabled(model.colors.isFull)
+          .accessibilityLabel("add colour")
+          .accessibilityIdentifier("add-color")
+        }
+
+        ColorWheel(hex: colorBinding)
+          .frame(width: 200, height: 200)
           .frame(maxWidth: .infinity)
 
         labelled("brightness") {
@@ -41,51 +71,38 @@ struct PenSettingsView: View {
             .accessibilityIdentifier("pen-color-hex")
         }
 
+        Rectangle().fill(Theme.border).frame(height: 1)
+        section(model.nib == .highlighter ? "highlighter widths" : "widths")
+        HStack(spacing: 8) {
+          ForEach(model.widths.widths) { preset in
+            let selected = model.widths.selectedID == preset.id
+            Button { model.selectWidth(preset) } label: {
+              WidthSwatch(width: preset.width, selected: selected)
+                .frame(maxWidth: .infinity).frame(height: 40)
+            }
+            .buttonStyle(.raven)
+            .accessibilityLabel(preset.displayName)
+            .accessibilityIdentifier("width-option")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+          }
+        }
         labelled("width \(String(format: "%.1f", model.strokeWidth)) pt") {
-          Slider(value: $model.strokeWidth, in: ToolPresetFactory.widthRange, step: 0.5)
+          Slider(value: widthBinding, in: WidthPresetStore.widthRange, step: 0.5)
             .tint(Theme.accent)
             .accessibilityLabel("stroke width")
             .accessibilityIdentifier("pen-width")
         }
         StrokePreview(pen: model.currentPen).frame(height: 34)
-
-        Rectangle().fill(Theme.border).frame(height: 1)
-        HStack {
-          Text("presets").font(Type.pill).foregroundStyle(Theme.text)
-          Spacer()
-          Button(model.selectedPreset != nil ? "saved" : "save pen") { model.saveCurrentAsPreset() }
-            .font(Type.action).foregroundStyle(Theme.accent).buttonStyle(.raven)
-            .ravenDisabled(model.selectedPreset != nil || presets.isFull)
-            .accessibilityIdentifier("save-preset")
-        }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 8)], spacing: 8) {
-          ForEach(presets.presets) { preset in
-            ZStack(alignment: .topTrailing) {
-              Button { model.apply(preset) } label: {
-                PresetSwatch(preset: preset, selected: model.selectedPreset?.id == preset.id, size: 34)
-                  .frame(width: 48, height: 48)
-              }
-              .buttonStyle(.raven)
-              .accessibilityLabel(preset.displayName)
-              .accessibilityIdentifier("preset-option")
-              Button { model.removePreset(preset) } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 15))
-                  .foregroundStyle(Theme.muted, Theme.hover)
-              }
-              .buttonStyle(.raven)
-              .accessibilityLabel("remove preset \(preset.displayName)")
-            }
-          }
-        }
-        if presets.presets.isEmpty {
-          Text("no presets — save the pen in hand to keep it here.").font(Type.action).foregroundStyle(Theme.muted)
-        }
       }
       .padding(16)
     }
     .frame(width: 300)
-    .frame(minHeight: 520, maxHeight: 640)
+    .frame(minHeight: 520, maxHeight: 660)
     .background(Theme.panel)
+  }
+
+  private func section(_ title: String) -> some View {
+    Text(title).font(Type.pill).foregroundStyle(Theme.text)
   }
 
   private func labelled<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -95,20 +112,28 @@ struct PenSettingsView: View {
     }
   }
 
+  private var colorBinding: Binding<String> {
+    Binding(get: { model.color }, set: { model.editColor($0) })
+  }
+
+  private var widthBinding: Binding<Double> {
+    Binding(get: { model.strokeWidth }, set: { model.editWidth($0) })
+  }
+
   private var brightness: Binding<Double> {
     Binding(
       get: { HSB(hex: model.color).brightness },
       set: { value in
         var hsb = HSB(hex: model.color)
         hsb.brightness = value
-        model.color = hsb.hex
+        model.editColor(hsb.hex)
       })
   }
 
   private var systemColor: Binding<Color> {
     Binding(
       get: { Color(hex: model.color) },
-      set: { model.color = UIColor($0).hexString })
+      set: { model.editColor(UIColor($0).hexString) })
   }
 }
 
@@ -162,27 +187,38 @@ struct ColorWheel: View {
   }
 }
 
-/// A preset as the toolbar shows it: its colour, a dot sized by its width.
-struct PresetSwatch: View {
-  let preset: ToolPreset
+/// A colour swatch as the toolbar and popover show it.
+struct ColorSwatch: View {
+  let hex: String
   let selected: Bool
-  var size: CGFloat = 26
+  var size: CGFloat = 24
 
   var body: some View {
-    Circle().fill(Color(hex: preset.colorHex))
+    Circle().fill(Color(hex: hex))
       .overlay(Circle().strokeBorder(Theme.swatchRing, lineWidth: 1))
-      .overlay(
-        Circle().fill(Theme.onAccent.opacity(0.55))
-          .frame(width: dot, height: dot))
       .padding(3)
       .overlay(Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 2))
       .frame(width: size + 6, height: size + 6)
   }
+}
+
+/// A width preset: a dot sized by its width (the slider's range mapped onto the button).
+struct WidthSwatch: View {
+  let width: Double
+  let selected: Bool
+  var size: CGFloat = 30
+
+  var body: some View {
+    Circle().fill(selected ? Theme.text : Theme.muted)
+      .frame(width: dot, height: dot)
+      .frame(width: size, height: size)
+      .overlay(Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 2))
+  }
 
   private var dot: CGFloat {
-    let range = ToolPresetFactory.widthRange
-    let t = (preset.width - range.lowerBound) / (range.upperBound - range.lowerBound)
-    return 3 + CGFloat(t) * (size * 0.55 - 3)
+    let range = WidthPresetStore.widthRange
+    let t = (width - range.lowerBound) / (range.upperBound - range.lowerBound)
+    return 3 + CGFloat(t) * (size * 0.7 - 3)
   }
 }
 
@@ -204,15 +240,6 @@ private struct StrokePreview: View {
     }
     .background(RoundedRectangle(cornerRadius: Theme.radiusTool).fill(Theme.pageDark))
     .accessibilityHidden(true)
-  }
-}
-
-extension ToolPreset {
-  /// "white", "orange highlighter 12pt" — the ink's name when it is a shipped one.
-  var displayName: String {
-    let colour = CanvasPalette.inks.first { $0.hex.caseInsensitiveCompare(colorHex) == .orderedSame }?.label ?? colorHex.lowercased()
-    let isDefaultPen = nib == .fountain && abs(width - ToolPresetFactory.defaultWidth) < 0.05
-    return isDefaultPen ? colour : "\(colour) \(nib.label) \(String(format: "%g", width))pt"
   }
 }
 

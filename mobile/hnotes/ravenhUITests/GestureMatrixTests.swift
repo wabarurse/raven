@@ -22,6 +22,8 @@ final class GestureMatrixTests: XCTestCase {
     var strokes = 0
     var pageDx = 0.0
     var pageWidth = 0.0
+    /// The active page's top edge relative to the canvas viewport's top.
+    var pageTop = 0.0
     var viewport = CGSize.zero
     var policy = ""
     var drawing = ""
@@ -57,6 +59,7 @@ final class GestureMatrixTests: XCTestCase {
         case "strokes": strokes = Int(value) ?? strokes
         case "pageDx": pageDx = Double(value) ?? pageDx
         case "pageWidth": pageWidth = Double(value) ?? pageWidth
+        case "pageTop": pageTop = Double(value) ?? pageTop
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "policy": policy = value
         case "drawing": drawing = value
@@ -80,6 +83,8 @@ final class GestureMatrixTests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
     XCTAssertTrue(MultiTouch.available, "multi-touch synthesis is unavailable: the matrix cannot run")
+    // The matrix's coordinates are portrait; a rotation test must not leak into the next test.
+    XCUIDevice.shared.orientation = .portrait
   }
 
   func testPagedNotebookGestureMatrix() throws { try runMatrix(infinite: false) }
@@ -193,18 +198,20 @@ final class GestureMatrixTests: XCTestCase {
     log("drag then pinch", r)
     try inkLands(&r, "after drag-then-pinch")
 
-    // Pinch in past fit: zooms out and (paged) the page stays centred — #95.
+    // Pinch in past fit: zooms out. Paged (round 3), the floor is the fit: a
+    // pinch past it rubber-bands back to the page spanning the viewport.
     before = r
     MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
-    r = try readout(where: { $0.zoom < before.zoom * 0.6 }, "pinch in zooms out (was \(before.zoom))")
-    if !infinite {
-      r = try readout(where: { $0.pageWidth <= $0.viewport.width && abs($0.pageDx) < 2 }, "the zoomed-out page is centred in the viewport (#95): \(r.raw)")
+    if infinite {
+      r = try readout(where: { $0.zoom < before.zoom * 0.6 }, "pinch in zooms out (was \(before.zoom))")
+    } else {
+      r = try readout(where: { $0.zoom < before.zoom * 0.95 && abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 2 }, "pinch in zooms out to the fit, the page spanning the viewport (was \(before.zoom))")
     }
     log("pinch in", r)
     try inkLands(&r, "after pinching in")
 
-    // A drag after the pinch: the paged document springs back to centre (the
-    // page fits), the infinite canvas keeps the new position.
+    // A drag after the pinch: the paged document (at the fit, exactly as wide
+    // as the viewport) stays centred across, the infinite canvas keeps the new position.
     before = r
     MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y - 60 * k), settle: 1.5)
     r = try settledReadout("after the post-pinch drag")
@@ -234,6 +241,66 @@ final class GestureMatrixTests: XCTestCase {
     XCTAssertTrue(app.buttons["undo"].isEnabled)
     app.buttons["back-button"].tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch.waitForExistence(timeout: 10))
+  }
+
+  // MARK: - The resting fit (canvas feedback round 3)
+
+  /// "The min size should be a bit bigger, with the top of the page aligning
+  /// with the bottom of the bar": at the minimum zoom a paged notebook's page
+  /// spans the canvas's width and its top edge is the tool bar's bottom edge —
+  /// on open, after a pinch past the fit (a rubber band back), in landscape
+  /// after a rotation and back in portrait. Screenshots go to
+  /// `RAVENH_SHOTS_DIR` when set (`TEST_RUNNER_RAVENH_SHOTS_DIR`).
+  func testRestingFitSpansTheWidthUnderTheBar() throws {
+    launch(pencilSeen: true)
+    defer { XCUIDevice.shared.orientation = .portrait }
+    try createNotebook(infinite: false)
+    for (name, orientation) in [("portrait", UIDeviceOrientation.portrait), ("landscape", .landscapeLeft), ("portrait-again", .portrait)] {
+      XCUIDevice.shared.orientation = orientation
+      Thread.sleep(forTimeInterval: 1)
+      let rest = try assertRestingFit("\(name), at rest", shot: "fit-\(name)")
+      XCTAssertEqual(rest.viewport.width > rest.viewport.height, orientation.isLandscape, "the device really is in \(name): \(rest.raw)")
+      // The pinch past the fit, in portrait: the synthesized touches are in
+      // portrait coordinates (landscape gets the rotation refit only).
+      guard orientation == .portrait else { continue }
+      let element = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
+      let area = element.frame.insetBy(dx: 24, dy: 40)
+      let s = min(420, 0.8 * min(area.width, area.height))
+      MultiTouch.pinch(at: CGPoint(x: area.midX, y: area.midY), from: s, to: 0.33 * s)
+      // Back to the fit's zoom, anchored where the pinch was: the page is
+      // taller than the viewport, so it may stay scrolled down — check the
+      // zoom and width, then scroll back to the top to reassert the alignment.
+      let r = try readout(where: { abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 1 && $0.pageTop <= 0.5 }, "a pinch past the fit rubber-bands back to it (\(name))")
+      log("resting fit \(name), after a pinch past the fit", r)
+      if r.pageTop < -1 {
+        MultiTouch.drag(from: CGPoint(x: area.midX, y: area.minY + 40), to: CGPoint(x: area.midX, y: area.maxY - 40), duration: 0.6, settle: 1.2)
+      }
+      try assertRestingFit("\(name), after a pinch past the fit and back to the top", shot: nil)
+    }
+  }
+
+  @discardableResult
+  private func assertRestingFit(_ when: String, shot: String?, file: StaticString = #filePath, line: UInt = #line) throws -> Readout {
+    let r = try readout(where: { abs($0.pageTop) < 1 && abs($0.pageWidth - $0.viewport.width) < 1.5 && abs($0.pageDx) < 1 }, "the page spans the viewport, top at the viewport's top (\(when))", file: file, line: line)
+    let bar = app.descendants(matching: .any).matching(identifier: "tool-bar").firstMatch
+    let element = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
+    XCTAssertTrue(bar.exists && element.exists, "the tool bar and the canvas are on screen (\(when))", file: file, line: line)
+    XCTAssertEqual(element.frame.minY + r.pageTop, bar.frame.maxY, accuracy: 1, "the page's top is the bar's bottom (\(when)): bar \(bar.frame), canvas \(element.frame), \(r.raw)", file: file, line: line)
+    XCTAssertEqual(r.viewport.width, element.frame.width, accuracy: 1, "the readout's viewport is the canvas (\(when))", file: file, line: line)
+    XCTAssertEqual(r.pageWidth, element.frame.width, accuracy: 1.5, "the page spans the canvas's width (\(when))", file: file, line: line)
+    log("resting fit \(when)", r)
+    if let shot {
+      let screenshot = XCUIScreen.main.screenshot()
+      let attachment = XCTAttachment(screenshot: screenshot)
+      attachment.name = shot
+      attachment.lifetime = .keepAlways
+      add(attachment)
+      if let dir = ProcessInfo.processInfo.environment["RAVENH_SHOTS_DIR"], !dir.isEmpty {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: (dir as NSString).appendingPathComponent("\(shot).png")))
+      }
+    }
+    return r
   }
 
   // MARK: - No barriers (canvas feedback round 2)
@@ -329,7 +396,8 @@ final class GestureMatrixTests: XCTestCase {
     // must not make the document inert).
     before = r
     MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
-    r = try readout(where: { $0.zoom < before.zoom * 0.8 }, "pinch in zooms out (was \(before.zoom))")
+    // (Round 3: the floor is the fit, so the pinch ends there, not further out.)
+    r = try readout(where: { $0.zoom < before.zoom * 0.95 && abs($0.pageWidth - $0.viewport.width) < 1.5 }, "pinch in zooms out to the fit (was \(before.zoom))")
     log("pinch in", r)
     if r.content.height > r.viewport.height + 100 {
       before = r
