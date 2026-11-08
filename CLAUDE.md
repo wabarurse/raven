@@ -236,9 +236,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `.highlighter` 3/5/8 of its own; `ravenh.widthPresets.<kind>.v1`), both ObservableObjects with JSON
   + selection in UserDefaults, local only. `NotebookModel` composes the pen in hand = selected colour ×
   the nib's selected width. Round 2's combined `ravenh.toolPresets.v1` (`LegacyToolPreset`) migrates
-  once into deduplicated colours/widths. The pen popover (`Screens/PenSettingsView.swift`: nib,
-  swatches + colour wheel + brightness + system ColorPicker recolouring the selected swatch, widths +
-  slider). `Photos/RecentPhotos.swift`:
+  once into deduplicated colours/widths. Two toolbar popovers (round 4, `Screens/PenSettingsView.swift`, no
+  scrolling): colour (`color-settings` → `ColorSettingsView`: swatches + colour wheel + brightness +
+  system ColorPicker recolouring the selected swatch) and width (`width-settings` →
+  `WidthSettingsView`: only the nib's 3 widths + slider); the nib is the pen tool's own popover
+  (tap the pen in hand again → `PenNibSettingsView`). `Photos/RecentPhotos.swift`:
   `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
   1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
   notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
@@ -250,10 +252,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
   the timeout safety net re-arms on progress and the gate is latched — it never closes again).
   Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce. A paged notebook's
-  zoom floor is the FIT (round 3, `Canvas/Model/PageFit.swift`): the page spans the viewport width
-  with its top flush under the tool bar (`tool-bar`; no margins / top gap), pinching past it bounces
+  zoom floor is the FIT (`Canvas/Model/PageFit.swift`): the page is
+  `PageFit.minimumPageWidthFraction` (0.82, round 4) of the viewport width, centred with equal side
+  margins, its top flush under the tool bar (`tool-bar`; no top gap), pinching past it bounces
   back, and a viewport width change (rotation) refits a page at rest (a zoomed-in one keeps its zoom)
-  — `GestureMatrixTests.testRestingFitSpansTheWidthUnderTheBar` asserts page top == bar bottom.
+  — `GestureMatrixTests.testRestingFitIsCentredUnderTheBar` asserts page top == bar bottom and equal
+  margins. The infinite canvas's PKCanvasView is viewport-sized (+25% margin) and slides with the
+  viewport (`HnotePageView.setCanvasVisibleRect`): a window-sized one exceeded Metal's drawable
+  limit and PencilKit skipped frames (ink vanished mid-stroke).
 - Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
   which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
   `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the
