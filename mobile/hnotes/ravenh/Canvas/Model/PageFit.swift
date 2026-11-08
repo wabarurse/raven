@@ -1,11 +1,13 @@
 import CoreGraphics
 
-/// The paged notebook's resting fit (canvas feedback round 3: "the min size
-/// should be a bit bigger, with the top of the page aligning with the bottom
-/// of the bar"). The fully zoomed-out page is the FIT: it fills the viewport's
-/// width edge to edge, its top sits right under the tool bar (no gap above the
-/// first page), and a pinch past it rubber-bands back. Pure geometry, so the
-/// ground view and the unit tests share one formula.
+/// The paged notebook's resting fit (canvas feedback round 3: "the top of the
+/// page aligning with the bottom of the bar"; round 4: "smaller min page size
+/// (smaller width) … the side edges don't need to"). The fully zoomed-out page
+/// is the FIT: `minimumPageWidthFraction` of the viewport's width, centred
+/// across with equal side margins (GoodNotes' zoomed-out look), its top right
+/// under the tool bar (no gap above the first page), and a pinch past it
+/// rubber-bands back. Pure geometry, so the ground view and the unit tests
+/// share one formula.
 ///
 /// A page's natural (zoom 1) width is fixed per device (`stableContentWidth −
 /// 2 × pageMargin`: ink is stored in those coordinates and must not move on
@@ -13,10 +15,16 @@ import CoreGraphics
 /// It changes with the viewport — portrait ⇄ landscape, Stage Manager, iPad vs
 /// iPhone — and `zoomAfterResize` says where a resize leaves the page.
 enum PageFit {
-  /// The zoom at which a page of `pageWidth` natural points spans `viewportWidth`.
+  /// The fully zoomed-out page's width as a fraction of the viewport's width
+  /// (the rest is split into two equal side margins). Tune here: 1 = edge to
+  /// edge (round 3), GoodNotes' zoomed-out iPad page is roughly 0.8–0.85.
+  static let minimumPageWidthFraction: CGFloat = 0.82
+
+  /// The zoom at which a page of `pageWidth` natural points is
+  /// `minimumPageWidthFraction` of `viewportWidth` wide.
   static func zoom(viewportWidth: CGFloat, pageWidth: CGFloat) -> CGFloat {
     guard viewportWidth > 0, pageWidth > 0 else { return 1 }
-    return viewportWidth / pageWidth
+    return viewportWidth * minimumPageWidthFraction / pageWidth
   }
 
   /// The baked zoom after the viewport's width changes: a page resting at the
@@ -36,8 +44,8 @@ enum PageFit {
   }
 
   /// The paged document's insets for a content of `size` in a viewport of
-  /// `viewport`: centred on the width it does not fill (a pinch below fit, on
-  /// its way back), TOP-aligned on the height (a short document hangs from the
+  /// `viewport`: centred on the width it does not fill (at the fit, and a pinch
+  /// below it on its way back), TOP-aligned on the height (a short document hangs from the
   /// bar; the slack goes below it).
   static func insets(content size: CGSize, viewport: CGSize) -> (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
     let dx = Swift.max(viewport.width - size.width, 0) / 2
