@@ -3,9 +3,9 @@ import XCTest
 /// The page manager and its "select pages" mode (GoodNotes' sheet): the grid
 /// shows every page numbered, the current one marked; "select" switches the
 /// header to select all · select pages · done and shows the action row;
-/// pages multi-select; copy duplicates, trash deletes after confirming;
-/// rotate and mark as seen stay disabled (no schema for them yet); a tap in
-/// browse mode opens that page.
+/// the row is exactly copy · export · move · trash (no rotate / mark as seen),
+/// evenly spread; pages multi-select; copy duplicates, trash deletes after
+/// confirming; a tap in browse mode opens that page.
 final class SelectPagesTests: XCTestCase {
   private func launch() -> XCUIApplication {
     let app = XCUIApplication()
@@ -55,9 +55,21 @@ final class SelectPagesTests: XCTestCase {
     waitFor("label == %@", ["select pages"], title)
     XCTAssertTrue(app.buttons["select-all-button"].exists)
     XCTAssertTrue(app.buttons["done"].exists)
-    for action in ["copy", "rotate", "export", "markSeen", "move", "trash"] {
-      XCTAssertTrue(app.buttons["page-action-\(action)"].exists, action)
-      XCTAssertFalse(app.buttons["page-action-\(action)"].isEnabled, "\(action) is disabled with nothing selected")
+    let actions = ["copy", "export", "move", "trash"]
+    let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "page-action-"))
+    XCTAssertEqual(row.count, actions.count, "the action row is copy, export, move, trash and nothing else")
+    var frames: [CGRect] = []
+    for action in actions {
+      let button = app.buttons["page-action-\(action)"]
+      XCTAssertTrue(button.exists, action)
+      XCTAssertFalse(button.isEnabled, "\(action) is disabled with nothing selected")
+      frames.append(button.frame)
+    }
+    // Evenly laid out: equal widths, left to right in order, on one line.
+    for (a, b) in zip(frames, frames.dropFirst()) {
+      XCTAssertEqual(a.width, b.width, accuracy: 1, "action buttons share the row equally")
+      XCTAssertEqual(a.midY, b.midY, accuracy: 1, "one row")
+      XCTAssertLessThan(a.maxX, b.minX + 1, "in order, not overlapping")
     }
 
     // Multi-select.
@@ -69,8 +81,6 @@ final class SelectPagesTests: XCTestCase {
     XCTAssertTrue(app.buttons["page-action-copy"].isEnabled)
     XCTAssertTrue(app.buttons["page-action-export"].isEnabled)
     XCTAssertTrue(app.buttons["page-action-trash"].isEnabled)
-    XCTAssertFalse(app.buttons["page-action-rotate"].isEnabled, "rotate needs a schema change")
-    XCTAssertFalse(app.buttons["page-action-markSeen"].isEnabled, "mark as seen needs a schema change")
     XCTAssertFalse(app.buttons["page-action-move"].isEnabled, "no other notebook to move to")
     app.buttons["page 2"].tap()
     XCTAssertFalse(app.buttons["page 2"].isSelected, "a second tap deselects")

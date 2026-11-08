@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// One page in the page manager: the rendered preview on its paper, a
-/// hairline round it, the page number underneath. Selected → GoodNotes' blue
-/// ring and check badge; the current page (browse mode) → raven's violet ring.
+/// hairline round it, the page number underneath. Selected → a violet
+/// ring and check badge; the current page (browse mode) → the same violet ring.
 struct PageThumbnail: View {
   let page: HnotePage
   let number: Int
@@ -10,7 +10,7 @@ struct PageThumbnail: View {
   var isSelected = false
   var badgeSize: CGFloat = 32
 
-  private var ring: Color { isSelected ? Theme.selection : isCurrent ? Theme.accent : .clear }
+  private var ring: Color { isSelected || isCurrent ? Theme.accent : .clear }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -32,15 +32,15 @@ struct PageThumbnail: View {
   }
 }
 
-/// The blue check badge on a selected page.
+/// The violet check badge on a selected page.
 struct CheckBadge: View {
   var size: CGFloat = 32
 
   var body: some View {
     ZStack {
-      Circle().fill(Theme.selection)
+      Circle().fill(Theme.accent)
       Circle().strokeBorder(Color.white, lineWidth: max(1.5, size / 16))
-      LucideIcon(name: "check", size: size * 0.5, strokeWidth: 3).foregroundStyle(Color.white)
+      LucideIcon(name: "check", size: size * 0.5, strokeWidth: 3).foregroundStyle(Theme.onAccent)
     }
     .frame(width: size, height: size)
     .shadow(color: Theme.shadow, radius: 2, y: 1)

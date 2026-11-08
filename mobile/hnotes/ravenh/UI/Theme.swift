@@ -32,11 +32,7 @@ enum Theme {
   static let menuHighlight = Color.white.opacity(0.08)
   static let swatchRing = Color.white.opacity(0.28)
   static let shadow = Color.black.opacity(0.28)      // page thumbnails, menus
-  /// GoodNotes' selection blue: selected page thumbnails, their check badge
-  /// and the select-pages sheet's actions. The violet accent stays raven's
-  /// "current / pressed" colour.
-  static let selection = Color(hex: Palette.selection)
-  static let selectionDestructive = Color(hex: "#ff453a") // the select-pages "trash"
+  static let actionDestructive = Color(hex: "#ff453a") // the select-pages "trash" (the rest of that sheet is `accent`)
   static let thumbBorder = Color.white.opacity(0.22) // the hairline round a page thumbnail
 
   // Paper (thumbnails here; the live canvas via `Theme.UIKit`)
@@ -68,7 +64,6 @@ enum Theme {
     /// still reads as a sheet of paper.
     static let pageDark = "#2b2b2b"
     static let hint = "#9a9aa0"
-    static let selection = "#0a84ff"
     static let gridLightAlpha = 0.16
     /// White at 17% on #2b2b2b ≈ #4f4f4f: the same line-to-paper contrast as
     /// the user's GoodNotes sample (#58585a lines on #333333). Shared with the

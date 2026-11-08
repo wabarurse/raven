@@ -2,21 +2,17 @@ import Combine
 import Foundation
 
 /// The select-pages action row (GoodNotes' "Select pages" sheet): what each
-/// action is called, its glyph, and whether the data model can do it at all.
-/// Rotate and mark-as-seen are shown (so the row matches GoodNotes) but stay
-/// disabled: neither has a column in `hnote_pages` nor a field in the sync
-/// protocol yet, and guessing one would fork the schema from the server.
+/// action is called and its glyph. Only what the schema and sync carry —
+/// GoodNotes' rotate and mark-as-seen were dropped (user decision 2026-11-08).
 enum PageAction: String, CaseIterable, Identifiable {
-  case copy, rotate, export, markSeen, move, trash
+  case copy, export, move, trash
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
     case .copy: return "copy"
-    case .rotate: return "rotate"
     case .export: return "export"
-    case .markSeen: return "mark as seen"
     case .move: return "move"
     case .trash: return "trash"
     }
@@ -26,18 +22,13 @@ enum PageAction: String, CaseIterable, Identifiable {
   var icon: String {
     switch self {
     case .copy: return "copy"
-    case .rotate: return "rotate-cw-square"
     case .export: return "share"
-    case .markSeen: return "square-check"
     case .move: return "log-out"
     case .trash: return "trash-2"
     }
   }
 
   var isDestructive: Bool { self == .trash }
-
-  /// False when the action needs a schema / sync change first.
-  var isSupported: Bool { self != .rotate && self != .markSeen }
 }
 
 /// The page manager's view model: browse (tap a page to open it, drag to
@@ -87,7 +78,7 @@ final class PageManagerModel: ObservableObject {
   func isSelected(_ pageId: String) -> Bool { selection.contains(pageId) }
 
   func isEnabled(_ action: PageAction) -> Bool {
-    guard action.isSupported, !selectedIds.isEmpty else { return false }
+    guard !selectedIds.isEmpty else { return false }
     switch action {
     case .export: return !exporting
     case .move: return !source.moveTargets.isEmpty

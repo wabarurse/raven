@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// - browse: "close" · "pages" · + / "select". Tap a thumbnail to open that
 ///   page, long-press and drag to reorder; the current page is ringed violet.
 /// - select: "select all" · "select pages" · "done", the action row (copy,
-///   rotate, export, mark as seen, move, trash — icon over label), blue ring
-///   and check badge on each selected page.
+///   export, move, trash — icon over label, evenly spread), violet ring and
+///   check badge on each selected page.
+/// Everything here uses raven's violet `Theme.accent`; only trash is red.
 /// The view only lays out and forwards intents; state and writes live in the model.
 struct PageManagerScreen: View {
   @StateObject private var model: PageManagerModel
@@ -76,7 +77,7 @@ struct PageManagerScreen: View {
           SheetTextButton(title: "done", bold: true) { model.endSelecting() }
         } else {
           Button(action: add) {
-            LucideIcon(name: "plus", size: 22).foregroundStyle(Theme.selection).frame(width: 44, height: 44)
+            LucideIcon(name: "plus", size: 22).foregroundStyle(Theme.accent).frame(width: 44, height: 44)
           }
           .buttonStyle(.raven)
           .accessibilityLabel("add page")
@@ -102,13 +103,12 @@ struct PageManagerScreen: View {
             Text(action == .export && model.exporting ? "exporting…" : action.title)
               .font(Type.pageAction).lineLimit(1).minimumScaleFactor(0.7)
           }
-          .foregroundStyle(enabled ? (action.isDestructive ? Theme.selectionDestructive : Theme.selection) : Theme.muted.opacity(0.5))
+          .foregroundStyle(enabled ? (action.isDestructive ? Theme.actionDestructive : Theme.accent) : Theme.muted.opacity(0.5))
           .frame(maxWidth: .infinity, minHeight: 60)
         }
         .buttonStyle(.raven)
         .disabled(!enabled)
         .accessibilityLabel(action.title)
-        .accessibilityHint(action.isSupported ? "" : "not available yet")
         .accessibilityIdentifier("page-action-\(action.rawValue)")
       }
     }
@@ -177,7 +177,6 @@ struct PageManagerScreen: View {
       actionSheet = .confirmDestructive("delete pages", "delete \(count) page\(count == 1 ? "" : "s")? this cannot be undone.", "delete") {
         Task { await model.trashSelected() }
       }
-    case .rotate, .markSeen: break // disabled: needs a schema/sync change
     }
   }
 
@@ -190,7 +189,7 @@ struct PageManagerScreen: View {
 }
 
 /// A sheet header's text button ("select all", "done", "close"): the
-/// selection blue of GoodNotes' sheet, lowercase like the rest of raven.
+/// raven violet, lowercase like the rest of raven.
 struct SheetTextButton: View {
   let title: String
   var bold = false
@@ -199,7 +198,7 @@ struct SheetTextButton: View {
   var body: some View {
     Button(action: action) {
       Text(title).font(bold ? Type.sheetButton.weight(.semibold) : Type.sheetButton)
-        .foregroundStyle(Theme.selection)
+        .foregroundStyle(Theme.accent)
         .padding(.horizontal, 8).frame(minHeight: 44)
     }
     .buttonStyle(.raven)
