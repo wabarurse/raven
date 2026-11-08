@@ -25,26 +25,31 @@ final class CanvasTests: XCTestCase {
     XCTAssertGreaterThan(checks.count, 5)
   }
 
-  /// "When zooming in and out (with or without panning) the page should stay
-  /// centered with equal space on both sides": a paged notebook below fit is
-  /// centred mid-pinch, at rest, and again after a drag away in every direction;
-  /// above fit a pan stays where the finger left it. The infinite canvas (no
-  /// centre) still pans 1:1 at 0.6× in all four directions.
-  func testZoomedOutPageStaysCentredAndSpringsBack() async throws {
+  /// Round 3, "the min size should be a bit bigger, with the top of the page
+  /// aligning with the bottom of the bar": a paged notebook's floor is the fit
+  /// (full width, top flush, slack below); a pinch past it is a rubber band —
+  /// centred across, hanging from the top on every frame, with or without a
+  /// pan inside the pinch — that releases back to the fit; a drag springs back;
+  /// a rotation re-fits; above fit a pan stays where the finger left it. The
+  /// infinite canvas (no fit) still pans 1:1 at 0.6× in all four directions.
+  func testPagedFloorIsTheFitAndPinchingPastItRubberBandsBack() async throws {
     // Caught here rather than rethrown: Xcode 26's XCTest reports an error thrown
     // out of an async test as an opaque "InvalidTransition", hiding the check name.
     let checks: [String]
     do { checks = try await TwozeroHnoteGroundView.zoomOutPanSelfTest(in: host) } catch { return XCTFail(error.localizedDescription) }
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("opens at the fit") }, "pages open at the fit: \(checks)")
     for scale in ["0.9", "0.75", "0.6", "0.5"] {
-      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("mid-pinch at \(scale)× the page is centred") }, "pages centred mid-pinch at \(scale)×: \(checks)")
-      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan inside the pinch at \(scale)× leaves the page centred") }, "pages centred through a pan inside the pinch at \(scale)×: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("mid-pinch at \(scale)× of the fit the page is centred across and hangs from the top") }, "pages hang mid-pinch at \(scale)×: \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan inside the pinch at \(scale)× leaves it there") }, "pages hang through a pan inside the pinch at \(scale)×: \(checks)")
     }
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("rubber-bands back to the fit") }, "a pinch past the fit rubber-bands back: \(checks)")
     for direction in ["right", "left", "down", "up", "diagonally"] {
-      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("after a drag \(direction) at 0.6× the page springs back to the centre") }, "pages spring back after a drag \(direction): \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("after a drag \(direction) the page springs back to the fit") }, "pages spring back after a drag \(direction): \(checks)")
     }
-    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("a resize re-centres the page") }, "pages re-centre on rotation: \(checks)")
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("rotating to landscape re-fits") }, "pages re-fit on rotation: \(checks)")
+    XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("keeps its zoom across a rotation") }, "zoomed-in pages keep their zoom on rotation: \(checks)")
     for direction in ["right", "left", "down", "up"] {
-      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan \(direction) stays where the finger left it at 2×") }, "pages pan freely above fit \(direction): \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan \(direction) stays where the finger left it at 2× the fit") }, "pages pan freely above fit \(direction): \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("pan \(direction) stays where the finger left it at 0.6×") }, "infinite pans \(direction): \(checks)")
     }
   }
