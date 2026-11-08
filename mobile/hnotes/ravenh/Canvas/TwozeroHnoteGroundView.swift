@@ -350,15 +350,15 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onImageDeleteRequested = EventDispatcher()
   let onRequestPenTool = EventDispatcher()
   let onPasteImage = EventDispatcher()
-  /// `{ pageId, state: "loading" | "ready" | "failed", ready: Bool, elapsedMs }`
-  /// for the page the viewport is on — the notebook screen's load gate. Fired
-  /// whenever that page's `HnotePageView.loadState` changes or the viewport
-  /// moves to another page, after the layout pass that produced the change (so
-  /// a "ready" is never heard before the strokes could be drawn). See
-  /// `currentPageLoadState()`.
+  /// `{ pageId, state: "loading" | "ready" | "failed", ready: Bool, elapsedMs,
+  /// pagesReady, pagesTotal }` for the WHOLE notebook (`notebookLoadProgress()`;
+  /// `pageId` is the page under the viewport) — the notebook screen's load
+  /// gate and progress bar. Fired whenever any page's `HnotePageView.loadState`
+  /// changes, after the layout pass that produced the change (so a "ready" is
+  /// never heard before the strokes could be drawn).
   let onReadyChanged = EventDispatcher()
   /// The last `(pageId, state)` reported through `onReadyChanged`.
-  private var reportedReadyState: (pageId: String, state: String)?
+  private var reportedReadyState: (pageId: String, state: String, ready: Int, total: Int)?
   private var readyReportScheduled = false
   private let openedAt = CFAbsoluteTimeGetCurrent()
 
@@ -588,7 +588,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
 
       let target: CGFloat = 0.6
       if layout == "pages" {
-        try check(scroll.alwaysBounceVertical && !scroll.alwaysBounceHorizontal && !scroll.bouncesZoom, "\(layout): a fitting page is elastic vertically, inert horizontally, and rests at any zoom in range")
+        try check(scroll.alwaysBounceVertical && !scroll.alwaysBounceHorizontal && scroll.bouncesZoom, "\(layout): a fitting page is elastic vertically, inert horizontally, zoom rubber-bands past its limits, and rests at any zoom in range")
         try check(centredDescription() == nil, "\(layout): the page opens centred on every axis it fits (\(centredDescription() ?? ""))")
 
         // Mid-pinch, at several zooms below fit, the page is centred on every
@@ -929,14 +929,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private func setupScrollView() {
     scrollView.delegate = self
     scrollView.bounces = true
-    // Stop at the zoom limit while the fingers are still down: the page simply
-    // stops shrinking at `minZoom` (and stops growing at `maxZoom`) under the
-    // fingers, and rests wherever the pinch ends inside that range — a paged
-    // notebook released below fit-width stays at that zoom, centred, rather than
-    // springing back to fit-width (the host's explicit `minZoom` would otherwise
-    // be unreachable, and a whole page on a landscape iPad needs a below-fit
-    // zoom). Position still rubber-bands normally through `bounces` above.
-    scrollView.bouncesZoom = false
+    // Elastic zoom (GoodNotes feel): past `minZoom`/`maxZoom` the pinch keeps
+    // following the fingers with rubber-band resistance and springs back to the
+    // limit on release. Inside the range the page rests wherever the pinch ends
+    // (a paged notebook released below fit-width stays there, centred). UIKit
+    // calls `scrollViewDidEndZooming` only after that bounce has finished, so
+    // the zoom bake always sees an in-range scale. Position rubber-bands
+    // through `bounces` above.
+    scrollView.bouncesZoom = true
     // Let even a single page (shorter than the viewport) be rubber-band-pulled
     // past its bottom, so pull-to-add-page works from the very first page — not
     // only once the document overflows the screen. On an axis the page does not
@@ -2071,17 +2071,34 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
   }
 
+  /// Every page's load state, aggregated: the notebook is presented only once
+  /// ALL pages (not just the one under the viewport) have their drawing,
+  /// background and media decoded and laid out — scrolling to a later page
+  /// must never show it filling in.
+  func notebookLoadProgress() -> NotebookLoadProgress {
+    NotebookLoadProgress(states: orderedPageIds.map { pageViews[$0]?.loadState ?? "loading" })
+  }
+
+  /// True once every page is ready — what `onReadyChanged` last said "ready" about.
+  var isNotebookReady: Bool { notebookLoadProgress().state == "ready" }
+
   private func reportReadyStateIfChanged() {
     guard let current = currentPageLoadState() else { return }
-    if let last = reportedReadyState, last.pageId == current.pageId, last.state == current.state { return }
-    reportedReadyState = current
+    let progress = notebookLoadProgress()
+    let state = progress.state
+    if let last = reportedReadyState, last.pageId == current.pageId, last.state == state,
+       last.ready == progress.ready, last.total == progress.total { return }
+    reportedReadyState = (current.pageId, state, progress.ready, progress.total)
     let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - openedAt) * 1000)
-    if current.state == "ready" {
+    if state == "ready" {
       // Time-to-ready for the notebook as the user sees it: from this view's
       // creation (the screen opening) to the frame the gate can open on.
-      NSLog("[hnote-canvas] %@ page %@ ready %d ms after open", layout, current.pageId, elapsedMs)
+      NSLog("[hnote-canvas] %@ notebook (%d pages) ready %d ms after open", layout, progress.total, elapsedMs)
     }
-    onReadyChanged(["pageId": current.pageId, "state": current.state, "ready": current.state == "ready", "elapsedMs": elapsedMs])
+    onReadyChanged([
+      "pageId": current.pageId, "state": state, "ready": state == "ready", "elapsedMs": elapsedMs,
+      "pagesReady": progress.ready + progress.failed, "pagesTotal": progress.total,
+    ])
   }
 
   // MARK: - Infinite canvas window
