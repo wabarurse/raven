@@ -1,3 +1,4 @@
+import Combine
 import PencilKit
 import UIKit
 import XCTest
@@ -106,6 +107,46 @@ final class LoadGateTests: XCTestCase {
     controller.setPages([record])
     await waitUntil("the missing image is reported") { controller.loadState != "ready" }
     XCTAssertTrue(controller.isReady, "ready is latched")
+  }
+
+  /// "All of a notebook's content is loaded before it is presented": with a
+  /// light first page and a heavy LAST page, the gate waits for the last page
+  /// too (scrolling to it later must never show it filling in), and the
+  /// progress bar counts pages as they settle.
+  func testGateWaitsForEveryPageNotJustTheVisibleOne() async throws {
+    let app = try makeApp()
+    let hnote = try app.repo.createHnote(layout: .pages)
+    let first = try app.repo.createPage(hnote.id, template: "grid-dark")
+    let middle = try app.repo.createPage(hnote.id, template: "dark")
+    let last = try app.repo.createPage(hnote.id, template: "grid-dark")
+    let drawingUrl = app.blobs.root.appendingPathComponent("\(hnote.id)/\(last.id)/drawing.drawing")
+    try writeDrawing(strokes: 600, to: drawingUrl)
+
+    let controller = HnoteCanvasController(layout: .pages)
+    var progressSeen: [Int] = []
+    let observer = controller.$pagesReady.sink { progressSeen.append($0) }
+    defer { observer.cancel() }
+    controller.ground.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+    host.addSubview(controller.ground)
+    defer { controller.ground.removeFromSuperview() }
+    controller.ground.layoutIfNeeded()
+    var heavy = last
+    heavy.drawingUrl = drawingUrl.absoluteString
+    controller.setPages([first, middle, heavy])
+    XCTAssertFalse(controller.isReady)
+    await waitUntil("every page settles: \(describe(controller)) progress=\(controller.pagesReady)/\(controller.pagesTotal)") { controller.isReady }
+    XCTAssertFalse(controller.timedOut, "opened by the ready report, not the safety net")
+    XCTAssertEqual(controller.pagesTotal, 3)
+    XCTAssertEqual(controller.pagesReady, 3)
+    XCTAssertEqual(controller.progress, 1)
+    XCTAssertTrue(controller.ground.isNotebookReady)
+    for id in [first.id, middle.id, last.id] {
+      XCTAssertEqual(controller.ground.pageViews[id]?.loadState, "ready", "page \(id) loaded before the gate opened")
+    }
+    XCTAssertEqual(progressSeen.last, 3)
+    let exported = drawingUrl.deletingLastPathComponent().appendingPathComponent("exported.drawing")
+    try await controller.exportDrawingToFile(pageId: last.id, url: exported)
+    XCTAssertEqual(try PKDrawing(data: Data(contentsOf: exported)).strokes.count, 600, "the off-screen last page's ink was in place when the gate opened")
   }
 
   /// The safety net: a controller that never hears "ready" (here: no pages at

@@ -8,6 +8,9 @@ struct RavenhApp: App {
   private let openError: String?
 
   init() {
+    // The canvas is UIKit and never imports SwiftUI tokens: hand it the theme
+    // before the first notebook (and its pages' templates) can exist.
+    CanvasPalette.current = Theme.UIKit.canvasPalette
     do {
       let opened = try AppModel()
       _model = StateObject(wrappedValue: opened)

@@ -108,12 +108,8 @@ enum CanvasConstants {
   /// Screen points kept clear around the drawing when "jump to content" frames it.
   static let jumpToContentMargin: Double = 32
 
-  static let colors: [(label: String, hex: String)] = [
-    ("black", "#000000"),
-    ("red", "#E11D2E"),
-    ("blue", "#1D4ED8"),
-    ("green", "#15803D"),
-  ]
+  /// The pen swatches (see `CanvasPalette.inks`: measured from the user's GoodNotes sample).
+  static var colors: [(label: String, hex: String)] { CanvasPalette.inks }
   static let strokeWidths: [(label: String, value: Double)] = [
     ("thin", 2),
     ("medium", 5),

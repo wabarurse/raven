@@ -3,10 +3,12 @@ import UIKit
 
 /// The one object a notebook screen talks to for ink: it owns a
 /// `TwozeroHnoteGroundView`, turns its Expo-style events into closures and its
-/// promise-style functions into async calls. This is the Capacitor
-/// `HnoteCanvasPlugin` minus the bridge — the ground/page views underneath are
-/// untouched, so the Freeform-style canvas being built on
-/// fix-hnote-infinite-freeform drops in by replacing those files.
+/// promise-style functions into async calls. It began as the Capacitor
+/// `HnoteCanvasPlugin` minus the bridge; since 2026-11-08 ravenh's canvas is
+/// its own (approved divergence) — the stroke/page model lives in
+/// `Canvas/Model` (`Pen`/`PenFactory`, `PageBackground`/`PageGrid`,
+/// `CanvasPalette`, `NotebookLoadProgress`) and is not kept in step with
+/// `mobile/raven`'s copy.
 @MainActor
 final class HnoteCanvasController: ObservableObject {
   let ground: TwozeroHnoteGroundView
@@ -25,6 +27,11 @@ final class HnoteCanvasController: ObservableObject {
   @Published private(set) var isReady = false
   /// True when `isReady` was opened by the `readyTimeout` safety net rather than a "ready" report.
   private(set) var timedOut = false
+  /// Pages settled (ready or failed) / pages in the notebook — the placeholder's progress bar.
+  @Published private(set) var pagesReady = 0
+  @Published private(set) var pagesTotal = 0
+  var progress: Double { pagesTotal == 0 ? 0 : Double(pagesReady) / Double(pagesTotal) }
+  private let readyTimeout: TimeInterval
   /// A second line under "loading…" (the sync status while a blob is still
   /// downloading on a first launch); the notebook model sets it.
   @Published var loadingDetail: String?
@@ -58,11 +65,21 @@ final class HnoteCanvasController: ObservableObject {
     ground.pageMargin = CanvasConstants.pageMargin
     ground.pageGap = CanvasConstants.pageGap
     ground.layout = layout.rawValue
+    self.readyTimeout = readyTimeout
     wire()
-    gateTimeout = Task { [weak self] in
+    armGateTimeout()
+  }
+
+  /// The safety net restarts whenever loading makes progress: a big notebook
+  /// that keeps decoding pages is waited for; one that stalls is shown after
+  /// `readyTimeout` without a new page settling.
+  private func armGateTimeout() {
+    gateTimeout?.cancel()
+    gateTimeout = Task { [weak self, readyTimeout] in
       try? await Task.sleep(nanoseconds: UInt64(max(0, readyTimeout) * 1_000_000_000))
       guard !Task.isCancelled, let self, !self.isReady else { return }
-      NSLog("[ravenh] notebook page not ready after %.0f ms (%@); showing it anyway", readyTimeout * 1000, self.loadState)
+      NSLog("[ravenh] notebook not ready after %.0f ms without progress (%@, %d/%d pages); showing it anyway",
+            readyTimeout * 1000, self.loadState, self.pagesReady, self.pagesTotal)
       self.isReady = true
       self.timedOut = true
     }
@@ -101,6 +118,10 @@ final class HnoteCanvasController: ObservableObject {
       guard let self else { return }
       let state = p["state"] as? String ?? "loading"
       self.loadState = state
+      let settled = p["pagesReady"] as? Int ?? 0
+      self.pagesTotal = p["pagesTotal"] as? Int ?? 0
+      if settled > self.pagesReady, !self.isReady { self.armGateTimeout() }
+      self.pagesReady = settled
       if state == "ready", !self.isReady {
         self.isReady = true
         self.gateTimeout?.cancel()
@@ -240,8 +261,15 @@ struct HnoteCanvasView: View {
         .opacity(controller.isReady ? 1 : 0)
         .accessibilityHidden(!controller.isReady)
       if !controller.isReady {
-        VStack(spacing: 6) {
+        VStack(spacing: 10) {
           Text("loading…").font(Type.empty)
+          // Every page loads before the notebook is shown; a bar says how far along.
+          ProgressView(value: controller.progress)
+            .progressViewStyle(.linear)
+            .tint(Theme.muted)
+            .frame(width: 160)
+            .accessibilityIdentifier("hnote-loading-progress")
+            .accessibilityValue("\(controller.pagesReady) of \(controller.pagesTotal) pages")
           if let detail = controller.loadingDetail { Text(detail).font(Type.sync) }
         }
         .foregroundStyle(Theme.muted)

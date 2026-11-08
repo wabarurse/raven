@@ -185,9 +185,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `sqlite3` wrapper, `Schema.swift` = port of `store.ts` MIGRATIONS v1–v5 + `SCHEMA_REPAIRS` self-heal,
   `HnoteRepo` = `repo.ts`, `Blobs` = `files.ts` under `Documents/hnotes/<hnote>/<page>/…` mirroring the
   server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
-  bookmark edits; `ApiClient`), `ravenh/Canvas` (the Swift from `mobile/raven/ios/App/App/Hnote/` as of #85,
-  Freeform infinite canvas included, plus `CanvasHost` = `HnoteCanvasPlugin` minus Capacitor and
-  `HnotePdf` = the plugin's PDF import/export), `ravenh/Screens` (one folder per feature, a view
+  bookmark edits; `ApiClient`), `ravenh/Canvas` (started as the Swift from `mobile/raven/ios/App/App/Hnote/` at #85, Freeform
+  infinite canvas included, now ravenh's own: `HnotePageView` = one page, `TwozeroHnoteGroundView` =
+  the notebook's scroll view of pages, `CanvasHost` = the SwiftUI host + load gate, `HnotePdf` =
+  PDF import/export, and `Canvas/Model` = the canvas's pure model, see below), `ravenh/Screens` (one folder per feature, a view
   plus an `ObservableObject` view model that owns its state and actions: `Root/RootScreen` = the tab
   strip over the library or the front notebook; `Tabs/` = `NotebookTabs` (open/activate/close/prune,
   persisted through `TabPersistence` — UserDefaults `ravenh.tabs`, an in-memory twin for tests) +
@@ -205,12 +206,32 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data).
   The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
   `UI/Theme.swift` tokens, never hex in a screen; the canvas reads its colours from
-  `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit` at app
-  start (the seam between the chrome and canvas branches; whichever merges second wires it). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
+  `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit.canvasPalette` in
+  `RavenhApp.init` (the canvas never imports SwiftUI tokens). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
   server hydrates it; nothing migrates from the Capacitor app.
 - ravenh's canvas has diverged from the Capacitor copy (user decision 2026-11-08; the Capacitor
   Handwritten tab goes in phase 2): fix canvas bugs in `ravenh/Canvas` on its own terms, and port to
   `mobile/raven/ios/App/App/Hnote/` only while that tab still ships and only if the bug exists there.
+- Canvas layering (stroke → page → notebook), in `ravenh/Canvas/Model`: `Pen` (nib, colour, width) +
+  `PenNib` (strategy: how a nib maps onto a PencilKit ink) + `PenFactory` (the one place a
+  `PKInkingTool` is built, width × the page's baked zoom, clamped to the ink's `validWidthRange`);
+  `PageBackground` (factory from the stored template string: fill + ruling none/grid/lined, draws on
+  tile threads) over `PageGrid` (a FIXED cell count across the page — `.goodNotes` = 37.4 cells,
+  ≈ 37.4 × 48.4 on Letter, lines 2/1688 of the page width — so the grid zooms with the page and
+  is never a screen-point constant; the infinite canvas anchors it to its unit width + origin);
+  `CanvasPalette` (colours + `inks`, white first: the user's GoodNotes sample #F3F3F3/#F7B382/
+  #65B4F1/#FC7E9C); `NotebookLoadProgress` (every page's load state aggregated). PencilKit owns the
+  strokes; a custom stroke renderer would plug in behind `PenFactory`. The GoodNotes "fountain pen,
+  100 % sharpness, 50 % pressure" is approximated with PencilKit `.pen` at ×0.85 width — PencilKit's
+  `.fountainPen` is an azimuth chisel and has no pressure-curve knob.
+- Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
+  updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
+  guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
+  thread. The notebook is presented only when EVERY page (drawing, template, PDF, images) is
+  loaded and laid out (`TwozeroHnoteGroundView.notebookLoadProgress`, reported as
+  `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
+  the timeout safety net re-arms on progress and the gate is latched — it never closes again).
+  Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce.
 - Tabs (GoodNotes' document tabs): opening a notebook opens/activates its tab; only the front tab's
   `NotebookScreen` is alive (`.id(hnoteId)`, `leave()` flushes on switch); the strip shows once a
   notebook is open; the open tabs and the front one are restored on relaunch (`-RAVENH_RESET` clears
@@ -247,7 +268,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui`, `matrix` or
   `build` as the argument; `RAVEN_SIMULATOR` picks the device; `RAVEN_IOS_VIDEO=<file.mp4>` records
   the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process
-  `URLProtocol` mock (`TestStack.swift`), save queue, and the canvas's own self-tests;
+  `URLProtocol` mock (`TestStack.swift`), save queue, the canvas's own self-tests,
+  `CanvasModelTests` (grid count/pitch/lines, background factory, palette seam, pens, load progress)
+  and `LoadGateTests` (current page, every page, latch, timeout, failed blob);
+  `ravenhUITests/WriteStabilityTests` = writing never reloads a drawing or remounts a canvas;
   `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → the notebook reopens as the
   front tab, and
   settings shows the pinned server + failed sync; `ravenhUITests/RowActionsTests` = the list's
