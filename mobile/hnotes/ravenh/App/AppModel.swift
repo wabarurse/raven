@@ -95,6 +95,10 @@ final class AppModel: ObservableObject {
       }
       // The notebooks' remembered viewports (local, UserDefaults) go with them.
       ViewportStore().removeAll()
+      // So do the pen in hand and the saved presets (tests start from the defaults).
+      for key in ["ravenh.color", "ravenh.strokeWidth", "ravenh.nib", ToolPresetStore.defaultsKey] {
+        UserDefaults.standard.removeObject(forKey: key)
+      }
       ApiTokenStore.write(nil)
     }
     db = try SQLiteDatabase(url: AppConfig.databaseUrl(in: root))

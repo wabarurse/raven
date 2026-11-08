@@ -1124,6 +1124,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     applyTool()
   }
 
+  func setNib(_ nib: PenNib) {
+    guard pen.nib != nib else { return }
+    pen.nib = nib
+    applyTool()
+  }
+
   // NOTE: the old `setRenderScale` (bumping `contentScaleFactor`/`contentsScale`
   // to sharpen zoomed ink) was removed — Apple Dev Forums confirm it does NOT
   // make PencilKit re-tile. Crisp zoom is handled by the Ground view baking the

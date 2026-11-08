@@ -169,6 +169,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   private var currentTool = "pen"
   private var currentColorHex = "#000000"
   private var currentStrokeWidth = 4.0
+  private var currentNib = PenNib.fountain
 
   // Geometry, mirrored from the web side props — the web side's TS constants remain the single
   // source of truth; these are just the Swift-side copies forwarded down so
@@ -2032,6 +2033,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setTool(currentTool)
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
+        pageView.setNib(currentNib)
         configureLayoutMode(pageView)
         pageView.onImagesRestored = { [weak self] images in self?.onImagesRestored(["pageId": page.id, "images": images]) }
         pageView.onHistoryChanged = { [weak self] undo, redo in self?.onHistoryChanged(["pageId": page.id, "canUndo": undo, "canRedo": redo]) }
@@ -2386,6 +2388,11 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   func setStrokeWidth(_ width: Double) {
     currentStrokeWidth = width
     for pageView in pageViews.values { pageView.setStrokeWidth(width) }
+  }
+
+  func setNib(_ nib: PenNib) {
+    currentNib = nib
+    for pageView in pageViews.values { pageView.setNib(nib) }
   }
 
   // MARK: - Async functions (page-keyed)
