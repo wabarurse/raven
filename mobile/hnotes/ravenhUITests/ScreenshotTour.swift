@@ -1,7 +1,7 @@
 import XCTest
 
 /// Opt-in evidence tour: walks the app's screens (list, create sheet, notebook
-/// with pages, page manager, settings, menus) and writes a PNG of each to
+/// with pages, page manager + select pages, tabs, settings, menus) and writes a PNG of each to
 /// `RAVENH_SHOTS_DIR` (forward it as `TEST_RUNNER_RAVENH_SHOTS_DIR` through
 /// xcodebuild; `RAVENH_SHOTS_TAG` names the device/appearance). Skipped in a
 /// normal `npm run test:ravenh`. Same closed loopback server as SmokeTests, so
@@ -82,7 +82,8 @@ final class ScreenshotTour: XCTestCase {
     XCTAssertTrue(app.buttons["page 1"].waitForExistence(timeout: 5))
     shoot("page-manager")
     app.buttons["select"].tap()
-    app.buttons["page 2"].tap()
+    shoot("page-manager-select-none")
+    app.buttons["page 1"].tap()
     shoot("page-manager-select")
     app.buttons["done"].tap()
     app.buttons["close"].tap()
@@ -96,11 +97,17 @@ final class ScreenshotTour: XCTestCase {
     app.buttons["test-ink-button"].tap()
     waitSaved(app)
     shoot("notebook-infinite")
-    app.buttons["back-button"].tap()
+    // Three notebooks open as tabs; switch to the first one.
+    app.buttons.matching(identifier: "notebook-tab").matching(NSPredicate(format: "label == %@", "meeting notes")).firstMatch.tap()
+    Thread.sleep(forTimeInterval: 0.8)
+    shoot("tabs")
+    app.buttons["library-tab"].tap()
     XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 5))
+    shoot("tabs-library")
 
     // Row long-press → bookmark.
-    let row = app.buttons["meeting notes"]
+    // (A tab carries the same title; the row is the one with the row identifier.)
+    let row = app.descendants(matching: .any).matching(identifier: "notebook-row").matching(NSPredicate(format: "label == %@", "meeting notes")).firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     row.press(forDuration: 0.8)
     XCTAssertTrue(app.buttons["bookmark"].waitForExistence(timeout: 3), app.debugDescription)

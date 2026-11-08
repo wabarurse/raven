@@ -1,143 +1,225 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The raven page manager (PageManager.svelte): a layer over the notebook
-/// with "pages" and three pill buttons (+ add, select / done, close), a
-/// three-column thumbnail grid — tap to jump; in select mode tap to pick —
-/// and, while selecting, the action bar: "n selected", duplicate, move to…,
-/// export, delete.
+/// The page manager, after GoodNotes' page overview and its "Select pages"
+/// sheet. A card over the notebook (a centred sheet on iPad, full screen on
+/// iPhone) with two modes, both on `PageManagerModel`:
+/// - browse: "close" · "pages" · + / "select". Tap a thumbnail to open that
+///   page, long-press and drag to reorder; the current page is ringed violet.
+/// - select: "select all" · "select pages" · "done", the action row (copy,
+///   rotate, export, mark as seen, move, trash — icon over label), blue ring
+///   and check badge on each selected page.
+/// The view only lays out and forwards intents; state and writes live in the model.
 struct PageManagerScreen: View {
-  @ObservedObject var model: NotebookModel
+  @StateObject private var model: PageManagerModel
   let onClose: () -> Void
-  @EnvironmentObject private var app: AppModel
-  @State private var selecting = false
-  @State private var selected = Set<String>()
-  @State private var exporting = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var actionSheet: ActionSheetRequest?
 
-  private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 3)
+  init(source: PageManagerSource, onClose: @escaping () -> Void) {
+    _model = StateObject(wrappedValue: PageManagerModel(source: source))
+    self.onClose = onClose
+  }
 
-  /// An infinite note is one canvas and never takes pages, so it is not a move target.
-  private var moveTargets: [Hnote] { app.hnotes.filter { $0.id != model.hnoteId && $0.layout != .infinite } }
+  private var regular: Bool { sizeClass == .regular }
+  private var selecting: Bool { model.mode == .select }
 
   var body: some View {
-    VStack(spacing: 0) {
-      // `.mobile-list-header`
-      HStack(spacing: 8) {
-        Text("pages").font(Type.sheetTitle).foregroundStyle(Theme.text)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .accessibilityAddTraits(.isHeader)
-          .accessibilityIdentifier("page-manager-title")
-        PillButton(title: "+ add", action: add)
-        PillButton(title: selecting ? "done" : "select", pressed: selecting) { if selecting { reset() } else { selecting = true } }
-        PillButton(title: "close", action: onClose)
+    ZStack {
+      if regular {
+        Theme.backdrop.ignoresSafeArea()
+          .onTapGesture(perform: onClose)
+          .accessibilityHidden(true)
       }
-      .padding(.top, 10).padding(.horizontal, 16).padding(.bottom, 6)
-
-      // `.mobile-page-grid`
-      ScrollView {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-          ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-            thumb(page, index: index)
-          }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-      }
-
-      if selecting { actions }
+      card
+        .frame(maxWidth: regular ? 900 : .infinity, maxHeight: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: regular ? Theme.radiusSheet : 0, style: .continuous))
+        .shadow(color: regular ? Theme.shadow : .clear, radius: 24, y: 8)
+        .padding(regular ? EdgeInsets(top: 24, leading: 28, bottom: 24, trailing: 28) : EdgeInsets())
     }
-    .background(Theme.bg.ignoresSafeArea())
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("pages")
     .ravenActionSheet($actionSheet)
     .sheet(item: $model.shareItem) { item in
       ShareSheet(url: item.url) { try? FileManager.default.removeItem(at: item.cleanup) }
     }
   }
 
-  /// `.mobile-page-thumb` / `.mobile-page-image` / `.mobile-check`
-  private func thumb(_ page: HnotePage, index: Int) -> some View {
-    let isSelected = selected.contains(page.id)
-    return Button {
-      if selecting { toggle(page.id) } else { model.jump(to: index); onClose() }
-    } label: {
-      VStack(spacing: 4) {
-        BlobThumbnail(url: page.previewUrl ?? page.backgroundUrl, template: page.template)
-          .aspectRatio(CanvasConstants.pageAspectRatio, contentMode: .fit)
-          .clipShape(RoundedRectangle(cornerRadius: 4))
-          .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(isSelected ? Theme.accent : Color.clear, lineWidth: 2))
-          .overlay(alignment: .topTrailing) {
-            if selecting {
-              ZStack {
-                Circle().fill(isSelected ? Theme.accent : Color.black.opacity(0.3))
-                Circle().strokeBorder(isSelected ? Theme.accent : Color.white, lineWidth: 2)
-                if isSelected { LucideIcon(name: "check", size: 13, strokeWidth: 2.5).foregroundStyle(Theme.onAccent) }
-              }
-              .frame(width: 22, height: 22)
-              .padding(6)
-            }
-          }
-        Text("\(index + 1)").font(Type.thumb).foregroundStyle(Theme.thumbLabel)
-      }
+  private var card: some View {
+    VStack(spacing: 0) {
+      header
+      if selecting { actionRow }
+      grid
     }
-    .buttonStyle(.raven)
-    .accessibilityLabel("page \(index + 1)")
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .background(Theme.panel.ignoresSafeArea(edges: regular ? [] : .all))
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(selecting ? "select pages" : "pages")
   }
 
-  /// `.mobile-page-actions`
-  private var actions: some View {
-    GeometryReader { geo in
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
-        Text("\(selected.count) selected").font(Type.action).foregroundStyle(Theme.thumbLabel).lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Chip(title: "duplicate", disabled: selected.isEmpty) { act { try $0.duplicatePages(model.hnoteId, pageIds: Array(selected)) } }
-        Chip(title: "move to…", disabled: selected.isEmpty || moveTargets.isEmpty) {
-          actionSheet = ActionSheetRequest(title: "move \(selected.count) page(s) to…", options: moveTargets.map { target in
-            SheetOption(text: target.displayTitle) { act { try $0.movePages(Array(selected), to: target.id) } }
-          })
+  // MARK: Header
+
+  private var header: some View {
+    ZStack {
+      Text(selecting ? "select pages" : "pages")
+        .font(Type.sheetTitle).foregroundStyle(Theme.text)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("page-manager-title")
+      HStack(spacing: 4) {
+        if selecting {
+          SheetTextButton(title: model.allSelected ? "deselect all" : "select all") { model.toggleSelectAll() }
+            .accessibilityIdentifier("select-all-button")
+        } else {
+          SheetTextButton(title: "close", action: onClose)
         }
-        Chip(title: exporting ? "exporting…" : "export", disabled: selected.isEmpty || exporting) {
-          exporting = true
-          Task { await model.exportPdf(pageIds: selected); exporting = false }
-        }
-        Chip(title: "delete", destructive: true, disabled: selected.isEmpty) {
-          actionSheet = .confirmDestructive("delete pages", "delete \(selected.count) page(s)? this cannot be undone.", "delete") {
-            act { try $0.deletePages(Array(selected)) }
+        Spacer(minLength: 8)
+        if selecting {
+          SheetTextButton(title: "done", bold: true) { model.endSelecting() }
+        } else {
+          Button(action: add) {
+            LucideIcon(name: "plus", size: 22).foregroundStyle(Theme.selection).frame(width: 44, height: 44)
           }
+          .buttonStyle(.raven)
+          .accessibilityLabel("add page")
+          .accessibilityIdentifier("page-manager-add")
+          SheetTextButton(title: "select") { model.beginSelecting() }
         }
       }
-      .padding(.horizontal, 16).padding(.vertical, 10)
-      .frame(minWidth: geo.size.width)
     }
-    }
+    .padding(.horizontal, 12)
     .frame(height: 56)
-    .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+    .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+  }
+
+  // MARK: Action row (icon over label)
+
+  private var actionRow: some View {
+    HStack(spacing: 0) {
+      ForEach(PageAction.allCases) { action in
+        let enabled = model.isEnabled(action)
+        Button { perform(action) } label: {
+          VStack(spacing: 6) {
+            LucideIcon(name: action.icon, size: regular ? 28 : 24, strokeWidth: 1.6)
+            Text(action == .export && model.exporting ? "exporting…" : action.title)
+              .font(Type.pageAction).lineLimit(1).minimumScaleFactor(0.7)
+          }
+          .foregroundStyle(enabled ? (action.isDestructive ? Theme.selectionDestructive : Theme.selection) : Theme.muted.opacity(0.5))
+          .frame(maxWidth: .infinity, minHeight: 60)
+        }
+        .buttonStyle(.raven)
+        .disabled(!enabled)
+        .accessibilityLabel(action.title)
+        .accessibilityHint(action.isSupported ? "" : "not available yet")
+        .accessibilityIdentifier("page-action-\(action.rawValue)")
+      }
+    }
+    .padding(.horizontal, regular ? 24 : 4).padding(.vertical, 10)
+    .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1).padding(.horizontal, regular ? 24 : 0) }
+  }
+
+  // MARK: Grid
+
+  /// Four columns on iPad (GoodNotes' sheet); as many ~100 pt columns as fit on iPhone.
+  private var columns: [GridItem] {
+    regular
+      ? Array(repeating: GridItem(.flexible(), spacing: 36, alignment: .top), count: 4)
+      : [GridItem(.adaptive(minimum: 96, maximum: 180), spacing: 18, alignment: .top)]
+  }
+
+  private var grid: some View {
+    ScrollView {
+      LazyVGrid(columns: columns, alignment: .leading, spacing: regular ? 30 : 20) {
+        ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+          thumb(page, number: index + 1)
+        }
+      }
+      .padding(.horizontal, regular ? 48 : 18).padding(.vertical, regular ? 28 : 18)
+    }
+    // A drop between thumbnails still lands the drag.
+    .onDrop(of: [.text], delegate: PageDropDelegate(target: nil, model: model))
+  }
+
+  private func thumb(_ page: HnotePage, number: Int) -> some View {
+    let isSelected = selecting && model.isSelected(page.id)
+    let isCurrent = page.id == model.currentPageId
+    return Button {
+      if model.tap(page.id) { onClose() }
+    } label: {
+      PageThumbnail(page: page, number: number, isCurrent: isCurrent && !selecting, isSelected: isSelected, badgeSize: regular ? 36 : 28)
+        .opacity(model.dragging == page.id ? 0.4 : 1)
+    }
+    .buttonStyle(.raven)
+    .onDrag {
+      model.beginDrag(page.id)
+      return NSItemProvider(object: page.id as NSString)
+    }
+    .onDrop(of: [.text], delegate: PageDropDelegate(target: page.id, model: model))
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel("page \(number)")
+    .accessibilityValue(isCurrent ? "current page" : "")
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier("page-thumb")
+  }
+
+  // MARK: Intents that need a confirmation or a choice
+
+  private func perform(_ action: PageAction) {
+    switch action {
+    case .copy: Task { await model.copySelected() }
+    case .export: Task { await model.exportSelected() }
+    case .move:
+      let count = model.selectedIds.count
+      actionSheet = ActionSheetRequest(title: "move \(count) page\(count == 1 ? "" : "s") to…", options: model.moveTargets.map { target in
+        SheetOption(text: target.displayTitle) { Task { await model.moveSelected(to: target) } }
+      })
+    case .trash:
+      let count = model.selectedIds.count
+      actionSheet = .confirmDestructive("delete pages", "delete \(count) page\(count == 1 ? "" : "s")? this cannot be undone.", "delete") {
+        Task { await model.trashSelected() }
+      }
+    case .rotate, .markSeen: break // disabled: needs a schema/sync change
+    }
   }
 
   private func add() {
+    let current = model.source.activePage?.template ?? "blank"
     actionSheet = ActionSheetRequest(title: "new page template", options:
-      [SheetOption(text: "same as current") { Task { await model.addPage(template: model.activePage?.template ?? "blank") } }]
+      [SheetOption(text: "same as current") { Task { await model.addPage(template: current) } }]
       + PageTemplate.all.map { template in SheetOption(text: template.label) { Task { await model.addPage(template: template.value) } } })
   }
+}
 
-  private func toggle(_ id: String) {
-    if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
-  }
+/// A sheet header's text button ("select all", "done", "close"): the
+/// selection blue of GoodNotes' sheet, lowercase like the rest of raven.
+struct SheetTextButton: View {
+  let title: String
+  var bold = false
+  let action: () -> Void
 
-  private func reset() {
-    selecting = false
-    selected = []
-  }
-
-  /// Flush pending ink first (page copies and moves read the saved blobs), then write.
-  private func act(_ body: @escaping (HnoteRepo) throws -> Void) {
-    Task {
-      do {
-        try await model.flushAll()
-        model.edit(body)
-        reset()
-      } catch { /* flushAll already surfaced the save error */ }
+  var body: some View {
+    Button(action: action) {
+      Text(title).font(bold ? Type.sheetButton.weight(.semibold) : Type.sheetButton)
+        .foregroundStyle(Theme.selection)
+        .padding(.horizontal, 8).frame(minHeight: 44)
     }
+    .buttonStyle(.raven)
+    .accessibilityLabel(title)
+  }
+}
+
+/// Drag-to-reorder: hovering a thumbnail moves the dragged page there in the
+/// live order; the drop writes it.
+struct PageDropDelegate: DropDelegate {
+  let target: String?
+  let model: PageManagerModel
+
+  func dropEntered(info: DropInfo) {
+    guard let target else { return }
+    withAnimation(.easeInOut(duration: 0.18)) { model.dragEntered(target) }
+  }
+
+  func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+  func performDrop(info: DropInfo) -> Bool {
+    Task { await model.endDrag() }
+    return true
   }
 }

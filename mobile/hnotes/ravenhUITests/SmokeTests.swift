@@ -101,12 +101,10 @@ final class SmokeTests: XCTestCase {
     waitForReadout("label CONTAINS %@", "content off screen")
     XCTAssertEqual(readout.label.split(separator: " — ").first.map(String.init), away, "reopened at the remembered viewport, not the origin")
 
-    // Relaunch (no reset): remembered across launches too.
+    // Relaunch (no reset): the notebook was the front tab, so it reopens by
+    // itself — at the remembered viewport, across launches too.
     app.terminate()
     app = launch(reset: false)
-    let again = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
-    XCTAssertTrue(again.waitForExistence(timeout: 10))
-    again.tap()
     let readoutAgain = app.staticTexts["viewport-readout"]
     XCTAssertTrue(readoutAgain.waitForExistence(timeout: 10))
     expectation(for: NSPredicate(format: "label CONTAINS %@", "content off screen"), evaluatedWith: readoutAgain)

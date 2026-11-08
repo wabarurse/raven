@@ -4,6 +4,7 @@ import SwiftUI
 struct RavenhApp: App {
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var model: AppModel
+  @StateObject private var tabs: NotebookTabs
   private let openError: String?
 
   init() {
@@ -17,6 +18,10 @@ struct RavenhApp: App {
       _model = StateObject(wrappedValue: AppModel.fallback())
       openError = error.localizedDescription
     }
+    // The open tabs are device-local UI state; a test reset starts with none.
+    let persistence = UserDefaultsTabPersistence()
+    if AppConfig.resetAtLaunch { persistence.clear() }
+    _tabs = StateObject(wrappedValue: NotebookTabs(persistence: persistence))
   }
 
   var body: some Scene {
@@ -31,8 +36,9 @@ struct RavenhApp: App {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(Theme.bg)
         } else {
-          NotebookListScreen()
+          RootScreen(app: model, tabs: tabs)
             .environmentObject(model)
+            .tint(Theme.accent)
         }
       }
       // raven is a dark-only app (color-scheme: dark): the system pieces that
