@@ -1,7 +1,9 @@
 import XCTest
 
-/// GoodNotes-style pen presets (round 3): the colour swatches and the width
-/// presets are separate toolbar rows — picking one leaves the other alone. Add
+/// GoodNotes-style pen presets: the colour swatches and the width presets are
+/// separate toolbar rows — picking one leaves the other alone — and (round 4)
+/// separate popovers: the colour popover (swatches + wheel) and the width
+/// popover (only the three widths + slider), neither scrolling. Add
 /// a colour and recolour it with the wheel, resize a width with the slider,
 /// relaunch and still have both, remove the colour; the highlighter's widths.
 final class PenPresetsTests: XCTestCase {
@@ -71,10 +73,14 @@ final class PenPresetsTests: XCTestCase {
     XCTAssertEqual(selectedLabel(app, "width-preset"), "10 pt")
     shot(app, "toolbar-rows")
 
-    // Popover: add a colour, recolour it with the wheel, resize the width.
-    app.buttons["pen-settings"].revealInToolbarAndTap(app)
+    // Two toolbar controls, two popovers: the colour popover holds the
+    // swatches + wheel and nothing width-related.
+    app.buttons["color-settings"].revealInToolbarAndTap(app)
     let add = app.buttons["add-color"]
     XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.sliders["pen-width"].exists, "no width slider in the colour popover")
+    XCTAssertEqual(app.buttons.matching(identifier: "width-option").count, 0, "no widths in the colour popover")
+    XCTAssertFalse(app.segmentedControls["pen-nib"].exists)
     add.tap()
     let options = app.buttons.matching(identifier: "color-option")
     expectation(for: NSPredicate(format: "count == 5"), evaluatedWith: options)
@@ -88,19 +94,26 @@ final class PenPresetsTests: XCTestCase {
     waitForExpectations(timeout: 3)
     let picked = hex.label
     XCTAssertTrue(picked.hasPrefix("#F") || picked.hasPrefix("#E"), "red-ish from the rim at 3 o'clock: \(picked)")
-    // The width slider sits below the wheel; scroll the popover to it first.
-    let slider = app.sliders["pen-width"]
-    XCTAssertTrue(slider.waitForExistence(timeout: 3))
-    // Drag from the hex readout (not the wheel, whose drag picks a colour).
-    // isHittable is true while the slider is still half clipped by the popover's
-    // bottom edge (and a drag there lands on the dismiss region), so compare frames.
+    // Fits without scrolling: the last control is fully inside the popover.
     let popover = app.popovers.firstMatch
-    func sliderInside() -> Bool { slider.frame.maxY + 8 <= popover.frame.maxY }
-    for _ in 0..<4 where !sliderInside() {
-      let start = hex.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)))
-    }
-    XCTAssertTrue(sliderInside(), "the width slider is inside the popover: \(app.debugDescription)")
+    XCTAssertLessThanOrEqual(hex.frame.maxY, popover.frame.maxY, "colour popover fits: \(popover.frame) hex \(hex.frame)")
+    XCTAssertEqual(popover.scrollViews.count, 0, "the colour popover does not scroll")
+    shot(app, "color-popover")
+    dismissPopover(app)
+
+    // The width popover: only widths — the three presets and the slider,
+    // whole on screen at once (no scrolling; round 3's slider was half cut off).
+    app.buttons["width-settings"].revealInToolbarAndTap(app)
+    let slider = app.sliders["pen-width"]
+    XCTAssertTrue(slider.waitForExistence(timeout: 5))
+    let widthPopover = app.popovers.firstMatch
+    XCTAssertEqual(app.buttons.matching(identifier: "width-option").count, 3)
+    XCTAssertEqual(app.buttons.matching(identifier: "color-option").count, 0, "no colours in the width popover")
+    XCTAssertFalse(app.descendants(matching: .any)["pen-color-wheel"].exists, "no wheel in the width popover")
+    XCTAssertFalse(app.buttons["add-color"].exists)
+    XCTAssertEqual(widthPopover.scrollViews.count, 0, "the width popover does not scroll")
+    XCTAssertTrue(widthPopover.frame.contains(slider.frame), "slider fully inside: popover \(widthPopover.frame) slider \(slider.frame)")
+    XCTAssertTrue(app.frame.contains(widthPopover.frame), "popover on screen: \(widthPopover.frame)")
     slider.adjust(toNormalizedSliderPosition: 0.65)
     // The selected (third) width follows the slider.
     let thirdWidth = app.buttons.matching(identifier: "width-option").element(boundBy: 2)
@@ -108,8 +121,7 @@ final class PenPresetsTests: XCTestCase {
     waitForExpectations(timeout: 3)
     let resized = thirdWidth.label
     XCTAssertTrue(thirdWidth.isSelected, "the resized width is the one in hand: \(app.debugDescription)")
-    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-option")).count, 3)
-    shot(app, "pen-popover")
+    shot(app, "width-popover")
     dismissPopover(app)
 
     let newColour = picked.lowercased()
@@ -136,18 +148,31 @@ final class PenPresetsTests: XCTestCase {
     XCTAssertEqual(labels(app.buttons.matching(identifier: "width-preset")), ["2 pt", "5 pt", resized])
     XCTAssertEqual(selectedLabel(app, "width-preset"), resized)
 
-    // The highlighter has its own widths; the colour row stays.
-    app.buttons["pen-settings"].revealInToolbarAndTap(app)
+    // The highlighter has its own widths (nib: tap the pen in hand again);
+    // the width popover and row follow it, the colour row stays.
+    app.buttons["pen"].revealInToolbarAndTap(app)
     let marker = app.segmentedControls["pen-nib"].buttons["marker"]
     XCTAssertTrue(marker.waitForExistence(timeout: 5))
     marker.tap()
-    expectation(for: NSPredicate(format: "label == '3 pt'"), evaluatedWith: app.buttons.matching(identifier: "width-option").firstMatch)
+    dismissPopover(app)
+    expectation(for: NSPredicate(format: "label == '3 pt'"), evaluatedWith: app.buttons.matching(identifier: "width-preset").firstMatch)
     waitForExpectations(timeout: 3)
+    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-preset")), ["3 pt", "5 pt", "8 pt"])
+    app.buttons["width-settings"].revealInToolbarAndTap(app)
+    XCTAssertTrue(app.sliders["pen-width"].waitForExistence(timeout: 5))
     XCTAssertEqual(labels(app.buttons.matching(identifier: "width-option")), ["3 pt", "5 pt", "8 pt"])
-    app.segmentedControls["pen-nib"].buttons["fountain"].tap()
-    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-option")), ["2 pt", "5 pt", resized])
+    dismissPopover(app)
+    app.buttons["pen"].revealInToolbarAndTap(app)
+    let fountain = app.segmentedControls["pen-nib"].buttons["fountain"]
+    XCTAssertTrue(fountain.waitForExistence(timeout: 5))
+    fountain.tap()
+    dismissPopover(app)
+    expectation(for: NSPredicate(format: "label == '2 pt'"), evaluatedWith: app.buttons.matching(identifier: "width-preset").firstMatch)
+    waitForExpectations(timeout: 3)
+    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-preset")), ["2 pt", "5 pt", resized])
 
-    // Remove the new colour from the popover: the selection moves to a neighbour.
+    // Remove the new colour from the colour popover: the selection moves to a neighbour.
+    app.buttons["color-settings"].revealInToolbarAndTap(app)
     let remove = app.buttons["remove colour \(newColour)"]
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     remove.tap()
