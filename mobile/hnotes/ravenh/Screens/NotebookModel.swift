@@ -34,6 +34,36 @@ final class NotebookModel: ObservableObject {
   @Published var strokeWidth = UserDefaults.standard.object(forKey: "ravenh.strokeWidth") as? Double ?? CanvasConstants.strokeWidths[1].value {
     didSet { canvas.setStrokeWidth(strokeWidth); UserDefaults.standard.set(strokeWidth, forKey: "ravenh.strokeWidth") }
   }
+  @Published var nib = UserDefaults.standard.string(forKey: "ravenh.nib").flatMap(PenNib.init(rawValue:)) ?? .fountain {
+    didSet { canvas.setNib(nib); UserDefaults.standard.set(nib.rawValue, forKey: "ravenh.nib") }
+  }
+  /// The saved pens shown as the toolbar's quick swatches (this device only).
+  let presets: ToolPresetStore
+
+  /// The pen in hand (nib + colour + width).
+  var currentPen: Pen { Pen(nib: nib, colorHex: color, width: CGFloat(strokeWidth)) }
+  /// The saved preset the pen in hand is, if any (the toolbar marks it).
+  var selectedPreset: ToolPreset? { tool == .pen ? presets.preset(matching: currentPen) : nil }
+
+  /// Picks up a saved pen: switches to the pen tool with its nib, colour and width.
+  func apply(_ preset: ToolPreset) {
+    if tool != .pen { tool = .pen }
+    if nib != preset.nib { nib = preset.nib }
+    if color != preset.colorHex { color = preset.colorHex }
+    if strokeWidth != preset.width { strokeWidth = preset.width }
+  }
+
+  /// Saves the pen in hand as a preset (no-op if it is already one; nil when the row is full).
+  @discardableResult
+  func saveCurrentAsPreset() -> ToolPreset? {
+    objectWillChange.send()
+    return presets.add(ToolPresetFactory.preset(from: currentPen))
+  }
+
+  func removePreset(_ preset: ToolPreset) {
+    objectWillChange.send()
+    presets.remove(id: preset.id)
+  }
 
   /// Where an infinite canvas was looking last time, on this device only.
   let viewports: ViewportStore
@@ -51,7 +81,8 @@ final class NotebookModel: ObservableObject {
   var canUndo: Bool { activePageId.flatMap { histories[$0]?.canUndo } ?? false }
   var canRedo: Bool { activePageId.flatMap { histories[$0]?.canRedo } ?? false }
 
-  init(hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore()) {
+  init(hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore(), presets: ToolPresetStore? = nil) {
+    self.presets = presets ?? ToolPresetStore()
     self.hnoteId = hnoteId
     self.app = app
     self.viewports = viewports
@@ -66,6 +97,7 @@ final class NotebookModel: ObservableObject {
     canvas.setTool(tool)
     canvas.setColor(color)
     canvas.setStrokeWidth(strokeWidth)
+    canvas.setNib(nib)
     wireCanvas()
     canvas.$isReady.receive(on: RunLoop.main).sink { [weak self] ready in self?.isReady = ready }.store(in: &subscriptions)
     app.$status.receive(on: RunLoop.main).sink { [weak self] status in self?.reconsiderLoadGate(syncing: status.syncing) }.store(in: &subscriptions)

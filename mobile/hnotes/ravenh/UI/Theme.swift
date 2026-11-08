@@ -23,7 +23,7 @@ enum Theme {
   static let muted = Color(hex: "#a3a3a8")
   static let icon = Color(hex: "#cfcfd3")            // toolbar / icon glyphs
   static let thumbLabel = Color(hex: "#b0b0b5")      // page numbers, "n selected"
-  static let accent = Color(hex: "#b39dfb")          // raven violet, lifted a touch for the lighter ground
+  static let accent = Color(hex: Palette.accent)     // raven violet, lifted a touch for the lighter ground
   static let onAccent = Color(hex: "#1b1b1f")        // text / glyphs on an accent fill
   static let destructive = Color(hex: "#f58b8b")
   static let errorText = Color(hex: "#fcb0b0")
@@ -55,6 +55,7 @@ enum Theme {
   /// are built from, so the chrome and the canvas can never drift apart.
   enum Palette {
     static let ground = "#222224"
+    static let accent = "#b39dfb"
     static let chrome = "#2a2a2c"
     static let panel = "#2d2d2f"
     static let raised = "#3a3a3d"
@@ -79,7 +80,7 @@ enum Theme {
     /// Everything the canvas layer paints, as one value.
     static var canvasPalette: CanvasPalette {
       CanvasPalette(ground: canvasGround, hint: canvasHint, pageLight: pageLight, pageDark: pageDark,
-                    gridLineLight: gridLineLight, gridLineDark: gridLineDark)
+                    gridLineLight: gridLineLight, gridLineDark: gridLineDark, accent: accent)
     }
     static let canvasGround = UIColor(hex: Palette.ground)
     static let pageLight = UIColor(hex: Palette.pageLight)
@@ -87,6 +88,7 @@ enum Theme {
     static let gridLineLight = UIColor.black.withAlphaComponent(Palette.gridLightAlpha)
     static let gridLineDark = UIColor.white.withAlphaComponent(Palette.gridDarkAlpha)
     static let canvasHint = UIColor(hex: Palette.hint)
+    static let accent = UIColor(hex: Palette.accent)
   }
 }
 

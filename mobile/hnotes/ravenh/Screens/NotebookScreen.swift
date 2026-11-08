@@ -19,6 +19,11 @@ struct NotebookScreen: View {
   @State private var importingPdf = false
   @State private var exporting = false
   @State private var actionSheet: ActionSheetRequest?
+  @State private var penSettings = false
+  @State private var imageInsert = false
+  @State private var gallery = false
+  /// The image tool's recent photos, prefetched as the notebook opens.
+  @StateObject private var photos = RecentPhotosProvider.makeDefault()
   @FocusState private var titleFocused: Bool
 
   /// Back to the library (the notebook's tab stays open).
@@ -71,6 +76,7 @@ struct NotebookScreen: View {
     .fileImporter(isPresented: $importingPdf, allowedContentTypes: [.pdf]) { result in
       if case .success(let url) = result { Task { await model.importPdf(url) } }
     }
+    .photosPicker(isPresented: $gallery, selection: $photo, matching: .images)
     .onChange(of: photo) { _, item in
       guard let item else { return }
       Task {
@@ -84,6 +90,8 @@ struct NotebookScreen: View {
       if phase != .active { model.rememberViewport(); Task { try? await model.flushAll() } }
     }
     .onDisappear { model.leave() }
+    // Thumbnails decoded now, so the image tool opens with them in place.
+    .onAppear { photos.prefetch() }
     .task {
       // UI-test readout of the viewport (XCUITest cannot see inside PencilKit).
       guard AppConfig.isUITest else { return }
@@ -194,39 +202,66 @@ struct NotebookScreen: View {
             }
           }
           divider
-          ForEach(CanvasConstants.colors, id: \.hex) { swatch in
-            Button { model.color = swatch.hex } label: {
-              Circle().fill(Color(hex: swatch.hex))
-                .overlay(Circle().strokeBorder(Theme.swatchRing, lineWidth: 1))
-                .overlay(Circle().strokeBorder(model.color == swatch.hex ? Theme.accent : Color.clear, lineWidth: 2))
-                .frame(width: 26, height: 26)
-                .padding(.horizontal, 2)
+          // The saved pens (presets): one tap picks up nib + colour + width;
+          // long-press to remove. Add / edit in the pen popover.
+          ForEach(model.presets.presets) { preset in
+            let selected = model.selectedPreset?.id == preset.id
+            Button { model.apply(preset) } label: {
+              PresetSwatch(preset: preset, selected: selected)
+                .padding(.horizontal, 1)
                 .frame(height: 40)
             }
             .buttonStyle(.raven)
-            .accessibilityLabel(swatch.label)
-            .accessibilityAddTraits(model.color == swatch.hex ? .isSelected : [])
-          }
-          // One stepper instead of three unlabelled dots: the current size and
-          // its initial; tapping steps to the next one (`.mobile-width`).
-          ToolButton(label: "stroke width: \(currentWidth.label) (tap to change)", action: stepWidth) {
-            ZStack(alignment: .bottomTrailing) {
-              Color.clear
-              Circle().fill(Theme.icon).frame(width: currentWidth.value + 4, height: currentWidth.value + 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-              Text(String(currentWidth.label.prefix(1))).font(Type.widthLabel).foregroundStyle(Theme.muted).padding(2)
+            .accessibilityLabel(preset.displayName)
+            .accessibilityIdentifier("preset-swatch")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .contextMenu {
+              Button(role: .destructive) { model.removePreset(preset) } label: { Text("remove preset") }
             }
+          }
+          // The pen in hand: its colour, a dot for its width; opens the colour
+          // wheel / width slider / presets popover.
+          ToolButton(pressed: penSettings, label: "pen settings", action: { penSettings = true }) {
+            ZStack {
+              Circle().strokeBorder(
+                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { Color(hue: $0, saturation: 0.7, brightness: 1) }, center: .center),
+                lineWidth: 3)
+                .frame(width: 26, height: 26)
+              Circle().fill(Color(hex: model.color)).frame(width: 16, height: 16)
+              Circle().fill(Theme.onAccent.opacity(0.55))
+                .frame(width: min(3 + model.strokeWidth * 0.5, 12), height: min(3 + model.strokeWidth * 0.5, 12))
+            }
+          }
+          .accessibilityIdentifier("pen-settings")
+          .popover(isPresented: $penSettings, arrowEdge: .top) {
+            PenSettingsView(model: model)
+              .presentationCompactAdaptation(.popover)
           }
           Spacer(minLength: 0)
           ToolButton(disabled: !model.canUndo, label: "undo", action: { model.undo() }) { LucideIcon(name: "undo-2", size: 19) }
           ToolButton(disabled: !model.canRedo, label: "redo", action: { model.redo() }) { LucideIcon(name: "redo-2", size: 19) }
           divider
-          PhotosPicker(selection: $photo, matching: .images) {
-            Text("+ image").font(Type.action).foregroundStyle(Theme.text).padding(.horizontal, 8).frame(minHeight: 44)
-          }
-          .buttonStyle(.raven)
-          .ravenDisabled(model.activePageId == nil)
-          .accessibilityLabel("add image")
+          HnoteAction("+ image") { imageInsert = true }
+            .ravenDisabled(model.activePageId == nil)
+            .accessibilityLabel("add image")
+            .accessibilityIdentifier("add-image-button")
+            .popover(isPresented: $imageInsert, arrowEdge: .top) {
+              ImageInsertView(
+                photos: photos,
+                insert: { recent in
+                  imageInsert = false
+                  Task {
+                    if let data = await photos.imageData(for: recent) { await model.addImage(data: data) }
+                    else { model.toast = "add image failed — could not read this photo." }
+                  }
+                },
+                openGallery: {
+                  imageInsert = false
+                  // After the popover is gone: one presentation at a time.
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { gallery = true }
+                })
+              .presentationCompactAdaptation(.popover)
+            }
           if !model.infinite {
             HnoteAction("+ pdf") { importingPdf = true }.accessibilityLabel("import pdf")
           }
@@ -257,15 +292,6 @@ struct NotebookScreen: View {
     Rectangle().fill(Theme.border).frame(width: 1, height: 24).padding(.horizontal, 6).accessibilityHidden(true)
   }
 
-  private var currentWidth: (label: String, value: Double) {
-    CanvasConstants.strokeWidths.first { $0.value == model.strokeWidth } ?? CanvasConstants.strokeWidths[1]
-  }
-
-  private func stepWidth() {
-    let widths = CanvasConstants.strokeWidths
-    let index = widths.firstIndex { $0.value == model.strokeWidth } ?? 1
-    model.strokeWidth = widths[(index + 1) % widths.count].value
-  }
 }
 
 extension CanvasTool {

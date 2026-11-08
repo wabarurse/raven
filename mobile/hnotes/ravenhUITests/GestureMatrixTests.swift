@@ -29,6 +29,11 @@ final class GestureMatrixTests: XCTestCase {
     /// How often UIKit asked the scroll view whether its pan / pinch must wait
     /// for PencilKit's drawing recognizer and was told yes (`rqf=`).
     var failureRequirements = 0
+    /// The worst |offset − where the finger put it| during the last drag,
+    /// counted only while inside the content's real range (`follow=`), and the
+    /// frames there where the finger moved but the content did not (`stalls=`).
+    var follow = 0.0
+    var stalls = 0
     var raw = ""
 
     init?(_ label: String) {
@@ -57,6 +62,8 @@ final class GestureMatrixTests: XCTestCase {
         case "drawing": drawing = value
         case "stroke": strokeActive = value == "true"
         case "rqf": failureRequirements = Int(value) ?? failureRequirements
+        case "follow": follow = Double(value) ?? follow
+        case "stalls": stalls = Int(value) ?? stalls
         default: break
         }
       }
@@ -78,6 +85,7 @@ final class GestureMatrixTests: XCTestCase {
   func testPagedNotebookGestureMatrix() throws { try runMatrix(infinite: false) }
   func testInfiniteNoteGestureMatrix() throws { try runMatrix(infinite: true) }
   func testAnyInputFingerInksTwoFingersPanPinchZooms() throws { try runAnyInputMatrix() }
+  func testPanFollowsTheFingerAcrossPagesAndAfterZoom() throws { try runFreePanMatrix() }
 
   /// `-hnote.pencilSeen 1`: an Apple Pencil has been seen → `.pencilOnly`, one
   /// finger pans; `0`: never seen (an iPhone, a Pencil-less iPad) → `.anyInput`,
@@ -226,6 +234,117 @@ final class GestureMatrixTests: XCTestCase {
     XCTAssertTrue(app.buttons["undo"].isEnabled)
     app.buttons["back-button"].tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch.waitForExistence(timeout: 10))
+  }
+
+  // MARK: - No barriers (canvas feedback round 2)
+
+  /// User, on their iPad: "zoom + pan behavior doesn't work, feels like there
+  /// are barriers on the page." GoodNotes' model: inside the content the page
+  /// is glued to the finger — every frame of a drag puts the content exactly
+  /// where the finger says (`follow` ≈ 0, no `stalls`), across page gaps, at
+  /// any zoom, straight after a pinch and in the drag half of a pinch-then-drag;
+  /// only past the real edges does it rubber-band. Paged, pencil-only (one
+  /// finger pans), three pages.
+  private func runFreePanMatrix() throws {
+    launch(pencilSeen: true)
+    try createNotebook(infinite: false)
+    var r = try readout(where: { $0.policy == "pencilOnly" && $0.pages == 1 }, "a pencil-only paged notebook")
+    for n in 2...3 {
+      app.buttons["add page"].tap()
+      XCTAssertTrue(app.buttons["grid dark"].waitForExistence(timeout: 5))
+      app.buttons["grid dark"].tap()
+      r = try readout(where: { $0.pages == n }, "add page makes \(n) pages")
+    }
+    let centre = CGPoint(x: canvas.midX, y: canvas.midY)
+    let s = min(420, 0.8 * min(canvas.width, canvas.height))
+    let span = canvas.height - 40
+
+    // "add page" lands on the new (last) page. Walk back up the notebook in
+    // long, slow, continuous drags (finger down): each crosses a page gap, the
+    // active page goes back to the first and the finger never loses the page.
+    // (Up the notebook, not down: past the last page a pull adds a page.)
+    _ = try settledReadout("settled after adding pages")
+    var before = r
+    for i in 0..<8 {
+      before = r
+      MultiTouch.drag(from: CGPoint(x: centre.x, y: canvas.minY + 20), to: CGPoint(x: centre.x, y: canvas.minY + 20 + span), duration: 1.2, settle: 0.6)
+      r = try settledReadout("after drag \(i)")
+      try assertFollowed(r, "drag \(i) up the notebook (active \(before.active) → \(r.active))")
+      if i == 0 { log("long drag across a page gap", r) }
+      if r.active == 0 && abs(r.offset.y - before.offset.y) < 1 { break }
+    }
+    XCTAssertEqual(r.active, 0, "dragging up the notebook reaches its first page: \(r.raw)")
+    XCTAssertEqual(r.pages, 3, "no page was added on the way: \(r.raw)")
+    log("walked to the first page", r)
+
+    // A finger that rests a moment before it moves (a careful pan, a hand put
+    // down first) still pans: no held-touch recognizer on the page takes it.
+    before = r
+    MultiTouch.restThenDrag(from: CGPoint(x: centre.x, y: centre.y + 150 * k), to: CGPoint(x: centre.x, y: centre.y - 150 * k))
+    r = try settledReadout("rest then drag")
+    log("rest then drag", r)
+    XCTAssertGreaterThan(r.centre.y, before.centre.y + 100 * k / before.zoom, "a drag that starts after resting the finger still pans: \(r.raw)")
+    try assertFollowed(r, "a rest-then-drag")
+    before = r
+    MultiTouch.restThenPinch(at: centre, from: 0.48 * s, to: s)
+    r = try settledReadout("rest then pinch")
+    log("rest then pinch", r)
+    XCTAssertGreaterThan(r.zoom, before.zoom * 1.3, "a pinch that starts after resting both fingers still zooms: \(r.raw)")
+    before = r
+    MultiTouch.restThenTwoFingerDrag(from: centre, by: CGVector(dx: 0, dy: 160 * k))
+    r = try settledReadout("rest then two-finger drag")
+    log("rest then two-finger drag", r)
+    XCTAssertLessThan(r.centre.y, before.centre.y - 60 * k / before.zoom, "a two-finger drag after resting both fingers still pans: \(r.raw)")
+    XCTAssertEqual(r.pages, 3, "resting two fingers did not delete a page: \(r.raw)")
+    // Back to the opening zoom for the rest.
+    before = r
+    MultiTouch.pinch(at: centre, from: s, to: 0.48 * s)
+    r = try readout(where: { $0.zoom < before.zoom * 0.8 }, "pinch back out (was \(before.zoom))")
+
+    // Pinch out, then pan both ways — inside the zoomed content nothing resists.
+    before = r
+    MultiTouch.pinch(at: centre, from: 0.48 * s, to: s)
+    r = try readout(where: { $0.zoom > before.zoom * 1.3 }, "pinch out zooms in (was \(before.zoom))")
+    log("pinch out", r)
+    before = r
+    MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y - 160 * k), to: CGPoint(x: centre.x, y: centre.y + 160 * k), duration: 0.8, settle: 1.0)
+    r = try settledReadout("zoomed drag down")
+    try assertFollowed(r, "a drag down right after the pinch")
+    XCTAssertLessThan(r.centre.y, before.centre.y - 80 * k / before.zoom, "the zoomed drag down moved the content: \(r.raw)")
+    before = r
+    MultiTouch.drag(from: CGPoint(x: centre.x + 140 * k, y: centre.y), to: CGPoint(x: centre.x - 140 * k, y: centre.y), duration: 0.8, settle: 1.0)
+    r = try settledReadout("zoomed drag left")
+    try assertFollowed(r, "a sideways drag on the zoomed page")
+    log("zoomed drags", r)
+
+    // Pinch then pan without lifting: the pan half follows the fingers.
+    before = r
+    MultiTouch.pinchThenDrag(at: centre, from: 0.95 * s, to: 0.6 * s, drag: CGVector(dx: 0, dy: -180 * k))
+    r = try readout(where: { $0.zoom < before.zoom * 0.95 }, "the pinch half zooms out (was \(before.zoom))")
+    try assertFollowed(r, "the pan half of a pinch-then-pan")
+    log("pinch then pan", r)
+
+    // Zoom out until the page fits the width, then pan straight away: the
+    // notebook still scrolls vertically through its pages (fitting horizontally
+    // must not make the document inert).
+    before = r
+    MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
+    r = try readout(where: { $0.zoom < before.zoom * 0.8 }, "pinch in zooms out (was \(before.zoom))")
+    log("pinch in", r)
+    if r.content.height > r.viewport.height + 100 {
+      before = r
+      MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 150 * k), to: CGPoint(x: centre.x, y: centre.y - 150 * k), duration: 0.8, settle: 1.2)
+      r = try settledReadout("drag after pinching in")
+      try assertFollowed(r, "a drag straight after pinching in")
+      XCTAssertGreaterThan(r.centre.y, before.centre.y + 60 * k / before.zoom, "after pinching in, a drag still scrolls the notebook: \(r.raw)")
+      log("drag after pinch in", r)
+    }
+    try inkLands(&r, "after the free-pan matrix")
+  }
+
+  private func assertFollowed(_ r: Readout, _ what: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    XCTAssertLessThanOrEqual(r.follow, 2, "\(what): the content left the finger by \(r.follow) pt inside the content (a barrier): \(r.raw)", file: file, line: line)
+    XCTAssertEqual(r.stalls, 0, "\(what): the content stalled under a moving finger \(r.stalls) times (a barrier): \(r.raw)", file: file, line: line)
   }
 
   // MARK: - The `.anyInput` case (review of #99)

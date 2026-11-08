@@ -19,7 +19,7 @@ struct Pen: Equatable {
 /// How a nib maps onto PencilKit (strategy). PencilKit exposes no pressure
 /// curve or tip-sharpness knob — only the ink type and a base width — so each
 /// nib is a choice of ink type plus a width calibration.
-enum PenNib: String, CaseIterable, Equatable {
+enum PenNib: String, CaseIterable, Equatable, Codable {
   /// GoodNotes' fountain pen at 100 % tip sharpness / 50 % pressure
   /// sensitivity, approximated with PencilKit's `.pen`: crisp edges and round
   /// ends with a moderate, pressure- and speed-driven taper. PencilKit's own
@@ -31,12 +31,35 @@ enum PenNib: String, CaseIterable, Equatable {
   case calligraphy
   /// Constant width, no pressure response (iOS 17 `.monoline`).
   case monoline
+  /// A translucent, wide highlighter (PencilKit's `.marker`).
+  case highlighter
+
+  /// What the toolbar / preset editor calls it.
+  var label: String {
+    switch self {
+    case .fountain: return "fountain pen"
+    case .calligraphy: return "calligraphy"
+    case .monoline: return "ball pen"
+    case .highlighter: return "highlighter"
+    }
+  }
+
+  /// Fits the pen popover's segmented control.
+  var shortLabel: String {
+    switch self {
+    case .fountain: return "fountain"
+    case .calligraphy: return "chisel"
+    case .monoline: return "ball"
+    case .highlighter: return "marker"
+    }
+  }
 
   var inkType: PKInkingTool.InkType {
     switch self {
     case .fountain: return .pen
     case .calligraphy: return .fountainPen
     case .monoline: return .monoline
+    case .highlighter: return .marker
     }
   }
 
@@ -49,6 +72,8 @@ enum PenNib: String, CaseIterable, Equatable {
     switch self {
     case .fountain: scaled = nominal * 0.85
     case .calligraphy, .monoline: scaled = nominal
+    // A highlighter swipe covers a line of handwriting at the same slider value.
+    case .highlighter: scaled = nominal * 3
     }
     return min(max(scaled, inkType.validWidthRange.lowerBound), inkType.validWidthRange.upperBound)
   }

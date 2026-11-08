@@ -159,6 +159,7 @@ final class HnoteCanvasController: ObservableObject {
   func setTool(_ tool: CanvasTool) { ground.setTool(tool.rawValue) }
   func setColor(_ hex: String) { ground.setColor(hex) }
   func setStrokeWidth(_ width: Double) { ground.setStrokeWidth(width) }
+  func setNib(_ nib: PenNib) { ground.setNib(nib) }
 
   // MARK: - Page-keyed async functions
 
