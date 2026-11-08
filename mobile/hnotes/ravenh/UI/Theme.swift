@@ -28,7 +28,9 @@ enum Theme {
   static let destructive = Color(hex: "#f58b8b")
   static let errorText = Color(hex: "#fcb0b0")
   static let grab = Color(hex: "#6b6b70")            // sheet grab handle, toggle off
-  static let backdrop = Color.black.opacity(0.42)    // behind sheets — dims, doesn't black out
+  /// Behind sheets: a light, flat dim (GoodNotes) — the screen stays crisp and
+  /// readable, never blurred or murky; just enough to read the sheet as modal.
+  static let backdrop = Color.black.opacity(0.16)
   static let menuHighlight = Color.white.opacity(0.08)
   static let swatchRing = Color.white.opacity(0.28)
   static let shadow = Color.black.opacity(0.28)      // page thumbnails, menus

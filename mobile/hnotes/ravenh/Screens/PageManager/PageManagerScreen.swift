@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
 /// iPhone) with two modes, both on `PageManagerModel`:
 /// - browse: "close" · "pages" · + / "select". Tap a thumbnail to open that
 ///   page, long-press and drag to reorder; the current page is ringed violet.
-/// - select: "select all" · "select pages" · "done", the action row (copy,
-///   export, move, trash — icon over label, evenly spread), violet ring and
-///   check badge on each selected page.
-/// Everything here uses raven's violet `Theme.accent`; only trash is red.
+/// - select: "select all" · "select pages" · "done", the action row (export,
+///   delete — icon over label, evenly spread), violet ring and check badge on
+///   each selected page.
+/// Everything here uses raven's violet `Theme.accent`; only delete is red.
 /// The view only lays out and forwards intents; state and writes live in the model.
 struct PageManagerScreen: View {
   @StateObject private var model: PageManagerModel
@@ -165,17 +165,11 @@ struct PageManagerScreen: View {
 
   private func perform(_ action: PageAction) {
     switch action {
-    case .copy: Task { await model.copySelected() }
     case .export: Task { await model.exportSelected() }
-    case .move:
-      let count = model.selectedIds.count
-      actionSheet = ActionSheetRequest(title: "move \(count) page\(count == 1 ? "" : "s") to…", options: model.moveTargets.map { target in
-        SheetOption(text: target.displayTitle) { Task { await model.moveSelected(to: target) } }
-      })
-    case .trash:
+    case .delete:
       let count = model.selectedIds.count
       actionSheet = .confirmDestructive("delete pages", "delete \(count) page\(count == 1 ? "" : "s")? this cannot be undone.", "delete") {
-        Task { await model.trashSelected() }
+        Task { await model.deleteSelected() }
       }
     }
   }

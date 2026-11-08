@@ -1,7 +1,8 @@
 import XCTest
 
 /// Simulator smoke test: launch empty, create a notebook, put ink on the
-/// page, relaunch, and find the notebook (with its saved preview) again.
+/// page, relaunch, and find the notebook (its card showing page 1 as the
+/// cover) again.
 /// The server is pinned to a closed loopback port so no request can leave
 /// the machine; sync failing is expected and must not get in the way.
 final class SmokeTests: XCTestCase {
@@ -40,9 +41,12 @@ final class SmokeTests: XCTestCase {
 
     // Back to the list: the new notebook is there with a preview.
     app.buttons["back-button"].tap()
+    // The card's cover is page 1's preview (decoded off-main, cached), not
+    // the template placeholder.
     let row = app.descendants(matching: .any).matching(identifier: "notebook-row").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
-    XCTAssertEqual(row.value as? String, "has ink")
+    expectation(for: NSPredicate(format: "value == %@", "has ink, cover"), evaluatedWith: row)
+    waitForExpectations(timeout: 10)
 
     // Relaunch without the reset flag: still there, still with its ink.
     app.terminate()
@@ -50,7 +54,8 @@ final class SmokeTests: XCTestCase {
     let again = app.descendants(matching: .any).matching(identifier: "notebook-row")
     XCTAssertTrue(again.firstMatch.waitForExistence(timeout: 10))
     XCTAssertEqual(again.count, 1)
-    XCTAssertEqual(again.firstMatch.value as? String, "has ink")
+    expectation(for: NSPredicate(format: "value == %@", "has ink, cover"), evaluatedWith: again.firstMatch)
+    waitForExpectations(timeout: 10)
     XCTAssertEqual(again.firstMatch.label, "new hnote (1)")
   }
 

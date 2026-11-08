@@ -1,7 +1,8 @@
 import XCTest
 
 /// Row actions on the notebook list (the raven Handwritten tab's long-press
-/// menu, mobile/raven/src/lib/longPress.ts): a steady ≥0.5 s press on a row opens
+/// menu, mobile/raven/src/lib/longPress.ts, plus each card's visible ⋯
+/// button): a steady ≥0.5 s press on a row opens
 /// the anchored menu at that row — never the notebook — and its entries work:
 /// bookmark flags the row and lists it under "bookmarks"; delete asks first,
 /// then the row is gone. Both land in the sync outbox (`outbox-readout`, a
@@ -124,6 +125,61 @@ final class RowActionsTests: XCTestCase {
     XCTAssertEqual(rows(again).count, 1)
     XCTAssertEqual(rows(again).firstMatch.label, "new hnote (1)")
     waitForOutbox(again, "bookmarks 1 · tombstones 1")
+  }
+
+  /// The visible ⋯ on each card (the affordance that needs no hidden gesture)
+  /// opens the same menu at the button — never the notebook — and its
+  /// bookmark and delete behave exactly like the long-press menu's,
+  /// outbox included.
+  func testMoreButtonOpensRowMenuBookmarksAndDeletes() throws {
+    continueAfterFailure = false
+    let app = launch()
+    XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 10))
+    createNotebook(app, expectCount: 1)
+    createNotebook(app, expectCount: 2)
+    waitForOutbox(app, "bookmarks 0 · tombstones 0")
+
+    // One ⋯ per card, each its own button beside the card.
+    let more = app.buttons.matching(identifier: "notebook-row-more")
+    XCTAssertEqual(more.count, 2)
+    XCTAssertEqual(more.element(boundBy: 1).label, "more actions for new hnote (1)")
+
+    let menu = app.descendants(matching: .any).matching(identifier: "menu").firstMatch
+    let button = more.element(boundBy: 1)
+    let buttonFrame = button.frame
+    button.tap()
+    XCTAssertTrue(menu.waitForExistence(timeout: 3), "⋯ opens the row menu")
+    XCTAssertFalse(app.buttons["back-button"].exists, "⋯ must not open the notebook")
+    XCTAssertTrue(app.windows.firstMatch.frame.contains(menu.frame), "menu is on screen: \(menu.frame)")
+    XCTAssertTrue(abs(menu.frame.minY - buttonFrame.maxY) < 300 || abs(menu.frame.maxY - buttonFrame.minY) < 300,
+                  "menu is anchored at the ⋯: menu \(menu.frame) button \(buttonFrame)")
+    XCTAssertTrue(menu.buttons["bookmark"].exists)
+    XCTAssertTrue(menu.buttons["delete"].exists)
+
+    // Bookmark through the ⋯.
+    menu.buttons["bookmark"].tap()
+    XCTAssertFalse(menu.waitForExistence(timeout: 1), "menu closes after an action")
+    let bookmarked = rows(app).matching(NSPredicate(format: "label == %@", "new hnote (1)")).firstMatch
+    expectation(for: NSPredicate(format: "value BEGINSWITH %@", "bookmarked"), evaluatedWith: bookmarked)
+    waitForExpectations(timeout: 5)
+    XCTAssertEqual(rows(app).element(boundBy: 0).label, "new hnote (1)", "bookmarked rows sort first")
+    waitForOutbox(app, "bookmarks 1 · tombstones 0")
+
+    // Delete through the ⋯ of the other card: confirm first, then gone.
+    let victimMore = more.matching(NSPredicate(format: "label == %@", "more actions for new hnote (2)")).firstMatch
+    victimMore.tap()
+    XCTAssertTrue(menu.waitForExistence(timeout: 3))
+    menu.buttons["delete"].tap()
+    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
+    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "delete asks for confirmation first")
+    XCTAssertEqual(rows(app).count, 2, "nothing is deleted before confirming")
+    sheet.buttons["delete"].tap()
+    expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows(app))
+    waitForExpectations(timeout: 5)
+    XCTAssertEqual(rows(app).firstMatch.label, "new hnote (1)")
+    XCTAssertEqual(more.count, 1)
+    waitForOutbox(app, "bookmarks 1 · tombstones 1")
+    XCTAssertFalse(app.buttons["back-button"].exists, "no notebook opened along the way")
   }
 
   /// A real finger is not perfectly still, and raven's rows also open their

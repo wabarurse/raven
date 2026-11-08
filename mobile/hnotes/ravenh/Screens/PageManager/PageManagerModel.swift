@@ -2,33 +2,29 @@ import Combine
 import Foundation
 
 /// The select-pages action row (GoodNotes' "Select pages" sheet): what each
-/// action is called and its glyph. Only what the schema and sync carry —
-/// GoodNotes' rotate and mark-as-seen were dropped (user decision 2026-11-08).
+/// action is called and its glyph. Export and delete only (user decision
+/// 2026-11-08: copy, move, rotate and mark-as-seen were all dropped).
 enum PageAction: String, CaseIterable, Identifiable {
-  case copy, export, move, trash
+  case export, delete
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
-    case .copy: return "copy"
     case .export: return "export"
-    case .move: return "move"
-    case .trash: return "trash"
+    case .delete: return "delete"
     }
   }
 
   /// A Lucide glyph (`LucideIcon`).
   var icon: String {
     switch self {
-    case .copy: return "copy"
     case .export: return "share"
-    case .move: return "log-out"
-    case .trash: return "trash-2"
+    case .delete: return "trash-2"
     }
   }
 
-  var isDestructive: Bool { self == .trash }
+  var isDestructive: Bool { self == .delete }
 }
 
 /// The page manager's view model: browse (tap a page to open it, drag to
@@ -81,12 +77,9 @@ final class PageManagerModel: ObservableObject {
     guard !selectedIds.isEmpty else { return false }
     switch action {
     case .export: return !exporting
-    case .move: return !source.moveTargets.isEmpty
-    default: return true
+    case .delete: return true
     }
   }
-
-  var moveTargets: [Hnote] { source.moveTargets }
 
   var shareItem: ShareItem? {
     get { source.shareItem }
@@ -130,13 +123,7 @@ final class PageManagerModel: ObservableObject {
 
   func addPage(template: String) async { await source.addPage(template: template) }
 
-  /// Copy = duplicate each selected page right after itself (the repo's
-  /// `duplicatePages`); there is no page clipboard to paste elsewhere yet.
-  func copySelected() async { await write { [ids = selectedIds, hnoteId = source.hnoteId] in try $0.duplicatePages(hnoteId, pageIds: ids) } }
-
-  func moveSelected(to target: Hnote) async { await write { [ids = selectedIds] in try $0.movePages(ids, to: target.id) } }
-
-  func trashSelected() async { await write { [ids = selectedIds] in try $0.deletePages(ids) } }
+  func deleteSelected() async { await write { [ids = selectedIds] in try $0.deletePages(ids) } }
 
   func exportSelected() async {
     let ids = Set(selectedIds)
@@ -172,7 +159,7 @@ final class PageManagerModel: ObservableObject {
     await write(keepSelection: true) { try $0.reorderPage(dragging, to: position) }
   }
 
-  /// Flush pending ink (copies and moves read the saved blobs), then write.
+  /// Flush pending ink first (a queued save must not land after the write), then write.
   private func write(keepSelection: Bool = false, _ body: @escaping (HnoteRepo) throws -> Void) async {
     do {
       try await source.flushAll()

@@ -201,10 +201,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `Theme` = the tokens and type scale — dark-only, a softer charcoal than raven's desktop (ground
   #222224, chrome #2a2a2c, page `pageDark` #2b2b2b like GoodNotes' dark paper; the page manager is all
   raven violet `accent` — selected and current page, check badge, header and action tints — only
-  trash is red, `actionDestructive`), with
+  delete is red, `actionDestructive`), with
   `Theme.UIKit` twins for UIKit/the canvas — same hex under both appearances — `Chrome` = header/back, icon,
   tool, pill, chip and sheet-row buttons with no press highlight, the bottom sheet + action sheet,
-  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data).
+  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data;
+  `ThumbnailProvider` + `BlobThumbnail` = every page/cover thumbnail: ImageIO-downsampled off the
+  main thread into an `NSCache`, keyed by the versioned `?v=` URL + pixel size, one decode per key,
+  the template paper as placeholder). Sheets sit over a light flat dim (`Theme.backdrop`, drawn
+  once by `RavenSheetModifier`, fades only) — never a blur or material (user decision 2026-11-08).
   The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
   `UI/Theme.swift` tokens, never hex in a screen; the canvas reads its colours from
   `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit.canvasPalette` in
@@ -233,13 +237,21 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
   the timeout safety net re-arms on progress and the gate is latched — it never closes again).
   Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce.
+- Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
+  which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
+  `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the
+  placeholder), title, date and a visible ⋯ (`notebook-row-more`) that opens the same row menu
+  (bookmark / delete) as the long-press and swipe left on the card (`notebook-row`; its
+  accessibility value ends in `cover` once the preview is showing, `placeholder` otherwise). A
+  notebook whose page 1 has never been saved on this device and arrived without a preview shows
+  the placeholder until it is opened (opening saves a preview).
 - Tabs (GoodNotes' document tabs): opening a notebook opens/activates its tab; only the front tab's
   `NotebookScreen` is alive (`.id(hnoteId)`, `leave()` flushes on switch); the strip shows once a
   notebook is open; the open tabs and the front one are restored on relaunch (`-RAVENH_RESET` clears
   them); tabs whose notebook is gone are pruned.
-- Page manager actions: copy (duplicates in place, no clipboard), export (PDF share), move (to
-  another notebook), trash (confirms) — nothing else. GoodNotes' rotate and mark as seen were
-  removed (user decision 2026-11-08: they would need page fields in the schema + sync); page
+- Page manager actions: export (PDF share) and delete (confirms) — nothing else (user decision
+  2026-11-08: copy and move were removed along with the repo's `duplicatePages`/`movePages`;
+  GoodNotes' rotate and mark as seen would need page fields in the schema + sync); page
   bookmarks aren't in the schema either.
 - Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
   argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
@@ -282,7 +294,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `ravenhUITests/TabsTests` = open two notebooks → switch → close → relaunch restores the tabs
   and the front one, deleting a notebook closes its tab; `ravenhUITests/SelectPagesTests` = the
   page manager: numbered thumbs + current page, select mode header/action row, multi-select,
-  select all, copy, trash with confirmation, exactly four evenly spread actions, tap opens a page;
+  select all, delete with confirmation, exactly two evenly spread actions (export, delete), tap opens a page;
   `ravenhUITests/GestureMatrixTests` = real
   multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
   notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,

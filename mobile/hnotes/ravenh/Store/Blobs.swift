@@ -75,26 +75,6 @@ struct HnoteBlobs {
     if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
   }
 
-  /// Move a file or directory within the store (missing source is fine).
-  func rename(from: String, to: String) throws {
-    let source = url(from)
-    guard files.fileExists(atPath: source.path) else { return }
-    let destination = url(to)
-    try prepare(destination)
-    try files.moveItem(at: source, to: destination)
-  }
-
-  /// Copy a file within the store; false when the source is missing.
-  @discardableResult
-  func copy(from: String, to: String) throws -> Bool {
-    let source = url(from)
-    guard files.fileExists(atPath: source.path) else { return false }
-    let destination = url(to)
-    try prepare(destination)
-    try files.copyItem(at: source, to: destination)
-    return true
-  }
-
   /// Download a server blob to `rel`, throwing on a non-2xx reply. `headers`
   /// (the api token, for our own API only) go on the wire verbatim.
   func download(_ remote: URL, rel: String, headers: [String: String] = [:]) async throws {

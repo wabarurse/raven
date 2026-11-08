@@ -1,7 +1,8 @@
 import XCTest
 
 /// Opt-in evidence tour: walks the app's screens (list, create sheet, notebook
-/// with pages, page manager + select pages, tabs, settings, menus) and writes a PNG of each to
+/// with pages, page manager + select pages, tabs, settings, menus, the ⋯
+/// card menu and a confirmation sheet) and writes a PNG of each to
 /// `RAVENH_SHOTS_DIR` (forward it as `TEST_RUNNER_RAVENH_SHOTS_DIR` through
 /// xcodebuild; `RAVENH_SHOTS_TAG` names the device/appearance). Skipped in a
 /// normal `npm run test:ravenh`. Same closed loopback server as SmokeTests, so
@@ -114,7 +115,21 @@ final class ScreenshotTour: XCTestCase {
     shoot("list-row-actions")
     app.buttons["bookmark"].tap()
     Thread.sleep(forTimeInterval: 0.4)
+    // The home grid: page-1 covers once decoded.
+    let covered = app.descendants(matching: .any).matching(identifier: "notebook-row").matching(NSPredicate(format: "value CONTAINS %@", "cover"))
+    expectation(for: NSPredicate(format: "count >= 1"), evaluatedWith: covered)
+    waitForExpectations(timeout: 10)
     shoot("list")
+
+    // The visible ⋯ on a card → the same row menu; its delete → the
+    // confirmation sheet over the light dim (no blur).
+    app.buttons.matching(identifier: "notebook-row-more").element(boundBy: 1).tap()
+    XCTAssertTrue(app.buttons["delete"].waitForExistence(timeout: 3))
+    shoot("list-more-menu")
+    app.buttons["delete"].tap()
+    XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sheet").firstMatch.waitForExistence(timeout: 3))
+    shoot("delete-sheet")
+    app.buttons["cancel"].tap()
 
     app.buttons["change sort order"].tap()
     XCTAssertTrue(app.buttons["file name (a to z)"].waitForExistence(timeout: 3))

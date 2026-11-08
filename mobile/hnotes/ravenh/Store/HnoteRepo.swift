@@ -30,9 +30,13 @@ final class HnoteRepo {
       isPinned: row.bool("is_pinned"),
       layout: row.optString("layout") == "infinite" ? .infinite : .pages,
       createdAt: row.string("created_at"),
-      updatedAt: row.string("updated_at")
+      updatedAt: row.string("updated_at"),
+      coverTemplate: row.optString("cover_template")
     )
   }
+
+  /// `hnotes.*` plus the first page's template (the cover placeholder).
+  private static let hnoteColumns = "h.*, (SELECT template FROM hnote_pages p WHERE p.hnote_id = h.id ORDER BY p.position LIMIT 1) AS cover_template"
 
   private func toImage(_ row: Row) -> HnotePageImage {
     HnotePageImage(
@@ -65,11 +69,11 @@ final class HnoteRepo {
   // MARK: - Hnotes
 
   func listHnotes() throws -> [Hnote] {
-    try db.all("SELECT * FROM hnotes ORDER BY is_pinned DESC, updated_at DESC").map(toHnote)
+    try db.all("SELECT \(Self.hnoteColumns) FROM hnotes h ORDER BY h.is_pinned DESC, h.updated_at DESC").map(toHnote)
   }
 
   func getHnote(_ id: String) throws -> Hnote? {
-    try db.get("SELECT * FROM hnotes WHERE id = ?", [id]).map(toHnote)
+    try db.get("SELECT \(Self.hnoteColumns) FROM hnotes h WHERE h.id = ?", [id]).map(toHnote)
   }
 
   /// `layout` is decided here, once: there is deliberately no update path for it.
@@ -316,106 +320,6 @@ final class HnoteRepo {
   }
 
   // MARK: - Page-manager operations
-
-  /// Duplicate pages in place: each copy lands directly after its source.
-  func duplicatePages(_ hnoteId: String, pageIds: [String]) throws {
-    let sources = try db.all("SELECT * FROM hnote_pages WHERE hnote_id = ? ORDER BY position", [hnoteId]).filter { pageIds.contains($0.string("id")) }
-    if sources.isEmpty { return }
-
-    // Blobs first (copies under fresh ids), rows in one transaction after.
-    struct ImagePlan { let image: Row; let id: String; let path: String }
-    struct Plan { let source: Row; let newId: String; let drawing: String?; let preview: String?; let background: String?; let images: [ImagePlan] }
-    var plans: [Plan] = []
-    for source in sources {
-      let newId = randomUUID()
-      let sourceId = source.string("id")
-      func copy(_ srcRel: String?, _ destRel: String) throws -> String? {
-        guard let srcRel, try blobs.copy(from: srcRel, to: destRel) else { return nil }
-        return destRel
-      }
-      let drawing = try copy(source.optString("drawing_path"), HnotePaths.drawing(hnoteId, newId))
-      let preview = try copy(source.optString("preview_path"), HnotePaths.preview(hnoteId, newId))
-      let background = try copy(source.optString("background_path"), HnotePaths.background(hnoteId, newId))
-      var images: [ImagePlan] = []
-      for image in try db.all("SELECT * FROM hnote_page_images WHERE hnote_page_id = ? ORDER BY created_at", [sourceId]) {
-        let id = randomUUID()
-        let path = HnotePaths.image(hnoteId, newId, id)
-        guard try blobs.copy(from: image.string("image_path"), to: path) else { continue }
-        images.append(ImagePlan(image: image, id: id, path: path))
-      }
-      plans.append(Plan(source: source, newId: newId, drawing: drawing, preview: preview, background: background, images: images))
-    }
-
-    try db.transaction {
-      // Walk high→low so earlier insertions don't shift later source positions.
-      for plan in plans.reversed() {
-        let ts = now
-        let position = plan.source.int("position")
-        try db.run("UPDATE hnote_pages SET position = position + 1, updated_at = ?, dirty = 1 WHERE hnote_id = ? AND position > ?", [ts, hnoteId, position])
-        try db.run(
-          """
-          INSERT INTO hnote_pages (id, hnote_id, position, template, drawing_path, preview_path, background_path, created_at, updated_at, dirty, drawing_dirty, background_dirty)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-          """,
-          [plan.newId, hnoteId, position + 1, plan.source.optString("template") ?? "blank", plan.drawing, plan.preview, plan.background, ts, ts, plan.drawing != nil, plan.background != nil])
-        for item in plan.images {
-          try db.run(
-            """
-            INSERT INTO hnote_page_images (id, hnote_page_id, image_path, x, y, width, height, rotation, created_at, updated_at, dirty, image_dirty)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
-            """,
-            [item.id, plan.newId, item.path, item.image.double("x"), item.image.double("y"), item.image.double("width"), item.image.double("height"), item.image.double("rotation"), ts, ts])
-        }
-      }
-      try resequencePages(hnoteId)
-    }
-  }
-
-  /// Move pages to the end of another document (blob dirs relocate with them).
-  func movePages(_ pageIds: [String], to targetHnoteId: String) throws {
-    // An infinite note is one canvas; refuse here too so no caller can grow it a page at a time.
-    if try getHnote(targetHnoteId)?.layout == .infinite { throw BlobError(message: "cannot move pages into an infinite note") }
-    if pageIds.isEmpty { return }
-    let placeholders = pageIds.map { _ in "?" }.joined(separator: ",")
-    let rows = try db.all("SELECT * FROM hnote_pages WHERE id IN (\(placeholders)) ORDER BY position", pageIds)
-      .filter { $0.string("hnote_id") != targetHnoteId }
-    if rows.isEmpty { return }
-    let sourceHnoteIds = Array(Set(rows.map { $0.string("hnote_id") }))
-
-    try db.transaction {
-      var position = (try db.get("SELECT MAX(position) AS max FROM hnote_pages WHERE hnote_id = ?", [targetHnoteId])?.optInt("max") ?? -1) + 1
-      for row in rows {
-        let pageId = row.string("id")
-        let sourceHnoteId = row.string("hnote_id")
-        try db.run(
-          """
-          UPDATE hnote_pages SET hnote_id = ?, position = ?, drawing_path = ?, preview_path = ?, background_path = ?,
-           updated_at = ?, dirty = 1,
-           drawing_dirty = CASE WHEN drawing_path IS NULL THEN drawing_dirty ELSE 1 END,
-           background_dirty = CASE WHEN background_path IS NULL THEN background_dirty ELSE 1 END
-           WHERE id = ?
-          """,
-          [targetHnoteId, position,
-           row.optString("drawing_path") != nil ? HnotePaths.drawing(targetHnoteId, pageId) : nil,
-           row.optString("preview_path") != nil ? HnotePaths.preview(targetHnoteId, pageId) : nil,
-           row.optString("background_path") != nil ? HnotePaths.background(targetHnoteId, pageId) : nil,
-           now, pageId])
-        position += 1
-        try db.run(
-          "UPDATE hnote_page_images SET image_path = REPLACE(image_path, ?, ?), updated_at = ?, dirty = 1, image_dirty = 1 WHERE hnote_page_id = ?",
-          [HnotePaths.pageDir(sourceHnoteId, pageId), HnotePaths.pageDir(targetHnoteId, pageId), now, pageId])
-      }
-      for hnoteId in sourceHnoteIds {
-        try resequencePages(hnoteId)
-        try refreshCoverPreview(hnoteId)
-      }
-      try refreshCoverPreview(targetHnoteId)
-    }
-
-    for row in rows {
-      try blobs.rename(from: HnotePaths.pageDir(row.string("hnote_id"), row.string("id")), to: HnotePaths.pageDir(targetHnoteId, row.string("id")))
-    }
-  }
 
   func reorderPage(_ pageId: String, to newPosition: Int) throws {
     guard let row = try getPageRow(pageId), row.int("position") != newPosition else { return }
