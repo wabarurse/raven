@@ -121,12 +121,6 @@ final class StoreTests: XCTestCase {
     XCTAssertThrowsError(try stack.db.exec("UPDATE hnotes SET layout = 'spiral' WHERE id = '\(paged.id)'")) { error in
       XCTAssertTrue("\(error)".contains("CHECK"), "\(error)")
     }
-    // Pages never move into an infinite note: it stays one canvas.
-    let page = try stack.repo.createPage(paged.id)
-    XCTAssertThrowsError(try stack.repo.movePages([page.id], to: infinite.id)) { error in
-      XCTAssertTrue("\(error.localizedDescription)".contains("infinite"))
-    }
-    XCTAssertEqual(try stack.repo.listPages(paged.id).map { $0.id }, [page.id])
   }
 
   func testNumberedDefaultTitlesAndPinnedFirst() throws {
@@ -178,31 +172,18 @@ final class StoreTests: XCTestCase {
     XCTAssertEqual(tombstone?.string("hnote_id"), hnote.id)
   }
 
-  func testImagesDuplicationAndMovingPagesCarryBlobs() throws {
+  func testPageImagesKeepGeometryAndBlobs() throws {
     let repo = stack.repo
-    let a = try repo.createHnote(title: "A"), b = try repo.createHnote(title: "B")
+    let a = try repo.createHnote(title: "A")
     let page = try repo.createPage(a.id)
     try repo.savePageDrawing(page.id, drawingTmp: stack.tempFile("d", "ink"), previewTmp: stack.tempFile("p", "png"))
     let image = try XCTUnwrap(repo.addPageImage(page.id, source: stack.tempFile("photo.png", "photo"), geometry: ImageGeometry(x: 0.1, y: 0.2, width: 0.4, height: 0.3)))
     XCTAssertEqual(stack.contents(ofUrl: image.url), "photo")
     try repo.updatePageImage(image.id, geometry: ImageGeometry(x: 0.1, y: 0.2, width: 0.4, height: 0.3, rotation: 1.5))
-
-    try repo.duplicatePages(a.id, pageIds: [page.id])
-    let pages = try repo.listPages(a.id)
-    XCTAssertEqual(pages.count, 2)
-    let original = pages[0], copy = pages[1]
-    XCTAssertEqual(original.id, page.id)
-    XCTAssertEqual(copy.images.count, 1)
-    XCTAssertEqual(copy.images.first?.rotation, 1.5)
-    XCTAssertEqual(stack.contents(ofUrl: copy.drawingUrl), "ink")
-
-    try repo.movePages([copy.id], to: b.id)
-    XCTAssertEqual(try repo.listPages(a.id).map { $0.id }, [page.id])
-    let moved = try XCTUnwrap(repo.listPages(b.id).first)
-    XCTAssertEqual(moved.id, copy.id)
-    XCTAssertTrue(moved.drawingUrl?.contains("hnotes/\(b.id)/pages/\(copy.id)/drawing") == true)
-    XCTAssertEqual(stack.contents(ofUrl: moved.images.first?.url), "photo")
-    XCTAssertTrue(try repo.getHnote(b.id)?.previewUrl?.contains("hnotes/\(b.id)/pages/\(copy.id)/preview.png") == true)
+    let saved = try XCTUnwrap(repo.listPages(a.id).first)
+    XCTAssertEqual(saved.images.count, 1)
+    XCTAssertEqual(saved.images.first?.rotation, 1.5)
+    XCTAssertEqual(stack.contents(ofUrl: saved.drawingUrl), "ink")
 
     try repo.deletePageImage(image.id)
     XCTAssertEqual(try repo.listPages(a.id)[0].images, [])

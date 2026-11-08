@@ -12,8 +12,6 @@ protocol PageManagerSource: AnyObject {
   var pages: [HnotePage] { get }
   var activePageIndex: Int { get }
   var activePage: HnotePage? { get }
-  /// Notebooks the selected pages can move to (paged ones other than this).
-  var moveTargets: [Hnote] { get }
   /// The PDF export's share sheet, presented by whoever is in front.
   var shareItem: ShareItem? { get set }
   /// Fires before any of the above changes (the source's `objectWillChange`).
@@ -21,7 +19,7 @@ protocol PageManagerSource: AnyObject {
 
   func jump(to index: Int)
   func addPage(template: String) async
-  /// Land pending ink first: copies and moves read the saved blobs.
+  /// Land pending ink first, so a queued save never lands after a page write.
   func flushAll() async throws
   /// One repo write; the source refreshes its pages and schedules a push.
   func edit(_ body: (HnoteRepo) throws -> Void)

@@ -3,8 +3,8 @@ import XCTest
 /// The page manager and its "select pages" mode (GoodNotes' sheet): the grid
 /// shows every page numbered, the current one marked; "select" switches the
 /// header to select all · select pages · done and shows the action row;
-/// the row is exactly copy · export · move · trash (no rotate / mark as seen),
-/// evenly spread; pages multi-select; copy duplicates, trash deletes after
+/// the row is exactly export · delete (no copy / move / rotate / mark as
+/// seen), evenly spread; pages multi-select; delete removes after
 /// confirming; a tap in browse mode opens that page.
 final class SelectPagesTests: XCTestCase {
   private func launch() -> XCUIApplication {
@@ -48,16 +48,16 @@ final class SelectPagesTests: XCTestCase {
     XCTAssertEqual(title.label, "pages")
     waitFor("count == 3", [], thumbs(app))
     XCTAssertEqual(app.buttons["page 3"].value as? String, "current page")
-    XCTAssertFalse(app.buttons["page-action-copy"].exists, "no action row until selecting")
+    XCTAssertFalse(app.buttons["page-action-export"].exists, "no action row until selecting")
 
     // Select mode: GoodNotes' header and action row.
     app.buttons["select"].tap()
     waitFor("label == %@", ["select pages"], title)
     XCTAssertTrue(app.buttons["select-all-button"].exists)
     XCTAssertTrue(app.buttons["done"].exists)
-    let actions = ["copy", "export", "move", "trash"]
+    let actions = ["export", "delete"]
     let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "page-action-"))
-    XCTAssertEqual(row.count, actions.count, "the action row is copy, export, move, trash and nothing else")
+    XCTAssertEqual(row.count, actions.count, "the action row is export and delete, nothing else")
     var frames: [CGRect] = []
     for action in actions {
       let button = app.buttons["page-action-\(action)"]
@@ -78,10 +78,9 @@ final class SelectPagesTests: XCTestCase {
     XCTAssertTrue(app.buttons["page 1"].isSelected)
     XCTAssertTrue(app.buttons["page 2"].isSelected)
     XCTAssertFalse(app.buttons["page 3"].isSelected)
-    XCTAssertTrue(app.buttons["page-action-copy"].isEnabled)
     XCTAssertTrue(app.buttons["page-action-export"].isEnabled)
-    XCTAssertTrue(app.buttons["page-action-trash"].isEnabled)
-    XCTAssertFalse(app.buttons["page-action-move"].isEnabled, "no other notebook to move to")
+    XCTAssertTrue(app.buttons["page-action-delete"].isEnabled)
+    for gone in ["copy", "move", "trash", "rotate"] { XCTAssertFalse(app.buttons["page-action-\(gone)"].exists, gone) }
     app.buttons["page 2"].tap()
     XCTAssertFalse(app.buttons["page 2"].isSelected, "a second tap deselects")
 
@@ -92,27 +91,22 @@ final class SelectPagesTests: XCTestCase {
     app.buttons["select-all-button"].tap()
     for n in 1...3 { XCTAssertFalse(app.buttons["page \(n)"].isSelected) }
 
-    // Copy page 1 → four pages, selection cleared.
-    app.buttons["page 1"].tap()
-    app.buttons["page-action-copy"].tap()
-    waitFor("count == 4", [], thumbs(app))
-    XCTAssertFalse(app.buttons["page 1"].isSelected)
-
-    // Trash two pages: asks first, then they are gone.
+    // Delete two pages: asks first, then they are gone and the selection clears.
     app.buttons["page 1"].tap()
     app.buttons["page 2"].tap()
-    app.buttons["page-action-trash"].tap()
+    app.buttons["page-action-delete"].tap()
     let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
-    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "trash asks for confirmation")
-    XCTAssertEqual(thumbs(app).count, 4, "nothing is deleted before confirming")
+    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "delete asks for confirmation")
+    XCTAssertEqual(thumbs(app).count, 3, "nothing is deleted before confirming")
     sheet.buttons["delete"].tap()
-    waitFor("count == 2", [], thumbs(app))
+    waitFor("count == 1", [], thumbs(app))
+    XCTAssertFalse(app.buttons["page-action-delete"].isEnabled, "selection cleared")
 
     // Done → browse; a tap opens that page and closes the manager.
     app.buttons["done"].tap()
     waitFor("label == %@", ["pages"], title)
     app.buttons["page 1"].tap()
     waitFor("exists == false", [], title)
-    waitFor("value == %@", ["page 1 of 2"], pagesButton)
+    waitFor("value == %@", ["page 1 of 1"], pagesButton)
   }
 }
