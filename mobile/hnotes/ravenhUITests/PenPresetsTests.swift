@@ -47,11 +47,11 @@ final class PenPresetsTests: XCTestCase {
       XCTAssertTrue(swatch(app, name).exists, "default preset \(name)")
     }
     XCTAssertTrue(swatch(app, "white").isSelected)
-    swatch(app, "blue").tap()
+    swatch(app, "blue").revealInToolbarAndTap(app)
     XCTAssertTrue(swatch(app, "blue").isSelected)
 
     // Pen popover: the wheel picks a new colour, the slider a new width.
-    app.buttons["pen-settings"].tap()
+    app.buttons["pen-settings"].revealInToolbarAndTap(app)
     let wheel = app.descendants(matching: .any)["pen-color-wheel"]
     XCTAssertTrue(wheel.waitForExistence(timeout: 5))
     let hexBefore = app.staticTexts["pen-color-hex"].label
@@ -91,7 +91,7 @@ final class PenPresetsTests: XCTestCase {
     XCTAssertTrue(swatch(app, "white").exists)
 
     // Remove it from the popover.
-    app.buttons["pen-settings"].tap()
+    app.buttons["pen-settings"].revealInToolbarAndTap(app)
     let remove = app.buttons["remove preset \(label)"]
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     remove.tap()

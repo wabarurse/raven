@@ -29,7 +29,7 @@ final class ImageInsertTests: XCTestCase {
     continueAfterFailure = false
     let app = openNotebook(photos: "1")
     XCTAssertFalse(app.buttons["undo"].isEnabled)
-    app.buttons["add-image-button"].tap()
+    app.buttons["add-image-button"].revealInToolbarAndTap(app)
     let recents = app.buttons.matching(identifier: "recent-photo")
     // Prefetched as the notebook opened: present on the popover's first frame.
     XCTAssertTrue(recents.firstMatch.waitForExistence(timeout: 1))
@@ -48,7 +48,7 @@ final class ImageInsertTests: XCTestCase {
   func testLimitedAccessShowsTheSelectionAndChoosePhotos() throws {
     continueAfterFailure = false
     let app = openNotebook(photos: "limited")
-    app.buttons["add-image-button"].tap()
+    app.buttons["add-image-button"].revealInToolbarAndTap(app)
     XCTAssertTrue(app.buttons["photos-manage-limited"].waitForExistence(timeout: 2))
     XCTAssertEqual(app.buttons.matching(identifier: "recent-photo").count, 1)
     XCTAssertTrue(app.buttons["photo-gallery-button"].exists)
@@ -57,7 +57,7 @@ final class ImageInsertTests: XCTestCase {
   func testDeniedAccessLeavesTheGalleryButtonOnly() throws {
     continueAfterFailure = false
     let app = openNotebook(photos: "denied")
-    app.buttons["add-image-button"].tap()
+    app.buttons["add-image-button"].revealInToolbarAndTap(app)
     XCTAssertTrue(app.descendants(matching: .any)["photos-denied"].waitForExistence(timeout: 2))
     XCTAssertEqual(app.buttons.matching(identifier: "recent-photo").count, 0)
     let gallery = app.buttons["photo-gallery-button"]
