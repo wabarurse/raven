@@ -37,6 +37,8 @@ struct PageManagerScreen: View {
         .shadow(color: regular ? Theme.shadow : .clear, radius: 24, y: 8)
         .padding(regular ? EdgeInsets(top: 24, leading: 28, bottom: 24, trailing: 28) : EdgeInsets())
     }
+    // Full screen on iPhone: paint the home-indicator strip too (the card's clip stops at the safe area).
+    .background { if !regular { Theme.panel.ignoresSafeArea() } }
     .ravenActionSheet($actionSheet)
     .sheet(item: $model.shareItem) { item in
       ShareSheet(url: item.url) { try? FileManager.default.removeItem(at: item.cleanup) }
