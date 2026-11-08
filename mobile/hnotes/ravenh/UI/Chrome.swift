@@ -304,7 +304,9 @@ struct BottomSheet<Content: View>: View {
   var body: some View {
     GeometryReader { geo in
       ZStack(alignment: .bottom) {
-        Theme.backdrop.ignoresSafeArea()
+        // Tap-outside-to-close only; the dim itself is `RavenSheetModifier`'s,
+        // which fades in place instead of sliding with the sheet.
+        Color.black.opacity(0.001).ignoresSafeArea()
           .contentShape(Rectangle())
           .onTapGesture(perform: onClose)
           .accessibilityHidden(true)
@@ -363,7 +365,9 @@ struct ActionSheetRequest: Identifiable {
   }
 }
 
-/// Slides a bottom sheet up over the view (the same ease as the screen stack).
+/// Slides a bottom sheet up over the view (the same ease as the screen stack)
+/// over a light flat dim (`Theme.backdrop`) that only fades — no blur, no
+/// material, nothing sliding across the content behind.
 struct RavenSheetModifier<Sheet: View>: ViewModifier {
   let presented: Bool
   @ViewBuilder let sheet: () -> Sheet
@@ -372,6 +376,11 @@ struct RavenSheetModifier<Sheet: View>: ViewModifier {
     content.overlay {
       ZStack {
         if presented {
+          Theme.backdrop.ignoresSafeArea()
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("sheet-backdrop")
           sheet()
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 120)), removal: .opacity.combined(with: .offset(y: 120))))
             .zIndex(1)
