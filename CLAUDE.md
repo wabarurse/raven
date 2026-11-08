@@ -229,6 +229,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   strokes; a custom stroke renderer would plug in behind `PenFactory`. The GoodNotes "fountain pen,
   100 % sharpness, 50 % pressure" is approximated with PencilKit `.pen` at ×0.85 width — PencilKit's
   `.fountainPen` is an azimuth chisel and has no pressure-curve knob.
+- Pen presets + image tool (canvas feedback round 2): `ToolPreset` (nib + colour + width, Codable) /
+  `ToolPresetFactory` (defaults white/orange/blue/pink) / `ToolPresetStore` (ObservableObject, JSON in
+  UserDefaults `ravenh.toolPresets.v1`, local only) in `Canvas/Model/ToolPreset.swift`; the toolbar
+  shows presets as swatches and a pen popover (`Screens/PenSettingsView.swift`: nib, colour wheel +
+  brightness, system ColorPicker, width slider, save/remove). `Photos/RecentPhotos.swift`:
+  `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
+  1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
+  notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
   updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
   guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
@@ -272,7 +280,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (`HnoteCanvasScrollView.strokeActive` ← `canvasViewDidBeginUsingTool` / eraser / lasso); a stroke
   beginning mid-gesture stops the pan/pinch/deceleration/settle, and the zoom bake, settle and
   window slide wait for the Pencil to lift. No contact radii, no landing-time windows (the #97
-  heuristics broke zoom + pan on device and are gone). Any change here must keep
+  heuristics broke zoom + pan on device and are gone). Held-touch recognisers on a page (paste
+  long-press, two-finger delete-page press) must recognise ALONGSIDE the document pan/pinch
+  (`HeldPressYieldsToDocument`) — under UIKit's default exclusivity a resting finger that then moved
+  was swallowed by them (the round-2 "barriers"); `testPanFollowsTheFingerAcrossPagesAndAfterZoom`
+  measures finger-follow (`PanFollow`, `follow=`/`stalls=` in the readout). Any change here must keep
   `ravenhUITests/GestureMatrixTests` and `mobile/raven/ios/App/ravenUITests/GestureMatrixTests`
   (the same matrix through the web UI; pencil-only paged + infinite, and the `.anyInput` case: one
   finger inks, two pan, pinch zooms) green — both run in the test scripts below. The UI-test hooks
