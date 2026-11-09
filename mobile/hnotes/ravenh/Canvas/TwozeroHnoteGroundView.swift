@@ -685,9 +685,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         ground.layoutIfNeeded()
         try check(fitDescription() == nil && near(scroll.contentOffset, rest), "\(layout): rotating back restores the portrait fit (\(fitDescription() ?? ""))")
 
-        // Above fit nothing changed: pinch in to 2× the fit (overflowing both
-        // axes) and a drag inside the content stays where the finger left it.
-        let twice = 2 * ground.fitZoom
+        // Above fit nothing changed: pinch in to 3× the fit (overflowing both
+        // axes even at the 0.65 fit) and a drag inside the content stays where the finger left it.
+        let twice = 3 * ground.fitZoom
         ground.scrollViewWillBeginZooming(scroll, with: ground.contentView)
         scroll.simulatedPinch = true
         pinchFrame(to: twice / ground.committedZoom, offset: CGPoint(x: 100, y: 120))
@@ -695,13 +695,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         scroll.simulatedPinch = false
         ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
         try await Task.sleep(nanoseconds: 360_000_000)
-        try check(near(ground.committedZoom, twice, 0.001) && scroll.contentInset == .zero, "\(layout): baked 2× the fit with no insets")
+        try check(near(ground.committedZoom, twice, 0.001) && scroll.contentInset == .zero, "\(layout): baked 3× the fit with no insets")
         for (name, dx, dy) in [("right", CGFloat(-90), CGFloat(0)), ("down", 0, -110), ("left", 90, 0), ("up", 0, 110)] {
           let before = scroll.contentOffset
           try await drag(dx, dy)
           let expected = CGPoint(x: before.x + dx, y: before.y + dy)
-          try check(near(ground.clampedOffset(expected), expected), "\(layout): a pan \(name) by \(Int(abs(dx + dy))) points lands inside the content at 2× the fit")
-          try check(near(scroll.contentOffset, expected), "\(layout): the pan \(name) stays where the finger left it at 2× the fit")
+          try check(near(ground.clampedOffset(expected), expected), "\(layout): a pan \(name) by \(Int(abs(dx + dy))) points lands inside the content at 3× the fit")
+          try check(near(scroll.contentOffset, expected), "\(layout): the pan \(name) stays where the finger left it at 3× the fit")
         }
         // Zoomed in, a rotation keeps the zoom (it is above the new fit too).
         let zoomed = ground.committedZoom
@@ -919,23 +919,25 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       try check(near(scroll.contentOffset, offsetBefore) && near(scroll.zoomScale, zoomBefore, 0.001) && near(ground.committedZoom, committedBefore, 0.001), "\(layout): offset and zoom are what they were when the Pencil touched down")
       // A pinch that was ending as the Pencil came down: its bake waits.
       let staging = ZoomStagingDelegate(ground.contentView)
-      scroll.delegate = staging; scroll.zoomScale = 1.3; scroll.delegate = ground
+      scroll.delegate = staging; scroll.zoomScale = 2; scroll.delegate = ground
       ground.scrollViewDidEndZooming(scroll, with: ground.contentView, atScale: scroll.zoomScale)
-      try check(ground.deferredBakeScale == 1.3 && near(ground.committedZoom, committedBefore, 0.001) && !ground.isSettlingOffset, "\(layout): a zoom bake and settle are deferred while the stroke is in progress")
+      try check(ground.deferredBakeScale == 2 && near(ground.committedZoom, committedBefore, 0.001) && !ground.isSettlingOffset, "\(layout): a zoom bake and settle are deferred while the stroke is in progress")
       try check(ground.gestureStateSummary.contains("stroke=true") && ground.gestureStateSummary.contains("policy=pencilOnly"), "\(layout): the gesture log names the drawing policy and PencilKit's stroke state, not radii")
 
       page.endTestStroke()
       try check(!ground.isStrokeActive, "\(layout): canvasViewDidEndUsingTool ends the stroke")
       try check(panMayBegin() && pinchMayBegin(), "\(layout): the moment the stroke ends a pan or pinch may begin again")
       try await Task.sleep(nanoseconds: 400_000_000)
-      try check(ground.deferredBakeScale == nil && near(ground.committedZoom, committedBefore * 1.3, 0.001) && near(scroll.zoomScale, 1, 0.001), "\(layout): the deferred zoom bake runs once the Pencil lifts")
+      try check(ground.deferredBakeScale == nil && near(ground.committedZoom, committedBefore * 2, 0.001) && near(scroll.zoomScale, 1, 0.001), "\(layout): the deferred zoom bake runs once the Pencil lifts")
       try check(!ground.isSettlingOffset, "\(layout): the document is at rest after the deferred bake")
 
       // One finger, no stroke: a pan, and it moves the document.
       let rest = scroll.contentOffset
-      let expected = CGPoint(x: rest.x, y: rest.y + 60)
-      try check(near(ground.clampedOffset(expected), expected), "\(layout): a 60pt pan down lands inside the valid range at 1.3×")
-      try await drag(0, 60)
+      // Up, not down: the deferred bake anchored where the refused stroke-time
+      // scroll left the offset, which on a short paged document is its bottom.
+      let expected = CGPoint(x: rest.x, y: rest.y - 60)
+      try check(near(ground.clampedOffset(expected), expected), "\(layout): a 60pt pan up lands inside the valid range at 2× (rest \(rest), content \(ground.expectedContentSize()))")
+      try await drag(0, -60)
       try check(near(scroll.contentOffset, expected), "\(layout): a one-finger pan with no stroke active moves the document and it stays where the finger left it")
 
       // Two fingers still pan.

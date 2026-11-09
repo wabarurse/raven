@@ -12,9 +12,9 @@ final class PageFitTests: XCTestCase {
   private let f = PageFit.minimumPageWidthFraction
 
   func testTheMinimumPageIsNarrowerThanTheViewportGoodNotesStyle() {
-    // One tunable constant, GoodNotes' zoomed-out look: ~80–85% of the width.
-    XCTAssertEqual(f, 0.82, accuracy: 0.0001)
-    XCTAssertGreaterThanOrEqual(f, 0.8); XCTAssertLessThanOrEqual(f, 0.85)
+    // One tunable constant: 0.82 was "still too big" (2026-11-09) — now 0.65 of the width.
+    XCTAssertEqual(f, 0.65, accuracy: 0.0001)
+    XCTAssertGreaterThanOrEqual(f, 0.6); XCTAssertLessThan(f, 0.82)
   }
 
   func testTheFitIsTheFractionOfTheViewportWidthInEitherOrientation() {
@@ -41,7 +41,7 @@ final class PageFitTests: XCTestCase {
     // Zoomed in: the zoom is kept…
     XCTAssertEqual(PageFit.zoomAfterResize(committed: 3, previousFit: portrait, newFit: landscape, maxZoom: 5), 3, accuracy: 0.0001)
     // …unless the new fit is bigger than it.
-    XCTAssertEqual(PageFit.zoomAfterResize(committed: 1.2, previousFit: portrait, newFit: landscape, maxZoom: 5), landscape, accuracy: 0.0001)
+    XCTAssertEqual(PageFit.zoomAfterResize(committed: (portrait + landscape) / 2, previousFit: portrait, newFit: landscape, maxZoom: 5), landscape, accuracy: 0.0001)
     // Never past maxZoom — but never below the fit either, even on a huge viewport.
     XCTAssertEqual(PageFit.zoomAfterResize(committed: 7, previousFit: 1, newFit: 1.1, maxZoom: 5), 5, accuracy: 0.0001)
     XCTAssertEqual(PageFit.zoomAfterResize(committed: 1, previousFit: 1, newFit: 6, maxZoom: 5), 6, accuracy: 0.0001)
