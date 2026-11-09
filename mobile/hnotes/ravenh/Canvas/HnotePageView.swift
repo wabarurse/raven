@@ -366,7 +366,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private(set) var drawingReloadCount = 0
   var canvasWindowAttachCount: Int { canvasView.windowAttachCount }
 
-  // MARK: Viewport-sized canvas (infinite write glitch fix)
+  // MARK: Viewport-sized canvas (write glitch fix: infinite #108, zoomed pages)
   //
   // PencilKit renders a stroke in progress through a CAMetalLayer the size of
   // the PKCanvasView's FRAME, and while the Pencil is down that layer shows the
@@ -380,7 +380,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // margin) and scrolls its own CONTENT to match: frame.origin == contentOffset
   // and contentSize == the page's bounds, so drawing coordinates (content
   // coordinates) are still page coordinates and nothing on screen moves. A
-  // paged page (one screen at the fit zoom) keeps filling the page.
+  // paged page does the same (round 5): it is one screen at the fit zoom, but
+  // page × baked zoom × screen scale passes the limit at ≈3.2× on a 13" iPad
+  // (5000 × 6470 pt at the 5× ceiling), where the ink on screen vanished or
+  // jumped mid-stroke and came back on lift ("the content moves when I write").
 
   /// The page rect the canvas covers when viewport-sized; nil = fills the page.
   private(set) var canvasViewportFrame: CGRect?
@@ -393,6 +396,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Extra canvas around the visible rect on each side, as a fraction of its
   /// size, so ordinary panning re-frames only every quarter screen or so.
   static let canvasViewportMargin: CGFloat = 0.25
+  /// The largest canvas side, in pixels, the canvas is ever given. PencilKit's
+  /// stroke drawable failed between 8036 px (fine) and 9676 px (no drawable) on
+  /// the iPad Pro 13" simulator, and Metal's texture limit is 8192 px on older
+  /// GPUs; the viewport plus margins is ≈ 4100 px on a 13" iPad.
+  static let maxCanvasDrawablePixels: CGFloat = 7680
 
   /// The PKCanvasView's on-screen size in points (test readout: a stroke's
   /// Metal drawable is this × the screen scale).
@@ -433,11 +441,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     if isInkingInProgress { pendingCanvasVisibleRect = visible; return }
     pendingCanvasVisibleRect = nil
-    let frame = needed
+    var frame = needed
       .insetBy(dx: -needed.width * Self.canvasViewportMargin, dy: -needed.height * Self.canvasViewportMargin)
-      .intersection(bounds)
-      .integral
-      .intersection(bounds)
+    // Never a surface PencilKit cannot get a drawable for. At rest the
+    // viewport plus margins is far below it; only a live pinch far out from a
+    // deep baked zoom (the visible rect in page points is then several
+    // viewports) asks for more, and a stroke cannot begin mid-pinch.
+    let maxSide = Self.maxCanvasDrawablePixels / max(1, canvasView.contentScaleFactor)
+    if frame.width > maxSide { frame = frame.insetBy(dx: (frame.width - maxSide) / 2, dy: 0) }
+    if frame.height > maxSide { frame = frame.insetBy(dx: 0, dy: (frame.height - maxSide) / 2) }
+    frame = frame.intersection(bounds).integral.intersection(bounds)
     applyCanvasViewportFrame(frame)
   }
 
