@@ -295,8 +295,8 @@ final class GestureMatrixTests: XCTestCase {
     XCTAssertEqual(element.frame.minY + r.pageTop, bar.frame.maxY, accuracy: 1, "the page's top is the bar's bottom (\(when)): bar \(bar.frame), canvas \(element.frame), \(r.raw)", file: file, line: line)
     XCTAssertEqual(r.viewport.width, element.frame.width, accuracy: 1, "the readout's viewport is the canvas (\(when))", file: file, line: line)
     // Narrower than the canvas (side margins), centred: equal margins left and right.
-    XCTAssertLessThan(r.fit, 0.9, "the minimum page is narrower than the canvas (fit \(r.fit), \(when))", file: file, line: line)
-    XCTAssertGreaterThan(r.fit, 0.75, "…but not tiny (fit \(r.fit), \(when))", file: file, line: line)
+    XCTAssertEqual(r.fit, 0.65, accuracy: 0.001, "the minimum page is 0.65 of the canvas (fit \(r.fit), \(when))", file: file, line: line)
+    XCTAssertGreaterThan(r.fit, 0.6, "…but not tiny (fit \(r.fit), \(when))", file: file, line: line)
     XCTAssertEqual(r.pageWidth, element.frame.width * r.fit, accuracy: 1.5, "the page is \(r.fit) of the canvas's width (\(when))", file: file, line: line)
     let leftMargin = element.frame.width / 2 + r.pageDx - r.pageWidth / 2
     let rightMargin = element.frame.width - (element.frame.width / 2 + r.pageDx + r.pageWidth / 2)

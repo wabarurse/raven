@@ -161,16 +161,12 @@ struct PageManagerScreen: View {
     .accessibilityIdentifier("page-thumb")
   }
 
-  // MARK: Intents that need a confirmation or a choice
+  // MARK: Intents (delete is immediate — no confirmation, user decision 2026-11-09)
 
   private func perform(_ action: PageAction) {
     switch action {
     case .export: Task { await model.exportSelected() }
-    case .delete:
-      let count = model.selectedIds.count
-      actionSheet = .confirmDestructive("delete pages", "delete \(count) page\(count == 1 ? "" : "s")? this cannot be undone.", "delete") {
-        Task { await model.deleteSelected() }
-      }
+    case .delete: Task { await model.deleteSelected() }
     }
   }
 

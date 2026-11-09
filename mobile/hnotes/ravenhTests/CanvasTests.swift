@@ -49,7 +49,7 @@ final class CanvasTests: XCTestCase {
     XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("rotating to landscape re-fits") }, "pages re-fit on rotation: \(checks)")
     XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("keeps its zoom across a rotation") }, "zoomed-in pages keep their zoom on rotation: \(checks)")
     for direction in ["right", "left", "down", "up"] {
-      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan \(direction) stays where the finger left it at 2× the fit") }, "pages pan freely above fit \(direction): \(checks)")
+      XCTAssertTrue(checks.contains { $0.hasPrefix("pages") && $0.contains("pan \(direction) stays where the finger left it at 3× the fit") }, "pages pan freely above fit \(direction): \(checks)")
       XCTAssertTrue(checks.contains { $0.hasPrefix("infinite") && $0.contains("pan \(direction) stays where the finger left it at 0.6×") }, "infinite pans \(direction): \(checks)")
     }
   }

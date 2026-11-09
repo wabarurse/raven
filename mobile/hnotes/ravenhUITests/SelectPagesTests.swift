@@ -4,8 +4,8 @@ import XCTest
 /// shows every page numbered, the current one marked; "select" switches the
 /// header to select all · select pages · done and shows the action row;
 /// the row is exactly export · delete (no copy / move / rotate / mark as
-/// seen), evenly spread; pages multi-select; delete removes after
-/// confirming; a tap in browse mode opens that page.
+/// seen), evenly spread; pages multi-select; delete removes them at once,
+/// no confirmation; a tap in browse mode opens that page.
 final class SelectPagesTests: XCTestCase {
   private func launch() -> XCUIApplication {
     let app = XCUIApplication()
@@ -91,15 +91,12 @@ final class SelectPagesTests: XCTestCase {
     app.buttons["select-all-button"].tap()
     for n in 1...3 { XCTAssertFalse(app.buttons["page \(n)"].isSelected) }
 
-    // Delete two pages: asks first, then they are gone and the selection clears.
+    // Delete two pages: no confirmation — they are gone at once and the selection clears.
     app.buttons["page 1"].tap()
     app.buttons["page 2"].tap()
     app.buttons["page-action-delete"].tap()
-    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
-    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "delete asks for confirmation")
-    XCTAssertEqual(thumbs(app).count, 3, "nothing is deleted before confirming")
-    sheet.buttons["delete"].tap()
     waitFor("count == 1", [], thumbs(app))
+    XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "sheet").firstMatch.exists, "delete asks nothing")
     XCTAssertFalse(app.buttons["page-action-delete"].isEnabled, "selection cleared")
 
     // Done → browse; a tap opens that page and closes the manager.

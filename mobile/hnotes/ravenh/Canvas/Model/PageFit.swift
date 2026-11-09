@@ -17,8 +17,9 @@ import CoreGraphics
 enum PageFit {
   /// The fully zoomed-out page's width as a fraction of the viewport's width
   /// (the rest is split into two equal side margins). Tune here: 1 = edge to
-  /// edge (round 3), GoodNotes' zoomed-out iPad page is roughly 0.8–0.85.
-  static let minimumPageWidthFraction: CGFloat = 0.82
+  /// edge (round 3), 0.82 (round 4) was "still too big" (2026-11-09), so the
+  /// zoomed-out page is now clearly smaller.
+  static let minimumPageWidthFraction: CGFloat = 0.65
 
   /// The zoom at which a page of `pageWidth` natural points is
   /// `minimumPageWidthFraction` of `viewportWidth` wide.

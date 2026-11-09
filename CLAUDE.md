@@ -253,7 +253,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the timeout safety net re-arms on progress and the gate is latched — it never closes again).
   Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce. A paged notebook's
   zoom floor is the FIT (`Canvas/Model/PageFit.swift`): the page is
-  `PageFit.minimumPageWidthFraction` (0.82, round 4) of the viewport width, centred with equal side
+  `PageFit.minimumPageWidthFraction` (0.65; 0.82 in round 4 was too big) of the viewport width, centred with equal side
   margins, its top flush under the tool bar (`tool-bar`; no top gap), pinching past it bounces
   back, and a viewport width change (rotation) refits a page at rest (a zoomed-in one keeps its zoom)
   — `GestureMatrixTests.testRestingFitIsCentredUnderTheBar` asserts page top == bar bottom and equal
@@ -326,7 +326,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `ravenhUITests/TabsTests` = open two notebooks → switch → close → relaunch restores the tabs
   and the front one, deleting a notebook closes its tab; `ravenhUITests/SelectPagesTests` = the
   page manager: numbered thumbs + current page, select mode header/action row, multi-select,
-  select all, delete with confirmation, exactly two evenly spread actions (export, delete), tap opens a page;
+  select all, delete at once (no confirmation), exactly two evenly spread actions (export, delete), tap opens a page;
   `ravenhUITests/GestureMatrixTests` = real
   multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
   notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,
