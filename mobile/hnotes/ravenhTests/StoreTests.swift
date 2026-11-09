@@ -20,23 +20,23 @@ final class StoreTests: XCTestCase {
 
   // MARK: migrations
 
-  func testMigrationsReachV5AndAreIdempotent() throws {
-    XCTAssertEqual(stack.userVersion, 5)
+  func testMigrationsReachV6AndAreIdempotent() throws {
+    XCTAssertEqual(stack.userVersion, 6)
     XCTAssertEqual(stack.repairs, [])
     XCTAssertEqual(try HnoteSchema.migrate(stack.db), [])
-    XCTAssertEqual(stack.userVersion, 5)
+    XCTAssertEqual(stack.userVersion, 6)
     XCTAssertNotNil(try stack.db.get("SELECT name FROM pragma_table_info('hnote_pages') WHERE name = 'template'"))
     XCTAssertEqual(try stack.db.get("SELECT dflt_value FROM pragma_table_info('hnotes') WHERE name = 'layout'")?.string("dflt_value"), "'pages'")
     XCTAssertEqual(try stack.db.get("PRAGMA journal_mode")?.string("journal_mode"), "wal")
   }
 
-  func testV3DbMigratesToV5WithRowsIntact() throws {
+  func testV3DbMigratesToV6WithRowsIntact() throws {
     let legacy = try TestStack { db in
       for m in HnoteSchema.migrations.prefix(3) { try db.exec(m) }
       try db.exec("PRAGMA user_version = 3")
       try self.seedHnote(db)
     }
-    XCTAssertEqual(legacy.userVersion, 5)
+    XCTAssertEqual(legacy.userVersion, 6)
     XCTAssertEqual(legacy.repairs, [])
     let rows = try legacy.db.all("SELECT id, title, is_pinned, dirty, layout FROM hnotes")
     XCTAssertEqual(rows.count, 1)
@@ -59,7 +59,7 @@ final class StoreTests: XCTestCase {
       try self.seedHnote(db)
       try db.exec("INSERT INTO hnote_bookmarks (hnote_id, value, revision) VALUES ('kept', 3, 2)")
     }
-    XCTAssertEqual(legacy.userVersion, 5)
+    XCTAssertEqual(legacy.userVersion, 6)
     XCTAssertEqual(legacy.repairs, ["hnotes.layout"])
     XCTAssertEqual(try legacy.db.get("SELECT dflt_value FROM pragma_table_info('hnotes') WHERE name = 'layout'")?.string("dflt_value"), "'pages'")
     let kept = try legacy.db.all("SELECT id, title, is_pinned, dirty, layout FROM hnotes")

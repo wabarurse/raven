@@ -2,7 +2,7 @@ import XCTest
 
 /// Opt-in evidence tour: walks the app's screens (list, create sheet, notebook
 /// with pages, page manager + select pages, tabs, settings, menus, the ⋯
-/// card menu and a confirmation sheet) and writes a PNG of each to
+/// card menu, the trash and its delete-forever confirmation sheet) and writes a PNG of each to
 /// `RAVENH_SHOTS_DIR` (forward it as `TEST_RUNNER_RAVENH_SHOTS_DIR` through
 /// xcodebuild; `RAVENH_SHOTS_TAG` names the device/appearance). Skipped in a
 /// normal `npm run test:ravenh`. Same closed loopback server as SmokeTests, so
@@ -121,15 +121,34 @@ final class ScreenshotTour: XCTestCase {
     waitForExpectations(timeout: 10)
     shoot("list")
 
-    // The visible ⋯ on a card → the same row menu; its delete → the
-    // confirmation sheet over the light dim (no blur).
+    // The visible ⋯ on a card → the same row menu; "move to trash" → the
+    // trash (header icon) with its cover, deletion date, restore and delete
+    // forever; delete forever → the confirmation sheet over the light dim.
     app.buttons.matching(identifier: "notebook-row-more").element(boundBy: 1).tap()
-    XCTAssertTrue(app.buttons["delete"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["move to trash"].waitForExistence(timeout: 3))
     shoot("list-more-menu")
-    app.buttons["delete"].tap()
+    app.buttons["move to trash"].tap()
+    XCTAssertTrue(app.buttons["trash (1)"].waitForExistence(timeout: 3))
+    app.buttons["trash-button"].tap()
+    let trashed = app.descendants(matching: .any).matching(identifier: "trash-row").firstMatch
+    XCTAssertTrue(trashed.waitForExistence(timeout: 3))
+    shoot("trash")
+    app.buttons["trash-delete-forever"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sheet").firstMatch.waitForExistence(timeout: 3))
     shoot("delete-sheet")
     app.buttons["cancel"].tap()
+    app.buttons["empty-trash-button"].tap()
+    XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sheet").firstMatch.waitForExistence(timeout: 3))
+    shoot("empty-trash-sheet")
+    app.buttons["cancel"].tap()
+    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
+    expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
+    waitForExpectations(timeout: 3)
+    app.buttons["trash-restore"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["nothing in trash."].waitForExistence(timeout: 3))
+    shoot("trash-empty")
+    app.buttons["back to files"].tap()
+    XCTAssertTrue(app.buttons["trash (0)"].waitForExistence(timeout: 3))
 
     app.buttons["change sort order"].tap()
     XCTAssertTrue(app.buttons["file name (a to z)"].waitForExistence(timeout: 3))

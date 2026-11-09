@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
   let sync: HnoteSyncClient
 
   @Published private(set) var hnotes: [Hnote] = []
+  /// The trash: notebooks moved there, most recently trashed first.
+  @Published private(set) var trashed: [Hnote] = []
   @Published private(set) var status = SyncStatus.idle
   @Published private(set) var hydrated = false
   @Published var serverUrlSetting: String {
@@ -126,6 +128,7 @@ final class AppModel: ObservableObject {
 
   func reload() {
     hnotes = (try? repo.listHnotes()) ?? []
+    trashed = (try? repo.listTrashedHnotes()) ?? []
     refreshStatus()
     hydrated = (try? HnoteSchema.syncState(db, "hydrated")) == "1"
   }
@@ -138,14 +141,7 @@ final class AppModel: ObservableObject {
 
   func refreshStatus() {
     status.pendingChanges = (try? db.get(
-      """
-      SELECT
-        (SELECT COUNT(*) FROM hnotes WHERE dirty = 1)
-        + (SELECT COUNT(*) FROM hnote_pages WHERE dirty = 1 OR drawing_dirty = 1 OR background_dirty = 1)
-        + (SELECT COUNT(*) FROM hnote_page_images WHERE dirty = 1 OR image_dirty = 1)
-        + (SELECT COUNT(*) FROM tombstones)
-        + (SELECT COUNT(*) FROM hnote_bookmarks) AS n
-      """)?.int("n")) ?? 0
+      HnoteSchema.pendingChangesSql)?.int("n")) ?? 0
     status.lastPushAt = try? HnoteSchema.syncState(db, "last_push_at")
     outbox = (
       bookmarks: (try? db.get("SELECT COUNT(*) AS n FROM hnote_bookmarks")?.int("n")) ?? 0,

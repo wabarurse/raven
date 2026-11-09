@@ -111,15 +111,7 @@ actor HnoteSyncClient {
   var isPushing: Bool { pushing != nil }
 
   func countPendingChanges() throws -> Int {
-    try db.get(
-      """
-      SELECT
-        (SELECT COUNT(*) FROM hnotes WHERE dirty = 1)
-        + (SELECT COUNT(*) FROM hnote_pages WHERE dirty = 1 OR drawing_dirty = 1 OR background_dirty = 1)
-        + (SELECT COUNT(*) FROM hnote_page_images WHERE dirty = 1 OR image_dirty = 1)
-        + (SELECT COUNT(*) FROM tombstones)
-        + (SELECT COUNT(*) FROM hnote_bookmarks) AS n
-      """)?.int("n") ?? 0
+    try db.get(HnoteSchema.pendingChangesSql)?.int("n") ?? 0
   }
 
   func lastPushAt() throws -> String? {
@@ -146,7 +138,10 @@ actor HnoteSyncClient {
     let snapshot = try await api.fetch(Snapshot.self, baseUrl, "/api/hnotes/sync/snapshot")
     var allSucceeded = true
     for h in snapshot.hnotes {
-      if try db.get("SELECT id FROM hnotes WHERE id = ?", [h.id]) != nil { continue } // device already has it — local state wins
+      // Device already has it — local state wins. That includes a notebook in
+      // this device's trash (its row stays until restored or deleted forever):
+      // hydrate never brings it back to the library.
+      if try db.get("SELECT id FROM hnotes WHERE id = ?", [h.id]) != nil { continue }
       // Deleted here but not pushed yet (offline, failed push): the tombstone
       // is the local state, and the deletion goes up on the next push — never
       // resurrect the notebook from the server copy.
@@ -248,9 +243,14 @@ actor HnoteSyncClient {
   private func doPush(_ baseUrl: URL) async throws -> SyncResult {
     // Snapshot state up front: rows written *during* the push keep their dirty
     // flags because the clear step below compares updated_at to this snapshot.
-    let hnotes = try db.all("SELECT * FROM hnotes")
-    let pages = try db.all("SELECT * FROM hnote_pages")
-    let images = try db.all("SELECT i.*, p.hnote_id FROM hnote_page_images i JOIN hnote_pages p ON p.id = i.hnote_page_id")
+    // Live notebooks only: a trashed one is NOT in the manifest (the server
+    // would revive it — its upsert clears deleted_at); its tombstone below
+    // soft-deletes it there. Its dirty rows and blobs stay dirty and go up
+    // once it is restored (the restore drops the tombstone and re-dirties it).
+    let hnotes = try db.all("SELECT * FROM hnotes WHERE deleted_at IS NULL")
+    let pages = try db.all("SELECT p.* FROM hnote_pages p JOIN hnotes h ON h.id = p.hnote_id WHERE h.deleted_at IS NULL")
+    let images = try db.all(
+      "SELECT i.*, p.hnote_id FROM hnote_page_images i JOIN hnote_pages p ON p.id = i.hnote_page_id JOIN hnotes h ON h.id = p.hnote_id WHERE h.deleted_at IS NULL")
     let tombstones = try db.all("SELECT * FROM tombstones")
 
     let anythingDirty = !tombstones.isEmpty
@@ -324,7 +324,9 @@ actor HnoteSyncClient {
   /// Explicit metadata writes win over stale ink manifests. Offline changes stay
   /// in the outbox; a pull never overwrites a bookmark edited during the request.
   private func syncBookmarks(_ baseUrl: URL) async throws {
-    let pending = try db.all("SELECT * FROM hnote_bookmarks")
+    // A trashed notebook's edit waits for its restore (the server answers a
+    // PATCH on its soft-deleted row with 404, which would stall every sync).
+    let pending = try db.all("SELECT b.* FROM hnote_bookmarks b JOIN hnotes h ON h.id = b.hnote_id WHERE h.deleted_at IS NULL")
     for row in pending {
       let body = try JSONSerialization.data(withJSONObject: ["is_pinned": row.bool("value")])
       _ = try await api.request(baseUrl, "/api/hnotes/\(row.string("hnote_id"))", method: "PATCH", json: body)

@@ -94,7 +94,7 @@ final class TabsTests: XCTestCase {
     XCTAssertFalse(app.buttons["library-tab"].exists)
   }
 
-  /// Deleting a notebook from the library closes its tab.
+  /// Moving a notebook to the trash from the library closes its tab.
   func testDeletingANotebookClosesItsTab() throws {
     continueAfterFailure = false
     let app = launch(reset: true)
@@ -107,10 +107,7 @@ final class TabsTests: XCTestCase {
     row.press(forDuration: 0.8)
     let menu = app.descendants(matching: .any).matching(identifier: "menu").firstMatch
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
-    menu.buttons["delete"].tap()
-    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
-    XCTAssertTrue(sheet.waitForExistence(timeout: 3))
-    sheet.buttons["delete"].tap()
+    menu.buttons["move to trash"].tap()
     waitFor("count == 0", [], tabs(app))
     XCTAssertFalse(app.buttons["library-tab"].exists)
   }

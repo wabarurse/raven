@@ -9,10 +9,12 @@ struct RootScreen: View {
   @EnvironmentObject private var app: AppModel
   @ObservedObject var tabs: NotebookTabs
   @StateObject private var library: LibraryModel
+  @StateObject private var trash: TrashModel
 
   init(app: AppModel, tabs: NotebookTabs) {
     self.tabs = tabs
     _library = StateObject(wrappedValue: LibraryModel(app: app, tabs: tabs))
+    _trash = StateObject(wrappedValue: TrashModel(app: app))
   }
 
   var body: some View {
@@ -25,13 +27,14 @@ struct RootScreen: View {
           NotebookScreen(hnoteId: id, app: app, onBack: { tabs.showLibrary() })
             .id(id)
         } else {
-          NotebookListScreen(library: library)
+          NotebookListScreen(library: library, trash: trash)
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(Theme.canvas.ignoresSafeArea())
-    // A tab whose notebook is gone (deleted here, or by a sync) closes.
+    // A tab whose notebook is gone (trashed, deleted forever, or by a sync) closes:
+    // `app.hnotes` holds live notebooks only.
     .onAppear { tabs.prune(keeping: Set(app.hnotes.map(\.id))) }
     .onChange(of: app.hnotes.map(\.id)) { _, ids in tabs.prune(keeping: Set(ids)) }
   }

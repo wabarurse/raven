@@ -31,7 +31,8 @@ final class HnoteRepo {
       layout: row.optString("layout") == "infinite" ? .infinite : .pages,
       createdAt: row.string("created_at"),
       updatedAt: row.string("updated_at"),
-      coverTemplate: row.optString("cover_template")
+      coverTemplate: row.optString("cover_template"),
+      deletedAt: row.optString("deleted_at")
     )
   }
 
@@ -68,10 +69,17 @@ final class HnoteRepo {
 
   // MARK: - Hnotes
 
+  /// The library: live notebooks only (the trash has its own list).
   func listHnotes() throws -> [Hnote] {
-    try db.all("SELECT \(Self.hnoteColumns) FROM hnotes h ORDER BY h.is_pinned DESC, h.updated_at DESC").map(toHnote)
+    try db.all("SELECT \(Self.hnoteColumns) FROM hnotes h WHERE h.deleted_at IS NULL ORDER BY h.is_pinned DESC, h.updated_at DESC").map(toHnote)
   }
 
+  /// The trash, most recently trashed first (raven's listTrashedNotes).
+  func listTrashedHnotes() throws -> [Hnote] {
+    try db.all("SELECT \(Self.hnoteColumns) FROM hnotes h WHERE h.deleted_at IS NOT NULL ORDER BY h.deleted_at DESC, h.id").map(toHnote)
+  }
+
+  /// Any notebook, trashed or not (`Hnote.isTrashed` tells which).
   func getHnote(_ id: String) throws -> Hnote? {
     try db.get("SELECT \(Self.hnoteColumns) FROM hnotes h WHERE h.id = ?", [id]).map(toHnote)
   }
@@ -117,6 +125,42 @@ final class HnoteRepo {
     return try getHnote(id)
   }
 
+  // MARK: - Trash (raven's deleteNote / restoreNote / hardDeleteNote, for notebooks)
+
+  /// Move a notebook to the trash: it leaves the library but keeps its pages,
+  /// ink and blobs on the device. The tombstone is the outbox entry — the next
+  /// push soft-deletes it on the server (`deletes.hnotes` → `deleted_at`), and
+  /// the push leaves the notebook's rows out of the manifest while it is here.
+  func trashHnote(_ id: String) throws {
+    let ts = now
+    try db.transaction {
+      guard try db.run("UPDATE hnotes SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [ts, ts, id]) > 0 else { return }
+      try db.run("INSERT OR REPLACE INTO tombstones (entity, id, deleted_at) VALUES ('hnote', ?, ?)", [id, ts])
+    }
+  }
+
+  /// Bring a trashed notebook back. Its tombstone goes (if the soft delete never
+  /// reached the server, the server never hears of it) and the row turns dirty,
+  /// so the next push re-sends it with its pages — the server's upsert clears
+  /// `deleted_at`. Unpushed ink and bookmark edits from before the trash go up too.
+  func restoreHnote(_ id: String) throws {
+    try db.transaction {
+      guard try db.run("UPDATE hnotes SET deleted_at = NULL, updated_at = ?, dirty = 1 WHERE id = ? AND deleted_at IS NOT NULL", [now, id]) > 0 else { return }
+      try db.run("DELETE FROM tombstones WHERE entity = 'hnote' AND id = ?", [id])
+    }
+  }
+
+  /// Delete every notebook in the trash forever; returns the ids that went.
+  @discardableResult
+  func emptyTrash() throws -> [String] {
+    let ids = try db.all("SELECT id FROM hnotes WHERE deleted_at IS NOT NULL").map { $0.string("id") }
+    for id in ids { try deleteHnote(id) }
+    return ids
+  }
+
+  /// Delete forever (the trash's "delete forever" / "empty trash"): rows and
+  /// blobs go, and a tombstone makes sure the server copy is soft-deleted
+  /// (re-sending it is a no-op there) and that hydrate never brings it back.
   func deleteHnote(_ id: String) throws {
     try db.transaction {
       try db.run("DELETE FROM hnotes WHERE id = ?", [id]) // pages/images cascade
