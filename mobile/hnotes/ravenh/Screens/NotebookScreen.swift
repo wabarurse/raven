@@ -13,8 +13,6 @@ struct NotebookScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var model: NotebookModel
   @State private var managing = false
-  @State private var editingTitle = false
-  @State private var titleDraft = ""
   @State private var photo: PhotosPickerItem?
   @State private var importingPdf = false
   @State private var exporting = false
@@ -26,7 +24,6 @@ struct NotebookScreen: View {
   @State private var gallery = false
   /// The image tool's recent photos, prefetched as the notebook opens.
   @StateObject private var photos = RecentPhotosProvider.makeDefault()
-  @FocusState private var titleFocused: Bool
 
   /// Back to the library (the notebook's tab stays open).
   private let onBack: () -> Void
@@ -50,10 +47,15 @@ struct NotebookScreen: View {
         .background(Theme.bg)
         .accessibilityElement(children: .combine)
       }
-      toolbar
-      HnoteCanvasView(controller: model.canvas)
-        .ignoresSafeArea(edges: .bottom)
-        .accessibilityIdentifier("hnote-canvas")
+      VStack(spacing: 0) {
+        toolbar
+        HnoteCanvasView(controller: model.canvas)
+          .ignoresSafeArea(edges: .bottom)
+          .accessibilityIdentifier("hnote-canvas")
+      }
+      // While the title is being renamed, a tap or stroke anywhere below the
+      // header ends it (and dismisses the keyboard) instead of drawing under it.
+      .overlay { TitleEditShield(editor: model.titleEditor, onCommit: model.commitTitle) }
     }
     .background(Theme.canvas)
     .toolbar(.hidden, for: .navigationBar)
@@ -89,7 +91,7 @@ struct NotebookScreen: View {
     .onChange(of: scenePhase) { _, phase in
       // Backgrounding doesn't leave this screen; flush so debounced saves aren't
       // lost, and remember the viewport in case the app is killed back there.
-      if phase != .active { model.rememberViewport(); Task { try? await model.flushAll() } }
+      if phase != .active { model.commitTitle(); model.rememberViewport(); Task { try? await model.flushAll() } }
     }
     .onDisappear { model.leave() }
     // Thumbnails decoded now, so the image tool opens with them in place.
@@ -111,31 +113,7 @@ struct NotebookScreen: View {
       BackButton(label: "handwritten", accessibilityLabel: "back to handwritten notes") { onBack() }
     } center: {
       VStack(spacing: 0) {
-        if editingTitle {
-          TextField("untitled", text: $titleDraft)
-            .font(Type.headerTitle).foregroundStyle(Theme.text)
-            .multilineTextAlignment(.center)
-            .textFieldStyle(.plain)
-            .focused($titleFocused)
-            .submitLabel(.done)
-            .onSubmit(commitTitle)
-            .onChange(of: titleFocused) { _, focused in if !focused && editingTitle { commitTitle() } }
-            .frame(minHeight: 28)
-            .accessibilityLabel("notebook title")
-        } else {
-          Button {
-            titleDraft = model.hnote?.title ?? ""
-            editingTitle = true
-            titleFocused = true
-          } label: {
-            Text(model.title).font(Type.headerTitle).foregroundStyle(Theme.text).lineLimit(1)
-              .frame(maxWidth: .infinity).frame(minHeight: 28).padding(.horizontal, 4)
-          }
-          .buttonStyle(.raven)
-          .accessibilityLabel("rename notebook")
-          .accessibilityValue(model.title)
-          .accessibilityIdentifier("hnote-title")
-        }
+        NotebookTitleField(editor: model.titleEditor, title: model.title, onBegin: model.beginTitleEdit, onCommit: model.commitTitle)
         Text(model.saveError != nil ? "save failed" : model.saving ? "saving…" : "saved")
           .font(Type.saveState).foregroundStyle(model.saveError != nil ? Theme.errorText : Theme.muted)
           .padding(.bottom, 3)
@@ -170,13 +148,6 @@ struct NotebookScreen: View {
         .accessibilityIdentifier("pages-button")
       }
     }
-  }
-
-  private func commitTitle() {
-    editingTitle = false
-    titleFocused = false
-    let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed != (model.hnote?.title ?? "") { model.rename(trimmed) }
   }
 
   // MARK: Tool row (`.mobile-hnote-toolbar` / `.mobile-hnote-row`)
@@ -358,4 +329,70 @@ struct ShareSheet: UIViewControllerRepresentable {
   }
 
   func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+// MARK: - Title rename
+
+/// The header title: a button showing the stored title, swapped in place for
+/// a text field over `TitleEditor`'s draft while renaming. Observes the
+/// editor itself, so a keystroke re-renders only this view. Both states share
+/// one frame (height, padding, centring), so the swap doesn't shift anything.
+private struct NotebookTitleField: View {
+  @ObservedObject var editor: TitleEditor
+  let title: String
+  let onBegin: () -> Void
+  let onCommit: () -> Void
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    Group {
+      if editor.isEditing {
+        TextField("untitled", text: $editor.draft)
+          .font(Type.headerTitle).foregroundStyle(Theme.text)
+          .multilineTextAlignment(.center)
+          .textFieldStyle(.plain)
+          .submitLabel(.done)
+          .autocorrectionDisabled()
+          .focused($focused)
+          .onSubmit(onCommit)
+          .onChange(of: focused) { _, isFocused in if !isFocused { onCommit() } }
+          .accessibilityLabel("notebook title")
+      } else {
+        Button(action: begin) {
+          Text(title).font(Type.headerTitle).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.raven)
+        .accessibilityLabel("rename notebook")
+        .accessibilityValue(title)
+        .accessibilityIdentifier("hnote-title")
+      }
+    }
+    .frame(maxWidth: .infinity, minHeight: 28)
+    .padding(.horizontal, 4)
+    // Ended from outside the field (a canvas tap, leaving): drop the keyboard too.
+    .onChange(of: editor.isEditing) { _, editing in if !editing { focused = false } }
+  }
+
+  private func begin() {
+    onBegin()
+    focused = true
+  }
+}
+
+/// Over the tool row and canvas while renaming: the first touch there commits
+/// the title, the way tapping outside a text field does elsewhere in iOS.
+private struct TitleEditShield: View {
+  @ObservedObject var editor: TitleEditor
+  let onCommit: () -> Void
+
+  var body: some View {
+    if editor.isEditing {
+      Color.white.opacity(0.001)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in onCommit() })
+        .accessibilityHidden(true)
+        .ignoresSafeArea(edges: .bottom)
+    }
+  }
 }
