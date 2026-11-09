@@ -19,7 +19,10 @@ struct Hnote: Identifiable, Equatable, Hashable {
   var updatedAt: String
   /// The first page's template: the cover placeholder until a preview exists.
   var coverTemplate: String? = nil
+  /// When the notebook was moved to the trash; nil = live.
+  var deletedAt: String? = nil
 
+  var isTrashed: Bool { deletedAt != nil }
   var displayTitle: String { title?.isEmpty == false ? title! : "untitled" }
 }
 

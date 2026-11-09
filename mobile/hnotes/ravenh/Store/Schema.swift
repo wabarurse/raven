@@ -107,6 +107,10 @@ enum HnoteSchema {
       revision INTEGER NOT NULL DEFAULT 1
     );
     """,
+    // v6 — the trash (raven's notes trash, for notebooks): a trashed notebook keeps
+    // its rows and blobs on the device with `deleted_at` set until it is restored
+    // or deleted forever. Local only — the server soft-deletes on the next push.
+    "ALTER TABLE hnotes ADD COLUMN deleted_at TEXT;",
   ]
 
   /// Shape checks run after the versioned migrations, each paired with the
@@ -122,7 +126,27 @@ enum HnoteSchema {
       present: "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'hnote_bookmarks'",
       repair: migrations[4]
     ),
+    (
+      missing: "hnotes.deleted_at",
+      present: "SELECT 1 AS ok FROM pragma_table_info('hnotes') WHERE name = 'deleted_at'",
+      repair: migrations[5]
+    ),
   ]
+
+  /// What the next push still owes the server: dirty rows of live notebooks,
+  /// tombstones and explicit bookmark edits. A trashed notebook's own unpushed
+  /// edits wait for its restore (the trash's tombstone is what goes up), so
+  /// they don't count — otherwise they would read as pending forever.
+  static let pendingChangesSql = """
+    SELECT
+      (SELECT COUNT(*) FROM hnotes WHERE dirty = 1 AND deleted_at IS NULL)
+      + (SELECT COUNT(*) FROM hnote_pages p JOIN hnotes h ON h.id = p.hnote_id
+         WHERE h.deleted_at IS NULL AND (p.dirty = 1 OR p.drawing_dirty = 1 OR p.background_dirty = 1))
+      + (SELECT COUNT(*) FROM hnote_page_images i JOIN hnote_pages p ON p.id = i.hnote_page_id JOIN hnotes h ON h.id = p.hnote_id
+         WHERE h.deleted_at IS NULL AND (i.dirty = 1 OR i.image_dirty = 1))
+      + (SELECT COUNT(*) FROM tombstones)
+      + (SELECT COUNT(*) FROM hnote_bookmarks b JOIN hnotes h ON h.id = b.hnote_id WHERE h.deleted_at IS NULL) AS n
+    """
 
   /// Open-time setup: WAL, foreign keys, pending migrations (each its own
   /// transaction, leaving user_version at `migrations.count`), then the repair

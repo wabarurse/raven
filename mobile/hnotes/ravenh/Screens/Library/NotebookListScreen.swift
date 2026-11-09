@@ -8,12 +8,17 @@ enum Route: Hashable {
 /// layout "full"): one header row — "handwritten", files / search / bookmarks,
 /// then + new and sort — a GoodNotes-style grid of cards (page 1 as the cover,
 /// bookmark flag, title, modified date, ⋯), the "ravenh" footer with the sync
-/// pill. The ⋯, a long-press or a swipe left on a card opens bookmark / delete; "+ new" opens the create sheet; pull down to
-/// sync now. A tapped row opens in a tab (`NotebookTabs`, via the model).
-/// State and writes live in `LibraryModel`; this view lays out and forwards.
+/// pill. The ⋯, a long-press or a swipe left on a card opens bookmark / move
+/// to trash; "+ new" opens the create sheet; pull down to sync now. A tapped
+/// row opens in a tab (`NotebookTabs`, via the model). The files header's
+/// trash icon ("trash (N)") opens the trash section: the same grid of trashed
+/// notebooks with their deletion dates, restore and delete forever on each,
+/// and empty trash in the header (`TrashModel`).
+/// State and writes live in `LibraryModel` / `TrashModel`; this view lays out and forwards.
 struct NotebookListScreen: View {
   @EnvironmentObject private var model: AppModel
   @ObservedObject var library: LibraryModel
+  @ObservedObject var trash: TrashModel
   @State private var path: [Route] = []
   @State private var creating = false
   @State private var createInfinite = false
@@ -46,8 +51,8 @@ struct NotebookListScreen: View {
     VStack(spacing: 0) {
       header
       if section == .search { searchField }
-      if section == .bookmarks {
-        Text("bookmarks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+      if section == .bookmarks || section == .trash {
+        Text(section == .trash ? "trash" : "bookmarks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 18).padding(.bottom, 12)
       }
       list
@@ -59,25 +64,42 @@ struct NotebookListScreen: View {
     .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil } } }
     .ravenSheet(presented: creating) { createSheet }
     .ravenActionSheet($actionSheet)
-    .alert("something went wrong", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+    .alert("something went wrong", isPresented: Binding(
+      get: { library.error != nil || trash.error != nil },
+      set: { if !$0 { library.error = nil; trash.error = nil } }
+    )) {
       Button("ok", role: .cancel) {}
-    } message: { Text(library.error ?? "") }
+    } message: { Text(library.error ?? trash.error ?? "") }
   }
 
   // MARK: Header (`.knowledge-file-tabs.is-full`)
 
   private var header: some View {
     HStack(spacing: 2) {
-      Text(section == .files ? "handwritten" : section == .search ? "search" : "bookmarks")
+      Text(section == .files ? "handwritten" : section == .search ? "search" : section == .trash ? "trash" : "bookmarks")
         .font(Type.paneTitle).foregroundStyle(Theme.text).lineLimit(1)
         .padding(.leading, 8)
         .accessibilityIdentifier("pane-title")
         .accessibilityAddTraits(.isHeader)
-      IconButton(icon: "files", pressed: section == .files, label: "files") { library.section = .files }
-      IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { library.section = .search; searchFocused = true }
-      IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { library.section = .bookmarks }
+      if section == .trash {
+        IconButton(icon: "arrow-left", label: "back to files") { library.section = .files }
+      } else {
+        IconButton(icon: "files", pressed: section == .files, label: "files") { library.section = .files }
+        IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { library.section = .search; searchFocused = true }
+        IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { library.section = .bookmarks }
+      }
       Spacer(minLength: 8)
+      if section == .trash, !trash.isEmpty {
+        Button { confirmEmptyTrash() } label: {
+          Text("empty trash").font(Type.row).foregroundStyle(Theme.destructive)
+            .padding(.horizontal, 10).frame(height: 44)
+        }
+        .buttonStyle(.raven)
+        .accessibilityIdentifier("empty-trash-button")
+      }
       if section == .files {
+        IconButton(icon: "trash-2", label: "trash (\(trash.count))") { library.section = .trash }
+          .accessibilityIdentifier("trash-button")
         IconButton(icon: "file-plus-2", label: "+ new") { openCreate() }
           .accessibilityIdentifier("new-notebook-button")
         IconButton(icon: "arrow-down-a-z", label: "change sort order") {
@@ -132,7 +154,7 @@ struct NotebookListScreen: View {
 
   private var list: some View {
     ScrollView {
-      if visible.isEmpty {
+      if section == .trash ? trash.isEmpty : visible.isEmpty {
         Text(emptyText)
           .font(Type.empty).foregroundStyle(Theme.muted)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,13 +163,21 @@ struct NotebookListScreen: View {
       }
       // Lazy: covers decode (off-main, through `ThumbnailProvider`) only as
       // cards scroll into view.
-      LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? 30 : 22) {
-        ForEach(visible) { hnote in card(hnote) }
+      // The trash is its own grid: one lazy grid switching between two
+      // ForEach branches over the same ids keeps showing the old cards.
+      if section == .trash {
+        grid { ForEach(trash.items) { hnote in trashCard(hnote) } }.id("trash-grid")
+      } else {
+        grid { ForEach(visible) { hnote in card(hnote) } }.id("library-grid")
       }
-      .padding(.horizontal, sizeClass == .regular ? 28 : 18).padding(.top, 8).padding(.bottom, 24)
     }
     .scrollDismissesKeyboard(.immediately)
     .refreshable { await model.runSync(active: true) }
+  }
+
+  private func grid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? 30 : 22, content: content)
+      .padding(.horizontal, sizeClass == .regular ? 28 : 18).padding(.top, 8).padding(.bottom, 24)
   }
 
   private var emptyText: String { library.emptyText }
@@ -256,10 +286,63 @@ struct NotebookListScreen: View {
   private func rowActions(_ hnote: Hnote) -> [MenuEntry] {
     [
       MenuEntry(label: hnote.isPinned ? "remove bookmark" : "bookmark", icon: "bookmark") { library.toggleBookmark(hnote) },
-      MenuEntry(label: "delete", icon: "trash-2", destructive: true, separatorBefore: true) {
-        actionSheet = .confirmDestructive("delete notebook", "delete this handwritten note? this cannot be undone.", "delete") { library.delete(hnote) }
-      },
+      MenuEntry(label: "move to trash", icon: "trash-2", destructive: true, separatorBefore: true) { library.moveToTrash(hnote) },
     ]
+  }
+
+  // MARK: Trash (raven's trash section)
+
+  /// A trashed notebook: its cover, title and deletion date, then raven's two
+  /// row buttons — restore (rotate-ccw) and delete forever (trash-2). It does
+  /// not open: restore it first.
+  private func trashCard(_ hnote: Hnote) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      cover(hnote)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(hnote.displayTitle)
+        .accessibilityIdentifier("trash-row")
+        .accessibilityValue(TrashModel.deletedLabel(hnote))
+      HStack(alignment: .top, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(hnote.displayTitle).lineLimit(1).truncationMode(.tail)
+            .font(Type.row).foregroundStyle(Theme.text)
+          Text(TrashModel.deletedLabel(hnote)).font(Type.rowSmall).foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 2)
+        trashRowButton("rotate-ccw", label: "restore \(hnote.displayTitle)") {
+          UIImpactFeedbackGenerator(style: .light).impactOccurred()
+          trash.restore(hnote)
+        }
+        .accessibilityIdentifier("trash-restore")
+        trashRowButton("trash-2", label: "delete forever \(hnote.displayTitle)") { confirmDeleteForever(hnote) }
+          .accessibilityIdentifier("trash-delete-forever")
+      }
+    }
+    .opacity(0.92)
+  }
+
+  private func trashRowButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      LucideIcon(name: icon, size: 15).foregroundStyle(Theme.muted)
+        .frame(width: 36, height: 40)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.raven)
+    .accessibilityLabel(label)
+  }
+
+  private func confirmDeleteForever(_ hnote: Hnote) {
+    actionSheet = .confirmDestructive(
+      "delete forever", "delete \"\(hnote.displayTitle)\" forever? this cannot be undone.", "delete forever"
+    ) { trash.deleteForever(hnote) }
+  }
+
+  private func confirmEmptyTrash() {
+    let n = trash.count
+    actionSheet = .confirmDestructive(
+      "empty trash", "delete \(n) handwritten note\(n == 1 ? "" : "s") forever? this cannot be undone.", "empty trash"
+    ) { trash.emptyTrash() }
   }
 
   private func shortDate(_ iso: String) -> String {

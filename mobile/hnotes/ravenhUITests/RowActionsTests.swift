@@ -4,8 +4,9 @@ import XCTest
 /// menu, mobile/raven/src/lib/longPress.ts, plus each card's visible ⋯
 /// button): a steady ≥0.5 s press on a row opens
 /// the anchored menu at that row — never the notebook — and its entries work:
-/// bookmark flags the row and lists it under "bookmarks"; delete asks first,
-/// then the row is gone. Both land in the sync outbox (`outbox-readout`, a
+/// bookmark flags the row and lists it under "bookmarks"; "move to trash"
+/// takes the row out of the list at once (raven's trash is the undo — see
+/// TrashTests). Both land in the sync outbox (`outbox-readout`, a
 /// UI-test-only label: pending bookmark edits + tombstones), which is what the
 /// next push sends — the server here is a closed loopback port, so the
 /// outbox must still hold them after the automatic push attempt fails.
@@ -65,7 +66,7 @@ final class RowActionsTests: XCTestCase {
                   "menu is anchored at the row: menu \(menuFrame) row \(rowFrame)")
     XCTAssertTrue(app.windows.firstMatch.frame.contains(menuFrame), "menu is on screen: \(menuFrame)")
     XCTAssertTrue(menu.buttons["bookmark"].exists)
-    XCTAssertTrue(menu.buttons["delete"].exists)
+    XCTAssertTrue(menu.buttons["move to trash"].exists)
 
     // Bookmark: the row carries the flag, moves to the top (bookmarks sort
     // first) and the bookmarks section lists exactly it.
@@ -95,17 +96,16 @@ final class RowActionsTests: XCTestCase {
     expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: rows(app))
     waitForExpectations(timeout: 5)
 
-    // Delete: menu → "delete" → the confirmation sheet → "delete": the row is
-    // gone and a tombstone waits in the outbox for the next push.
+    // Move to trash: menu → "move to trash" (no confirmation, like raven's):
+    // the row leaves the list and a tombstone waits in the outbox for the next
+    // push (the server soft-deletes it there).
     let victim = rows(app).matching(NSPredicate(format: "label == %@", "new hnote (2)")).firstMatch
     victim.press(forDuration: 0.8)
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
-    menu.buttons["delete"].tap()
-    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
-    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "delete asks for confirmation first")
-    XCTAssertTrue(sheet.staticTexts["delete notebook"].exists)
-    XCTAssertEqual(rows(app).count, 2, "nothing is deleted before confirming")
-    sheet.buttons["delete"].tap()
+    menu.buttons["move to trash"].tap()
+    XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "sheet").firstMatch.waitForExistence(timeout: 1),
+                   "moving to the trash does not ask")
+    XCTAssertEqual(app.buttons["trash-button"].label, "trash (1)")
     expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows(app))
     waitForExpectations(timeout: 5)
     XCTAssertEqual(rows(app).firstMatch.label, "new hnote (1)")
@@ -116,7 +116,7 @@ final class RowActionsTests: XCTestCase {
     XCTAssertTrue(app.buttons["back-button"].waitForExistence(timeout: 10))
     app.buttons["back-button"].tap()
 
-    // Relaunch without reset: the deletion stuck and the outbox is intact.
+    // Relaunch without reset: the trashing stuck and the outbox is intact.
     app.terminate()
     let again = XCUIApplication()
     again.launchArguments = ["-RAVENH_UI_TEST", "1", "-RAVEN_TEST_API_URL", "http://127.0.0.1:1"]
@@ -124,12 +124,13 @@ final class RowActionsTests: XCTestCase {
     XCTAssertTrue(rows(again).firstMatch.waitForExistence(timeout: 10))
     XCTAssertEqual(rows(again).count, 1)
     XCTAssertEqual(rows(again).firstMatch.label, "new hnote (1)")
+    XCTAssertEqual(again.buttons["trash-button"].label, "trash (1)")
     waitForOutbox(again, "bookmarks 1 · tombstones 1")
   }
 
   /// The visible ⋯ on each card (the affordance that needs no hidden gesture)
   /// opens the same menu at the button — never the notebook — and its
-  /// bookmark and delete behave exactly like the long-press menu's,
+  /// bookmark and move to trash behave exactly like the long-press menu's,
   /// outbox included.
   func testMoreButtonOpensRowMenuBookmarksAndDeletes() throws {
     continueAfterFailure = false
@@ -154,7 +155,7 @@ final class RowActionsTests: XCTestCase {
     XCTAssertTrue(abs(menu.frame.minY - buttonFrame.maxY) < 300 || abs(menu.frame.maxY - buttonFrame.minY) < 300,
                   "menu is anchored at the ⋯: menu \(menu.frame) button \(buttonFrame)")
     XCTAssertTrue(menu.buttons["bookmark"].exists)
-    XCTAssertTrue(menu.buttons["delete"].exists)
+    XCTAssertTrue(menu.buttons["move to trash"].exists)
 
     // Bookmark through the ⋯.
     menu.buttons["bookmark"].tap()
@@ -165,15 +166,11 @@ final class RowActionsTests: XCTestCase {
     XCTAssertEqual(rows(app).element(boundBy: 0).label, "new hnote (1)", "bookmarked rows sort first")
     waitForOutbox(app, "bookmarks 1 · tombstones 0")
 
-    // Delete through the ⋯ of the other card: confirm first, then gone.
+    // Move the other card to the trash through its ⋯: gone from the list.
     let victimMore = more.matching(NSPredicate(format: "label == %@", "more actions for new hnote (2)")).firstMatch
     victimMore.tap()
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
-    menu.buttons["delete"].tap()
-    let sheet = app.descendants(matching: .any).matching(identifier: "sheet").firstMatch
-    XCTAssertTrue(sheet.waitForExistence(timeout: 3), "delete asks for confirmation first")
-    XCTAssertEqual(rows(app).count, 2, "nothing is deleted before confirming")
-    sheet.buttons["delete"].tap()
+    menu.buttons["move to trash"].tap()
     expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows(app))
     waitForExpectations(timeout: 5)
     XCTAssertEqual(rows(app).firstMatch.label, "new hnote (1)")

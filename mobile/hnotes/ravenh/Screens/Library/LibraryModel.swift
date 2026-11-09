@@ -14,8 +14,9 @@ enum NotebookSort: String, CaseIterable, Identifiable {
   }
 }
 
-/// The header's three places (LibraryHeader `section`).
-enum ListSection: String { case files, search, bookmarks }
+/// The header's places (LibraryHeader `section`): files / search / bookmarks,
+/// plus the trash (reached from the files header's trash icon, like raven's).
+enum ListSection: String { case files, search, bookmarks, trash }
 
 /// The library's view model: which section, the search text, the sort, and
 /// the notebook-level writes (create, bookmark, delete). Opening a notebook
@@ -66,6 +67,7 @@ final class LibraryModel: ObservableObject {
   var emptyText: String {
     switch section {
     case .bookmarks: return "bookmark a handwritten note to see it here."
+    case .trash: return "nothing in trash."
     case .search: return "no handwritten notes match that search."
     case .files: return app.status.syncing && !app.hydrated ? "loading handwritten notes…" : "no handwritten notes yet. tap + to start one."
     }
@@ -97,10 +99,11 @@ final class LibraryModel: ObservableObject {
     } catch { self.error = error.localizedDescription }
   }
 
-  func delete(_ hnote: Hnote) {
+  /// raven's "move to trash" (no confirmation — the trash is the undo). Its
+  /// tab closes; the viewport is kept for a restore.
+  func moveToTrash(_ hnote: Hnote) {
     do {
-      try app.repo.deleteHnote(hnote.id)
-      ViewportStore().forget(hnote.id)
+      try app.repo.trashHnote(hnote.id)
       tabs.close(hnote.id)
       app.changed()
     } catch { self.error = error.localizedDescription }
