@@ -257,9 +257,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   margins, its top flush under the tool bar (`tool-bar`; no top gap), pinching past it bounces
   back, and a viewport width change (rotation) refits a page at rest (a zoomed-in one keeps its zoom)
   — `GestureMatrixTests.testRestingFitIsCentredUnderTheBar` asserts page top == bar bottom and equal
-  margins. The infinite canvas's PKCanvasView is viewport-sized (+25% margin) and slides with the
-  viewport (`HnotePageView.setCanvasVisibleRect`): a window-sized one exceeded Metal's drawable
-  limit and PencilKit skipped frames (ink vanished mid-stroke).
+  margins. Every page's PKCanvasView (infinite window AND paged pages) is viewport-sized (+25% margin,
+  never past `HnotePageView.maxCanvasDrawablePixels`) and slides with the viewport
+  (`HnotePageView.setCanvasVisibleRect`, synced by `TwozeroHnoteGroundView.syncCanvasViewports`):
+  PencilKit draws a stroke in progress through a drawable the canvas's size and gets none past
+  ~8192 px ("No drawable available; skipping frame") — the infinite window always was (#108), a
+  paged page is past ≈3.2× zoom on a 13" iPad — and the ink on screen vanished/jumped mid-stroke.
 - Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
   which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
   `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the
@@ -311,7 +314,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `URLProtocol` mock (`TestStack.swift`), save queue, the canvas's own self-tests,
   `CanvasModelTests` (grid count/pitch/lines, background factory, palette seam, pens, load progress)
   and `LoadGateTests` (current page, every page, latch, timeout, failed blob);
-  `ravenhUITests/WriteStabilityTests` = writing never reloads a drawing or remounts a canvas;
+  `ravenhUITests/WriteStabilityTests` = writing never reloads a drawing or remounts a canvas, and at
+  the 5× zoom ceiling (paged + infinite) the ink on screen never moves or drops mid-stroke (a
+  screenshot taken while the stroke is still down, `MultiTouch.perform(during:)`);
   `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → the notebook reopens as the
   front tab, and
   settings shows the pinned server + failed sync; `ravenhUITests/RowActionsTests` = the list's

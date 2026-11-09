@@ -65,7 +65,9 @@ enum MultiTouch {
   /// Runs the fingers as one touch sequence, in screen points (portrait, what
   /// `XCUIElement.frame` reports on the simulator), and waits for the
   /// synthesizer plus `settle` seconds of UIKit deceleration / bounce.
-  static func perform(_ fingers: [Finger], settle: TimeInterval = 0.8, file: StaticString = #filePath, line: UInt = #line) {
+  /// `during` runs each closure about that many seconds after the gesture
+  /// starts, while it is still playing (seconds from the start, in order).
+  static func perform(_ fingers: [Finger], settle: TimeInterval = 0.8, during: [(TimeInterval, () -> Void)] = [], file: StaticString = #filePath, line: UInt = #line) {
     guard let pathClass, let recordClass, available else {
       return XCTFail("XCTest's event synthesizer (XCSynthesizedEventRecord / XCPointerEventPath) is not available in this Xcode", file: file, line: line)
     }
@@ -96,6 +98,14 @@ enum MultiTouch {
     let completion: @convention(block) (Bool, Error?) -> Void = { _, error in failure = error; done.fulfill() }
     _ = synthesizer.perform(NSSelectorFromString("synthesizeEvent:completion:"), with: record, with: unsafeBitCast(completion, to: AnyObject.self))
     let longest = fingers.map(\.lift).max() ?? 0
+    // The gesture plays in the app while the test runs on: `during` looks at
+    // the screen mid-gesture (a stroke still in progress).
+    let started = Date()
+    for (at, look) in during.sorted(by: { $0.0 < $1.0 }) {
+      let wait = at - Date().timeIntervalSince(started)
+      if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+      look()
+    }
     XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: longest + 10), .completed, "the synthesizer did not finish", file: file, line: line)
     if let failure { XCTFail("synthesizing the gesture failed: \(failure)", file: file, line: line) }
     Thread.sleep(forTimeInterval: settle)
