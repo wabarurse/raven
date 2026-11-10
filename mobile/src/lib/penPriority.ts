@@ -9,12 +9,11 @@
 // the native PencilKit view's own pencil contact (it sits over the webview, so
 // the webview never sees those touches) — fed in through `setNativePen`.
 
-type StylusTouch = { touchType?: string }
-
 /** WebKit's non-standard `Touch.touchType`: `'stylus'` for Apple Pencil, `'direct'` for a finger/palm. */
-export const isStylusTouch = (touch: StylusTouch | null | undefined): boolean => touch?.touchType === 'stylus'
+export const isStylusTouch = (touch: unknown): boolean => (touch as { touchType?: string } | null | undefined)?.touchType === 'stylus'
 
-const anyStylus = (touches: ArrayLike<StylusTouch> | undefined): boolean => Array.from(touches ?? []).some(isStylusTouch)
+const touchList = (touches: ArrayLike<unknown> | undefined): unknown[] => Array.from(touches ?? [])
+const anyStylus = (touches: ArrayLike<unknown> | undefined): boolean => touchList(touches).some(isStylusTouch)
 
 /**
  * A touch event that came from something other than the pencil while the
@@ -22,7 +21,7 @@ const anyStylus = (touches: ArrayLike<StylusTouch> | undefined): boolean => Arra
  * a finger with no pencil around, is not a palm.
  */
 export function isPalmTouch(event: Pick<TouchEvent, 'touches' | 'changedTouches'>): boolean {
-  return anyStylus(event.touches) && !Array.from(event.changedTouches ?? []).every(isStylusTouch)
+  return anyStylus(event.touches) && !touchList(event.changedTouches).every(isStylusTouch)
 }
 
 const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend'] as const
@@ -65,13 +64,13 @@ export function installPalmGuard(root: HTMLElement): PalmGuard {
   }
   const onTouch = (event: Event) => {
     const e = event as TouchEvent
-    stylusTouches = Array.from(e.touches ?? []).filter(isStylusTouch).length
-    if (penDown() && !Array.from(e.changedTouches ?? []).every(isStylusTouch)) {
+    stylusTouches = touchList(e.touches).filter(isStylusTouch).length
+    if (penDown() && !touchList(e.changedTouches).every(isStylusTouch)) {
       if (e.type === 'touchstart') swallowClickUntil = Date.now() + 600
       swallow(e)
     }
   }
-  const onTouchCancel = (event: Event) => { stylusTouches = Array.from((event as TouchEvent).touches ?? []).filter(isStylusTouch).length }
+  const onTouchCancel = (event: Event) => { stylusTouches = touchList((event as TouchEvent).touches).filter(isStylusTouch).length }
   const onSuppressed = (event: Event) => { if (penDown()) swallow(event) }
   const onClick = (event: Event) => { if (Date.now() < swallowClickUntil) { swallowClickUntil = 0; swallow(event) } }
 
