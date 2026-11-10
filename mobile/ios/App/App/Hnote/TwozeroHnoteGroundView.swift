@@ -926,17 +926,24 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     pushLiveZoomToPages()
   }
 
+  // Ink props are only pushed to the pages when they actually change: every
+  // page view re-applies its PencilKit tool, re-stacks its image layers and
+  // drops its lasso selection on each call, so an update that merely repeats
+  // the current tool/colour/width must not touch every page again.
   func setTool(_ tool: String) {
+    guard tool != currentTool else { return }
     currentTool = tool
     for pageView in pageViews.values { pageView.setTool(tool) }
   }
 
   func setColor(_ hex: String) {
+    guard hex != currentColorHex else { return }
     currentColorHex = hex
     for pageView in pageViews.values { pageView.setColor(hex) }
   }
 
   func setStrokeWidth(_ width: Double) {
+    guard width != currentStrokeWidth else { return }
     currentStrokeWidth = width
     for pageView in pageViews.values { pageView.setStrokeWidth(width) }
   }

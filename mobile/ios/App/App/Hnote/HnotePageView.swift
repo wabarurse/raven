@@ -509,7 +509,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   private func deselectAllImages() {
+    // Only a layer that is selected (or otherwise lifted above the canvas)
+    // needs re-stacking; re-inserting every layer on each tool switch forced a
+    // needless re-stack/layout of the whole page.
+    let canvasIndex = subviews.firstIndex(of: canvasView) ?? -1
     for layerView in imageLayerViews.values {
+      let aboveCanvas = (subviews.firstIndex(of: layerView) ?? -1) > canvasIndex
+      guard layerView.selected || aboveCanvas else { continue }
       layerView.setSelected(false)
       // Back below the canvas so ink renders on top again.
       insertSubview(layerView, belowSubview: canvasView)

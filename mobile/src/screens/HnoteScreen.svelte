@@ -7,7 +7,7 @@
   // image, page template, pages, export PDF) on the right. Two rows ate ~15%
   // of the phone's screen. Drawings save locally (debounced) and sync
   // automatically.
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import type { PluginListenerHandle } from '@capacitor/core'
   import { ChevronLeft, Ellipsis, Eraser, Lasso, Pen, Redo2, Undo2 } from '@lucide/svelte'
   import { toast } from '@ui/lib/toast.svelte'
@@ -81,14 +81,28 @@
     if (activePageId === null && list.length) activePageId = list[0].id
   })
 
-  // Mount once pages exist and the host has its size; afterwards push prop changes.
+  // Mount once pages exist and the host has its size; afterwards push prop
+  // changes. Pages and the ink (tool/colour/width) go in SEPARATE updates: a
+  // tool switch used to re-send every page, and native re-synced every page
+  // view (image layers, display scale) on the main thread before the new tool
+  // took — the pencil was dead for a beat after each pen/eraser/lasso tap.
+  let sentInk = ''
+  const inkKey = (ink: Pick<CanvasProps, 'tool' | 'color' | 'strokeWidth'>) => `${ink.tool}|${ink.color}|${ink.strokeWidth}`
   $effect(() => {
-    const props: CanvasProps = { pages: groundPages, tool, color, strokeWidth }
+    const groundProps = { pages: groundPages }
     if (!host || !pages.isSuccess) return
-    if (!mounted) {
+    if (!untrack(() => mounted)) {
       mounted = true
-      void canvas.mount(plain({ rect: rect(), ...props, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
-    } else void canvas.update(plain(props))
+      const ink = untrack(() => ({ tool, color, strokeWidth }))
+      sentInk = inkKey(ink)
+      void canvas.mount(plain({ rect: rect(), ...groundProps, ...ink, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: PAGE_MARGIN, pageGap: PAGE_GAP }))
+    } else void canvas.update(plain(groundProps))
+  })
+  $effect(() => {
+    const ink = { tool, color, strokeWidth }
+    if (!mounted || inkKey(ink) === sentInk) return
+    sentInk = inkKey(ink)
+    void canvas.update(ink)
   })
   $effect(() => { if (mounted) void canvas.update({ hidden }) })
 
