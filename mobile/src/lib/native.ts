@@ -74,6 +74,8 @@ export type CanvasEvents = {
   selectionScreenshot: { pageId: string; path: string }
   imageDeleteRequested: { pageId: string; imageId: string }
   pasteImage: { pageId: string; path: string; aspectRatio: number; x: number; y: number }
+  /** The Apple Pencil touched (`true`) or left (`false`) the native canvas. */
+  pencilContact: { active: boolean }
 }
 
 export interface HnoteCanvasPlugin {

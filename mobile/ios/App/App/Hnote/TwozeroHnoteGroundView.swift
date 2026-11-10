@@ -141,6 +141,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onImageDeleteRequested = EventDispatcher()
   let onRequestPenTool = EventDispatcher()
   let onPasteImage = EventDispatcher()
+  /// `{active}` on each pencil touch-down / lift — the web side's palm guard
+  /// (src/lib/penPriority.ts) can't see touches that land on this view.
+  let onPencilContact = EventDispatcher()
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -215,6 +218,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // ("-[UIScrollViewPanGestureRecognizer setDelegate:]") and crashes the app.
     scrollView.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     scrollView.pinchGestureRecognizer?.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    // Palm rejection: a palm resting while writing IS a `.direct` touch, so the
+    // restriction above still let it pan/pinch the document (and two-finger
+    // long-press a page). While the pencil is down, switch those recognizers
+    // off — `isEnabled`, again not a delegate — and back on when it lifts.
+    let pencilContact = PencilContactRecognizer(target: nil, action: nil)
+    pencilContact.onChange = { [weak self] active in self?.setPencilContact(active) }
+    addGestureRecognizer(pencilContact)
 
     // Undo is a TWO-finger double-tap only (handled per-page in
     // `HnotePageView.setupUndoGesture`). A single-finger double-tap is
@@ -833,6 +843,26 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     updateContentInsetForCentering()
   }
 
+  /// See `PencilContactRecognizer`. `isPencilInContact` also covers page views
+  /// created mid-stroke (they adopt it in `setPages`).
+  private var isPencilInContact = false
+
+  private func setPencilContact(_ active: Bool) {
+    guard active != isPencilInContact else { return }
+    isPencilInContact = active
+    scrollView.panGestureRecognizer.isEnabled = !active
+    scrollView.pinchGestureRecognizer?.isEnabled = !active
+    onPencilContact(["active": active])
+    for pageView in pageViews.values {
+      pageView.setPencilContact(active)
+      // The two-finger page-delete long-press added in `setPages`.
+      for case let longPress as UILongPressGestureRecognizer in pageView.gestureRecognizers ?? []
+      where longPress.numberOfTouchesRequired == 2 {
+        longPress.isEnabled = !active
+      }
+    }
+  }
+
   // MARK: - Page long-press → delete
 
   /// Two-finger, not one: a plain single-finger long-press on the page needs to
@@ -840,7 +870,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// or lasso-captured selection) — see `HnotePageView.setupUndoGesture` for the
   /// matching two-finger pattern already used for undo on this same surface.
   @objc private func handlePageLongPress(_ recognizer: UILongPressGestureRecognizer) {
-    guard recognizer.state == .began, let pageView = recognizer.view as? HnotePageView else { return }
+    guard recognizer.state == .began, !isPencilInContact, let pageView = recognizer.view as? HnotePageView else { return }
     onPageLongPress(["pageId": pageView.pageId])
   }
 
@@ -870,6 +900,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setTool(currentTool)
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
+        pageView.setPencilContact(isPencilInContact)
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
         }

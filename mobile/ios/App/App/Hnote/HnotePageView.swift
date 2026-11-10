@@ -14,6 +14,61 @@ private class PencilOnlyPanGestureRecognizer: UIPanGestureRecognizer {
   }
 }
 
+/// Watches for Apple Pencil contact anywhere under the view it's attached to,
+/// WITHOUT taking part in gesture arbitration: it never recognizes, never
+/// cancels or delays touches, can't prevent or be prevented by any other
+/// recognizer, and sees finger and pencil touches together
+/// (`requiresExclusiveTouchType = false`). `onChange(true)` fires when the
+/// first pencil touch lands, `onChange(false)` when the last one lifts — the
+/// Ground view uses it for palm rejection (a resting palm is a `.direct` touch,
+/// so the finger-only pan/zoom/long-press recognizers would otherwise take it).
+/// A subclass override, not a `delegate` — see the scroll-view note in
+/// `TwozeroHnoteGroundView.setupScrollView`.
+final class PencilContactRecognizer: UIGestureRecognizer {
+  var onChange: ((Bool) -> Void)?
+  private var pencilTouches = Set<UITouch>()
+
+  override init(target: Any?, action: Selector?) {
+    super.init(target: target, action: action)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+    requiresExclusiveTouchType = false
+  }
+
+  override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    let pencils = touches.filter { $0.type == .pencil }
+    guard !pencils.isEmpty else { return }
+    let wasActive = !pencilTouches.isEmpty
+    pencilTouches.formUnion(pencils)
+    if !wasActive { onChange?(true) }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
+
+  private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
+    let wasActive = !pencilTouches.isEmpty
+    pencilTouches.subtract(touches)
+    if wasActive && pencilTouches.isEmpty { onChange?(false) }
+    // Stay `.possible` while anything is down; once every touch has ended, fail
+    // so UIKit resets this recognizer for the next sequence.
+    let remaining = (event.allTouches ?? []).filter { $0.phase != .ended && $0.phase != .cancelled }
+    if remaining.isEmpty { state = .failed }
+  }
+
+  override func reset() {
+    super.reset()
+    if !pencilTouches.isEmpty {
+      pencilTouches.removeAll()
+      onChange?(false)
+    }
+  }
+}
+
 /// `PKCanvasView` with its built-in edit menu suppressed. Long-pressing/tapping
 /// the canvas otherwise surfaces PencilKit's own ink menu — "Select All" (all
 /// strokes) and "Paste" (paste a drawing) — the stray text-looking menu the
@@ -176,6 +231,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   var onPasteImage: ((String, Double, Double, Double) -> Void)?
 
   private var pageTapGesture: UITapGestureRecognizer?
+  private var undoTapGesture: UITapGestureRecognizer?
+  private var pasteLongPressGesture: UILongPressGestureRecognizer?
 
   // Edit-menu mode: the shared `editMenuInteraction` presents either the lasso
   // selection menu or the Paste menu, distinguished by this flag set just
@@ -223,6 +280,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // natural routing delivers the stroke straight to the canvas.
     undoTap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     addGestureRecognizer(undoTap)
+    undoTapGesture = undoTap
+  }
+
+  /// Palm rejection: while the Apple Pencil is on the glass, the finger-only
+  /// recognizers here (two-finger undo, long-press Paste) must not react to the
+  /// resting palm. Disabling a recognizer also cancels one already in flight.
+  /// Driven by the Ground view's `PencilContactRecognizer`.
+  func setPencilContact(_ active: Bool) {
+    undoTapGesture?.isEnabled = !active
+    pasteLongPressGesture?.isEnabled = !active
   }
 
   @objc private func handleUndoGesture() {
@@ -1403,6 +1470,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let lp = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteLongPress(_:)))
     lp.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     addGestureRecognizer(lp)
+    pasteLongPressGesture = lp
     pageTapGesture?.require(toFail: lp)
   }
 

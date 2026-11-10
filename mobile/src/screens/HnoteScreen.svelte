@@ -17,6 +17,7 @@
   import { impact, notify } from '../lib/haptics'
   import { hnoteCanvas, twozeroNative, type CanvasPage, type CanvasProps, type HnoteCanvasTool } from '../lib/native'
   import { onAppState } from '../lib/device.svelte'
+  import { installPalmGuard } from '../lib/penPriority'
   import { nav } from '../lib/nav.svelte'
   import { SCREEN_MS } from '../lib/screenTransition'
   import { COLORS, DEFAULT_IMAGE_WIDTH_FRACTION, LOCAL_SAVE_DEBOUNCE_MS, MAX_ZOOM, MIN_ZOOM, PAGE_ASPECT_RATIO, PAGE_GAP, PAGE_MARGIN, PAGE_TEMPLATES, PDF_IMPORT_DPI, STROKE_WIDTHS } from '../hnotes/constants'
@@ -41,6 +42,7 @@
   let managing = $state(false)
   let exporting = $state(false)
   let host: HTMLDivElement | undefined = $state()
+  let screenEl: HTMLDivElement | undefined = $state()
   let pdfInput: HTMLInputElement | undefined = $state()
   let imageInput: HTMLInputElement | undefined = $state()
   let mounted = $state(false)
@@ -115,7 +117,11 @@
     // The screen slides in over the list, so the rect it first reports is
     // mid-transform. Place the native view again once the push has settled.
     const settled = setTimeout(relayout, SCREEN_MS + 20)
+    // Palm rejection on the web half (toolbar/header): while the pencil is down
+    // — on the native canvas or the page — palm touches do nothing.
+    const palm = installPalmGuard(screenEl!)
     listeners = [
+      canvas.addListener('pencilContact', ({ active }) => palm.setNativePen(active)),
       canvas.addListener('drawingChanged', ({ pageId }) => scheduleSave(pageId)),
       canvas.addListener('activePageChange', ({ index }) => activePageChange(index)),
       canvas.addListener('requestCreatePage', () => overscrollCreatePage()),
@@ -131,7 +137,7 @@
     ]
     // Backgrounding doesn't leave this screen; flush so debounced saves aren't lost.
     const offLifecycle = onAppState((active) => { if (!active) void flushAll() })
-    return () => { clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
+    return () => { palm.destroy(); clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
   })
   onDestroy(() => {
     for (const l of listeners) void l.then((h) => h.remove())
@@ -295,7 +301,7 @@
 <input bind:this={pdfInput} type="file" aria-label="choose a pdf to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
 <input bind:this={imageInput} type="file" aria-label="choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
 
-<div class="mobile-screen mobile-safe-top mobile-hnote">
+<div bind:this={screenEl} class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
     <button type="button" class="mobile-text-button" aria-label="back to handwritten notes" onclick={() => nav.back()}><ChevronLeft size={20} />handwritten</button>
     {#if editingTitle}

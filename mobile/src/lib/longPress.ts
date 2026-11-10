@@ -9,6 +9,7 @@
 // mobile.css) and taps back when it fires, and a short swipe left opens the
 // same actions — the affordance people try first.
 import { impact } from './haptics'
+import { isPalmTouch } from './penPriority'
 
 const HOLD_MS = 500
 const SLOP = 10
@@ -34,7 +35,13 @@ function track(target: EventTarget, onHold: (row: Element) => void, rowFor: (eve
     if (fired) { fired = false; endedAt = Date.now() }
   }
   const down = (event: Event) => {
-    const touch = (event as TouchEvent).touches[0]
+    const touches = (event as TouchEvent).touches
+    // Pen priority: a long-press is one steady contact. A second contact — or
+    // any non-pen touch while an Apple Pencil is down (a resting palm) — ends
+    // the press instead of starting one; a pencil landing does the same to a
+    // finger's press.
+    if (touches.length !== 1 || isPalmTouch(event as TouchEvent)) { cancel(); return }
+    const touch = touches[0]
     const row = rowFor(event as TouchEvent)
     fired = false
     pressed = row

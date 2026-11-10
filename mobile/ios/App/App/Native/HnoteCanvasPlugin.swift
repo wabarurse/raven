@@ -111,6 +111,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       (view.onSelectionScreenshot, "selectionScreenshot"),
       (view.onImageDeleteRequested, "imageDeleteRequested"),
       (view.onPasteImage, "pasteImage"),
+      (view.onPencilContact, "pencilContact"),
     ]
     for (dispatcher, event) in forward {
       dispatcher.handler = { [weak self] payload in self?.notifyListeners(event, data: payload) }
