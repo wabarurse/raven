@@ -1,13 +1,16 @@
 //! Opening an address in the system's browser (G16: the read-only web graph).
 //!
-//! A run confined to this machine (pinned to a test server, or under the loopback guard — every
-//! test) never starts a browser: with `RAVEN_TUI_OPEN_LOG` set the
-//! address is appended to that file instead (the pty suite reads it), otherwise it is dropped.
+//! The opener is the one "export pdf…" uses (`RAVEN_TUI_OPENER`: a program, or `none`). A run
+//! confined to this machine (pinned to a test server, or under the loopback guard — every
+//! test) never starts the system's browser: with `RAVEN_TUI_OPEN_LOG` set the address is
+//! appended to that file instead (the pty suite reads it), otherwise it is dropped.
 
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+
+use crate::export_worker::Opener as FileOpener;
 
 /// The file a test run records opened addresses in, one per line.
 pub const LOG_ENV: &str = "RAVEN_TUI_OPEN_LOG";
@@ -16,6 +19,8 @@ pub const LOG_ENV: &str = "RAVEN_TUI_OPEN_LOG";
 pub enum Opener {
     /// The operating system's opener.
     System,
+    /// `RAVEN_TUI_OPENER`: this program, with the address as its argument.
+    Program(PathBuf),
     /// Record the address in this file; start nothing.
     Log(PathBuf),
     /// A test run without a log: do nothing.
@@ -23,12 +28,15 @@ pub enum Opener {
 }
 
 impl Opener {
-    /// `log` is `RAVEN_TUI_OPEN_LOG`; `confined` says the run may only reach this machine.
-    pub fn choose(log: Option<OsString>, confined: bool) -> Self {
-        match log {
-            Some(path) if !path.is_empty() => Self::Log(path.into()),
-            _ if confined => Self::Off,
-            _ => Self::System,
+    /// `log` is `RAVEN_TUI_OPEN_LOG`; `confined` says the run may only reach this machine;
+    /// `files` is what opens an exported file (`RAVEN_TUI_OPENER`).
+    pub fn choose(log: Option<OsString>, confined: bool, files: &FileOpener) -> Self {
+        match (log, files) {
+            (Some(path), _) if !path.is_empty() => Self::Log(path.into()),
+            (_, FileOpener::None) => Self::Off,
+            (_, FileOpener::Program(program)) => Self::Program(program.clone()),
+            (_, FileOpener::System) if confined => Self::Off,
+            (_, FileOpener::System) => Self::System,
         }
     }
 
@@ -48,8 +56,15 @@ impl Opener {
                     .map_err(|error| error.to_string())?;
                 writeln!(file, "{url}").map_err(|error| error.to_string())
             }
-            Self::System => {
-                let mut command = system_command(url);
+            Self::System | Self::Program(_) => {
+                let mut command = match self {
+                    Self::Program(program) => {
+                        let mut command = Command::new(program);
+                        command.arg(url);
+                        command
+                    }
+                    _ => system_command(url),
+                };
                 command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
                 let mut child = command.spawn().map_err(|error| error.to_string())?;
                 // Reaped off this thread, so the opener never leaves a zombie or a wait behind.
@@ -82,10 +97,15 @@ mod tests {
 
     #[test]
     fn a_test_run_never_reaches_the_system_opener() {
-        assert_eq!(Opener::choose(None, false), Opener::System);
-        assert_eq!(Opener::choose(None, true), Opener::Off);
-        assert_eq!(Opener::choose(Some("".into()), true), Opener::Off);
-        assert_eq!(Opener::choose(Some("/tmp/x".into()), false), Opener::Log("/tmp/x".into()));
+        let system = FileOpener::System;
+        assert_eq!(Opener::choose(None, false, &system), Opener::System);
+        assert_eq!(Opener::choose(None, true, &system), Opener::Off);
+        assert_eq!(Opener::choose(Some("".into()), true, &system), Opener::Off);
+        assert_eq!(Opener::choose(Some("/tmp/x".into()), false, &system), Opener::Log("/tmp/x".into()));
+        // `RAVEN_TUI_OPENER` is honoured as "export pdf…" honours it.
+        assert_eq!(Opener::choose(None, false, &FileOpener::None), Opener::Off);
+        let program = FileOpener::Program("/bin/echo".into());
+        assert_eq!(Opener::choose(None, true, &program), Opener::Program("/bin/echo".into()));
         assert_eq!(Opener::Off.open("http://127.0.0.1:9/share/graph"), Ok(()));
     }
 
