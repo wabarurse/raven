@@ -33,7 +33,7 @@ fn the_title_is_edited_above_the_text_and_enter_renames_the_note() {
     harness.ctrl('n');
     harness.type_text("body");
     // Alt-R selects the whole title: typing replaces it.
-    harness.alt('r');
+    harness.alt('n');
     assert_eq!(harness.app.focus, TITLE);
     harness.type_text("Source note");
     assert!(harness.screen().contains("Source note"));
@@ -45,7 +45,7 @@ fn the_title_is_edited_above_the_text_and_enter_renames_the_note() {
     harness.type_text("!");
     assert_eq!(harness.text(), "body!");
     // Leaving the field without a change renames nothing.
-    harness.alt('r');
+    harness.alt('n');
     harness.key(KeyCode::Enter);
     assert_eq!(renames(&harness).len(), 1);
 }
@@ -83,14 +83,14 @@ fn up_from_the_first_row_and_a_click_reach_the_title_and_escape_keeps_the_old_on
 fn a_click_into_the_text_or_another_note_renames_as_blur_does() {
     let mut harness = Harness::with_notes(100, 30, &[("Alpha", "one"), ("Other", "two")]);
     harness.open("Alpha");
-    harness.alt('r');
+    harness.alt('n');
     harness.type_text("First");
     let (x, y) = harness.cell_of("one");
     harness.click(x, y);
     assert_eq!(sorted_titles(&harness), ["First", "Other"]);
 
     // Opening another note while the field has the focus renames the note that was open.
-    harness.alt('r');
+    harness.alt('n');
     harness.type_text("Second");
     harness.open("Other");
     assert_eq!(sorted_titles(&harness), ["Other", "Second"]);
@@ -101,7 +101,7 @@ fn a_click_into_the_text_or_another_note_renames_as_blur_does() {
 fn an_empty_title_gets_the_next_default_one() {
     let mut harness = Harness::with_notes(100, 30, &[("Alpha", "one")]);
     harness.open("Alpha");
-    harness.alt('r');
+    harness.alt('n');
     harness.key(KeyCode::Backspace);
     assert!(harness.screen().contains("note title"), "the field shows the desktop's placeholder");
     harness.key(KeyCode::Enter);
@@ -126,7 +126,7 @@ fn a_rename_rewrites_the_links_to_the_note_and_nothing_else() {
     // Text typed just before the rename is saved first and its link is rewritten too.
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
     harness.type_text(" [[Plan]]");
-    harness.alt('r');
+    harness.alt('n');
     harness.type_text("Roadmap");
     harness.key(KeyCode::Enter);
 

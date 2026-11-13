@@ -46,7 +46,7 @@ fn pick(harness: &mut Harness, label: &str) {
 }
 
 fn rename(harness: &mut Harness, title: &str) {
-    harness.alt('r');
+    harness.alt('n');
     harness.type_text(title);
     harness.key(KeyCode::Enter);
 }

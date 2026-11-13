@@ -10,8 +10,8 @@ use super::{Binding, Chord, Context::Completion, Context::Editor, Context::Title
 
 pub const BINDINGS: &[Binding] = &[
     // The desktop's title is an input one clicks into; a terminal needs a key as well (F2 is
-    // the settings').
-    Binding::new(Editor, Chord::char('r').alt(), Command("note.rename")),
+    // the settings', Alt-r is refine's): Alt-n, for "name".
+    Binding::new(Editor, Chord::char('n').alt(), Command("note.rename")),
     // `inlineTitle.ts`: Enter leaves the field, and leaving it renames.
     Binding::new(Title, Chord::key(Enter), Command("title.commit")).desktop("Enter"),
     Binding::new(Title, Chord::key(Down), Command("title.commit")),
