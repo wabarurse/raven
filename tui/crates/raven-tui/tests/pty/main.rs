@@ -14,6 +14,7 @@ mod self_test;
 mod signals;
 mod start_quit;
 mod sync;
+mod workspace;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;

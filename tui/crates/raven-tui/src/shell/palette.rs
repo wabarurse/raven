@@ -18,8 +18,8 @@ pub const LIMIT: usize = 50;
 pub const SWITCHER_PLACEHOLDER: &str = "find or create a note...";
 pub const SPOTLIGHT_PLACEHOLDER: &str = "search notes and handwritten notes...";
 pub const NO_MATCHES: &str = "no matches";
-const SWITCHER_HINTS: &str = "↑↓ to navigate   ↵ to open   shift ↵ to create   esc to dismiss";
-const SPOTLIGHT_HINTS: &str = "↑↓ to navigate   ↵ to open   esc to close";
+const SWITCHER_HINTS: &str = "↑↓ to navigate  ↵ to open  shift ↵ to create  esc to dismiss";
+const SPOTLIGHT_HINTS: &str = "↑↓ to navigate  ↵ to open  esc to close";
 const MAX_ROWS: u16 = 12;
 const WIDTH: u16 = 64;
 
