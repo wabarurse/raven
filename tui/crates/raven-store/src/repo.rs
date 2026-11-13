@@ -4,9 +4,11 @@
 //! soft (`is_deleted = 1`). The sync client (P3) scans those flags.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use raven_core::Note;
+use raven_core::knowledge::{NoteIndex, rename_references};
 use raven_core::time::iso_from_millis;
 use raven_core::titles::{TitleKind, next_title_sql};
 use rusqlite::types::Value;
@@ -135,19 +137,56 @@ impl Store {
 
     /// Writes the given fields. Returns the note as stored, or `None` when it is gone.
     ///
-    /// Renaming here changes the title only. The TypeScript also rewrites `[[links]]` in other
-    /// notes (`renameReferences`); that needs the knowledge index, which phase 2 ports, so the
-    /// rename command must go through it once it exists.
+    /// A new title also rewrites the links that name this note, in this note and in every other
+    /// (`renameReferences`), exactly as the TypeScript `updateNote` does: the title write and the
+    /// other notes' rewrites are one transaction, each rewritten note is an ordinary dirty row
+    /// with its own stamp, and a note whose text changed since it was read is left alone
+    /// (`AND content = ?`).
     pub fn update_note(&mut self, id: &str, body: &NoteWrite) -> Result<Option<Note>> {
+        let mut title: Option<String> = None;
+        let mut content = body.content.clone();
+        // (text, stamp, id, the text it replaces)
+        let mut reference_writes: Vec<(String, String, String, String)> = Vec::new();
+        if let Some(asked) = &body.title {
+            let all = self.list_notes()?;
+            let new_title = match trimmed_title(Some(asked)) {
+                Some(given) => given,
+                None => self.conn.query_row(
+                    &format!("SELECT {} AS title", next_title_sql(TitleKind::Note)),
+                    [],
+                    |row| row.get(0),
+                )?,
+            };
+            if all.iter().any(|note| note.id == id && note.title != new_title) {
+                let notes: Vec<Note> = all
+                    .iter()
+                    .map(|note| match &content {
+                        Some(text) if note.id == id => Note { content: text.clone(), ..note.clone() },
+                        _ => note.clone(),
+                    })
+                    .collect();
+                let index = NoteIndex::build(Arc::new(notes));
+                for change in rename_references(&index, id, &new_title) {
+                    if change.id == id {
+                        content = Some(change.content);
+                    } else if let Some(before) = all.iter().find(|note| note.id == change.id) {
+                        let ts = self.now_iso();
+                        reference_writes.push((change.content, ts, change.id, before.content.clone()));
+                    }
+                }
+            }
+            title = Some(new_title);
+        }
+
         let mut sets: Vec<String> = Vec::new();
         let mut args: Vec<Value> = Vec::new();
-        if let Some(title) = &body.title {
+        if let Some(title) = title {
             sets.push(format!("title = COALESCE(?, {})", next_title_sql(TitleKind::Note)));
-            args.push(trimmed_title(Some(title)).map_or(Value::Null, Value::Text));
+            args.push(Value::Text(title));
         }
-        if let Some(content) = &body.content {
+        if let Some(content) = content {
             sets.push("content = ?".to_owned());
-            args.push(Value::Text(content.clone()));
+            args.push(Value::Text(content));
         }
         if let Some(bookmarked) = body.is_bookmarked {
             sets.push("is_pinned = ?".to_owned());
@@ -162,10 +201,18 @@ impl Store {
         }
         args.push(Value::Text(self.now_iso()));
         args.push(Value::Text(id.to_owned()));
-        self.conn.execute(
+        let transaction = self.conn.transaction()?;
+        transaction.execute(
             &format!("UPDATE notes SET {}, updated_at = ?, dirty = 1 WHERE id = ?", sets.join(", ")),
             params_from_iter(args),
         )?;
+        for (content, ts, note, before) in &reference_writes {
+            transaction.execute(
+                "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ? AND content = ? AND is_deleted = 0",
+                params![content, ts, note, before],
+            )?;
+        }
+        transaction.commit()?;
         self.get_note(id)
     }
 
@@ -245,7 +292,7 @@ mod tests {
         assert_eq!(left, 1);
     }
 
-    /// The first case of `titles.test.ts`, minus the reference rewrite that phase 2 ports.
+    /// The first case of `titles.test.ts`.
     #[test]
     fn stores_independent_titles_and_numbers_unnamed_notes() {
         let mut store = store();
@@ -297,6 +344,119 @@ mod tests {
             .update_note(&named.id, &NoteWrite { title: Some(String::new()), ..NoteWrite::default() })
             .expect("renames");
         assert_eq!(store.get_note(&named.id).expect("reads").expect("exists").title, "new note (4)");
+    }
+
+    thread_local! {
+        static CASE_CLOCK: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// `golden/expected/rename.json` is what the TypeScript `updateNote` leaves in SQLite after
+    /// each rename (similar titles, aliases, heading and block links, typed-id and Markdown
+    /// file links, code and comments, trashed notes, chains). The same writes here must leave
+    /// the same rows: text, title, stamp and dirty flag of every note, renamed or not.
+    #[test]
+    fn a_rename_leaves_the_rows_the_typescript_leaves() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../../../golden/expected/rename.json"))
+                .expect("golden parses");
+        let cases = golden["cases"].as_array().expect("cases");
+        assert!(cases.len() >= 11, "the golden file lost cases");
+        let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        for case in cases {
+            let name = case["name"].as_str().expect("name");
+            let clock = case["clock"].as_i64().expect("clock");
+            CASE_CLOCK.set(clock);
+            let mut store = Store::open_in_memory().expect("opens");
+            store.set_clock(|| CASE_CLOCK.get());
+            for (at, row) in case["notes"].as_array().expect("notes").iter().enumerate() {
+                let made = iso_from_millis(clock - 86_400_000 + at as i64 * 1000);
+                store
+                    .connection()
+                    .execute(
+                        "INSERT INTO notes (id, title, content, is_pinned, is_deleted, created_at, updated_at, dirty) \
+                         VALUES (?1, ?2, ?3, 0, ?4, ?5, ?5, 0)",
+                        params![
+                            row["id"].as_str(),
+                            row["title"].as_str(),
+                            row["content"].as_str(),
+                            i64::from(row["deleted"].as_bool().unwrap_or(false)),
+                            made
+                        ],
+                    )
+                    .expect("inserts");
+            }
+            let steps =
+                case["input"].as_array().expect("input").iter().zip(case["steps"].as_array().expect("steps"));
+            for (number, (input, expected)) in steps.enumerate() {
+                let body = NoteWrite {
+                    title: text(&input["title"]),
+                    content: text(&input["content"]),
+                    ..NoteWrite::default()
+                };
+                let returned = store.update_note(input["id"].as_str().expect("id"), &body).expect("updates");
+                let returned = returned.map_or(serde_json::Value::Null, |note| {
+                    serde_json::json!({ "id": note.id, "title": note.title, "content": note.content, "updatedAt": note.updated_at })
+                });
+                assert_eq!(returned, expected["returned"], "{name}, step {number}: what the write returns");
+                let mut statement = store
+                    .connection()
+                    .prepare(
+                        "SELECT id, title, content, is_deleted, updated_at, dirty FROM notes ORDER BY id",
+                    )
+                    .expect("prepares");
+                let rows: Vec<serde_json::Value> = statement
+                    .query_map([], |row| {
+                        Ok(serde_json::json!({
+                            "id": row.get::<_, String>(0)?,
+                            "title": row.get::<_, String>(1)?,
+                            "content": row.get::<_, String>(2)?,
+                            "is_deleted": row.get::<_, i64>(3)?,
+                            "updated_at": row.get::<_, String>(4)?,
+                            "dirty": row.get::<_, i64>(5)?,
+                        }))
+                    })
+                    .expect("queries")
+                    .collect::<rusqlite::Result<_>>()
+                    .expect("reads");
+                assert_eq!(
+                    serde_json::Value::Array(rows),
+                    expected["rows"],
+                    "{name}, step {number}: the rows"
+                );
+            }
+        }
+    }
+
+    /// The original's guard (`AND content = ?`): a note that changed between the read and the
+    /// write keeps its newer text. Unreachable through one connection, so the statement is
+    /// checked as written.
+    #[test]
+    fn a_rename_is_one_transaction_and_only_marks_what_it_rewrote() {
+        let mut store = store();
+        let target = store
+            .create_note(&NoteWrite { title: Some("Old".into()), ..NoteWrite::default() })
+            .expect("creates");
+        let linking =
+            store.create_note(&NoteWrite::content("see [[Old]] and [[Old#Part|alias]]")).expect("creates");
+        let bystander = store.create_note(&NoteWrite::content("Old, but not a link")).expect("creates");
+        store.connection().execute("UPDATE notes SET dirty = 0", []).expect("clears");
+
+        store
+            .update_note(&target.id, &NoteWrite { title: Some("New".into()), ..NoteWrite::default() })
+            .expect("renames");
+        let dirty = |id: &str| -> i64 {
+            store
+                .connection()
+                .query_row("SELECT dirty FROM notes WHERE id = ?1", [id], |row| row.get(0))
+                .expect("reads")
+        };
+        assert_eq!(
+            store.get_note(&linking.id).expect("reads").expect("exists").content,
+            "see [[New]] and [[New#Part|alias]]"
+        );
+        assert_eq!((dirty(&target.id), dirty(&linking.id), dirty(&bystander.id)), (1, 1, 0));
+        let after = store.get_note(&bystander.id).expect("reads").expect("exists");
+        assert_eq!((after.content.as_str(), after.updated_at), ("Old, but not a link", bystander.updated_at));
     }
 
     #[test]
