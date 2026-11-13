@@ -255,9 +255,13 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
         app.attach.viewer = None;
         app.request_draw();
     }
-    if app.focus == CATALOG && app.layout().explorer.is_none() {
+    // The catalog has the keyboard only while it is on screen (it goes with its last file).
+    let explorer_width = app.layout().explorer.map_or(0, |area| area.width);
+    if app.focus == CATALOG && catalog::rows(app, explorer_width) == 0 {
         app.focus = EXPLORER;
-        app.set_focus(NOTE);
+        if explorer_width == 0 {
+            app.set_focus(NOTE);
+        }
     }
     if app.attach.pictures.len() > PICTURES_KEPT {
         app.attach.pictures.clear();
@@ -555,7 +559,13 @@ pub fn resize(app: &mut App, wider: bool) -> Vec<Command> {
     if let Some(open) = &mut app.note {
         open.editor.set_selection(Selection { anchor: start, head: end });
     }
-    app.edit(Action::Paste(new))
+    let commands = app.edit(Action::Paste(new));
+    // The caret goes back to the start of the embed, so the next step finds it again and a
+    // long address (a `data:` picture) does not scroll the picture away.
+    if let Some(open) = &mut app.note {
+        open.editor.set_selection(Selection::caret(start));
+    }
+    commands
 }
 
 /// The PDF embed of the caret's line turns its page.

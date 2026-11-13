@@ -570,6 +570,28 @@ impl Harness {
         }
     }
 
+    /// Where a colour is on screen, as ink or as ground: `(row, first column, cells)` for every
+    /// row that has it. A picture in half-blocks is found by its colours, not its characters
+    /// (a cell of one colour is drawn as a blank on that ground).
+    pub fn coloured(&mut self, (r, g, b): (u8, u8, u8)) -> Vec<(u16, u16, usize)> {
+        use ratatui::style::Color;
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let colour = Color::Rgb(r, g, b);
+        let area = buffer.area;
+        (area.top()..area.bottom())
+            .filter_map(|y| {
+                let cells: Vec<u16> = (area.left()..area.right())
+                    .filter(|x| {
+                        let cell = &buffer[(*x, y)];
+                        cell.bg == colour || (cell.fg == colour && cell.symbol().trim() != "")
+                    })
+                    .collect();
+                cells.first().map(|first| (y, *first, cells.len()))
+            })
+            .collect()
+    }
+
     /// The screen as text.
     pub fn screen(&mut self) -> String {
         self.draw();

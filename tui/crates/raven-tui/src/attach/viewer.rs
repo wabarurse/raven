@@ -689,6 +689,8 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             buffer.set_stringn(foot.x + 1, foot.y, fit(keys, width), width, bar.fg(theme.muted));
         }
     }
+    // What a key just did ("image copied", "saved to …") is said here too, above the keys.
+    toast::render(app, frame, area);
     dialog::render(app, frame, area);
 }
 
