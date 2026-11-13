@@ -403,6 +403,24 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   dropped. `App.index` (an `Arc<NoteIndex>`) is one event behind `App.notes`; read notes through
   `index.snapshot()` when positions matter. Parse, resolve and search only on that thread.
   `npm run test:tui:perf` prints its figures on 5 000 generated notes.
+- Sync safety rules added after the review of the sync phase (each has a test; keep them):
+  - **The cursor belongs to one server.** `Engine::bind` calls `Store::bind_sync_server` before
+    every push and pull (`sync_state` key `sync_server`). On another server the cursor goes back
+    to 0 and deletions still queued are taken off the queue; nothing is deleted or overwritten
+    on either server, and queued edits go up under the conflict-copy rule. The desktop has no
+    such key and keeps its old cursor when its server changes.
+  - **A dev run is its own world.** Under `IS_DEV=true` the settings and token files are
+    `settings-dev.json` and `api-token-dev` (beside `twozero-dev.db` / `blobs-dev`), and the
+    production server is never used: resolution skips it, settings refuse it, and the HTTP
+    client refuses the host (`Policy::NoProduction`). Any other server keeps the order above.
+  - **A synced row must be whole.** `wire.rs` requires `id`, `content`, `createdAt`, `updatedAt`
+    and `isDeleted` (files: all but `isPinned` / `thumbnailUrl`); an answer without one fails to
+    decode, stores nothing and leaves the cursor. Do not put `#[serde(default)]` back on them.
+  - **Test connection** sends the token only to the server in use; an address that is only
+    typed is asked without it (the desktop sends it).
+  - **The open note vanishing with unsaved text** becomes a "(conflict copy …)"
+    (`StoreRequest::KeepCopy`, `App::set_notes`). A command that deletes the open note must
+    close it first, or its text is kept as a copy too.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

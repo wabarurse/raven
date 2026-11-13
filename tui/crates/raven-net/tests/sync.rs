@@ -589,3 +589,275 @@ fn a_server_off_loopback_is_refused_before_a_socket_opens() {
     assert_eq!(count_pending(&store).expect("counts"), 1);
     assert_eq!(status.status(), Status::Error);
 }
+
+// ---------------------------------------------------------------------------------------
+// the sync review's follow-ups: a first sync, and a device pointed at another server
+// ---------------------------------------------------------------------------------------
+
+/// Five notes, one trashed note and one attachment, all named after `prefix`.
+fn populate(api: &FakeApi, prefix: &str) {
+    for i in 0..5 {
+        api.seed(remote_note(
+            &format!("{prefix}-{i}"),
+            &format!("{prefix} {i}"),
+            &format!("body {i}"),
+            PULLED,
+        ));
+    }
+    let mut gone = remote_note(&format!("{prefix}-gone"), &format!("{prefix} gone"), "trashed", PULLED);
+    gone["isDeleted"] = json!(true);
+    api.seed(gone);
+    api.seed_file(&format!("{prefix}-file"), "a.png", "image/png", b"\x89PNG bytes", PULLED);
+}
+
+/// Every note the server holds, as it would have to be restored.
+fn held(api: &FakeApi) -> Vec<Value> {
+    let mut notes: Vec<Value> = api.notes().into_iter().map(|note| note.wire).collect();
+    notes.sort_by_key(|note| note["id"].as_str().unwrap_or_default().to_owned());
+    notes
+}
+
+/// The requests that could change something on the server.
+fn writes(api: &FakeApi) -> Vec<String> {
+    api.calls()
+        .into_iter()
+        .filter(|call| call.method != "GET")
+        .map(|call| format!("{} {}", call.method, call.url))
+        .collect()
+}
+
+#[test]
+fn the_first_sync_of_an_empty_device_pulls_everything_and_writes_nothing() {
+    let api = FakeApi::start();
+    populate(&api, "srv");
+    let (before, revision) = (held(&api), api.revision());
+
+    let mut device = Device::new(&api);
+    for _ in 0..3 {
+        device.sync_now().expect("syncs");
+    }
+
+    assert_eq!(writes(&api), [] as [&str; 0], "an empty device sent a push, an upload or a delete");
+    assert_eq!(held(&api), before, "a note on the server changed");
+    assert_eq!(api.revision(), revision, "the server's revision moved");
+    assert_eq!(device.titles(), ["srv 0", "srv 1", "srv 2", "srv 3", "srv 4"]);
+    for i in 0..5 {
+        assert_eq!(device.content(&format!("srv-{i}")), Some(format!("body {i}")));
+    }
+    assert_eq!(
+        device
+            .number("SELECT COUNT(*) FROM notes WHERE is_deleted = 1 AND dirty = 0 AND id = ?1", "srv-gone"),
+        1,
+        "the trashed note arrives as a clean tombstone"
+    );
+    assert_eq!(device.number("SELECT storage_cached FROM files WHERE id = ?1", "srv-file"), 1);
+    assert_eq!(device.pending(), 0);
+    assert_eq!(device.cursor(), Some(revision.to_string()));
+    // Once caught up, the device asks only for what is newer.
+    let pulls: Vec<String> = api.calls().into_iter().filter(is_pull).map(|call| call.url).collect();
+    assert!(pulls[0].ends_with("/api/sync/pull?cursor=0"), "{pulls:?}");
+    assert!(pulls[2].ends_with(&format!("/api/sync/pull?cursor={revision}")), "{pulls:?}");
+}
+
+/// A device that has been syncing with `old`: caught up, with a cursor ahead of anything a
+/// smaller server would report.
+fn device_synced_with(old: &FakeApi) -> Device {
+    populate(old, "old");
+    for i in 0..20 {
+        old.seed(remote_note(&format!("old-extra-{i}"), &format!("old extra {i}"), "x", PULLED));
+    }
+    let mut device = Device::new(old);
+    device.sync_now().expect("syncs");
+    assert_eq!(device.cursor(), Some(old.revision().to_string()));
+    device
+}
+
+#[test]
+fn a_device_pointed_at_another_server_pulls_everything_that_server_holds() {
+    let old = FakeApi::start();
+    let mut device = device_synced_with(&old);
+    let old_calls = old.calls().len();
+    let old_notes = held(&old);
+
+    // Another server with notes of its own and a lower revision than the device's cursor.
+    let new = FakeApi::start();
+    populate(&new, "new");
+    let (before, revision) = (held(&new), new.revision());
+    assert!(revision < old.revision());
+
+    device.engine.api().set_base(&new.url());
+    device.sync_now().expect("syncs");
+    device.sync_now().expect("syncs");
+
+    // Everything the new server holds is here.
+    for i in 0..5 {
+        assert_eq!(device.content(&format!("new-{i}")), Some(format!("body {i}")), "new-{i}");
+    }
+    assert_eq!(device.number("SELECT storage_cached FROM files WHERE id = ?1", "new-file"), 1);
+    assert_eq!(device.cursor(), Some(revision.to_string()));
+    // Nothing was written there: the notes synced with the old server stay on this device,
+    // untouched and not uploaded.
+    assert_eq!(writes(&new), [] as [&str; 0]);
+    assert_eq!(held(&new), before);
+    assert_eq!(device.content("old-3").as_deref(), Some("body 3"));
+    assert_eq!(device.number("SELECT COUNT(*) FROM notes WHERE id LIKE ?1 AND dirty = 0", "old-%"), 26);
+    assert_eq!(device.pending(), 0);
+    // And the old server heard nothing more.
+    assert_eq!(old.calls().len(), old_calls);
+    assert_eq!(held(&old), old_notes);
+
+    // Back on the old server the same holds the other way round.
+    device.engine.api().set_base(&old.url());
+    device.sync_now().expect("syncs");
+    assert_eq!(device.cursor(), Some(old.revision().to_string()));
+    assert_eq!(writes(&old), [] as [&str; 0]);
+    assert_eq!(held(&old), old_notes);
+    assert_eq!(device.content("new-0").as_deref(), Some("body 0"));
+}
+
+#[test]
+fn a_deletion_still_queued_for_the_old_server_is_not_sent_to_the_new_one() {
+    let old = FakeApi::start();
+    let mut device = device_synced_with(&old);
+    // Trashed here, and the server changes before the next sync.
+    device.store.delete_note("old-0").expect("deletes");
+    assert_eq!(device.pending(), 1);
+    let old_calls = old.calls().len();
+
+    // The new server holds a note with that id (a copy of the old server, say).
+    let new = FakeApi::start();
+    populate(&new, "new");
+    new.seed(remote_note("old-0", "old 0", "the new server's copy", "2026-09-16T04:00:00.000Z"));
+    let before = held(&new);
+
+    device.engine.api().set_base(&new.url());
+    device.sync_now().expect("syncs");
+    device.sync_now().expect("syncs");
+
+    assert_eq!(writes(&new), [] as [&str; 0], "a deletion made against another server was sent");
+    assert_eq!(held(&new), before);
+    assert!(!new.note("old-0").expect("still there").is_deleted());
+    // The note is back on the device, as the server it now syncs with holds it.
+    assert_eq!(device.content("old-0").as_deref(), Some("the new server's copy"));
+    assert_eq!(device.number("SELECT is_deleted FROM notes WHERE id = ?1", "old-0"), 0);
+    assert_eq!(device.pending(), 0);
+    // The old server never got the deletion either: nothing is sent to a server that was left.
+    assert_eq!(old.calls().len(), old_calls);
+    assert!(!old.note("old-0").expect("still there").is_deleted());
+}
+
+#[test]
+fn an_edit_still_queued_for_the_old_server_reaches_the_new_one_without_losing_text_there() {
+    let old = FakeApi::start();
+    let mut device = device_synced_with(&old);
+    device.edit("old-1", "edited before the server changed");
+    let written = device.create("written offline", "never uploaded");
+    let old_calls = old.calls().len();
+
+    // The new server has another text under the id of the edited note, and notes of its own.
+    let new = FakeApi::start();
+    populate(&new, "new");
+    new.seed(remote_note("old-1", "old 1", "the new server's text", "2026-09-16T04:00:00.000Z"));
+    let before = held(&new);
+
+    device.engine.api().set_base(&new.url());
+    device.sync_now().expect("syncs");
+    device.sync_now().expect("syncs");
+
+    // What was waiting on this device is on the new server…
+    assert_eq!(new.note(&written.id).expect("uploaded").content(), "never uploaded");
+    assert_eq!(new.note("old-1").expect("there").content(), "edited before the server changed");
+    // …and the text it took the place of is kept there as a conflict copy, as it is here.
+    let copies: Vec<_> =
+        new.notes().into_iter().filter(|note| note.title().contains("(conflict copy")).collect();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert_eq!(copies[0].content(), "the new server's text");
+    assert!(device.titles().iter().any(|title| title.starts_with("old 1 (conflict copy")));
+    // Every other note of the new server is as it was, and none is deleted.
+    let after = held(&new);
+    for note in before.iter().filter(|note| note["id"] != "old-1") {
+        assert!(after.contains(note), "{note} changed or vanished");
+    }
+    assert!(new.notes().iter().all(|note| !note.is_deleted() || note.id() == "new-gone"));
+    assert_eq!(old.calls().len(), old_calls);
+    assert_eq!(device.pending(), 0);
+}
+
+// ---------------------------------------------------------------------------------------
+// An answer that leaves a field out (review item 3)
+// ---------------------------------------------------------------------------------------
+
+/// What the TypeScript does with a pulled row without `content`, `createdAt` or `updatedAt`:
+/// the insert fails on NOT NULL, the batch with it, and the cursor stays. `id` and `isDeleted`
+/// are held to the same here: a tombstone read as a live note would bring a deleted note back.
+const REQUIRED: [&str; 5] = ["id", "content", "createdAt", "updatedAt", "isDeleted"];
+
+#[test]
+fn a_pulled_note_missing_a_required_field_fails_the_pull_and_stores_nothing() {
+    for field in REQUIRED {
+        let api = FakeApi::start();
+        api.seed(remote_note("kept", "Kept", "the whole text", PULLED));
+        let mut device = Device::new(&api);
+        device.sync_now().expect("syncs");
+        let cursor = device.cursor();
+
+        // The next delta: the same note and a new one, each without the field.
+        let mut rows = vec![
+            remote_note("kept", "Kept", "a newer text", "2026-09-16T04:00:00.000Z"),
+            remote_note("fresh", "Fresh", "new", "2026-09-16T04:00:00.000Z"),
+        ];
+        for row in &mut rows {
+            row.as_object_mut().expect("an object").remove(field);
+        }
+        api.script(move |call| {
+            is_pull(call).then(|| Reply::data(json!({ "cursor": "99", "notes": rows.clone(), "files": [] })))
+        });
+
+        assert!(device.pull().is_err(), "a note without `{field}` was accepted");
+        assert_eq!(device.status.status(), Status::Error, "without `{field}`");
+        assert_eq!(device.status.error_label(), Some("sync failed"));
+        assert_eq!(device.content("kept").as_deref(), Some("the whole text"), "without `{field}`");
+        assert_eq!(device.titles(), ["Kept"], "without `{field}`");
+        assert_eq!(device.number("SELECT COUNT(*) FROM notes WHERE ?1 = ?1", ""), 1, "without `{field}`");
+        assert_eq!(device.cursor(), cursor, "the cursor moved past a note that was not stored");
+        // Nothing was queued either: the text on the server cannot be emptied by this device.
+        assert_eq!(device.pending(), 0);
+        assert!(device.sync_now().is_err());
+        assert_eq!(writes(&api), [] as [&str; 0], "without `{field}`");
+
+        // A whole answer is taken as before.
+        api.clear_script();
+        device.sync_now().expect("syncs");
+        assert_eq!(device.status.status(), Status::Idle);
+        assert_eq!(device.content("kept").as_deref(), Some("the whole text"));
+    }
+}
+
+#[test]
+fn a_push_answer_missing_a_required_field_leaves_the_edit_queued_and_the_text_whole() {
+    for field in REQUIRED {
+        let api = FakeApi::start();
+        let mut device = Device::new(&api);
+        let note = device.create("Mine", "typed here");
+        api.script(move |call| {
+            is_push(call).then(|| {
+                let mut rows = pushed_notes(call);
+                for row in &mut rows {
+                    row.as_object_mut().expect("an object").remove(field);
+                }
+                Reply::data(json!({ "applied": { "notes": 1, "files": 0 }, "notes": rows }))
+            })
+        });
+
+        assert!(device.push().is_err(), "an answer without `{field}` was accepted");
+        assert_eq!(device.status.status(), Status::Error, "without `{field}`");
+        assert_eq!(device.content(&note.id).as_deref(), Some("typed here"), "without `{field}`");
+        assert_eq!(device.titles(), ["Mine"], "no conflict copy of a text that never changed");
+        assert_eq!(device.pending(), 1, "the edit is still queued");
+
+        api.clear_script();
+        device.sync_now().expect("syncs");
+        assert_eq!(device.pending(), 0);
+        assert_eq!(api.note(&note.id).expect("uploaded").content(), "typed here");
+    }
+}

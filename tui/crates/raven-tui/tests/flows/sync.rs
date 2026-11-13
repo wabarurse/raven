@@ -3,7 +3,7 @@
 //! on the pill for one now, and what another device wrote arriving in the list. The engine's
 //! own cases (`sync.test.ts`) are in `raven-net/tests/sync.rs`; these drive it through the app.
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyModifiers};
 use raven_testkit::FakeApi;
 use serde_json::json;
 
@@ -172,6 +172,71 @@ fn a_note_deleted_on_another_device_leaves_the_list() {
     assert_eq!(harness.titles(), ["keep"]);
     assert!(!harness.screen().contains("drop"));
     assert_eq!(dirty(&harness), 0);
+}
+
+/// Review item 6. The text typed since the last autosave (up to 800 ms of it) is in no store
+/// when the note's deletion arrives; it is kept the way the engine keeps an edit that lost to a
+/// deletion: as a "(conflict copy …)", an ordinary new note.
+#[test]
+fn text_typed_into_a_note_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
+    let api = FakeApi::start();
+    let mut harness = Harness::with_notes(100, 30, &[("keep", "a"), ("plan", "milk")]);
+    harness.connect(&Env::pinned(&api));
+    let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
+    harness.open("plan");
+    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+
+    // Another device deletes the note; this one types into it 300 ms before the pull.
+    let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
+    tombstone["isDeleted"] = json!(true);
+    api.seed(tombstone);
+    harness.advance(29_700);
+    harness.type_text(" and eggs");
+    assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the autosave has not run yet");
+    harness.advance(300);
+
+    // The deleted note is gone from the list; what was typed is not.
+    let titles = harness.titles();
+    assert!(!titles.contains(&"plan".to_owned()), "{titles:?}");
+    let copy = titles.iter().find(|title| title.starts_with("plan (conflict copy ")).cloned();
+    let copy = copy.unwrap_or_else(|| panic!("the typed text was dropped: {titles:?}"));
+    assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs"));
+    // It is the note that is open now, with a sentence saying why, and typing carries on in it.
+    assert_eq!(harness.text(), "milk and eggs");
+    assert!(harness.screen().contains("deleted on another device"), "{}", harness.screen());
+    harness.type_text("!");
+    harness.advance(800);
+    assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs!"));
+
+    // The copy is uploaded as a new note; the deletion stands and nothing else changed.
+    harness.advance(30_000);
+    assert_eq!(server_titles(&api), ["keep".to_owned(), copy.clone()]);
+    assert!(api.note(plan.id()).expect("still held").is_deleted());
+    assert_eq!(
+        api.notes().iter().find(|note| note.title() == copy).expect("uploaded").content(),
+        "milk and eggs!"
+    );
+    assert_eq!(dirty(&harness), 0);
+    assert_eq!(harness.titles().len(), 2, "one copy, not one per snapshot");
+}
+
+/// A note that is open with nothing unsaved in it closes as before, and leaves no copy.
+#[test]
+fn an_open_note_with_nothing_unsaved_closes_without_a_copy_when_it_is_deleted_elsewhere() {
+    let api = FakeApi::start();
+    let mut harness = Harness::with_notes(100, 30, &[("keep", "a"), ("plan", "milk")]);
+    harness.connect(&Env::pinned(&api));
+    let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
+    harness.open("plan");
+    let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
+    tombstone["isDeleted"] = json!(true);
+    api.seed(tombstone);
+
+    harness.key(KeyCode::F(5));
+    assert_eq!(harness.titles(), ["keep"]);
+    assert!(harness.screen().contains("no file is open"), "{}", harness.screen());
+    assert_eq!(dirty(&harness), 0);
+    assert_eq!(server_titles(&api), ["keep"]);
 }
 
 #[test]

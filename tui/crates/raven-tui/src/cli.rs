@@ -10,7 +10,8 @@ use raven_core::ident::APP_NAME;
     about = "raven notes in a terminal",
     after_help = "Environment:\n  \
         RAVEN_USER_DATA_DIR   keep the database, blobs and settings in this directory\n  \
-        IS_DEV=true           use the dev database (twozero-dev.db) and the local server\n  \
+        IS_DEV=true           use the dev database, settings and token (twozero-dev.db, …-dev)\n                        \
+        and the local server; never the production one\n  \
         RAVEN_TEST_API_URL    pin the server to a loopback address (self-test, headless runs)\n  \
         RAVEN_HEADLESS=1      never take over the terminal; only --self-test runs"
 )]

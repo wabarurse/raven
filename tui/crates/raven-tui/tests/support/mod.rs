@@ -33,6 +33,8 @@ pub struct Env {
     pub api_url: Option<String>,
     /// `RAVEN_API_TOKEN`.
     pub api_token: Option<String>,
+    /// `IS_DEV=true`. (The harness keeps its file names; the pty suite checks the dev ones.)
+    pub is_dev: bool,
 }
 
 impl Env {
@@ -222,13 +224,14 @@ impl Harness {
     pub fn connect(&mut self, env: &Env) {
         let saved = self.saved_settings();
         let resolve = |saved: Option<&str>| {
-            resolve_api_url(env.test_api_url.as_deref(), saved, env.api_url.as_deref(), false)
+            resolve_api_url(env.test_api_url.as_deref(), saved, env.api_url.as_deref(), env.is_dev)
         };
         let found = token::resolve(env.api_token.as_deref(), &self.token_store()).expect("the token is read");
         let setup = Setup {
             server: resolve(saved.get_str(setting_keys::SERVER)),
             default_server: resolve(None),
             pinned: env.test_api_url.is_some(),
+            dev: env.is_dev,
             token: found.value.clone(),
             token_from_env: found.from_env,
             wall_base: WALL_BASE,

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use reqwest::{Method, RequestBuilder};
 use url::Url;
 
-use crate::server::is_loopback_url;
+use crate::server::{is_loopback_url, is_production_url};
 
 /// What the client may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,9 @@ pub enum Policy {
     Open,
     /// Loopback only; anything else is refused and recorded.
     LoopbackOnly,
+    /// Any server but production; a request to it is refused and recorded. A dev run
+    /// (`IS_DEV=true`) uses this: its notes are dev and test notes.
+    NoProduction,
 }
 
 impl Policy {
@@ -27,12 +30,29 @@ impl Policy {
         let forced = std::env::var("RAVEN_TUI_LOOPBACK_ONLY").is_ok_and(|value| value == "1");
         if forced || cfg!(test) { Self::LoopbackOnly } else { Self::Open }
     }
+
+    /// The policy of a dev run: what was open stops short of production.
+    #[must_use]
+    pub fn for_dev(self, is_dev: bool) -> Self {
+        if is_dev && self == Self::Open { Self::NoProduction } else { self }
+    }
+
+    /// Whether a request to `url` may be sent.
+    fn allows(self, url: &str) -> bool {
+        match self {
+            Self::Open => true,
+            Self::LoopbackOnly => is_loopback_url(url),
+            Self::NoProduction => !is_production_url(url),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetError {
     #[error("blocked a request to {0}: this run may only reach loopback")]
     NotLoopback(String),
+    #[error("blocked a request to {0}: a dev run (IS_DEV) never reaches the production server")]
+    Production(String),
     #[error("invalid url: {0}")]
     BadUrl(String),
     #[error("{0}")]
@@ -60,18 +80,22 @@ impl HttpClient {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let record = Arc::new(Record::default());
         let mut builder = reqwest::Client::builder();
-        if policy == Policy::LoopbackOnly {
-            // A loopback server must not be able to bounce the request elsewhere, and a system
-            // proxy must not carry it off the machine.
+        if policy != Policy::Open {
+            // A server that may be reached must not be able to bounce the request to one that
+            // may not.
             let seen = Arc::clone(&record);
-            builder = builder.no_proxy().redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if is_loopback_url(attempt.url().as_str()) {
+            builder = builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if policy.allows(attempt.url().as_str()) {
                     attempt.follow()
                 } else {
                     seen.blocked.lock().expect("record lock").push(attempt.url().to_string());
                     attempt.stop()
                 }
             }));
+        }
+        if policy == Policy::LoopbackOnly {
+            // A system proxy must not carry the request off the machine.
+            builder = builder.no_proxy();
         }
         Ok(Self { inner: builder.build()?, policy, record })
     }
@@ -83,9 +107,13 @@ impl HttpClient {
     /// Starts a request. Nothing is sent until the caller awaits `send()`.
     pub fn request(&self, method: Method, url: &str) -> Result<RequestBuilder, NetError> {
         let parsed = Url::parse(url).map_err(|_| NetError::BadUrl(url.to_owned()))?;
-        if self.policy == Policy::LoopbackOnly && !is_loopback_url(parsed.as_str()) {
+        if !self.policy.allows(parsed.as_str()) {
             self.record.blocked.lock().expect("record lock").push(url.to_owned());
-            return Err(NetError::NotLoopback(url.to_owned()));
+            return Err(if self.policy == Policy::NoProduction {
+                NetError::Production(url.to_owned())
+            } else {
+                NetError::NotLoopback(url.to_owned())
+            });
         }
         self.record.sent.fetch_add(1, Ordering::Relaxed);
         Ok(self.inner.request(method, parsed))
@@ -148,6 +176,27 @@ mod tests {
         assert_eq!(client.blocked().len(), 4);
         assert_eq!(client.requests(), 0);
         assert!(matches!(client.request(Method::GET, "nonsense"), Err(NetError::BadUrl(_))));
+    }
+
+    #[test]
+    fn a_dev_run_is_refused_the_production_server_before_any_socket() {
+        assert_eq!(Policy::Open.for_dev(true), Policy::NoProduction);
+        assert_eq!(Policy::Open.for_dev(false), Policy::Open);
+        assert_eq!(Policy::LoopbackOnly.for_dev(true), Policy::LoopbackOnly, "the test guard stays on");
+        let client = HttpClient::new(Policy::NoProduction).expect("client");
+        let push = format!("{PROD_API_URL}/api/sync/push");
+        for url in [PROD_API_URL, push.as_str()] {
+            let error = client.request(Method::POST, url).expect_err("refused");
+            assert!(matches!(error, NetError::Production(_)), "{url}: {error}");
+        }
+        assert_eq!(client.blocked(), [PROD_API_URL, push.as_str()]);
+        assert_eq!(client.requests(), 0);
+        // Any other server is the dev run's to reach (nothing is sent until `send()`).
+        assert!(client.request(Method::GET, "http://10.0.0.2:8080/health").is_ok());
+        // A redirect is followed or not by the same rule (no request is made to try it: a
+        // broken guard must not be what sends this test to production).
+        assert!(!Policy::NoProduction.allows(&push) && Policy::NoProduction.allows("https://example.com/"));
+        assert!(!Policy::LoopbackOnly.allows("https://example.com/") && Policy::Open.allows(&push));
     }
 
     #[test]

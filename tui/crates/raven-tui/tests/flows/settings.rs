@@ -97,6 +97,64 @@ fn a_saved_server_is_kept_in_settings_and_the_next_run_goes_to_it() {
     assert_eq!(harness.blocked(), [] as [&str; 0]);
 }
 
+fn remote(id: &str, title: &str) -> serde_json::Value {
+    let at = "2026-09-15T04:00:00.000Z";
+    serde_json::json!({
+        "id": id, "title": title, "content": format!("text of {title}"),
+        "isPinned": false, "isDeleted": false, "createdAt": at, "updatedAt": at,
+    })
+}
+
+/// The review's finding: the cursor counted on the old server made the new one look empty.
+#[test]
+fn a_server_changed_in_settings_brings_in_the_notes_it_already_holds() {
+    // The server in use has seen more revisions than the one the device moves to.
+    let first = FakeApi::start();
+    for i in 0..12 {
+        first.seed(remote(&format!("first-{i}"), &format!("first {i:02}")));
+    }
+    let second = FakeApi::start();
+    second.seed(remote("second-a", "second 01"));
+    second.seed(remote("second-b", "second 02"));
+    let mut harness = Harness::new(100, 30);
+    harness.connect(&Env::server(&first));
+    assert_eq!(harness.titles().len(), 12);
+
+    harness.key(KeyCode::F(2));
+    harness.paste(&second.url());
+    harness.key(KeyCode::Enter);
+    assert_eq!(harness.pill(), "synced · just now");
+    harness.key(KeyCode::Esc);
+
+    let titles = harness.titles();
+    assert_eq!(titles.len(), 14, "{titles:?}");
+    for title in ["second 01", "second 02", "first 00", "first 11"] {
+        assert!(titles.iter().any(|listed| listed == title), "{title} is not listed: {titles:?}");
+        assert!(harness.screen().contains(title), "{}", harness.screen());
+    }
+    // Nothing was written to either server: the first one's notes stay on this device only.
+    for api in [&first, &second] {
+        let writes = api.calls().iter().filter(|call| call.method != "GET").count();
+        assert_eq!(writes, 0, "{}", api.url());
+    }
+    assert_eq!(second.notes().len(), 2);
+
+    // The same after a restart on the saved server, and back on the first one.
+    let mut harness = harness.relaunch();
+    harness.connect(&Env::server(&first));
+    assert_eq!(harness.titles().len(), 14);
+    second.seed(remote("second-c", "written later on the second server"));
+    harness.key(KeyCode::F(5));
+    assert_eq!(harness.titles().len(), 15);
+    harness.key(KeyCode::F(2));
+    focus(&mut harness, Item::UseDefault);
+    harness.key(KeyCode::Enter);
+    first.seed(remote("first-late", "written later on the first server"));
+    harness.key(KeyCode::F(5));
+    assert!(harness.titles().iter().any(|title| title == "written later on the first server"));
+    assert_eq!(first.calls().iter().filter(|call| call.method != "GET").count(), 0);
+}
+
 #[test]
 fn an_address_that_is_not_one_is_refused_with_a_sentence_and_nothing_is_saved() {
     let api = FakeApi::start();
@@ -123,6 +181,45 @@ fn an_address_that_is_not_one_is_refused_with_a_sentence_and_nothing_is_saved() 
         assert_eq!(harness.app.settings.server_field(), "");
     }
     assert_eq!(pulls(&api), 1);
+}
+
+/// `make tui` opens the dev database: no address typed or saved may send it to production.
+/// (Nothing here could reach it anyway: the loopback guard is on and records an attempt.)
+#[test]
+fn a_dev_run_cannot_be_pointed_at_the_production_server() {
+    use raven_net::PROD_API_URL;
+    use raven_tui::screens::settings::NOT_IN_DEV;
+
+    // Typed in settings: refused with a sentence, by "save" and by "test connection". (Saved
+    // or in RAVEN_API_URL it resolves to the local backend: `server.rs` and the pty suite.)
+    let api = FakeApi::start();
+    let mut harness = Harness::new(100, 30);
+    harness.connect(&Env { api_url: Some(api.url()), is_dev: true, ..Env::default() });
+    harness.key(KeyCode::F(2));
+    let sent = harness.sync_sent.len();
+    for (typed, press) in [
+        (PROD_API_URL.to_owned(), Item::SaveServer),
+        (format!("{}/api", PROD_API_URL.replace("https://", "http://")), Item::Server),
+        (PROD_API_URL.to_owned(), Item::Test),
+    ] {
+        focus(&mut harness, Item::Server);
+        harness.paste(&typed);
+        focus(&mut harness, press);
+        harness.key(KeyCode::Enter);
+        assert!(harness.flat().contains(NOT_IN_DEV), "{typed} {press:?}: {}", harness.screen());
+        assert!(harness.screen().contains(&format!("now using {}", api.url())));
+    }
+    assert_eq!(harness.saved_settings().get_str(keys::SERVER), None);
+    assert_eq!(harness.sync_sent.len(), sent, "nothing was asked of the sync worker");
+    assert_eq!(harness.blocked(), [] as [&str; 0], "and nothing was tried");
+
+    // Any other server is the dev run's to choose.
+    let other = FakeApi::start();
+    focus(&mut harness, Item::Server);
+    harness.paste(&other.url());
+    harness.key(KeyCode::Enter);
+    assert_eq!(harness.saved_settings().get_str(keys::SERVER), Some(other.url().as_str()));
+    assert_eq!(pulls(&other), 1);
 }
 
 #[test]

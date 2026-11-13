@@ -1,6 +1,9 @@
 //! Which server the app talks to — the order of `shared/ui/src/lib/apiUrl.ts`, with the saved
 //! setting in front: `twozero.server` → `RAVEN_API_URL` → the local backend when `IS_DEV=true`
 //! → production. The two constants are copies; the drift test below reads the TypeScript.
+//!
+//! A dev run (`IS_DEV=true`) holds dev and test notes: it never resolves to the production
+//! server, wherever the address came from, and its HTTP client refuses that host (`guard.rs`).
 
 use url::Url;
 
@@ -19,6 +22,15 @@ pub fn is_loopback_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| is_loopback(&url))
 }
 
+/// True for any address on the production server's host, whatever the scheme, port or path.
+pub fn is_production_url(url: &str) -> bool {
+    let host = |url: &str| {
+        let url = Url::parse(url.trim()).ok()?;
+        Some(url.host_str()?.trim_end_matches('.').to_ascii_lowercase())
+    };
+    host(url).is_some_and(|found| Some(found) == host(PROD_API_URL))
+}
+
 /// A loopback origin, or the local backend when `requested` is anything else. A copy of
 /// `loopback_origin` in `desktop/src-tauri/src/lib.rs`: a test run can be pointed at a fake API
 /// on this machine and nowhere else.
@@ -30,7 +42,8 @@ pub fn loopback_origin(requested: &str) -> String {
 }
 
 /// First match wins. `test_api_url` (`RAVEN_TEST_API_URL`) pins a headless or self-test run to
-/// loopback before anything else is considered.
+/// loopback before anything else is considered. Under `is_dev` the production server is not a
+/// match: a dev run that was given it, saved or in `RAVEN_API_URL`, uses the local backend.
 pub fn resolve_api_url(
     test_api_url: Option<&str>,
     saved: Option<&str>,
@@ -44,6 +57,7 @@ pub fn resolve_api_url(
     }
     given(saved)
         .or_else(|| given(env_api_url))
+        .filter(|url| !(is_dev && is_production_url(url)))
         .unwrap_or_else(|| (if is_dev { LOCAL_API_URL } else { PROD_API_URL }).to_owned())
 }
 
@@ -107,5 +121,31 @@ mod tests {
             "http://127.0.0.1:4321"
         );
         assert_eq!(resolve_api_url(Some(PROD_API_URL), Some(PROD_API_URL), None, false), LOCAL_API_URL);
+    }
+
+    #[test]
+    fn a_dev_run_never_resolves_to_the_production_server() {
+        let spellings = [
+            PROD_API_URL.to_owned(),
+            format!("{PROD_API_URL}/api"),
+            PROD_API_URL.replace("https://", "http://"),
+            PROD_API_URL.to_uppercase().replace("HTTPS", "https"),
+            format!("{PROD_API_URL}.:8443"),
+        ];
+        for url in &spellings {
+            assert!(is_production_url(url), "{url}");
+            assert_eq!(resolve_api_url(None, Some(url), None, true), LOCAL_API_URL, "saved {url}");
+            assert_eq!(resolve_api_url(None, None, Some(url), true), LOCAL_API_URL, "RAVEN_API_URL {url}");
+            // The address after the refused one is not production either.
+            assert_eq!(resolve_api_url(None, Some(url), Some(PROD_API_URL), true), LOCAL_API_URL);
+        }
+        // A normal run is the one that syncs with it; a dev run keeps any other server it was given.
+        assert_eq!(resolve_api_url(None, Some(PROD_API_URL), None, false), PROD_API_URL);
+        assert_eq!(resolve_api_url(None, Some("https://notes.example"), None, true), "https://notes.example");
+        for url in
+            ["https://notes.example", LOCAL_API_URL, "https://example.com/twozero-api.wq0x2e82a.com", ""]
+        {
+            assert!(!is_production_url(url), "{url}");
+        }
     }
 }

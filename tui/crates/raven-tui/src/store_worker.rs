@@ -23,6 +23,15 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
             Ok(note) => vec![StoreEvent::Created(note), snapshot(store)],
             Err(error) => vec![StoreEvent::Failed(format!("could not create a note: {error}"))],
         },
+        StoreRequest::KeepCopy { title, content } => {
+            // The title the sync engine gives a text that lost to a deletion (`push.ts`).
+            let title = format!("{title} (conflict copy {})", store.now_iso().replace([':', '.'], "-"));
+            let copy = NoteWrite { title: Some(title), ..NoteWrite::content(&*content) };
+            match store.create_note(&copy) {
+                Ok(note) => vec![StoreEvent::Kept(note), snapshot(store)],
+                Err(error) => vec![StoreEvent::Failed(format!("could not keep the unsaved text: {error}"))],
+            }
+        }
         StoreRequest::Save { id, content, seq } => {
             match store.update_note(&id, &NoteWrite::content(&*content)) {
                 Ok(Some(_)) => vec![StoreEvent::Saved { id, seq }, snapshot(store)],

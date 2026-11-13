@@ -171,6 +171,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         server: resolve(settings.get_str(keys::SERVER)),
         default_server: resolve(None),
         pinned: net.test_api_url.is_some(),
+        dev: config.data.is_dev(),
         token: api_token.value.clone(),
         token_from_env: api_token.from_env,
         wall_base: wall_millis().saturating_sub(config.started.elapsed().as_millis() as u64),
@@ -185,7 +186,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         sync_worker::Launch {
             db_path: config.data.db_path(),
             blobs_dir: config.data.blobs_dir(),
-            policy: net.policy,
+            policy: net.policy.for_dev(config.data.is_dev()),
             server: setup.server.clone(),
             token: api_token.value,
         },

@@ -100,3 +100,53 @@ fn the_self_test_fails_loudly_when_the_data_dir_cannot_be_used() {
     assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("FAIL") && stdout.ends_with("self-test FAILED\n"), "{stdout}");
 }
+
+/// What `make tui` resolves to. Without a pinned server the self-test names the server and
+/// the files it would use and contacts nothing, so the production address can be put in front
+/// of it here.
+#[test]
+fn a_dev_run_names_its_own_settings_and_token_and_never_the_production_server() {
+    use raven_net::{LOCAL_API_URL, PROD_API_URL};
+
+    let data = TempData::new();
+    let write = |name: &str, text: &str| std::fs::write(data.path().join(name), text).expect("written");
+    write("settings.json", &format!(r#"{{"twozero.server":"{PROD_API_URL}"}}"#));
+    write("api-token", "the-real-token\n");
+    let run = |env: &[(&str, &str)]| {
+        let output = self_test(data.path(), env);
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(output.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        assert!(!stdout.contains("the-real-token"), "{stdout}");
+        stdout
+    };
+
+    // A normal run: the saved server and the stored token.
+    let normal = run(&[]);
+    assert!(normal.contains(&format!("{PROD_API_URL} · not contacted")), "{normal}");
+    assert!(normal.contains("api-token\n") && normal.contains("settings.json\n"), "{normal}");
+
+    // A dev run on the same data dir: neither, and the local backend.
+    let dev = run(&[("IS_DEV", "true")]);
+    assert!(dev.contains(&format!("{LOCAL_API_URL} · not contacted")), "{dev}");
+    assert!(dev.contains("none stored") && dev.contains("settings-dev.json\n"), "{dev}");
+    assert!(dev.contains("twozero-dev.db") && dev.contains("blobs-dev"), "{dev}");
+    assert!(!dev.contains(PROD_API_URL), "{dev}");
+
+    // Given the production server by name, in RAVEN_API_URL or its own settings: still not.
+    write("settings-dev.json", &format!(r#"{{"twozero.server":"{PROD_API_URL}/"}}"#));
+    for env in [&[("IS_DEV", "true")][..], &[("IS_DEV", "true"), ("RAVEN_API_URL", PROD_API_URL)]] {
+        let dev = run(env);
+        assert!(dev.contains(&format!("{LOCAL_API_URL} · not contacted")), "{dev}");
+        assert!(!dev.contains(&format!("{PROD_API_URL} ·")), "{dev}");
+    }
+    // Another server saved by a dev run is the dev run's only.
+    write("settings-dev.json", r#"{"twozero.server":"https://dev.example.invalid"}"#);
+    write("api-token-dev", "the-dev-token\n");
+    let dev = run(&[("IS_DEV", "true")]);
+    assert!(dev.contains("https://dev.example.invalid · not contacted"), "{dev}");
+    assert!(dev.contains("api-token-dev\n") && !dev.contains("the-dev-token"), "{dev}");
+    let normal = run(&[]);
+    assert!(normal.contains(&format!("{PROD_API_URL} · not contacted")), "{normal}");
+    assert!(!normal.contains("dev.example.invalid") && !normal.contains("twozero-dev.db"), "{normal}");
+    assert!(!normal.contains("settings-dev.json") && !normal.contains("api-token-dev"), "{normal}");
+}

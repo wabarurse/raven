@@ -97,6 +97,8 @@ pub enum StoreRequest {
     Create,
     /// Write a note's text. `seq` comes back in the acknowledgement.
     Save { id: String, content: Arc<str>, seq: u64 },
+    /// Keep text whose note is gone as a new note, "`title` (conflict copy …)".
+    KeepCopy { title: String, content: Arc<str> },
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +106,8 @@ pub enum StoreEvent {
     /// The current list, after a load or any write.
     Notes(Arc<Vec<Note>>),
     Created(Note),
+    /// The note a [`StoreRequest::KeepCopy`] made.
+    Kept(Note),
     Saved {
         id: String,
         seq: u64,

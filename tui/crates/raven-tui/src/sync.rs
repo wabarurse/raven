@@ -25,6 +25,8 @@ pub struct Setup {
     pub default_server: String,
     /// `RAVEN_TEST_API_URL` pins the server; it cannot be changed in settings.
     pub pinned: bool,
+    /// `IS_DEV=true`: the dev database is open, so the production server cannot be chosen.
+    pub dev: bool,
     pub token: Secret,
     /// `RAVEN_API_TOKEN` supplied the token; it is not stored and cannot be changed in settings.
     pub token_from_env: bool,
@@ -43,6 +45,7 @@ pub struct SyncState {
     pub server: String,
     pub default_server: String,
     pub pinned: bool,
+    pub dev: bool,
     /// The token in use: the stored one, or the environment's.
     pub token: Secret,
     pub token_from_env: bool,
@@ -65,6 +68,7 @@ impl Default for SyncState {
             server: String::new(),
             default_server: String::new(),
             pinned: false,
+            dev: false,
             token: Secret::default(),
             token_from_env: false,
             pending_token: None,
@@ -94,6 +98,7 @@ impl SyncState {
         self.server = setup.server;
         self.default_server = setup.default_server;
         self.pinned = setup.pinned;
+        self.dev = setup.dev;
         self.token = setup.token;
         self.token_from_env = setup.token_from_env;
         self.wall_base = setup.wall_base;

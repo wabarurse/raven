@@ -3,9 +3,12 @@
 //! ```text
 //! twozero.db     (twozero-dev.db when IS_DEV=true)   notes, files, sync_state
 //! blobs/         (blobs-dev)                          attachment bytes
-//! settings.json                                       the twozero.* keys
-//! api-token      mode 0600                            the server's RAVEN_API_TOKEN
+//! settings.json  (settings-dev.json)                  the twozero.* keys, the saved server among them
+//! api-token      (api-token-dev)       mode 0600      the server's RAVEN_API_TOKEN
 //! ```
+//!
+//! A dev run (`make tui`) and a normal run share nothing: a server or a token saved in one is
+//! never read by the other, so the dev database cannot be synced with the other's server.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +21,7 @@ use crate::{Result, StoreError, io_error};
 pub struct RunEnv {
     /// `RAVEN_USER_DATA_DIR`: overrides the platform data dir. Every test sets it.
     pub user_data_dir: Option<PathBuf>,
-    /// `IS_DEV=true`: the dev database and blob dir, and the local server.
+    /// `IS_DEV=true`: the dev database, blob dir, settings and token, and the local server.
     pub is_dev: bool,
 }
 
@@ -77,12 +80,12 @@ impl DataDir {
     }
 
     pub fn settings_path(&self) -> PathBuf {
-        self.root.join("settings.json")
+        self.root.join(if self.is_dev { "settings-dev.json" } else { "settings.json" })
     }
 
     /// The owner-only file holding this device's API token (`token.rs`).
     pub fn api_token_path(&self) -> PathBuf {
-        self.root.join("api-token")
+        self.root.join(if self.is_dev { "api-token-dev" } else { "api-token" })
     }
 }
 
@@ -101,6 +104,22 @@ mod tests {
         let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env }).expect("resolves");
         assert_eq!(dev.db_path(), PathBuf::from("/tmp/x/twozero-dev.db"));
         assert_eq!(dev.blobs_dir(), PathBuf::from("/tmp/x/blobs-dev"));
+    }
+
+    /// The saved server and the token decide where the database is synced to.
+    #[test]
+    fn a_dev_run_and_a_normal_run_share_no_file() {
+        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), is_dev: false };
+        let normal = DataDir::resolve(&env).expect("resolves");
+        let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env }).expect("resolves");
+        assert_eq!(normal.api_token_path(), PathBuf::from("/tmp/x/api-token"));
+        assert_eq!(dev.settings_path(), PathBuf::from("/tmp/x/settings-dev.json"));
+        assert_eq!(dev.api_token_path(), PathBuf::from("/tmp/x/api-token-dev"));
+        let files =
+            |dir: &DataDir| [dir.db_path(), dir.blobs_dir(), dir.settings_path(), dir.api_token_path()];
+        for file in files(&dev) {
+            assert!(!files(&normal).contains(&file), "{} is shared", file.display());
+        }
     }
 
     #[test]

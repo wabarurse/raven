@@ -181,8 +181,17 @@ impl Engine {
         result
     }
 
+    /// Not in the TypeScript: the cursor and the queued deletions are tied to the server they
+    /// were made against (`Store::bind_sync_server`), so a device pointed at another server
+    /// pulls all of it and deletes nothing there. Runs before every push and every pull.
+    fn bind(&self, store: &mut Store) -> Result<()> {
+        store.bind_sync_server(&self.api.base())?;
+        Ok(())
+    }
+
     /// Uploads what this device changed. `Ok(false)` when there was nothing to send.
     pub async fn push(&self, store: &mut Store, observer: &mut dyn Observer) -> Result<bool> {
+        self.bind(store)?;
         let notes = dirty_notes(store)?;
         let files = dirty_files(store)?;
         if notes.is_empty() && files.is_empty() {
@@ -354,6 +363,7 @@ impl Engine {
         observer: &mut dyn Observer,
         before_batch: &mut dyn FnMut(&Store),
     ) -> Result<bool> {
+        self.bind(store)?;
         let cursor = store.sync_state(REVISION_CURSOR)?.unwrap_or_else(|| "0".to_owned());
         observer.set_status(Status::Pulling, None);
         let result = self.do_pull(store, observer, &cursor, before_batch).await;

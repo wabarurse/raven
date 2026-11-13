@@ -262,3 +262,84 @@ fn without_a_pinned_server_a_guarded_run_sends_nothing_at_all() {
     assert_eq!(internet_sockets(session.pid()), [] as [&str; 0], "the app holds no internet socket");
     quit(session);
 }
+
+/// `make tui` sets `IS_DEV=true`. A server and a token saved by a normal run are the owner's
+/// real ones: a dev run on the same data dir must not use them, nor leave its own for the next
+/// normal run. (Here both servers are fakes on this machine.)
+#[test]
+fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run_reads() {
+    use raven_store::token::{FileTokenStore, TokenStore as _};
+    use raven_store::{Secret, Settings};
+
+    let real = FakeApi::start();
+    real.require_token(Some(TOKEN));
+    let dev = FakeApi::start();
+    let data = TempData::new();
+    let mut settings = Settings::load(&data.path().join("settings.json")).expect("no settings yet");
+    settings.set("twozero.server", real.url().into());
+    settings.save().expect("the normal run's settings are written");
+    FileTokenStore::new(data.path().join("api-token"))
+        .save(&Secret::new(TOKEN))
+        .expect("the normal run's token is stored");
+
+    let dev_url = dev.url();
+    let mut session = start_with(&data, 100, 30, &[("IS_DEV", "true"), ("RAVEN_API_URL", &dev_url)]);
+    wait_for_pill(&session, "synced");
+    session.send("+");
+    session.wait_for_text("new note (1)");
+    session.send("a dev note");
+    dev.wait_for("the dev note on the dev server", |api| {
+        api.notes().iter().any(|note| note.content() == "a dev note")
+    });
+    // The saved server heard nothing, and the saved token went nowhere.
+    assert_eq!(real.calls().len(), 0, "{:?}", real.calls());
+    assert!(dev.calls().iter().all(|call| call.authorization.is_none()), "{:?}", dev.calls());
+
+    // Settings shows the dev run's own: the dev server, no token.
+    session.send(keys::F2);
+    let screen = session.wait_for_text("raven server");
+    assert!(screen.contains(&format!("now using {}", dev.url())), "{screen}");
+    assert!(screen.contains("no token stored on this device"), "{screen}");
+    // A server saved here is the dev run's.
+    let other = FakeApi::start();
+    session.send(&keys::paste(&other.url()));
+    session.send(keys::ENTER);
+    session.wait_for_text(&format!("now using {}", other.url()));
+    quit(session);
+    let saved = |name: &str| {
+        let settings = Settings::load(&data.path().join(name)).expect("the settings are read");
+        settings.get_str("twozero.server").map(str::to_owned)
+    };
+    assert_eq!(saved("settings-dev.json"), Some(other.url()));
+    assert_eq!(saved("settings.json"), Some(real.url()));
+    assert_eq!(real.calls().len(), 0, "{:?}", real.calls());
+
+    // The normal run that follows: its own server, with its token, and none of the dev notes.
+    let session = start_with(&data, 100, 30, &[("RAVEN_API_URL", &dev_url)]);
+    wait_for_pill(&session, "synced");
+    let screen = session.wait_for_text("no notes yet");
+    assert!(!screen.contains("new note (1)"), "{screen}");
+    let calls = real.api_calls();
+    let bearer = Some(format!("Bearer {TOKEN}"));
+    assert!(!calls.is_empty() && calls.iter().all(|call| call.authorization == bearer), "{calls:?}");
+    assert_eq!(real.notes().len(), 0, "no dev note reached it");
+    let sockets = internet_sockets(session.pid());
+    assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
+    quit(session);
+    let mut files: Vec<String> = std::fs::read_dir(data.path())
+        .expect("the data dir can be listed")
+        .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm"))
+        .collect();
+    files.sort();
+    let expected = [
+        "api-token",
+        "blobs",
+        "blobs-dev",
+        "settings-dev.json",
+        "settings.json",
+        "twozero-dev.db",
+        "twozero.db",
+    ];
+    assert_eq!(files, expected);
+}
