@@ -292,3 +292,41 @@ fn the_keyboard_walks_the_list_and_the_pages() {
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, EXPLORER);
 }
+
+/// Plan P7 → P9: in the graph's "everything" scope the handwritten notes are nodes and the
+/// authored links (`/api/links`) are edges, as `GraphPane.svelte` builds them; "notes only"
+/// leaves both out. A handwritten node opens its tab.
+#[test]
+fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
+    let api = FakeApi::start();
+    seed(&api);
+    let mut harness = launch(&api, &[("Linked note", "body"), ("Other", "[[Linked note]]")]);
+    let note_id =
+        harness.app.notes.iter().find(|note| note.title == "Linked note").expect("seeded").id.clone();
+    api.remote(|remote| {
+        remote.add_link(
+            json!({ "id": "l1", "entityAType": "hnote", "entityAId": "hn-a", "entityBType": "note",
+            "entityBId": note_id, "createdAt": "2026-09-05T00:00:00Z" }),
+        );
+    });
+    harness.alt('3');
+    assert!(calls(&api, "GET", "/api/links").len() == 1, "the links are asked for in everything");
+    let nodes = harness.graph_nodes();
+    assert!(
+        nodes.contains(&"Whiteboard".to_owned()) && nodes.contains(&"Linked note".to_owned()),
+        "{nodes:?}"
+    );
+    let model = &harness.app.graph.model.graph;
+    let (hnote, note) = ("hnote:hn-a".to_owned(), format!("note:{note_id}"));
+    let linked = model.links.iter().any(|link| {
+        (link.source == hnote && link.target == note) || (link.source == note && link.target == hnote)
+    });
+    assert!(linked, "the authored link is an edge: {:?}", model.links);
+
+    // A click on the handwritten node opens it.
+    let (column, row) = harness.graph_cell("Whiteboard");
+    harness.click(column, row);
+    assert_eq!(harness.active_tab().as_deref(), Some("Whiteboard"));
+    assert_eq!(harness.app.shell.view, View::Hnotes);
+    assert!(harness.blocked().is_empty());
+}

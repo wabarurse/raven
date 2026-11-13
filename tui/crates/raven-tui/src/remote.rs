@@ -22,6 +22,23 @@ pub fn focus_gained(app: &mut App) -> Vec<Command> {
 
 /// The end of every update.
 pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
+    // The graph's "everything" scope shows handwritten notes and authored links.
+    if crate::graph::is_shown(app)
+        && app.graph.settings.scope == raven_core::graph::Scope::All
+        && !app.quitting
+    {
+        let mut wanted = links::ensure_all(app);
+        if app.hnotes.error.is_none() {
+            wanted.extend(hnotes::ensure_list(app));
+        }
+        let at = commands.iter().position(|command| *command == Command::Quit).unwrap_or(commands.len());
+        commands.splice(at..at, wanted);
+    }
+    let files = std::sync::Arc::as_ptr(&app.attach.files) as *const () as usize;
+    if files != app.links.seen_files {
+        app.links.seen_files = files;
+        crate::graph::files_changed(app);
+    }
     hnotes::after_update(app, commands);
     connections::after_update(app, commands);
     links::after_update(app);

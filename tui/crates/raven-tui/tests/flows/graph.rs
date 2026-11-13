@@ -718,7 +718,8 @@ fn the_graph_fits_whatever_room_it_is_given() {
 }
 
 #[test]
-fn a_node_that_is_not_a_note_says_it_cannot_be_opened() {
+fn a_handwritten_node_opens_its_tab() {
+    // Phase 9: `app.openEntity('hnote', id)` — before it, this node said it could not be opened.
     let mut harness = Harness::with_notes(120, 40, &[("A", "[[hnote:page-1]] [[B]]"), ("B", "[[A]]")]);
     harness.alt('3');
     let nodes = harness.graph_nodes();
@@ -728,6 +729,6 @@ fn a_node_that_is_not_a_note_says_it_cannot_be_opened() {
     };
     let (column, row) = harness.graph_cell(&other);
     harness.click(column, row);
-    assert_eq!(harness.last_toast().as_deref(), Some(CANNOT_OPEN));
-    assert_eq!(harness.tabs(), ["graph"]);
+    assert_ne!(harness.last_toast().as_deref(), Some(CANNOT_OPEN));
+    assert_eq!(harness.app.shell.workspace.active.as_deref(), Some("hnote:page-1"));
 }

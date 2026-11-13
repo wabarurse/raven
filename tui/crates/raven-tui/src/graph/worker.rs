@@ -15,8 +15,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use raven_core::graph::{Graph, GraphEntity, GraphSettings, build_graph};
-use raven_core::knowledge::NoteIndex;
+use raven_core::graph::{EntityLink, Graph, GraphEntity, GraphSettings, build_graph};
+use raven_core::knowledge::{NoteFile, NoteIndex, note_attachment_references};
 
 use super::sim::Sim;
 use crate::event::Event;
@@ -36,7 +36,15 @@ const SLICE: Duration = Duration::from_millis(16);
 pub enum GraphRequest {
     /// Build the graph of this index under these settings and lay it out. Nodes that were
     /// there before keep their place. `reset` reheats a layout that did not change (recentre).
-    Load { generation: u64, index: Arc<NoteIndex>, settings: Box<GraphSettings>, reset: bool },
+    Load {
+        generation: u64,
+        index: Arc<NoteIndex>,
+        settings: Box<GraphSettings>,
+        reset: bool,
+        /// What the server and the file rows add (phase 9): handwritten notes, stored files and
+        /// authored links.
+        extra: Arc<Extra>,
+    },
     /// A node follows the pointer.
     Drag { node: u32, x: f32, y: f32 },
     /// The pointer let the node go.
@@ -126,21 +134,46 @@ pub struct Worker {
     published: bool,
 }
 
-/// The graph's inputs, as `GraphPane.svelte` gathers them: every note with its tags, and the
-/// references the index found. Handwritten notes, stored files and authored links join them
-/// with the phases that bring those lists (plan appendix C).
-fn build(index: &NoteIndex, settings: &GraphSettings) -> Graph {
-    let entities: Vec<GraphEntity> = index
-        .notes()
-        .enumerate()
-        .map(|(position, note)| GraphEntity {
-            kind: "note".to_owned(),
-            id: note.id.clone(),
-            label: note.title.clone(),
-            tags: Some(index.metadata_at(position).tags.clone()),
-        })
-        .collect();
-    build_graph(&entities, &[], &index.graph_references(), settings)
+/// What the graph gets besides the notes (phase 9): the stored files (id, name, the stable
+/// address a note embeds them by), the handwritten notes (id, label) and the authored links
+/// of `/api/links`. The desktop asks for the last two only in the "everything" scope.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Extra {
+    pub files: Vec<(String, String, String)>,
+    pub hnotes: Vec<(String, String)>,
+    pub links: Vec<EntityLink>,
+}
+
+/// The graph's inputs, as `GraphPane.svelte` gathers them: the stored files, every note with
+/// its tags, the handwritten notes; the authored links; the references the index found and the
+/// notes' attachment references (`noteAttachmentReferences`).
+fn build(index: &NoteIndex, settings: &GraphSettings, extra: &Extra) -> Graph {
+    let files = extra.files.iter().map(|(id, name, _)| GraphEntity {
+        kind: "file".to_owned(),
+        id: id.clone(),
+        label: name.clone(),
+        tags: None,
+    });
+    let notes = index.notes().enumerate().map(|(position, note)| GraphEntity {
+        kind: "note".to_owned(),
+        id: note.id.clone(),
+        label: note.title.clone(),
+        tags: Some(index.metadata_at(position).tags.clone()),
+    });
+    let hnotes = extra.hnotes.iter().map(|(id, label)| GraphEntity {
+        kind: "hnote".to_owned(),
+        id: id.clone(),
+        label: label.clone(),
+        tags: None,
+    });
+    let entities: Vec<GraphEntity> = files.chain(notes).chain(hnotes).collect();
+    let mut references = index.graph_references();
+    if !extra.files.is_empty() {
+        let files: Vec<NoteFile<'_>> =
+            extra.files.iter().map(|(id, _, url)| NoteFile { id: id.as_str(), url: url.as_str() }).collect();
+        references.extend(note_attachment_references(index.notes(), &files));
+    }
+    build_graph(&entities, &extra.links, &references, settings)
 }
 
 impl Worker {
@@ -170,10 +203,10 @@ impl Worker {
     /// Carries out one request.
     pub fn handle(&mut self, request: GraphRequest) -> Vec<GraphEvent> {
         match request {
-            GraphRequest::Load { generation, index, settings, reset } => {
+            GraphRequest::Load { generation, index, settings, reset, extra } => {
                 self.generation = generation;
                 self.paused = false;
-                let model = Model::new(build(&index, &settings));
+                let model = Model::new(build(&index, &settings, &extra));
                 let same = self.model.as_ref().is_some_and(|old| {
                     old.ends == model.ends
                         && old.graph.nodes.len() == model.graph.nodes.len()
@@ -387,7 +420,13 @@ mod tests {
     }
 
     fn load(generation: u64, index: &Arc<NoteIndex>, settings: GraphSettings) -> GraphRequest {
-        GraphRequest::Load { generation, index: index.clone(), settings: Box::new(settings), reset: false }
+        GraphRequest::Load {
+            generation,
+            index: index.clone(),
+            settings: Box::new(settings),
+            reset: false,
+            extra: Arc::default(),
+        }
     }
 
     #[test]
@@ -442,6 +481,7 @@ mod tests {
             index: index.clone(),
             settings: Box::new(GraphSettings { repel: 800.0, ..GraphSettings::default() }),
             reset: true,
+            extra: Arc::default(),
         };
         assert!(matches!(
             &worker.handle(reset)[..],
