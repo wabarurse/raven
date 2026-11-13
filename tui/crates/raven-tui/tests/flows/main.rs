@@ -12,6 +12,7 @@ mod api_token;
 mod event_loop;
 mod explorer;
 mod explorer_sections;
+mod export_pdf_newlines;
 mod knowledge_index;
 mod list_bullet_style;
 mod list_hanging_indent;

@@ -37,7 +37,8 @@ pub const QUEUED: &str = "waiting for another refine to finish…";
 pub const REFINED: &str = "refined";
 pub const EXPORT_LABEL: &str = "export pdf to: ";
 pub const EXPORT_HINT: &str = "enter save · esc cancel";
-pub const EXPORT_REPLACE_HINT: &str = "exists — enter replaces it · esc cancel";
+/// The label once a file is already at the path. It is at the left, where no toast covers it.
+pub const EXPORT_REPLACE_LABEL: &str = "exists — enter replaces: ";
 pub const EXPORTING: &str = "exporting pdf…";
 /// `.refine-review.is-warning p { color: #fbbf24 }`.
 const WARNING: (u8, u8, u8) = (0xfb, 0xbf, 0x24);
@@ -149,17 +150,16 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
 
     // The path prompt takes the row while it is open.
     if let Some(prompt) = app.export.prompt.as_ref().filter(|prompt| prompt.note_id == open.id) {
-        let hint = if prompt.exists.as_deref() == Some(prompt.path.trim()) {
-            EXPORT_REPLACE_HINT
-        } else {
-            EXPORT_HINT
-        };
+        let replacing = prompt.exists.as_deref() == Some(prompt.path.trim());
+        let label = if replacing { EXPORT_REPLACE_LABEL } else { EXPORT_LABEL };
+        let hint = EXPORT_HINT;
         let hint_cells = hint.width() + 2;
-        let show_hint = width > EXPORT_LABEL.width() + hint_cells + 12;
-        let field = width.saturating_sub(EXPORT_LABEL.width() + 2 + if show_hint { hint_cells } else { 0 });
-        let field_x = row.x + 1 + EXPORT_LABEL.width() as u16;
+        let show_hint = width > label.width() + hint_cells + 12;
+        let field = width.saturating_sub(label.width() + 2 + if show_hint { hint_cells } else { 0 });
+        let field_x = row.x + 1 + label.width() as u16;
         let buffer = frame.buffer_mut();
-        buffer.set_stringn(row.x + 1, row.y, EXPORT_LABEL, width - 1, quiet);
+        let label_style = if replacing { base.fg(theme.rgb(WARNING)) } else { quiet };
+        buffer.set_stringn(row.x + 1, row.y, label, width - 1, label_style);
         // The end of the path is what is being typed: keep it in view.
         let chars: Vec<char> = prompt.path.chars().collect();
         let mut from = chars.len();
@@ -177,8 +177,7 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
         buffer.set_stringn(field_x, row.y, &shown, field, style);
         if show_hint {
             let x = row.right() - hint_cells as u16;
-            let style = if hint == EXPORT_REPLACE_HINT { base.fg(theme.rgb(WARNING)) } else { quiet };
-            buffer.set_stringn(x, row.y, hint, hint_cells, style);
+            buffer.set_stringn(x, row.y, hint, hint_cells, quiet);
         }
         if app.focus == EXPORT_PROMPT {
             frame.set_cursor_position((field_x + cells as u16, row.y));

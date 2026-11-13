@@ -75,6 +75,10 @@ impl Session {
         command.env("RAVEN_USER_DATA_DIR", data.path());
         command.env("RAVEN_TUI_LOOPBACK_ONLY", "1");
         command.env("RAVEN_TUI_CLIPBOARD", "osc52");
+        // No test prints with the desktop app installed on this machine or starts a browser,
+        // unless it names a binary or an opener itself.
+        command.env("RAVEN_DESKTOP_BIN", "none");
+        command.env("RAVEN_TUI_OPENER", "none");
         for (key, value) in env {
             command.env(key, value);
         }

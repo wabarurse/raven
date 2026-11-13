@@ -250,13 +250,13 @@ fn open_in_browser(opener: &Opener, path: &Path) -> bool {
 pub fn export(printer: &Printer, request: ExportRequest) -> ExportEvent {
     let typed = printer.resolve(&request.path);
     if request.path.trim().ends_with('/') || typed.is_dir() {
-        return ExportEvent::Failed(format!("{} is a folder", typed.display()));
+        return ExportEvent::Failed(format!("that is a folder: {}", typed.display()));
     }
     let binary = printer.desktop_binary();
     // Without a printer the page itself is what gets written, under its own extension.
     let target = if binary.is_some() { typed } else { typed.with_extension("html") };
     if target.is_dir() {
-        return ExportEvent::Failed(format!("{} is a folder", target.display()));
+        return ExportEvent::Failed(format!("that is a folder: {}", target.display()));
     }
     if target.exists() && !request.replace {
         return ExportEvent::Exists { request, path: target };
@@ -264,7 +264,7 @@ pub fn export(printer: &Printer, request: ExportRequest) -> ExportEvent {
     if let Some(parent) = target.parent().filter(|parent| !parent.as_os_str().is_empty())
         && !parent.is_dir()
     {
-        return ExportEvent::Failed(format!("{} is not a folder", parent.display()));
+        return ExportEvent::Failed(format!("no such folder: {}", parent.display()));
     }
     let html = build_note_html(&request.id, &request.title, &request.content, &request.index.0);
     match binary {
@@ -277,7 +277,7 @@ pub fn export(printer: &Printer, request: ExportRequest) -> ExportEvent {
                 let opened = open_in_browser(&printer.opener, &target);
                 ExportEvent::Html { path: target, opened }
             }
-            Err(error) => ExportEvent::Failed(format!("{}: {error}", target.display())),
+            Err(error) => ExportEvent::Failed(format!("{error}: {}", target.display())),
         },
     }
 }
