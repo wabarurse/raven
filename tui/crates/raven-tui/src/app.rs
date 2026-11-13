@@ -61,8 +61,6 @@ pub struct App {
     /// The quick switcher's notes for the last query asked ([`App::ask_quick_switch`]), as
     /// positions in the answer's index.
     pub quick_switch: Asked<Vec<usize>>,
-    /// Backlinks of the open note (K9), from `index.backlinks(id)`; `None` while no note is open.
-    pub backlinks: Option<usize>,
     pub focus: ScreenId,
     /// A message for the status bar (a failed save).
     pub notice: Option<String>,
@@ -166,7 +164,6 @@ impl App {
             index_generation: 0,
             search: Asked::default(),
             quick_switch: Asked::default(),
-            backlinks: None,
             focus: EXPLORER,
             notice: None,
             fatal: None,
@@ -317,7 +314,6 @@ impl App {
                         commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
                         self.orphan = closed;
                     }
-                    self.backlinks = None;
                     if self.focus == NOTE
                         || self.focus == screens::FIND
                         || self.focus == screens::title::TITLE
@@ -357,7 +353,8 @@ impl App {
             IndexEvent::Indexed { generation, index, .. } => {
                 if generation == self.index_generation {
                     self.index = index;
-                    shown = self.index_changed();
+                    // An open note reads it: its links (K1) and its backlink count (K9).
+                    shown = self.note.is_some();
                 }
             }
             IndexEvent::Found { generation, index, hits } => {
@@ -374,16 +371,6 @@ impl App {
             self.nothing_changed();
         }
         Vec::new()
-    }
-
-    /// The index or the open note changed: what the note pane reads from the index follows
-    /// (K9, the status bar's backlink count). Says whether anything on screen reads it.
-    fn index_changed(&mut self) -> bool {
-        let backlinks = self.note.as_ref().map(|open| self.index.backlinks(&open.id));
-        let changed = backlinks != self.backlinks;
-        self.backlinks = backlinks;
-        crate::screens::note::index_changed(self);
-        changed
     }
 
     // --- the open note -----------------------------------------------------------------------
@@ -419,7 +406,6 @@ impl App {
         self.set_focus(NOTE);
         self.sync_viewport();
         shell::after_show(self);
-        self.index_changed();
     }
 
     /// Applies an edit or motion to the open note.
@@ -541,6 +527,7 @@ impl App {
         screens::complete::settle(self);
         shell::after_update(self, &mut commands);
         crate::graph::after_update(self, &mut commands);
+        screens::note::index_changed(self);
         commands
     }
 

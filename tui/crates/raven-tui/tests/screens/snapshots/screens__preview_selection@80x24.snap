@@ -25,7 +25,7 @@ expression: harness.snapshot()
                                1. numbered
                                ☐ open task
                                ☑ done task
-    raven ⚙                            live preview   92 words   544 characters
+    raven ⚙                 0 backlinks  live preview  92 words  544 characters
 --
 cursor: column 37, row 17
 --
@@ -115,7 +115,7 @@ cursor: column 37, row 17
  13    0..3    #999999 on #262626
  13    3..27   #dadada on #262626
  13   31..36   #999999 on #473f60
- 13   36..44   #a88bfa on #473f60 underline
+ 13   36..44   #999999 on #473f60 underline
  13   44..46   #999999 on #473f60
  13   46..76   #dadada on #473f60
  14    0..3    #999999 on #262626

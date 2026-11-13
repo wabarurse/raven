@@ -116,6 +116,10 @@ fn has_scheme(target: &str) -> bool {
 impl Editor {
     /// The note index changed, or another note is being edited: links are resolved afresh.
     pub fn set_index(&mut self, index: Arc<NoteIndex>, note_id: &str) {
+        let current = |links: &LinkContext| Arc::ptr_eq(&links.index, &index) && links.note_id == note_id;
+        if self.links.as_ref().is_some_and(current) {
+            return;
+        }
         self.links = Some(LinkContext { index, note_id: note_id.to_owned() });
         self.layouts.iter_mut().for_each(|layout| *layout = None);
     }

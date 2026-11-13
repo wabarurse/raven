@@ -678,6 +678,13 @@ impl Harness {
         panic!("{needle:?} is not in {area:?}:\n{region}");
     }
 
+    /// The cell where `needle` first appears in the note pane (its title, text and bars), not
+    /// in the tab bar or the explorer.
+    pub fn cell_in_note(&mut self, needle: &str) -> (u16, u16) {
+        let area = self.app.layout().note;
+        self.cell_in(area, needle)
+    }
+
     /// As [`Self::find`], for something that must be there.
     pub fn cell_of(&mut self, needle: &str) -> (u16, u16) {
         match self.find(needle) {

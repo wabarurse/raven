@@ -65,7 +65,7 @@ fn up_from_the_first_row_and_a_click_reach_the_title_and_escape_keeps_the_old_on
     assert!(renames(&harness).is_empty());
 
     // A click puts the caret under the pointer; the text typed goes in there.
-    let (x, y) = harness.cell_of("Alpha");
+    let (x, y) = harness.cell_in_note("Alpha");
     harness.click(x + 2, y);
     assert_eq!(harness.app.focus, TITLE);
     harness.type_text("-");

@@ -400,10 +400,11 @@ pub fn intercept(app: &mut App, action: &Action) -> Option<Vec<Command>> {
     }
 }
 
-/// The knowledge index or the open note changed (called by `App`): the editor resolves its
-/// links against the new index (K1).
+/// Called by `App` after every event: an editor resolves its links against the current
+/// knowledge index (K1). Nothing happens when it already does.
 pub fn index_changed(app: &mut App) {
-    if let Some(open) = &mut app.note {
+    // Both panes of a split: the shell moves editors between them without telling anyone.
+    for open in [&mut app.note, &mut app.shell.other].into_iter().flatten() {
         open.editor.set_index(app.index.clone(), &open.id);
     }
 }
