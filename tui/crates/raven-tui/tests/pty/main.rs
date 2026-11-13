@@ -5,6 +5,7 @@
 //! One file per concern; a phase that adds one adds a file and a `mod` line here.
 
 mod acceptance;
+mod connect;
 mod live_preview;
 mod panic;
 mod resize;

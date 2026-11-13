@@ -16,7 +16,7 @@ use crate::{keys, start, start_with};
 const TOKEN: &str = "pty-terminal-token";
 
 /// The internet sockets a process holds, by name (`lsof -i`'s NAME column).
-fn internet_sockets(pid: u32) -> Vec<String> {
+pub(crate) fn internet_sockets(pid: u32) -> Vec<String> {
     // `lsof -i` exits 1 and prints nothing when the process has no internet sockets.
     let output = std::process::Command::new("lsof")
         .args(["-a", "-n", "-P", "-i", "-p", &pid.to_string(), "-F", "n"])
@@ -30,11 +30,11 @@ fn internet_sockets(pid: u32) -> Vec<String> {
 }
 
 /// Every end of a socket's name (`127.0.0.1:50000->127.0.0.1:8080`) is on this machine.
-fn is_loopback_socket(name: &str) -> bool {
+pub(crate) fn is_loopback_socket(name: &str) -> bool {
     name.split("->").all(|end| end.starts_with("127.0.0.1:") || end.starts_with("[::1]:"))
 }
 
-fn until(what: &str, ready: impl Fn() -> bool) {
+pub(crate) fn until(what: &str, ready: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !ready() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -43,7 +43,7 @@ fn until(what: &str, ready: impl Fn() -> bool) {
 }
 
 /// The 0-based cell where `needle` starts on screen.
-fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
+pub(crate) fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
     for (row, line) in screen.lines().enumerate() {
         if let Some(at) = line.find(needle) {
             return (line[..at].chars().count() as u16, row as u16);
@@ -56,7 +56,7 @@ fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
 const EXPLORER_CELLS: usize = 25;
 
 /// The sync pill's words: the last rows of the explorer pane, from its mark on, unwrapped.
-fn pill(screen: &str) -> String {
+pub(crate) fn pill(screen: &str) -> String {
     let rows: Vec<String> = screen.lines().map(|line| line.chars().take(EXPLORER_CELLS).collect()).collect();
     let Some(at) = rows.iter().rposition(|row| row.contains(['●', '!', '↻'])) else {
         return String::new();
@@ -65,7 +65,7 @@ fn pill(screen: &str) -> String {
     words.join(" ")
 }
 
-fn wait_for_pill(session: &Session, starts_with: &str) -> String {
+pub(crate) fn wait_for_pill(session: &Session, starts_with: &str) -> String {
     session.wait_for(&format!("the pill to read {starts_with:?}"), |screen| {
         pill(screen).starts_with(starts_with)
     })
@@ -76,7 +76,7 @@ fn local_content(data: &TempData, id: &str) -> String {
     store.get_note(id).expect("the note is read").map(|note| note.content).unwrap_or_default()
 }
 
-fn quit(mut session: Session) {
+pub(crate) fn quit(mut session: Session) {
     session.send(keys::CTRL_Q);
     assert_eq!(session.wait_exit(), 0);
 }
