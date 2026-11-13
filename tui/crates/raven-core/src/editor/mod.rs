@@ -17,6 +17,7 @@ mod history;
 pub mod inline;
 pub mod layout;
 mod markup;
+mod replace;
 pub mod scan;
 mod view;
 pub mod wrap;

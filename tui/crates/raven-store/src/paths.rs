@@ -5,6 +5,7 @@
 //! blobs/         (blobs-dev)                          attachment bytes
 //! settings.json  (settings-dev.json)                  the twozero.* keys, the saved server among them
 //! api-token      (api-token-dev)       mode 0600      the server's RAVEN_API_TOKEN
+//! anthropic-api-key (anthropic-api-key-dev) mode 0600   the key ✦ refine calls Claude with
 //! ```
 //!
 //! A dev run (`make tui`) and a normal run share nothing: a server or a token saved in one is
@@ -87,6 +88,13 @@ impl DataDir {
     pub fn api_token_path(&self) -> PathBuf {
         self.root.join(if self.is_dev { "api-token-dev" } else { "api-token" })
     }
+
+    /// The owner-only file holding the Anthropic key of ✦ refine: the desktop's file name
+    /// (`KEY_FILE` in `desktop/src-tauri/src/refine.rs`), in this app's own directory. The
+    /// desktop's file is never read.
+    pub fn anthropic_key_path(&self) -> PathBuf {
+        self.root.join(if self.is_dev { "anthropic-api-key-dev" } else { "anthropic-api-key" })
+    }
 }
 
 #[cfg(test)]
@@ -115,8 +123,17 @@ mod tests {
         assert_eq!(normal.api_token_path(), PathBuf::from("/tmp/x/api-token"));
         assert_eq!(dev.settings_path(), PathBuf::from("/tmp/x/settings-dev.json"));
         assert_eq!(dev.api_token_path(), PathBuf::from("/tmp/x/api-token-dev"));
-        let files =
-            |dir: &DataDir| [dir.db_path(), dir.blobs_dir(), dir.settings_path(), dir.api_token_path()];
+        assert_eq!(normal.anthropic_key_path(), PathBuf::from("/tmp/x/anthropic-api-key"));
+        assert_eq!(dev.anthropic_key_path(), PathBuf::from("/tmp/x/anthropic-api-key-dev"));
+        let files = |dir: &DataDir| {
+            [
+                dir.db_path(),
+                dir.blobs_dir(),
+                dir.settings_path(),
+                dir.api_token_path(),
+                dir.anthropic_key_path(),
+            ]
+        };
         for file in files(&dev) {
             assert!(!files(&normal).contains(&file), "{} is shared", file.display());
         }
