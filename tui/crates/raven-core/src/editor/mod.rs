@@ -11,6 +11,7 @@
 
 mod actions;
 mod complete;
+mod embed;
 mod find;
 mod format;
 pub mod highlight;
@@ -213,6 +214,9 @@ pub struct Editor {
     /// text and the text width. The app answers from what it knows of the files; the editor
     /// does not know what a picture is.
     embed_rows: Option<EmbedRows>,
+    /// For the editor inside a note embed's block (K8): the notes embedded on the way to it,
+    /// outermost first. Empty for the note pane's own editor.
+    embed_trail: Vec<String>,
 }
 
 /// See [`Editor::set_embed_rows`].
@@ -247,6 +251,7 @@ impl Editor {
             revision: 0,
             last_rescan: 0,
             embed_rows: None,
+            embed_trail: Vec::new(),
         };
         editor.rescan(0, count);
         editor
@@ -465,13 +470,21 @@ impl Editor {
             _ => 0,
         };
         let lang = (record.kind == LineKind::FenceOpen).then(|| highlight::language(&text)).flatten();
-        let embed_rows = match (&self.embed_rows, record.kind) {
-            (_, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose) | (None, _) => 0,
-            (Some(rows), _) if text.contains("![") => rows(&text, self.wrap_width() as u16),
+        let code = matches!(record.kind, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose);
+        // K8: a line holding only an embed of a note shows the note, except in source mode.
+        let note_embed = (!code && form != Form::Source).then(|| embed::embed_target(&text)).flatten();
+        let embed_rows = match &self.embed_rows {
+            Some(rows) if !code && note_embed.is_none() && text.contains("![") => {
+                rows(&text, self.wrap_width() as u16)
+            }
             _ => 0,
         };
         let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor, embed_rows };
-        let layout = Rc::new(Layout::build(&text, &info, form, self.wrap_width()));
+        let mut layout = Layout::build(&text, &info, form, self.wrap_width());
+        if let Some(target) = note_embed {
+            self.embed_block(&mut layout, &target);
+        }
+        let layout = Rc::new(layout);
         self.layouts[line] = Some(Rc::clone(&layout));
         layout
     }
@@ -645,6 +658,8 @@ mod golden;
 mod tests;
 #[cfg(test)]
 mod tests_complete;
+#[cfg(test)]
+mod tests_embed;
 #[cfg(test)]
 mod tests_links;
 #[cfg(test)]

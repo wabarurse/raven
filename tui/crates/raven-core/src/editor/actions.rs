@@ -6,7 +6,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::history::EditKind;
 use super::scan::is_list_line;
-use super::{Action, Editor, INDENT_UNIT, Mode, Motion, Outcome, Selection, inline, normalize_newlines};
+use super::{
+    Action, Editor, Follow, INDENT_UNIT, Mode, Motion, Outcome, Selection, inline, normalize_newlines,
+};
 
 /// `closeBrackets` defaults: these open a pair…
 fn closer_for(open: char) -> Option<char> {
@@ -197,6 +199,12 @@ impl Editor {
                     self.flip_checkbox(checked, from, to, now_ms);
                     self.refresh_find();
                     return Outcome { changed: true, ..Outcome::default() };
+                }
+                // K8: the title of a note embed opens the note; the rest of its block ignores
+                // the click.
+                if let Some(embed) = hit.embed.filter(|_| !extend) {
+                    let follow = embed.map(|id| Follow::Note { id, offset: None });
+                    return Outcome { follow, ..Outcome::default() };
                 }
                 // A click on a rendered link follows it; the caret stays (K3, K5).
                 if let Some(link) = hit.link.as_ref().filter(|_| !extend && count == 1) {

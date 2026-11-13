@@ -69,6 +69,9 @@ pub(crate) struct Hit {
     pub at: RowPos,
     /// The cell is under the note's last row.
     pub below: bool,
+    /// On the block of a note embed (K8): the note its title opens, or `Some(None)` for a row
+    /// of the block that does nothing.
+    pub embed: Option<Option<String>>,
 }
 
 impl Editor {
@@ -157,6 +160,11 @@ impl Editor {
         });
         let on_text = seg.is_some();
         let link = if on_text { self.rendered_link(at.line, offset) } else { None };
+        let embed = layout
+            .embed
+            .as_ref()
+            .filter(|block| at.row >= block.head)
+            .map(|block| block.note.clone().filter(|_| at.row == block.head));
         Hit {
             offset: start + offset as usize,
             // A table's rows all hold the whole line: none is the upper side of a wrap.
@@ -165,6 +173,7 @@ impl Editor {
             link,
             at,
             below: false,
+            embed,
         }
     }
 
@@ -255,6 +264,7 @@ impl Editor {
                             link: None,
                             at,
                             below: true,
+                            embed: None,
                         };
                     }
                 }

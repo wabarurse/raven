@@ -257,25 +257,29 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
         // A line of a table (E14): the grid, then the cells' text over it.
         let grid = row.layout.row_text(row.row);
         buffer.set_stringn(text.x, y, &grid, width, Style::new().fg(theme.border).bg(theme.bg));
-    } else if row.is_virtual() {
+    } else if row.is_virtual() && row.layout.rows[row.row].rule {
         // The rule under a first-level heading (E2).
         buffer.set_stringn(text.x, y, "─".repeat(width), width, Style::new().fg(theme.border).bg(theme.bg));
         return;
     }
-    if row.is_virtual() {
+    // The other virtual rows are a table's borders, or the block of a note embed (K8), which
+    // brings its own text.
+    let block = row.is_virtual() && row.layout.table.is_none();
+    if row.is_virtual() && !block {
         return;
     }
-    match row.layout.fill {
+    let fill = if block { Fill::None } else { row.layout.fill };
+    match fill {
         Fill::Code => buffer.set_style(line, Style::new().fg(theme.code).bg(theme.panel)),
         Fill::Rule => {
             buffer.set_stringn(text.x, y, "─".repeat(width), width, quiet);
         }
         Fill::None => {}
     }
-    if row.lead() > 0 {
+    if row.lead() > 0 && !block {
         buffer.set_stringn(text.x, y, &row.layout.lead_text, width, quiet);
     }
-    if row.layout.fill != Fill::Rule {
+    if fill != Fill::Rule {
         for seg in row.segs() {
             let x = usize::from(seg.x);
             if x >= width {

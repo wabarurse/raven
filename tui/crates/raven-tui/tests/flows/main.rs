@@ -31,6 +31,7 @@ mod live_preview;
 mod markdown_link;
 mod mouse;
 mod note_bookmark;
+mod note_embeds;
 mod note_images;
 mod note_refine;
 mod note_select_all;

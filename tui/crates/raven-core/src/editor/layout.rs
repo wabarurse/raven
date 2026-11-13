@@ -118,6 +118,17 @@ pub struct Layout {
     /// How many of the last rows are kept for the line's embed (M5): virtual rows the widget
     /// draws the picture on.
     pub embed_rows: u16,
+    /// The block of a note embed (K8) on this line.
+    pub embed: Option<EmbedBlock>,
+}
+
+/// Where a note embed's block is in a layout (K8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbedBlock {
+    /// The note a click on the block's first row opens; `None` when the block is a line of text.
+    pub note: Option<String>,
+    /// The block's first row; the rows from there on are the block.
+    pub head: usize,
 }
 
 /// A cell of a table's line: where it is drawn and the source it holds.
@@ -202,6 +213,7 @@ impl Layout {
             block: false,
             cells: Vec::new(),
             embed_rows: 0,
+            embed: None,
         };
         if info.kind == LineKind::FenceOpen
             && form != Form::Source
@@ -464,6 +476,7 @@ impl Layout {
             block: false,
             cells: Vec::new(),
             embed_rows: 0,
+            embed: None,
         };
         for row in rows {
             layout.push_row(row);
@@ -484,6 +497,11 @@ impl Layout {
             virt: row.virt,
             rule: row.rule,
         });
+    }
+
+    /// Adds a row as given (the rows of a note embed's block).
+    pub fn push_spec(&mut self, row: RowSpec) {
+        self.push_row(row);
     }
 
     /// Adds a row that holds no source under the line (the rows of an embed).
@@ -699,6 +717,7 @@ impl Layout {
             block: false,
             cells: Vec::with_capacity(cells.len()),
             embed_rows: 0,
+            embed: None,
         };
         let border = |layout: &mut Layout| {
             let at = layout.segs.len() as u32;
