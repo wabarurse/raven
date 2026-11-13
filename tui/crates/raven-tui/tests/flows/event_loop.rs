@@ -62,10 +62,12 @@ fn a_signal_saves_and_then_leaves() {
     harness.ctrl('n');
     harness.type_text("unsaved");
     let commands = harness.app.update(Event::Terminate, 5);
+    // The text is saved, then where the note was left (W10, phase 5), and leaving comes last.
     assert!(
         matches!(
             commands.as_slice(),
-            [Command::Store(StoreRequest::Save { content, .. }), Command::Quit] if &**content == "unsaved"
+            [Command::Store(StoreRequest::Save { content, .. }), Command::SaveSetting { key, .. }, Command::Quit]
+                if &**content == "unsaved" && *key == "twozero.notes.positions"
         ),
         "{commands:?}"
     );

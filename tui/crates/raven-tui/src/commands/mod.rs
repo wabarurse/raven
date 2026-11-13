@@ -10,6 +10,7 @@ mod explorer;
 mod notes;
 mod preview;
 mod settings;
+mod workspace;
 
 use crate::app::App;
 use crate::event::Command;
@@ -30,6 +31,7 @@ const TABLES: &[&[CommandSpec]] = &[
     editor::COMMANDS,
     preview::COMMANDS,
     settings::COMMANDS,
+    workspace::COMMANDS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static CommandSpec> {

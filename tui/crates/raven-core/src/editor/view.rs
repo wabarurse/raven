@@ -155,6 +155,18 @@ impl Editor {
         self.row_offset(last, -(i32::from(self.height) - 1))
     }
 
+    /// The line whose first row is at the top of the viewport (what a reopened note returns to).
+    pub fn scroll_line(&self) -> usize {
+        self.top.line
+    }
+
+    /// Scrolls so `line` is at the top, as far as the text allows; the caret does not move.
+    pub fn set_scroll_line(&mut self, line: usize) {
+        let line = line.min(self.lines.len() - 1);
+        let target = RowPos { line, row: 0 };
+        self.top = target.min(self.max_top());
+    }
+
     pub(crate) fn scroll_by(&mut self, rows: i32) {
         self.clamp_top();
         let target = self.row_offset(self.top, rows);

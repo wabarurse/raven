@@ -120,7 +120,15 @@ impl Harness {
     }
 
     fn launch(data: TempData, store: Store, width: u16, height: u16) -> Self {
-        let app = App::new(Theme::truecolor(), Sort::default(), (width, height));
+        let mut app = App::new(Theme::truecolor(), Sort::default(), (width, height));
+        // What the runtime reads at launch for the shell: tabs, pane sizes, note positions.
+        if let Ok(saved) = Settings::load(&data.path().join("settings.json")) {
+            raven_tui::shell::restore(&mut app, &saved);
+            app.sort = Sort::from_setting(saved.get_str(setting_keys::NOTES_SORT));
+            app.modes = raven_tui::screens::note::modes_from_setting(saved.get(setting_keys::NOTES_MODES));
+        }
+        // The wall clock stands still at the store clock's start, in UTC.
+        app.shell.clock.wall_base = WALL_BASE as i64;
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
         let mut harness = Self {
             app,
@@ -362,10 +370,17 @@ impl Harness {
     /// The sync pill as the explorer's footer (or the settings pane's) draws it: its label,
     /// read back whole when it wraps onto rows of its own.
     pub fn pill(&mut self) -> String {
-        let width = self.app.layout().explorer.map_or(self.app.size.0, |pane| pane.width);
+        // The settings screen covers the ribbon: its list starts at the left edge and ends
+        // where the explorer does.
+        let covered = self.app.full_screen.is_some();
+        let (left, width) = self.app.layout().explorer.map_or((0, self.app.size.0), |pane| {
+            if covered { (0, pane.right()) } else { (pane.x, pane.width) }
+        });
         let screen = self.screen();
-        let rows: Vec<String> =
-            screen.lines().map(|line| line.chars().take(usize::from(width)).collect()).collect();
+        let rows: Vec<String> = screen
+            .lines()
+            .map(|line| line.chars().skip(usize::from(left)).take(usize::from(width)).collect())
+            .collect();
         let Some((at, column)) = rows.iter().enumerate().rev().find_map(|(at, row)| {
             let column = row.find(['●', '!', '↻'])?;
             Some((at, column))
@@ -490,6 +505,39 @@ impl Harness {
         None
     }
 
+    /// The text drawn in `area`, one line per row, each cut to the area's columns.
+    pub fn region(&mut self, area: ratatui::layout::Rect) -> String {
+        let screen = self.screen();
+        let rows = screen.lines().skip(usize::from(area.y)).take(usize::from(area.height));
+        rows.map(|line| {
+            line.chars().skip(usize::from(area.x)).take(usize::from(area.width)).collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+
+    /// [`Self::region`] with every run of blanks and line breaks as one space.
+    pub fn region_flat(&mut self, area: ratatui::layout::Rect) -> String {
+        self.region(area).split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The explorer's text, for sentences that wrap in it.
+    pub fn explorer_text(&mut self) -> String {
+        let area = self.app.layout().explorer.expect("the explorer is shown");
+        self.region_flat(area)
+    }
+
+    /// The cell where `needle` first appears inside `area` (narrow characters only).
+    pub fn cell_in(&mut self, area: ratatui::layout::Rect, needle: &str) -> (u16, u16) {
+        let region = self.region(area);
+        for (row, line) in region.lines().enumerate() {
+            if let Some(byte) = line.find(needle) {
+                return (area.x + line[..byte].chars().count() as u16, area.y + row as u16);
+            }
+        }
+        panic!("{needle:?} is not in {area:?}:\n{region}");
+    }
+
     /// As [`Self::find`], for something that must be there.
     pub fn cell_of(&mut self, needle: &str) -> (u16, u16) {
         match self.find(needle) {
@@ -560,6 +608,129 @@ impl Harness {
         }
         out.push_str("</pre>");
         out
+    }
+
+    // --- phase 5: the workspace shell -----------------------------------------------------------
+
+    /// The titles on the tab strip, left to right.
+    pub fn tabs(&self) -> Vec<String> {
+        let tabs = &self.app.shell.workspace.tabs;
+        tabs.iter().map(|id| raven_tui::shell::tab_title(&self.app, id)).collect()
+    }
+
+    /// The active tab's title.
+    pub fn active_tab(&self) -> Option<String> {
+        let id = self.app.shell.workspace.active.as_deref()?;
+        Some(raven_tui::shell::tab_title(&self.app, id))
+    }
+
+    /// The title of the note in the split pane, when the split is open.
+    pub fn split_note(&self) -> Option<String> {
+        let id = self.app.shell.split.as_deref()?;
+        Some(raven_tui::shell::tab_title(&self.app, id))
+    }
+
+    /// The open menu's items, top to bottom: a `✓ ` before one that is on, section labels and
+    /// separators left out (the desktop specs' `getByRole('menuitem')`).
+    pub fn menu(&self) -> Vec<String> {
+        use raven_tui::shell::{Popup, menu::ItemKind};
+        let Some(Popup::Menu(menu)) = &self.app.shell.popup else { return Vec::new() };
+        menu.items
+            .iter()
+            .filter(|item| item.kind == ItemKind::Action)
+            .map(
+                |item| {
+                    if item.check == Some(true) { format!("✓ {}", item.label) } else { item.label.clone() }
+                },
+            )
+            .collect()
+    }
+
+    /// Walks the open menu down to the item labelled `label` and chooses it with Enter.
+    pub fn choose(&mut self, label: &str) {
+        use raven_tui::shell::Popup;
+        let selected = |app: &App| match &app.shell.popup {
+            Some(Popup::Menu(menu)) => menu.items.get(menu.selected).map(|item| item.label.clone()),
+            _ => None,
+        };
+        for _ in 0..64 {
+            if selected(&self.app).as_deref() == Some(label) {
+                self.key(KeyCode::Enter);
+                return;
+            }
+            self.key(KeyCode::Down);
+        }
+        panic!("the menu has no item {label:?} that can be chosen: {:?}", self.menu());
+    }
+
+    /// The list's date headings with their counts, top to bottom: `today 2 notes`.
+    pub fn groups(&self) -> Vec<String> {
+        use raven_core::date_groups::plural;
+        use raven_tui::screens::explorer::Row;
+        let rows = self.app.explorer.rows.iter();
+        rows.filter_map(|row| match row {
+            Row::Group { label, count, .. } => Some(format!("{label} {}", plural(*count, "note"))),
+            Row::Note(_) => None,
+        })
+        .collect()
+    }
+
+    /// The titles listed under the date heading `label`.
+    pub fn rows_under(&self, label: &str) -> Vec<String> {
+        use raven_tui::screens::explorer::Row;
+        let mut inside = false;
+        let mut titles = Vec::new();
+        for (index, row) in self.app.explorer.rows.iter().enumerate() {
+            match row {
+                Row::Group { label: heading, .. } => inside = heading == label,
+                Row::Note(_) if inside => {
+                    titles.extend(self.app.listed(index).map(|note| note.title.clone()))
+                }
+                Row::Note(_) => {}
+            }
+        }
+        titles
+    }
+
+    /// Puts the list's keyboard on the row of the note titled `title`.
+    pub fn select_row(&mut self, title: &str) {
+        let row = (0..self.app.list_len())
+            .find(|&row| self.app.listed(row).is_some_and(|note| note.title == title))
+            .unwrap_or_else(|| panic!("{title:?} is not in the list: {:?}", self.titles()));
+        self.app.set_focus(raven_tui::screens::EXPLORER);
+        self.key(KeyCode::Home);
+        for _ in 0..row {
+            self.key(KeyCode::Down);
+        }
+    }
+
+    /// Reads the note list again, as after a sync changed it.
+    pub fn reload(&mut self) {
+        self.carry_out(vec![Command::Store(StoreRequest::Load)]);
+    }
+
+    /// Sets a note's timestamps in the store (the desktop specs' `UPDATE notes SET updated_at`)
+    /// and reads the list again.
+    pub fn set_times(&mut self, title: &str, created: Option<&str>, updated: Option<&str>) {
+        for (column, value) in [("created_at", created), ("updated_at", updated)] {
+            if let Some(value) = value {
+                self.store
+                    .connection()
+                    .execute(&format!("UPDATE notes SET {column} = ?1 WHERE title = ?2"), [value, title])
+                    .expect("the note is updated");
+            }
+        }
+        self.reload();
+    }
+
+    /// A stored note's `(is_pinned, is_deleted)`, or `None` when the row is gone.
+    pub fn row_flags(&self, title: &str) -> Option<(bool, bool)> {
+        self.store
+            .connection()
+            .query_row("SELECT is_pinned, is_deleted FROM notes WHERE title = ?1", [title], |row| {
+                Ok((row.get::<_, i64>(0)? != 0, row.get::<_, i64>(1)? != 0))
+            })
+            .ok()
     }
 
     pub fn saves(&self) -> Vec<&str> {

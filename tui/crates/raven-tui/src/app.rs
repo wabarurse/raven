@@ -23,6 +23,7 @@ use crate::keymap::{self, Context, Target};
 use crate::screens::explorer::{self, Sort};
 use crate::screens::note::Open;
 use crate::screens::{self, EXPLORER, NOTE, STATUS_BAR, ScreenId};
+use crate::shell;
 use crate::sync::{self, Setup, SyncState};
 use crate::theme::Theme;
 
@@ -31,8 +32,6 @@ pub const AUTOSAVE_MS: u64 = 800;
 /// Said under the copy that keeps the unsaved text of a note deleted elsewhere. The cause comes
 /// first: the status bar cuts a long sentence short.
 pub const DELETED_ELSEWHERE: &str = "deleted on another device: your unsaved text is kept in this copy";
-/// Below this width the explorer gives its columns to the note.
-const MIN_WIDTH_WITH_EXPLORER: u16 = 48;
 
 pub struct App {
     pub theme: Theme,
@@ -44,7 +43,6 @@ pub struct App {
     /// The first snapshot has arrived (so an empty list really is empty).
     pub loaded: bool,
     pub sort: Sort,
-    order: Vec<usize>,
     pub explorer: explorer::State,
     pub note: Option<Open>,
     /// The view mode of every note that is not in live preview (W6, `twozero.notes.modes`).
@@ -88,6 +86,8 @@ pub struct App {
     pub full_screen: Option<ScreenId>,
     /// Sync starts once the store has answered: the launch configuration waits here until then.
     pending_sync: Option<Setup>,
+    /// The workspace shell (phase 5): tabs, the split pane, popups, toasts, pane sizes.
+    pub shell: shell::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -98,14 +98,32 @@ pub struct Layout {
     pub status_bar: Rect,
     /// Rows of the explorer's footer (the sync pill wraps when the pane is narrow).
     pub explorer_footer: u16,
+    /// The ribbon (S2), when the terminal is wide enough for it.
+    pub ribbon: Option<Rect>,
+    /// The tab strip (W1), above the panes.
+    pub tabs: Option<Rect>,
+    /// The pane that does not have the keyboard, while the split is open (W5). `note` is
+    /// always the pane that has it.
+    pub other: Option<Rect>,
+    /// The split pane's header row.
+    pub split_bar: Option<Rect>,
+    /// The border between the two panes.
+    pub divider: Option<Rect>,
+    /// What fills `note`: the note screen, or the stand-in for a tab that is not a note.
+    pub content: ScreenId,
 }
 
 impl Layout {
     pub fn regions(&self) -> impl Iterator<Item = (ScreenId, Rect)> {
         [
             self.explorer.map(|area| (EXPLORER, area)),
-            Some((NOTE, self.note)),
+            Some((self.content, self.note)),
             Some((STATUS_BAR, self.status_bar)),
+            self.ribbon.map(|area| (screens::RIBBON, area)),
+            self.tabs.map(|area| (screens::TABS, area)),
+            self.other.map(|area| (screens::OTHER_PANE, area)),
+            self.split_bar.map(|area| (screens::SPLIT_BAR, area)),
+            self.divider.map(|area| (screens::DIVIDER, area)),
         ]
         .into_iter()
         .flatten()
@@ -128,7 +146,6 @@ impl App {
             notes: Arc::new(Vec::new()),
             loaded: false,
             sort,
-            order: Vec::new(),
             explorer: explorer::State::default(),
             note: None,
             modes: HashMap::new(),
@@ -152,6 +169,7 @@ impl App {
             settings: screens::settings::State::default(),
             full_screen: None,
             pending_sync: None,
+            shell: shell::State::default(),
         }
     }
 
@@ -174,20 +192,7 @@ impl App {
     // --- layout and drawing ------------------------------------------------------------------
 
     pub fn layout(&self) -> Layout {
-        let (width, height) = self.size;
-        let explorer_width = if self.explorer.hidden || width < MIN_WIDTH_WITH_EXPLORER {
-            0
-        } else {
-            (width / 4).clamp(20, 32)
-        };
-        let status_rows = 1.min(height);
-        Layout {
-            explorer: (explorer_width > 0).then(|| Rect::new(0, 0, explorer_width, height)),
-            note: Rect::new(explorer_width, 0, width - explorer_width, height - status_rows),
-            status_bar: Rect::new(explorer_width, height - status_rows, width - explorer_width, status_rows),
-            explorer_footer: screens::footer::rows(self, explorer_width)
-                .min(height.saturating_sub(explorer::HEADER_ROWS)),
-        }
+        shell::layout::compute(self)
     }
 
     /// Draws the app. Takes `&mut self` only for the caches behind the editor's wrapped rows.
@@ -200,16 +205,22 @@ impl App {
             return;
         }
         let layout = self.layout();
-        self.explorer.reveal(layout.explorer_rows(), self.order.len());
+        self.explorer.reveal(layout.explorer_rows(), self.list_len());
         for (id, area) in layout.regions() {
             (screens::find(id).render)(self, frame, area);
         }
+        shell::overlay::render(self, frame, area);
         self.needs_draw = false;
     }
 
     /// Whether anything changed since the last frame. Nothing is drawn while this is false.
     pub fn needs_draw(&self) -> bool {
         self.needs_draw
+    }
+
+    /// Something outside an event's own handling changed the screen (a toast came or went).
+    pub(crate) fn request_draw(&mut self) {
+        self.needs_draw = true;
     }
 
     /// The event being handled changed nothing on screen.
@@ -219,10 +230,10 @@ impl App {
 
     /// When the app next needs a [`Event::Tick`], if nothing else happens first.
     pub fn next_deadline(&self) -> Option<u64> {
-        match (self.autosave_deadline(), self.sync.next_deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.autosave_deadline(), self.sync.next_deadline(), shell::next_deadline(self)]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn autosave_deadline(&self) -> Option<u64> {
@@ -231,13 +242,14 @@ impl App {
 
     // --- the note list -----------------------------------------------------------------------
 
+    /// The rows of the list: notes, and the headings of their date groups.
     pub fn list_len(&self) -> usize {
-        self.order.len()
+        self.explorer.rows.len()
     }
 
-    /// The note on row `index` of the list.
+    /// The note on row `index` of the list; `None` on a heading.
     pub fn listed(&self, index: usize) -> Option<&Note> {
-        self.order.get(index).map(|&at| &self.notes[at])
+        explorer::note_at(self, index)
     }
 
     /// Takes the store's new list and asks the index thread for its index.
@@ -245,20 +257,14 @@ impl App {
         self.index_generation += 1;
         let request = IndexRequest::Notes { generation: self.index_generation, notes: notes.clone() };
         let created = self.select_when_listed.take();
-        let is_new = created.is_some();
-        let keep = created.or_else(|| self.listed(self.explorer.selected).map(|note| note.id.clone()));
-        self.order = explorer::order(&notes, self.sort);
+        let kept = (self.explorer.section != explorer::Section::Trash)
+            .then(|| self.listed(self.explorer.selected).map(|note| note.id.clone()))
+            .flatten();
         self.notes = notes;
         self.loaded = true;
-        if let Some(id) = keep
-            && let Some(row) = self.order.iter().position(|&at| self.notes[at].id == id)
-            && (is_new || row != self.explorer.selected)
-        {
-            // The list follows the selection to its new row; a snapshot that moves nothing
-            // leaves a list the wheel has scrolled where it is.
-            self.explorer.select(row);
-        }
-        self.explorer.step(0, self.order.len());
+        // The list follows the selection to its new row; a snapshot that moves nothing
+        // leaves a list the wheel has scrolled where it is.
+        explorer::rebuild(self, created.as_deref().or(kept.as_deref()), created.is_some());
         // The open note follows its stored title; it closes if it is gone from the store.
         let mut replaced = false;
         let mut commands = Vec::new();
@@ -299,6 +305,7 @@ impl App {
         if replaced {
             self.sync_viewport();
         }
+        commands.extend(shell::notes_changed(self));
         commands.push(Command::Index(request));
         commands
     }
@@ -320,9 +327,6 @@ impl App {
     }
 
     fn on_index(&mut self, event: IndexEvent) -> Vec<Command> {
-        // Nothing on screen reads these yet, so no frame is owed. The phase that draws one
-        // (the search section, the quick switcher, the backlink count) asks for it here.
-        self.nothing_changed();
         match event {
             IndexEvent::Indexed { generation, index, .. } => {
                 if generation == self.index_generation {
@@ -335,6 +339,11 @@ impl App {
             IndexEvent::Switched { generation, index, positions } => {
                 self.quick_switch.accept(generation, index, positions);
             }
+        }
+        // A frame is owed only when something on screen reads the answer: the quick switcher
+        // does. (The backlink count, K9, asks for its frame here too once phase 6 draws it.)
+        if !shell::palette::index_answered(self) {
+            self.nothing_changed();
         }
         Vec::new()
     }
@@ -357,25 +366,21 @@ impl App {
         }
     }
 
-    /// Opens a note from the list in the pane, saving the one it replaces.
+    /// Opens a note in the main pane, as a tab (W1), saving the one it replaces.
     pub fn open_note(&mut self, id: &str) -> Vec<Command> {
-        if self.note.as_ref().is_some_and(|open| open.id == id) {
-            self.set_focus(NOTE);
-            return Vec::new();
-        }
-        let Some(note) = self.notes.iter().find(|note| note.id == id) else { return Vec::new() };
-        let open = Open::new(note);
-        let commands = self.flush_draft();
-        self.show(open);
-        commands
+        shell::open(self, id)
     }
 
-    fn show(&mut self, mut open: Open) {
+    /// Puts a note the store has just made in the main pane. The caller has saved the one it
+    /// replaces.
+    pub(crate) fn show(&mut self, mut open: Open) {
+        shell::before_show(self);
         open.editor.set_mode(self.modes.get(&open.id).copied().unwrap_or_default());
         self.note = Some(open);
         self.notice = None;
         self.set_focus(NOTE);
         self.sync_viewport();
+        shell::after_show(self);
     }
 
     /// Applies an edit or motion to the open note.
@@ -434,7 +439,7 @@ impl App {
         self.now = now;
         self.drew_before = self.needs_draw;
         self.needs_draw = true;
-        match event {
+        let mut commands = match event {
             Event::Key(key) => self.on_key(key),
             Event::Mouse(mouse) => self.on_mouse(mouse),
             Event::Paste(text) => (screens::find(self.focus).text)(self, &text),
@@ -468,7 +473,9 @@ impl App {
                 Vec::new()
             }
             Event::Terminate => self.quit(),
-        }
+        };
+        shell::after_update(self, &mut commands);
+        commands
     }
 
     fn on_key(&mut self, key: KeyEvent) -> Vec<Command> {
@@ -507,6 +514,12 @@ impl App {
             let area = Rect::new(0, 0, self.size.0, self.size.1);
             return (screens::find(id).mouse)(self, mouse, area);
         }
+        // A popup takes every press while it is open, and the pane borders drag.
+        if mouse.kind != MouseEventKind::Moved
+            && let Some(commands) = shell::overlay::mouse(self, mouse)
+        {
+            return commands;
+        }
         let layout = self.layout();
         let at = Position::new(mouse.column, mouse.row);
         let under = layout.regions().find(|(_, area)| area.contains(at));
@@ -534,7 +547,9 @@ impl App {
     }
 
     fn on_store(&mut self, event: StoreEvent) -> Vec<Command> {
+        shell::store_event(self, &event);
         match event {
+            StoreEvent::Trashed(notes) => shell::set_trash(self, notes),
             StoreEvent::Notes(notes) => {
                 let mut commands = self.set_notes(notes);
                 if let Some(setup) = self.pending_sync.take() {
@@ -592,7 +607,8 @@ impl App {
                 }
                 self.notice = Some(format!("could not save: {error}"));
             }
-            StoreEvent::Failed(error) => self.notice = Some(error),
+            // A toast, or the explorer's error view when the list never arrived: `shell::store_event`.
+            StoreEvent::Failed(_) => {}
             StoreEvent::Fatal(error) => {
                 self.fatal = Some(error);
                 self.quitting = true;

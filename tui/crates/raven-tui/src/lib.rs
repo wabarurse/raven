@@ -4,6 +4,7 @@
 //! - [`app`]: the state, `update` (no IO) and `view`.
 //! - [`keymap`], [`commands`], [`screens`]: the three registries later phases add files to.
 //! - [`runtime`]: the event loop and the threads around it; [`terminal`]: set-up and restore.
+//! - [`shell`]: the workspace around the note (phase 5): tabs, the split pane, popups, toasts.
 //! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
 
 pub mod app;
@@ -16,6 +17,7 @@ pub mod keymap;
 pub mod runtime;
 pub mod screens;
 pub mod self_test;
+pub mod shell;
 pub mod store_worker;
 pub mod sync;
 pub mod sync_worker;

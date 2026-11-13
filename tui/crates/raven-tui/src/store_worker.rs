@@ -17,11 +17,17 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
         Ok(notes) => StoreEvent::Notes(Arc::new(notes)),
         Err(error) => StoreEvent::Failed(error.to_string()),
     };
+    let trash = |store: &Store| match store.list_trashed_notes() {
+        Ok(notes) => StoreEvent::Trashed(Arc::new(notes)),
+        Err(error) => StoreEvent::Failed(error.to_string()),
+    };
+    let failed =
+        |what: &str, error: &dyn std::fmt::Display| vec![StoreEvent::Failed(format!("{what}: {error}"))];
     match request {
-        StoreRequest::Load => vec![snapshot(store)],
+        StoreRequest::Load => vec![snapshot(store), trash(store)],
         StoreRequest::Create => match store.create_note(&NoteWrite::default()) {
             Ok(note) => vec![StoreEvent::Created(note), snapshot(store)],
-            Err(error) => vec![StoreEvent::Failed(format!("could not create a note: {error}"))],
+            Err(error) => failed("could not create a note", &error),
         },
         StoreRequest::KeepCopy { title, content } => {
             // The title the sync engine gives a text that lost to a deletion (`push.ts`).
@@ -30,6 +36,12 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
             match store.create_note(&copy) {
                 Ok(note) => vec![StoreEvent::Kept(note), snapshot(store)],
                 Err(error) => vec![StoreEvent::Failed(format!("could not keep the unsaved text: {error}"))],
+            }
+        }
+        StoreRequest::CreateTitled { title } => {
+            match store.create_note(&NoteWrite { title: Some(title), ..NoteWrite::default() }) {
+                Ok(note) => vec![StoreEvent::Created(note), snapshot(store)],
+                Err(error) => failed("could not create a note", &error),
             }
         }
         StoreRequest::Save { id, content, seq } => {
@@ -41,6 +53,24 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
                 Err(error) => vec![StoreEvent::SaveFailed { id, seq, error: error.to_string() }],
             }
         }
+        StoreRequest::Bookmark { id, on } => {
+            match store.update_note(&id, &NoteWrite { is_bookmarked: Some(on), ..NoteWrite::default() }) {
+                Ok(_) => vec![snapshot(store)],
+                Err(error) => failed("could not change the bookmark", &error),
+            }
+        }
+        StoreRequest::Trash { id } => match store.delete_note(&id) {
+            Ok(()) => vec![snapshot(store), trash(store)],
+            Err(error) => failed("could not move the note to trash", &error),
+        },
+        StoreRequest::Restore { id } => match store.restore_note(&id) {
+            Ok(()) => vec![snapshot(store), trash(store)],
+            Err(error) => failed("could not restore the note", &error),
+        },
+        StoreRequest::DeleteForever { id } => match store.hard_delete_note(&id) {
+            Ok(()) => vec![trash(store)],
+            Err(error) => failed("could not delete the note", &error),
+        },
     }
 }
 

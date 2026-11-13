@@ -203,6 +203,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let mut app = App::new(config.theme.clone(), sort, size);
     app.notice = settings_error.or(token_error);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
+    // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
+    crate::shell::restore(&mut app, &settings);
+    app.shell.clock = crate::shell::Clock::system(setup.wall_base as i64);
     let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     signal_thread(events_tx.clone())?;
     input_thread(events_tx.clone());
