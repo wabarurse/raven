@@ -8,6 +8,7 @@ pub mod guard;
 pub mod scheduler;
 pub mod server;
 pub mod status;
+pub mod sync;
 pub mod wire;
 
 pub use api::{ApiClient, ApiError, parse_server_url};
@@ -16,3 +17,4 @@ pub use reqwest::Method;
 pub use scheduler::Scheduler;
 pub use server::{LOCAL_API_URL, PROD_API_URL, is_loopback_url, loopback_origin, resolve_api_url};
 pub use status::{ErrorKind, Observer, Progress, Status, StatusStore};
+pub use sync::{Engine, SyncError, count_pending};
