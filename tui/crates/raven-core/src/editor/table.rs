@@ -277,8 +277,14 @@ impl Editor {
             (Some(context), Form::Rendered) => links.iter().map(|link| context.decor(link)).collect(),
             _ => Vec::new(),
         };
-        let info =
-            LineInfo { kind: LineKind::Paragraph, spans: &spans, prefix: 0, lang: None, links: &decor };
+        let info = LineInfo {
+            kind: LineKind::Paragraph,
+            spans: &spans,
+            prefix: 0,
+            lang: None,
+            links: &decor,
+            embed_rows: 0,
+        };
         Layout::build(text, &info, form, width)
     }
 

@@ -5,6 +5,7 @@
 //! one and lists it in [`TABLES`].
 
 mod app;
+mod attach;
 mod editor;
 mod explorer;
 mod graph;
@@ -38,6 +39,7 @@ const TABLES: &[&[CommandSpec]] = &[
     workspace::COMMANDS,
     graph::COMMANDS,
     links::COMMANDS,
+    attach::COMMANDS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static CommandSpec> {

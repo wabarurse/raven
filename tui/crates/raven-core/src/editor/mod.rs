@@ -209,7 +209,14 @@ pub struct Editor {
     height: u16,
     revision: u64,
     last_rescan: usize,
+    /// M5: how many rows to keep under a line for the embed it holds, asked with the line's
+    /// text and the text width. The app answers from what it knows of the files; the editor
+    /// does not know what a picture is.
+    embed_rows: Option<EmbedRows>,
 }
+
+/// See [`Editor::set_embed_rows`].
+pub type EmbedRows = Rc<dyn Fn(&str, u16) -> u16>;
 
 impl Editor {
     /// Line breaks are normalised to `\n`, as CodeMirror does when it loads a document.
@@ -239,6 +246,7 @@ impl Editor {
             height: 24,
             revision: 0,
             last_rescan: 0,
+            embed_rows: None,
         };
         editor.rescan(0, count);
         editor
@@ -309,6 +317,20 @@ impl Editor {
         self.sel = Selection { anchor: sel.anchor.min(len), head: sel.head.min(len) };
         self.after_motion(false);
         self.ensure_caret_visible();
+    }
+
+    /// Says how many rows each line's embed takes (M5). The answers are kept with the line
+    /// layouts: call [`Editor::embeds_changed`] when they would differ.
+    pub fn set_embed_rows(&mut self, rows: Option<EmbedRows>) {
+        self.embed_rows = rows;
+        self.embeds_changed();
+    }
+
+    /// What [`Editor::set_embed_rows`] answers has changed (a picture's size became known, the
+    /// terminal's cell size, images switched off): every line is laid out again when next shown.
+    pub fn embeds_changed(&mut self) {
+        self.layouts.fill(None);
+        self.clamp_top();
     }
 
     /// The size of the text area in cells. Text wraps one cell short of it so the caret always
@@ -443,7 +465,12 @@ impl Editor {
             _ => 0,
         };
         let lang = (record.kind == LineKind::FenceOpen).then(|| highlight::language(&text)).flatten();
-        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor };
+        let embed_rows = match (&self.embed_rows, record.kind) {
+            (_, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose) | (None, _) => 0,
+            (Some(rows), _) if text.contains("![") => rows(&text, self.wrap_width() as u16),
+            _ => 0,
+        };
+        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor, embed_rows };
         let layout = Rc::new(Layout::build(&text, &info, form, self.wrap_width()));
         self.layouts[line] = Some(Rc::clone(&layout));
         layout

@@ -76,6 +76,8 @@ pub enum Glyph {
     QuoteBar,
     /// `---`: drawn across the whole text column.
     Rule,
+    /// The `![` of an image or attachment embed (M5): the card's mark, before its label.
+    Embed,
 }
 
 impl Glyph {
@@ -87,6 +89,7 @@ impl Glyph {
             Glyph::Checkbox { checked: true } => "☑",
             Glyph::QuoteBar => "▎",
             Glyph::Rule => "─",
+            Glyph::Embed => "▣ ",
         }
     }
 }
@@ -581,20 +584,34 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
                     }
                 }
             }
-            // `![[note]]` (K8). Any other inline image keeps its source until phase 8 draws it.
+            // `![[note]]` is a note embed (K8). M5: any other embed is drawn as a card,
+            // `▣ label`; its picture goes on rows of its own under the line
+            // (`Layout::embed_rows`). One written by reference keeps its source.
             Event::Start(Tag::Image { link_type, .. }) => {
                 canvas.add(from, to, Face::LINK);
-                if matches!(link_type, LinkType::WikiLink { .. }) && last - first >= 5 {
-                    let inner = &rest[first + 3..last - 2];
-                    let target = inner.split('|').next().unwrap_or(inner).trim().to_owned();
-                    canvas.links.push(Link {
-                        start: from as u32,
-                        end: to as u32,
-                        text: (from as u32 + 3, to as u32 - 2),
-                        kind: LinkKind::Embed,
-                        target,
-                        alias: inner.contains('|'),
-                    });
+                let source = &rest[first..last];
+                if matches!(link_type, LinkType::WikiLink { .. }) {
+                    if last - first >= 5 {
+                        let inner = &rest[first + 3..last - 2];
+                        let target = inner.split('|').next().unwrap_or(inner).trim().to_owned();
+                        canvas.links.push(Link {
+                            start: from as u32,
+                            end: to as u32,
+                            text: (from as u32 + 3, to as u32 - 2),
+                            kind: LinkKind::Embed,
+                            target,
+                            alias: inner.contains('|'),
+                        });
+                    }
+                } else if let Some(close) = source.rfind("](")
+                    && source.starts_with("![")
+                    && source.ends_with(')')
+                {
+                    let alt = &source[2..close];
+                    let label = crate::attachments::parse_embed_alt(alt).label;
+                    canvas.glyph(from, from + 2, Glyph::Embed, 0);
+                    // The size after the label (`|640`, `|640x400`) and the address are syntax.
+                    canvas.mark(at(range.start + 2 + label.len()), to);
                 }
             }
             _ => {}
@@ -837,8 +854,20 @@ mod tests {
         assert_eq!(rendered("<https://x.y> [**b**](u)", P), "https://x.y b");
         assert!(face_of("see [the docs](https://x.y/z)", P, "docs").has(Face::LINK));
         assert!(face_of("[[Target|shown]]", P, "shown").has(Face::LINK));
-        // An image and an unresolved reference keep their source.
-        assert_eq!(rendered("![alt](pic.png) [ref] [a][b]", P), "![alt](pic.png) [ref] [a][b]");
+        // An unresolved reference keeps its source.
+        assert_eq!(rendered("[ref] [a][b]", P), "[ref] [a][b]");
+    }
+
+    #[test]
+    fn an_embed_shows_as_a_card_with_its_label() {
+        assert_eq!(rendered("![alt](pic.png) after", P), "▣ alt after");
+        // The size kept in the alt text and the title are syntax.
+        assert_eq!(rendered("![cat|640](http://h/api/files/f1/content)", P), "▣ cat");
+        assert_eq!(rendered("![📄 report.pdf|640x400](u \"open:u\")", P), "▣ 📄 report.pdf");
+        assert_eq!(rendered("![a|b](u)", P), "▣ a|b");
+        assert!(face_of("![alt](pic.png)", P, "alt").has(Face::LINK));
+        // Written by reference there is no address to hide.
+        assert_eq!(rendered("![alt][ref]", P), "![alt][ref]");
     }
 
     #[test]

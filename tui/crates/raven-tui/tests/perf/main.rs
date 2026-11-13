@@ -7,6 +7,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod attachments;
 mod graph;
 mod knowledge;
 mod workspace;

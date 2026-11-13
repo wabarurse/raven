@@ -11,7 +11,7 @@ expression: harness.snapshot()
                                                                                   │   formatting toolbar         alt-t │
  ⚙                                A long line that has to wrap somewhere before th│   split right                      │
                                   a note is prose and prose does not stop at eight│ insert                             │
-                                  after clause, until the sentence is done.       │   attach files…                    │
+                                  after clause, until the sentence is done.       │   attach files…              alt-a │
                                                                                   │   reuse attachment…                │
                                                                                   │   refine note or selection   alt-r │
                                   fn main() {}                                    │ share                              │
@@ -128,12 +128,14 @@ cursor: hidden
   9    0..3    #999999 on #262626
   9    3..30   #dadada on #262626
   9   82..83   #999999 on #262626
-  9   83..119  #999999 on #262626 dim
+  9   83..113  #dadada on #262626
+  9  113..118  #999999 on #262626
+  9  118..119  #dadada on #262626
   9  119..120  #999999 on #262626
  10    0..3    #999999 on #262626
  10    3..30   #dadada on #262626
  10   82..83   #999999 on #262626
- 10   83..119  #999999 on #262626 dim
+ 10   83..119  #dadada on #262626
  10  119..120  #999999 on #262626
  11    0..3    #999999 on #262626
  11    3..30   #dadada on #262626

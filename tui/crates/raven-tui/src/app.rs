@@ -26,7 +26,7 @@ use crate::screens::{self, EXPLORER, NOTE, STATUS_BAR, ScreenId};
 use crate::shell;
 use crate::sync::{self, Setup, SyncState};
 use crate::theme::Theme;
-use crate::{export, refine};
+use crate::{attach, export, refine};
 
 /// W12: the text is saved this long after the last change (`AUTOSAVE_MS` in `noteDraft.svelte.ts`).
 pub const AUTOSAVE_MS: u64 = 800;
@@ -95,6 +95,8 @@ pub struct App {
     pub export: export::State,
     /// The graph tab (phase 7): settings, saved views, the layout last published, the view.
     pub graph: crate::graph::State,
+    /// Attachments and images (phase 8): the files, the pictures, the dialogs, the viewer.
+    pub attach: attach::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -183,6 +185,7 @@ impl App {
             refine: refine::State::default(),
             export: export::State::default(),
             graph: crate::graph::State::default(),
+            attach: attach::State::default(),
         }
     }
 
@@ -223,6 +226,7 @@ impl App {
             (screens::find(id).render)(self, frame, area);
         }
         shell::overlay::render(self, frame, area);
+        attach::dialog::render(self, frame, area);
         self.needs_draw = false;
     }
 
@@ -479,7 +483,11 @@ impl App {
         let mut commands = match event {
             Event::Key(key) => self.on_key(key),
             Event::Mouse(mouse) => self.on_mouse(mouse),
-            Event::Paste(text) => (screens::find(self.focus).text)(self, &text),
+            // M2: a paste that is nothing but paths of attachable files attaches them.
+            Event::Paste(text) => match attach::paste(self, &text) {
+                Some(commands) => commands,
+                None => (screens::find(self.focus).text)(self, &text),
+            },
             Event::Clipboard(text) => match text {
                 Some(text) if self.focus == NOTE => (screens::find(NOTE).text)(self, &text),
                 _ => Vec::new(),
@@ -503,7 +511,11 @@ impl App {
                 commands
             }
             Event::Store(event) => self.on_store(event),
-            Event::Sync(event) => sync::on_event(self, event),
+            Event::Sync(event) => {
+                let mut commands = attach::on_sync(self, &event);
+                commands.extend(sync::on_event(self, event));
+                commands
+            }
             Event::Index(event) => self.on_index(event),
             Event::Graph(event) => {
                 // A frame of a graph that is not on screen is no reason to draw.
@@ -518,6 +530,7 @@ impl App {
             }
             Event::Refine(event) => refine::on_event(self, event),
             Event::Export(event) => export::on_event(self, event),
+            Event::Files(event) => attach::on_event(self, event),
             Event::Terminate => self.quit(),
         };
         refine::after_update(self, &mut commands);
@@ -528,6 +541,7 @@ impl App {
         shell::after_update(self, &mut commands);
         crate::graph::after_update(self, &mut commands);
         screens::note::index_changed(self);
+        attach::after_update(self, &mut commands);
         commands
     }
 
@@ -574,6 +588,12 @@ impl App {
             }
             let area = Rect::new(0, 0, self.size.0, self.size.1);
             return (screens::find(id).mouse)(self, mouse, area);
+        }
+        // A dialog of attachments is modal.
+        if mouse.kind != MouseEventKind::Moved
+            && let Some(commands) = attach::dialog::mouse(self, mouse)
+        {
+            return commands;
         }
         // A popup takes every press while it is open, and the pane borders drag.
         if mouse.kind != MouseEventKind::Moved

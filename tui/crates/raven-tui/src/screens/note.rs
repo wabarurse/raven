@@ -46,6 +46,8 @@ pub struct Open {
     pub find_selected: bool,
     /// The `[[` completion list while it is open (K2).
     pub completion: Option<super::complete::Popup>,
+    /// The editor has been told how to ask for an embed's rows (`attach::after_update`).
+    pub embeds: bool,
     last_click: Option<(u64, u16, u16, u8)>,
 }
 
@@ -60,6 +62,7 @@ impl Open {
             in_flight: None,
             find_selected: false,
             completion: None,
+            embeds: false,
             last_click: None,
         }
     }
@@ -246,6 +249,10 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
     let width = usize::from(text.width);
     let line = Rect { y, height: 1, ..text };
     let quiet = Style::new().fg(theme.muted).bg(theme.bg);
+    if row.embed_row().is_some() {
+        // Kept for the line's embed (M5): `attach::embed::paint` draws the picture on it.
+        return;
+    }
     if row.layout.table.is_some() {
         // A line of a table (E14): the grid, then the cells' text over it.
         let grid = row.layout.row_text(row.row);
@@ -328,6 +335,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 strip::shimmer(buffer, text, text.y + y as u16, row, now, &theme);
             }
         }
+        crate::attach::embed::paint(&mut app.attach, open, &view, buffer, text, &theme);
         if focused && let Some((x, y)) = view.cursor {
             frame.set_cursor_position((text.x + x, text.y + y));
             super::complete::render(app, frame, text, (text.x + x, text.y + y));
@@ -371,12 +379,19 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     if pressed && title.height > 0 && event.row == title.y && text.y > title.y {
         return super::title::click(app, event.column, title);
     }
-    let Some(open) = app.note.as_mut() else { return Vec::new() };
     if text.width == 0 || text.height == 0 {
         return Vec::new();
     }
     let x = event.column.saturating_sub(text.x).min(text.width - 1);
     let y = i32::from(event.row) - i32::from(text.y);
+    // M7: a press on an embed's picture opens the viewer; a right press copies the image.
+    if let MouseEventKind::Down(button) = event.kind
+        && (0..i32::from(text.height)).contains(&y)
+        && let Some(commands) = crate::attach::embed::press(app, button, y as u16)
+    {
+        return commands;
+    }
+    let Some(open) = app.note.as_mut() else { return Vec::new() };
     let action = match event.kind {
         MouseEventKind::Down(MouseButton::Left) => {
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;

@@ -10,6 +10,7 @@
 //! it falls back to there ([`Legacy`]). The tests at the bottom walk every row through both
 //! kinds of terminal.
 
+mod attach;
 mod chord;
 mod editor;
 mod explorer;
@@ -52,6 +53,12 @@ pub enum Context {
     /// The `[[` completion list while it is open over the editor (K2); the editor's rows apply
     /// to every key it does not take.
     Completion,
+    /// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker.
+    Dialog,
+    /// The attachment viewer.
+    Viewer,
+    /// The "attachments" section of the explorer.
+    Catalog,
 }
 
 /// What a key does.
@@ -109,6 +116,7 @@ const TABLES: &[&[Binding]] = &[
     refine::BINDINGS,
     graph::BINDINGS,
     links::BINDINGS,
+    attach::BINDINGS,
 ];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -137,7 +145,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 12] = [
+    const CONTEXTS: [Context; 15] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -150,6 +158,9 @@ mod tests {
         Context::GraphPane,
         Context::Title,
         Context::Completion,
+        Context::Dialog,
+        Context::Viewer,
+        Context::Catalog,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

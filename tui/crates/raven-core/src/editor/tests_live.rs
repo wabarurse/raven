@@ -797,7 +797,14 @@ fn any_line_lays_out_in_every_form_and_width_without_losing_a_character() {
             LineKind::Quote => inline::quote_prefix_len(&text),
             _ => 0,
         };
-        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang: None, links: &[] };
+        let info = LineInfo {
+            kind: record.kind,
+            spans: &spans,
+            prefix,
+            lang: None,
+            links: &[],
+            embed_rows: (round % 5) as u16,
+        };
         for form in [Form::Source, Form::Revealed, Form::Rendered] {
             for width in [1usize, 2, 3, 7, 16, 40] {
                 let layout = Layout::build(&text, &info, form, width);

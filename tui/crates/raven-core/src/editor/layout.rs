@@ -115,6 +115,9 @@ pub struct Layout {
     pub block: bool,
     /// The cells of a line of a table, left to right; empty for any other line.
     pub cells: Vec<CellBox>,
+    /// How many of the last rows are kept for the line's embed (M5): virtual rows the widget
+    /// draws the picture on.
+    pub embed_rows: u16,
 }
 
 /// A cell of a table's line: where it is drawn and the source it holds.
@@ -171,6 +174,8 @@ pub struct LineInfo<'a> {
     pub lang: Option<&'a str>,
     /// The links of the line, in order.
     pub links: &'a [LinkDecor],
+    /// Rows to keep under the line for its embed (0 for none). Not kept in source mode.
+    pub embed_rows: u16,
 }
 
 fn cells(grapheme: &str, col: usize) -> usize {
@@ -196,6 +201,7 @@ impl Layout {
             table: None,
             block: false,
             cells: Vec::new(),
+            embed_rows: 0,
         };
         if info.kind == LineKind::FenceOpen
             && form != Form::Source
@@ -285,7 +291,7 @@ impl Layout {
             }
             // Markup shown as its characters reads as syntax.
             let face = match span.role {
-                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. }) => {
+                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. } | Glyph::Embed) => {
                     span.face.with(Face::MARK)
                 }
                 _ => span.face,
@@ -422,6 +428,23 @@ impl Layout {
                 rule: true,
             });
         }
+        // M5: the picture of an embed, also while the caret is on its line (the desktop keeps
+        // the widget under the revealed source).
+        if form != Form::Source {
+            let at = layout.segs.len() as u32;
+            for _ in 0..info.embed_rows {
+                layout.rows.push(LayoutRow {
+                    first: at,
+                    last: at,
+                    start: len,
+                    end: len,
+                    lead: 0,
+                    virt: true,
+                    rule: false,
+                });
+            }
+            layout.embed_rows = info.embed_rows;
+        }
         layout
     }
 
@@ -440,6 +463,7 @@ impl Layout {
             table: None,
             block: false,
             cells: Vec::new(),
+            embed_rows: 0,
         };
         for row in rows {
             layout.push_row(row);
@@ -465,6 +489,12 @@ impl Layout {
     /// Adds a row that holds no source under the line (the rows of an embed).
     pub fn push_virtual(&mut self, segs: Vec<Seg>, rule: bool) {
         self.push_row(RowSpec { segs, virt: true, rule, lead: 0 });
+    }
+
+    /// For one of the rows kept for the embed: which one, counted from the top of the picture.
+    pub fn embed_row(&self, row: usize) -> Option<u16> {
+        let first = self.rows.len() - usize::from(self.embed_rows);
+        (row >= first).then(|| (row - first) as u16)
     }
 
     pub fn row_segs(&self, row: usize) -> &[Seg] {
@@ -668,6 +698,7 @@ impl Layout {
             table: None,
             block: false,
             cells: Vec::with_capacity(cells.len()),
+            embed_rows: 0,
         };
         let border = |layout: &mut Layout| {
             let at = layout.segs.len() as u32;
@@ -921,7 +952,12 @@ mod tests {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(text),
             _ => 0,
         };
-        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[] }, form, width)
+        Layout::build(
+            text,
+            &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[], embed_rows: 0 },
+            form,
+            width,
+        )
     }
 
     fn rows(layout: &Layout) -> Vec<String> {

@@ -60,6 +60,12 @@ pub const EXPORT_PROMPT: ScreenId = ScreenId("export-prompt");
 pub const GRAPH: ScreenId = ScreenId("graph");
 /// The graph's settings pane: drawn by the graph screen, a screen of its own for the focus.
 pub const GRAPH_PANE: ScreenId = ScreenId("graph-pane");
+/// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker, a row's actions.
+pub const ATTACH_DIALOG: ScreenId = ScreenId("attach-dialog");
+/// The attachment viewer: it covers the whole terminal while it is open.
+pub const ATTACH_VIEWER: ScreenId = ScreenId("attach-viewer");
+/// The "attachments" section: drawn by the explorer, a screen of its own for the focus.
+pub const CATALOG: ScreenId = ScreenId("catalog");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -89,6 +95,9 @@ pub const SCREENS: &[ScreenSpec] = &[
     crate::graph::screen::SCREEN,
     crate::graph::screen::PANE,
     title::SCREEN,
+    crate::attach::dialog::SCREEN,
+    crate::attach::viewer::SCREEN,
+    crate::attach::catalog::SCREEN,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

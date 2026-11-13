@@ -7,8 +7,10 @@
 //! - [`shell`]: the workspace around the note (phase 5): tabs, the split pane, popups, toasts.
 //! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
 //! - [`graph`]: the graph tab (phase 7): the force simulation and its thread, the canvas, the pane.
+//! - [`attach`]: attachments and images (phase 8): the files thread, pictures, the viewer.
 
 pub mod app;
+pub mod attach;
 pub mod browser;
 pub mod cli;
 pub mod clipboard;

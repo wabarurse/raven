@@ -18,6 +18,7 @@ import { exportHtml } from './exportHtml'
 import { graphSim } from './graphSim'
 import { rename } from './rename'
 import { tables } from './tables'
+import { attachments } from './attachments'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -105,6 +106,7 @@ async function main(): Promise<void> {
   write('graphSim', graphSim(cases('graphSim')))
   write('rename', await rename(cases('rename')))
   write('tables', tables(cases('tables')))
+  write('attachments', attachments(cases('attachments')))
 }
 
 await main()

@@ -9,6 +9,7 @@ use raven_core::app_links::LinearIssueRef;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
+use crate::attach::worker::{FilesEvent, FilesRequest};
 use crate::export_worker::{ExportEvent, ExportRequest};
 use crate::graph::worker::{GraphEvent, GraphRequest};
 use crate::index_worker::{IndexEvent, IndexRequest};
@@ -38,6 +39,8 @@ pub enum Event {
     Refine(RefineEvent),
     /// What became of a [`Command::Export`] (phase 10).
     Export(ExportEvent),
+    /// An answer from the files thread, or what the terminal said about graphics (phase 8).
+    Files(FilesEvent),
     /// SIGTERM, SIGHUP, SIGINT or the terminal going away: save and leave.
     Terminate,
 }
@@ -74,6 +77,8 @@ pub enum Command {
     /// Export a note as PDF (phase 10): the export thread builds the HTML and prints it.
     /// Answered by [`Event::Export`].
     Export(ExportRequest),
+    /// Attachments (phase 8): work for the files thread. Answered by [`Event::Files`].
+    Files(FilesRequest),
     /// Leave once every request before this one has been carried out.
     Quit,
 }
