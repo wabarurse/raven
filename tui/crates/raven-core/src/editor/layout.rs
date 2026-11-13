@@ -85,6 +85,9 @@ pub struct Layout {
     pub lead_text: Box<str>,
     /// A source range the caret steps over in one go (the task box of a revealed line).
     pub atomic: Option<(u32, u32)>,
+    /// How many of the last rows are kept for the line's embed (M5): virtual rows the widget
+    /// draws the picture on.
+    pub embed_rows: u16,
 }
 
 /// A piece of the line before wrapping: display chars `d` standing for source chars `s`.
@@ -105,6 +108,8 @@ pub struct LineInfo<'a> {
     pub prefix: usize,
     /// The info string of a code block's first line.
     pub lang: Option<&'a str>,
+    /// Rows to keep under the line for its embed (0 for none). Not kept in source mode.
+    pub embed_rows: u16,
 }
 
 fn cells(grapheme: &str, col: usize) -> usize {
@@ -127,6 +132,7 @@ impl Layout {
             badge: None,
             lead_text: "".into(),
             atomic: None,
+            embed_rows: 0,
         };
         if info.kind == LineKind::FenceOpen
             && form != Form::Source
@@ -172,7 +178,7 @@ impl Layout {
             }
             // Markup shown as its characters reads as syntax.
             let face = match span.role {
-                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. }) => {
+                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. } | Glyph::Embed) => {
                     span.face.with(Face::MARK)
                 }
                 _ => span.face,
@@ -298,7 +304,29 @@ impl Layout {
             let at = layout.segs.len() as u32;
             layout.rows.push(LayoutRow { first: at, last: at, start: len, end: len, lead: 0, virt: true });
         }
+        // M5: the picture of an embed, also while the caret is on its line (the desktop keeps
+        // the widget under the revealed source).
+        if form != Form::Source {
+            let at = layout.segs.len() as u32;
+            for _ in 0..info.embed_rows {
+                layout.rows.push(LayoutRow {
+                    first: at,
+                    last: at,
+                    start: len,
+                    end: len,
+                    lead: 0,
+                    virt: true,
+                });
+            }
+            layout.embed_rows = info.embed_rows;
+        }
         layout
+    }
+
+    /// For one of the rows kept for the embed: which one, counted from the top of the picture.
+    pub fn embed_row(&self, row: usize) -> Option<u16> {
+        let first = self.rows.len() - usize::from(self.embed_rows);
+        (row >= first).then(|| (row - first) as u16)
     }
 
     pub fn row_segs(&self, row: usize) -> &[Seg] {
@@ -492,7 +520,7 @@ mod tests {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(text),
             _ => 0,
         };
-        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None }, form, width)
+        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None, embed_rows: 0 }, form, width)
     }
 
     fn rows(layout: &Layout) -> Vec<String> {

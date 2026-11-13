@@ -41,6 +41,10 @@ impl ViewRow {
     pub fn is_virtual(&self) -> bool {
         self.layout.rows[self.row].virt
     }
+    /// For a row kept for the line's embed (M5): which one, counted from the top of the picture.
+    pub fn embed_row(&self) -> Option<u16> {
+        self.layout.embed_row(self.row)
+    }
 }
 
 /// What the widget paints: the visible rows and where the terminal's cursor goes.
