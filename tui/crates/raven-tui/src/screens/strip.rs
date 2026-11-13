@@ -114,7 +114,8 @@ pub fn wanted(app: &App, open: &Open) -> bool {
 /// Where the bar's parts go on the row: the cells its text gets, and each button after it —
 /// `(act, first column, cells)`. Everything sits at the left: the corner at the right is where
 /// toasts come up. A row too narrow for all of it drops buttons from the left, so the one that
-/// closes the bar is the last to go.
+/// closes the bar is the last to go; a sentence that fits the row only without the buttons gets
+/// the row (Esc still closes the bar).
 fn layout(row: Rect, bar: &Bar) -> (usize, Vec<(Act, u16, u16)>) {
     // The mark and a blank before the text, a blank at each edge.
     let inner = usize::from(row.width.saturating_sub(4));
@@ -122,11 +123,14 @@ fn layout(row: Rect, bar: &Bar) -> (usize, Vec<(Act, u16, u16)>) {
         buttons.iter().map(|(label, _)| label.width() + 3).sum::<usize>().saturating_sub(1)
     };
     let mut shown = &bar.buttons[..];
-    while !shown.is_empty() && cells(shown) + 2 + 8 > inner {
+    let text = bar.text.width();
+    while !shown.is_empty()
+        && (cells(shown) + 2 + 8 > inner || (text <= inner && text + 2 + cells(shown) > inner))
+    {
         shown = &shown[1..];
     }
     let room = if shown.is_empty() { inner } else { inner - cells(shown) - 2 };
-    let text = bar.text.width().min(room);
+    let text = text.min(room);
     let mut x = row.x + 3 + text as u16 + 2;
     let mut placed = Vec::new();
     for (label, act) in shown {
@@ -154,7 +158,8 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
         let label = if replacing { EXPORT_REPLACE_LABEL } else { EXPORT_LABEL };
         let hint = EXPORT_HINT;
         let hint_cells = hint.width() + 2;
-        let show_hint = width > label.width() + hint_cells + 12;
+        // The hint is shown when the whole path fits next to it.
+        let show_hint = width > label.width() + prompt.path.width() + hint_cells + 3;
         let field = width.saturating_sub(label.width() + 2 + if show_hint { hint_cells } else { 0 });
         let field_x = row.x + 1 + label.width() as u16;
         let buffer = frame.buffer_mut();
@@ -298,9 +303,13 @@ mod tests {
         let narrow = Rect::new(10, 5, 30, 1);
         assert_eq!(layout(narrow, &bar), (13, vec![(Act::Dismiss, 22, 11)]));
         assert_eq!(layout(Rect::new(0, 0, 16, 1), &bar), (12, vec![]));
-        // A long sentence is cut so the buttons stay on the row.
-        let long = Bar { text: "x".repeat(200), ..bar };
+        // A sentence too long for the row anyway is cut, and the buttons stay.
+        let long = Bar { text: "x".repeat(200), ..bar.clone() };
         assert_eq!(layout(row, &long), (18, vec![(Act::Revert, 33, 14), (Act::Dismiss, 48, 11)]));
+        // One that fits the row only without the buttons gets the row.
+        let sentence = Bar { text: "x".repeat(40), ..bar };
+        assert_eq!(layout(row, &sentence), (46, vec![]));
+        assert_eq!(layout(Rect::new(10, 5, 60, 1), &sentence), (43, vec![(Act::Dismiss, 55, 11)]));
     }
 
     #[test]

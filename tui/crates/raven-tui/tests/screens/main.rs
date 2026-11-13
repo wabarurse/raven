@@ -9,6 +9,7 @@ mod support;
 mod explorer;
 mod note;
 mod preview;
+mod refine;
 mod settings;
 mod shell;
 mod status_bar;

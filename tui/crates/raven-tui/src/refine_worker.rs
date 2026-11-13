@@ -231,3 +231,100 @@ pub fn spawn(launch: Launch, events: Sender<Event>) -> Handle {
     });
     Handle { jobs, flags: Vec::new() }
 }
+
+#[cfg(test)]
+mod tests {
+    use raven_net::refine::{API_BASE, KEY_FILE, TEST_URL_ENV, api_base};
+    use raven_store::{DataDir, RunEnv};
+
+    use super::*;
+    use crate::runtime::NetConfig;
+
+    fn work(note: Option<&str>) -> RefineWork {
+        RefineWork {
+            run: 7,
+            note_id: note.map(str::to_owned),
+            source: "met w/ sam abt the roadmap - need too ship sync first".to_owned(),
+            title: "Roadmap".to_owned(),
+            selection: false,
+        }
+    }
+
+    /// The loopback guard: a client that may only reach loopback refuses Anthropic's address
+    /// before a socket is opened, and records that it did.
+    #[test]
+    fn under_the_loopback_guard_nothing_is_sent_to_anthropic() {
+        let mut service =
+            Service::new(Policy::LoopbackOnly, API_BASE, Secret::new("sk-ant-test")).expect("a client");
+        let mut events = Vec::new();
+        service.run(&work(Some("n1")), &AtomicBool::new(false), &mut |event| events.push(event));
+        let refused = "could not reach anthropic: blocked a request to \
+                       https://api.anthropic.com/v1/messages/count_tokens: this run may only reach loopback";
+        assert_eq!(
+            events,
+            [
+                RefineEvent::Progress { run: 7, progress: 0.0, text: CHECKING_KEY.to_owned() },
+                RefineEvent::Loaded { run: 7, result: Err(refused.to_owned()) },
+            ]
+        );
+        assert_eq!(service.blocked(), ["https://api.anthropic.com/v1/messages/count_tokens"]);
+        assert_eq!(service.sent(), 0);
+    }
+
+    /// What turns the guard on for a run: naming a test server of either kind. A test URL
+    /// that is not loopback does not move Anthropic anywhere — the real address stays, and the
+    /// guard refuses it.
+    #[test]
+    fn naming_a_fake_anthropic_turns_the_guard_on() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
+        };
+        let fake = NetConfig::from_env(env(&[(TEST_URL_ENV, "http://127.0.0.1:4010")]));
+        assert_eq!(fake.policy, Policy::LoopbackOnly);
+        assert_eq!(api_base(fake.test_anthropic_url.as_deref()), "http://127.0.0.1:4010");
+
+        let mistyped = NetConfig::from_env(env(&[(TEST_URL_ENV, "https://example.com")]));
+        assert_eq!(mistyped.policy, Policy::LoopbackOnly);
+        assert_eq!(api_base(mistyped.test_anthropic_url.as_deref()), API_BASE);
+
+        let pinned = NetConfig::from_env(env(&[("RAVEN_TEST_API_URL", "http://127.0.0.1:4011")]));
+        assert_eq!(pinned.policy, Policy::LoopbackOnly);
+        assert_eq!(api_base(pinned.test_anthropic_url.as_deref()), API_BASE);
+
+        // A key in the environment is carried as a secret and blank ones are none.
+        let keyed = NetConfig::from_env(env(&[("ANTHROPIC_API_KEY", " sk-ant-env ")]));
+        assert_eq!(keyed.env_anthropic_key.as_ref().map(Secret::expose), Some("sk-ant-env"));
+        assert!(!format!("{keyed:?}").contains("sk-ant-env"));
+        assert!(NetConfig::from_env(env(&[("ANTHROPIC_API_KEY", "  ")])).env_anthropic_key.is_none());
+    }
+
+    /// The key file is the desktop's file name, in this app's own directory.
+    #[test]
+    fn the_key_file_has_the_desktops_name_in_the_terminal_apps_own_dir() {
+        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), is_dev: false };
+        let dir = DataDir::resolve(&env).expect("resolves");
+        assert_eq!(dir.anthropic_key_path(), std::path::Path::new("/tmp/x").join(KEY_FILE));
+        let own = DataDir::resolve(&RunEnv::default()).expect("a home directory exists");
+        assert!(!own.anthropic_key_path().to_string_lossy().contains("com.twozero.desktop"));
+    }
+
+    #[test]
+    fn a_cancelled_flag_is_set_for_its_run_only() {
+        let (events, _kept) = unbounded();
+        let mut handle = spawn(
+            Launch { policy: Policy::LoopbackOnly, api_base: API_BASE.to_owned(), key: Secret::default() },
+            events,
+        );
+        let flag = |handle: &Handle, run: u64| {
+            handle.flags.iter().find(|(id, _)| *id == run).map(|(_, flag)| flag.load(Ordering::Relaxed))
+        };
+        handle.flags.push((1, Arc::new(AtomicBool::new(false))));
+        handle.flags.push((2, Arc::new(AtomicBool::new(false))));
+        // Held elsewhere, as the thread holds the flag of a run it is working on.
+        let _held: Vec<_> = handle.flags.iter().map(|(_, flag)| Arc::clone(flag)).collect();
+        handle.cancel(2);
+        assert_eq!((flag(&handle, 1), flag(&handle, 2)), (Some(false), Some(true)));
+        handle.cancel_all();
+        assert_eq!(flag(&handle, 1), Some(true));
+    }
+}
