@@ -105,9 +105,11 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
     // The canvas, or why there is none.
     let nodes = state.model.graph.nodes.len();
-    if parts.canvas.width > 0 && parts.canvas.height > 0 {
+    if parts.canvas.width == 0 || parts.canvas.height == 0 {
+        app.graph.canvas.clear(parts.canvas);
+    } else {
         if nodes == 0 {
-            app.graph.canvas.area = parts.canvas;
+            app.graph.canvas.clear(parts.canvas);
             if app.graph.built {
                 let settings = &app.graph.settings;
                 let text = if !settings.query.is_empty() || settings.scope == Scope::Notes {

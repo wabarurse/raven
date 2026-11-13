@@ -10,17 +10,6 @@ use raven_tui::screens::{GRAPH, GRAPH_PANE};
 
 use crate::support::Harness;
 
-/// The pane's row the keyboard is on.
-fn go_to(harness: &mut Harness, row: Row) {
-    for _ in 0..64 {
-        if harness.app.graph.pane.selected == row {
-            return;
-        }
-        harness.key(KeyCode::Down);
-    }
-    panic!("the pane has no row {row:?}: it stopped on {:?}", harness.app.graph.pane.selected);
-}
-
 #[test]
 fn created_graph_names_persist_when_the_app_relaunches() {
     let mut harness = Harness::with_notes(120, 40, &[("one", "[[two]]"), ("two", "[[one]]")]);
@@ -30,7 +19,7 @@ fn created_graph_names_persist_when_the_app_relaunches() {
     harness.key(KeyCode::Char('s'));
     assert_eq!(harness.app.focus, GRAPH_PANE);
     assert!(harness.screen().contains("graph settings"));
-    go_to(&mut harness, Row::NewGraph);
+    harness.pane_go(Row::NewGraph);
     harness.key(KeyCode::Enter);
     assert_eq!(harness.app.graph.pane.selected, Row::View(0), "the keyboard is in the new view's name");
     assert!(harness.screen().contains(UNTITLED_GRAPH));

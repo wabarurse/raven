@@ -210,7 +210,8 @@ fn link_alpha(settings: &GraphSettings) -> f32 {
 }
 
 impl Canvas {
-    fn reset(&mut self, area: Rect) {
+    /// An empty canvas at `area`: nothing drawn, nothing for the pointer to find.
+    pub fn clear(&mut self, area: Rect) {
         let cells = usize::from(area.width) * usize::from(area.height);
         self.area = area;
         for (buffer, fill) in [(&mut self.dots, 0u8), (&mut self.tone, 0u8)] {
@@ -284,7 +285,7 @@ impl Canvas {
 
     /// Draws the graph into `area`.
     pub fn draw(&mut self, look: &Look, buffer: &mut Buffer, area: Rect) {
-        self.reset(area);
+        self.clear(area);
         if area.width == 0 || area.height == 0 {
             return;
         }

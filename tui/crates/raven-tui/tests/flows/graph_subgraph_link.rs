@@ -51,7 +51,7 @@ fn right_click_a_graph_node_to_copy_the_link_to_its_subgraph_page() {
     assert_eq!(harness.menu(), ["copy link"]);
     harness.choose("copy link");
     let link = format!("{}/share/graph/{shared_id}", api.url());
-    assert_eq!(harness.copied, [link.clone()]);
+    assert_eq!(harness.copied, std::slice::from_ref(&link));
     let toast = harness.app.shell.toasts.last().expect("a toast");
     assert_eq!((toast.kind, toast.text.as_str()), (ToastKind::Success, LINK_COPIED));
     assert!(harness.screen().contains("link copied"));
