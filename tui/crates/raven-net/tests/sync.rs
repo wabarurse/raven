@@ -782,3 +782,82 @@ fn an_edit_still_queued_for_the_old_server_reaches_the_new_one_without_losing_te
     assert_eq!(old.calls().len(), old_calls);
     assert_eq!(device.pending(), 0);
 }
+
+// ---------------------------------------------------------------------------------------
+// An answer that leaves a field out (review item 3)
+// ---------------------------------------------------------------------------------------
+
+/// What the TypeScript does with a pulled row without `content`, `createdAt` or `updatedAt`:
+/// the insert fails on NOT NULL, the batch with it, and the cursor stays. `id` and `isDeleted`
+/// are held to the same here: a tombstone read as a live note would bring a deleted note back.
+const REQUIRED: [&str; 5] = ["id", "content", "createdAt", "updatedAt", "isDeleted"];
+
+#[test]
+fn a_pulled_note_missing_a_required_field_fails_the_pull_and_stores_nothing() {
+    for field in REQUIRED {
+        let api = FakeApi::start();
+        api.seed(remote_note("kept", "Kept", "the whole text", PULLED));
+        let mut device = Device::new(&api);
+        device.sync_now().expect("syncs");
+        let cursor = device.cursor();
+
+        // The next delta: the same note and a new one, each without the field.
+        let mut rows = vec![
+            remote_note("kept", "Kept", "a newer text", "2026-09-16T04:00:00.000Z"),
+            remote_note("fresh", "Fresh", "new", "2026-09-16T04:00:00.000Z"),
+        ];
+        for row in &mut rows {
+            row.as_object_mut().expect("an object").remove(field);
+        }
+        api.script(move |call| {
+            is_pull(call).then(|| Reply::data(json!({ "cursor": "99", "notes": rows.clone(), "files": [] })))
+        });
+
+        assert!(device.pull().is_err(), "a note without `{field}` was accepted");
+        assert_eq!(device.status.status(), Status::Error, "without `{field}`");
+        assert_eq!(device.status.error_label(), Some("sync failed"));
+        assert_eq!(device.content("kept").as_deref(), Some("the whole text"), "without `{field}`");
+        assert_eq!(device.titles(), ["Kept"], "without `{field}`");
+        assert_eq!(device.number("SELECT COUNT(*) FROM notes WHERE ?1 = ?1", ""), 1, "without `{field}`");
+        assert_eq!(device.cursor(), cursor, "the cursor moved past a note that was not stored");
+        // Nothing was queued either: the text on the server cannot be emptied by this device.
+        assert_eq!(device.pending(), 0);
+        assert!(device.sync_now().is_err());
+        assert_eq!(writes(&api), [] as [&str; 0], "without `{field}`");
+
+        // A whole answer is taken as before.
+        api.clear_script();
+        device.sync_now().expect("syncs");
+        assert_eq!(device.status.status(), Status::Idle);
+        assert_eq!(device.content("kept").as_deref(), Some("the whole text"));
+    }
+}
+
+#[test]
+fn a_push_answer_missing_a_required_field_leaves_the_edit_queued_and_the_text_whole() {
+    for field in REQUIRED {
+        let api = FakeApi::start();
+        let mut device = Device::new(&api);
+        let note = device.create("Mine", "typed here");
+        api.script(move |call| {
+            is_push(call).then(|| {
+                let mut rows = pushed_notes(call);
+                for row in &mut rows {
+                    row.as_object_mut().expect("an object").remove(field);
+                }
+                Reply::data(json!({ "applied": { "notes": 1, "files": 0 }, "notes": rows }))
+            })
+        });
+
+        assert!(device.push().is_err(), "an answer without `{field}` was accepted");
+        assert_eq!(device.status.status(), Status::Error, "without `{field}`");
+        assert_eq!(device.content(&note.id).as_deref(), Some("typed here"), "without `{field}`");
+        assert_eq!(device.titles(), ["Mine"], "no conflict copy of a text that never changed");
+        assert_eq!(device.pending(), 1, "the edit is still queued");
+
+        api.clear_script();
+        device.sync_now().expect("syncs");
+        assert_eq!(device.pending(), 0);
+        assert_eq!(api.note(&note.id).expect("uploaded").content(), "typed here");
+    }
+}
