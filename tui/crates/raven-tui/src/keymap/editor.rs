@@ -55,7 +55,9 @@ pub const BINDINGS: &[Binding] = &[
     // Editing.
     Binding::new(Editor, key(Enter), Edit(Action::Newline)),
     // In a cell of a table ⇧↵ is a line break in the cell (E14); elsewhere it is ↵.
-    Binding::new(Editor, key(Enter).shift(), Edit(Action::SoftBreak)),
+    // A legacy terminal sends ↵ for it: Alt-b is the break there.
+    Binding::new(Editor, key(Enter).shift(), Edit(Action::SoftBreak))
+        .legacy(Legacy::Chord(Chord::char('b').alt())),
     Binding::new(Editor, key(Backspace), Edit(Action::Backspace)),
     Binding::new(Editor, key(Backspace).shift(), Edit(Action::Backspace)),
     Binding::new(Editor, key(Delete), Edit(Action::Delete)),
