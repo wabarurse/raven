@@ -1,0 +1,74 @@
+//! The store thread: the only owner of the SQLite connection. The UI thread never waits on the
+//! disk — it sends a request and carries on; the answer arrives as an event, followed by a fresh
+//! snapshot of the note list after any write.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+use crossbeam_channel::{Receiver, Sender};
+use raven_store::{NoteWrite, Store};
+
+use crate::event::{Event, StoreEvent, StoreRequest};
+
+/// Carries out one request. Pure apart from the store, so tests call it directly.
+pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
+    let snapshot = |store: &Store| match store.list_notes() {
+        Ok(notes) => StoreEvent::Notes(Arc::new(notes)),
+        Err(error) => StoreEvent::Failed(error.to_string()),
+    };
+    match request {
+        StoreRequest::Load => vec![snapshot(store)],
+        StoreRequest::Create => match store.create_note(&NoteWrite::default()) {
+            Ok(note) => vec![StoreEvent::Created(note), snapshot(store)],
+            Err(error) => vec![StoreEvent::Failed(format!("could not create a note: {error}"))],
+        },
+        StoreRequest::Save { id, content, seq } => {
+            match store.update_note(&id, &NoteWrite::content(&*content)) {
+                Ok(Some(_)) => vec![StoreEvent::Saved { id, seq }, snapshot(store)],
+                Ok(None) => {
+                    vec![StoreEvent::SaveFailed { id, seq, error: "this note no longer exists".to_owned() }]
+                }
+                Err(error) => vec![StoreEvent::SaveFailed { id, seq, error: error.to_string() }],
+            }
+        }
+    }
+}
+
+/// Starts the thread. It opens the database itself, serves requests in order and ends when the
+/// request sender is dropped — so dropping the sender and joining is a flush. The thread's
+/// result is the last save error, if a save failed and nothing after it succeeded.
+pub fn spawn(
+    db_path: PathBuf,
+    requests: Receiver<StoreRequest>,
+    events: Sender<Event>,
+) -> JoinHandle<Option<String>> {
+    std::thread::Builder::new()
+        .name("store".to_owned())
+        .spawn(move || {
+            let mut store = match Store::open(&db_path) {
+                Ok(store) => store,
+                Err(error) => {
+                    let message = format!("{}: {error}", db_path.display());
+                    let _ = events.send(Event::Store(StoreEvent::Fatal(message.clone())));
+                    return Some(message);
+                }
+            };
+            let mut unsaved: Option<String> = None;
+            for request in requests {
+                for event in handle(&mut store, request) {
+                    match &event {
+                        StoreEvent::SaveFailed { error, .. } => {
+                            unsaved = Some(format!("could not save: {error}"))
+                        }
+                        StoreEvent::Saved { .. } => unsaved = None,
+                        _ => {}
+                    }
+                    // The UI may already be gone (quit); the writes above still happened.
+                    let _ = events.send(Event::Store(event));
+                }
+            }
+            unsaved
+        })
+        .expect("the store thread starts")
+}

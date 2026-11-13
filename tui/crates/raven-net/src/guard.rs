@@ -133,7 +133,12 @@ mod tests {
     #[test]
     fn a_request_off_the_machine_is_refused_and_recorded_before_any_socket() {
         let client = HttpClient::new(Policy::LoopbackOnly).expect("client");
-        for url in [PROD_API_URL, "https://example.com/api/sync/pull", "http://localhost.example.com/", "http://192.168.1.10:8080/health"] {
+        for url in [
+            PROD_API_URL,
+            "https://example.com/api/sync/pull",
+            "http://localhost.example.com/",
+            "http://192.168.1.10:8080/health",
+        ] {
             let error = client.request(Method::GET, url).expect_err("refused");
             assert!(matches!(error, NetError::NotLoopback(_)), "{url}: {error}");
         }
@@ -147,7 +152,12 @@ mod tests {
         let origin = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
         let client = HttpClient::new(Policy::LoopbackOnly).expect("client");
         let body = runtime().block_on(async {
-            let response = client.request(Method::GET, &format!("{origin}/health")).expect("allowed").send().await.expect("sends");
+            let response = client
+                .request(Method::GET, &format!("{origin}/health"))
+                .expect("allowed")
+                .send()
+                .await
+                .expect("sends");
             response.text().await.expect("body")
         });
         assert_eq!(body, "ok");
@@ -157,11 +167,18 @@ mod tests {
 
     #[test]
     fn a_redirect_off_the_machine_is_not_followed() {
-        let origin =
-            serve_once("HTTP/1.1 302 Found\r\nLocation: https://example.com/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let origin = serve_once(
+            "HTTP/1.1 302 Found\r\nLocation: https://example.com/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
         let client = HttpClient::new(Policy::LoopbackOnly).expect("client");
         let status = runtime().block_on(async {
-            client.request(Method::GET, &format!("{origin}/x")).expect("allowed").send().await.expect("sends").status()
+            client
+                .request(Method::GET, &format!("{origin}/x"))
+                .expect("allowed")
+                .send()
+                .await
+                .expect("sends")
+                .status()
         });
         assert_eq!(status.as_u16(), 302, "the redirect is handed back, not followed");
         assert_eq!(client.blocked(), ["https://example.com/elsewhere"]);
@@ -174,7 +191,9 @@ mod tests {
         // TLS compiled in the failure would be a refused connection, not a refused scheme.
         let client = HttpClient::new(Policy::Open).expect("client");
         let error = runtime()
-            .block_on(async { client.request(Method::GET, "https://127.0.0.1:9/").expect("builds").send().await })
+            .block_on(async {
+                client.request(Method::GET, "https://127.0.0.1:9/").expect("builds").send().await
+            })
             .expect_err("an https request must fail without a TLS backend");
         let chain = format!("{error:?}");
         assert!(chain.contains("scheme"), "expected a scheme error, got {chain}");

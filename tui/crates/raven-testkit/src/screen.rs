@@ -49,7 +49,8 @@ fn look(style: Style) -> (Color, Color, Modifier) {
 }
 
 fn describe(style: Style) -> String {
-    let mut out = format!("{} on {}", color(style.fg.unwrap_or(Color::Reset)), color(style.bg.unwrap_or(Color::Reset)));
+    let mut out =
+        format!("{} on {}", color(style.fg.unwrap_or(Color::Reset)), color(style.bg.unwrap_or(Color::Reset)));
     let modifiers = style.add_modifier;
     for (flag, name) in [
         (Modifier::BOLD, "bold"),

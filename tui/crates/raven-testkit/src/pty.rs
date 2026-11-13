@@ -56,7 +56,14 @@ fn size(cols: u16, rows: u16) -> PtySize {
 
 impl Session {
     /// Starts `program` in a `cols`×`rows` terminal with `data` as its data dir.
-    pub fn spawn<S: AsRef<OsStr>>(program: S, args: &[&str], data: &TempData, cols: u16, rows: u16, env: &[(&str, &str)]) -> Self {
+    pub fn spawn<S: AsRef<OsStr>>(
+        program: S,
+        args: &[&str],
+        data: &TempData,
+        cols: u16,
+        rows: u16,
+        env: &[(&str, &str)],
+    ) -> Self {
         let pair = native_pty_system().openpty(size(cols, rows)).expect("a pty can be opened");
         let mut command = CommandBuilder::new(program);
         command.args(args);
@@ -75,7 +82,11 @@ impl Session {
         let child = pair.slave.spawn_command(command).expect("the program starts");
         drop(pair.slave);
 
-        let shared = Arc::new(Mutex::new(Shared { parser: vt100::Parser::new(cells(rows), cells(cols), 0), raw: Vec::new(), closed: false }));
+        let shared = Arc::new(Mutex::new(Shared {
+            parser: vt100::Parser::new(cells(rows), cells(cols), 0),
+            raw: Vec::new(),
+            closed: false,
+        }));
         let mut reader = pair.master.try_clone_reader().expect("the pty can be read");
         let sink = Arc::clone(&shared);
         std::thread::spawn(move || {
@@ -137,7 +148,11 @@ impl Session {
             if ready(&screen) {
                 return screen;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}; the screen was:\n{screen}\n(modes: {:?})", self.modes());
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}; the screen was:\n{screen}\n(modes: {:?})",
+                self.modes()
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -158,7 +173,10 @@ impl Session {
 
     /// Sends a signal by name (`TERM`, `HUP`) to the program.
     pub fn signal(&self, name: &str) {
-        let status = std::process::Command::new("kill").args([&format!("-{name}"), &self.pid().to_string()]).status().expect("kill runs");
+        let status = std::process::Command::new("kill")
+            .args([&format!("-{name}"), &self.pid().to_string()])
+            .status()
+            .expect("kill runs");
         assert!(status.success(), "kill -{name} failed");
     }
 
@@ -169,7 +187,11 @@ impl Session {
             if let Some(status) = self.child.try_wait().expect("the child can be polled") {
                 break status.exit_code();
             }
-            assert!(Instant::now() < deadline, "the program did not exit; the screen was:\n{}", self.screen());
+            assert!(
+                Instant::now() < deadline,
+                "the program did not exit; the screen was:\n{}",
+                self.screen()
+            );
             std::thread::sleep(Duration::from_millis(10));
         };
         // The reader thread sees end-of-file once the last output has been parsed. On macOS the

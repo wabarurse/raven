@@ -141,7 +141,9 @@ pub fn scan_line(text: &str, fence_before: Fence) -> LineRecord {
     if fence_before.is_open() {
         let closes = indent <= 3
             && fence_run(rest).is_some_and(|(marker, len)| {
-                marker == fence_before.marker && len >= fence_before.len as usize && rest[len..].trim().is_empty()
+                marker == fence_before.marker
+                    && len >= fence_before.len as usize
+                    && rest[len..].trim().is_empty()
             });
         return if closes {
             LineRecord { kind: LineKind::FenceClose, fence_after: Fence::NONE, words }
@@ -252,7 +254,10 @@ mod tests {
             kinds("```rust\n# not a heading\n~~~\n```\nafter"),
             vec![FenceOpen, FenceBody, FenceBody, FenceClose, Paragraph]
         );
-        assert_eq!(kinds("~~~~\n```\n~~~\n~~~~~\nx"), vec![FenceOpen, FenceBody, FenceBody, FenceClose, Paragraph]);
+        assert_eq!(
+            kinds("~~~~\n```\n~~~\n~~~~~\nx"),
+            vec![FenceOpen, FenceBody, FenceBody, FenceClose, Paragraph]
+        );
         // An unclosed fence runs to the end; inline code with backticks does not open one.
         assert_eq!(kinds("```\na\nb"), vec![FenceOpen, FenceBody, FenceBody]);
         assert_eq!(kinds("``` a ` b"), vec![Paragraph]);

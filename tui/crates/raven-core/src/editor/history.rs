@@ -43,7 +43,14 @@ pub(crate) struct History {
 }
 
 impl History {
-    pub fn record(&mut self, changes: Vec<Change>, before: Selection, after: Selection, kind: EditKind, now: u64) {
+    pub fn record(
+        &mut self,
+        changes: Vec<Change>,
+        before: Selection,
+        after: Selection,
+        kind: EditKind,
+        now: u64,
+    ) {
         self.redo.clear();
         if let Some(top) = self.undo.last_mut()
             && self.open

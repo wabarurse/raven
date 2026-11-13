@@ -10,7 +10,8 @@ pub const PROD_API_URL: &str = "https://twozero-api.wq0x2e82a.com";
 pub const LOCAL_API_URL: &str = "http://localhost:8080";
 
 fn is_loopback(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    matches!(url.scheme(), "http" | "https")
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
 /// True for a `localhost` / `127.0.0.1` / `[::1]` http(s) URL. Anything unparsable is not loopback.
@@ -30,12 +31,20 @@ pub fn loopback_origin(requested: &str) -> String {
 
 /// First match wins. `test_api_url` (`RAVEN_TEST_API_URL`) pins a headless or self-test run to
 /// loopback before anything else is considered.
-pub fn resolve_api_url(test_api_url: Option<&str>, saved: Option<&str>, env_api_url: Option<&str>, is_dev: bool) -> String {
-    let given = |value: Option<&str>| value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
+pub fn resolve_api_url(
+    test_api_url: Option<&str>,
+    saved: Option<&str>,
+    env_api_url: Option<&str>,
+    is_dev: bool,
+) -> String {
+    let given =
+        |value: Option<&str>| value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
     if let Some(pinned) = given(test_api_url) {
         return loopback_origin(&pinned);
     }
-    given(saved).or_else(|| given(env_api_url)).unwrap_or_else(|| (if is_dev { LOCAL_API_URL } else { PROD_API_URL }).to_owned())
+    given(saved)
+        .or_else(|| given(env_api_url))
+        .unwrap_or_else(|| (if is_dev { LOCAL_API_URL } else { PROD_API_URL }).to_owned())
 }
 
 #[cfg(test)]
@@ -45,8 +54,14 @@ mod tests {
     #[test]
     fn the_copied_constants_still_match_their_sources() {
         let api_url = include_str!("../../../../shared/ui/src/lib/apiUrl.ts");
-        assert!(api_url.contains(&format!("export const PROD_API_URL = '{PROD_API_URL}'")), "PROD_API_URL drifted");
-        assert!(api_url.contains(&format!("export const LOCAL_API_URL = '{LOCAL_API_URL}'")), "LOCAL_API_URL drifted");
+        assert!(
+            api_url.contains(&format!("export const PROD_API_URL = '{PROD_API_URL}'")),
+            "PROD_API_URL drifted"
+        );
+        assert!(
+            api_url.contains(&format!("export const LOCAL_API_URL = '{LOCAL_API_URL}'")),
+            "LOCAL_API_URL drifted"
+        );
 
         // The loopback rule is the desktop's, hosts and fallback included.
         let desktop = include_str!("../../../../desktop/src-tauri/src/lib.rs");
@@ -54,7 +69,10 @@ mod tests {
             desktop.contains(r#"matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))"#),
             "the desktop's loopback_origin changed; update server.rs to match"
         );
-        assert!(desktop.contains(r#"_ => "http://localhost:8080".into()"#), "the desktop's loopback fallback changed");
+        assert!(
+            desktop.contains(r#"_ => "http://localhost:8080".into()"#),
+            "the desktop's loopback fallback changed"
+        );
     }
 
     /// The cases of the desktop's own `loopback_origin` test.
@@ -78,10 +96,16 @@ mod tests {
         assert_eq!(resolve_api_url(None, None, None, false), PROD_API_URL);
         assert_eq!(resolve_api_url(None, None, None, true), LOCAL_API_URL);
         assert_eq!(resolve_api_url(None, None, Some("http://10.0.0.2:8080"), true), "http://10.0.0.2:8080");
-        assert_eq!(resolve_api_url(None, Some(" https://notes.example "), Some("http://10.0.0.2:8080"), false), "https://notes.example");
+        assert_eq!(
+            resolve_api_url(None, Some(" https://notes.example "), Some("http://10.0.0.2:8080"), false),
+            "https://notes.example"
+        );
         assert_eq!(resolve_api_url(None, Some("  "), None, false), PROD_API_URL);
         // A pinned test server wins over everything and can only be loopback.
-        assert_eq!(resolve_api_url(Some("http://127.0.0.1:4321"), Some("https://notes.example"), None, false), "http://127.0.0.1:4321");
+        assert_eq!(
+            resolve_api_url(Some("http://127.0.0.1:4321"), Some("https://notes.example"), None, false),
+            "http://127.0.0.1:4321"
+        );
         assert_eq!(resolve_api_url(Some(PROD_API_URL), Some(PROD_API_URL), None, false), LOCAL_API_URL);
     }
 }

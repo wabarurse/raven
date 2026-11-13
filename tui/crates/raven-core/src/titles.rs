@@ -62,11 +62,16 @@ mod tests {
     #[test]
     fn the_sql_is_byte_identical_to_the_typescript() {
         let golden: serde_json::Value =
-            serde_json::from_str(include_str!("../../../golden/expected/titles.json")).expect("golden file parses");
+            serde_json::from_str(include_str!("../../../golden/expected/titles.json"))
+                .expect("golden file parses");
         for kind in [TitleKind::Note, TitleKind::Hnote] {
             let expected = &golden["sql"][kind.as_str()];
             assert_eq!(next_title_sql(kind), expected["next"].as_str().expect("next"), "{kind:?} next");
-            assert_eq!(backfill_titles_sql(kind), expected["backfill"].as_str().expect("backfill"), "{kind:?} backfill");
+            assert_eq!(
+                backfill_titles_sql(kind),
+                expected["backfill"].as_str().expect("backfill"),
+                "{kind:?} backfill"
+            );
         }
     }
 }

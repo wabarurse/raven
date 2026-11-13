@@ -17,8 +17,8 @@ use ropey::Rope;
 
 pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
-use scan::{Fence, LineRecord, scan_line};
 pub use scan::LineKind;
+use scan::{Fence, LineRecord, scan_line};
 pub use view::{View, ViewRow};
 use wrap::Row;
 
@@ -84,8 +84,16 @@ pub enum Action {
     Copy,
     Cut,
     /// `count` is 1 for a click, 2 for a double click (word), 3 for a triple click (line).
-    Click { x: u16, y: u16, count: u8, extend: bool },
-    Drag { x: u16, y: i32 },
+    Click {
+        x: u16,
+        y: u16,
+        count: u8,
+        extend: bool,
+    },
+    Drag {
+        x: u16,
+        y: i32,
+    },
     /// Wheel: positive scrolls down. The caret does not move.
     Scroll(i32),
 }

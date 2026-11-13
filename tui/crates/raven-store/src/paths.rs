@@ -24,7 +24,10 @@ pub struct RunEnv {
 impl RunEnv {
     pub fn from_process() -> Self {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-        Self { user_data_dir: var("RAVEN_USER_DATA_DIR").map(PathBuf::from), is_dev: var("IS_DEV").as_deref() == Some("true") }
+        Self {
+            user_data_dir: var("RAVEN_USER_DATA_DIR").map(PathBuf::from),
+            is_dev: var("IS_DEV").as_deref() == Some("true"),
+        }
     }
 }
 

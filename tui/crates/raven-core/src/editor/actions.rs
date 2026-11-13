@@ -58,8 +58,12 @@ impl Editor {
                 self.pending_closers.clear();
                 let line = self.rope.char_to_line(self.sel.from());
                 let before_caret = self.sel.from() - self.line_start(line);
-                let indent: String =
-                    self.line_text(line).chars().take(before_caret).take_while(|c| matches!(c, ' ' | '\t')).collect();
+                let indent: String = self
+                    .line_text(line)
+                    .chars()
+                    .take(before_caret)
+                    .take_while(|c| matches!(c, ' ' | '\t'))
+                    .collect();
                 self.replace_selection(&format!("\n{indent}"), EditKind::Other, now_ms);
             }
             Action::Backspace => self.backspace(now_ms),
@@ -135,7 +139,10 @@ impl Editor {
                     _ => {
                         let line = self.rope.char_to_line(at);
                         let start = self.line_start(line);
-                        Selection { anchor: start, head: (start + self.line_len(line) + 1).min(self.rope.len_chars()) }
+                        Selection {
+                            anchor: start,
+                            head: (start + self.line_len(line) + 1).min(self.rope.len_chars()),
+                        }
                     }
                 };
                 self.stick_end = sticks && count == 1;
@@ -223,7 +230,12 @@ impl Editor {
             if self.pending_closers.last() == Some(&close) {
                 self.pending_closers.pop();
             }
-            self.edit(vec![(head - 1, 2, String::new())], Selection::caret(head - 1), EditKind::Backspace, now);
+            self.edit(
+                vec![(head - 1, 2, String::new())],
+                Selection::caret(head - 1),
+                EditKind::Backspace,
+                now,
+            );
             return;
         }
         // In leading spaces: back to the previous indent stop.

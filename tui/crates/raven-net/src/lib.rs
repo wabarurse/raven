@@ -6,4 +6,5 @@ pub mod guard;
 pub mod server;
 
 pub use guard::{HttpClient, NetError, Policy};
+pub use reqwest::Method;
 pub use server::{LOCAL_API_URL, PROD_API_URL, is_loopback_url, loopback_origin, resolve_api_url};

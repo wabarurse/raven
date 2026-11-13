@@ -39,9 +39,8 @@ pub fn wrap_line(text: &str, width: usize) -> Vec<Row> {
     // The last place this row may break: the char offset after a whitespace run, with the
     // iterator state needed to resume from there.
     let mut last_break: Option<u32> = None;
-    let mut graphemes = text.graphemes(true).peekable();
     let mut pending: Vec<(&str, u32)> = Vec::new(); // graphemes placed since `last_break`
-    while let Some(grapheme) = graphemes.next() {
+    for grapheme in text.graphemes(true) {
         let chars = grapheme.chars().count() as u32;
         let space = is_break_space(grapheme);
         let w = cell_width(grapheme, col);
@@ -144,7 +143,11 @@ pub fn offset_at_col(text: &str, row: Row, col: usize) -> u32 {
         let w = cell_width(grapheme, at);
         if col < at + w.max(1) {
             // The right half of a wide grapheme belongs to the boundary after it.
-            return if w > 1 && col >= at + w.div_ceil(2) { pos + grapheme.chars().count() as u32 } else { pos };
+            return if w > 1 && col >= at + w.div_ceil(2) {
+                pos + grapheme.chars().count() as u32
+            } else {
+                pos
+            };
         }
         at += w;
         pos += grapheme.chars().count() as u32;
@@ -182,7 +185,14 @@ mod tests {
 
     #[test]
     fn rows_cover_the_line_exactly_once() {
-        for text in ["", "a", "one two  three   four", "日本語のテキストを折り返す", "tab\tseparated\tcells here", "e\u{301}e\u{301}e\u{301} x"] {
+        for text in [
+            "",
+            "a",
+            "one two  three   four",
+            "日本語のテキストを折り返す",
+            "tab\tseparated\tcells here",
+            "e\u{301}e\u{301}e\u{301} x",
+        ] {
             for width in 1..12 {
                 let wrapped = wrap_line(text, width);
                 assert_eq!(wrapped[0].start, 0);

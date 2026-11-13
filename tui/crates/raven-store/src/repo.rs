@@ -172,7 +172,10 @@ impl Store {
     /// Moves a note to the trash.
     pub fn delete_note(&mut self, id: &str) -> Result<()> {
         let ts = self.now_iso();
-        self.conn.execute("UPDATE notes SET is_deleted = 1, updated_at = ?1, dirty = 1 WHERE id = ?2", params![ts, id])?;
+        self.conn.execute(
+            "UPDATE notes SET is_deleted = 1, updated_at = ?1, dirty = 1 WHERE id = ?2",
+            params![ts, id],
+        )?;
         Ok(())
     }
 }
@@ -196,24 +199,48 @@ mod tests {
         assert_eq!([a.title.as_str(), b.title.as_str()], ["new note (1)", "new note (2)"]);
 
         let named = store
-            .create_note(&NoteWrite { title: Some("Project Atlas".into()), content: Some("# Different body".into()), ..NoteWrite::default() })
+            .create_note(&NoteWrite {
+                title: Some("Project Atlas".into()),
+                content: Some("# Different body".into()),
+                ..NoteWrite::default()
+            })
             .expect("creates");
         assert_eq!(named.title, "Project Atlas");
 
         let edited = store
-            .update_note(&named.id, &NoteWrite { content: Some("Changed body".into()), is_bookmarked: Some(true), ..NoteWrite::default() })
+            .update_note(
+                &named.id,
+                &NoteWrite {
+                    content: Some("Changed body".into()),
+                    is_bookmarked: Some(true),
+                    ..NoteWrite::default()
+                },
+            )
             .expect("updates")
             .expect("exists");
-        assert_eq!((edited.title.as_str(), edited.content.as_str(), edited.is_bookmarked), ("Project Atlas", "Changed body", true));
+        assert_eq!(
+            (edited.title.as_str(), edited.content.as_str(), edited.is_bookmarked),
+            ("Project Atlas", "Changed body", true)
+        );
 
-        store.update_note(&named.id, &NoteWrite { title: Some("Renamed".into()), ..NoteWrite::default() }).expect("renames");
+        store
+            .update_note(&named.id, &NoteWrite { title: Some("Renamed".into()), ..NoteWrite::default() })
+            .expect("renames");
         let renamed = store.get_note(&named.id).expect("reads").expect("exists");
         assert_eq!((renamed.title.as_str(), renamed.content.as_str()), ("Renamed", "Changed body"));
 
         // A trashed note still holds its number.
         store.delete_note(&b.id).expect("deletes");
-        assert_eq!(store.create_note(&NoteWrite { title: Some(" \t ".into()), ..NoteWrite::default() }).expect("creates").title, "new note (3)");
-        store.update_note(&named.id, &NoteWrite { title: Some(String::new()), ..NoteWrite::default() }).expect("renames");
+        assert_eq!(
+            store
+                .create_note(&NoteWrite { title: Some(" \t ".into()), ..NoteWrite::default() })
+                .expect("creates")
+                .title,
+            "new note (3)"
+        );
+        store
+            .update_note(&named.id, &NoteWrite { title: Some(String::new()), ..NoteWrite::default() })
+            .expect("renames");
         assert_eq!(store.get_note(&named.id).expect("reads").expect("exists").title, "new note (4)");
     }
 
@@ -226,23 +253,34 @@ mod tests {
         store.connection().execute("UPDATE notes SET dirty = 0", []).expect("clears");
 
         // The clock is frozen, yet each write is one millisecond later than the last.
-        let saved = store.update_note(&note.id, &NoteWrite::content("hello")).expect("updates").expect("exists");
+        let saved =
+            store.update_note(&note.id, &NoteWrite::content("hello")).expect("updates").expect("exists");
         assert_eq!(saved.updated_at, "2026-11-13T02:12:58.899Z");
         assert_eq!(saved.created_at, note.created_at);
-        let dirty: i64 = store.connection().query_row("SELECT dirty FROM notes", [], |row| row.get(0)).expect("reads");
+        let dirty: i64 =
+            store.connection().query_row("SELECT dirty FROM notes", [], |row| row.get(0)).expect("reads");
         assert_eq!(dirty, 1);
     }
 
     #[test]
     fn the_list_hides_the_trash_and_puts_bookmarks_first() {
         let mut store = store();
-        let first = store.create_note(&NoteWrite { title: Some("first".into()), ..NoteWrite::default() }).expect("creates");
-        let second = store.create_note(&NoteWrite { title: Some("second".into()), ..NoteWrite::default() }).expect("creates");
-        let third = store.create_note(&NoteWrite { title: Some("third".into()), ..NoteWrite::default() }).expect("creates");
-        store.update_note(&first.id, &NoteWrite { is_bookmarked: Some(true), ..NoteWrite::default() }).expect("bookmarks");
+        let first = store
+            .create_note(&NoteWrite { title: Some("first".into()), ..NoteWrite::default() })
+            .expect("creates");
+        let second = store
+            .create_note(&NoteWrite { title: Some("second".into()), ..NoteWrite::default() })
+            .expect("creates");
+        let third = store
+            .create_note(&NoteWrite { title: Some("third".into()), ..NoteWrite::default() })
+            .expect("creates");
+        store
+            .update_note(&first.id, &NoteWrite { is_bookmarked: Some(true), ..NoteWrite::default() })
+            .expect("bookmarks");
         store.delete_note(&second.id).expect("deletes");
 
-        let titles: Vec<String> = store.list_notes().expect("lists").into_iter().map(|note| note.title).collect();
+        let titles: Vec<String> =
+            store.list_notes().expect("lists").into_iter().map(|note| note.title).collect();
         assert_eq!(titles, ["first", "third"]);
         assert_eq!(store.get_note(&second.id).expect("reads"), None);
         assert_eq!(store.update_note(&second.id, &NoteWrite::content("x")).expect("updates"), None);
@@ -259,7 +297,8 @@ mod tests {
         };
         let store = Store::open(&path).expect("reopens");
         assert_eq!(store.get_note(&id).expect("reads").expect("exists").content, "kept across runs");
-        let mode: String = store.connection().query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("reads");
+        let mode: String =
+            store.connection().query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("reads");
         assert_eq!(mode, "wal");
         assert_eq!(schema::user_version(store.connection()).expect("version"), schema::SCHEMA_VERSION);
     }

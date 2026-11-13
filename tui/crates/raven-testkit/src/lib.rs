@@ -20,7 +20,8 @@ pub struct TempData {
 impl TempData {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        let dir = tempfile::Builder::new().prefix("raven-tui-test-").tempdir().expect("a temp dir can be created");
+        let dir =
+            tempfile::Builder::new().prefix("raven-tui-test-").tempdir().expect("a temp dir can be created");
         Self { dir }
     }
 

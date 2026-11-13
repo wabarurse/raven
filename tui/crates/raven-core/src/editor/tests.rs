@@ -486,9 +486,16 @@ fn random_edits_keep_every_cache_consistent_and_undo_restores_the_start() {
             5 => Action::Backspace,
             6 => Action::Delete,
             7 => Action::Newline,
-            8 => [Action::Indent, Action::Outdent, Action::BackspaceWord, Action::DeleteWord, Action::Cut][next(5)].clone(),
+            8 => [Action::Indent, Action::Outdent, Action::BackspaceWord, Action::DeleteWord, Action::Cut]
+                [next(5)]
+            .clone(),
             9 => [Action::Undo, Action::Redo][next(2)].clone(),
-            10 => Action::Click { x: next(24) as u16, y: next(6) as u16, count: 1 + next(3) as u8, extend: next(2) == 0 },
+            10 => Action::Click {
+                x: next(24) as u16,
+                y: next(6) as u16,
+                count: 1 + next(3) as u8,
+                extend: next(2) == 0,
+            },
             11 => Action::Drag { x: next(24) as u16, y: next(9) as i32 - 1 },
             12 => Action::Scroll(next(7) as i32 - 3),
             _ => Action::Move(motions[next(motions.len())], next(3) == 0),

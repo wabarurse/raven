@@ -98,7 +98,8 @@ mod tests {
     use super::*;
 
     fn golden() -> Value {
-        serde_json::from_str(include_str!("../../../golden/expected/schema.json")).expect("golden file parses")
+        serde_json::from_str(include_str!("../../../golden/expected/schema.json"))
+            .expect("golden file parses")
     }
 
     fn sql_value(value: rusqlite::types::ValueRef<'_>) -> Value {
@@ -115,7 +116,7 @@ mod tests {
     /// Rows as JSON objects in column order, the shape node:sqlite returns.
     fn rows(conn: &Connection, sql: &str) -> Vec<Value> {
         let mut statement = conn.prepare(sql).expect("prepares");
-        let names: Vec<String> = statement.column_names().into_iter().map(str::to_owned).collect();
+        let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
         statement
             .query_map([], |row| {
                 let mut object = Map::new();
@@ -161,8 +162,12 @@ mod tests {
     #[test]
     fn every_migration_is_the_typescript_text() {
         let golden = golden();
-        let theirs: Vec<&str> =
-            golden["migrations"].as_array().expect("array").iter().map(|m| m.as_str().expect("text")).collect();
+        let theirs: Vec<&str> = golden["migrations"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .map(|m| m.as_str().expect("text"))
+            .collect();
         let ours = migrations();
         assert_eq!(ours.len(), theirs.len(), "the TypeScript has a migration this port does not");
         assert_eq!(ours.len() as i64, SCHEMA_VERSION);
@@ -186,8 +191,8 @@ mod tests {
     #[test]
     fn an_old_database_upgrades_to_the_same_rows_as_the_typescript() {
         let golden = golden();
-        let seed: Value =
-            serde_json::from_str(include_str!("../../../golden/cases/schema.json")).expect("case file parses");
+        let seed: Value = serde_json::from_str(include_str!("../../../golden/cases/schema.json"))
+            .expect("case file parses");
         let mut conn = Connection::open_in_memory().expect("opens");
         conn.execute_batch(&format!("{}; PRAGMA user_version = 1", migrations()[0])).expect("v1");
         for (table, key) in [("notes", "notes"), ("sync_state", "sync_state")] {
@@ -224,10 +229,10 @@ mod tests {
     #[test]
     fn default_titles_follow_the_typescript_cases() {
         use raven_core::titles::next_title_sql;
-        let golden: Value =
-            serde_json::from_str(include_str!("../../../golden/expected/titles.json")).expect("golden file parses");
-        let cases: Value =
-            serde_json::from_str(include_str!("../../../golden/cases/titles.json")).expect("case file parses");
+        let golden: Value = serde_json::from_str(include_str!("../../../golden/expected/titles.json"))
+            .expect("golden file parses");
+        let cases: Value = serde_json::from_str(include_str!("../../../golden/cases/titles.json"))
+            .expect("case file parses");
         let expected = golden["cases"].as_array().expect("cases");
         let cases = cases.as_array().expect("cases");
         assert_eq!(cases.len(), expected.len());
