@@ -10,13 +10,17 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+icu_collator.workspace = true
+icu_normalizer.workspace = true
+icu_properties.workspace = true
+memchr.workspace = true
 pulldown-cmark.workspace = true
 ropey.workspace = true
 serde.workspace = true
+# float_roundtrip: a stored number reads back as the bits JavaScript wrote (graph settings, golden cases).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 syntect.workspace = true
 two-face.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+url.workspace = true

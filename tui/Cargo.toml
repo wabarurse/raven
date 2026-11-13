@@ -28,7 +28,12 @@ clap = { version = "4.6.7", features = ["derive"] }
 crossbeam-channel = "0.5.17"
 crossterm = "0.29.0"
 directories = "6.0.0"
+# The desktop sorts and matches titles with the JavaScript engine's ICU; these are the same tables.
+icu_collator = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 insta = "1.49.0"
+memchr = "2.8.3"
 portable-pty = "0.9.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 ratatui = "0.30.2"

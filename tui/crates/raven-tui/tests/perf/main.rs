@@ -7,6 +7,8 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod knowledge;
+
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyModifiers};

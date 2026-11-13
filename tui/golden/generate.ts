@@ -4,9 +4,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { workspace } from './workspace'
+import { graph } from './graph'
 import { MIGRATIONS } from '../../shared/notesEngine/src/local/schema'
 import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/local/titles'
+import { dateGroups } from './dateGroups'
 import { editor } from './editor'
+import { shareLinks } from './shareLinks'
+import { appLinks } from './appLinks'
+import { knowledge } from './knowledge'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -79,10 +85,16 @@ function schema(): unknown {
   return { migrations: MIGRATIONS, ...described, upgraded }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   write('titles', titles())
   write('schema', schema())
   write('editor', editor(cases('editor')))
+  write('dateGroups', dateGroups(cases('dateGroups')))
+  write('workspace', workspace(cases('workspace')))
+  write('graph', graph(cases('graph')))
+  write('appLinks', appLinks(cases('appLinks')))
+  write('shareLinks', await shareLinks(cases('shareLinks')))
+  write('knowledge', knowledge(cases('knowledge')))
 }
 
-main()
+await main()

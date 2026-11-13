@@ -14,9 +14,11 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use raven_core::Note;
 use raven_core::editor::{Action, Mode};
+use raven_core::knowledge::{NoteIndex, SearchHit};
 
 use crate::commands;
 use crate::event::{Command, Event, StoreEvent, StoreRequest};
+use crate::index_worker::{Asked, IndexEvent, IndexRequest};
 use crate::keymap::{self, Context, Target};
 use crate::screens::explorer::{self, Sort};
 use crate::screens::note::Open;
@@ -46,7 +48,18 @@ pub struct App {
     pub modes: HashMap<String, Mode>,
     /// The formatting toolbar is shown (W8). Off at launch, as on the desktop.
     pub toolbar: bool,
-    /// Backlinks of the open note; `None` until the knowledge index exists (phase 2).
+    /// The knowledge index of the note list (links, backlinks, headings, embeds), made on the
+    /// index thread. It follows `notes` one event behind: `index.snapshot()` is the list it
+    /// was made from. Empty until the first answer.
+    pub index: Arc<NoteIndex>,
+    /// Counts the lists sent to the index thread, so an index of an older list is dropped.
+    index_generation: u64,
+    /// The search section's hits for the last query asked ([`App::ask_search`]), best first.
+    pub search: Asked<Vec<SearchHit>>,
+    /// The quick switcher's notes for the last query asked ([`App::ask_quick_switch`]), as
+    /// positions in the answer's index.
+    pub quick_switch: Asked<Vec<usize>>,
+    /// Backlinks of the open note; `None` until phase 6 (K9) fills it from `index.backlinks(id)`.
     pub backlinks: Option<usize>,
     pub focus: ScreenId,
     /// A message for the status bar (a failed save).
@@ -114,6 +127,10 @@ impl App {
             note: None,
             modes: HashMap::new(),
             toolbar: false,
+            index: Arc::default(),
+            index_generation: 0,
+            search: Asked::default(),
+            quick_switch: Asked::default(),
             backlinks: None,
             focus: EXPLORER,
             notice: None,
@@ -216,7 +233,10 @@ impl App {
         self.order.get(index).map(|&at| &self.notes[at])
     }
 
-    fn set_notes(&mut self, notes: Arc<Vec<Note>>) {
+    /// Takes the store's new list and asks the index thread for its index.
+    fn set_notes(&mut self, notes: Arc<Vec<Note>>) -> Vec<Command> {
+        self.index_generation += 1;
+        let request = IndexRequest::Notes { generation: self.index_generation, notes: notes.clone() };
         let created = self.select_when_listed.take();
         let is_new = created.is_some();
         let keep = created.or_else(|| self.listed(self.explorer.selected).map(|note| note.id.clone()));
@@ -259,6 +279,43 @@ impl App {
         if replaced {
             self.sync_viewport();
         }
+        vec![Command::Index(request)]
+    }
+
+    // --- the knowledge index -----------------------------------------------------------------
+
+    /// Asks the index thread to search the notes (X3). The hits arrive in [`App::search`]; an
+    /// answer to an earlier query is dropped, so typing never shows results for a shorter query
+    /// after those for a longer one.
+    pub fn ask_search(&mut self, query: &str) -> Vec<Command> {
+        let generation = self.search.ask();
+        vec![Command::Index(IndexRequest::Search { generation, query: query.to_owned() })]
+    }
+
+    /// Asks the index thread for the quick switcher's notes (W11); see [`App::ask_search`].
+    pub fn ask_quick_switch(&mut self, query: &str) -> Vec<Command> {
+        let generation = self.quick_switch.ask();
+        vec![Command::Index(IndexRequest::QuickSwitch { generation, query: query.to_owned() })]
+    }
+
+    fn on_index(&mut self, event: IndexEvent) -> Vec<Command> {
+        // Nothing on screen reads these yet, so no frame is owed. The phase that draws one
+        // (the search section, the quick switcher, the backlink count) asks for it here.
+        self.nothing_changed();
+        match event {
+            IndexEvent::Indexed { generation, index, .. } => {
+                if generation == self.index_generation {
+                    self.index = index;
+                }
+            }
+            IndexEvent::Found { generation, index, hits } => {
+                self.search.accept(generation, index, hits);
+            }
+            IndexEvent::Switched { generation, index, positions } => {
+                self.quick_switch.accept(generation, index, positions);
+            }
+        }
+        Vec::new()
     }
 
     // --- the open note -----------------------------------------------------------------------
@@ -384,6 +441,7 @@ impl App {
             }
             Event::Store(event) => self.on_store(event),
             Event::Sync(event) => sync::on_event(self, event),
+            Event::Index(event) => self.on_index(event),
             Event::Notice(message) => {
                 self.notice = Some(message);
                 Vec::new()
@@ -457,11 +515,12 @@ impl App {
     fn on_store(&mut self, event: StoreEvent) -> Vec<Command> {
         match event {
             StoreEvent::Notes(notes) => {
-                self.set_notes(notes);
+                let mut commands = self.set_notes(notes);
                 if let Some(setup) = self.pending_sync.take() {
                     let now = self.now;
-                    return self.sync.start(setup, now);
+                    commands.extend(self.sync.start(setup, now));
                 }
+                return commands;
             }
             StoreEvent::Created(note) => {
                 self.select_when_listed = Some(note.id.clone());

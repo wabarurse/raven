@@ -76,10 +76,14 @@ pub fn restore() {
 
 /// A panic anywhere restores the terminal before the message is printed, so the message lands
 /// on the normal screen in cooked mode. A panic off the UI thread ends the process too: the
-/// app cannot go on without its store or its input.
+/// app cannot go on without its store or its input. The index thread is the exception: it
+/// catches its own panics (`index_worker::answer`), and the screen is left alone.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some(crate::index_worker::THREAD) {
+            return;
+        }
         restore();
         previous(info);
         if std::thread::current().name() != Some("main") {

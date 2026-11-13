@@ -8,6 +8,8 @@ use raven_core::Note;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
+use crate::index_worker::{IndexEvent, IndexRequest};
+
 #[derive(Clone, Debug)]
 pub enum Event {
     Key(KeyEvent),
@@ -20,6 +22,8 @@ pub enum Event {
     Store(StoreEvent),
     /// News from the sync worker, or the answer to a [`Command::SaveToken`].
     Sync(SyncEvent),
+    /// An answer from the index thread, with the generation of the request it answers.
+    Index(IndexEvent),
     /// The system clipboard's text, answering [`Command::ReadClipboard`]. `None` when it cannot be read.
     Clipboard(Option<String>),
     /// Something the user should know that is not an answer to a request (the clipboard is unreachable).
@@ -31,6 +35,8 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Store(StoreRequest),
+    /// Work for the index thread: a new note list, or a query.
+    Index(IndexRequest),
     /// Put text on the system clipboard.
     Copy(String),
     ReadClipboard,
