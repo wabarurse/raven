@@ -11,5 +11,6 @@ pub mod text;
 pub mod time;
 pub mod titles;
 pub mod types;
+pub mod workspace;
 
 pub use types::Note;
