@@ -13,6 +13,8 @@ pub mod keys {
     pub const NOTES_SORT: &str = "twozero.notes.sort";
     /// Each note's view mode (W6): `{ "<note id>": "live" | "source" | "read" }`.
     pub const NOTES_MODES: &str = "twozero.notes.modes";
+    /// The server this device talks to, when it is not the default (`config.ts` `SERVER_KEY`).
+    pub const SERVER: &str = "twozero.server";
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -55,6 +55,9 @@ pub struct HttpClient {
 
 impl HttpClient {
     pub fn new(policy: Policy) -> Result<Self, NetError> {
+        // TLS is rustls with the ring provider and the operating system's trust store. The
+        // provider is process-wide; installing it twice is refused, which is fine.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let record = Arc::new(Record::default());
         let mut builder = reqwest::Client::builder();
         if policy == Policy::LoopbackOnly {
@@ -185,17 +188,17 @@ mod tests {
     }
 
     #[test]
-    fn this_build_cannot_speak_https_yet() {
-        // TLS is off until phase 3 turns sync on, so even an open client cannot reach production.
-        // Asked of a closed loopback port, so the test itself can never leave the machine: with
-        // TLS compiled in the failure would be a refused connection, not a refused scheme.
+    fn https_is_spoken_with_rustls() {
+        // Asked of a closed loopback port, so the test itself can never leave the machine. With
+        // TLS compiled in, the failure is a refused connection — not a refused scheme, which is
+        // what a build without a TLS backend answers.
         let client = HttpClient::new(Policy::Open).expect("client");
         let error = runtime()
             .block_on(async {
                 client.request(Method::GET, "https://127.0.0.1:9/").expect("builds").send().await
             })
-            .expect_err("an https request must fail without a TLS backend");
-        let chain = format!("{error:?}");
-        assert!(chain.contains("scheme"), "expected a scheme error, got {chain}");
+            .expect_err("nothing listens on port 9");
+        assert!(error.is_connect(), "expected a connection error, got {error:?}");
+        assert!(!format!("{error:?}").contains("scheme"), "https is not supported: {error:?}");
     }
 }

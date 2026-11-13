@@ -1,14 +1,20 @@
 //! The local store of raven-tui: its own data dir, its own SQLite file with the same schema the
-//! TypeScript clients use (v1–v4), the note repo and `settings.json`. Nothing here opens a socket.
+//! TypeScript clients use (v1–v4), the note repo, the blob cache, `settings.json` and the token
+//! file. Nothing here opens a socket.
 
+pub mod blobs;
 pub mod paths;
 pub mod repo;
 pub mod schema;
 pub mod settings;
+pub mod sync_state;
+pub mod token;
 
+pub use blobs::BlobDir;
 pub use paths::{DataDir, RunEnv};
 pub use repo::{NoteWrite, Store};
 pub use settings::Settings;
+pub use token::{ApiToken, FileTokenStore, Secret, TokenStore};
 
 /// Everything that can go wrong in the store. Messages are shown to the user as they are.
 #[derive(Debug, thiserror::Error)]
