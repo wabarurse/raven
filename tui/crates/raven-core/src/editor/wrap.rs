@@ -27,11 +27,19 @@ fn is_break_space(grapheme: &str) -> bool {
 
 /// Wrap `text` (one line, no line break) to `width` cells. Always returns at least one row.
 pub fn wrap_line(text: &str, width: usize) -> Vec<Row> {
-    let width = width.max(1);
+    wrap_line_hanging(text, width, 0)
+}
+
+/// As [`wrap_line`], with every row after the first `hang` cells narrower: the rows of a list
+/// item continue under its text (E8), so they have that much less room.
+pub fn wrap_line_hanging(text: &str, first_width: usize, hang: usize) -> Vec<Row> {
+    let first_width = first_width.max(1);
     // Fast path: short ASCII lines are one row.
-    if text.len() <= width && text.is_ascii() && !text.contains('\t') {
+    if text.len() <= first_width && text.is_ascii() && !text.contains('\t') {
         return vec![Row { start: 0, end: text.len() as u32 }];
     }
+    let rest_width = first_width.saturating_sub(hang).max(1);
+    let mut width = first_width;
     let mut rows = Vec::new();
     let mut row_start = 0u32; // char offset
     let mut pos = 0u32; // char offset of the grapheme being placed
@@ -48,6 +56,7 @@ pub fn wrap_line(text: &str, width: usize) -> Vec<Row> {
             match last_break {
                 Some(at) if at > row_start => {
                     rows.push(Row { start: row_start, end: at });
+                    width = rest_width;
                     row_start = at;
                     // Re-place what followed the break on the new row.
                     col = 0;
@@ -57,6 +66,7 @@ pub fn wrap_line(text: &str, width: usize) -> Vec<Row> {
                     // A word longer than a whole row still has to break inside.
                     if col + cell_width(grapheme, col) > width && col > 0 {
                         rows.push(Row { start: row_start, end: pos });
+                        width = rest_width;
                         row_start = pos;
                         col = 0;
                         pending.clear();
@@ -64,6 +74,7 @@ pub fn wrap_line(text: &str, width: usize) -> Vec<Row> {
                 }
                 _ => {
                     rows.push(Row { start: row_start, end: pos });
+                    width = rest_width;
                     row_start = pos;
                     col = 0;
                     pending.clear();
@@ -181,6 +192,16 @@ mod tests {
     fn a_word_longer_than_the_row_breaks_inside() {
         assert_eq!(rows("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(rows("ab cdefghijkl", 4), ["ab ", "cdef", "ghij", "kl"]);
+    }
+
+    #[test]
+    fn rows_after_the_first_are_narrower_by_the_hanging_indent() {
+        let text = "- one two three four five six";
+        let wrapped: Vec<String> =
+            wrap_line_hanging(text, 12, 2).into_iter().map(|row| row_str(text, row).to_string()).collect();
+        assert_eq!(wrapped, ["- one two ", "three four ", "five six"]);
+        // A hang as wide as the row still leaves one cell to make progress in.
+        assert_eq!(wrap_line_hanging("abcdef", 3, 3).len(), 4);
     }
 
     #[test]

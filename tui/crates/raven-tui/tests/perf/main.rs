@@ -241,3 +241,158 @@ fn the_release_binary_is_small() {
     println!("release binary: {:.2} MB (budget 15 MB)", bytes as f64 / (1024.0 * 1024.0));
     assert!(bytes <= 15 * 1024 * 1024);
 }
+
+/// Times `step` (a key, then the frame it causes) `count` times.
+fn keystrokes(harness: &mut Harness, count: usize, mut step: impl FnMut(&mut Harness, usize)) -> Timings {
+    let mut samples = Vec::with_capacity(count);
+    for n in 0..count {
+        harness.now += 40;
+        let began = Instant::now();
+        step(harness, n);
+        harness.draw();
+        samples.push(ms(began.elapsed()));
+    }
+    Timings::of(samples)
+}
+
+fn report(what: &str, timings: &Timings) {
+    println!(
+        "  {what:<58} average {:.3} ms, p99 {:.3} ms, worst {:.3} ms",
+        timings.average(),
+        timings.percentile(0.99),
+        timings.worst()
+    );
+}
+
+/// What live preview adds to a keystroke (plan §6 P4: the keystroke budget on a 10 000-line
+/// note, with live preview on): the line the caret leaves and the one it enters are laid out
+/// again, a code block is re-highlighted from the edited line, a mode switch lays out the
+/// screen afresh. None of it may depend on the length of the note.
+#[test]
+#[ignore = "perf: npm run test:tui:perf"]
+fn live_preview_keystrokes_in_a_10_000_line_note() {
+    release_only();
+    let text = long_note(10_000);
+    let mut harness = Harness::with_notes(200, 60, &[("long", &text)]);
+    harness.open("long");
+    for _ in 0..90 {
+        harness.key(KeyCode::PageDown);
+    }
+    harness.draw();
+    println!("live preview, 10 000 lines, 200x60, keystroke to frame (budget 4 ms p99):");
+
+    // Up and down through rendered lines: each step shows one line's source and renders another.
+    let moving = keystrokes(&mut harness, 3000, |harness, n| {
+        harness.key(if n % 60 < 30 { KeyCode::Down } else { KeyCode::Up });
+    });
+    report("moving the caret a line (reveal one, render one)", &moving);
+
+    // Typing into a wrapped paragraph full of markup.
+    while !harness.app.note.as_ref().expect("open").editor.selected_text().is_none() {
+        harness.key(KeyCode::Left);
+    }
+    let line_of = |harness: &Harness| {
+        let editor = &harness.app.note.as_ref().expect("open").editor;
+        editor.rope().char_to_line(editor.selection().head)
+    };
+    while line_of(&harness) % 12 != 3 {
+        harness.key(KeyCode::Down);
+    }
+    harness.key(KeyCode::End);
+    let prose = keystrokes(&mut harness, 3000, |harness, n| {
+        let keys = b"some **bold** and `code` words ";
+        harness.key(KeyCode::Char(keys[n % keys.len()] as char));
+    });
+    report("typing in a wrapped paragraph with markup", &prose);
+
+    // Typing inside a code block: the highlighter runs on every key.
+    while line_of(&harness) % 12 != 9 {
+        harness.key(KeyCode::Down);
+    }
+    harness.key(KeyCode::End);
+    let code = keystrokes(&mut harness, 3000, |harness, n| {
+        let keys = b" let y = foo(1, \"two\"); // note\n";
+        match keys[n % keys.len()] {
+            b'\n' => harness.key(KeyCode::Enter),
+            key => harness.key(KeyCode::Char(key as char)),
+        }
+    });
+    report("typing in a code block (highlighted on every key)", &code);
+
+    // The three modes in turn: every row on screen is laid out in another form.
+    let modes = keystrokes(&mut harness, 600, |harness, _| harness.alt('e'));
+    assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), raven_core::editor::Mode::Live);
+    report("switching the mode (the whole screen laid out afresh)", &modes);
+
+    // Edits that change what the rest of the note is: a comment or a fence opened in the
+    // middle runs to the end of the note, so the scanner has 5 000 lines to look at again.
+    harness.key(KeyCode::Down);
+    while line_of(&harness) % 12 != 3 {
+        harness.key(KeyCode::Down);
+    }
+    harness.chord(KeyCode::Home, KeyModifiers::NONE);
+    let rescanned = |harness: &Harness| harness.app.note.as_ref().expect("open").editor.last_rescan();
+    harness.paste("%%");
+    assert!(rescanned(&harness) > 4000, "the comment runs to the end of the note");
+    harness.ctrl('z');
+    let structural = keystrokes(&mut harness, 400, |harness, n| match n % 4 {
+        0 => harness.paste("%%"),
+        2 => harness.paste("```\n"),
+        _ => harness.ctrl('z'),
+    });
+    report("opening a comment or a fence above 5 000 lines, and undo", &structural);
+
+    // Find: every key of the query searches the whole note.
+    harness.ctrl('f');
+    let find = keystrokes(&mut harness, 300, |harness, n| match n % 6 {
+        5 => {
+            for _ in 0..5 {
+                harness.key(KeyCode::Backspace);
+            }
+        }
+        index => harness.key(KeyCode::Char(b"prose"[index] as char)),
+    });
+    report("typing a find query (whole-note search per key)", &find);
+    let next = keystrokes(&mut harness, 300, |harness, _| harness.key(KeyCode::Enter));
+    report("find next", &next);
+    harness.key(KeyCode::Esc);
+
+    // Select all: every line holds part of the selection, so every line on screen is source.
+    let select_all = keystrokes(&mut harness, 300, |harness, n| {
+        if n % 2 == 0 { harness.ctrl('a') } else { harness.key(KeyCode::Left) }
+    });
+    report("select all, then a caret again", &select_all);
+
+    for (what, timings) in [("moving", &moving), ("prose", &prose), ("code", &code), ("modes", &modes)] {
+        assert!(timings.percentile(0.99) <= 4.0 * HEADROOM, "{what}");
+    }
+}
+
+/// The frame budget with live preview on, in each mode, scrolling a page at a time so every
+/// row is one that was not on screen before.
+#[test]
+#[ignore = "perf: npm run test:tui:perf"]
+fn a_full_frame_in_each_mode() {
+    release_only();
+    let text = long_note(10_000);
+    println!("full frame while paging through 10 000 lines, 200x60 (budget 2 ms average):");
+    for (name, presses) in [("live preview", 0), ("source mode", 1), ("reading", 2)] {
+        let mut harness = Harness::with_notes(200, 60, &[("long", &text)]);
+        harness.open("long");
+        for _ in 0..presses {
+            harness.alt('e');
+        }
+        harness.draw();
+        let mut samples = Vec::new();
+        for n in 0..1500 {
+            // Mostly new rows (laid out for the first time), then back over cached ones.
+            harness.key(if n % 300 < 160 { KeyCode::PageDown } else { KeyCode::PageUp });
+            let began = Instant::now();
+            harness.draw();
+            samples.push(ms(began.elapsed()));
+        }
+        let timings = Timings::of(samples);
+        report(name, &timings);
+        assert!(timings.average() <= 2.0 * HEADROOM, "{name}");
+    }
+}

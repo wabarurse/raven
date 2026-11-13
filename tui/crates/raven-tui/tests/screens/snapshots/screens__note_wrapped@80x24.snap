@@ -6,15 +6,15 @@ expression: harness.snapshot()
                         reading list
   standup
 ▎ reading list          # reading list
-  groceries
+  groceries             ────────────────────────────────────────────────────
+
                         A long line that has to wrap somewhere before the
                         right edge of the pane, because a note is prose and
                         prose does not stop at eighty columns; it goes on,
                         clause after clause, until the sentence is done.
 
-                        ```rust
+                                                                       rust
                         fn main() {}
-                        ```
 
 
 
@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
 
 
-                                        source mode   47 words   244 characters
+                                       live preview   47 words   244 characters
 --
 cursor: column 24, row 3
 --
@@ -39,20 +39,28 @@ cursor: column 24, row 3
   3    1..2    #dadada on #333333
   3    2..14   #dadada on #333333 bold
   3   14..20   #dadada on #333333
-  3   24..38   #dadada on #1e1e1e bold
+  3   24..26   #999999 on #1e1e1e bold
+  3   26..38   #dadada on #1e1e1e bold
   4    0..20   #dadada on #262626
+  4   24..76   #303030 on #1e1e1e
   5    0..20   #dadada on #262626
   6    0..20   #dadada on #262626
   7    0..20   #dadada on #262626
   8    0..20   #dadada on #262626
   9    0..20   #dadada on #262626
  10    0..20   #dadada on #262626
- 10   24..31   #999999 on #1e1e1e
  11    0..20   #dadada on #262626
- 11   24..76   #dadada on #262626
+ 11   24..71   #cccccc on #262626
+ 11   71..75   #999999 on #262626
+ 11   75..76   #cccccc on #262626
  12    0..20   #dadada on #262626
- 12   24..27   #999999 on #1e1e1e
+ 12   24..26   #c678dd on #262626
+ 12   26..27   #dcdfe4 on #262626
+ 12   27..31   #61afef on #262626
+ 12   31..36   #dcdfe4 on #262626
+ 12   36..76   #cccccc on #262626
  13    0..20   #dadada on #262626
+ 13   24..76   #cccccc on #262626
  14    0..20   #dadada on #262626
  15    0..20   #dadada on #262626
  16    0..20   #dadada on #262626

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS } from '../../shared/notesEngine/src/local/schema'
 import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/local/titles'
+import { editor } from './editor'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -81,6 +82,7 @@ function schema(): unknown {
 function main(): void {
   write('titles', titles())
   write('schema', schema())
+  write('editor', editor(cases('editor')))
 }
 
 main()

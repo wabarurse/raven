@@ -24,7 +24,7 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
     assert_eq!(harness.text(), "Kept across a relaunch.\nSecond line.");
     let screen = harness.screen();
     assert!(screen.contains("Kept across a relaunch."), "{screen}");
-    assert!(screen.contains("source mode   6 words   36 characters"), "{screen}");
+    assert!(screen.contains("live preview   6 words   36 characters"), "{screen}");
 }
 
 #[test]

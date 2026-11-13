@@ -24,9 +24,18 @@ pub struct Theme {
     pub danger: Color,
     /// Behind selected text: the accent at 30 % over the background.
     pub selection: Color,
+    /// `syntax.code` of the editor theme (`editorTheme.ts`): inline code and code blocks. Their
+    /// background is `panel` (`syntax.codeBackground`).
+    pub code: Color,
+    /// Behind `==highlighted==` text: `syntax.highlightBackground` over the background.
+    pub highlight: Color,
+    /// Behind a find match: CodeMirror's `.cm-searchMatch` over the background.
+    pub find: Color,
+    /// Whether the terminal takes 24-bit colours (code tokens are mapped to the palette otherwise).
+    truecolor: bool,
 }
 
-const TOKENS: [(u8, u8, u8); 9] = [
+const TOKENS: [(u8, u8, u8); 12] = [
     (0x1e, 0x1e, 0x1e),
     (0x26, 0x26, 0x26),
     (0x33, 0x33, 0x33),
@@ -36,20 +45,44 @@ const TOKENS: [(u8, u8, u8); 9] = [
     (0xa8, 0x8b, 0xfa),
     (0xdc, 0x26, 0x26),
     (0x47, 0x3f, 0x60),
+    (0xcc, 0xcc, 0xcc),
+    (0x4a, 0x40, 0x1f),
+    (0x3b, 0x4c, 0x6d),
 ];
 
 impl Theme {
-    fn with(color: impl Fn((u8, u8, u8)) -> Color) -> Self {
-        let [bg, panel, hover, text, muted, border, accent, danger, selection] = TOKENS.map(color);
-        Self { bg, panel, hover, text, muted, border, accent, danger, selection }
+    fn with(truecolor: bool, color: impl Fn((u8, u8, u8)) -> Color) -> Self {
+        let [bg, panel, hover, text, muted, border, accent, danger, selection, code, highlight, find] =
+            TOKENS.map(color);
+        Self {
+            bg,
+            panel,
+            hover,
+            text,
+            muted,
+            border,
+            accent,
+            danger,
+            selection,
+            code,
+            highlight,
+            find,
+            truecolor,
+        }
     }
 
     pub fn truecolor() -> Self {
-        Self::with(|(r, g, b)| Color::Rgb(r, g, b))
+        Self::with(true, |(r, g, b)| Color::Rgb(r, g, b))
     }
 
     pub fn indexed() -> Self {
-        Self::with(|rgb| Color::Indexed(nearest_256(rgb)))
+        Self::with(false, |rgb| Color::Indexed(nearest_256(rgb)))
+    }
+
+    /// A colour that is not one of the tokens (a code token from the syntax theme), as this
+    /// terminal can show it.
+    pub fn rgb(&self, (r, g, b): (u8, u8, u8)) -> Color {
+        if self.truecolor { Color::Rgb(r, g, b) } else { Color::Indexed(nearest_256((r, g, b))) }
     }
 
     /// 24-bit colour when `COLORTERM` says the terminal has it, the 256-colour palette otherwise.

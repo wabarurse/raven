@@ -10,7 +10,13 @@ mod support;
 
 mod event_loop;
 mod explorer;
+mod list_bullet_style;
+mod list_hanging_indent;
 mod list_tab;
+mod live_preview;
 mod mouse;
 mod note_select_all;
 mod notes_core;
+mod reading_selection;
+mod task_checkbox;
+mod wrapped_line_cursor;

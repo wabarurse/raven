@@ -14,6 +14,7 @@ mod chord;
 mod editor;
 mod explorer;
 mod global;
+mod preview;
 
 use crossterm::event::KeyEvent;
 use raven_core::editor::Action;
@@ -27,6 +28,8 @@ pub enum Context {
     Global,
     Explorer,
     Editor,
+    /// The find bar of the note pane.
+    Find,
 }
 
 /// What a key does.
@@ -74,7 +77,7 @@ impl Binding {
 }
 
 /// Every file of rows. Order matters only between rows of one context: the first match wins.
-const TABLES: &[&[Binding]] = &[global::BINDINGS, explorer::BINDINGS, editor::BINDINGS];
+const TABLES: &[&[Binding]] = &[global::BINDINGS, explorer::BINDINGS, editor::BINDINGS, preview::BINDINGS];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
     TABLES.iter().flat_map(|table| table.iter())
@@ -102,7 +105,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 3] = [Context::Global, Context::Explorer, Context::Editor];
+    const CONTEXTS: [Context; 4] = [Context::Global, Context::Explorer, Context::Editor, Context::Find];
 
     fn stack(context: Context) -> Vec<Context> {
         if context == Context::Global { vec![Context::Global] } else { vec![context, Context::Global] }
@@ -210,7 +213,18 @@ mod tests {
     fn the_emacs_meanings_of_ctrl_keys_are_not_used() {
         // Decision 3: Ctrl-A selects the note; it does not go to the start of the line.
         assert_eq!(target(Context::Editor, Chord::ctrl('a')), Some(&Target::Edit(Action::SelectAll)));
-        for free in ['e', 'k', 'w', 'f', 'o', 'b', 'l'] {
+        // The desktop's meanings win over end-of-line, kill-line, forward and back a character.
+        use raven_core::editor::Format;
+        for (key, target_of) in [
+            ('e', Target::Command("note.toggle_reading")),
+            ('k', Target::Edit(Action::Format(Format::Link))),
+            ('f', Target::Command("editor.find")),
+            ('b', Target::Edit(Action::Format(Format::Bold))),
+            ('l', Target::Edit(Action::ToggleTask)),
+        ] {
+            assert_eq!(target(Context::Editor, Chord::ctrl(key)), Some(&target_of), "Ctrl-{key}");
+        }
+        for free in ['w', 'o'] {
             assert_eq!(
                 target(Context::Editor, Chord::ctrl(free)),
                 None,

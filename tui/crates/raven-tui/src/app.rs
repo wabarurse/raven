@@ -6,13 +6,14 @@
 //! (`screens`, `commands`, `keymap`) — this file does not know any of them by name except the
 //! two it needs to place.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use raven_core::Note;
-use raven_core::editor::Action;
+use raven_core::editor::{Action, Mode};
 
 use crate::commands;
 use crate::event::{Command, Event, StoreEvent, StoreRequest};
@@ -40,6 +41,10 @@ pub struct App {
     order: Vec<usize>,
     pub explorer: explorer::State,
     pub note: Option<Open>,
+    /// The view mode of every note that is not in live preview (W6, `twozero.notes.modes`).
+    pub modes: HashMap<String, Mode>,
+    /// The formatting toolbar is shown (W8). Off at launch, as on the desktop.
+    pub toolbar: bool,
     /// Backlinks of the open note; `None` until the knowledge index exists (phase 2).
     pub backlinks: Option<usize>,
     pub focus: ScreenId,
@@ -94,6 +99,8 @@ impl App {
             order: Vec::new(),
             explorer: explorer::State::default(),
             note: None,
+            modes: HashMap::new(),
+            toolbar: false,
             backlinks: None,
             focus: EXPLORER,
             notice: None,
@@ -221,7 +228,8 @@ impl App {
         commands
     }
 
-    fn show(&mut self, open: Open) {
+    fn show(&mut self, mut open: Open) {
+        open.editor.set_mode(self.modes.get(&open.id).copied().unwrap_or_default());
         self.note = Some(open);
         self.notice = None;
         self.set_focus(NOTE);
@@ -253,8 +261,8 @@ impl App {
     }
 
     /// The editor wraps to the pane it is drawn in; keep it told before keys are applied.
-    fn sync_viewport(&mut self) {
-        let text = screens::note::areas(self.layout().note).text;
+    pub fn sync_viewport(&mut self) {
+        let text = screens::note::areas(self.layout().note, screens::note::chrome(self)).text;
         if let Some(open) = &mut self.note
             && text.width >= 2
             && text.height >= 1

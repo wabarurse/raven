@@ -53,7 +53,7 @@ fn the_terminal_can_be_any_size() {
         harness.click(0, 0);
     }
     harness.resize(120, 40);
-    assert!(harness.screen().contains("source mode"));
+    assert!(harness.screen().contains("live preview"));
 }
 
 #[test]

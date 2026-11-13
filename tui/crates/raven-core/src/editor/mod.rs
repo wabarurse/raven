@@ -1,12 +1,22 @@
-//! The editor core (plan §4): a rope buffer, one selection in source offsets, soft wrap, a
-//! transaction log, an incremental block scanner and the map between source offsets and screen
-//! cells that cursor motion, selection painting and mouse hits all share.
+//! The editor core (plan §4): a rope buffer, one selection in source offsets, a transaction log,
+//! an incremental block scanner, the inline pass, and the segment map between source offsets and
+//! screen cells that cursor motion, selection painting and mouse hits all share.
+//!
+//! Live preview is a property of the layout, not of the buffer: the line holding the caret or
+//! any part of the selection is laid out as source, every other line rendered ([`Mode`],
+//! [`layout::Form`]). Rendering never changes the document.
 //!
 //! Nothing here knows about a terminal: the widget in `raven-tui` feeds [`Action`]s in and paints
 //! the [`View`] that comes out, and the tests drive it the same way.
 
 mod actions;
+mod find;
+mod format;
+pub mod highlight;
 mod history;
+pub mod inline;
+pub mod layout;
+mod markup;
 pub mod scan;
 mod view;
 pub mod wrap;
@@ -15,12 +25,28 @@ use std::rc::Rc;
 
 use ropey::Rope;
 
+pub use format::Format;
+use highlight::CodeState;
 pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
+pub use inline::{Face, Glyph};
+use layout::LineInfo;
+pub use layout::{Fill, Form, Layout, Seg};
 pub use scan::LineKind;
-use scan::{Fence, LineRecord, scan_line};
+use scan::{Carry, LineRecord, scan_line};
 pub use view::{View, ViewRow};
-use wrap::Row;
+
+/// How the note is shown (W6). Per note; the desktop's default is live preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// The line holding the caret or a selection shows source; every other line is rendered.
+    #[default]
+    Live,
+    /// Every line raw, still styled.
+    Source,
+    /// Every line rendered. Read-only; selecting and copying work.
+    Reading,
+}
 
 /// The indent unit of `shared/notesEngine/src/listIndentExtension.ts` (`INDENT_UNIT`).
 pub const INDENT_UNIT: &str = "    ";
@@ -77,6 +103,12 @@ pub enum Action {
     DeleteWord,
     Indent,
     Outdent,
+    /// A command of `formattingCommands.ts` (E4, W8).
+    Format(Format),
+    /// `toggleTaskListItem` (E5).
+    ToggleTask,
+    /// `exitCodeBlock` (E10): from inside a code block to the line after it.
+    ExitCodeBlock,
     Move(Motion, bool),
     SelectAll,
     Undo,
@@ -107,6 +139,13 @@ pub struct Outcome {
     pub clipboard: Option<String>,
 }
 
+/// A line of a code block as the highlighter left it.
+pub(crate) struct CodeLine {
+    /// The highlighter after this line; `None` when no grammar knows the block's language.
+    state: Option<CodeState>,
+    tokens: highlight::Tokens,
+}
+
 /// A position in the wrapped document: a line and one of its visual rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct RowPos {
@@ -121,8 +160,17 @@ pub struct Editor {
     stick_end: bool,
     /// The cell column vertical motion tries to keep.
     goal_col: Option<usize>,
+    mode: Mode,
     lines: Vec<LineRecord>,
-    wraps: Vec<Option<Rc<[Row]>>>,
+    /// Each line's layout, built when the line is first shown and dropped when it changes. A
+    /// cached layout in the wrong form (the caret arrived or left) is rebuilt on its next use.
+    layouts: Vec<Option<Rc<Layout>>>,
+    /// Highlighter results for lines of code blocks. Within a block the cached lines are always
+    /// the first ones: a line is highlighted from the state the line above it left.
+    code: Vec<Option<Rc<CodeLine>>>,
+    /// The lines shown as source in live preview, and the selection and revision they are for.
+    reveal: Option<(Selection, u64, (usize, usize))>,
+    find: Option<find::Find>,
     words: usize,
     history: History,
     /// Closing brackets inserted automatically that still sit right after the caret, nearest last.
@@ -144,8 +192,12 @@ impl Editor {
             sel: Selection::default(),
             stick_end: false,
             goal_col: None,
+            mode: Mode::default(),
             lines: vec![LineRecord::default(); count],
-            wraps: vec![None; count],
+            layouts: vec![None; count],
+            code: vec![None; count],
+            reveal: None,
+            find: None,
             words: 0,
             history: History::default(),
             pending_closers: Vec::new(),
@@ -189,6 +241,27 @@ impl Editor {
     pub fn line_kind(&self, line: usize) -> LineKind {
         self.lines[line].kind
     }
+    /// For a list item: how many lists it sits in (1 at the top level); 0 for any other line.
+    pub fn list_depth(&self, line: usize) -> usize {
+        usize::from(self.lines[line].depth)
+    }
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+    /// Switches between live preview, source and reading. The document and selection stay.
+    pub fn set_mode(&mut self, mode: Mode) {
+        if mode == self.mode {
+            return;
+        }
+        self.mode = mode;
+        self.history.seal();
+        self.pending_closers.clear();
+        if mode == Mode::Reading {
+            self.clamp_top();
+        } else {
+            self.ensure_caret_visible();
+        }
+    }
     /// Lines the last edit rescanned (the block scanner stops as soon as a record is unchanged).
     pub fn last_rescan(&self) -> usize {
         self.last_rescan
@@ -210,7 +283,7 @@ impl Editor {
     pub fn set_viewport(&mut self, width: u16, height: u16) {
         let (width, height) = (width.max(2), height.max(1));
         if width != self.width {
-            self.wraps.iter_mut().for_each(|wrap| *wrap = None);
+            self.layouts.iter_mut().for_each(|layout| *layout = None);
             self.top.row = 0;
         }
         let grew = (width, height) != (self.width, self.height);
@@ -249,14 +322,98 @@ impl Editor {
         (self.width as usize).saturating_sub(1).max(1)
     }
 
-    /// The visual rows of a line, wrapped once per (line version, width).
-    pub(crate) fn rows(&mut self, line: usize) -> Rc<[Row]> {
-        if let Some(rows) = &self.wraps[line] {
-            return Rc::clone(rows);
+    /// The first and last line shown as source in live preview: the lines the selection touches,
+    /// widened to the whole code block at either end (a block shows its fences as soon as the
+    /// caret is anywhere inside it, as on the desktop).
+    fn reveal_range(&mut self) -> (usize, usize) {
+        if let Some((sel, revision, range)) = self.reveal
+            && sel == self.sel
+            && revision == self.revision
+        {
+            return range;
         }
-        let rows: Rc<[Row]> = wrap::wrap_line(&self.line_text(line), self.wrap_width()).into();
-        self.wraps[line] = Some(Rc::clone(&rows));
-        rows
+        let mut first = self.rope.char_to_line(self.sel.from());
+        let mut last = self.rope.char_to_line(self.sel.to());
+        while first > 0 && matches!(self.lines[first].kind, LineKind::FenceBody | LineKind::FenceClose) {
+            first -= 1;
+        }
+        while last + 1 < self.lines.len()
+            && matches!(self.lines[last].kind, LineKind::FenceOpen | LineKind::FenceBody)
+        {
+            last += 1;
+        }
+        self.reveal = Some((self.sel, self.revision, (first, last)));
+        (first, last)
+    }
+
+    /// Whether `line` is shown as source, revealed or rendered right now.
+    pub(crate) fn form_of(&mut self, line: usize) -> Form {
+        match self.mode {
+            Mode::Source => Form::Source,
+            Mode::Reading => Form::Rendered,
+            Mode::Live => {
+                let (first, last) = self.reveal_range();
+                if (first..=last).contains(&line) { Form::Revealed } else { Form::Rendered }
+            }
+        }
+    }
+
+    /// The layout of a line in its current form, built once per (line version, width, form).
+    pub(crate) fn layout(&mut self, line: usize) -> Rc<Layout> {
+        let form = self.form_of(line);
+        if let Some(layout) = &self.layouts[line]
+            && layout.form == form
+        {
+            return Rc::clone(layout);
+        }
+        let text = self.line_text(line);
+        let record = self.lines[line];
+        let spans = if record.kind == LineKind::FenceBody {
+            let code = self.code_tokens(line);
+            inline::code_spans(text.chars().count(), &code.tokens)
+        } else {
+            let in_comment = line > 0 && self.lines[line - 1].carry.comment;
+            inline::spans(&text, record.kind, record.depth, in_comment)
+        };
+        let prefix = match record.kind {
+            LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(&text),
+            LineKind::Quote => inline::quote_prefix_len(&text),
+            _ => 0,
+        };
+        let lang = (record.kind == LineKind::FenceOpen).then(|| highlight::language(&text)).flatten();
+        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang };
+        let layout = Rc::new(Layout::build(&text, &info, form, self.wrap_width()));
+        self.layouts[line] = Some(Rc::clone(&layout));
+        layout
+    }
+
+    /// The highlighter's tokens for a line of a code block. Lines above it in the block that have
+    /// not been highlighted yet are done first, from the nearest one that has.
+    fn code_tokens(&mut self, line: usize) -> Rc<CodeLine> {
+        if let Some(code) = &self.code[line] {
+            return Rc::clone(code);
+        }
+        let mut from = line;
+        while from > 0 && self.lines[from - 1].kind == LineKind::FenceBody && self.code[from - 1].is_none() {
+            from -= 1;
+        }
+        let mut state = match from.checked_sub(1) {
+            Some(above) if self.lines[above].kind == LineKind::FenceBody => {
+                self.code[above].as_ref().and_then(|code| code.state.clone())
+            }
+            Some(above) if self.lines[above].kind == LineKind::FenceOpen => {
+                highlight::language(&self.line_text(above)).and_then(highlight::start)
+            }
+            _ => None,
+        };
+        for at in from..=line {
+            let tokens = match &mut state {
+                Some(state) => highlight::line(state, &self.line_text(at)),
+                None => Vec::new(),
+            };
+            self.code[at] = Some(Rc::new(CodeLine { state: state.clone(), tokens }));
+        }
+        Rc::clone(self.code[line].as_ref().expect("highlighted in the loop above"))
     }
 
     // --- changes ---------------------------------------------------------------------------
@@ -266,6 +423,9 @@ impl Editor {
     fn splice(&mut self, at: usize, remove: usize, insert: &str) -> String {
         let first = self.rope.char_to_line(at);
         let last = self.rope.char_to_line(at + remove);
+        // Where the highlighter was after the last line being replaced: if it ends up in the
+        // same place, the code below is still highlighted correctly.
+        let code_before = self.code[last].clone();
         let removed = self.rope.slice(at..at + remove).to_string();
         if remove > 0 {
             self.rope.remove(at..at + remove);
@@ -276,27 +436,60 @@ impl Editor {
         let fresh = 1 + insert.bytes().filter(|&b| b == b'\n').count();
         self.words -= self.lines[first..=last].iter().map(|record| record.words as usize).sum::<usize>();
         self.lines.splice(first..=last, std::iter::repeat_n(LineRecord::default(), fresh));
-        self.wraps.splice(first..=last, std::iter::repeat_n(None, fresh));
-        self.rescan(first, fresh);
+        self.layouts.splice(first..=last, std::iter::repeat_n(None, fresh));
+        self.code.splice(first..=last, std::iter::repeat_n(None, fresh));
+        let stop = self.rescan(first, fresh);
+        self.settle_code(first + fresh - 1, stop, code_before);
         self.revision += 1;
         removed
     }
 
+    /// After an edit ending on line `last_fresh`: drop the highlighting of the code below it,
+    /// unless the highlighter leaves the edited line in the state it left it before.
+    fn settle_code(&mut self, last_fresh: usize, stop: usize, before: Option<Rc<CodeLine>>) {
+        let next = last_fresh + 1;
+        let mut at = next.max(stop);
+        if at >= self.code.len() || self.code[at].is_none() {
+            return;
+        }
+        if stop <= next
+            && self.lines[last_fresh].kind == LineKind::FenceBody
+            && let Some(before) = before
+            && self.code_tokens(last_fresh).state == before.state
+        {
+            return;
+        }
+        while at < self.code.len() && self.code[at].is_some() {
+            self.code[at] = None;
+            self.layouts[at] = None;
+            at += 1;
+        }
+    }
+
     /// Scan `fresh` lines from `first`, then keep going until a record equals its cached one.
-    fn rescan(&mut self, first: usize, fresh: usize) {
-        let mut fence = if first == 0 { Fence::NONE } else { self.lines[first - 1].fence_after };
+    /// Returns the first line that did not have to change.
+    fn rescan(&mut self, first: usize, fresh: usize) -> usize {
+        let mut carry = if first == 0 { Carry::default() } else { self.lines[first - 1].carry };
         let mut scanned = 0;
+        let mut stop = self.lines.len();
         for line in first..self.lines.len() {
-            let record = scan_line(&self.line_text(line), fence);
+            let record = scan_line(&self.line_text(line), carry);
             scanned += 1;
-            if line >= first + fresh && record == self.lines[line] {
-                break;
+            if line >= first + fresh {
+                if record == self.lines[line] {
+                    stop = line;
+                    break;
+                }
+                // The line itself did not change but what it is did: its layout is stale.
+                self.layouts[line] = None;
+                self.code[line] = None;
             }
             self.words = self.words - self.lines[line].words as usize + record.words as usize;
             self.lines[line] = record;
-            fence = record.fence_after;
+            carry = record.carry;
         }
         self.last_rescan = scanned;
+        stop
     }
 
     /// Apply replacements in order (each in the coordinates left by the one before), record them
@@ -356,4 +549,8 @@ pub fn normalize_newlines(text: &str) -> String {
 }
 
 #[cfg(test)]
+mod golden;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_live;

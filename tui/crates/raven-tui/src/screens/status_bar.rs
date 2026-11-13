@@ -6,6 +6,7 @@ use ratatui::layout::{Alignment, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Block;
+use raven_core::editor::Mode;
 use unicode_width::UnicodeWidthStr;
 
 use super::{STATUS_BAR, ScreenSpec, fit, no_mouse, no_text};
@@ -14,7 +15,14 @@ use crate::app::App;
 pub const SCREEN: ScreenSpec =
     ScreenSpec { id: STATUS_BAR, context: None, render, mouse: no_mouse, text: no_text };
 
-pub const MODE_SOURCE: &str = "source mode";
+/// The mode's name as the desktop's status bar spells it.
+pub const fn mode_label(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Live => "live preview",
+        Mode::Source => "source mode",
+        Mode::Reading => "reading",
+    }
+}
 const GAP: &str = "   ";
 
 /// The fields of the open note, left to right.
@@ -26,7 +34,7 @@ pub fn fields(app: &App) -> Vec<String> {
     if let Some(backlinks) = app.backlinks {
         fields.push(format!("{backlinks} backlinks"));
     }
-    fields.push(MODE_SOURCE.to_owned());
+    fields.push(mode_label(open.editor.mode()).to_owned());
     fields.push(format!("{} words", open.editor.word_count()));
     // `content.length` on the desktop: UTF-16 units.
     fields.push(format!("{} characters", open.editor.utf16_len()));

@@ -1,0 +1,110 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ notes            +  undo redo task wiki h2 bold italic strike mark quote code
+
+▎ markup                markup
+
+                        First heading
+                        ────────────────────────────────────────────────────
+                        Second heading
+                        Third
+
+                        Plain text with bold, italic, struck, inline code,
+                        highlight,  and a web link, plus an alias and
+                        日本語 to wrap the line.
+
+                        • bullet one
+                            - nested bullet that is long enough to wrap
+                              around the right edge of a narrow pane, to
+                              show its hanging indent
+                                • third level
+                        1. numbered
+                        ☐ open task
+                        ☑ done task
+
+                     find: bullet                                 2/2   ‹  ›  ✕
+                                       live preview   92 words   544 characters
+--
+cursor: column 33, row 22
+--
+  0    0..6    #999999 on #262626 bold
+  0    6..17   #dadada on #262626
+  0   17..20   #a88bfa on #262626 bold
+  0   20..21   #999999 on #1e1e1e
+  0   21..25   #dadada on #333333
+  0   25..26   #999999 on #1e1e1e
+  0   26..30   #dadada on #333333
+  0   30..31   #999999 on #1e1e1e
+  0   31..35   #dadada on #333333
+  0   35..36   #999999 on #1e1e1e
+  0   36..40   #dadada on #333333
+  0   40..41   #999999 on #1e1e1e
+  0   41..43   #dadada on #333333
+  0   43..44   #999999 on #1e1e1e
+  0   44..48   #dadada on #333333
+  0   48..49   #999999 on #1e1e1e
+  0   49..55   #dadada on #333333
+  0   55..56   #999999 on #1e1e1e
+  0   56..62   #dadada on #333333
+  0   62..63   #999999 on #1e1e1e
+  0   63..67   #dadada on #333333
+  0   67..68   #999999 on #1e1e1e
+  0   68..73   #dadada on #333333
+  0   73..74   #999999 on #1e1e1e
+  0   74..78   #dadada on #333333
+  0   78..80   #999999 on #1e1e1e
+  1    0..20   #dadada on #262626
+  2    0..1    #a88bfa on #333333
+  2    1..2    #dadada on #333333
+  2    2..8    #dadada on #333333 bold
+  2    8..20   #dadada on #333333
+  2   24..76   #dadada on #1e1e1e bold
+  3    0..20   #dadada on #262626
+  4    0..20   #dadada on #262626
+  4   24..37   #dadada on #1e1e1e bold
+  5    0..20   #dadada on #262626
+  5   24..76   #303030 on #1e1e1e
+  6    0..20   #dadada on #262626
+  6   24..38   #a88bfa on #1e1e1e bold
+  7    0..20   #dadada on #262626
+  7   24..29   #dadada on #1e1e1e bold
+  8    0..20   #dadada on #262626
+  9    0..20   #dadada on #262626
+  9   40..44   #dadada on #1e1e1e bold
+  9   46..52   #dadada on #1e1e1e italic
+  9   54..60   #dadada on #1e1e1e strike
+  9   62..73   #cccccc on #262626
+ 10    0..20   #dadada on #262626
+ 10   24..33   #dadada on #4a401f
+ 10   42..50   #a88bfa on #1e1e1e underline
+ 10   57..65   #a88bfa on #1e1e1e underline
+ 11    0..20   #dadada on #262626
+ 12    0..20   #dadada on #262626
+ 13    0..20   #dadada on #262626
+ 13   24..25   #999999 on #1e1e1e
+ 13   26..32   #dadada on #3b4c6d
+ 14    0..20   #dadada on #262626
+ 14   28..29   #999999 on #1e1e1e
+ 14   37..43   #dadada on #473f60
+ 15    0..20   #dadada on #262626
+ 15   24..30   #999999 on #1e1e1e
+ 16    0..20   #dadada on #262626
+ 16   24..30   #999999 on #1e1e1e
+ 17    0..20   #dadada on #262626
+ 17   32..33   #999999 on #1e1e1e
+ 18    0..20   #dadada on #262626
+ 18   24..26   #999999 on #1e1e1e
+ 19    0..20   #dadada on #262626
+ 19   24..25   #a88bfa on #1e1e1e
+ 20    0..20   #dadada on #262626
+ 20   24..25   #a88bfa on #1e1e1e
+ 20   25..35   #999999 on #1e1e1e strike
+ 21    0..20   #dadada on #262626
+ 22    0..20   #dadada on #262626
+ 22   20..27   #999999 on #262626
+ 22   27..66   #dadada on #262626
+ 22   66..80   #999999 on #262626
+ 23    0..20   #dadada on #262626
+ 23   20..80   #999999 on #1e1e1e

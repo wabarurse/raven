@@ -41,7 +41,7 @@ expression: harness.snapshot()
 
 
 
-                               could not save: disk full                           source mode   1 words   4 characters
+                               could not save: disk full                          live preview   1 words   4 characters
 --
 cursor: column 38, row 3
 --

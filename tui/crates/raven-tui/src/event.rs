@@ -30,6 +30,11 @@ pub enum Command {
     /// Put text on the system clipboard.
     Copy(String),
     ReadClipboard,
+    /// Keep a per-device setting (`settings.json`, under the desktop's `twozero.*` key).
+    SaveSetting {
+        key: &'static str,
+        value: serde_json::Value,
+    },
     /// Leave once every request before this one has been carried out.
     Quit,
 }

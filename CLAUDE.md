@@ -364,6 +364,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   start, quit, panic, resize, signals, `--self-test`, the create → type → quit → relaunch flow).
   Every test gets a fresh temp `RAVEN_USER_DATA_DIR`; `RAVEN_HEADLESS=1` makes the binary refuse
   to take over a terminal (only `--self-test` runs).
+- The editor (`tui/crates/raven-core/src/editor`) is one buffer shown three ways (live preview,
+  source, reading): `scan.rs` keeps one record per line (what it is, and what it hands to the next
+  line), `inline.rs` turns a line into styled spans, `layout.rs` wraps them into rows and is the
+  only map between source offsets and screen cells — caret, selection and mouse all go through it.
+  Rendering never changes the buffer. The ports of `formattingCommands.ts`, `taskListShortcut.ts`,
+  `listIndentExtension.ts`, `listBulletStyle.ts`, `listHangingIndent.ts`, the fence helpers of
+  `editorExtensions.ts` and CodeMirror's Enter / Backspace in markdown are held to CodeMirror by
+  `tui/golden/editor.ts` (`golden/expected/editor.json`): change one of those and the port follows.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

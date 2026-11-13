@@ -30,6 +30,8 @@ pub struct Harness {
     pub now: u64,
     /// Every request the app sent to the store, in order.
     pub sent: Vec<StoreRequest>,
+    /// Every setting the app asked to keep, in order.
+    pub settings: Vec<(&'static str, serde_json::Value)>,
     /// Every text the app put on the clipboard.
     pub copied: Vec<String>,
     /// What a clipboard read answers.
@@ -77,6 +79,7 @@ impl Harness {
             data,
             now: 0,
             sent: Vec::new(),
+            settings: Vec::new(),
             copied: Vec::new(),
             clipboard: None,
             quit: false,
@@ -104,6 +107,7 @@ impl Harness {
                     let text = self.clipboard.clone();
                     queue.extend(self.app.update(Event::Clipboard(text), self.now));
                 }
+                Command::SaveSetting { key, value } => self.settings.push((key, value)),
                 Command::Quit => self.quit = true,
             }
         }
@@ -239,6 +243,133 @@ impl Harness {
     pub fn stored(&self, title: &str) -> Option<String> {
         let notes = self.store.list_notes().expect("the notes can be read");
         notes.into_iter().find(|note| note.title == title).map(|note| note.content)
+    }
+
+    pub fn alt(&mut self, c: char) {
+        self.chord(KeyCode::Char(c), KeyModifiers::ALT);
+    }
+
+    /// The area the note's text is drawn in.
+    pub fn text_area(&self) -> ratatui::layout::Rect {
+        use raven_tui::screens::note;
+        note::areas(self.app.layout().note, note::chrome(&self.app)).text
+    }
+
+    /// What each row of the editor shows, top to bottom (the desktop specs' `editorLines()`,
+    /// by visual row).
+    pub fn editor_rows(&mut self) -> Vec<String> {
+        self.draw();
+        let editor = &mut self.app.note.as_mut().expect("a note is open").editor;
+        editor.view().rows.iter().map(|row| row.text()).collect()
+    }
+
+    /// The open note's selected text.
+    pub fn selected(&self) -> Option<String> {
+        self.app.note.as_ref().expect("a note is open").editor.selected_text()
+    }
+
+    /// The caret's offset in the open note.
+    pub fn caret(&self) -> usize {
+        self.app.note.as_ref().expect("a note is open").editor.selection().head
+    }
+
+    /// The cell where `needle` first appears on screen, as `(column, row)`.
+    pub fn find(&mut self, needle: &str) -> Option<(u16, u16)> {
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let area = buffer.area;
+        for y in area.top()..area.bottom() {
+            // The row's text with the column each byte of it is drawn at.
+            let mut line = String::new();
+            let mut columns = Vec::new();
+            let mut skip = 0usize;
+            for x in area.left()..area.right() {
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                let symbol = buffer[(x, y)].symbol();
+                columns.extend(std::iter::repeat_n(x, symbol.len()));
+                line.push_str(symbol);
+                skip = ratatui::text::Span::raw(symbol).width().saturating_sub(1);
+            }
+            if let Some(byte) = line.find(needle) {
+                return Some((columns[byte], y));
+            }
+        }
+        None
+    }
+
+    /// As [`Self::find`], for something that must be there.
+    pub fn cell_of(&mut self, needle: &str) -> (u16, u16) {
+        match self.find(needle) {
+            Some(cell) => cell,
+            None => panic!("{needle:?} is not on screen:\n{}", self.screen()),
+        }
+    }
+
+    /// How many times `needle` appears on screen.
+    pub fn count(&mut self, needle: &str) -> usize {
+        self.screen().matches(needle).count()
+    }
+
+    /// The style of a cell, as `fg on bg [modifiers]` would need: its colours and modifiers.
+    pub fn style_at(&mut self, column: u16, row: u16) -> ratatui::style::Style {
+        self.draw();
+        self.terminal.backend().buffer()[(column, row)].style()
+    }
+
+    /// The screen as an HTML page, colours and attributes included — for evidence of a run
+    /// that a person can look at (the snapshots hold the same information as text).
+    pub fn html(&mut self) -> String {
+        use ratatui::style::{Color, Modifier};
+        use std::fmt::Write as _;
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let css = |color: Option<Color>, fallback: &str| match color {
+            Some(Color::Rgb(r, g, b)) => format!("#{r:02x}{g:02x}{b:02x}"),
+            _ => fallback.to_owned(),
+        };
+        let cursor =
+            self.terminal.backend().cursor_visible().then(|| self.terminal.backend().cursor_position());
+        let mut out = String::from(
+            "<!doctype html><meta charset=\"utf-8\"><body style=\"margin:0;background:#1e1e1e\">\
+             <pre style=\"margin:12px;font:14px/1.25 Menlo,'SF Mono',monospace;color:#dadada\">",
+        );
+        let area = buffer.area;
+        for y in area.top()..area.bottom() {
+            let mut skip = 0usize;
+            for x in area.left()..area.right() {
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                let cell = &buffer[(x, y)];
+                let style = cell.style();
+                let mut rules =
+                    format!("color:{};background:{}", css(style.fg, "#dadada"), css(style.bg, "#1e1e1e"));
+                for (flag, rule) in [
+                    (Modifier::BOLD, "font-weight:bold"),
+                    (Modifier::ITALIC, "font-style:italic"),
+                    (Modifier::UNDERLINED, "text-decoration:underline"),
+                    (Modifier::CROSSED_OUT, "text-decoration:line-through"),
+                ] {
+                    if style.add_modifier.contains(flag) {
+                        let _ = write!(rules, ";{rule}");
+                    }
+                }
+                if cursor.is_some_and(|at| (at.x, at.y) == (x, y)) {
+                    rules.push_str(";outline:1px solid #dadada;outline-offset:-1px");
+                }
+                let symbol = cell.symbol();
+                skip = ratatui::text::Span::raw(symbol).width().saturating_sub(1);
+                let text = symbol.replace('&', "&amp;").replace('<', "&lt;");
+                let _ = write!(out, "<span style=\"{rules}\">{text}</span>");
+            }
+            out.push('\n');
+        }
+        out.push_str("</pre>");
+        out
     }
 
     pub fn saves(&self) -> Vec<&str> {
