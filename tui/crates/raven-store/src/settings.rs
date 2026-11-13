@@ -15,6 +15,12 @@ pub mod keys {
     pub const NOTES_MODES: &str = "twozero.notes.modes";
     /// The server this device talks to, when it is not the default (`config.ts` `SERVER_KEY`).
     pub const SERVER: &str = "twozero.server";
+    /// The open tabs and their history (W1, W3): the desktop's `notes.workspace` blob.
+    pub const NOTES_WORKSPACE: &str = "twozero.notes.workspace";
+    /// The explorer's width (S9). The desktop keeps pixels (220–480); see `shell::layout`.
+    pub const NOTES_FILES_WIDTH: &str = "twozero.notes.filesWidth";
+    /// Where each note was left (W10): `{ "<note id>": { anchor, head, scrollTop } }`.
+    pub const NOTES_POSITIONS: &str = "twozero.notes.positions";
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

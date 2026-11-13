@@ -99,6 +99,17 @@ pub enum StoreRequest {
     Save { id: String, content: Arc<str>, seq: u64 },
     /// Keep text whose note is gone as a new note, "`title` (conflict copy …)".
     KeepCopy { title: String, content: Arc<str> },
+    /// Create a note with this title (the quick switcher's "create"); a blank one takes the
+    /// next default title.
+    CreateTitled { title: String },
+    /// Set or remove a note's bookmark (X7).
+    Bookmark { id: String, on: bool },
+    /// Move a note to the trash (X7).
+    Trash { id: String },
+    /// Bring a note back from the trash (X8).
+    Restore { id: String },
+    /// Remove a trashed note from this device for good (X8).
+    DeleteForever { id: String },
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +119,8 @@ pub enum StoreEvent {
     Created(Note),
     /// The note a [`StoreRequest::KeepCopy`] made.
     Kept(Note),
+    /// The notes in the trash, after a load or a write that changes it.
+    Trashed(Arc<Vec<Note>>),
     Saved {
         id: String,
         seq: u64,

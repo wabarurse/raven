@@ -4,6 +4,7 @@ use super::CommandSpec;
 use crate::app::App;
 use crate::event::Command;
 use crate::screens;
+use crate::shell;
 
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "app.quit", title: "quit", run: quit },
@@ -16,7 +17,19 @@ fn quit(app: &mut App) -> Vec<Command> {
 }
 
 fn focus_next(app: &mut App) -> Vec<Command> {
-    let next = if app.focus == screens::EXPLORER { screens::NOTE } else { screens::EXPLORER };
-    app.set_focus(next);
+    // The explorer, the note, the split pane's note, and round again.
+    let has_split = app.shell.split.is_some() && app.layout().other.is_some();
+    if app.focus == screens::EXPLORER || app.layout().explorer.is_none() && (app.shell.in_split || !has_split)
+    {
+        let commands = shell::focus_pane(app, false);
+        app.set_focus(screens::NOTE);
+        return commands;
+    }
+    if !app.shell.in_split && has_split {
+        let commands = shell::focus_pane(app, true);
+        app.set_focus(screens::NOTE);
+        return commands;
+    }
+    app.set_focus(screens::EXPLORER);
     Vec::new()
 }

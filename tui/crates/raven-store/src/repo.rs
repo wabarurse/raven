@@ -178,6 +178,33 @@ impl Store {
         )?;
         Ok(())
     }
+
+    /// The notes in the trash, most recently trashed first (`listTrashedNotes`).
+    pub fn list_trashed_notes(&self) -> Result<Vec<Note>> {
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT {NOTE_COLUMNS} FROM notes WHERE is_deleted = 1 ORDER BY updated_at DESC"
+        ))?;
+        let notes = statement.query_map([], to_note)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(notes)
+    }
+
+    /// Brings a trashed note back into the list; it is pushed as an un-delete (`restoreNote`).
+    pub fn restore_note(&mut self, id: &str) -> Result<()> {
+        let ts = self.now_iso();
+        self.conn.execute(
+            "UPDATE notes SET is_deleted = 0, updated_at = ?1, dirty = 1 WHERE id = ?2",
+            params![ts, id],
+        )?;
+        Ok(())
+    }
+
+    /// Removes a note from this device for good (`hardDeleteNote`): a local delete with no
+    /// server round trip. The soft delete has already been pushed (or will not be: the row is
+    /// gone), and the pull cursor has moved past it, so it does not come back here.
+    pub fn hard_delete_note(&mut self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM notes WHERE id = ?1", params![id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -188,6 +215,34 @@ mod tests {
         let mut store = Store::open_in_memory().expect("opens");
         store.set_clock(|| 1_794_535_978_898);
         store
+    }
+
+    #[test]
+    fn the_trash_lists_restores_and_deletes_for_good() {
+        let mut store = store();
+        let a = store.create_note(&NoteWrite::content("a")).expect("creates");
+        let b = store.create_note(&NoteWrite::content("b")).expect("creates");
+        assert!(store.list_trashed_notes().expect("lists").is_empty());
+        store.delete_note(&a.id).expect("trashes");
+        store.delete_note(&b.id).expect("trashes");
+        let trashed: Vec<String> =
+            store.list_trashed_notes().expect("lists").into_iter().map(|note| note.id).collect();
+        assert_eq!(trashed, [b.id.clone(), a.id.clone()], "most recently trashed first");
+        assert!(store.list_notes().expect("lists").is_empty());
+
+        store.restore_note(&a.id).expect("restores");
+        assert_eq!(store.list_notes().expect("lists").len(), 1);
+        let dirty: i64 = store
+            .connection()
+            .query_row("SELECT dirty FROM notes WHERE id = ?1", [&a.id], |row| row.get(0))
+            .expect("the row");
+        assert_eq!(dirty, 1, "a restore is pushed");
+
+        store.hard_delete_note(&b.id).expect("deletes");
+        assert!(store.list_trashed_notes().expect("lists").is_empty());
+        let left: i64 =
+            store.connection().query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0)).expect("count");
+        assert_eq!(left, 1);
     }
 
     /// The first case of `titles.test.ts`, minus the reference rewrite that phase 2 ports.

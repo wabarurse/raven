@@ -16,6 +16,7 @@ mod explorer;
 mod global;
 mod preview;
 mod settings;
+mod workspace;
 
 use crossterm::event::KeyEvent;
 use raven_core::editor::Action;
@@ -33,6 +34,8 @@ pub enum Context {
     Find,
     /// The settings screen.
     Settings,
+    /// A popup: the quick switcher, the spotlight, a menu, the key overlay.
+    Popup,
 }
 
 /// What a key does.
@@ -80,8 +83,14 @@ impl Binding {
 }
 
 /// Every file of rows. Order matters only between rows of one context: the first match wins.
-const TABLES: &[&[Binding]] =
-    &[global::BINDINGS, explorer::BINDINGS, editor::BINDINGS, preview::BINDINGS, settings::BINDINGS];
+const TABLES: &[&[Binding]] = &[
+    global::BINDINGS,
+    explorer::BINDINGS,
+    editor::BINDINGS,
+    preview::BINDINGS,
+    settings::BINDINGS,
+    workspace::BINDINGS,
+];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
     TABLES.iter().flat_map(|table| table.iter())
@@ -109,8 +118,14 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 5] =
-        [Context::Global, Context::Explorer, Context::Editor, Context::Find, Context::Settings];
+    const CONTEXTS: [Context; 6] = [
+        Context::Global,
+        Context::Explorer,
+        Context::Editor,
+        Context::Find,
+        Context::Settings,
+        Context::Popup,
+    ];
 
     fn stack(context: Context) -> Vec<Context> {
         if context == Context::Global { vec![Context::Global] } else { vec![context, Context::Global] }
@@ -229,13 +244,16 @@ mod tests {
         ] {
             assert_eq!(target(Context::Editor, Chord::ctrl(key)), Some(&target_of), "Ctrl-{key}");
         }
-        for free in ['w', 'o'] {
+        // Phase 5: ⌘W closes the tab and ⌘O opens the quick switcher, from the editor too.
+        for (key, command) in [('w', "tab.close"), ('o', "switcher.open")] {
             assert_eq!(
-                target(Context::Editor, Chord::ctrl(free)),
-                None,
-                "Ctrl-{free} belongs to a later phase"
+                target(Context::Editor, Chord::ctrl(key)),
+                Some(&Target::Command(command)),
+                "Ctrl-{key}"
             );
         }
+        // ⌘K is the spotlight everywhere but in the editor, where it stays "link".
+        assert_eq!(target(Context::Explorer, Chord::ctrl('k')), Some(&Target::Command("spotlight.toggle")));
     }
 
     #[test]

@@ -120,7 +120,15 @@ impl Harness {
     }
 
     fn launch(data: TempData, store: Store, width: u16, height: u16) -> Self {
-        let app = App::new(Theme::truecolor(), Sort::default(), (width, height));
+        let mut app = App::new(Theme::truecolor(), Sort::default(), (width, height));
+        // What the runtime reads at launch for the shell: tabs, pane sizes, note positions.
+        if let Ok(saved) = Settings::load(&data.path().join("settings.json")) {
+            raven_tui::shell::restore(&mut app, &saved);
+            app.sort = Sort::from_setting(saved.get_str(setting_keys::NOTES_SORT));
+            app.modes = raven_tui::screens::note::modes_from_setting(saved.get(setting_keys::NOTES_MODES));
+        }
+        // The wall clock stands still at the store clock's start, in UTC.
+        app.shell.clock.wall_base = WALL_BASE as i64;
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
         let mut harness = Self {
             app,
