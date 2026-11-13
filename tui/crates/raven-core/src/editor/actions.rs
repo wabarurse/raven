@@ -168,8 +168,8 @@ impl Editor {
             }
             Action::Click { x, y, count, extend } => {
                 let hit = self.hit_at_cell(x, i32::from(y));
+                // Whatever the click count: two quick clicks on a box are two toggles.
                 if let Some((checked, from, to)) = hit.checkbox
-                    && count == 1
                     && !extend
                 {
                     // A click on a task box flips it and leaves the caret where it was (E5).

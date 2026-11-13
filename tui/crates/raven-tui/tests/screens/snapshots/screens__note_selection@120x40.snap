@@ -5,7 +5,7 @@ expression: harness.snapshot()
  notes                      +
                                   groceries
   standup
-  reading list                    • ☐ oat milk
+  reading list                    ☐ oat milk
 ▎ groceries                       - ☑ coffee beans
                                   - ☐ 柚子 and 生姜
 
@@ -43,7 +43,7 @@ expression: harness.snapshot()
 
                                                                                 live preview   15 words   50 characters
 --
-cursor: column 34, row 4
+cursor: column 36, row 4
 --
   0    0..6    #999999 on #262626 bold
   0    6..27   #dadada on #262626
@@ -52,20 +52,17 @@ cursor: column 34, row 4
   1   34..116  #dadada on #1e1e1e bold
   2    0..30   #dadada on #262626
   3    0..30   #dadada on #262626
-  3   34..35   #999999 on #1e1e1e
-  3   36..37   #a88bfa on #1e1e1e
+  3   34..35   #a88bfa on #1e1e1e
   4    0..1    #a88bfa on #333333
   4    1..2    #dadada on #333333
   4    2..11   #dadada on #333333 bold
   4   11..30   #dadada on #333333
-  4   34..35   #999999 on #473f60
-  4   35..36   #dadada on #473f60
+  4   34..36   #999999 on #1e1e1e
   4   36..37   #a88bfa on #473f60
   4   37..50   #999999 on #473f60 strike
   4   50..51   #dadada on #473f60
   5    0..30   #dadada on #262626
-  5   34..35   #999999 on #473f60
-  5   35..36   #dadada on #473f60
+  5   34..36   #999999 on #473f60
   5   36..37   #a88bfa on #473f60
   5   37..52   #dadada on #473f60
   6    0..30   #dadada on #262626

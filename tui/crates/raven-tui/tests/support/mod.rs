@@ -245,6 +245,80 @@ impl Harness {
         notes.into_iter().find(|note| note.title == title).map(|note| note.content)
     }
 
+    pub fn alt(&mut self, c: char) {
+        self.chord(KeyCode::Char(c), KeyModifiers::ALT);
+    }
+
+    /// The area the note's text is drawn in.
+    pub fn text_area(&self) -> ratatui::layout::Rect {
+        use raven_tui::screens::note;
+        note::areas(self.app.layout().note, note::chrome(&self.app)).text
+    }
+
+    /// What each row of the editor shows, top to bottom (the desktop specs' `editorLines()`,
+    /// by visual row).
+    pub fn editor_rows(&mut self) -> Vec<String> {
+        self.draw();
+        let editor = &mut self.app.note.as_mut().expect("a note is open").editor;
+        editor.view().rows.iter().map(|row| row.text()).collect()
+    }
+
+    /// The open note's selected text.
+    pub fn selected(&self) -> Option<String> {
+        self.app.note.as_ref().expect("a note is open").editor.selected_text()
+    }
+
+    /// The caret's offset in the open note.
+    pub fn caret(&self) -> usize {
+        self.app.note.as_ref().expect("a note is open").editor.selection().head
+    }
+
+    /// The cell where `needle` first appears on screen, as `(column, row)`.
+    pub fn find(&mut self, needle: &str) -> Option<(u16, u16)> {
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let area = buffer.area;
+        for y in area.top()..area.bottom() {
+            // The row's text with the column each byte of it is drawn at.
+            let mut line = String::new();
+            let mut columns = Vec::new();
+            let mut skip = 0usize;
+            for x in area.left()..area.right() {
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                let symbol = buffer[(x, y)].symbol();
+                columns.extend(std::iter::repeat_n(x, symbol.len()));
+                line.push_str(symbol);
+                skip = ratatui::text::Span::raw(symbol).width().saturating_sub(1);
+            }
+            if let Some(byte) = line.find(needle) {
+                return Some((columns[byte], y));
+            }
+        }
+        None
+    }
+
+    /// As [`Self::find`], for something that must be there.
+    pub fn cell_of(&mut self, needle: &str) -> (u16, u16) {
+        match self.find(needle) {
+            Some(cell) => cell,
+            None => panic!("{needle:?} is not on screen:\n{}", self.screen()),
+        }
+    }
+
+    /// How many times `needle` appears on screen.
+    pub fn count(&mut self, needle: &str) -> usize {
+        self.screen().matches(needle).count()
+    }
+
+    /// The style of a cell, as `fg on bg [modifiers]` would need: its colours and modifiers.
+    pub fn style_at(&mut self, column: u16, row: u16) -> ratatui::style::Style {
+        self.draw();
+        self.terminal.backend().buffer()[(column, row)].style()
+    }
+
     pub fn saves(&self) -> Vec<&str> {
         self.sent
             .iter()
