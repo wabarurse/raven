@@ -11,6 +11,7 @@ mod support;
 mod api_token;
 mod event_loop;
 mod explorer;
+mod knowledge_index;
 mod list_bullet_style;
 mod list_hanging_indent;
 mod list_tab;

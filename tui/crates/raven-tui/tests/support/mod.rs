@@ -15,6 +15,7 @@ use raven_store::settings::keys as setting_keys;
 use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
 use raven_testkit::{FakeApi, TempData, screen};
+use raven_tui::index_worker::{self, IndexRequest};
 use raven_tui::screens::explorer::Sort;
 use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
@@ -67,6 +68,11 @@ pub struct Harness {
     pub now: u64,
     /// Every request the app sent to the store, in order.
     pub sent: Vec<StoreRequest>,
+    /// The index thread's state. Its requests are answered at once, in order.
+    pub index: index_worker::Worker,
+    /// While set, requests to the index wait here instead, until [`Harness::answer_index`]: the
+    /// index thread being busy.
+    pub index_held: Option<Vec<IndexRequest>>,
     /// Every setting the app asked to keep, in order.
     pub settings: Vec<(&'static str, serde_json::Value)>,
     /// Every request the app sent to the sync worker, in order.
@@ -120,6 +126,8 @@ impl Harness {
             data,
             now: 0,
             sent: Vec::new(),
+            index: index_worker::Worker::new(),
+            index_held: None,
             settings: Vec::new(),
             sync_sent: Vec::new(),
             net: None,
@@ -145,6 +153,13 @@ impl Harness {
                         queue.extend(self.app.update(Event::Store(event), self.now));
                     }
                 }
+                Command::Index(request) => match &mut self.index_held {
+                    Some(held) => held.push(request),
+                    None => {
+                        let event = index_worker::answer(&mut self.index, request);
+                        queue.extend(self.app.update(event, self.now));
+                    }
+                },
                 Command::Copy(text) => self.copied.push(text),
                 Command::ReadClipboard => {
                     let text = self.clipboard.clone();
@@ -243,6 +258,25 @@ impl Harness {
     pub fn event(&mut self, event: Event) {
         let commands = self.app.update(event, self.now);
         self.carry_out(commands);
+    }
+
+    /// Carries out commands a test got from the app itself (`App::ask_search`).
+    pub fn run(&mut self, commands: Vec<Command>) {
+        self.carry_out(commands);
+    }
+
+    /// From now on the index thread is busy: its requests wait until [`Harness::answer_index`].
+    pub fn hold_index(&mut self) {
+        self.index_held.get_or_insert_default();
+    }
+
+    /// The index thread comes round: it answers what is still worth answering of what waited,
+    /// the way the real thread does, and answers at once again from here on.
+    pub fn answer_index(&mut self) {
+        for request in index_worker::newest(self.index_held.take().unwrap_or_default()) {
+            let event = index_worker::answer(&mut self.index, request);
+            self.event(event);
+        }
     }
 
     pub fn key(&mut self, code: KeyCode) {

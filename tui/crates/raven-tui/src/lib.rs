@@ -4,12 +4,14 @@
 //! - [`app`]: the state, `update` (no IO) and `view`.
 //! - [`keymap`], [`commands`], [`screens`]: the three registries later phases add files to.
 //! - [`runtime`]: the event loop and the threads around it; [`terminal`]: set-up and restore.
+//! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
 
 pub mod app;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;
 pub mod event;
+pub mod index_worker;
 pub mod keymap;
 pub mod runtime;
 pub mod screens;

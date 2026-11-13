@@ -1,8 +1,9 @@
 //! The event loop and the threads around it.
 //!
 //! One UI thread owns the terminal and the [`App`]. It blocks on a single channel fed by the
-//! input thread, the store thread, the clipboard thread and the signal thread, and draws a
-//! frame only after an event changed something: idle means no frames and no wake-ups.
+//! input thread, the store thread, the index thread, the clipboard thread and the signal
+//! thread, and draws a frame only after an event changed something: idle means no frames and
+//! no wake-ups.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -21,6 +22,7 @@ use raven_store::{DataDir, Secret, Settings};
 use crate::app::App;
 use crate::clipboard;
 use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
+use crate::index_worker::{self, IndexRequest};
 use crate::screens::explorer::Sort;
 use crate::store_worker;
 use crate::sync::Setup;
@@ -190,6 +192,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         sync_rx,
         events_tx.clone(),
     );
+    // Not joined at exit: nothing it holds needs saving, and leaving does not wait for a parse.
+    let (index_tx, index_rx) = unbounded::<IndexRequest>();
+    index_worker::spawn(index_rx, events_tx.clone());
 
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
@@ -218,6 +223,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                         break 'run;
                     }
                 }
+                // The thread ends only when this sender is dropped, and it survives its own
+                // panics, so the send does not fail; if it ever did, the notes still work.
+                Command::Index(request) => drop(index_tx.send(request)),
                 Command::Copy(text) => match config.clipboard {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Copy(text))),
                     // Written here, between frames, so it cannot land inside one.
