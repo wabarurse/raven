@@ -183,6 +183,45 @@ fn an_address_that_is_not_one_is_refused_with_a_sentence_and_nothing_is_saved() 
     assert_eq!(pulls(&api), 1);
 }
 
+/// `make tui` opens the dev database: no address typed or saved may send it to production.
+/// (Nothing here could reach it anyway: the loopback guard is on and records an attempt.)
+#[test]
+fn a_dev_run_cannot_be_pointed_at_the_production_server() {
+    use raven_net::PROD_API_URL;
+    use raven_tui::screens::settings::NOT_IN_DEV;
+
+    // Typed in settings: refused with a sentence, by "save" and by "test connection". (Saved
+    // or in RAVEN_API_URL it resolves to the local backend: `server.rs` and the pty suite.)
+    let api = FakeApi::start();
+    let mut harness = Harness::new(100, 30);
+    harness.connect(&Env { api_url: Some(api.url()), is_dev: true, ..Env::default() });
+    harness.key(KeyCode::F(2));
+    let sent = harness.sync_sent.len();
+    for (typed, press) in [
+        (PROD_API_URL.to_owned(), Item::SaveServer),
+        (format!("{}/api", PROD_API_URL.replace("https://", "http://")), Item::Server),
+        (PROD_API_URL.to_owned(), Item::Test),
+    ] {
+        focus(&mut harness, Item::Server);
+        harness.paste(&typed);
+        focus(&mut harness, press);
+        harness.key(KeyCode::Enter);
+        assert!(harness.flat().contains(NOT_IN_DEV), "{typed} {press:?}: {}", harness.screen());
+        assert!(harness.screen().contains(&format!("now using {}", api.url())));
+    }
+    assert_eq!(harness.saved_settings().get_str(keys::SERVER), None);
+    assert_eq!(harness.sync_sent.len(), sent, "nothing was asked of the sync worker");
+    assert_eq!(harness.blocked(), [] as [&str; 0], "and nothing was tried");
+
+    // Any other server is the dev run's to choose.
+    let other = FakeApi::start();
+    focus(&mut harness, Item::Server);
+    harness.paste(&other.url());
+    harness.key(KeyCode::Enter);
+    assert_eq!(harness.saved_settings().get_str(keys::SERVER), Some(other.url().as_str()));
+    assert_eq!(pulls(&other), 1);
+}
+
 #[test]
 fn a_run_pinned_to_a_test_server_ignores_the_saved_one_and_cannot_be_pointed_elsewhere() {
     let pinned = FakeApi::start();

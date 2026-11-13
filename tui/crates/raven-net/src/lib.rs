@@ -15,6 +15,8 @@ pub use api::{ApiClient, ApiError, parse_server_url};
 pub use guard::{HttpClient, NetError, Policy};
 pub use reqwest::Method;
 pub use scheduler::Scheduler;
-pub use server::{LOCAL_API_URL, PROD_API_URL, is_loopback_url, loopback_origin, resolve_api_url};
+pub use server::{
+    LOCAL_API_URL, PROD_API_URL, is_loopback_url, is_production_url, loopback_origin, resolve_api_url,
+};
 pub use status::{ErrorKind, Observer, Progress, Status, StatusStore};
 pub use sync::{Engine, SyncError, count_pending};

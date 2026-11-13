@@ -16,7 +16,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use raven_net::parse_server_url;
+use raven_net::{is_production_url, parse_server_url};
 use raven_store::Secret;
 use raven_store::settings::keys;
 use unicode_width::UnicodeWidthStr;
@@ -32,6 +32,8 @@ pub const SCREEN: ScreenSpec =
 pub const HINT: &str = "esc back · tab next · enter select";
 pub const TOKEN_SAVED: &str = "api token saved — it is sent with every sync from now on.";
 pub const TOKEN_CLEARED: &str = "api token cleared — syncs are sent without one.";
+/// A dev run holds dev and test notes (`IS_DEV=true`, the dev database).
+pub const NOT_IN_DEV: &str = "this is a dev run (IS_DEV): it does not sync with the production server.";
 const SERVER_PLACEHOLDER: &str = "https://api.example.com";
 const TOKEN_PLACEHOLDER: &str = "no token";
 /// What the token field reads when the environment supplies the token (it is never shown).
@@ -267,12 +269,18 @@ fn server_error(app: &mut App, text: &str) -> Vec<Command> {
     Vec::new()
 }
 
+/// The typed address as an origin, or why it cannot be used.
+fn typed_server(app: &App, typed: &str) -> Result<String, &'static str> {
+    let url = parse_server_url(typed)?;
+    if app.sync.dev && is_production_url(&url) { Err(NOT_IN_DEV) } else { Ok(url) }
+}
+
 /// `saveServer`: `None` goes back to the default. Saving the default removes the setting.
 fn save_server(app: &mut App, typed: Option<&str>) -> Vec<Command> {
     let default = app.sync.default_server.clone();
     let url = match typed {
         None => default.clone(),
-        Some(typed) => match parse_server_url(typed) {
+        Some(typed) => match typed_server(app, typed) {
             Ok(url) => url,
             Err(message) => return server_error(app, message),
         },
@@ -295,7 +303,7 @@ fn test(app: &mut App) -> Vec<Command> {
     let server = if app.sync.pinned {
         app.sync.server.clone()
     } else {
-        match parse_server_url(&app.settings.server) {
+        match typed_server(app, &app.settings.server) {
             Ok(url) => url,
             Err(message) => return server_error(app, message),
         }
