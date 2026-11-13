@@ -154,12 +154,27 @@ impl ApiClient {
         path: &str,
         body: Option<String>,
     ) -> Result<T, ApiError> {
+        self.fetch_with(method, path, body, None).await
+    }
+
+    /// [`ApiClient::fetch`] with an `Accept` header (Google's start route answers JSON only to
+    /// a client that asks for it).
+    pub async fn fetch_with<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        accept: Option<&str>,
+    ) -> Result<T, ApiError> {
         let url = format!("{}{path}", self.base());
         let mut request = self
             .http
             .request(method, &url)?
             .timeout(REQUEST_TIMEOUT)
             .header(CONTENT_TYPE, "application/json");
+        if let Some(accept) = accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
         if let Some(auth) = self.auth_for(&url) {
             request = request.header(AUTHORIZATION, auth);
         }

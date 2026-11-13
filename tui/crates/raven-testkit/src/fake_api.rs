@@ -27,6 +27,8 @@ pub struct Call {
     pub url: String,
     /// The `Authorization` header, if one was sent.
     pub authorization: Option<String>,
+    /// The `Accept` header, if one was sent (Google's start route answers JSON only to it).
+    pub accept: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -66,6 +68,11 @@ impl Reply {
 
     pub fn bytes(content_type: &str, body: Vec<u8>) -> Self {
         Self { status: 200, content_type: content_type.to_owned(), body }
+    }
+
+    /// The router's plain-text 404.
+    pub fn not_found() -> Self {
+        Self { status: 404, content_type: "text/plain".to_owned(), body: b"404 page not found\n".to_vec() }
     }
 }
 
@@ -112,6 +119,8 @@ struct State {
     /// The note lists of every push, in order.
     pushes: Vec<Vec<Value>>,
     held: bool,
+    /// Handwritten notes, links and connections (phase 9): `fake_remote.rs`.
+    remote: crate::fake_remote::Remote,
 }
 
 struct Shared {
@@ -156,12 +165,12 @@ pub fn parse_iso(text: &str) -> i64 {
     ((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + fraction.parse::<i64>().unwrap_or(0)
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as i64);
     raven_core::time::iso_from_millis(ms)
 }
 
-fn query_value(url: &str, key: &str) -> Option<String> {
+pub(crate) fn query_value(url: &str, key: &str) -> Option<String> {
     let query = url.split_once('?')?.1;
     query.split('&').find_map(|pair| {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -397,6 +406,11 @@ impl FakeApi {
         state.blobs.insert(id.to_owned(), bytes.to_vec());
     }
 
+    /// The handwritten notes, links and connections the server holds (phase 9), to seed or read.
+    pub fn remote<R>(&self, f: impl FnOnce(&mut crate::fake_remote::Remote) -> R) -> R {
+        f(&mut self.shared.state().remote)
+    }
+
     /// The server's revision: what a caught-up client's cursor reads.
     pub fn revision(&self) -> u64 {
         self.shared.state().revision
@@ -443,6 +457,7 @@ fn read_request(stream: &TcpStream) -> Option<Call> {
     let mut parts = line.split_whitespace();
     let (method, url) = (parts.next()?.to_owned(), parts.next()?.to_owned());
     let mut authorization = None;
+    let mut accept = None;
     let mut length = 0usize;
     loop {
         let mut header = String::new();
@@ -452,18 +467,21 @@ fn read_request(stream: &TcpStream) -> Option<Call> {
         let Some((name, value)) = header.split_once(':') else { continue };
         match name.trim().to_ascii_lowercase().as_str() {
             "authorization" => authorization = Some(value.trim().to_owned()),
+            "accept" => accept = Some(value.trim().to_owned()),
             "content-length" => length = value.trim().parse().ok()?,
             _ => {}
         }
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).ok()?;
-    Some(Call { method, url, authorization, body })
+    Some(Call { method, url, authorization, accept, body })
 }
 
 fn write_reply(mut stream: &TcpStream, reply: &Reply) {
     let reason = match reply.status {
         200 => "OK",
+        201 => "Created",
+        302 => "Found",
         401 => "Unauthorized",
         404 => "Not Found",
         _ => "Status",
@@ -544,6 +562,12 @@ fn answer(shared: &Shared, call: &Call, port: u16) -> Reply {
             Some(bytes) => Reply::bytes("application/octet-stream", bytes.clone()),
             None => Reply::error(404, "NOT_FOUND", "file not found"),
         },
+        (method, segments) if segments.first() == Some(&"api") => {
+            match state.remote.answer(method, &segments[1..], call, &origin) {
+                Some(reply) => reply,
+                None => Reply::not_found(),
+            }
+        }
         _ => Reply {
             status: 404,
             content_type: "text/plain".to_owned(),

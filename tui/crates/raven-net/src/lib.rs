@@ -6,6 +6,7 @@
 pub mod api;
 pub mod guard;
 pub mod refine;
+pub mod remote;
 pub mod scheduler;
 pub mod server;
 pub mod status;
