@@ -1,6 +1,32 @@
 //! Helpers the golden tests share. Compiled for tests only.
 
+use serde_json::Value;
+
 use crate::time::{FixedZone, Zone, days_from_civil};
+
+/// JSON equality as JavaScript sees it: `1` and `1.0` are one number.
+pub fn same_json(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_json(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter().all(|(key, value)| b.get(key).is_some_and(|other| same_json(value, other)))
+        }
+        _ => a == b,
+    }
+}
+
+/// `assert_eq!` over [`same_json`].
+#[macro_export]
+macro_rules! assert_json {
+    ($actual:expr, $expected:expr, $($context:tt)+) => {{
+        let (actual, expected) = (&$actual, &$expected);
+        assert!($crate::testing::same_json(actual, expected), "{}\n  actual: {actual}\nexpected: {expected}", format!($($context)+));
+    }};
+}
 
 /// The zones the golden generator runs under (`process.env.TZ`), without a time-zone database:
 /// two fixed offsets and the United States rule in force since 2007 for New York.

@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { workspace } from './workspace'
+import { graph } from './graph'
 import { MIGRATIONS } from '../../shared/notesEngine/src/local/schema'
 import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/local/titles'
 import { dateGroups } from './dateGroups'
@@ -87,6 +88,7 @@ function main(): void {
   write('editor', editor(cases('editor')))
   write('dateGroups', dateGroups(cases('dateGroups')))
   write('workspace', workspace(cases('workspace')))
+  write('graph', graph(cases('graph')))
 }
 
 main()

@@ -4,6 +4,7 @@
 
 pub mod date_groups;
 pub mod editor;
+pub mod graph;
 pub mod ident;
 #[cfg(test)]
 mod testing;

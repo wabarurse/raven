@@ -14,6 +14,11 @@ pub fn word_count(text: &str) -> usize {
     text.split(is_js_space).filter(|word| !word.is_empty()).count()
 }
 
+/// `String.prototype.trim()`: JavaScript's white space, not Unicode's (`U+FEFF` goes, `U+0085` stays).
+pub fn js_trim(text: &str) -> &str {
+    text.trim_matches(is_js_space)
+}
+
 /// `content.length`: UTF-16 code units, which is what the desktop's "characters" shows.
 pub fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
