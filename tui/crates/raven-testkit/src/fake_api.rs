@@ -321,6 +321,10 @@ impl FakeApi {
         format!("http://127.0.0.1:{}", self.port)
     }
 
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// From now on `/api/*` needs `Authorization: Bearer <token>` and answers 401 otherwise
     /// (the server with `RAVEN_API_TOKEN` set). `None` opens it again.
     pub fn require_token(&self, token: Option<&str>) {
