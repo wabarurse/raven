@@ -171,6 +171,50 @@ fn a_wrong_token_is_told_apart_from_a_missing_one_by_test_connection() {
     assert!(harness.stored_token().is_empty());
 }
 
+/// The desktop sends the typed token to whatever address is in the field. Here it goes only to
+/// the server in use: a mistyped or look-alike address is asked without it.
+#[test]
+fn test_connection_keeps_the_token_from_an_address_that_is_only_typed() {
+    use raven_tui::screens::settings::{Item, TOKEN_NOT_SENT};
+
+    let in_use = FakeApi::start();
+    in_use.require_token(Some(TOKEN));
+    let typed = FakeApi::start();
+    let mut harness = Harness::new(100, 30);
+    harness.token_store().save(&Secret::new(TOKEN)).expect("the token is stored");
+    harness.connect(&Env::server(&in_use));
+    assert_eq!(harness.pill(), "synced · just now");
+
+    // An open server at the typed address: it answers, and never sees the token.
+    open_settings(&mut harness);
+    focus(&mut harness, Item::Server);
+    harness.paste(&typed.url());
+    focus(&mut harness, Item::Test);
+    harness.key(KeyCode::Enter);
+    let answer = format!("connected — the server answered without an api token. {TOKEN_NOT_SENT}");
+    assert!(harness.flat().contains(&answer), "{}", harness.screen());
+    // One that wants a token says so; ours is still not what it is sent.
+    typed.require_token(Some(TOKEN));
+    harness.key(KeyCode::Enter);
+    let answer = format!("this server requires an api token. {TOKEN_NOT_SENT}");
+    assert!(harness.flat().contains(&answer), "{}", harness.screen());
+    let asked: Vec<String> = typed.calls().iter().map(|call| call.path().to_owned()).collect();
+    assert_eq!(asked, ["/health", "/api/sync/pull", "/health", "/api/sync/pull"]);
+    assert!(typed.calls().iter().all(|call| call.authorization.is_none()), "{:?}", typed.calls());
+    assert!(!harness.screen().contains(TOKEN));
+
+    // Saving the address is the confirmation: the sync and the next test carry the token.
+    focus(&mut harness, Item::SaveServer);
+    harness.key(KeyCode::Enter);
+    assert_eq!(harness.pill(), "synced · just now");
+    focus(&mut harness, Item::Test);
+    harness.key(KeyCode::Enter);
+    assert!(harness.screen().contains("connected — the server accepted the api token."));
+    assert!(!harness.flat().contains(TOKEN_NOT_SENT), "{}", harness.screen());
+    assert!(api_calls(&typed)[1..].iter().skip(1).all(|call| call.authorization == bearer()));
+    assert_eq!(harness.blocked(), [] as [&str; 0]);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_token_file_is_readable_by_its_owner_only_and_clearing_removes_the_token() {

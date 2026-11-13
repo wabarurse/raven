@@ -34,6 +34,9 @@ pub const TOKEN_SAVED: &str = "api token saved — it is sent with every sync fr
 pub const TOKEN_CLEARED: &str = "api token cleared — syncs are sent without one.";
 /// A dev run holds dev and test notes (`IS_DEV=true`, the dev database).
 pub const NOT_IN_DEV: &str = "this is a dev run (IS_DEV): it does not sync with the production server.";
+/// Added to the answer of a test that left the typed token out.
+pub const TOKEN_NOT_SENT: &str =
+    "the api token was not sent: it only goes to the server in use. save this address, then test again.";
 const SERVER_PLACEHOLDER: &str = "https://api.example.com";
 const TOKEN_PLACEHOLDER: &str = "no token";
 /// What the token field reads when the environment supplies the token (it is never shown).
@@ -81,6 +84,8 @@ pub struct State {
     selected: bool,
     /// "test connection" is waiting for its answer.
     pub testing: bool,
+    /// The test in flight went to an address that is not the one in use, without the token.
+    token_withheld: bool,
     pub server_note: Option<Note>,
     pub token_note: Option<Note>,
     /// The first row of the section that is shown (a short terminal scrolls to the focus).
@@ -97,6 +102,7 @@ impl Default for State {
             token: String::new(),
             selected: false,
             testing: false,
+            token_withheld: false,
             server_note: None,
             token_note: None,
             scroll: 0,
@@ -298,7 +304,9 @@ fn save_server(app: &mut App, typed: Option<&str>) -> Vec<Command> {
     commands
 }
 
-/// `testServer`: the address and the token as typed, saved or not.
+/// `testServer`: the address as typed, saved or not. The token as typed goes with it only to
+/// the server in use — unlike the desktop, which sends it to whatever address is in the field.
+/// An address that is only typed is asked without it, and the answer says so.
 fn test(app: &mut App) -> Vec<Command> {
     let server = if app.sync.pinned {
         app.sync.server.clone()
@@ -308,16 +316,24 @@ fn test(app: &mut App) -> Vec<Command> {
             Err(message) => return server_error(app, message),
         }
     };
-    let token =
+    let mut token =
         if app.sync.token_from_env { app.sync.token.clone() } else { Secret::new(&app.settings.token) };
+    let in_use = parse_server_url(&app.sync.server).is_ok_and(|in_use| in_use == server);
+    app.settings.token_withheld = !in_use && !token.is_empty();
+    if !in_use {
+        token = Secret::default();
+    }
     app.settings.testing = true;
     app.settings.server_note = None;
     vec![Command::Sync(SyncRequest::Test { server, token })]
 }
 
 /// The answer to "test connection".
-pub fn tested(app: &mut App, text: String, error: bool) {
+pub fn tested(app: &mut App, mut text: String, error: bool) {
     app.settings.testing = false;
+    if std::mem::take(&mut app.settings.token_withheld) {
+        text = format!("{text} {TOKEN_NOT_SENT}");
+    }
     app.settings.server_note = Some(Note { text, error });
 }
 
