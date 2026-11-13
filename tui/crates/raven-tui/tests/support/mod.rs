@@ -179,7 +179,8 @@ impl Harness {
         }
     }
 
-    fn draw(&mut self) {
+    /// Draws a frame whether or not the app asked for one.
+    pub fn draw(&mut self) {
         let app = &mut self.app;
         self.terminal.draw(|frame| app.view(frame)).expect("a frame is drawn");
     }
