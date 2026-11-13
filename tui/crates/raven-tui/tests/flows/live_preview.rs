@@ -350,3 +350,50 @@ fn enter_and_backspace_work_the_list_markup() {
     harness.type_text("> quote\nmore");
     assert!(harness.text().ends_with("> quote\n> more"), "{}", harness.text());
 }
+
+/// Not a check: writes the screens of a short session as HTML pages (colours included) into
+/// `RAVEN_TUI_EVIDENCE_DIR`, for a person to look at.
+#[test]
+#[ignore = "evidence: RAVEN_TUI_EVIDENCE_DIR=<dir> cargo test --test flows -- --ignored screens_for_a_person"]
+fn screens_for_a_person_to_look_at() {
+    let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
+    let text = "# Trip plan\n## Before leaving\n\nPack **light** and *early*; the ~~old~~ list is in [[Packing|the packing note]], the tickets are at [the rail site](https://example.com/tickets) — ==do not forget== them, and `inline code` looks like this.\n\n- book the hotel\n    - ask for a quiet room on the side of the building that faces away from the street, however long that sentence gets\n        - third level\n1. numbered\n- [ ] buy tickets\n- [x] renew passport\n\n> Travel light, arrive early.\n\n---\n\n```rust\nfn days() -> u32 {\n    let week = 7; // one week\n    week\n}\n```\n\nlast line\n";
+    let mut harness = Harness::with_notes(110, 34, &[("trip", text)]);
+    harness.open("trip");
+    let mut step = 0;
+    let mut keep = |harness: &mut Harness, name: &str| {
+        step += 1;
+        std::fs::write(dir.join(format!("{step:02}-{name}.html")), harness.html())
+            .expect("a page is written");
+    };
+    keep(&mut harness, "live-preview-caret-on-title");
+    for _ in 0..3 {
+        harness.key(KeyCode::Down);
+    }
+    keep(&mut harness, "live-preview-caret-on-paragraph");
+    for _ in 0..8 {
+        harness.key(KeyCode::Down);
+    }
+    keep(&mut harness, "live-preview-caret-on-task");
+    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
+    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
+    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
+    keep(&mut harness, "live-preview-selection-reveals-lines");
+    for _ in 0..7 {
+        harness.key(KeyCode::Down);
+    }
+    keep(&mut harness, "live-preview-caret-in-code-block");
+    harness.ctrl('e');
+    keep(&mut harness, "reading");
+    harness.ctrl('e');
+    harness.alt('e');
+    keep(&mut harness, "source-mode");
+    harness.alt('e');
+    harness.alt('e');
+    harness.alt('t');
+    harness.ctrl('f');
+    harness.type_text("tickets");
+    harness.key(KeyCode::Enter);
+    keep(&mut harness, "toolbar-and-find");
+}

@@ -319,6 +319,59 @@ impl Harness {
         self.terminal.backend().buffer()[(column, row)].style()
     }
 
+    /// The screen as an HTML page, colours and attributes included — for evidence of a run
+    /// that a person can look at (the snapshots hold the same information as text).
+    pub fn html(&mut self) -> String {
+        use ratatui::style::{Color, Modifier};
+        use std::fmt::Write as _;
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let css = |color: Option<Color>, fallback: &str| match color {
+            Some(Color::Rgb(r, g, b)) => format!("#{r:02x}{g:02x}{b:02x}"),
+            _ => fallback.to_owned(),
+        };
+        let cursor =
+            self.terminal.backend().cursor_visible().then(|| self.terminal.backend().cursor_position());
+        let mut out = String::from(
+            "<!doctype html><meta charset=\"utf-8\"><body style=\"margin:0;background:#1e1e1e\">\
+             <pre style=\"margin:12px;font:14px/1.25 Menlo,'SF Mono',monospace;color:#dadada\">",
+        );
+        let area = buffer.area;
+        for y in area.top()..area.bottom() {
+            let mut skip = 0usize;
+            for x in area.left()..area.right() {
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                let cell = &buffer[(x, y)];
+                let style = cell.style();
+                let mut rules =
+                    format!("color:{};background:{}", css(style.fg, "#dadada"), css(style.bg, "#1e1e1e"));
+                for (flag, rule) in [
+                    (Modifier::BOLD, "font-weight:bold"),
+                    (Modifier::ITALIC, "font-style:italic"),
+                    (Modifier::UNDERLINED, "text-decoration:underline"),
+                    (Modifier::CROSSED_OUT, "text-decoration:line-through"),
+                ] {
+                    if style.add_modifier.contains(flag) {
+                        let _ = write!(rules, ";{rule}");
+                    }
+                }
+                if cursor.is_some_and(|at| (at.x, at.y) == (x, y)) {
+                    rules.push_str(";outline:1px solid #dadada;outline-offset:-1px");
+                }
+                let symbol = cell.symbol();
+                skip = ratatui::text::Span::raw(symbol).width().saturating_sub(1);
+                let text = symbol.replace('&', "&amp;").replace('<', "&lt;");
+                let _ = write!(out, "<span style=\"{rules}\">{text}</span>");
+            }
+            out.push('\n');
+        }
+        out.push_str("</pre>");
+        out
+    }
+
     pub fn saves(&self) -> Vec<&str> {
         self.sent
             .iter()
