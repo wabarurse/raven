@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+mod graph;
+
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};

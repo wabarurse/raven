@@ -100,8 +100,6 @@ pub struct State {
     pub focused: Option<String>,
     /// The node under the pointer.
     pub hovered: Option<String>,
-    /// The node a menu was opened on.
-    menu_node: Option<String>,
     pub drag: Option<Drag>,
     pub canvas: Canvas,
     pub pane: pane::State,
@@ -133,7 +131,6 @@ impl Default for State {
             follow: true,
             focused: None,
             hovered: None,
-            menu_node: None,
             drag: None,
             canvas: Canvas::default(),
             pane: pane::State::default(),
@@ -261,7 +258,7 @@ pub fn on_event(app: &mut App, event: GraphEvent) -> bool {
             (state.xs, state.ys) = (xs, ys);
             state.built = true;
             state.settling = !settled;
-            for id in [&mut state.focused, &mut state.hovered, &mut state.menu_node] {
+            for id in [&mut state.focused, &mut state.hovered] {
                 if id.as_deref().is_some_and(|id| state.model.position(id).is_none()) {
                     *id = None;
                 }
@@ -623,15 +620,10 @@ fn note_of<'a>(app: &'a App, id: &str) -> Option<&'a raven_core::Note> {
 }
 
 /// "copy link" (G15): the link to a note's local graph on the web goes on the clipboard; a
-/// private note gets the explanation instead. Acts on the node a menu was opened on, else on
-/// the focused one.
+/// private note gets the explanation instead. Acts on the lit node: the one a menu was opened
+/// on, the one under the pointer, the one the keyboard is on.
 pub fn copy_link(app: &mut App) -> Vec<Command> {
-    let id = app
-        .graph
-        .menu_node
-        .take()
-        .or_else(|| app.graph.focused.clone())
-        .or_else(|| app.graph.hovered.clone());
+    let id = app.graph.hovered.clone().or_else(|| app.graph.focused.clone());
     let Some((note_id, public)) =
         id.and_then(|id| note_of(app, &id).map(|note| (note.id.clone(), note.is_public)))
     else {
@@ -658,8 +650,9 @@ pub fn node_menu(app: &mut App, node: usize, at: (u16, u16)) {
     if note_of(app, &id).is_none() {
         return;
     }
-    app.graph.focused = Some(id.clone());
-    app.graph.menu_node = Some(id);
+    // The menu acts on the focused node, whatever the pointer passes over meanwhile.
+    app.graph.focused = Some(id);
+    app.graph.hovered = None;
     shell::menu::open(app, shell::menu::MenuKind::GraphNode, at);
 }
 
