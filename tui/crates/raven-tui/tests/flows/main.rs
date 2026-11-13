@@ -19,6 +19,7 @@ mod list_tab;
 mod live_preview;
 mod mouse;
 mod note_bookmark;
+mod note_refine;
 mod note_select_all;
 mod notes_core;
 mod quick_switcher;

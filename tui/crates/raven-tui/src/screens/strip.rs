@@ -110,21 +110,30 @@ pub fn wanted(app: &App, open: &Open) -> bool {
         || app.refine.manager.job(&open.id).is_some()
 }
 
-/// Where each button is on the row: right-aligned, a blank between them.
-fn buttons(row: Rect, bar: &Bar) -> Vec<(Act, u16, u16)> {
-    let mut x = row.right().saturating_sub(1);
-    let mut placed = Vec::new();
-    for (label, act) in bar.buttons.iter().rev() {
-        let width = label.width() as u16 + 2;
-        if x < row.x + width + 4 {
-            break;
-        }
-        x -= width;
-        placed.push((*act, x, width));
-        x = x.saturating_sub(1);
+/// Where the bar's parts go on the row: the cells its text gets, and each button after it —
+/// `(act, first column, cells)`. Everything sits at the left: the corner at the right is where
+/// toasts come up. A row too narrow for all of it drops buttons from the left, so the one that
+/// closes the bar is the last to go.
+fn layout(row: Rect, bar: &Bar) -> (usize, Vec<(Act, u16, u16)>) {
+    // The mark and a blank before the text, a blank at each edge.
+    let inner = usize::from(row.width.saturating_sub(4));
+    let cells = |buttons: &[(&'static str, Act)]| {
+        buttons.iter().map(|(label, _)| label.width() + 3).sum::<usize>().saturating_sub(1)
+    };
+    let mut shown = &bar.buttons[..];
+    while !shown.is_empty() && cells(shown) + 2 + 8 > inner {
+        shown = &shown[1..];
     }
-    placed.reverse();
-    placed
+    let room = if shown.is_empty() { inner } else { inner - cells(shown) - 2 };
+    let text = bar.text.width().min(room);
+    let mut x = row.x + 3 + text as u16 + 2;
+    let mut placed = Vec::new();
+    for (label, act) in shown {
+        let width = label.width() as u16 + 2;
+        placed.push((*act, x, width));
+        x += width + 1;
+    }
+    (room, placed)
 }
 
 pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
@@ -182,31 +191,36 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
     }
 
     let Some(bar) = bar(app, open) else { return };
-    let placed = buttons(row, &bar);
+    let (room, placed) = layout(row, &bar);
     let buffer = frame.buffer_mut();
-    for ((label, _), (_, x, cells)) in bar.buttons.iter().rev().zip(placed.iter().rev()) {
-        let style = base.bg(theme.hover);
-        buffer.set_style(Rect { x: *x, y: row.y, width: *cells, height: 1 }, style);
-        buffer.set_stringn(x + 1, row.y, label, usize::from(*cells) - 2, style);
-    }
-    let end = placed.first().map_or(row.right(), |(_, x, _)| *x);
-    let room = usize::from(end.saturating_sub(row.x + 4));
     buffer.set_stringn(row.x + 1, row.y, MARK, 1, base.fg(theme.accent));
     let style = if bar.error {
         base.fg(theme.danger)
     } else if bar.warning {
         base.fg(theme.rgb(WARNING))
-    } else if bar.usage.is_some() || bar.text.starts_with(REFINED) {
+    } else if bar.text.starts_with(REFINED) {
         base.add_modifier(Modifier::BOLD)
     } else {
         base
     };
-    let text = fit(&bar.text, room);
-    buffer.set_stringn(row.x + 3, row.y, &text, room, style);
+    buffer.set_stringn(row.x + 3, row.y, fit(&bar.text, room), room, style);
+    let shown = &bar.buttons[bar.buttons.len() - placed.len()..];
+    for ((label, _), (_, x, cells)) in shown.iter().zip(&placed) {
+        let style = base.bg(theme.hover);
+        buffer.set_style(Rect { x: *x, y: row.y, width: *cells, height: 1 }, style);
+        buffer.set_stringn(x + 1, row.y, label, usize::from(*cells) - 2, style);
+    }
+    // What the refine cost, in what is left of the row.
     if let Some(usage) = &bar.usage {
-        let used = text.width() + 3;
-        if room > used + usage.width() {
-            buffer.set_stringn(row.x + 3 + used as u16, row.y, usage, room - used, quiet);
+        let from =
+            placed.last().map_or(row.x + 3 + bar.text.width().min(room) as u16, |(_, x, cells)| x + cells)
+                + 2;
+        let left = usize::from(row.right().saturating_sub(from + 1));
+        // The whole line, or without the model's name, or the cost alone.
+        let tokens = usage.split_once(": ").map_or(usage.as_str(), |(_, rest)| rest);
+        let cost = usage.rfind('≈').map_or(tokens, |at| &usage[at..]);
+        if let Some(fits) = [usage.as_str(), tokens, cost].into_iter().find(|text| text.width() <= left) {
+            buffer.set_stringn(from, row.y, fits, left, quiet);
         }
     }
 }
@@ -219,7 +233,7 @@ pub fn click(app: &mut App, column: u16, row: Rect) -> Vec<Command> {
         return Vec::new();
     }
     let Some(bar) = bar(app, open) else { return Vec::new() };
-    let hit = buttons(row, &bar).into_iter().find(|(_, x, width)| column >= *x && column < x + width);
+    let hit = layout(row, &bar).1.into_iter().find(|(_, x, width)| column >= *x && column < x + width);
     match hit {
         Some((Act::Revert, ..)) => refine::revert_open(app),
         Some((Act::Dismiss, ..)) => refine::dismiss_open(app),
@@ -270,7 +284,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn buttons_sit_at_the_right_and_drop_out_when_the_row_is_too_narrow() {
+    fn buttons_follow_the_text_and_drop_out_when_the_row_is_too_narrow() {
         let bar = Bar {
             text: REFINED.to_owned(),
             warning: false,
@@ -278,12 +292,16 @@ mod tests {
             usage: None,
             buttons: vec![("revert alt-u", Act::Revert), ("close esc", Act::Dismiss)],
         };
+        // "✦ refined", two blanks, then the buttons a blank apart.
         let row = Rect::new(10, 5, 50, 1);
-        // "close esc" is 9 cells + 2, ending one cell short of the edge; "revert alt-u" before it.
-        assert_eq!(buttons(row, &bar), vec![(Act::Revert, 33, 14), (Act::Dismiss, 48, 11)]);
-        let narrow = Rect::new(10, 5, 18, 1);
-        assert_eq!(buttons(narrow, &bar), vec![(Act::Dismiss, 16, 11)]);
-        assert!(buttons(Rect::new(0, 0, 9, 1), &bar).is_empty());
+        assert_eq!(layout(row, &bar), (18, vec![(Act::Revert, 22, 14), (Act::Dismiss, 37, 11)]));
+        // No room for both: the one that closes the bar stays.
+        let narrow = Rect::new(10, 5, 30, 1);
+        assert_eq!(layout(narrow, &bar), (13, vec![(Act::Dismiss, 22, 11)]));
+        assert_eq!(layout(Rect::new(0, 0, 16, 1), &bar), (12, vec![]));
+        // A long sentence is cut so the buttons stay on the row.
+        let long = Bar { text: "x".repeat(200), ..bar };
+        assert_eq!(layout(row, &long), (18, vec![(Act::Revert, 33, 14), (Act::Dismiss, 48, 11)]));
     }
 
     #[test]
