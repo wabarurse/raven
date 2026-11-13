@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Clear};
-use raven_core::editor::Mode;
+use raven_core::editor::{Mode, TableMenu};
 use unicode_width::UnicodeWidthStr;
 
 use super::{Popup, close_popup, help, open_popup};
@@ -34,6 +34,8 @@ pub enum MenuKind {
     SplitPicker,
     /// A note's node on the graph (G15): the desktop's native menu with "copy link".
     GraphNode,
+    /// A cell of a table in the note (E14): rows, columns, alignment.
+    Table(TableMenu),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub enum Act {
     MoveTab(String, isize),
     SplitTab(String),
     SplitNote(String),
+    /// An entry of a cell's menu.
+    Table(TableMenu, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +168,14 @@ fn items(app: &App, kind: &MenuKind) -> Vec<Item> {
         }
         MenuKind::Note => note_items(app),
         MenuKind::GraphNode => vec![Item::command("copy link", "graph.copy_link")],
+        MenuKind::Table(menu) => menu
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, &(label, enabled))| {
+                Item::new(label, Act::Table(menu.clone(), index)).enabled_if(enabled)
+            })
+            .collect(),
         MenuKind::Tab { id } => {
             let tabs = &app.shell.workspace.tabs;
             let at = tabs.iter().position(|tab| tab == id);
@@ -299,6 +311,7 @@ fn run(app: &mut App, act: Act) -> Vec<Command> {
         Act::MoveTab(id, by) => super::move_tab(app, &id, by),
         Act::SplitTab(id) => super::split_tab(app, &id),
         Act::SplitNote(id) => super::set_split(app, Some(id), None),
+        Act::Table(menu, item) => screens::note::table_menu(app, &menu, item),
     }
 }
 

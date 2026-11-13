@@ -11,7 +11,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
 use raven_core::app_links::{LinearIssueRef, format_linear_issue_link};
-use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, PastedLink, ViewRow};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, PastedLink, TableMenu, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
@@ -246,9 +246,16 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
     let width = usize::from(text.width);
     let line = Rect { y, height: 1, ..text };
     let quiet = Style::new().fg(theme.muted).bg(theme.bg);
-    if row.is_virtual() {
+    if row.layout.table.is_some() {
+        // A line of a table (E14): the grid, then the cells' text over it.
+        let grid = row.layout.row_text(row.row);
+        buffer.set_stringn(text.x, y, &grid, width, Style::new().fg(theme.border).bg(theme.bg));
+    } else if row.is_virtual() {
         // The rule under a first-level heading (E2).
         buffer.set_stringn(text.x, y, "─".repeat(width), width, Style::new().fg(theme.border).bg(theme.bg));
+        return;
+    }
+    if row.is_virtual() {
         return;
     }
     match row.layout.fill {
@@ -378,12 +385,31 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             app.set_focus(NOTE);
             Action::Click { x, y, count, extend }
         }
+        MouseEventKind::Down(MouseButton::Right) => {
+            // E14: the menu of the cell under the pointer (rows, columns, alignment).
+            let y = y.clamp(0, i32::from(text.height) - 1) as u16;
+            let Some(menu) = open.editor.table_menu_at(x, y) else { return Vec::new() };
+            app.set_focus(NOTE);
+            crate::shell::menu::open(app, crate::shell::MenuKind::Table(menu), (event.column, event.row));
+            return Vec::new();
+        }
         MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x, y },
         MouseEventKind::ScrollDown => Action::Scroll(WHEEL_ROWS),
         MouseEventKind::ScrollUp => Action::Scroll(-WHEEL_ROWS),
         _ => return Vec::new(),
     };
     app.edit(action)
+}
+
+/// Runs an entry of a cell's menu (E14) on the open note.
+pub fn table_menu(app: &mut App, menu: &TableMenu, item: usize) -> Vec<Command> {
+    let now = app.now;
+    if let Some(open) = app.note.as_mut()
+        && open.editor.table_menu_run(menu, item, now)
+    {
+        open.dirty_at = Some(now);
+    }
+    Vec::new()
 }
 
 /// What the note pane does with an edit before the editor sees it; `None` hands it on.

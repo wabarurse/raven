@@ -54,7 +54,8 @@ pub const BINDINGS: &[Binding] = &[
     select(key(PageDown), Motion::PageDown),
     // Editing.
     Binding::new(Editor, key(Enter), Edit(Action::Newline)),
-    Binding::new(Editor, key(Enter).shift(), Edit(Action::Newline)),
+    // In a cell of a table ⇧↵ is a line break in the cell (E14); elsewhere it is ↵.
+    Binding::new(Editor, key(Enter).shift(), Edit(Action::SoftBreak)),
     Binding::new(Editor, key(Backspace), Edit(Action::Backspace)),
     Binding::new(Editor, key(Backspace).shift(), Edit(Action::Backspace)),
     Binding::new(Editor, key(Delete), Edit(Action::Delete)),

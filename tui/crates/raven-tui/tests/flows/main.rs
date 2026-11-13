@@ -41,6 +41,8 @@ mod shell_chrome;
 mod spotlight;
 mod sync;
 mod tab_drag_split;
+mod table_navigation;
+mod tables;
 mod task_checkbox;
 mod wiki_link;
 mod workspace_tabs;

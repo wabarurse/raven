@@ -817,6 +817,12 @@ impl Editor {
         true
     }
 
+    /// The cell being edited, as the desktop's `data-cell`: its row (0 is the header) and column.
+    pub fn table_cell(&mut self) -> Option<(usize, usize)> {
+        let (cell, block) = self.editing_cell()?;
+        Some((block.row_of(cell.line), cell.index))
+    }
+
     /// The menu on the cell under a cell of the viewport (right click), if a table's cell is
     /// there. The caret goes into the cell, as the desktop focuses it.
     pub fn table_menu_at(&mut self, x: u16, y: u16) -> Option<TableMenu> {
