@@ -2,8 +2,11 @@
 //! follow ("platform-agnostic, no framework imports"), enforced here by the crate boundary:
 //! nothing in this crate can reach a socket, a file or the screen.
 
+pub mod date_groups;
 pub mod editor;
 pub mod ident;
+#[cfg(test)]
+mod testing;
 pub mod text;
 pub mod time;
 pub mod titles;

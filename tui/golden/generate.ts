@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS } from '../../shared/notesEngine/src/local/schema'
 import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/local/titles'
+import { dateGroups } from './dateGroups'
 import { editor } from './editor'
 
 const [casesDir, outDir] = process.argv.slice(2)
@@ -83,6 +84,7 @@ function main(): void {
   write('titles', titles())
   write('schema', schema())
   write('editor', editor(cases('editor')))
+  write('dateGroups', dateGroups(cases('dateGroups')))
 }
 
 main()
