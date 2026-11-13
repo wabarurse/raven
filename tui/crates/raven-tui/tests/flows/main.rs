@@ -8,6 +8,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod api_token;
 mod event_loop;
 mod explorer;
 mod list_bullet_style;
@@ -18,5 +19,7 @@ mod mouse;
 mod note_select_all;
 mod notes_core;
 mod reading_selection;
+mod settings;
+mod sync;
 mod task_checkbox;
 mod wrapped_line_cursor;
