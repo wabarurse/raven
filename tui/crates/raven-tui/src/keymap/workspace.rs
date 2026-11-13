@@ -69,3 +69,57 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Popup, key(Esc), Command("popup.close")),
     Binding::new(Popup, key(Backspace), Command("popup.erase")),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Context, Target, resolve};
+    use super::*;
+
+    fn command(context: Context, chord: Chord) -> Option<&'static str> {
+        match resolve(&[context, Context::Global], chord.to_event()).map(|row| &row.target) {
+            Some(Target::Command(id)) => Some(*id),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_desktop_chords_of_the_workspace_keep_their_letters() {
+        for (desktop, chord, id) in [
+            ("⌘K", Chord::ctrl('k'), "spotlight.toggle"),
+            ("⌥Space", Chord::char(' ').alt(), "spotlight.toggle"),
+            ("⌘O", Chord::ctrl('o'), "switcher.open"),
+            ("⌘W", Chord::ctrl('w'), "tab.close"),
+            ("⌃Tab", key(Tab).with_ctrl(), "tab.next"),
+            ("⌃⇧Tab", key(BackTab).with_ctrl(), "tab.previous"),
+            ("⌘J", Chord::ctrl('j'), "explorer.toggle"),
+        ] {
+            let row = resolve(&[Context::Global], chord.to_event()).expect("bound");
+            assert_eq!(row.target, Target::Command(id), "{desktop}");
+            assert_eq!(row.desktop, desktop);
+        }
+    }
+
+    #[test]
+    fn the_editor_keeps_its_own_meaning_for_shared_chords() {
+        // ⌘K is "link" in the editor, Alt-←/→ move by a word, Ctrl-Shift-←/→ select by one.
+        assert_eq!(command(Context::Editor, Chord::ctrl('k')), None);
+        assert_eq!(command(Context::Editor, key(Left).alt()), None);
+        assert_eq!(command(Context::Editor, key(Right).with_ctrl().shift()), None);
+        assert_eq!(command(Context::Explorer, key(Left).alt()), Some("history.back"));
+        assert_eq!(command(Context::Explorer, key(Right).with_ctrl().shift()), Some("border.right"));
+        // The border and the spotlight have a chord that reaches them from the editor.
+        assert_eq!(command(Context::Editor, key(Right).with_ctrl().alt()), Some("border.right"));
+        assert_eq!(command(Context::Editor, Chord::char(' ').alt()), Some("spotlight.toggle"));
+    }
+
+    #[test]
+    fn a_legacy_terminal_has_a_chord_for_what_it_cannot_send() {
+        // Ctrl-Tab arrives as Tab, Ctrl-Shift-Tab as Shift-Tab, Shift-Enter as Enter.
+        assert_eq!(command(Context::Global, Chord::char('.').alt()), Some("tab.next"));
+        assert_eq!(command(Context::Global, Chord::char(',').alt()), Some("tab.previous"));
+        assert_eq!(command(Context::Popup, key(Enter).alt()), Some("popup.create"));
+        assert_eq!(command(Context::Popup, key(Enter)), Some("popup.accept"));
+        // Ctrl-J is Enter there: the explorer's Enter still opens the row.
+        assert_eq!(command(Context::Explorer, key(Enter)), Some("explorer.open"));
+    }
+}

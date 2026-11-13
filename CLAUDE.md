@@ -421,6 +421,27 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   - **The open note vanishing with unsaved text** becomes a "(conflict copy …)"
     (`StoreRequest::KeepCopy`, `App::set_notes`). A command that deletes the open note must
     close it first, or its text is kept as a copy too.
+- The workspace shell (`raven-tui/src/shell/`, phase 5) is everything around the note: tabs,
+  history and the split pane on `raven_core::workspace` (`shell::open`, `close_tab`, `travel`,
+  `cycle`, `move_tab`, `split_tab`, `set_split`), the ribbon's view, popups, toasts, pane sizes
+  and where each note was left. `App::note` is always the note of the pane that has the keyboard;
+  the other pane's editor waits in `App.shell.other` and `shell::focus_pane` swaps them — so an
+  editor command never needs to know about panes, and `Layout.note` is that pane's area. Open a
+  note with `App::open_note` (it becomes a tab). `app.rs` calls the shell at fixed points only
+  (`layout`, `after_update`, `notes_changed`, `store_event`, `overlay::mouse`); stored state
+  (`twozero.notes.workspace`, `.positions`, `.filesWidth`) is written by `after_update` when it
+  changed. The explorer's rows (`screens/explorer.rs`: sections, sort, date groups, the held
+  order) are rebuilt when a note list arrives, never while drawing.
+- A popup is `shell::Popup` (quick switcher, spotlight, menu, key overlay) with the keyboard on
+  `screens::POPUP` (`Context::Popup`); `shell::open_popup` / `close_popup` keep the focus to go
+  back to. A menu item names a command id (`shell::menu::Item::command`) and is disabled until
+  that id is registered — the note menu already lists `note.attach`, `note.reuse_attachment`,
+  `note.refine`, `note.toggle_public`, `note.open_in_browser`, `note.export_pdf` and
+  `graph.local`: registering the command is all a later phase does to switch its item on. Tell
+  the user something with `shell::toast::{success, error, info}` (4 s; errors 6 s). The key
+  overlay (`?` / F1) is generated from the key map, so a new row shows up in it by itself.
+  A tab that is not a note fills the main pane with `Layout.content` (`screens::PLACEHOLDER`
+  until the graph and the handwritten viewer bring their screens).
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,
