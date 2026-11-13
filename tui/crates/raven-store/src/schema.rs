@@ -8,6 +8,7 @@
 
 use raven_core::titles::{TitleKind, backfill_titles_sql};
 use rusqlite::Connection;
+use serde_json::{Map, Value, json};
 
 use crate::{Result, StoreError};
 
@@ -91,72 +92,74 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+fn sql_value(value: rusqlite::types::ValueRef<'_>) -> Value {
+    use rusqlite::types::ValueRef;
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => json!(n),
+        ValueRef::Real(n) => json!(n),
+        ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
+        ValueRef::Blob(_) => panic!("no blobs in this schema"),
+    }
+}
+
+/// Rows as JSON objects in column order, the shape node:sqlite returns.
+fn rows(conn: &Connection, sql: &str) -> Vec<Value> {
+    let mut statement = conn.prepare(sql).expect("prepares");
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
+    statement
+        .query_map([], |row| {
+            let mut object = Map::new();
+            for (i, name) in names.iter().enumerate() {
+                object.insert(name.clone(), sql_value(row.get_ref(i)?));
+            }
+            Ok(Value::Object(object))
+        })
+        .expect("queries")
+        .map(|row| row.expect("row"))
+        .collect()
+}
+
+fn names(conn: &Connection, kind: &str) -> Vec<String> {
+    rows(
+        conn,
+        &format!(
+            "SELECT name FROM sqlite_master WHERE type = '{kind}' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ),
+    )
+    .into_iter()
+    .map(|row| row["name"].as_str().expect("name").to_owned())
+    .collect()
+}
+
+/// A database's schema as `golden/generate.ts` describes the TypeScript-built one: the version,
+/// every table's columns and every index's columns. Tests compare the two; it panics on a
+/// database it cannot read.
+pub fn describe(conn: &Connection) -> Value {
+    let tables: Map<String, Value> = names(conn, "table")
+        .into_iter()
+        .map(|table| {
+            let info = rows(conn, &format!("PRAGMA table_info({table})"));
+            (table, Value::Array(info))
+        })
+        .collect();
+    let indexes: Map<String, Value> = names(conn, "index")
+        .into_iter()
+        .map(|index| {
+            let columns = rows(conn, &format!("PRAGMA index_info({index})"));
+            (index, columns.into_iter().map(|row| row["name"].clone()).collect())
+        })
+        .collect();
+    json!({ "userVersion": user_version(conn).expect("version"), "tables": tables, "indexes": indexes })
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::{Map, Value, json};
-
     use super::*;
 
     fn golden() -> Value {
         serde_json::from_str(include_str!("../../../golden/expected/schema.json"))
             .expect("golden file parses")
-    }
-
-    fn sql_value(value: rusqlite::types::ValueRef<'_>) -> Value {
-        use rusqlite::types::ValueRef;
-        match value {
-            ValueRef::Null => Value::Null,
-            ValueRef::Integer(n) => json!(n),
-            ValueRef::Real(n) => json!(n),
-            ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
-            ValueRef::Blob(_) => panic!("no blobs in this schema"),
-        }
-    }
-
-    /// Rows as JSON objects in column order, the shape node:sqlite returns.
-    fn rows(conn: &Connection, sql: &str) -> Vec<Value> {
-        let mut statement = conn.prepare(sql).expect("prepares");
-        let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
-        statement
-            .query_map([], |row| {
-                let mut object = Map::new();
-                for (i, name) in names.iter().enumerate() {
-                    object.insert(name.clone(), sql_value(row.get_ref(i)?));
-                }
-                Ok(Value::Object(object))
-            })
-            .expect("queries")
-            .map(|row| row.expect("row"))
-            .collect()
-    }
-
-    fn names(conn: &Connection, kind: &str) -> Vec<String> {
-        rows(
-            conn,
-            &format!("SELECT name FROM sqlite_master WHERE type = '{kind}' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
-        )
-        .into_iter()
-        .map(|row| row["name"].as_str().expect("name").to_owned())
-        .collect()
-    }
-
-    /// The same description `golden/generate.ts` writes for the TypeScript-built database.
-    fn describe(conn: &Connection) -> Value {
-        let tables: Map<String, Value> = names(conn, "table")
-            .into_iter()
-            .map(|table| {
-                let info = rows(conn, &format!("PRAGMA table_info({table})"));
-                (table, Value::Array(info))
-            })
-            .collect();
-        let indexes: Map<String, Value> = names(conn, "index")
-            .into_iter()
-            .map(|index| {
-                let columns = rows(conn, &format!("PRAGMA index_info({index})"));
-                (index, columns.into_iter().map(|row| row["name"].clone()).collect())
-            })
-            .collect();
-        json!({ "userVersion": user_version(conn).expect("version"), "tables": tables, "indexes": indexes })
     }
 
     #[test]

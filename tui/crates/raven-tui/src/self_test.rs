@@ -34,7 +34,7 @@ fn check_store(data: &DataDir) -> Check {
         let note = store.create_note(&NoteWrite::default()).map_err(text)?;
         store.update_note(&note.id, &NoteWrite::content("self-test ✓")).map_err(text)?;
         let read = store.get_note(&note.id).map_err(text)?.ok_or("the note written was not read back")?;
-        if read.content != "self-test ✓" || read.title != "new note" {
+        if read.content != "self-test ✓" || read.title != "new note (1)" {
             return Err(format!("read back {:?} / {:?}", read.title, read.content));
         }
         Ok(())
