@@ -276,3 +276,62 @@ fn a_command_while_a_popup_is_open_closes_the_popup() {
     assert_eq!(harness.app.focus, NOTE);
     assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("new note (1)"));
 }
+
+/// The main views as HTML pages, colours included, written to `RAVEN_TUI_EVIDENCE_DIR`, for a
+/// person to look at.
+#[test]
+#[ignore = "evidence: RAVEN_TUI_EVIDENCE_DIR=<dir> cargo test --test flows -- --ignored shell_screens_for_a_person"]
+fn shell_screens_for_a_person() {
+    let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
+    let notes: &[(&str, &str)] = &[
+        ("groceries", "- [ ] oat milk\n- [x] coffee beans\n- [ ] 柚子 and 生姜\n"),
+        (
+            "reading list",
+            "# reading list\n\nA long line that has to wrap somewhere before the right edge of the pane, because a note is prose.\n\n```rust\nfn main() {}\n```\n",
+        ),
+        ("standup", "yesterday: the key map\ntoday: the store thread\n"),
+        ("trip to lisbon", "## packing\n\n- passport\n- charger\n"),
+    ];
+    let mut harness = Harness::with_notes(130, 38, notes);
+    harness.set_times("standup", None, Some("2025-11-12T12:00:00.000Z"));
+    harness.set_times("trip to lisbon", None, Some("2025-09-29T12:00:00.000Z"));
+    let mut step = 0;
+    let mut keep = |harness: &mut Harness, name: &str| {
+        step += 1;
+        std::fs::write(dir.join(format!("{step:02}-{name}.html")), harness.html())
+            .expect("evidence is written");
+    };
+    keep(&mut harness, "explorer-date-groups");
+    for title in ["groceries", "standup", "reading list"] {
+        harness.open(title);
+    }
+    keep(&mut harness, "three-tabs");
+    harness.alt('m');
+    keep(&mut harness, "note-menu");
+    harness.choose("split right");
+    keep(&mut harness, "split-pane");
+    harness.ctrl('o');
+    harness.type_text("tr");
+    keep(&mut harness, "quick-switcher");
+    harness.key(KeyCode::Esc);
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
+    harness.type_text("s");
+    keep(&mut harness, "spotlight");
+    harness.key(KeyCode::Esc);
+    harness.key(KeyCode::F(1));
+    keep(&mut harness, "key-overlay");
+    harness.key(KeyCode::Esc);
+    harness.alt('1');
+    harness.key(KeyCode::Char('s'));
+    keep(&mut harness, "sort-menu");
+    harness.key(KeyCode::Esc);
+    harness.select_row("trip to lisbon");
+    harness.key(KeyCode::Char('m'));
+    keep(&mut harness, "row-menu");
+    harness.choose("move to trash");
+    harness.key(KeyCode::BackTab);
+    raven_tui::shell::toast::success(&mut harness.app, "saved diagram.png");
+    harness.event(Event::Store(StoreEvent::Failed("could not restore the note: disk full".to_owned())));
+    keep(&mut harness, "trash-and-toasts");
+}

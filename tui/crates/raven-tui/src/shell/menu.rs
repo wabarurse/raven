@@ -332,7 +332,7 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     let base = Style::new().fg(theme.text).bg(theme.panel);
     frame.render_widget(Clear, area);
     frame.render_widget(
-        Block::new().borders(Borders::ALL).border_style(base.fg(theme.border)).style(base),
+        Block::new().borders(Borders::ALL).border_style(base.fg(theme.muted)).style(base),
         area,
     );
     let inner = Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 };

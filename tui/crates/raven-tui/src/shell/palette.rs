@@ -203,7 +203,7 @@ pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
     let title = if switcher { " quick switcher " } else { " spotlight " };
     let block = Block::new()
         .borders(Borders::ALL)
-        .border_style(base.fg(theme.border))
+        .border_style(base.fg(theme.muted))
         .title(title)
         .title_style(muted)
         .style(base);

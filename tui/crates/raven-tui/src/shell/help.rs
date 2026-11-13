@@ -162,7 +162,7 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     frame.render_widget(Clear, area);
     let block = Block::new()
         .borders(Borders::ALL)
-        .border_style(base.fg(theme.border))
+        .border_style(base.fg(theme.muted))
         .title(" keys ")
         .title_style(muted)
         .style(base);
