@@ -28,6 +28,9 @@ use crate::theme::Theme;
 
 /// W12: the text is saved this long after the last change (`AUTOSAVE_MS` in `noteDraft.svelte.ts`).
 pub const AUTOSAVE_MS: u64 = 800;
+/// Said under the copy that keeps the unsaved text of a note deleted elsewhere. The cause comes
+/// first: the status bar cuts a long sentence short.
+pub const DELETED_ELSEWHERE: &str = "deleted on another device: your unsaved text is kept in this copy";
 /// Below this width the explorer gives its columns to the note.
 const MIN_WIDTH_WITH_EXPLORER: u16 = 48;
 
@@ -74,6 +77,9 @@ pub struct App {
     pointer_owner: Option<ScreenId>,
     /// A note to select in the list once the snapshot holding it arrives.
     select_when_listed: Option<String>,
+    /// The editor of a note that left the store with unsaved text in it, until the copy that
+    /// keeps the text exists and it opens again on that.
+    orphan: Option<Open>,
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
     pub settings: screens::settings::State,
@@ -141,6 +147,7 @@ impl App {
             next_seq: 0,
             pointer_owner: None,
             select_when_listed: None,
+            orphan: None,
             sync: SyncState::default(),
             settings: screens::settings::State::default(),
             full_screen: None,
@@ -254,6 +261,7 @@ impl App {
         self.explorer.step(0, self.order.len());
         // The open note follows its stored title; it closes if it is gone from the store.
         let mut replaced = false;
+        let mut commands = Vec::new();
         if let Some(open) = &mut self.note {
             match self.notes.iter().find(|note| note.id == open.id) {
                 Some(note) => {
@@ -269,7 +277,19 @@ impl App {
                     }
                 }
                 None => {
-                    self.note = None;
+                    // Gone while text typed here was still on its way to the store (a deletion
+                    // pulled inside the autosave delay): that text is in no live note, so it is
+                    // kept as a conflict copy, the way a push keeps an edit that lost to a
+                    // deletion. Nothing but a pull removes a note today; a command that deletes
+                    // the open note must close it first, or it gets a copy too.
+                    let unsaved = open.dirty_at.is_some() || open.in_flight.is_some() || open.is_unsaved();
+                    let text = open.editor.text();
+                    let closed = self.note.take();
+                    if unsaved && !text.is_empty() {
+                        let title = closed.as_ref().map(|open| open.title.clone()).unwrap_or_default();
+                        commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
+                        self.orphan = closed;
+                    }
                     if self.focus == NOTE || self.focus == screens::FIND {
                         self.focus = EXPLORER;
                     }
@@ -279,7 +299,8 @@ impl App {
         if replaced {
             self.sync_viewport();
         }
-        vec![Command::Index(request)]
+        commands.push(Command::Index(request));
+        commands
     }
 
     // --- the knowledge index -----------------------------------------------------------------
@@ -526,6 +547,27 @@ impl App {
                 self.select_when_listed = Some(note.id.clone());
                 self.show(Open::new(&note));
                 self.sync.local_write(self.now);
+            }
+            StoreEvent::Kept(note) => {
+                let commands = self.flush_draft();
+                // The editor that held the text opens again as it was (caret, mode, undo), now
+                // on the copy, so typing carries on where it stopped.
+                let held = self.orphan.take().filter(|open| open.editor.text() == note.content);
+                let mut open = held.unwrap_or_else(|| Open::new(&note));
+                let mode = open.editor.mode();
+                open.id.clone_from(&note.id);
+                open.title.clone_from(&note.title);
+                open.saved_revision = open.editor.revision();
+                open.dirty_at = None;
+                open.in_flight = None;
+                self.select_when_listed = Some(note.id.clone());
+                self.show(open);
+                if let Some(open) = &mut self.note {
+                    open.editor.set_mode(mode);
+                }
+                self.notice = Some(DELETED_ELSEWHERE.to_owned());
+                self.sync.local_write(self.now);
+                return commands;
             }
             StoreEvent::Saved { id, seq } => {
                 if let Some(open) = &mut self.note
