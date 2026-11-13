@@ -714,3 +714,74 @@ fn random_edits_in_live_preview_keep_layouts_and_highlighting_fresh() {
     assert_eq!(e.text(), start);
     assert_fresh(&mut e);
 }
+
+#[test]
+fn any_line_lays_out_in_every_form_and_width_without_losing_a_character() {
+    let pieces = [
+        "a", "b c", " ", "  ", "\t", "*", "**", "***", "_", "__", "~", "~~", "`", "``", "=", "==", "%%", "[", "]", "[[",
+        "]]", "|", "(", ")", "](", "<", ">", "!", "#", "##", "-", "+", "1.", "10)", "[ ]", "[x]", "\\", "&amp;", "$",
+        "日本", "é", "e\u{301}", "👍🏽", "http://x.y", "---", "```", "~~~",
+    ];
+    let mut seed = 0x1234_5678_9abc_def1u64;
+    let mut next = |bound: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % bound as u64) as usize
+    };
+    for round in 0..4000 {
+        let text: String = (0..next(14)).map(|_| pieces[next(pieces.len())]).collect();
+        let mut carry = Carry::default();
+        if round % 5 == 0 {
+            carry = scan_line("```", carry).carry;
+        }
+        if round % 7 == 0 {
+            carry = scan_line("- parent", carry).carry;
+        }
+        let record = scan_line(&text, carry);
+        let spans = inline::spans(&text, record.kind, record.depth, round % 11 == 0);
+        let len = text.chars().count() as u32;
+        let prefix = match record.kind {
+            LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(&text),
+            LineKind::Quote => inline::quote_prefix_len(&text),
+            _ => 0,
+        };
+        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang: None };
+        for form in [Form::Source, Form::Revealed, Form::Rendered] {
+            for width in [1usize, 2, 3, 7, 16, 40] {
+                let layout = Layout::build(&text, &info, form, width);
+                let label = format!("{text:?} as {:?}, {form:?} at {width}", record.kind);
+                assert_eq!(layout.rows[0].start, 0, "{label}");
+                let text_rows: Vec<_> = layout.rows.iter().filter(|row| !row.virt).collect();
+                assert_eq!(text_rows.last().expect("a row").end, len, "{label}");
+                for pair in text_rows.windows(2) {
+                    assert_eq!(pair[0].end, pair[1].start, "{label}");
+                }
+                for row in 0..layout.rows.len() {
+                    let mut x = 0;
+                    for seg in layout.row_segs(row) {
+                        assert!(seg.start <= seg.end && seg.end <= len, "{label}");
+                        assert!(usize::from(seg.x) >= x, "{label}");
+                        x = usize::from(seg.x) + usize::from(seg.width);
+                    }
+                    for col in 0..width + 3 {
+                        let (offset, _) = layout.offset_at(row, col);
+                        assert!(offset <= len, "{label}");
+                    }
+                    for offset in 0..=len {
+                        layout.col_of(row, offset);
+                        layout.row_of(offset, offset % 2 == 0);
+                    }
+                }
+                // Source form draws every character of the line, in order.
+                if form == Form::Source {
+                    let drawn: String = (0..layout.rows.len())
+                        .flat_map(|row| layout.row_segs(row).iter().map(|seg| seg.text.to_string()))
+                        .collect();
+                    let expected: String = text.chars().filter(|c| *c != '\t').collect();
+                    assert_eq!(drawn.replace(' ', ""), expected.replace(' ', ""), "{label}");
+                }
+            }
+        }
+    }
+}
