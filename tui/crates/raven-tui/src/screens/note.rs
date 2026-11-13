@@ -244,6 +244,11 @@ pub fn face_style(face: Face, theme: &Theme) -> Style {
     style
 }
 
+/// The column of the fold gutter (E12): two cells left of the text, when the pane leaves room.
+fn gutter_x(area: Rect, text: Rect) -> Option<u16> {
+    (text.x >= area.x + 2).then(|| text.x - 2)
+}
+
 /// Paints one row of the editor's view at `y`.
 fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &ViewRow, theme: &Theme) {
     let width = usize::from(text.width);
@@ -299,6 +304,13 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
             buffer.set_stringn(x, y, &label, cells, Style::new().fg(theme.muted).bg(theme.panel));
         }
     }
+    if row.folded {
+        // E12: `…` after a folded line (`.cm-foldPlaceholder`).
+        let x = Editor::placeholder_x(&row.layout);
+        if x < text.width {
+            buffer.set_stringn(text.x + x, y, "…", 1, Style::new().fg(theme.muted).bg(theme.panel));
+        }
+    }
     let mut tint = |(from, to): (u16, u16), color| {
         let (from, to) = (from.min(text.width), to.min(text.width));
         buffer.set_style(Rect { x: text.x + from, y, width: to - from, height: 1 }, Style::new().bg(color));
@@ -335,6 +347,13 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         let buffer = frame.buffer_mut();
         for (y, row) in view.rows.iter().enumerate() {
             paint_row(buffer, text, text.y + y as u16, row, &theme);
+            if let Some(folded) = row.fold
+                && let Some(x) = gutter_x(area, text)
+            {
+                // E12: the fold gutter, left of the text (`foldGutter`'s `›` and `⌄`).
+                let mark = if folded { "▸" } else { "▾" };
+                buffer.set_stringn(x, text.y + y as u16, mark, 1, Style::new().fg(theme.muted).bg(theme.bg));
+            }
             if lit.is_some_and(|(first, last)| (first..=last).contains(&row.line)) {
                 strip::shimmer(buffer, text, text.y + y as u16, row, now, &theme);
             }
@@ -396,6 +415,19 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
         return commands;
     }
     let Some(open) = app.note.as_mut() else { return Vec::new() };
+    if pressed && (0..i32::from(text.height)).contains(&y) {
+        let row = y as u16;
+        // E12: a click in the gutter folds or unfolds the line beside it; one on `…` unfolds.
+        if gutter_x(area, text).is_some_and(|gutter| event.column == gutter) {
+            if let Some(line) = open.editor.line_at_row(row) {
+                open.editor.toggle_fold(line);
+            }
+            return Vec::new();
+        }
+        if event.column >= text.x && open.editor.unfold_at_cell(event.column - text.x, row) {
+            return Vec::new();
+        }
+    }
     let action = match event.kind {
         MouseEventKind::Down(MouseButton::Left) => {
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;
@@ -503,6 +535,33 @@ pub fn linear_title(app: &mut App, note: &str, link: &str, issue: &LinearIssueRe
     {
         open.dirty_at = Some(now);
     }
+}
+
+/// What a fold key asks for (E12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fold {
+    /// `foldCode`: fold at the caret.
+    Here,
+    /// `unfoldCode`: unfold at the caret.
+    Open,
+    /// `foldAll`.
+    All,
+    /// `unfoldAll`.
+    OpenAll,
+}
+
+/// Runs a fold key on the open note.
+pub fn fold(app: &mut App, which: Fold) -> Vec<Command> {
+    if let Some(open) = app.note.as_mut() {
+        let editor = &mut open.editor;
+        match which {
+            Fold::Here => editor.fold_at_caret(),
+            Fold::Open => editor.unfold_at_caret(),
+            Fold::All => editor.fold_all(),
+            Fold::OpenAll => editor.unfold_all(),
+        };
+    }
+    Vec::new()
 }
 
 /// K3: Alt-Enter follows the link under the caret.

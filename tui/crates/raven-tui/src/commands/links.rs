@@ -2,6 +2,7 @@
 
 use super::CommandSpec;
 use crate::screens::complete;
+use crate::screens::note::{self, Fold};
 use crate::screens::title::{self, Key};
 
 pub const COMMANDS: &[CommandSpec] = &[
@@ -20,6 +21,10 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "complete.accept", title: "completion: accept", run: complete::accept },
     CommandSpec { id: "complete.close", title: "completion: close", run: complete::close },
     CommandSpec { id: "note.rename", title: "rename note", run: title::rename },
+    CommandSpec { id: "editor.fold", title: "fold", run: |app| note::fold(app, Fold::Here) },
+    CommandSpec { id: "editor.unfold", title: "unfold", run: |app| note::fold(app, Fold::Open) },
+    CommandSpec { id: "editor.fold_all", title: "fold all", run: |app| note::fold(app, Fold::All) },
+    CommandSpec { id: "editor.unfold_all", title: "unfold all", run: |app| note::fold(app, Fold::OpenAll) },
     CommandSpec { id: "title.commit", title: "leave the title", run: title::commit },
     CommandSpec { id: "title.cancel", title: "keep the old title", run: title::cancel },
     CommandSpec { id: "title.left", title: "title: left", run: |app| title::key(app, Key::Left) },

@@ -10,6 +10,8 @@ use crate::support::Harness;
 
 const TABLE: &str = "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |";
 const TITLE: &str = "Table navigation";
+/// The matrix's one-pixel picture, 80 px wide.
+const IMAGE: &str = "![pixel|80](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)";
 
 fn open(doc: &str) -> Harness {
     let mut harness = Harness::with_notes(120, 40, &[(TITLE, doc)]);
@@ -232,13 +234,27 @@ fn selection_and_modified_arrow_keys_stay_within_a_cell() {
 
 #[test]
 fn clicks_and_arrows_work_through_text_tables_and_text() {
-    for layout in ["text-table-text", "table-text-table"] {
-        let doc = if layout == "text-table-text" {
-            format!("before\n\n{TABLE}\n\nafter\nlast")
-        } else {
-            format!("{TABLE}\n\nbefore\n\n{TABLE}\n\nafter\nlast")
+    for layout in ["text-table-text", "image-text-table-image-text", "table-text-table"] {
+        let doc = match layout {
+            "text-table-text" => format!("before\n\n{TABLE}\n\nafter\nlast"),
+            "image-text-table-image-text" => {
+                format!("{IMAGE}\n\nbefore\n\n{TABLE}\n\n{IMAGE}\n\nafter\nlast")
+            }
+            _ => format!("{TABLE}\n\nbefore\n\n{TABLE}\n\nafter\nlast"),
         };
         let mut harness = open(&doc);
+        if layout.contains("image") {
+            // Both embeds are there: the first shows its source (the caret starts on it), the
+            // second its card, each with rows kept for the picture. The first one's preview
+            // opens (Alt-o on its line) and Esc closes it.
+            let screen = harness.screen();
+            assert!(screen.contains("![pixel|80](") && screen.contains("▣ pixel"), "{screen}");
+            harness.app.set_focus(raven_tui::screens::NOTE);
+            harness.alt('o');
+            assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+            harness.key(KeyCode::Esc);
+            assert_eq!(harness.app.full_screen, None);
+        }
         for text in ["after", "before", "last"] {
             click_line(&mut harness, text);
             harness.key(KeyCode::Home);

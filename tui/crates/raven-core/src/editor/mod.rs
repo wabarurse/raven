@@ -13,6 +13,7 @@ mod actions;
 mod complete;
 mod embed;
 mod find;
+mod fold;
 mod format;
 pub mod highlight;
 mod history;
@@ -217,6 +218,8 @@ pub struct Editor {
     /// For the editor inside a note embed's block (K8): the notes embedded on the way to it,
     /// outermost first. Empty for the note pane's own editor.
     embed_trail: Vec<String>,
+    /// The folded ranges (E12), in chars, sorted.
+    folds: Vec<(usize, usize)>,
 }
 
 /// See [`Editor::set_embed_rows`].
@@ -252,6 +255,7 @@ impl Editor {
             last_rescan: 0,
             embed_rows: None,
             embed_trail: Vec::new(),
+            folds: Vec::new(),
         };
         editor.rescan(0, count);
         editor
@@ -529,6 +533,7 @@ impl Editor {
         // same place, the code below is still highlighted correctly.
         let code_before = self.code[last].clone();
         let removed = self.rope.slice(at..at + remove).to_string();
+        self.map_folds(at, remove, insert.chars().count());
         if remove > 0 {
             self.rope.remove(at..at + remove);
         }
@@ -609,6 +614,7 @@ impl Editor {
         self.sel = after;
         self.stick_end = false;
         self.goal_col = None;
+        self.settle_folds();
     }
 
     /// Replace the selection (or insert at the caret) and leave the caret after the new text.
@@ -624,6 +630,7 @@ impl Editor {
             self.splice(change.at, change.inserted.chars().count(), &change.removed);
         }
         self.sel = step.before;
+        self.settle_folds();
     }
 
     fn redo(&mut self) {
@@ -632,10 +639,12 @@ impl Editor {
             self.splice(change.at, change.removed.chars().count(), &change.inserted);
         }
         self.sel = step.after;
+        self.settle_folds();
     }
 
     /// Housekeeping after the caret moved without an edit.
     fn after_motion(&mut self, vertical: bool) {
+        self.settle_folds();
         self.history.seal();
         self.pending_closers.clear();
         if !vertical {
@@ -660,6 +669,8 @@ mod tests;
 mod tests_complete;
 #[cfg(test)]
 mod tests_embed;
+#[cfg(test)]
+mod tests_fold;
 #[cfg(test)]
 mod tests_links;
 #[cfg(test)]

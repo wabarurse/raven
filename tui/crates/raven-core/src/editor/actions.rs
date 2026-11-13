@@ -620,6 +620,8 @@ impl Editor {
                 }
             }
         };
+        // E12: a fold is one step for ← and →.
+        let head = if vertical { head } else { self.skip_folds(head, head > sel.head) };
         self.sel = if extend { Selection { anchor: sel.anchor, head } } else { Selection::caret(head) };
         self.stick_end = sticks;
         self.after_motion(vertical);

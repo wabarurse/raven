@@ -6,12 +6,28 @@ use crossterm::event::KeyCode::{
 };
 
 use super::Target::Command;
-use super::{Binding, Chord, Context::Completion, Context::Editor, Context::Title};
+use super::{Binding, Chord, Context::Completion, Context::Editor, Context::Title, Legacy};
 
 pub const BINDINGS: &[Binding] = &[
     // The desktop's title is an input one clicks into; a terminal needs a key as well (F2 is
     // the settings', Alt-r is refine's): Alt-n, for "name".
     Binding::new(Editor, Chord::char('n').alt(), Command("note.rename")),
+    // E12: `foldKeymap` — Ctrl-Shift-[ / ] (⌘⌥[ / ] on a Mac) fold and unfold at the caret,
+    // Ctrl-Alt-[ / ] fold and unfold everything. A legacy terminal cannot send them (Ctrl-[ is
+    // Esc there): Alt-{ / Alt-} and Alt-( / Alt-) are the same keys with Shift, as near as it
+    // gets. Alt-- / Alt-= stay the embed's size (M6).
+    Binding::new(Editor, Chord::ctrl('[').shift(), Command("editor.fold"))
+        .legacy(Legacy::Chord(Chord::char('{').alt()))
+        .desktop("⌘⌥["),
+    Binding::new(Editor, Chord::ctrl(']').shift(), Command("editor.unfold"))
+        .legacy(Legacy::Chord(Chord::char('}').alt()))
+        .desktop("⌘⌥]"),
+    Binding::new(Editor, Chord::ctrl('[').alt(), Command("editor.fold_all"))
+        .legacy(Legacy::Chord(Chord::char('(').alt()))
+        .desktop("⌃⌥["),
+    Binding::new(Editor, Chord::ctrl(']').alt(), Command("editor.unfold_all"))
+        .legacy(Legacy::Chord(Chord::char(')').alt()))
+        .desktop("⌃⌥]"),
     // `inlineTitle.ts`: Enter leaves the field, and leaving it renames.
     Binding::new(Title, Chord::key(Enter), Command("title.commit")).desktop("Enter"),
     Binding::new(Title, Chord::key(Down), Command("title.commit")),
