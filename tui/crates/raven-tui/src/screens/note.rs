@@ -1,5 +1,7 @@
-//! The note pane: one note, edited in source mode on the editor core (E15–E18). The title is
-//! shown above the text; renaming, live preview, reading mode and tabs come in later phases.
+//! The note pane: one note on the editor core, in live preview, source or reading mode (W6,
+//! E1–E3). The core decides what each row holds (`raven_core::editor::layout`); this file turns
+//! faces into colours and paints rows, the formatting toolbar (W8) and the find bar (E11).
+//! The title is shown above the text; renaming and tabs come in later phases.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
@@ -8,9 +10,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::editor::{Action, Editor, LineKind};
+use raven_core::editor::{Action, Editor, Face, Fill, Mode, ViewRow};
+use serde_json::Value;
 
-use super::{NOTE, ScreenSpec, fit};
+use super::{NOTE, ScreenSpec, find_bar, fit, toolbar};
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
@@ -37,6 +40,8 @@ pub struct Open {
     pub dirty_at: Option<u64>,
     /// A save the store has not answered yet: its sequence number and the revision it carries.
     pub in_flight: Option<(u64, u64)>,
+    /// The find bar's text is selected as a whole: the next character typed replaces it.
+    pub find_selected: bool,
     last_click: Option<(u64, u16, u16, u8)>,
 }
 
@@ -49,6 +54,7 @@ impl Open {
             saved_revision: 0,
             dirty_at: None,
             in_flight: None,
+            find_selected: false,
             last_click: None,
         }
     }
@@ -73,13 +79,61 @@ impl Open {
     }
 }
 
-/// Where the title and the text go inside the pane.
-pub struct Areas {
-    pub title: Rect,
-    pub text: Rect,
+/// The desktop's names for the modes in `twozero.notes.modes`.
+pub const fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Live => "live",
+        Mode::Source => "source",
+        Mode::Reading => "read",
+    }
 }
 
-pub fn areas(area: Rect) -> Areas {
+fn mode_named(name: &str) -> Option<Mode> {
+    [Mode::Live, Mode::Source, Mode::Reading].into_iter().find(|mode| mode_name(*mode) == name)
+}
+
+/// `twozero.notes.modes` as the app keeps it. Anything that is not a known mode is left out.
+pub fn modes_from_setting(value: Option<&Value>) -> std::collections::HashMap<String, Mode> {
+    let Some(Value::Object(entries)) = value else { return Default::default() };
+    entries
+        .iter()
+        .filter_map(|(id, name)| Some((id.clone(), mode_named(name.as_str()?)?)))
+        .collect()
+}
+
+/// The setting to store for the modes. Live preview is the default and is not written.
+pub fn modes_to_setting(modes: &std::collections::HashMap<String, Mode>) -> Value {
+    let mut ids: Vec<&String> = modes.keys().collect();
+    ids.sort();
+    Value::Object(ids.into_iter().map(|id| (id.clone(), Value::from(mode_name(modes[id])))).collect())
+}
+
+/// What else the pane shows besides the title and the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chrome {
+    /// The formatting toolbar (W8): on when asked for, never while reading.
+    pub toolbar: bool,
+    /// The find bar (E11), on the pane's last row.
+    pub find: bool,
+}
+
+pub fn chrome(app: &App) -> Chrome {
+    let Some(open) = &app.note else { return Chrome::default() };
+    Chrome {
+        toolbar: app.toolbar && open.editor.mode() != Mode::Reading,
+        find: open.editor.find_query().is_some(),
+    }
+}
+
+/// Where the parts of the pane go.
+pub struct Areas {
+    pub toolbar: Option<Rect>,
+    pub title: Rect,
+    pub text: Rect,
+    pub find: Option<Rect>,
+}
+
+pub fn areas(area: Rect, chrome: Chrome) -> Areas {
     let padding = if area.width >= TEXT_COLUMNS + 2 * SIDE_PADDING {
         (area.width - TEXT_COLUMNS) / 2
     } else if area.width >= 40 {
@@ -87,28 +141,133 @@ pub fn areas(area: Rect) -> Areas {
     } else {
         1.min(area.width / 2)
     };
+    // The toolbar takes the pane's first row and the find bar its last, when there is room.
+    let toolbar = (chrome.toolbar && area.height >= 6).then(|| Rect { height: 1, ..area });
+    let find = (chrome.find && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
+    let top = u16::from(toolbar.is_some());
+    let area = Rect { y: area.y + top, height: area.height - top - u16::from(find.is_some()), ..area };
     let column = Rect { x: area.x + padding, width: area.width - 2 * padding, ..area };
     // A blank row above and below the title when there is room for them.
     let (title_row, text_row) = if area.height >= 8 { (1, 3) } else { (0, 1) };
     let text_row = text_row.min(area.height);
     Areas {
+        toolbar,
         title: Rect {
             y: area.y + title_row.min(area.height.saturating_sub(1)),
             height: 1.min(area.height),
             ..column
         },
         text: Rect { y: area.y + text_row, height: area.height - text_row, ..column },
+        find,
     }
 }
 
-fn line_style(kind: LineKind, theme: &Theme) -> Style {
-    let text = Style::new().fg(theme.text).bg(theme.bg);
-    match kind {
-        LineKind::Heading(_) => text.add_modifier(Modifier::BOLD),
-        LineKind::FenceOpen | LineKind::FenceClose | LineKind::Rule => text.fg(theme.muted),
-        LineKind::FenceBody => text.bg(theme.panel),
-        LineKind::Quote => text.fg(theme.muted).add_modifier(Modifier::ITALIC),
-        _ => text,
+/// A face of the editor core as this theme shows it (E2, E3).
+pub fn face_style(face: Face, theme: &Theme) -> Style {
+    let mut style = Style::new().fg(theme.text).bg(theme.bg);
+    if face.heading > 0 {
+        // One font size in a terminal: bold, and a colour per level.
+        style = style.add_modifier(Modifier::BOLD).fg(match face.heading {
+            1 | 3 => theme.text,
+            2 | 4 => theme.accent,
+            _ => theme.muted,
+        });
+    }
+    if face.has(Face::QUOTE) {
+        style = style.fg(theme.muted);
+    }
+    if face.has(Face::CODE) {
+        style = style.fg(theme.code).bg(theme.panel);
+    }
+    if face.has(Face::MATH) {
+        style = style.fg(theme.code).add_modifier(Modifier::ITALIC);
+    }
+    if let Some(color) = face.color {
+        style = style.fg(theme.rgb(color));
+    }
+    if face.has(Face::BOLD) {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    if face.has(Face::ITALIC) {
+        style = style.add_modifier(Modifier::ITALIC);
+    }
+    if face.has(Face::STRIKE) {
+        style = style.add_modifier(Modifier::CROSSED_OUT);
+    }
+    if face.has(Face::HIGHLIGHT) {
+        style = style.bg(theme.highlight);
+    }
+    if face.has(Face::LINK) {
+        style = style.fg(theme.accent).add_modifier(Modifier::UNDERLINED);
+    }
+    if face.has(Face::DONE) {
+        style = style.fg(theme.muted).add_modifier(Modifier::CROSSED_OUT);
+    }
+    if face.has(Face::LIST_MARK | Face::RULE) {
+        style = style.fg(theme.muted);
+    }
+    if face.has(Face::CHECKBOX) {
+        style = style.fg(theme.accent).remove_modifier(Modifier::CROSSED_OUT);
+    }
+    if face.has(Face::COMMENT) {
+        style = style.fg(theme.muted).add_modifier(Modifier::ITALIC);
+    }
+    if face.has(Face::MARK) {
+        // Syntax is quiet next to the text it marks up, and never underlined or struck.
+        style = style.fg(theme.muted).remove_modifier(Modifier::UNDERLINED | Modifier::CROSSED_OUT);
+    }
+    style
+}
+
+/// Paints one row of the editor's view at `y`.
+fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &ViewRow, theme: &Theme) {
+    let width = usize::from(text.width);
+    let line = Rect { y, height: 1, ..text };
+    let quiet = Style::new().fg(theme.muted).bg(theme.bg);
+    if row.is_virtual() {
+        // The rule under a first-level heading (E2).
+        buffer.set_stringn(text.x, y, "─".repeat(width), width, Style::new().fg(theme.border).bg(theme.bg));
+        return;
+    }
+    match row.layout.fill {
+        Fill::Code => buffer.set_style(line, Style::new().fg(theme.code).bg(theme.panel)),
+        Fill::Rule => {
+            buffer.set_stringn(text.x, y, "─".repeat(width), width, quiet);
+        }
+        Fill::None => {}
+    }
+    if row.lead() > 0 {
+        buffer.set_stringn(text.x, y, &row.layout.lead_text, width, quiet);
+    }
+    if row.layout.fill != Fill::Rule {
+        for seg in row.segs() {
+            let x = usize::from(seg.x);
+            if x >= width {
+                break;
+            }
+            buffer.set_stringn(text.x + seg.x, y, &seg.text, width - x, face_style(seg.face, theme));
+        }
+    }
+    if let Some(badge) = &row.layout.badge
+        && row.row == 0
+    {
+        // The language of a code block, at the right of its first line when the code leaves room.
+        let label = fit(badge, 16);
+        let cells = unicode_width::UnicodeWidthStr::width(label.as_str());
+        if row.layout.row_width(0) + cells + 3 <= width {
+            let x = text.x + (width - cells - 1) as u16;
+            buffer.set_stringn(x, y, &label, cells, Style::new().fg(theme.muted).bg(theme.panel));
+        }
+    }
+    let mut tint = |(from, to): (u16, u16), color| {
+        let (from, to) = (from.min(text.width), to.min(text.width));
+        buffer.set_style(Rect { x: text.x + from, y, width: to - from, height: 1 }, Style::new().bg(color));
+    };
+    for &cells in &row.matches {
+        tint(cells, theme.find);
+    }
+    if let Some(cells) = row.selected {
+        tint(cells, theme.selection);
     }
 }
 
@@ -117,6 +276,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let base = Style::new().fg(theme.text).bg(theme.bg);
     frame.render_widget(Block::new().style(base), area);
     let focused = app.focus == NOTE;
+    let Areas { toolbar: toolbar_row, title, text, find } = areas(area, chrome(app));
     let Some(open) = app.note.as_mut() else {
         if area.height > 0 {
             let middle = Rect { y: area.y + area.height / 2, height: 1, ..area };
@@ -127,41 +287,41 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
         return;
     };
-    let Areas { title, text } = areas(area);
     if title.height > 0 && title.width > 0 {
         let shown = if open.title.is_empty() { "untitled" } else { open.title.as_str() };
         let style = base.add_modifier(Modifier::BOLD);
         frame.render_widget(Line::styled(fit(shown, usize::from(title.width)), style), title);
     }
-    if text.width < 2 || text.height == 0 {
-        return;
-    }
-    open.editor.set_viewport(text.width, text.height);
-    let view = open.editor.view();
-    let buffer = frame.buffer_mut();
-    for (y, row) in view.rows.iter().enumerate() {
-        let y = text.y + y as u16;
-        let style = line_style(row.kind, &theme);
-        if matches!(row.kind, LineKind::FenceBody) {
-            buffer.set_style(Rect { y, height: 1, ..text }, style);
+    if text.width >= 2 && text.height > 0 {
+        open.editor.set_viewport(text.width, text.height);
+        let view = open.editor.view();
+        let buffer = frame.buffer_mut();
+        for (y, row) in view.rows.iter().enumerate() {
+            paint_row(buffer, text, text.y + y as u16, row, &theme);
         }
-        buffer.set_stringn(text.x, y, &row.text, usize::from(text.width), style);
-        if let Some((from, to)) = row.selected {
-            let (from, to) = (from.min(text.width), to.min(text.width));
-            buffer.set_style(
-                Rect { x: text.x + from, y, width: to - from, height: 1 },
-                Style::new().bg(theme.selection),
-            );
+        if focused && let Some((x, y)) = view.cursor {
+            frame.set_cursor_position((text.x + x, text.y + y));
         }
     }
-    if focused && let Some((x, y)) = view.cursor {
-        frame.set_cursor_position((text.x + x, text.y + y));
+    if let Some(row) = toolbar_row {
+        toolbar::render(frame, row, &theme);
+    }
+    if let Some(row) = find {
+        find_bar::render(app, frame, row);
     }
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let text = areas(area).text;
+    let Areas { toolbar: toolbar_row, text, find, .. } = areas(area, chrome(app));
     let now = app.now;
+    let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
+    let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
+    if pressed && on(toolbar_row) {
+        return toolbar::click(app, event.column.saturating_sub(area.x));
+    }
+    if pressed && on(find) {
+        return find_bar::click(app, event.column, find.unwrap_or_default());
+    }
     let Some(open) = app.note.as_mut() else { return Vec::new() };
     if text.width == 0 || text.height == 0 {
         return Vec::new();
@@ -192,4 +352,21 @@ fn text(app: &mut App, text: &str) -> Vec<Command> {
         (Some(c), None) => app.edit(Action::Insert(c)),
         _ => app.edit(Action::Paste(text.to_owned())),
     }
+}
+
+/// Sets the open note's mode and keeps it for the note (`changeMode` in `NoteScreen.svelte`).
+pub fn set_mode(app: &mut App, mode: Mode) -> Vec<Command> {
+    let Some(open) = app.note.as_mut() else { return Vec::new() };
+    if open.editor.mode() == mode {
+        return Vec::new();
+    }
+    open.editor.set_mode(mode);
+    if mode == Mode::Live {
+        app.modes.remove(&open.id);
+    } else {
+        app.modes.insert(open.id.clone(), mode);
+    }
+    // The toolbar comes and goes with reading view, and the text area with it.
+    app.sync_viewport();
+    vec![Command::SaveSetting { key: raven_store::settings::keys::NOTES_MODES, value: modes_to_setting(&app.modes) }]
 }

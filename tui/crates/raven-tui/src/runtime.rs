@@ -110,7 +110,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
     // A settings file that cannot be read must not keep the notes out of reach.
     let settings_path = config.data.settings_path();
-    let (settings, settings_error) = match Settings::load(&settings_path) {
+    let (mut settings, settings_error) = match Settings::load(&settings_path) {
         Ok(settings) => (settings, None),
         Err(error) => (Settings::in_memory(), Some(format!("settings.json was not read: {error}"))),
     };
@@ -126,6 +126,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), sort, size);
     app.notice = settings_error;
+    app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     signal_thread(events_tx.clone())?;
     input_thread(events_tx.clone());
@@ -155,6 +156,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Read)),
                     clipboard::Mode::Osc52 => {}
                 },
+                Command::SaveSetting { key, value } => {
+                    if settings.set(key, value)
+                        && let Err(error) = settings.save()
+                    {
+                        app.notice = Some(format!("settings.json was not saved: {error}"));
+                    }
+                }
                 Command::Quit => break 'run,
             }
         }

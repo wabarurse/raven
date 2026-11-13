@@ -4,7 +4,7 @@ use crate::{keys, start_and_write};
 
 /// The row the status bar is on, if it is on screen.
 fn status_row(screen: &str) -> Option<usize> {
-    screen.lines().position(|line| line.contains("source mode"))
+    screen.lines().position(|line| line.contains("live preview"))
 }
 
 #[test]

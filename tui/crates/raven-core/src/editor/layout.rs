@@ -233,11 +233,8 @@ impl Layout {
 
         // 3. Wrap what is displayed, then cut the pieces into rows.
         let wrapped = wrap::wrap_line_hanging(&display, width, hang);
-        let d_chars: Vec<char> = if display.len() == text.len() && pieces.len() <= 1 {
-            Vec::new()
-        } else {
-            display.chars().collect()
-        };
+        // What is displayed is usually the line itself; only otherwise is a second copy needed.
+        let d_chars: Vec<char> = if display == text { Vec::new() } else { display.chars().collect() };
         let d_slice = |from: u32, to: u32| -> String {
             if d_chars.is_empty() {
                 chars[from as usize..to as usize].iter().collect()
@@ -408,6 +405,9 @@ impl Layout {
     pub fn row_text(&self, row: usize) -> String {
         let info = &self.rows[row];
         let mut text = String::new();
+        if info.virt {
+            return Glyph::Rule.text().to_owned();
+        }
         if info.lead > 0 {
             text.push_str(&self.lead_text);
         }
@@ -502,7 +502,7 @@ mod tests {
         let text = "- [ ] buy **milk**";
         assert_eq!(rows(&build(text, Form::Source, 40)), ["- [ ] buy **milk**"]);
         assert_eq!(rows(&build(text, Form::Revealed, 40)), ["- ☐ buy **milk**"]);
-        assert_eq!(rows(&build(text, Form::Rendered, 40)), ["• ☐ buy milk"]);
+        assert_eq!(rows(&build(text, Form::Rendered, 40)), ["☐ buy milk"]);
         assert_eq!(build(text, Form::Revealed, 40).atomic, Some((2, 5)));
         assert_eq!(build(text, Form::Source, 40).atomic, None);
     }
@@ -540,21 +540,26 @@ mod tests {
 
     #[test]
     fn units_take_one_step_and_wide_characters_split_at_their_middle() {
-        let layout = build("- [x] 日本", Form::Rendered, 40);
-        assert_eq!(rows(&layout), ["• ☑ 日本"]);
-        // The bullet stands for `-`, the box for `[x]`.
+        let layout = build("1. [x] 日本", Form::Rendered, 40);
+        assert_eq!(rows(&layout), ["1. ☑ 日本"]);
+        // The box stands for `[x]`.
         assert_eq!(layout.offset_at(0, 0).0, 0);
-        assert_eq!(layout.offset_at(0, 2).0, 2);
-        assert_eq!(layout.offset_at(0, 2).1.and_then(|seg| seg.glyph), Some(Glyph::Checkbox { checked: true }));
-        assert_eq!(layout.offset_at(0, 3).0, 5);
-        // 日 covers cells 4 and 5: its left half is before it, its right half after it.
+        assert_eq!(layout.offset_at(0, 3).0, 3);
+        assert_eq!(layout.offset_at(0, 3).1.and_then(|seg| seg.glyph), Some(Glyph::Checkbox { checked: true }));
         assert_eq!(layout.offset_at(0, 4).0, 6);
+        // 日 covers cells 5 and 6: its left half is before it, its right half after it.
         assert_eq!(layout.offset_at(0, 5).0, 7);
-        assert_eq!(layout.col_of(0, 7), 6);
-        assert_eq!(layout.col_of(0, 8), 8);
+        assert_eq!(layout.offset_at(0, 6).0, 8);
+        assert_eq!(layout.col_of(0, 8), 7);
+        assert_eq!(layout.col_of(0, 9), 9);
         // Offsets inside the box sit before it.
-        assert_eq!(layout.col_of(0, 3), 2);
-        assert_eq!(layout.col_of(0, 5), 3);
+        assert_eq!(layout.col_of(0, 4), 3);
+        assert_eq!(layout.col_of(0, 6), 4);
+        // A bullet stands for its `-`, and a task's box for the bullet too.
+        let bullet = build("- 日本", Form::Rendered, 40);
+        assert_eq!((rows(&bullet), bullet.offset_at(0, 0).0, bullet.offset_at(0, 1).0), (vec!["• 日本".to_owned()], 0, 1));
+        let task = build("- [ ] x", Form::Rendered, 40);
+        assert_eq!((rows(&task), task.offset_at(0, 0).0, task.offset_at(0, 1).0), (vec!["☐ x".to_owned()], 2, 5));
     }
 
     #[test]
@@ -572,16 +577,16 @@ mod tests {
     fn wrapped_rows_of_a_list_item_hang_under_its_text() {
         let text = "  - [ ] one two three four five six seven";
         let layout = build(text, Form::Rendered, 20);
-        assert_eq!(rows(&layout), ["  • ☐ one two three ", "      four five six ", "      seven"]);
-        assert_eq!(layout.rows[1].lead, 6);
+        assert_eq!(rows(&layout), ["  ☐ one two three ", "    four five six ", "    seven"]);
+        assert_eq!(layout.rows[1].lead, 4);
         // The same line as source hangs under the wider raw prefix.
         let source = build(text, Form::Source, 20);
         assert_eq!(rows(&source), ["  - [ ] one two ", "        three four ", "        five six ", "        seven"]);
         // Columns on a hanging row count from the edge of the text area.
         let four = text.find("four").expect("four") as u32;
         assert_eq!(layout.row_of(four, false), 1);
-        assert_eq!(layout.col_of(1, four), 6);
-        assert_eq!(layout.offset_at(1, 6).0, four);
+        assert_eq!(layout.col_of(1, four), 4);
+        assert_eq!(layout.offset_at(1, 4).0, four);
         // Left of the hanging text is the row's first position.
         assert_eq!(layout.offset_at(1, 0).0, four);
         // A paragraph wraps to the edge.

@@ -352,13 +352,6 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
 fn list_markup(chars: &[char], at: usize, depth: u8, canvas: &mut Canvas) -> usize {
     let len = chars.len();
     let marker_end = at + chars[at..].iter().take_while(|c| !matches!(c, ' ' | '\t')).count();
-    if marker_end == at + 1 && matches!(chars[at], '-' | '*' | '+') {
-        // Solid at depth 1, hollow at 2, solid at 3 … (`lists.length % 2` in the desktop).
-        let hollow = depth.is_multiple_of(2) && depth > 0;
-        canvas.glyph(at, marker_end, Glyph::Bullet { hollow }, Face::LIST_MARK);
-    } else {
-        canvas.add(at, marker_end, Face::LIST_MARK);
-    }
     let mut content = marker_end + chars[marker_end..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
     let boxed = content > marker_end
         && content + 3 <= len
@@ -366,6 +359,19 @@ fn list_markup(chars: &[char], at: usize, depth: u8, canvas: &mut Canvas) -> usi
         && matches!(chars[content + 1], ' ' | 'x' | 'X')
         && chars[content + 2] == ']'
         && matches!(chars.get(content + 3), None | Some(' ' | '\t'));
+    let bullet = marker_end == at + 1 && matches!(chars[at], '-' | '*' | '+');
+    if bullet && boxed {
+        // The box stands in for the bullet (`.cm-line:has(.cm-task-checkbox) .cm-list-bullet`
+        // is not displayed on the desktop).
+        canvas.add(at, marker_end, Face::LIST_MARK);
+        canvas.mark(at, content);
+    } else if bullet {
+        // Solid at depth 1, hollow at 2, solid at 3 … (`lists.length % 2` in the desktop).
+        let hollow = depth.is_multiple_of(2) && depth > 0;
+        canvas.glyph(at, marker_end, Glyph::Bullet { hollow }, Face::LIST_MARK);
+    } else {
+        canvas.add(at, marker_end, Face::LIST_MARK);
+    }
     if boxed {
         let checked = chars[content + 1] != ' ';
         canvas.glyph(content, content + 3, Glyph::Checkbox { checked }, Face::CHECKBOX);
@@ -652,12 +658,15 @@ mod tests {
         assert_eq!(rendered("- item", item), "• item");
         assert_eq!(rendered("    * item", LineKind::ListItem { indent: 4, ordered: false }), "    • item");
         assert_eq!(rendered("12. item", LineKind::ListItem { indent: 0, ordered: true }), "12. item");
-        assert_eq!(rendered("- [ ] todo", LineKind::Task { indent: 0, checked: false }), "• ☐ todo");
-        assert_eq!(rendered("- [x] done", LineKind::Task { indent: 0, checked: true }), "• ☑ done");
+        // A task shows its box in place of the bullet; a numbered task keeps its number.
+        assert_eq!(rendered("- [ ] todo", LineKind::Task { indent: 0, checked: false }), "☐ todo");
+        assert_eq!(rendered("- [x] done", LineKind::Task { indent: 0, checked: true }), "☑ done");
+        assert_eq!(rendered("  1. [x] done", LineKind::Task { indent: 2, checked: true }), "  1. ☑ done");
         assert!(face_of("- [x] done", LineKind::Task { indent: 0, checked: true }, "done").has(Face::DONE));
         assert_eq!(rendered("> quoted **text**", LineKind::Quote), "▎ quoted text");
         assert_eq!(rendered("> > nested", LineKind::Quote), "▎ ▎ nested");
-        assert_eq!(rendered("> - [x] in a quote", LineKind::Quote), "▎ • ☑ in a quote");
+        assert_eq!(rendered("> - [x] in a quote", LineKind::Quote), "▎ ☑ in a quote");
+        assert_eq!(rendered("> - item in a quote", LineKind::Quote), "▎ • item in a quote");
         assert_eq!(rendered("---", LineKind::Rule), "─");
         assert_eq!(rendered("```rust", LineKind::FenceOpen), "");
         assert_eq!(rendered("# not *parsed*", LineKind::FenceBody), "# not *parsed*");

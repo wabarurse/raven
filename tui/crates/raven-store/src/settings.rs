@@ -11,6 +11,8 @@ use crate::{Result, StoreError, io_error};
 pub mod keys {
     /// `updated` (default), `created` or `title`.
     pub const NOTES_SORT: &str = "twozero.notes.sort";
+    /// Each note's view mode (W6): `{ "<note id>": "live" | "source" | "read" }`.
+    pub const NOTES_MODES: &str = "twozero.notes.modes";
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

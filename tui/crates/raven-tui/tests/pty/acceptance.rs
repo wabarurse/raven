@@ -34,7 +34,7 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
     let data = TempData::new();
     let mut session = start_and_write(&data, "written in a real terminal", &[]);
     let screen = session.screen();
-    assert!(screen.contains("source mode   5 words   26 characters"), "{screen}");
+    assert!(screen.contains("live preview   5 words   26 characters"), "{screen}");
     assert_eq!(sockets_of(session.pid()), "", "the app holds no internet socket");
 
     // Quit straight away, before the autosave pause has passed: quitting saves.

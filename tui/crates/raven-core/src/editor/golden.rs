@@ -139,12 +139,16 @@ fn bullets_are_hollow_where_the_desktop_draws_them_hollow() {
         let doc = case["doc"].as_str().expect("doc");
         let expected: Vec<usize> =
             case["result"].as_array().expect("lines").iter().map(|line| line.as_u64().expect("a line") as usize).collect();
-        let mut editor = Editor::new(doc);
-        editor.set_mode(Mode::Reading);
-        editor.set_viewport(200, 50);
+        // The desktop marks the line; whether a bullet is then drawn on it is the renderer's
+        // business (a task shows its box instead). So the test reads the scanner: an unordered
+        // item at an even depth.
+        let editor = Editor::new(doc);
         let hollow: Vec<usize> = (0..editor.line_count())
             .filter(|&line| {
-                editor.layout(line).segs.iter().any(|seg| seg.glyph == Some(Glyph::Bullet { hollow: true }))
+                let text = editor.line_text(line);
+                let after_quote = text.trim_start().trim_start_matches(['>', ' ']);
+                let depth = editor.list_depth(line);
+                depth > 0 && depth % 2 == 0 && after_quote.starts_with(['-', '*', '+'])
             })
             .collect();
         assert_eq!(hollow, expected, "{doc:?}");

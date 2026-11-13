@@ -6,8 +6,10 @@
 //! [`SCREENS`].
 
 pub mod explorer;
+pub mod find_bar;
 pub mod note;
 pub mod status_bar;
+pub mod toolbar;
 
 use crossterm::event::MouseEvent;
 use ratatui::Frame;
@@ -23,6 +25,8 @@ pub struct ScreenId(pub &'static str);
 
 pub const EXPLORER: ScreenId = ScreenId("explorer");
 pub const NOTE: ScreenId = ScreenId("note");
+/// The find bar: drawn by the note pane, a screen of its own for the focus and its keys.
+pub const FIND: ScreenId = ScreenId("find");
 pub const STATUS_BAR: ScreenId = ScreenId("status-bar");
 
 pub struct ScreenSpec {
@@ -36,7 +40,7 @@ pub struct ScreenSpec {
     pub text: fn(&mut App, &str) -> Vec<Command>,
 }
 
-pub const SCREENS: &[ScreenSpec] = &[explorer::SCREEN, note::SCREEN, status_bar::SCREEN];
+pub const SCREENS: &[ScreenSpec] = &[explorer::SCREEN, note::SCREEN, status_bar::SCREEN, find_bar::SCREEN];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {
     SCREENS.iter().find(|screen| screen.id == id).expect("every screen id is registered")

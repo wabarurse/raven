@@ -8,6 +8,7 @@ mod app;
 mod editor;
 mod explorer;
 mod notes;
+mod preview;
 
 use crate::app::App;
 use crate::event::Command;
@@ -21,7 +22,8 @@ pub struct CommandSpec {
     pub run: fn(&mut App) -> Vec<Command>,
 }
 
-const TABLES: &[&[CommandSpec]] = &[app::COMMANDS, notes::COMMANDS, explorer::COMMANDS, editor::COMMANDS];
+const TABLES: &[&[CommandSpec]] =
+    &[app::COMMANDS, notes::COMMANDS, explorer::COMMANDS, editor::COMMANDS, preview::COMMANDS];
 
 pub fn all() -> impl Iterator<Item = &'static CommandSpec> {
     TABLES.iter().flat_map(|table| table.iter())

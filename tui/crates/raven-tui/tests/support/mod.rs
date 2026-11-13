@@ -30,6 +30,8 @@ pub struct Harness {
     pub now: u64,
     /// Every request the app sent to the store, in order.
     pub sent: Vec<StoreRequest>,
+    /// Every setting the app asked to keep, in order.
+    pub settings: Vec<(&'static str, serde_json::Value)>,
     /// Every text the app put on the clipboard.
     pub copied: Vec<String>,
     /// What a clipboard read answers.
@@ -77,6 +79,7 @@ impl Harness {
             data,
             now: 0,
             sent: Vec::new(),
+            settings: Vec::new(),
             copied: Vec::new(),
             clipboard: None,
             quit: false,
@@ -104,6 +107,7 @@ impl Harness {
                     let text = self.clipboard.clone();
                     queue.extend(self.app.update(Event::Clipboard(text), self.now));
                 }
+                Command::SaveSetting { key, value } => self.settings.push((key, value)),
                 Command::Quit => self.quit = true,
             }
         }

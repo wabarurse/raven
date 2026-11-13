@@ -7,7 +7,7 @@ use crate::support::Harness;
 
 /// The top-left cell of the note's text.
 fn text_origin(harness: &Harness) -> (u16, u16) {
-    let text = note::areas(harness.app.layout().note).text;
+    let text = note::areas(harness.app.layout().note, note::chrome(&harness.app)).text;
     (text.x, text.y)
 }
 

@@ -6,14 +6,14 @@ expression: harness.snapshot()
                                   reading list
   standup
 ▎ reading list                    # reading list
-  groceries
+  groceries                       ──────────────────────────────────────────────────────────────────────────────────
+
                                   A long line that has to wrap somewhere before the right edge of the pane, because
                                   a note is prose and prose does not stop at eighty columns; it goes on, clause
                                   after clause, until the sentence is done.
 
-                                  ```rust
+                                                                                                               rust
                                   fn main() {}
-                                  ```
 
 
 
@@ -41,7 +41,7 @@ expression: harness.snapshot()
 
 
 
-                                                                                source mode   47 words   244 characters
+                                                                               live preview   47 words   244 characters
 --
 cursor: column 34, row 3
 --
@@ -55,19 +55,27 @@ cursor: column 34, row 3
   3    1..2    #dadada on #333333
   3    2..14   #dadada on #333333 bold
   3   14..30   #dadada on #333333
-  3   34..48   #dadada on #1e1e1e bold
+  3   34..36   #999999 on #1e1e1e bold
+  3   36..48   #dadada on #1e1e1e bold
   4    0..30   #dadada on #262626
+  4   34..116  #303030 on #1e1e1e
   5    0..30   #dadada on #262626
   6    0..30   #dadada on #262626
   7    0..30   #dadada on #262626
   8    0..30   #dadada on #262626
   9    0..30   #dadada on #262626
-  9   34..41   #999999 on #1e1e1e
  10    0..30   #dadada on #262626
- 10   34..116  #dadada on #262626
+ 10   34..111  #cccccc on #262626
+ 10  111..115  #999999 on #262626
+ 10  115..116  #cccccc on #262626
  11    0..30   #dadada on #262626
- 11   34..37   #999999 on #1e1e1e
+ 11   34..36   #c678dd on #262626
+ 11   36..37   #dcdfe4 on #262626
+ 11   37..41   #61afef on #262626
+ 11   41..46   #dcdfe4 on #262626
+ 11   46..116  #cccccc on #262626
  12    0..30   #dadada on #262626
+ 12   34..116  #cccccc on #262626
  13    0..30   #dadada on #262626
  14    0..30   #dadada on #262626
  15    0..30   #dadada on #262626
