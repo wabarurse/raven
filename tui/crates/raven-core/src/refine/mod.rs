@@ -4,7 +4,7 @@
 //! [`RefineModel`], and [`RefineManager`] — the model's setup state plus a queue of refines,
 //! one per note — is the state the screens render.
 
-mod js;
+pub(crate) mod js;
 mod manager;
 mod prompt;
 mod report;
