@@ -415,7 +415,13 @@ impl Editor {
             return pos;
         }
         let line = self.rope.char_to_line(pos);
-        if !matches!(self.lines[line].kind, super::LineKind::Task { .. }) {
+        let record = &self.lines[line];
+        let may_hold_a_box = match record.kind {
+            super::LineKind::Task { .. } => true,
+            super::LineKind::Quote => record.depth > 0,
+            _ => false,
+        };
+        if !may_hold_a_box {
             return pos;
         }
         let start = self.line_start(line);

@@ -1,0 +1,1600 @@
+{
+  "indentUnit": "    ",
+  "format": [
+    {
+      "command": "bold",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "**⟦text⟧**"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a **⟦text⟧**word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a **⟦word⟧** b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a **⟦word⟧** b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "**⟦all of it⟧**"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n**⟦two\nthree⟧**\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本**⟦語の⟧**テキスト"
+        },
+        {
+          "doc": "a **⟦word⟧** b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "a **¦** b",
+          "result": "a ¦ b"
+        },
+        {
+          "doc": "**⟦x⟧*",
+          "result": "****⟦x⟧***"
+        },
+        {
+          "doc": "*⟦x⟧**",
+          "result": "***⟦x⟧****"
+        },
+        {
+          "doc": "a *⟦word⟧* b",
+          "result": "a ***⟦word⟧*** b"
+        },
+        {
+          "doc": "***⟦x⟧***",
+          "result": "*⟦x⟧*"
+        }
+      ]
+    },
+    {
+      "command": "italic",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "*⟦text⟧*"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a *⟦text⟧*word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a *⟦word⟧* b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a *⟦word⟧* b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "*⟦all of it⟧*"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n*⟦two\nthree⟧*\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本*⟦語の⟧*テキスト"
+        },
+        {
+          "doc": "a *⟦word⟧* b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "a **⟦word⟧** b",
+          "result": "a *⟦word⟧* b"
+        },
+        {
+          "doc": "*¦*",
+          "result": "¦"
+        }
+      ]
+    },
+    {
+      "command": "strike",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "~~⟦text⟧~~"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a ~~⟦text⟧~~word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a ~~⟦word⟧~~ b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a ~~⟦word⟧~~ b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "~~⟦all of it⟧~~"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n~~⟦two\nthree⟧~~\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本~~⟦語の⟧~~テキスト"
+        },
+        {
+          "doc": "a ~~⟦word⟧~~ b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "~⟦x⟧~",
+          "result": "~~~⟦x⟧~~~"
+        }
+      ]
+    },
+    {
+      "command": "highlight",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "==⟦text⟧=="
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a ==⟦text⟧==word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a ==⟦word⟧== b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a ==⟦word⟧== b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "==⟦all of it⟧=="
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n==⟦two\nthree⟧==\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本==⟦語の⟧==テキスト"
+        },
+        {
+          "doc": "a ==⟦word⟧== b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "==¦==",
+          "result": "¦"
+        }
+      ]
+    },
+    {
+      "command": "code",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "`⟦text⟧`"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a `⟦text⟧`word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a `⟦word⟧` b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a `⟦word⟧` b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "`⟦all of it⟧`"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n`⟦two\nthree⟧`\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本`⟦語の⟧`テキスト"
+        },
+        {
+          "doc": "a `⟦word⟧` b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "``⟦x⟧``",
+          "result": "`⟦x⟧`"
+        }
+      ]
+    },
+    {
+      "command": "link",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "[⟦text⟧](https://)"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a [⟦text⟧](https://)word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a [⟦word⟧](https://) b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a [⟦word⟧](https://) b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "[⟦all of it⟧](https://)"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n[⟦two\nthree⟧](https://)\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本[⟦語の⟧](https://)テキスト"
+        },
+        {
+          "doc": "a [⟦word⟧](https://) b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "a [⟦word⟧](https://x.y) b",
+          "result": "a [[⟦word⟧](https://)](https://x.y) b"
+        },
+        {
+          "doc": "[¦](https://)",
+          "result": "¦"
+        }
+      ]
+    },
+    {
+      "command": "wiki",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "[[⟦text⟧]]"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a [[⟦text⟧]]word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a [[⟦word⟧]] b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a [[⟦word⟧]] b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "[[⟦all of it⟧]]"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n[[⟦two\nthree⟧]]\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本[[⟦語の⟧]]テキスト"
+        },
+        {
+          "doc": "a [[⟦word⟧]] b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "[⟦x⟧]",
+          "result": "[[[⟦x⟧]]]"
+        }
+      ]
+    },
+    {
+      "command": "comment",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "%%⟦text⟧%%"
+        },
+        {
+          "doc": "a ¦word b",
+          "result": "a %%⟦text⟧%%word b"
+        },
+        {
+          "doc": "a ⟦word⟧ b",
+          "result": "a %%⟦word⟧%% b"
+        },
+        {
+          "doc": "a ⟧word⟦ b",
+          "result": "a %%⟦word⟧%% b"
+        },
+        {
+          "doc": "⟦all of it⟧",
+          "result": "%%⟦all of it⟧%%"
+        },
+        {
+          "doc": "one\n⟦two\nthree⟧\nfour",
+          "result": "one\n%%⟦two\nthree⟧%%\nfour"
+        },
+        {
+          "doc": "日本⟦語の⟧テキスト",
+          "result": "日本%%⟦語の⟧%%テキスト"
+        },
+        {
+          "doc": "a %%⟦word⟧%% b",
+          "result": "a ⟦word⟧ b"
+        },
+        {
+          "doc": "%%¦%%",
+          "result": "¦"
+        }
+      ]
+    },
+    {
+      "command": "heading",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "¦## "
+        },
+        {
+          "doc": "te¦xt",
+          "result": "## te¦xt"
+        },
+        {
+          "doc": "¦text",
+          "result": "¦## text"
+        },
+        {
+          "doc": "text¦",
+          "result": "## text¦"
+        },
+        {
+          "doc": "## te¦xt",
+          "result": "te¦xt"
+        },
+        {
+          "doc": "## ¦",
+          "result": "¦"
+        },
+        {
+          "doc": "⟦one\ntwo⟧\nthree",
+          "result": "## ⟦one\n## two⟧\nthree"
+        },
+        {
+          "doc": "## one\n⟦## two\n## th⟧ree",
+          "result": "## one\n⟦two\nth⟧ree"
+        },
+        {
+          "doc": "## one\n⟦two⟧",
+          "result": "## one\n## ⟦two⟧"
+        },
+        {
+          "doc": "one\n⟦two\n⟧three",
+          "result": "one\n## ⟦two\n⟧three"
+        },
+        {
+          "doc": "⟧one\ntwo⟦",
+          "result": "## ⟧one\n## two⟦"
+        },
+        {
+          "doc": "# te¦xt",
+          "result": "## # te¦xt"
+        },
+        {
+          "doc": "  te¦xt",
+          "result": "##   te¦xt"
+        },
+        {
+          "doc": "one\n¦\nthree",
+          "result": "one\n¦## \nthree"
+        },
+        {
+          "doc": "##¦ x",
+          "result": "¦x"
+        }
+      ]
+    },
+    {
+      "command": "quote",
+      "cases": [
+        {
+          "doc": "te¦xt",
+          "result": "> te¦xt"
+        },
+        {
+          "doc": "> te¦xt",
+          "result": "te¦xt"
+        },
+        {
+          "doc": "⟦one\ntwo⟧",
+          "result": "> ⟦one\n> two⟧"
+        },
+        {
+          "doc": "> one\n⟦> two⟧",
+          "result": "> one\n⟦two⟧"
+        },
+        {
+          "doc": ">¦ x",
+          "result": "¦x"
+        },
+        {
+          "doc": "¦",
+          "result": "¦> "
+        }
+      ]
+    },
+    {
+      "command": "bullet",
+      "cases": [
+        {
+          "doc": "te¦xt",
+          "result": "- te¦xt"
+        },
+        {
+          "doc": "- te¦xt",
+          "result": "te¦xt"
+        },
+        {
+          "doc": "⟦one\ntwo\nthree⟧",
+          "result": "- ⟦one\n- two\n- three⟧"
+        },
+        {
+          "doc": "- one\n⟦- two⟧",
+          "result": "- one\n⟦two⟧"
+        },
+        {
+          "doc": "* te¦xt",
+          "result": "- * te¦xt"
+        },
+        {
+          "doc": "- ¦",
+          "result": "¦"
+        },
+        {
+          "doc": "  - te¦xt",
+          "result": "-   - te¦xt"
+        }
+      ]
+    },
+    {
+      "command": "ordered",
+      "cases": [
+        {
+          "doc": "te¦xt",
+          "result": "1. te¦xt"
+        },
+        {
+          "doc": "1. te¦xt",
+          "result": "te¦xt"
+        },
+        {
+          "doc": "⟦one\ntwo\nthree⟧",
+          "result": "1. ⟦one\n1. two\n1. three⟧"
+        },
+        {
+          "doc": "1. one\n⟦1. two⟧",
+          "result": "1. one\n⟦two⟧"
+        },
+        {
+          "doc": "2. te¦xt",
+          "result": "1. 2. te¦xt"
+        }
+      ]
+    },
+    {
+      "command": "callout",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "> [!info] Note\n> ⟦text⟧"
+        },
+        {
+          "doc": "te¦xt",
+          "result": "te> [!info] Note\n> ⟦text⟧xt"
+        },
+        {
+          "doc": "⟦one\ntwo⟧",
+          "result": "> [!info] Note\n> ⟦one\ntwo⟧"
+        },
+        {
+          "doc": "> [!info] Note\n> ⟦text⟧",
+          "result": "⟦text⟧"
+        },
+        {
+          "doc": "> [!info] Note\n> ¦",
+          "result": "¦"
+        }
+      ]
+    },
+    {
+      "command": "fence",
+      "cases": [
+        {
+          "doc": "¦",
+          "result": "```\n⟦text⟧\n```"
+        },
+        {
+          "doc": "te¦xt",
+          "result": "te```\n⟦text⟧\n```xt"
+        },
+        {
+          "doc": "⟦one\ntwo⟧",
+          "result": "```\n⟦one\ntwo⟧\n```"
+        },
+        {
+          "doc": "```\n⟦code⟧\n```",
+          "result": "⟦code⟧"
+        },
+        {
+          "doc": "```\n¦\n```",
+          "result": "¦"
+        },
+        {
+          "doc": "a ⟦b⟧ c",
+          "result": "a ```\n⟦b⟧\n``` c"
+        }
+      ]
+    }
+  ],
+  "task": [
+    {
+      "doc": "buy milk¦",
+      "result": "- [ ] buy milk¦"
+    },
+    {
+      "doc": "¦buy milk",
+      "result": "- [ ] ¦buy milk"
+    },
+    {
+      "doc": "¦",
+      "result": "- [ ] ¦"
+    },
+    {
+      "doc": "  indented¦",
+      "result": "  - [ ] indented¦"
+    },
+    {
+      "doc": "- item¦",
+      "result": "- [ ] item¦"
+    },
+    {
+      "doc": "- ¦item",
+      "result": "- [ ] ¦item"
+    },
+    {
+      "doc": "* star¦",
+      "result": "* [ ] star¦"
+    },
+    {
+      "doc": "+ plus¦",
+      "result": "+ [ ] plus¦"
+    },
+    {
+      "doc": "1. first¦",
+      "result": "1. [ ] first¦"
+    },
+    {
+      "doc": "12) twelfth¦",
+      "result": "12) [ ] twelfth¦"
+    },
+    {
+      "doc": "- [ ] todo¦",
+      "result": "- [x] todo¦"
+    },
+    {
+      "doc": "- [x] done¦",
+      "result": "- [ ] done¦"
+    },
+    {
+      "doc": "- [X] done¦",
+      "result": "- [ ] done¦"
+    },
+    {
+      "doc": "1. [ ] numbered¦",
+      "result": "1. [x] numbered¦"
+    },
+    {
+      "doc": "    - [ ] nested¦",
+      "result": "    - [x] nested¦"
+    },
+    {
+      "doc": "- [ ]¦",
+      "result": "- [x]¦"
+    },
+    {
+      "doc": "- [ ]x¦",
+      "result": "- [x]x¦"
+    },
+    {
+      "doc": "[ ] no bullet¦",
+      "result": "- [ ] [ ] no bullet¦"
+    },
+    {
+      "doc": "[x]¦",
+      "result": "- [ ] [x]¦"
+    },
+    {
+      "doc": "⟦one\ntwo⟧",
+      "result": "- [ ] ⟦one\n- [ ] two⟧"
+    },
+    {
+      "doc": "⟦- [ ] a\n- [ ] b⟧",
+      "result": "⟦- [x] a\n- [x] b⟧"
+    },
+    {
+      "doc": "⟦- [x] a\n- [x] b⟧",
+      "result": "⟦- [ ] a\n- [ ] b⟧"
+    },
+    {
+      "doc": "⟦- [x] a\n- [ ] b⟧",
+      "result": "⟦- [x] a\n- [x] b⟧"
+    },
+    {
+      "doc": "⟦- [ ] a\nplain\n- item⟧",
+      "result": "⟦- [ ] a\n- [ ] plain\n- [ ] item⟧"
+    },
+    {
+      "doc": "⟦one\n⟧two",
+      "result": "- [ ] ⟦one\n⟧two"
+    },
+    {
+      "doc": "one⟦\ntwo⟧",
+      "result": "- [ ] one⟦\n- [ ] two⟧"
+    },
+    {
+      "doc": "-no space¦",
+      "result": "- [ ] -no space¦"
+    },
+    {
+      "doc": "- [ ] a\n¦\n- [ ] b",
+      "result": "- [ ] a\n- [ ] ¦\n- [ ] b"
+    },
+    {
+      "doc": "\ttab¦",
+      "result": "\t- [ ] tab¦"
+    },
+    {
+      "doc": "⟧- [ ] a\n- [ ] b⟦",
+      "result": "⟧- [x] a\n- [x] b⟦"
+    },
+    {
+      "doc": "日本語¦",
+      "result": "- [ ] 日本語¦"
+    }
+  ],
+  "indent": [
+    {
+      "doc": "plain¦",
+      "result": "plain    ¦"
+    },
+    {
+      "doc": "pl¦ain",
+      "result": "pl    ¦ain"
+    },
+    {
+      "doc": "pl⟦ai⟧n",
+      "result": "pl    ¦n"
+    },
+    {
+      "doc": "- item¦",
+      "result": "    - item¦"
+    },
+    {
+      "doc": "¦- item",
+      "result": "    ¦- item"
+    },
+    {
+      "doc": "  - nested¦",
+      "result": "      - nested¦"
+    },
+    {
+      "doc": "1. one¦",
+      "result": "    1. one¦"
+    },
+    {
+      "doc": "- [ ] task¦",
+      "result": "    - [ ] task¦"
+    },
+    {
+      "doc": "⟦one\ntwo⟧",
+      "result": "    ⟦one\n    two⟧"
+    },
+    {
+      "doc": "⟦- a\n- b⟧\n- c",
+      "result": "    ⟦- a\n    - b⟧\n- c"
+    },
+    {
+      "doc": "- a\n- ⟦b\n- c⟧",
+      "result": "- a\n    - ⟦b\n    - c⟧"
+    },
+    {
+      "doc": "-¦",
+      "result": "    -¦"
+    },
+    {
+      "doc": "---¦",
+      "result": "---    ¦"
+    },
+    {
+      "doc": "-5¦",
+      "result": "-5    ¦"
+    },
+    {
+      "doc": "* x¦",
+      "result": "    * x¦"
+    },
+    {
+      "doc": "⟧a\nb⟦",
+      "result": "    ⟧a\n    b⟦"
+    },
+    {
+      "doc": "¦",
+      "result": "    ¦"
+    }
+  ],
+  "dedent": [
+    {
+      "doc": "    - item¦",
+      "result": "- item¦"
+    },
+    {
+      "doc": "  - item¦",
+      "result": "- item¦"
+    },
+    {
+      "doc": "\t- item¦",
+      "result": "- item¦"
+    },
+    {
+      "doc": "- item¦",
+      "result": "- item¦"
+    },
+    {
+      "doc": "      deep¦",
+      "result": "  deep¦"
+    },
+    {
+      "doc": "⟦    a\n      b\n\tc\nd⟧",
+      "result": "⟦a\n  b\nc\nd⟧"
+    },
+    {
+      "doc": "   ¦ x",
+      "result": "¦x"
+    },
+    {
+      "doc": "    ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "  ⟦  a⟧",
+      "result": "⟦a⟧"
+    },
+    {
+      "doc": "¦",
+      "result": "¦"
+    }
+  ],
+  "enter": [
+    {
+      "doc": "plain¦",
+      "result": "plain\n¦"
+    },
+    {
+      "doc": "pl¦ain",
+      "result": "pl\n¦ain"
+    },
+    {
+      "doc": "¦plain",
+      "result": "\n¦plain"
+    },
+    {
+      "doc": "    indented¦",
+      "result": "    indented\n    ¦"
+    },
+    {
+      "doc": "    ¦",
+      "result": "\n    ¦"
+    },
+    {
+      "doc": "  a ¦  b",
+      "result": "  a \n  ¦b"
+    },
+    {
+      "doc": "¦",
+      "result": "\n¦"
+    },
+    {
+      "doc": "- item¦",
+      "result": "- item\n- ¦"
+    },
+    {
+      "doc": "- it¦em",
+      "result": "- it\n- ¦em"
+    },
+    {
+      "doc": "- ¦item",
+      "result": "-\n- ¦item"
+    },
+    {
+      "doc": "-¦ item",
+      "result": "-\n- ¦ item"
+    },
+    {
+      "doc": "¦- item",
+      "result": "\n¦- item"
+    },
+    {
+      "doc": "- item ¦",
+      "result": "- item\n- ¦"
+    },
+    {
+      "doc": "* star¦",
+      "result": "* star\n* ¦"
+    },
+    {
+      "doc": "+ plus¦",
+      "result": "+ plus\n+ ¦"
+    },
+    {
+      "doc": "- a\n- b¦",
+      "result": "- a\n- b\n- ¦"
+    },
+    {
+      "doc": "- a\n- b\n- c¦",
+      "result": "- a\n- b\n- c\n- ¦"
+    },
+    {
+      "doc": "- ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "- a\n- ¦",
+      "result": "- a\n\n- ¦"
+    },
+    {
+      "doc": "- a\n- b\n- ¦",
+      "result": "- a\n- b\n¦"
+    },
+    {
+      "doc": "- a\n\n- ¦",
+      "result": "- a\n\n¦"
+    },
+    {
+      "doc": "- a\n\n- b¦",
+      "result": "- a\n\n- b\n\n- ¦"
+    },
+    {
+      "doc": "- a\n\n- b\n\n- c¦",
+      "result": "- a\n\n- b\n\n- c\n\n- ¦"
+    },
+    {
+      "doc": "- a\n    - b¦",
+      "result": "- a\n    - b\n    - ¦"
+    },
+    {
+      "doc": "- a\n    - b\n    - ¦",
+      "result": "- a\n    - b\n \n    - ¦"
+    },
+    {
+      "doc": "- a\n    - b\n    - c\n    - ¦",
+      "result": "- a\n    - b\n    - c\n- ¦"
+    },
+    {
+      "doc": "- a\n    - ¦",
+      "result": "- a\n- ¦"
+    },
+    {
+      "doc": "- a\n  - b¦",
+      "result": "- a\n  - b\n  - ¦"
+    },
+    {
+      "doc": "- a\n  - b\n  - c\n  - ¦",
+      "result": "- a\n  - b\n  - c\n- ¦"
+    },
+    {
+      "doc": "- a\n    - b\n        - c¦",
+      "result": "- a\n    - b\n        - c\n        - ¦"
+    },
+    {
+      "doc": "- a\n    - b\n        - c\n        - d\n        - ¦",
+      "result": "- a\n    - b\n        - c\n        - d\n    - ¦"
+    },
+    {
+      "doc": "1. one¦",
+      "result": "1. one\n2. ¦"
+    },
+    {
+      "doc": "1. one\n2. two¦",
+      "result": "1. one\n2. two\n3. ¦"
+    },
+    {
+      "doc": "1. one¦\n2. two\n3. three",
+      "result": "1. one\n2. ¦\n3. two\n4. three"
+    },
+    {
+      "doc": "1. one\n2. two¦\n3. three\n5. five",
+      "result": "1. one\n2. two\n3. ¦\n4. three\n5. five"
+    },
+    {
+      "doc": "9. nine¦",
+      "result": "9. nine\n10. ¦"
+    },
+    {
+      "doc": "1) one¦",
+      "result": "1) one\n2) ¦"
+    },
+    {
+      "doc": "3. three¦\n4. four",
+      "result": "3. three\n4. ¦\n5. four"
+    },
+    {
+      "doc": "1. ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "1. one\n2. ¦",
+      "result": "1. one\n\n2. ¦"
+    },
+    {
+      "doc": "1. one\n2. two\n3. ¦",
+      "result": "1. one\n2. two\n¦"
+    },
+    {
+      "doc": "1. one\n2. two\n3. ¦\n4. four\n5. five",
+      "result": "1. one\n2. two\n¦\n3. four\n4. five"
+    },
+    {
+      "doc": "1. a\n   - b¦",
+      "result": "1. a\n   - b\n   - ¦"
+    },
+    {
+      "doc": "1. a\n   - b\n   - c\n   - ¦\n2. z",
+      "result": "1. a\n   - b\n   - c\n2. ¦\n3. z"
+    },
+    {
+      "doc": "- [ ] todo¦",
+      "result": "- [ ] todo\n- [ ] ¦"
+    },
+    {
+      "doc": "- [x] done¦",
+      "result": "- [x] done\n- [ ] ¦"
+    },
+    {
+      "doc": "- [ ] ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "- [ ] a\n- [ ] ¦",
+      "result": "- [ ] a\n\n- [ ] ¦"
+    },
+    {
+      "doc": "- [ ] a\n- [ ] b\n- [ ] ¦",
+      "result": "- [ ] a\n- [ ] b\n¦"
+    },
+    {
+      "doc": "    - [ ] nested¦",
+      "result": "    - [ ] nested\n    ¦"
+    },
+    {
+      "doc": "1. [ ] numbered¦",
+      "result": "1. [ ] numbered\n2. ¦"
+    },
+    {
+      "doc": "> quote¦",
+      "result": "> quote\n> ¦"
+    },
+    {
+      "doc": "> qu¦ote",
+      "result": "> qu\n> ¦ote"
+    },
+    {
+      "doc": "> ¦",
+      "result": ">\n> ¦"
+    },
+    {
+      "doc": ">¦",
+      "result": ">\n>¦"
+    },
+    {
+      "doc": "> a\n> ¦",
+      "result": "> a\n>\n> ¦"
+    },
+    {
+      "doc": "> a\n>\n> ¦",
+      "result": "> a\n\n¦"
+    },
+    {
+      "doc": "> a\n> b¦",
+      "result": "> a\n> b\n> ¦"
+    },
+    {
+      "doc": "> > deep¦",
+      "result": "> > deep\n> > ¦"
+    },
+    {
+      "doc": "> - item¦",
+      "result": "> - item\n> - ¦"
+    },
+    {
+      "doc": "> - a\n> - ¦",
+      "result": "> - a\n>\n> - ¦"
+    },
+    {
+      "doc": "> 1. one¦",
+      "result": "> 1. one\n> 2. ¦"
+    },
+    {
+      "doc": "- item\n  continued¦",
+      "result": "- item\n  continued\n  ¦"
+    },
+    {
+      "doc": "- item\nlazy¦",
+      "result": "- item\nlazy\n¦"
+    },
+    {
+      "doc": "- item\n\n  para¦",
+      "result": "- item\n\n  para\n  ¦"
+    },
+    {
+      "doc": "# heading¦",
+      "result": "# heading\n¦"
+    },
+    {
+      "doc": "```\ncode¦\n```",
+      "result": "```\ncode\n¦\n```"
+    },
+    {
+      "doc": "- a ¦ b",
+      "result": "- a\n- ¦ b"
+    },
+    {
+      "doc": "-  two spaces¦",
+      "result": "-  two spaces\n-  ¦"
+    },
+    {
+      "doc": "-     five spaces¦",
+      "result": "-     five spaces\n- ¦"
+    },
+    {
+      "doc": "- 日本語¦",
+      "result": "- 日本語\n- ¦"
+    },
+    {
+      "doc": "text\n- a¦",
+      "result": "text\n- a\n- ¦"
+    },
+    {
+      "doc": "- a\n- b\n\ntext¦",
+      "result": "- a\n- b\n\ntext\n¦"
+    },
+    {
+      "doc": "- ⟦a⟧",
+      "result": "- \n¦"
+    },
+    {
+      "doc": "- a⟦\n- b⟧",
+      "result": "- a\n¦"
+    }
+  ],
+  "backspace": [
+    {
+      "doc": "plain¦",
+      "result": "plai¦"
+    },
+    {
+      "doc": "pl¦ain",
+      "result": "p¦ain"
+    },
+    {
+      "doc": "¦plain",
+      "result": "¦plain"
+    },
+    {
+      "doc": "one\n¦two",
+      "result": "one¦two"
+    },
+    {
+      "doc": "- ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "- ¦item",
+      "result": "¦item"
+    },
+    {
+      "doc": "- a\n- ¦",
+      "result": "- a\n  ¦"
+    },
+    {
+      "doc": "- a\n- ¦b",
+      "result": "- a\n  ¦b"
+    },
+    {
+      "doc": "- a\n- b\n- ¦c",
+      "result": "- a\n- b\n  ¦c"
+    },
+    {
+      "doc": "-  ¦x",
+      "result": "- ¦x"
+    },
+    {
+      "doc": "- a\n-   ¦x",
+      "result": "- a\n- ¦x"
+    },
+    {
+      "doc": "- a\n    - ¦",
+      "result": "- a\n  ¦"
+    },
+    {
+      "doc": "- a\n    - b\n    - ¦",
+      "result": "- a\n    - b\n      ¦"
+    },
+    {
+      "doc": "- a\n    - ¦b",
+      "result": "- a\n  ¦b"
+    },
+    {
+      "doc": "    - ¦",
+      "result": "    -¦"
+    },
+    {
+      "doc": "- a\n  ¦",
+      "result": "- a\n¦"
+    },
+    {
+      "doc": "- a\n    ¦",
+      "result": "- a\n  ¦"
+    },
+    {
+      "doc": "- a\n- b\n  ¦",
+      "result": "- a\n- b\n¦"
+    },
+    {
+      "doc": "1. ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "1. one\n2. ¦",
+      "result": "1. one\n   ¦"
+    },
+    {
+      "doc": "1. one\n2. ¦two",
+      "result": "1. one\n   ¦two"
+    },
+    {
+      "doc": "12. ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "- [ ] ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "- [ ] ¦todo",
+      "result": "¦todo"
+    },
+    {
+      "doc": "- a\n- [ ] ¦",
+      "result": "- a\n      ¦"
+    },
+    {
+      "doc": "- [x] ¦done",
+      "result": "¦done"
+    },
+    {
+      "doc": "- [ ]¦",
+      "result": "- [ ¦"
+    },
+    {
+      "doc": "> ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "> ¦quote",
+      "result": "¦quote"
+    },
+    {
+      "doc": ">¦",
+      "result": "¦"
+    },
+    {
+      "doc": "> > ¦",
+      "result": "> ¦"
+    },
+    {
+      "doc": "> - ¦",
+      "result": "> ¦"
+    },
+    {
+      "doc": "> a\n> ¦",
+      "result": "> a\n¦"
+    },
+    {
+      "doc": "    ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "      ¦x",
+      "result": "    ¦x"
+    },
+    {
+      "doc": "  ¦",
+      "result": "¦"
+    },
+    {
+      "doc": "\t¦x",
+      "result": "¦x"
+    },
+    {
+      "doc": "- item¦",
+      "result": "- ite¦"
+    },
+    {
+      "doc": "- it¦em",
+      "result": "- i¦em"
+    },
+    {
+      "doc": "```\n¦\n```",
+      "result": "```¦\n```"
+    },
+    {
+      "doc": "# ¦",
+      "result": "#¦"
+    }
+  ],
+  "exitCodeBlock": [
+    {
+      "doc": "```\nco¦de\n```",
+      "result": "```\ncode\n```\n¦"
+    },
+    {
+      "doc": "```\nco¦de\n```\n",
+      "result": "```\ncode\n```\n¦"
+    },
+    {
+      "doc": "```\nco¦de\n```\nafter",
+      "result": "```\ncode\n```\n¦after"
+    },
+    {
+      "doc": "```js\n¦\n```\n\nafter",
+      "result": "```js\n\n```\n¦\nafter"
+    },
+    {
+      "doc": "```\na\nb¦\nc\n```\nafter",
+      "result": "```\na\nb\nc\n```\n¦after"
+    },
+    {
+      "doc": "plain¦",
+      "result": "plain¦"
+    },
+    {
+      "doc": "```\ncode\n```\nafter¦",
+      "result": "```\ncode\n```\nafter¦"
+    },
+    {
+      "doc": "```\nco¦de",
+      "result": "```\nco¦de"
+    },
+    {
+      "doc": "```¦\ncode\n```",
+      "result": "```\ncode\n```\n¦"
+    },
+    {
+      "doc": "```\ncode\n``¦`",
+      "result": "```\ncode\n``¦`"
+    },
+    {
+      "doc": "```\nco¦de\n```  \nafter",
+      "result": "```\ncode\n```  \n¦after"
+    },
+    {
+      "doc": "```\nco¦de\n````\nafter",
+      "result": "```\nco¦de\n````\nafter"
+    },
+    {
+      "doc": "~~~\nco¦de\n~~~\nafter",
+      "result": "~~~\nco¦de\n~~~\nafter"
+    },
+    {
+      "doc": "```\na¦\n```\nb\n```\nc\n```\nd",
+      "result": "```\na\n```\n¦b\n```\nc\n```\nd"
+    }
+  ],
+  "autoCloseFence": [
+    {
+      "doc": "```¦",
+      "result": "```¦\n```"
+    },
+    {
+      "doc": "```js¦",
+      "result": "```js¦"
+    },
+    {
+      "doc": "text\n```¦",
+      "result": "text\n```¦\n```"
+    },
+    {
+      "doc": "```¦\n```",
+      "result": "```¦\n```"
+    },
+    {
+      "doc": "```¦\ncode\n```",
+      "result": "```¦\n```\ncode\n```"
+    },
+    {
+      "doc": "```\ncode\n```¦",
+      "result": "```\ncode\n```¦"
+    },
+    {
+      "doc": "```\ncode\n```\n```¦",
+      "result": "```\ncode\n```\n```¦\n```"
+    },
+    {
+      "doc": "  ```¦",
+      "result": "  ```¦\n```"
+    },
+    {
+      "doc": "a ```¦",
+      "result": "a ```¦"
+    },
+    {
+      "doc": "```¦ x",
+      "result": "```¦ x"
+    },
+    {
+      "doc": "```¦  ",
+      "result": "```¦\n```  "
+    },
+    {
+      "doc": "``¦",
+      "result": "``¦"
+    },
+    {
+      "doc": "````¦",
+      "result": "````¦"
+    },
+    {
+      "doc": "~~~¦",
+      "result": "~~~¦"
+    },
+    {
+      "doc": "```\n```¦\n",
+      "result": "```\n```¦\n"
+    },
+    {
+      "doc": "⟦```⟧",
+      "result": "⟦```⟧"
+    },
+    {
+      "doc": "x\n\n```¦\n\ny",
+      "result": "x\n\n```¦\n```\n\ny"
+    }
+  ],
+  "hollowBullets": [
+    {
+      "doc": "- a\n    - b\n        - c\n            - d\n- e",
+      "result": [
+        1,
+        3
+      ]
+    },
+    {
+      "doc": "- a\n  - b\n    - c\n- d",
+      "result": [
+        1
+      ]
+    },
+    {
+      "doc": "1. a\n   - b\n      - c\n2. d\n   1. e\n      - f",
+      "result": [
+        1
+      ]
+    },
+    {
+      "doc": "- a\n\n  - b\n\ntext\n  - c",
+      "result": [
+        2
+      ]
+    },
+    {
+      "doc": "* a\n    + b\n- c\n    1. d\n        - e",
+      "result": [
+        1
+      ]
+    },
+    {
+      "doc": "- [ ] a\n    - [x] b\n        - [ ] c",
+      "result": [
+        1
+      ]
+    },
+    {
+      "doc": "text\n- a\n- b\n    - c\n    - d\n- e",
+      "result": [
+        3,
+        4
+      ]
+    },
+    {
+      "doc": "- a\n - b\n  - c\n   - d\n    - e",
+      "result": []
+    },
+    {
+      "doc": "> - a\n>   - b",
+      "result": [
+        1
+      ]
+    },
+    {
+      "doc": "- a\nlazy\n  - b",
+      "result": [
+        2
+      ]
+    },
+    {
+      "doc": "    - indented code, not a list\n- a\n        - too deep to nest: text",
+      "result": []
+    }
+  ],
+  "listPrefix": [
+    {
+      "line": "- item",
+      "length": 2,
+      "isListLine": true
+    },
+    {
+      "line": "  - nested",
+      "length": 4,
+      "isListLine": true
+    },
+    {
+      "line": "  - [ ] task",
+      "length": 8,
+      "isListLine": true
+    },
+    {
+      "line": "1. ordered",
+      "length": 3,
+      "isListLine": true
+    },
+    {
+      "line": "12) x",
+      "length": 4,
+      "isListLine": true
+    },
+    {
+      "line": "- ",
+      "length": 0,
+      "isListLine": true
+    },
+    {
+      "line": "-",
+      "length": 0,
+      "isListLine": true
+    },
+    {
+      "line": "plain",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "- [ ]",
+      "length": 2,
+      "isListLine": true
+    },
+    {
+      "line": "- [x]  done",
+      "length": 7,
+      "isListLine": true
+    },
+    {
+      "line": "\t* tab",
+      "length": 3,
+      "isListLine": true
+    },
+    {
+      "line": "-  two spaces",
+      "length": 3,
+      "isListLine": true
+    },
+    {
+      "line": "1234567890. x",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "123456789. x",
+      "length": 11,
+      "isListLine": true
+    },
+    {
+      "line": "+ plus",
+      "length": 2,
+      "isListLine": true
+    },
+    {
+      "line": "* [X] big",
+      "length": 6,
+      "isListLine": true
+    },
+    {
+      "line": "- [y] not a box",
+      "length": 2,
+      "isListLine": true
+    },
+    {
+      "line": "  ",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "-5",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "---",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "- - x",
+      "length": 2,
+      "isListLine": true
+    },
+    {
+      "line": "1.x",
+      "length": 0,
+      "isListLine": false
+    },
+    {
+      "line": "1. ",
+      "length": 0,
+      "isListLine": true
+    },
+    {
+      "line": "    - deep item text",
+      "length": 6,
+      "isListLine": true
+    },
+    {
+      "line": "- [ ] ",
+      "length": 0,
+      "isListLine": true
+    },
+    {
+      "line": "- [ ]x",
+      "length": 2,
+      "isListLine": true
+    }
+  ]
+}

@@ -68,6 +68,15 @@ impl ListStack {
         usize::from(self.len)
     }
 
+    /// The column where the text of the item at `level` (0 for the outermost) starts.
+    pub fn col(self, level: usize) -> Option<usize> {
+        (level < self.depth()).then(|| usize::from(self.cols[level]))
+    }
+
+    fn innermost(self) -> usize {
+        self.depth().checked_sub(1).and_then(|level| self.col(level)).unwrap_or(0)
+    }
+
     /// Closes every item whose text starts right of `indent`.
     fn close_to(&mut self, indent: usize) {
         while self.len > 0 && indent < usize::from(self.cols[usize::from(self.len) - 1]) {
@@ -91,6 +100,8 @@ impl ListStack {
 pub struct Carry {
     pub fence: Fence,
     pub lists: ListStack,
+    /// The same, for the lists inside the quote the line belongs to (empty outside a quote).
+    pub quoted: ListStack,
     /// A `%%` comment is still open at the line break.
     pub comment: bool,
     /// The line was blank, so a paragraph after it starts afresh instead of continuing an item.
@@ -103,7 +114,8 @@ pub struct LineRecord {
     pub kind: LineKind,
     /// The state after this line.
     pub carry: Carry,
-    /// For a list item: how many lists it sits in (1 for a top-level item). 0 otherwise.
+    /// For a list item: how many lists it sits in (1 for a top-level item). For a quote: the
+    /// same for a list item inside it. 0 otherwise.
     pub depth: u8,
     /// Whitespace-separated words on the line; the status bar's count is their sum.
     pub words: u32,
@@ -184,6 +196,25 @@ fn is_embed(rest: &str) -> bool {
     false
 }
 
+/// Bytes of a quote's markers at the start of `rest`: each `>` with the space after it.
+pub(crate) fn quote_prefix(rest: &str) -> usize {
+    let bytes = rest.as_bytes();
+    let mut at = 0;
+    let mut end = 0;
+    while bytes.get(at) == Some(&b'>') {
+        at += 1;
+        if bytes.get(at) == Some(&b' ') {
+            at += 1;
+        }
+        end = at;
+        let gap = bytes[at..].iter().take(3).take_while(|&&b| b == b' ').count();
+        if bytes.get(at + gap) == Some(&b'>') {
+            at += gap;
+        }
+    }
+    end
+}
+
 /// The column an item's text starts at, given the marker's indent and the text from the marker on.
 fn content_col(indent: usize, rest: &str) -> usize {
     let marker = rest.bytes().take_while(|b| !matches!(b, b' ' | b'\t')).count();
@@ -205,7 +236,7 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
                     && len >= before.fence.len as usize
                     && rest[len..].trim().is_empty()
             });
-        let carry = Carry { blank: false, ..before };
+        let carry = Carry { blank: false, quoted: ListStack::default(), ..before };
         return if closes {
             record(LineKind::FenceClose, Carry { fence: Fence::NONE, ..carry })
         } else {
@@ -213,12 +244,12 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
         };
     }
     if rest.is_empty() {
-        return record(LineKind::Blank, Carry { blank: true, ..before });
+        return record(LineKind::Blank, Carry { blank: true, quoted: ListStack::default(), ..before });
     }
     // An odd number of `%%` on the line opens a comment or closes the open one.
     let comment = before.comment ^ (text.matches("%%").count() % 2 == 1);
     let mut lists = before.lists;
-    let carry = |lists| Carry { fence: Fence::NONE, lists, comment, blank: false };
+    let carry = |lists| Carry { fence: Fence::NONE, lists, quoted: ListStack::default(), comment, blank: false };
     if indent <= 3
         && let Some((marker, len)) = fence_run(rest)
         && (marker != b'`' || !rest[len..].contains('`'))
@@ -235,7 +266,21 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
         } else if is_rule(rest) {
             Some(LineKind::Rule)
         } else if rest.starts_with('>') {
-            Some(LineKind::Quote)
+            // What the quote holds is scanned for list items the same way, with a list stack
+            // that lives as long as the quote does.
+            lists.close_to(indent);
+            let content = &rest[quote_prefix(rest)..];
+            let (inner_indent, inner) = split_indent(content);
+            let mut quoted = before.quoted;
+            let mut depth = 0;
+            let mut nearest = quoted;
+            nearest.close_to(inner_indent);
+            if inner_indent < nearest.innermost() + 4 && after_list_marker(inner).is_some() {
+                quoted = nearest;
+                quoted.open(content_col(inner_indent, inner));
+                depth = quoted.depth() as u8;
+            }
+            return LineRecord { kind: LineKind::Quote, carry: Carry { quoted, ..carry(lists) }, depth, words };
         } else {
             None
         };
@@ -244,7 +289,13 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
             return record(kind, carry(lists));
         }
     }
-    if let Some((ordered, body)) = after_list_marker(rest) {
+    // Four columns or more past where a block may start is indented code or more of the
+    // paragraph above, never a list item.
+    let mut enclosing = before.lists;
+    enclosing.close_to(indent);
+    if indent < enclosing.innermost() + 4
+        && let Some((ordered, body)) = after_list_marker(rest)
+    {
         lists.close_to(indent);
         lists.open(content_col(indent, rest));
         let depth = lists.depth() as u8;
@@ -367,7 +418,18 @@ mod tests {
         assert_eq!(depths("- a\n\n  - b\n\ntext\n  - c"), [1, 0, 2, 0, 0, 1]);
         // Text straight after an item continues it, so the next nested item is still nested.
         assert_eq!(depths("- a\nlazy\n  - b"), [1, 0, 2]);
+        // Indented four or more past the enclosing block is not an item at all.
+        assert_eq!(depths("    - code\n- a\n      - text\n    - b"), [0, 1, 0, 2]);
         assert_eq!(depths("- a\n# heading\n  - b"), [1, 0, 1]);
+    }
+
+    #[test]
+    fn lists_inside_a_quote_nest_on_their_own_stack() {
+        let depths = |doc: &str| records(doc).into_iter().map(|record| record.depth).collect::<Vec<_>>();
+        assert_eq!(depths("> - a\n>   - b\n> - c\n> text\n- d"), [1, 2, 1, 0, 1]);
+        // The quote ending ends its lists; the list around the quote is untouched by it.
+        assert_eq!(depths("> - a\n\n>   - b"), [1, 0, 1]);
+        assert_eq!(depths("- a\n  - b\n> - q\n  - c"), [1, 2, 1, 1]);
     }
 
     #[test]

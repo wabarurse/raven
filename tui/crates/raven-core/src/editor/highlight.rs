@@ -102,14 +102,20 @@ mod tests {
     #[test]
     fn the_state_carries_a_block_comment_across_lines() {
         let mut state = start("rs").expect("rs is rust");
-        line(&mut state, "let a = 1;");
+        let code = "let still = \"comment\";";
+        assert!(line(&mut state.clone(), code).len() > 1);
         let before = state.clone();
         line(&mut state, "/* open");
         assert_ne!(state, before);
-        let inside = line(&mut state, "let still = comment;");
+        let inside = line(&mut state, code);
         assert_eq!(inside.len(), 1, "one comment colour: {inside:?}");
         line(&mut state, "*/");
-        assert_eq!(state, before);
+        assert!(line(&mut state, code).len() > 1);
+        // A line that leaves the highlighter where it was compares equal: the editor relies on
+        // this to keep the lines below an edit.
+        let settled = state.clone();
+        line(&mut state, code);
+        assert_eq!(state, settled);
     }
 
     #[test]

@@ -548,4 +548,6 @@ pub fn normalize_newlines(text: &str) -> String {
 }
 
 #[cfg(test)]
+mod golden;
+#[cfg(test)]
 mod tests;

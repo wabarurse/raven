@@ -26,6 +26,8 @@ struct Ctx {
     /// Where the markup starts and ends, in chars of its line.
     from: usize,
     to: usize,
+    /// Blanks between `from` and the marker: a nested item starts where its parent's text does.
+    space_before: String,
     space_after: String,
     /// `>`, `-` (or `- [ ]`), or the delimiter after a number.
     mark: String,
@@ -37,7 +39,7 @@ struct Ctx {
 impl Ctx {
     /// The markup as blanks: `>` kept for a quote, spaces for a list marker.
     fn blank(&self, max_width: Option<usize>, trailing: bool) -> String {
-        let mut result = String::from(if self.kind == CtxKind::Quote { ">" } else { "" });
+        let mut result = format!("{}{}", self.space_before, if self.kind == CtxKind::Quote { ">" } else { "" });
         match max_width {
             Some(width) => {
                 while result.chars().count() < width {
@@ -61,7 +63,7 @@ impl Ctx {
     /// The markup of the next item: the number goes up by `add` in a numbered list.
     fn marker(&self, add: u64) -> String {
         let number = if self.kind == CtxKind::Ordered { (self.number + add).to_string() } else { String::new() };
-        format!("{number}{}{}", self.mark, self.space_after)
+        format!("{}{number}{}{}", self.space_before, self.mark, self.space_after)
     }
 }
 
@@ -70,8 +72,11 @@ fn column(chars: &[char], to: usize) -> usize {
     chars[..to.min(chars.len())].iter().fold(0, |col, c| if *c == '\t' { col + 4 - col % 4 } else { col + 1 })
 }
 
-/// The list item whose marker starts at char `at` of `chars`, if one does.
-fn list_ctx(chars: &[char], at: usize, item: Option<usize>) -> Option<Ctx> {
+/// The list item whose marker is at char `at` of `chars`, if one is. The item itself starts at
+/// `from`, with blanks up to the marker.
+fn list_ctx(chars: &[char], from: usize, at: usize, item: Option<usize>) -> Option<Ctx> {
+    let from = from.min(at);
+    let space_before = " ".repeat(at - from);
     let spaces = |from: usize| chars[from.min(chars.len())..].iter().take_while(|c| **c == ' ').count();
     match chars.get(at)? {
         '-' | '+' | '*' => {
@@ -98,7 +103,16 @@ fn list_ctx(chars: &[char], at: usize, item: Option<usize>) -> Option<Ctx> {
                 after -= 4;
                 len -= 4;
             }
-            Some(Ctx { kind: CtxKind::Bullet, from: at, to: at + len, space_after: " ".repeat(after), mark, item, number: 0 })
+            Some(Ctx {
+                kind: CtxKind::Bullet,
+                from,
+                to: at + len,
+                space_before,
+                space_after: " ".repeat(after),
+                mark,
+                item,
+                number: 0,
+            })
         }
         c if c.is_ascii_digit() => {
             // `\d+([.)])( *)`
@@ -113,8 +127,9 @@ fn list_ctx(chars: &[char], at: usize, item: Option<usize>) -> Option<Ctx> {
             let number = chars[at..at + digits].iter().collect::<String>().parse().ok()?;
             Some(Ctx {
                 kind: CtxKind::Ordered,
-                from: at,
+                from,
                 to: at + len,
+                space_before,
                 space_after: " ".repeat(after),
                 mark: delimiter.to_string(),
                 item,
@@ -130,17 +145,51 @@ impl Editor {
         self.line_text(line).chars().collect()
     }
 
-    /// The items of the list that the item on `line` belongs to, in order, and its place in them.
-    fn list_items(&self, line: usize) -> (Vec<usize>, usize) {
+    /// The column of a list marker inside a quote: after the `>`s and the blanks behind them.
+    fn quoted_marker(chars: &[char]) -> Option<usize> {
+        let mut at = chars.iter().take_while(|c| **c == ' ').count();
+        if chars.get(at) != Some(&'>') {
+            return None;
+        }
+        while chars.get(at) == Some(&'>') {
+            at += 1 + usize::from(chars.get(at + 1) == Some(&' '));
+            let gap = chars[at.min(chars.len())..].iter().take(3).take_while(|c| **c == ' ').count();
+            if chars.get(at + gap) == Some(&'>') {
+                at += gap;
+            }
+        }
+        let at = at + chars[at.min(chars.len())..].iter().take_while(|c| **c == ' ').count();
+        list_ctx(chars, at, at, None).map(|_| at)
+    }
+
+    /// The items of the list that the item on `line` belongs to, in order — each with the column
+    /// of its marker — and the place of `line` among them.
+    fn list_items(&self, line: usize) -> (Vec<(usize, usize)>, usize) {
+        // A different bullet character or number delimiter starts another list.
+        let class = |chars: &[char], at: usize| list_ctx(chars, at, at, None).and_then(|ctx| ctx.mark.chars().next());
+        let chars = self.line_chars(line);
+        if self.lines[line].kind == LineKind::Quote {
+            // The scanner does not look inside quotes: neighbours with the same marker column count.
+            let Some(col) = Self::quoted_marker(&chars) else { return (vec![(line, 0)], 0) };
+            let own = class(&chars, col);
+            let sibling = |at: usize| {
+                let chars = self.line_chars(at);
+                self.lines[at].kind == LineKind::Quote
+                    && Self::quoted_marker(&chars) == Some(col)
+                    && class(&chars, col) == own
+            };
+            let first = (0..line).rev().take_while(|&at| sibling(at)).last().unwrap_or(line);
+            let last = (line + 1..self.lines.len()).take_while(|&at| sibling(at)).last().unwrap_or(line);
+            return ((first..=last).map(|at| (at, col)).collect(), line - first);
+        }
         let depth = self.lines[line].depth;
-        let class = |editor: &Self, at: usize| -> Option<char> {
-            // A different bullet character or number delimiter starts another list.
-            let chars = editor.line_chars(at);
-            let start = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-            list_ctx(&chars, start, None).and_then(|ctx| ctx.mark.chars().next())
+        let marker = |at: usize| -> (usize, Option<char>) {
+            let chars = self.line_chars(at);
+            let col = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+            (col, class(&chars, col))
         };
-        let own = class(self, line);
-        let mut items = vec![line];
+        let (own_col, own) = marker(line);
+        let mut items = vec![(line, own_col)];
         let mut at = line;
         while at > 0 {
             at -= 1;
@@ -149,10 +198,11 @@ impl Editor {
                 break;
             }
             if record.depth == depth {
-                if class(self, at) != own {
+                let (col, class) = marker(at);
+                if class != own {
                     break;
                 }
-                items.push(at);
+                items.push((at, col));
             }
         }
         items.reverse();
@@ -163,10 +213,11 @@ impl Editor {
                 break;
             }
             if record.depth == depth {
-                if class(self, at) != own {
+                let (col, class) = marker(at);
+                if class != own {
                     break;
                 }
-                items.push(at);
+                items.push((at, col));
             }
         }
         (items, index)
@@ -193,12 +244,16 @@ impl Editor {
                         break;
                     }
                 }
-                for parent in parents.into_iter().rev() {
+                // A nested item starts where the text of the item around it starts.
+                let lists = self.lines[line].carry.lists;
+                for (level, parent) in parents.into_iter().rev().enumerate() {
                     let text = self.line_chars(parent);
-                    let start = text.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-                    contexts.extend(list_ctx(&text, start, Some(parent)));
+                    let marker = text.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+                    let from = level.checked_sub(1).and_then(|outer| lists.col(outer)).unwrap_or(marker);
+                    contexts.extend(list_ctx(&text, from, marker, Some(parent)));
                 }
-                contexts.extend(list_ctx(&chars, indent, Some(line)));
+                let from = contexts.len().checked_sub(1).and_then(|outer| lists.col(outer)).unwrap_or(indent);
+                contexts.extend(list_ctx(&chars, from, indent, Some(line)));
             }
             LineKind::Quote => {
                 let mut at = indent;
@@ -208,6 +263,7 @@ impl Editor {
                         kind: CtxKind::Quote,
                         from: at,
                         to: at + 1 + space,
+                        space_before: String::new(),
                         space_after: " ".repeat(space),
                         mark: ">".to_owned(),
                         item: None,
@@ -219,9 +275,9 @@ impl Editor {
                         at += gap;
                     }
                 }
-                // A list inside the quote: its marker is on this line, its siblings are not known.
+                // A list inside the quote.
                 let start = at + chars[at.min(chars.len())..].iter().take_while(|c| **c == ' ').count();
-                contexts.extend(list_ctx(&chars, start, None));
+                contexts.extend(list_ctx(&chars, start, start, Some(line)));
             }
             _ => {}
         }
@@ -232,16 +288,17 @@ impl Editor {
     fn renumber(&self, item: usize, offset: i64, changes: &mut Changes) {
         let (items, index) = self.list_items(item);
         let mut previous: Option<u64> = None;
-        for &line in &items[index..] {
+        for &(line, col) in &items[index..] {
             let chars = self.line_chars(line);
-            let indent = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-            let digits = chars[indent..].iter().take_while(|c| c.is_ascii_digit()).count();
-            let Ok(number) = chars[indent..indent + digits].iter().collect::<String>().parse::<u64>() else { return };
+            let digits = chars[col.min(chars.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
+            let Ok(number) = chars[col.min(chars.len())..col + digits].iter().collect::<String>().parse::<u64>() else {
+                return;
+            };
             if let Some(previous) = previous {
                 if number != previous + 1 {
                     return;
                 }
-                let start = self.line_start(line) + indent;
+                let start = self.line_start(line) + col;
                 changes.push(start, start + digits, (previous as i64 + 2 + offset).to_string());
             }
             previous = Some(number);
@@ -251,7 +308,9 @@ impl Editor {
     /// Whether the list `item` is in has a blank line between its first two items.
     fn is_loose(&self, item: usize) -> bool {
         let (items, _) = self.list_items(item);
-        items.get(1).is_some_and(|&second| second > 0 && self.lines[second - 1].kind == LineKind::Blank)
+        items.get(1).is_some_and(|&(second, _)| {
+            second > 0 && self.line_text(second - 1).chars().all(|c| c.is_whitespace() || c == '>')
+        })
     }
 
     /// `insertNewlineContinueMarkup`. Returns false when the caret is not in list or quote
@@ -309,13 +368,6 @@ impl Editor {
                 changes.push(line_from, line_from, format!("{insert}\n"));
                 self.change(changes, Selection::caret(caret), now);
             }
-            return true;
-        }
-        // An empty item of a list inside a quote, or anything else with no item line: one level out.
-        if inner.kind != CtxKind::Quote && inner.item.is_none() && empty_line {
-            let delete_to = line_from + outer.as_ref().map_or(0, |next| next.to);
-            changes.push(delete_to, pos, "");
-            self.change(changes, Selection::caret(delete_to), now);
             return true;
         }
         // Two empty quoted lines in a row end the quote.
@@ -392,7 +444,8 @@ impl Editor {
             if let Some(item) = item {
                 let text = self.line_chars(item);
                 let start = text.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-                contexts.extend(list_ctx(&text, start, Some(item)));
+                let from = open.checked_sub(2).and_then(|outer| self.lines[item].carry.lists.col(outer)).unwrap_or(start);
+                contexts.extend(list_ctx(&text, from, start, Some(item)));
             }
         }
         let Some(inner) = contexts.last() else { return false };

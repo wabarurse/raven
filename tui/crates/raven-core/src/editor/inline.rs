@@ -141,28 +141,26 @@ pub fn list_prefix_len(text: &str) -> usize {
 
 /// Chars of a quote's `>` markers and the space after them: what its wrapped rows align after.
 pub fn quote_prefix_len(text: &str) -> usize {
-    let bytes = text.as_bytes();
-    let mut at = bytes.iter().take(3).take_while(|&&b| b == b' ').count();
-    let mut end = 0;
-    while bytes.get(at) == Some(&b'>') {
-        at += 1;
-        if bytes.get(at) == Some(&b' ') {
-            at += 1;
-        }
-        end = at;
-        let gap = bytes[at..].iter().take(3).take_while(|&&b| b == b' ').count();
-        if bytes.get(at + gap) == Some(&b'>') {
-            at += gap;
-        }
+    let indent = text.bytes().take(3).take_while(|&b| b == b' ').count();
+    let quote = super::scan::quote_prefix(&text[indent..]);
+    if quote == 0 {
+        return 0;
     }
-    if end < bytes.len() { end } else { 0 }
+    // A list item inside the quote hangs under its own text.
+    let end = indent + quote;
+    let end = end + list_prefix_len(&text[end..]);
+    if end < text.len() { end } else { 0 }
 }
 
-/// The chars of a task item's `[ ]` or `[x]`, when the line is one.
+/// The chars of a task item's `[ ]` or `[x]`, when the line is one — also inside a quote.
 pub fn checkbox_range(text: &str) -> Option<(usize, usize)> {
     let bytes = text.as_bytes();
     let blanks = |from: usize| bytes[from..].iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
     let mut at = blanks(0);
+    if bytes.get(at) == Some(&b'>') {
+        at += super::scan::quote_prefix(&text[at..]);
+        at += blanks(at);
+    }
     match bytes.get(at)? {
         b'-' | b'+' | b'*' => at += 1,
         b'0'..=b'9' => {
@@ -300,23 +298,7 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
             canvas.mark(indent, content);
         }
         LineKind::ListItem { .. } | LineKind::Task { .. } => {
-            let marker_end = indent + chars[indent..].iter().take_while(|c| !matches!(c, ' ' | '\t')).count();
-            if marker_end == indent + 1 && matches!(chars[indent], '-' | '*' | '+') {
-                // Solid at depth 1, hollow at 2, solid at 3 … (`lists.length % 2` in the desktop).
-                let hollow = depth.is_multiple_of(2) && depth > 0;
-                canvas.glyph(indent, marker_end, Glyph::Bullet { hollow }, Face::LIST_MARK);
-            } else {
-                canvas.add(indent, marker_end, Face::LIST_MARK);
-            }
-            content = marker_end + chars[marker_end..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-            if let LineKind::Task { checked, .. } = kind {
-                let end = (content + 3).min(len);
-                canvas.glyph(content, end, Glyph::Checkbox { checked }, Face::CHECKBOX);
-                content = end;
-                if checked {
-                    canvas.add(end, len, Face::DONE);
-                }
-            }
+            content = list_markup(&chars, indent, depth, &mut canvas);
         }
         LineKind::Quote => {
             let mut at = indent;
@@ -334,6 +316,11 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
                 }
             }
             canvas.add(0, len, Face::QUOTE);
+            // A list item inside the quote (the scanner says so with a depth).
+            if depth > 0 {
+                let marker = content + chars[content..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+                content = list_markup(&chars, marker, depth, &mut canvas);
+            }
         }
         LineKind::Rule => {
             canvas.glyph(indent, len, Glyph::Rule, Face::RULE);
@@ -358,6 +345,36 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
         comments(&chars, in_comment, &mut canvas);
     }
     canvas.spans()
+}
+
+/// The markup of a list item whose marker is at char `at`: the bullet (or number), and the box
+/// of a task. Returns where the item's text starts.
+fn list_markup(chars: &[char], at: usize, depth: u8, canvas: &mut Canvas) -> usize {
+    let len = chars.len();
+    let marker_end = at + chars[at..].iter().take_while(|c| !matches!(c, ' ' | '\t')).count();
+    if marker_end == at + 1 && matches!(chars[at], '-' | '*' | '+') {
+        // Solid at depth 1, hollow at 2, solid at 3 … (`lists.length % 2` in the desktop).
+        let hollow = depth.is_multiple_of(2) && depth > 0;
+        canvas.glyph(at, marker_end, Glyph::Bullet { hollow }, Face::LIST_MARK);
+    } else {
+        canvas.add(at, marker_end, Face::LIST_MARK);
+    }
+    let mut content = marker_end + chars[marker_end..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+    let boxed = content > marker_end
+        && content + 3 <= len
+        && chars[content] == '['
+        && matches!(chars[content + 1], ' ' | 'x' | 'X')
+        && chars[content + 2] == ']'
+        && matches!(chars.get(content + 3), None | Some(' ' | '\t'));
+    if boxed {
+        let checked = chars[content + 1] != ' ';
+        canvas.glyph(content, content + 3, Glyph::Checkbox { checked }, Face::CHECKBOX);
+        content += 3;
+        if checked {
+            canvas.add(content, len, Face::DONE);
+        }
+    }
+    content
 }
 
 /// The inline markup of `rest`, which starts at char `base` of the line.
@@ -640,6 +657,7 @@ mod tests {
         assert!(face_of("- [x] done", LineKind::Task { indent: 0, checked: true }, "done").has(Face::DONE));
         assert_eq!(rendered("> quoted **text**", LineKind::Quote), "▎ quoted text");
         assert_eq!(rendered("> > nested", LineKind::Quote), "▎ ▎ nested");
+        assert_eq!(rendered("> - [x] in a quote", LineKind::Quote), "▎ • ☑ in a quote");
         assert_eq!(rendered("---", LineKind::Rule), "─");
         assert_eq!(rendered("```rust", LineKind::FenceOpen), "");
         assert_eq!(rendered("# not *parsed*", LineKind::FenceBody), "# not *parsed*");
@@ -705,6 +723,8 @@ mod tests {
         assert_eq!(quote_prefix_len("> > deep"), 4);
         assert_eq!(quote_prefix_len(">"), 0);
         assert_eq!(quote_prefix_len("plain"), 0);
+        assert_eq!(quote_prefix_len("> - [ ] task"), 8);
+        assert_eq!(checkbox_range("> - [x] task"), Some((4, 7)));
         assert_eq!(checkbox_range("- [ ] a"), Some((2, 5)));
         assert_eq!(checkbox_range("  1. [x]"), Some((5, 8)));
         assert_eq!(checkbox_range("- [ ]a"), None);
