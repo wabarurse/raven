@@ -589,3 +589,72 @@ fn a_server_off_loopback_is_refused_before_a_socket_opens() {
     assert_eq!(count_pending(&store).expect("counts"), 1);
     assert_eq!(status.status(), Status::Error);
 }
+
+// ---------------------------------------------------------------------------------------
+// the sync review's follow-ups: a first sync, and a device pointed at another server
+// ---------------------------------------------------------------------------------------
+
+/// Five notes, one trashed note and one attachment, all named after `prefix`.
+fn populate(api: &FakeApi, prefix: &str) {
+    for i in 0..5 {
+        api.seed(remote_note(
+            &format!("{prefix}-{i}"),
+            &format!("{prefix} {i}"),
+            &format!("body {i}"),
+            PULLED,
+        ));
+    }
+    let mut gone = remote_note(&format!("{prefix}-gone"), &format!("{prefix} gone"), "trashed", PULLED);
+    gone["isDeleted"] = json!(true);
+    api.seed(gone);
+    api.seed_file(&format!("{prefix}-file"), "a.png", "image/png", b"\x89PNG bytes", PULLED);
+}
+
+/// Every note the server holds, as it would have to be restored.
+fn held(api: &FakeApi) -> Vec<Value> {
+    let mut notes: Vec<Value> = api.notes().into_iter().map(|note| note.wire).collect();
+    notes.sort_by_key(|note| note["id"].as_str().unwrap_or_default().to_owned());
+    notes
+}
+
+/// The requests that could change something on the server.
+fn writes(api: &FakeApi) -> Vec<String> {
+    api.calls()
+        .into_iter()
+        .filter(|call| call.method != "GET")
+        .map(|call| format!("{} {}", call.method, call.url))
+        .collect()
+}
+
+#[test]
+fn the_first_sync_of_an_empty_device_pulls_everything_and_writes_nothing() {
+    let api = FakeApi::start();
+    populate(&api, "srv");
+    let (before, revision) = (held(&api), api.revision());
+
+    let mut device = Device::new(&api);
+    for _ in 0..3 {
+        device.sync_now().expect("syncs");
+    }
+
+    assert_eq!(writes(&api), [] as [&str; 0], "an empty device sent a push, an upload or a delete");
+    assert_eq!(held(&api), before, "a note on the server changed");
+    assert_eq!(api.revision(), revision, "the server's revision moved");
+    assert_eq!(device.titles(), ["srv 0", "srv 1", "srv 2", "srv 3", "srv 4"]);
+    for i in 0..5 {
+        assert_eq!(device.content(&format!("srv-{i}")), Some(format!("body {i}")));
+    }
+    assert_eq!(
+        device
+            .number("SELECT COUNT(*) FROM notes WHERE is_deleted = 1 AND dirty = 0 AND id = ?1", "srv-gone"),
+        1,
+        "the trashed note arrives as a clean tombstone"
+    );
+    assert_eq!(device.number("SELECT storage_cached FROM files WHERE id = ?1", "srv-file"), 1);
+    assert_eq!(device.pending(), 0);
+    assert_eq!(device.cursor(), Some(revision.to_string()));
+    // Once caught up, the device asks only for what is newer.
+    let pulls: Vec<String> = api.calls().into_iter().filter(is_pull).map(|call| call.url).collect();
+    assert!(pulls[0].ends_with("/api/sync/pull?cursor=0"), "{pulls:?}");
+    assert!(pulls[2].ends_with(&format!("/api/sync/pull?cursor={revision}")), "{pulls:?}");
+}
