@@ -238,8 +238,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     // The graph thread (phase 7): builds and lays out the graph; asleep unless the tab moves.
     let (graph_tx, graph_rx) = unbounded::<GraphRequest>();
     graph_worker::spawn(graph_rx, events_tx.clone());
-    let opener =
-        crate::browser::Opener::choose(std::env::var_os(crate::browser::LOG_ENV), net.test_api_url.is_some());
+    // A run that may only reach this machine (every test) never starts a browser.
+    let confined = net.test_api_url.is_some() || net.policy == Policy::LoopbackOnly;
+    let opener = crate::browser::Opener::choose(std::env::var_os(crate::browser::LOG_ENV), confined);
 
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;

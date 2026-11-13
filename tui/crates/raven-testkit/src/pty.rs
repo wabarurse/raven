@@ -123,6 +123,69 @@ impl Session {
         shared.parser.screen().contents()
     }
 
+    /// The screen as a self-contained HTML page — every cell with its colours — for evidence a
+    /// person can look at (a browser turns it into a picture).
+    pub fn html(&self) -> String {
+        let shared = self.shared.lock().expect("pty state lock");
+        let screen = shared.parser.screen();
+        let (rows, cols) = screen.size();
+        let css = |color: vt100::Color, fallback: &str| match color {
+            vt100::Color::Default => fallback.to_owned(),
+            vt100::Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+            vt100::Color::Idx(index) => {
+                // The 6×6×6 cube and the greys; the first 16 are left to the page's defaults.
+                const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+                match index {
+                    16..=231 => {
+                        let n = index - 16;
+                        let (r, g, b) = (
+                            STEPS[usize::from(n / 36)],
+                            STEPS[usize::from(n / 6 % 6)],
+                            STEPS[usize::from(n % 6)],
+                        );
+                        format!("#{r:02x}{g:02x}{b:02x}")
+                    }
+                    232..=255 => {
+                        let v = 8 + 10 * (index - 232);
+                        format!("#{v:02x}{v:02x}{v:02x}")
+                    }
+                    _ => fallback.to_owned(),
+                }
+            }
+        };
+        let mut out = String::from(
+            "<!doctype html><meta charset=\"utf-8\"><body style=\"margin:0;background:#1e1e1e\">\
+             <pre style=\"margin:12px;font:14px/1.25 Menlo,'SF Mono',monospace;color:#dadada\">",
+        );
+        for row in 0..rows.get() {
+            for col in 0..cols.get() {
+                let Some(cell) = screen.cell(row, col) else { continue };
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let (mut fg, mut bg) = (css(cell.fgcolor(), "#dadada"), css(cell.bgcolor(), "#1e1e1e"));
+                if cell.inverse() {
+                    std::mem::swap(&mut fg, &mut bg);
+                }
+                let weight = if cell.bold() { ";font-weight:bold" } else { "" };
+                let line = if cell.underline() { ";text-decoration:underline" } else { "" };
+                let text = match cell.contents() {
+                    "" => " ",
+                    "<" => "&lt;",
+                    ">" => "&gt;",
+                    "&" => "&amp;",
+                    other => other,
+                };
+                out.push_str(&format!(
+                    "<span style=\"color:{fg};background:{bg}{weight}{line}\">{text}</span>"
+                ));
+            }
+            out.push('\n');
+        }
+        out.push_str("</pre></body>\n");
+        out
+    }
+
     pub fn modes(&self) -> Modes {
         let shared = self.shared.lock().expect("pty state lock");
         let screen = shared.parser.screen();

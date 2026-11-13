@@ -1,6 +1,7 @@
 //! Opening an address in the system's browser (G16: the read-only web graph).
 //!
-//! A run pinned to a test server never starts a browser: with `RAVEN_TUI_OPEN_LOG` set the
+//! A run confined to this machine (pinned to a test server, or under the loopback guard — every
+//! test) never starts a browser: with `RAVEN_TUI_OPEN_LOG` set the
 //! address is appended to that file instead (the pty suite reads it), otherwise it is dropped.
 
 use std::ffi::OsString;
@@ -22,11 +23,11 @@ pub enum Opener {
 }
 
 impl Opener {
-    /// `log` is `RAVEN_TUI_OPEN_LOG`; `pinned` says the run is pinned to a test server.
-    pub fn choose(log: Option<OsString>, pinned: bool) -> Self {
+    /// `log` is `RAVEN_TUI_OPEN_LOG`; `confined` says the run may only reach this machine.
+    pub fn choose(log: Option<OsString>, confined: bool) -> Self {
         match log {
             Some(path) if !path.is_empty() => Self::Log(path.into()),
-            _ if pinned => Self::Off,
+            _ if confined => Self::Off,
             _ => Self::System,
         }
     }
