@@ -11,6 +11,7 @@ import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/lo
 import { dateGroups } from './dateGroups'
 import { editor } from './editor'
 import { shareLinks } from './shareLinks'
+import { appLinks } from './appLinks'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -90,6 +91,7 @@ async function main(): Promise<void> {
   write('dateGroups', dateGroups(cases('dateGroups')))
   write('workspace', workspace(cases('workspace')))
   write('graph', graph(cases('graph')))
+  write('appLinks', appLinks(cases('appLinks')))
   write('shareLinks', await shareLinks(cases('shareLinks')))
 }
 

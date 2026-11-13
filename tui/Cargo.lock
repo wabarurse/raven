@@ -1972,6 +1972,7 @@ dependencies = [
  "two-face",
  "unicode-segmentation",
  "unicode-width",
+ "url",
 ]
 
 [[package]]

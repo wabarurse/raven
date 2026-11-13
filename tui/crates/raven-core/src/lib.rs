@@ -2,6 +2,7 @@
 //! follow ("platform-agnostic, no framework imports"), enforced here by the crate boundary:
 //! nothing in this crate can reach a socket, a file or the screen.
 
+pub mod app_links;
 pub mod date_groups;
 pub mod editor;
 pub mod graph;
