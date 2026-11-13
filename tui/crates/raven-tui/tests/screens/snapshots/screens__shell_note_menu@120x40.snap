@@ -3,25 +3,25 @@ source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
                          ⇅  +  ← →  reading list × │ +                                                                ⋯
-▎≡  notes  bookmarks  trash                                                             ┌──────────────────────────────┐
-    ▾ today           3 notes     reading list                                          │ view                         │
- ✎   standup                                                                            │ ✓ live                       │
-   ▎ reading list                 # reading list                                        │   source                     │
- ◈   groceries                    ──────────────────────────────────────────────────────│   reading                    │
-                                                                                        │   formatting toolbar   alt-t │
- ⚙                                A long line that has to wrap somewhere before the righ│   split right                │
-                                  a note is prose and prose does not stop at eighty colu│ insert                       │
-                                  after clause, until the sentence is done.             │   attach files…              │
-                                                                                        │   reuse attachment…          │
-                                                                                        │   refine note or selection   │
-                                  fn main() {}                                          │ share                        │
-                                                                                        │   public link                │
-                                                                                        │   open in browser            │
-                                                                                        │   export pdf…                │
-                                                                                        │ go                           │
-                                                                                        │   quick switcher      ctrl-o │
-                                                                                        │   local graph                │
-                                                                                        └──────────────────────────────┘
+▎≡  notes  bookmarks  trash                                                       ┌────────────────────────────────────┐
+    ▾ today           3 notes     reading list                                    │ view                               │
+ ✎   standup                                                                      │ ✓ live                             │
+   ▎ reading list                 # reading list                                  │   source                           │
+ ◈   groceries                    ────────────────────────────────────────────────│   reading                          │
+                                                                                  │   formatting toolbar         alt-t │
+ ⚙                                A long line that has to wrap somewhere before th│   split right                      │
+                                  a note is prose and prose does not stop at eight│ insert                             │
+                                  after clause, until the sentence is done.       │   attach files…                    │
+                                                                                  │   reuse attachment…                │
+                                                                                  │   refine note or selection   alt-r │
+                                  fn main() {}                                    │ share                              │
+                                                                                  │   public link                      │
+                                                                                  │   open in browser                  │
+                                                                                  │   export pdf…                alt-p │
+                                                                                  │ go                                 │
+                                                                                  │   quick switcher            ctrl-o │
+                                                                                  │   local graph                      │
+                                                                                  └────────────────────────────────────┘
 
 
 
@@ -75,20 +75,20 @@ cursor: hidden
   1   20..22   #dadada on #262626
   1   22..27   #999999 on #262626
   1   27..30   #dadada on #262626
-  1   88..120  #999999 on #262626
+  1   82..120  #999999 on #262626
   2    0..6    #999999 on #262626
   2    6..11   #999999 on #262626 bold
   2   11..30   #999999 on #262626
-  2   34..88   #dadada on #1e1e1e bold
-  2   88..89   #999999 on #262626
-  2   89..90   #dadada on #262626
-  2   90..94   #999999 on #262626
-  2   94..119  #dadada on #262626
+  2   34..82   #dadada on #1e1e1e bold
+  2   82..83   #999999 on #262626
+  2   83..84   #dadada on #262626
+  2   84..88   #999999 on #262626
+  2   88..119  #dadada on #262626
   2  119..120  #999999 on #262626
   3    0..3    #999999 on #262626
   3    3..30   #dadada on #262626
-  3   88..89   #999999 on #262626
-  3   89..119  #dadada on #333333
+  3   82..83   #999999 on #262626
+  3   83..119  #dadada on #333333
   3  119..120  #999999 on #262626
   4    0..3    #999999 on #262626
   4    3..4    #a88bfa on #333333
@@ -97,49 +97,51 @@ cursor: hidden
   4   17..30   #dadada on #333333
   4   34..36   #999999 on #1e1e1e bold
   4   36..48   #dadada on #1e1e1e bold
-  4   88..89   #999999 on #262626
-  4   89..119  #dadada on #262626
+  4   82..83   #999999 on #262626
+  4   83..119  #dadada on #262626
   4  119..120  #999999 on #262626
   5    0..3    #999999 on #262626
   5    3..30   #dadada on #262626
-  5   34..88   #303030 on #1e1e1e
-  5   88..89   #999999 on #262626
-  5   89..119  #dadada on #262626
+  5   34..82   #303030 on #1e1e1e
+  5   82..83   #999999 on #262626
+  5   83..119  #dadada on #262626
   5  119..120  #999999 on #262626
   6    0..3    #999999 on #262626
   6    3..30   #dadada on #262626
-  6   88..89   #999999 on #262626
-  6   89..113  #dadada on #262626
+  6   82..83   #999999 on #262626
+  6   83..113  #dadada on #262626
   6  113..118  #999999 on #262626
   6  118..119  #dadada on #262626
   6  119..120  #999999 on #262626
   7    0..3    #999999 on #262626
   7    3..30   #dadada on #262626
-  7   88..89   #999999 on #262626
-  7   89..119  #dadada on #262626
+  7   82..83   #999999 on #262626
+  7   83..119  #dadada on #262626
   7  119..120  #999999 on #262626
   8    0..3    #999999 on #262626
   8    3..30   #dadada on #262626
-  8   88..89   #999999 on #262626
-  8   89..90   #dadada on #262626
-  8   90..96   #999999 on #262626
-  8   96..119  #dadada on #262626
+  8   82..83   #999999 on #262626
+  8   83..84   #dadada on #262626
+  8   84..90   #999999 on #262626
+  8   90..119  #dadada on #262626
   8  119..120  #999999 on #262626
   9    0..3    #999999 on #262626
   9    3..30   #dadada on #262626
-  9   88..89   #999999 on #262626
-  9   89..119  #999999 on #262626 dim
+  9   82..83   #999999 on #262626
+  9   83..119  #999999 on #262626 dim
   9  119..120  #999999 on #262626
  10    0..3    #999999 on #262626
  10    3..30   #dadada on #262626
- 10   88..89   #999999 on #262626
- 10   89..119  #999999 on #262626 dim
+ 10   82..83   #999999 on #262626
+ 10   83..119  #999999 on #262626 dim
  10  119..120  #999999 on #262626
  11    0..3    #999999 on #262626
  11    3..30   #dadada on #262626
- 11   34..88   #cccccc on #262626
- 11   88..89   #999999 on #262626
- 11   89..119  #999999 on #262626 dim
+ 11   34..82   #cccccc on #262626
+ 11   82..83   #999999 on #262626
+ 11   83..113  #dadada on #262626
+ 11  113..118  #999999 on #262626
+ 11  118..119  #dadada on #262626
  11  119..120  #999999 on #262626
  12    0..3    #999999 on #262626
  12    3..30   #dadada on #262626
@@ -147,50 +149,52 @@ cursor: hidden
  12   36..37   #dcdfe4 on #262626
  12   37..41   #61afef on #262626
  12   41..46   #dcdfe4 on #262626
- 12   46..88   #cccccc on #262626
- 12   88..89   #999999 on #262626
- 12   89..90   #dadada on #262626
- 12   90..95   #999999 on #262626
- 12   95..119  #dadada on #262626
+ 12   46..82   #cccccc on #262626
+ 12   82..83   #999999 on #262626
+ 12   83..84   #dadada on #262626
+ 12   84..89   #999999 on #262626
+ 12   89..119  #dadada on #262626
  12  119..120  #999999 on #262626
  13    0..3    #999999 on #262626
  13    3..30   #dadada on #262626
- 13   34..88   #cccccc on #262626
- 13   88..89   #999999 on #262626
- 13   89..119  #999999 on #262626 dim
+ 13   34..82   #cccccc on #262626
+ 13   82..83   #999999 on #262626
+ 13   83..119  #999999 on #262626 dim
  13  119..120  #999999 on #262626
  14    0..3    #999999 on #262626
  14    3..30   #dadada on #262626
- 14   88..89   #999999 on #262626
- 14   89..119  #999999 on #262626 dim
+ 14   82..83   #999999 on #262626
+ 14   83..119  #999999 on #262626 dim
  14  119..120  #999999 on #262626
  15    0..3    #999999 on #262626
  15    3..30   #dadada on #262626
- 15   88..89   #999999 on #262626
- 15   89..119  #999999 on #262626 dim
+ 15   82..83   #999999 on #262626
+ 15   83..113  #dadada on #262626
+ 15  113..118  #999999 on #262626
+ 15  118..119  #dadada on #262626
  15  119..120  #999999 on #262626
  16    0..3    #999999 on #262626
  16    3..30   #dadada on #262626
- 16   88..89   #999999 on #262626
- 16   89..90   #dadada on #262626
- 16   90..92   #999999 on #262626
- 16   92..119  #dadada on #262626
+ 16   82..83   #999999 on #262626
+ 16   83..84   #dadada on #262626
+ 16   84..86   #999999 on #262626
+ 16   86..119  #dadada on #262626
  16  119..120  #999999 on #262626
  17    0..3    #999999 on #262626
  17    3..30   #dadada on #262626
- 17   88..89   #999999 on #262626
- 17   89..112  #dadada on #262626
+ 17   82..83   #999999 on #262626
+ 17   83..112  #dadada on #262626
  17  112..118  #999999 on #262626
  17  118..119  #dadada on #262626
  17  119..120  #999999 on #262626
  18    0..3    #999999 on #262626
  18    3..30   #dadada on #262626
- 18   88..89   #999999 on #262626
- 18   89..119  #999999 on #262626 dim
+ 18   82..83   #999999 on #262626
+ 18   83..119  #999999 on #262626 dim
  18  119..120  #999999 on #262626
  19    0..3    #999999 on #262626
  19    3..30   #dadada on #262626
- 19   88..120  #999999 on #262626
+ 19   82..120  #999999 on #262626
  20    0..3    #999999 on #262626
  20    3..30   #dadada on #262626
  21    0..3    #999999 on #262626

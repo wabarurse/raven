@@ -29,6 +29,8 @@
     "check:tui": "cargo fmt --manifest-path tui/Cargo.toml --all --check && cargo clippy --manifest-path tui/Cargo.toml --workspace --all-targets -- -D warnings && npm run test:tui && node tui/golden/run.mjs",
     "pretest:tui:sync": "node scripts/link-deps.mjs",
     "test:tui:sync": "node tui/scripts/sync-roundtrip.mjs",
+    "pretest:tui:pdf": "node scripts/link-deps.mjs",
+    "test:tui:pdf": "node tui/scripts/export-pdf.mjs",
     "link:deps": "node scripts/link-deps.mjs",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md"
   }

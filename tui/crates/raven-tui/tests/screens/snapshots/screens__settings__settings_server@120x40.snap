@@ -5,7 +5,7 @@ expression: harness.snapshot()
  settings                       settings
 
 ▎ server                        server
-
+  refine
                                 raven server
                                 notes sync with this address. the default is http://127.0.0.1:9; a change applies to
                                 this device.
@@ -20,16 +20,16 @@ expression: harness.snapshot()
                                 no token stored on this device
                                  clear   save token
 
+                                refine
 
-
-
-
-
-
-
-
-
-
+                                anthropic api key
+                                ✦ refine (alt-r in a note, or its menu) organizes a note (or just the highlighted
+                                text) into headings and lists and fixes spelling and grammar with claude haiku 5.5. it
+                                needs an api key from console.anthropic.com. the key stays on this device; the text
+                                you refine is sent to anthropic. a refine costs a fraction of a cent.
+                                 sk-ant-…
+                                 save
+                                no api key yet
 
 
 
@@ -55,7 +55,9 @@ cursor: column 51, row 7
   2    2..8    #dadada on #333333 bold
   2    8..30   #dadada on #333333
   2   32..38   #a88bfa on #1e1e1e bold
-  3    0..30   #dadada on #262626
+  3    0..2    #dadada on #262626
+  3    2..8    #999999 on #262626
+  3    8..30   #dadada on #262626
   4    0..30   #dadada on #262626
   5    0..30   #dadada on #262626
   5   32..116  #999999 on #1e1e1e
@@ -88,14 +90,23 @@ cursor: column 51, row 7
  16   40..52   #a88bfa on #333333
  17    0..30   #dadada on #262626
  18    0..30   #dadada on #262626
+ 18   32..38   #a88bfa on #1e1e1e bold
  19    0..30   #dadada on #262626
  20    0..30   #dadada on #262626
  21    0..30   #dadada on #262626
+ 21   32..113  #999999 on #1e1e1e
  22    0..30   #dadada on #262626
+ 22   32..118  #999999 on #1e1e1e
  23    0..30   #dadada on #262626
+ 23   32..115  #999999 on #1e1e1e
  24    0..30   #dadada on #262626
+ 24   32..101  #999999 on #1e1e1e
  25    0..30   #dadada on #262626
+ 25   32..33   #dadada on #262626
+ 25   33..41   #999999 on #262626
+ 25   41..92   #dadada on #262626
  26    0..30   #dadada on #262626
+ 26   32..38   #999999 on #262626 dim
  27    0..30   #dadada on #262626
  28    0..30   #dadada on #262626
  29    0..30   #dadada on #262626

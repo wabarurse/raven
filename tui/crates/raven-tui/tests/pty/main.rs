@@ -6,8 +6,10 @@
 
 mod acceptance;
 mod connect;
+mod export_pdf;
 mod live_preview;
 mod panic;
+mod refine;
 mod resize;
 mod roundtrip;
 mod self_test;

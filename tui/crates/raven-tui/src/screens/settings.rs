@@ -16,6 +16,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
+use raven_core::refine::ModelStatus;
 use raven_net::{is_production_url, parse_server_url};
 use raven_store::Secret;
 use raven_store::settings::keys;
@@ -25,6 +26,7 @@ use super::{EXPLORER, SETTINGS, ScreenId, ScreenSpec, footer};
 use crate::app::App;
 use crate::event::{Command, SyncRequest};
 use crate::keymap::Context;
+use crate::refine_worker::RefineRequest;
 
 pub const SCREEN: ScreenSpec =
     ScreenSpec { id: SETTINGS, context: Some(Context::Settings), render, mouse, text };
@@ -41,6 +43,10 @@ const SERVER_PLACEHOLDER: &str = "https://api.example.com";
 const TOKEN_PLACEHOLDER: &str = "no token";
 /// What the token field reads when the environment supplies the token (it is never shown).
 const TOKEN_FROM_ENV: &str = "set by RAVEN_API_TOKEN";
+const REFINE_KEY_PLACEHOLDER: &str = "sk-ant-…";
+pub const REFINE_KEY_FROM_ENV: &str = "using the key in ANTHROPIC_API_KEY for this run; it is not stored";
+/// The sections, as the list on the left names them.
+const SECTIONS: [&str; 2] = ["server", "refine"];
 /// A field is at most this wide.
 const FIELD_CELLS: u16 = 60;
 /// Rows above the section list: the pane's title and a blank line.
@@ -56,14 +62,33 @@ pub enum Item {
     Token,
     Clear,
     SaveToken,
+    /// Refine (R3): the Anthropic key field, "save" and "remove key".
+    RefineKey,
+    SaveKey,
+    RemoveKey,
 }
 
-const ORDER: [Item; 7] =
-    [Item::Server, Item::Test, Item::UseDefault, Item::SaveServer, Item::Token, Item::Clear, Item::SaveToken];
+const ORDER: [Item; 10] = [
+    Item::Server,
+    Item::Test,
+    Item::UseDefault,
+    Item::SaveServer,
+    Item::Token,
+    Item::Clear,
+    Item::SaveToken,
+    Item::RefineKey,
+    Item::SaveKey,
+    Item::RemoveKey,
+];
 
 impl Item {
     fn is_field(self) -> bool {
-        matches!(self, Self::Server | Self::Token)
+        matches!(self, Self::Server | Self::Token | Self::RefineKey)
+    }
+
+    /// The section of the screen the control is in.
+    fn section(self) -> usize {
+        usize::from(matches!(self, Self::RefineKey | Self::SaveKey | Self::RemoveKey))
     }
 }
 
@@ -80,6 +105,9 @@ pub struct State {
     server: String,
     /// The token field's text. Never drawn, never logged.
     token: String,
+    /// The Anthropic key field's text. Never drawn, never logged; it goes to the key file when
+    /// saved and is gone from here.
+    refine_key: String,
     /// The focused field's text is selected whole: typing replaces it.
     selected: bool,
     /// "test connection" is waiting for its answer.
@@ -100,6 +128,7 @@ impl Default for State {
             focus: Item::Server,
             server: String::new(),
             token: String::new(),
+            refine_key: String::new(),
             selected: false,
             testing: false,
             token_withheld: false,
@@ -125,6 +154,7 @@ impl State {
         match self.focus {
             Item::Server => Some(&mut self.server),
             Item::Token => Some(&mut self.token),
+            Item::RefineKey => Some(&mut self.refine_key),
             _ => None,
         }
     }
@@ -132,6 +162,12 @@ impl State {
     /// The token does not outlive the screen that edits it.
     pub fn forget(&mut self) {
         self.token.clear();
+        self.refine_key.clear();
+    }
+
+    /// How many characters the Anthropic key field holds (what it shows as bullets).
+    pub fn refine_key_chars(&self) -> usize {
+        self.refine_key.chars().count()
     }
 
     fn focus_on(&mut self, item: Item) {
@@ -139,6 +175,7 @@ impl State {
         self.selected = match item {
             Item::Server => !self.server.is_empty(),
             Item::Token => !self.token.is_empty(),
+            Item::RefineKey => !self.refine_key.is_empty(),
             _ => false,
         };
     }
@@ -154,6 +191,19 @@ pub fn enabled(app: &App, item: Item) -> bool {
         Item::Test => !app.settings.testing,
         Item::Token | Item::SaveToken => !sync.token_from_env,
         Item::Clear => !sync.token_from_env && !sync.token.is_empty(),
+        // `RefineKeySetting.svelte`: the field and "save" until a key works, "remove key" once
+        // one is stored. A key from the environment is neither edited nor removed here.
+        Item::RefineKey | Item::SaveKey | Item::RemoveKey if app.refine.key_from_env => false,
+        Item::RefineKey => {
+            matches!(app.refine.manager.model(), ModelStatus::Missing | ModelStatus::Error { .. })
+        }
+        Item::SaveKey => {
+            matches!(app.refine.manager.model(), ModelStatus::Missing | ModelStatus::Error { .. })
+                && !app.settings.refine_key.trim().is_empty()
+        }
+        Item::RemoveKey => {
+            matches!(app.refine.manager.model(), ModelStatus::Ready | ModelStatus::Error { .. })
+        }
     }
 }
 
@@ -165,7 +215,10 @@ fn label(app: &App, item: Item) -> &'static str {
         Item::SaveServer => "save",
         Item::Clear => "clear",
         Item::SaveToken => "save token",
-        Item::Server | Item::Token => "",
+        Item::SaveKey if matches!(app.refine.manager.model(), ModelStatus::Installing { .. }) => "checking…",
+        Item::SaveKey => "save",
+        Item::RemoveKey => "remove key",
+        Item::Server | Item::Token | Item::RefineKey => "",
     }
 }
 
@@ -233,6 +286,12 @@ pub fn activate(app: &mut App) -> Vec<Command> {
             app.sync.save_token(token)
         }
         Item::Clear => app.sync.save_token(Secret::default()),
+        // The key leaves the field for the key file; it never comes back to the screen.
+        Item::RefineKey | Item::SaveKey => {
+            let key = Secret::new(std::mem::take(&mut app.settings.refine_key));
+            crate::refine::save_key(key)
+        }
+        Item::RemoveKey => vec![Command::Refine(RefineRequest::RemoveKey)],
     }
 }
 
@@ -420,6 +479,35 @@ fn rows(app: &App, width: u16) -> Vec<Row> {
     quiet(&mut rows, stored);
     rows.push(Row::Buttons(&[Item::Clear, Item::SaveToken]));
     note(&mut rows, &app.settings.token_note);
+
+    // Refine (R3): `RefineKeySetting.svelte`, same rows, same words.
+    let name = app.refine.manager.name();
+    rows.extend([Row::Blank, Row::Section("refine"), Row::Blank, Row::Name("anthropic api key")]);
+    let about = format!(
+        "✦ refine (alt-r in a note, or its menu) organizes a note (or just the highlighted text) into \
+         headings and lists and fixes spelling and grammar with {name}. it needs an api key from \
+         console.anthropic.com. the key stays on this device; the text you refine is sent to anthropic. a \
+         refine costs a fraction of a cent."
+    );
+    quiet(&mut rows, &about);
+    if app.refine.key_from_env {
+        quiet(&mut rows, REFINE_KEY_FROM_ENV);
+    } else {
+        match app.refine.manager.model() {
+            ModelStatus::Ready => rows.push(Row::Buttons(&[Item::RemoveKey])),
+            ModelStatus::Checking => {}
+            ModelStatus::Error { .. } => {
+                rows.push(Row::Field(Item::RefineKey));
+                rows.push(Row::Buttons(&[Item::SaveKey, Item::RemoveKey]));
+            }
+            ModelStatus::Missing | ModelStatus::Installing { .. } => {
+                rows.push(Row::Field(Item::RefineKey));
+                rows.push(Row::Buttons(&[Item::SaveKey]));
+            }
+        }
+    }
+    let (status, error) = crate::refine::status_line(app);
+    rows.extend(footer::wrap(&status, width).into_iter().map(|line| Row::Note(line, error)));
     rows
 }
 
@@ -478,25 +566,39 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             width - 1,
             panel.fg(theme.muted).add_modifier(Modifier::BOLD),
         );
-        if aside.height > ASIDE_HEADER_ROWS {
-            let row = Rect { y: aside.y + ASIDE_HEADER_ROWS, height: 1, ..aside };
-            buffer.set_style(row, panel.bg(theme.hover));
-            buffer.set_stringn(row.x, row.y, "▎", 1, panel.bg(theme.hover).fg(theme.accent));
-            buffer.set_stringn(
-                row.x + 2,
-                row.y,
-                "server",
-                width - 2,
-                panel.bg(theme.hover).add_modifier(Modifier::BOLD),
-            );
+        // The sections; the one holding the focus is marked.
+        let current = app.settings.focus.section();
+        for (index, name) in SECTIONS.into_iter().enumerate() {
+            let row = Rect { y: aside.y + ASIDE_HEADER_ROWS + index as u16, height: 1, ..aside };
+            if row.y >= aside.bottom() {
+                break;
+            }
+            if index == current {
+                buffer.set_style(row, panel.bg(theme.hover));
+                buffer.set_stringn(row.x, row.y, "▎", 1, panel.bg(theme.hover).fg(theme.accent));
+                let style = panel.bg(theme.hover).add_modifier(Modifier::BOLD);
+                buffer.set_stringn(row.x + 2, row.y, name, width - 2, style);
+            } else {
+                buffer.set_stringn(row.x + 2, row.y, name, width - 2, panel.fg(theme.muted));
+            }
         }
-        let foot = footer::area(app, aside, ASIDE_HEADER_ROWS + 1);
+        let foot = footer::area(app, aside, ASIDE_HEADER_ROWS + SECTIONS.len() as u16);
         footer::render(app, frame, foot, false);
     }
 
     let body = body(main);
     if body.width < 8 || body.height == 0 {
         return;
+    }
+    // A refine control that went away under the focus (a key was saved: the field gives way
+    // to "remove key") hands it to the one that took its place. While the key is being checked
+    // there is none, and the focus waits.
+    let focus = app.settings.focus;
+    if focus.section() == 1
+        && !enabled(app, focus)
+        && let Some(item) = ORDER.into_iter().find(|item| item.section() == 1 && enabled(app, *item))
+    {
+        app.settings.focus_on(item);
     }
     let rows = rows(app, body.width);
     // A terminal too short for the section shows the part with the focus.
@@ -555,6 +657,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 let (shown, placeholder) = match item {
                     Item::Token if app.sync.token_from_env => (String::new(), TOKEN_FROM_ENV),
                     Item::Token => ("•".repeat(app.settings.token_chars()), TOKEN_PLACEHOLDER),
+                    Item::RefineKey => ("•".repeat(app.settings.refine_key_chars()), REFINE_KEY_PLACEHOLDER),
                     _ => (app.settings.server.clone(), SERVER_PLACEHOLDER),
                 };
                 let able = enabled(app, *item);
@@ -586,7 +689,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         break;
                     }
                     let able = enabled(app, item);
-                    let cta = matches!(item, Item::SaveServer | Item::SaveToken);
+                    let cta = matches!(item, Item::SaveServer | Item::SaveToken | Item::SaveKey);
                     let style = if !able {
                         quiet.bg(theme.panel).add_modifier(Modifier::DIM)
                     } else if focus == item {
@@ -634,8 +737,20 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     if let Some(aside) = aside
         && aside.contains(at)
     {
-        let foot = footer::area(app, aside, ASIDE_HEADER_ROWS + 1);
-        return if foot.contains(at) { footer::click(app, at, foot, false) } else { Vec::new() };
+        let foot = footer::area(app, aside, ASIDE_HEADER_ROWS + SECTIONS.len() as u16);
+        if foot.contains(at) {
+            return footer::click(app, at, foot, false);
+        }
+        // A section's name: the focus goes to its first control that can be used.
+        let section = usize::from(at.y.saturating_sub(aside.y + ASIDE_HEADER_ROWS));
+        if at.y >= aside.y + ASIDE_HEADER_ROWS
+            && section < SECTIONS.len()
+            && let Some(item) =
+                ORDER.into_iter().find(|item| item.section() == section && enabled(app, *item))
+        {
+            app.settings.focus_on(item);
+        }
+        return Vec::new();
     }
     // The hint row is the way back for the pointer.
     if at.y + 1 == main.bottom() {

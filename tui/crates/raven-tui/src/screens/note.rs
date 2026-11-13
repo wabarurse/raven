@@ -13,10 +13,11 @@ use raven_core::Note;
 use raven_core::editor::{Action, Editor, Face, Fill, Mode, ViewRow};
 use serde_json::Value;
 
-use super::{NOTE, ScreenSpec, find_bar, fit, toolbar};
+use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
+use crate::refine;
 use crate::theme::Theme;
 
 pub const SCREEN: ScreenSpec = ScreenSpec { id: NOTE, context: Some(Context::Editor), render, mouse, text };
@@ -112,6 +113,8 @@ pub struct Chrome {
     pub toolbar: bool,
     /// The find bar (E11), on the pane's last row.
     pub find: bool,
+    /// The refine bar or the export prompt (phase 10), on the last row above the find bar.
+    pub strip: bool,
 }
 
 pub fn chrome(app: &App) -> Chrome {
@@ -119,6 +122,7 @@ pub fn chrome(app: &App) -> Chrome {
     Chrome {
         toolbar: app.toolbar && open.editor.mode() != Mode::Reading,
         find: open.editor.find_query().is_some(),
+        strip: strip::wanted(app, open),
     }
 }
 
@@ -128,6 +132,7 @@ pub struct Areas {
     pub title: Rect,
     pub text: Rect,
     pub find: Option<Rect>,
+    pub strip: Option<Rect>,
 }
 
 pub fn areas(area: Rect, chrome: Chrome) -> Areas {
@@ -141,8 +146,15 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
     // The toolbar takes the pane's first row and the find bar its last, when there is room.
     let toolbar = (chrome.toolbar && area.height >= 6).then_some(Rect { height: 1, ..area });
     let find = (chrome.find && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
+    let below = u16::from(find.is_some());
+    let strip = (chrome.strip && area.height >= 4 + below).then(|| Rect {
+        y: area.bottom() - 1 - below,
+        height: 1,
+        ..area
+    });
     let top = u16::from(toolbar.is_some());
-    let area = Rect { y: area.y + top, height: area.height - top - u16::from(find.is_some()), ..area };
+    let bottom = below + u16::from(strip.is_some());
+    let area = Rect { y: area.y + top, height: area.height - top - bottom, ..area };
     let column = Rect { x: area.x + padding, width: area.width - 2 * padding, ..area };
     // A blank row above and below the title when there is room for them.
     let (title_row, text_row) = if area.height >= 8 { (1, 3) } else { (0, 1) };
@@ -156,6 +168,7 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
         },
         text: Rect { y: area.y + text_row, height: area.height - text_row, ..column },
         find,
+        strip,
     }
 }
 
@@ -273,7 +286,9 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let base = Style::new().fg(theme.text).bg(theme.bg);
     frame.render_widget(Block::new().style(base), area);
     let focused = app.focus == NOTE;
-    let Areas { toolbar: toolbar_row, title, text, find } = areas(area, chrome(app));
+    let Areas { toolbar: toolbar_row, title, text, find, strip: strip_row } = areas(area, chrome(app));
+    // The lines a running refine is rewriting shimmer (E20).
+    let (lit, now) = (app.note.as_ref().and_then(|open| refine::lit_lines(app, open)), app.now);
     let Some(open) = app.note.as_mut() else {
         if area.height > 0 {
             let middle = Rect { y: area.y + area.height / 2, height: 1, ..area };
@@ -295,6 +310,9 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         let buffer = frame.buffer_mut();
         for (y, row) in view.rows.iter().enumerate() {
             paint_row(buffer, text, text.y + y as u16, row, &theme);
+            if lit.is_some_and(|(first, last)| (first..=last).contains(&row.line)) {
+                strip::shimmer(buffer, text, text.y + y as u16, row, now, &theme);
+            }
         }
         if focused && let Some((x, y)) = view.cursor {
             frame.set_cursor_position((text.x + x, text.y + y));
@@ -306,10 +324,13 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     if let Some(row) = find {
         find_bar::render(app, frame, row);
     }
+    if let Some(row) = strip_row {
+        strip::render(app, frame, row);
+    }
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let Areas { toolbar: toolbar_row, text, find, .. } = areas(area, chrome(app));
+    let Areas { toolbar: toolbar_row, text, find, strip: strip_row, .. } = areas(area, chrome(app));
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
@@ -318,6 +339,9 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     }
     if pressed && on(find) {
         return find_bar::click(app, event.column, find.unwrap_or_default());
+    }
+    if pressed && on(strip_row) {
+        return strip::click(app, event.column, strip_row.unwrap_or_default());
     }
     let Some(open) = app.note.as_mut() else { return Vec::new() };
     if text.width == 0 || text.height == 0 {

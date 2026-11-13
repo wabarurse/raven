@@ -46,6 +46,7 @@ fn main() -> ExitCode {
             stats_file: var("RAVEN_TUI_STATS_FILE").map(Into::into),
             started,
             net: runtime::NetConfig::from_env(var),
+            printer: raven_tui::export_worker::Printer::from_env(var),
         })
     });
     match result {

@@ -29,8 +29,28 @@ const { rolldown } = await import(pathToFileURL(rolldownPath).href)
 const work = mkdtempSync(join(tmpdir(), 'raven-tui-golden-'))
 let failed = false
 try {
+  // exportHtml.ts loads shared/ui/src/lib/exportNotePdf.ts, a Vite module with a browser behind it.
+  // What node cannot load is stood in for, for that one module: stylesheet and `?raw` imports, the
+  // pdf.js readers (attachments are not exported here), and the editor that typesets math in a DOM
+  // (left inert, so `renderMath` takes its own no-`<math>` branch — see exportHtml.ts).
+  const exportModule = join(repo, 'shared', 'ui', 'src', 'lib', 'exportNotePdf.ts')
+  const stubs = new Map([
+    [join(repo, 'shared', 'ui', 'src', 'lib', 'attachments', 'pdf.ts'), 'export const loadPdf = undefined'],
+    [join(repo, 'shared', 'ui', 'src', 'lib', 'attachments', 'pdfReader.ts'), 'export const pdfPosition = undefined'],
+    ['\0inert-editor.js', 'export const createEditor = () => ({ destroy() {} })\nexport const mathExtension = () => []'],
+    ['\0vite-only.js', 'export default ""'],
+  ])
+  const browserOnly = {
+    name: 'browser-only-imports',
+    resolveId(source, importer) {
+      if (/\.css$|\?raw$/.test(source)) return '\0vite-only.js'
+      return source === 'strata-editor' && importer === exportModule ? '\0inert-editor.js' : null
+    },
+    load: id => stubs.get(id) ?? null,
+  }
   const bundle = await rolldown({
     input: join(here, 'generate.ts'),
+    plugins: [browserOnly],
     platform: 'node',
     external: [/^node:/],
     logLevel: 'warn',
@@ -39,7 +59,7 @@ try {
     resolve: { alias: { '@notes-engine': join(repo, 'shared', 'notesEngine', 'src') } },
     transform: { define: { 'import.meta.env.VITE_API_URL': JSON.stringify('http://127.0.0.1:9') } },
   })
-  await bundle.write({ file: join(work, 'generate.mjs'), format: 'esm' })
+  await bundle.write({ file: join(work, 'generate.mjs'), format: 'esm', codeSplitting: false })
   await bundle.close()
   const out = join(work, 'out')
   execFileSync(process.execPath, ['--no-warnings', join(work, 'generate.mjs'), join(here, 'cases'), out], { stdio: 'inherit' })

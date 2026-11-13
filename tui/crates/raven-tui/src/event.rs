@@ -8,7 +8,9 @@ use raven_core::Note;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
+use crate::export_worker::{ExportEvent, ExportRequest};
 use crate::index_worker::{IndexEvent, IndexRequest};
+use crate::refine_worker::{RefineEvent, RefineRequest};
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -28,6 +30,10 @@ pub enum Event {
     Clipboard(Option<String>),
     /// Something the user should know that is not an answer to a request (the clipboard is unreachable).
     Notice(String),
+    /// News from the refine thread, or the answer to a key being saved or removed (phase 10).
+    Refine(RefineEvent),
+    /// What became of a [`Command::Export`] (phase 10).
+    Export(ExportEvent),
     /// SIGTERM, SIGHUP, SIGINT or the terminal going away: save and leave.
     Terminate,
 }
@@ -53,6 +59,12 @@ pub enum Command {
     /// worker. Answered by [`SyncEvent::TokenSaved`].
     SaveToken(Secret),
     Sync(SyncRequest),
+    /// ✦ refine (phase 10): a run for the refine thread, a cancellation, or the Anthropic key to
+    /// keep or forget. Answered by [`Event::Refine`].
+    Refine(RefineRequest),
+    /// Export a note as PDF (phase 10): the export thread builds the HTML and prints it.
+    /// Answered by [`Event::Export`].
+    Export(ExportRequest),
     /// Leave once every request before this one has been carried out.
     Quit,
 }

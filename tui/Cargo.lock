@@ -2061,11 +2061,13 @@ dependencies = [
 name = "raven-core"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex 0.16.2",
  "icu_collator",
  "icu_normalizer",
  "icu_properties",
  "memchr",
  "pulldown-cmark",
+ "regex",
  "ropey",
  "serde",
  "serde_json",

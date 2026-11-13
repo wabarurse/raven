@@ -45,6 +45,7 @@ npm run test:sync                               # optional: the notes sync accep
 npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
 npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size) on a release build; prints the figures.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
+npm run test:tui:pdf                            # optional (needs the desktop debug build — `npm run test:e2e` or `cd desktop && npx tauri build --debug --no-bundle` makes it — or RAVEN_TUI_TEST_DESKTOP_BIN): the terminal app's "export pdf…" on the real binary in a pty, printed by the REAL `raven-desktop --print-pdf`, lines read back by pdf.js. Bar: 1 passed; a missing desktop binary FAILS.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
 `npm run check` = typecheck + test + test:rust. Each app's `package.json` has the same scripts
@@ -442,6 +443,35 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   overlay (`?` / F1) is generated from the key map, so a new row shows up in it by itself.
   A tab that is not a note fills the main pane with `Layout.content` (`screens::PLACEHOLDER`
   until the graph and the handwritten viewer bring their screens).
+- ✦ Refine and "export pdf…" (phase 10). `raven-core::refine` is the port of
+  `shared/notesEngine/src/refine.ts` (manager, chunking, tidying, report; `golden/refine.ts`) and
+  `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (`golden/exportHtml.ts`, byte for byte;
+  math stays LaTeX in a `<code>`). `raven-net/src/refine/wire.rs` is a **copy** of
+  `desktop/src-tauri/src/refine.rs` (constants, SSE decoder, error sentences, usage line) held by
+  tests that fail when the desktop file changes: change `refine.rs` or `claudeRefine.ts` and copy
+  again. The app side: `raven-tui/src/refine.rs` (start, apply as one edit through
+  `Editor::replace_range`, revert, off-screen toasts — called at the end of every `App::update`)
+  and `refine_worker.rs` (the thread that talks to Anthropic; one run at a time, a cancel flag);
+  `export.rs` (the path prompt that stands in for the save dialog) and `export_worker.rs` (HTML,
+  then `raven-desktop --print-pdf in.html out.pdf` on a scratch `RAVEN_USER_DATA_DIR`, which pins
+  that binary to loopback; no desktop binary → the `.html` is saved and opened in the browser).
+  `screens/strip.rs` draws the bar on the note pane's last row (refine status, usage, the prompt)
+  and the shimmer (10 Hz, only while a pane shows a note being refined — the one timer this adds).
+  Keys: Alt-r refine (again: cancel / refine again), Alt-u revert, Esc cancel or close the bar,
+  Alt-p export; both are also the note menu's entries (`note.refine`, `note.export_pdf`).
+- The Anthropic key: `ANTHROPIC_API_KEY` wins for a run and is never written; otherwise the
+  `anthropic-api-key` file (`-dev` under `IS_DEV=true`), mode 0600, in the terminal app's own data
+  dir behind the same `TokenStore` as the API token — the desktop's key file is never read. It
+  is a `Secret`: bullets in settings → refine, never in a log, a `Debug` or the terminal's output
+  (`tests/pty/refine.rs` greps the session's bytes).
+- **No test reaches Anthropic.** `raven-testkit`'s `FakeAnthropic` answers `/v1/messages/count_tokens`
+  and streams `/v1/messages` on loopback; a run finds it through `RAVEN_TEST_ANTHROPIC_URL` (loopback
+  only — anything else is ignored), and naming it, like `RAVEN_TEST_API_URL`, turns the loopback
+  guard on. Under the guard `api.anthropic.com` is refused before a socket opens
+  (`refine_worker` unit test, `tests/flows/note_refine.rs`, `tests/pty/refine.rs` with `lsof`).
+  A test that refines must start a `FakeAnthropic`. Pty sessions get `RAVEN_DESKTOP_BIN=none` and
+  `RAVEN_TUI_OPENER=none`, so no test prints with the installed desktop app or starts a browser;
+  only `npm run test:tui:pdf` runs a real desktop binary, and it must be named or built here.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

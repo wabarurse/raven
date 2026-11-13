@@ -22,7 +22,9 @@ use raven_store::{DataDir, Secret, Settings};
 use crate::app::App;
 use crate::clipboard;
 use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
+use crate::export_worker::{self, Printer};
 use crate::index_worker::{self, IndexRequest};
+use crate::refine_worker::{self, RefineEvent, RefineRequest};
 use crate::screens::explorer::Sort;
 use crate::store_worker;
 use crate::sync::Setup;
@@ -42,6 +44,8 @@ pub struct Config {
     /// When the process started, for the launch-to-first-frame figure.
     pub started: Instant,
     pub net: NetConfig,
+    /// What "export pdf…" prints and opens with (`RAVEN_DESKTOP_BIN`, `RAVEN_TUI_OPENER`).
+    pub printer: Printer,
 }
 
 /// Where the server and the token come from, before the saved settings are read.
@@ -55,18 +59,28 @@ pub struct NetConfig {
     pub env_token: Option<Secret>,
     /// What the HTTP client may reach.
     pub policy: Policy,
+    /// `RAVEN_TEST_ANTHROPIC_URL`: a loopback server that stands in for Anthropic.
+    pub test_anthropic_url: Option<String>,
+    /// `ANTHROPIC_API_KEY`: wins for this run and is never written.
+    pub env_anthropic_key: Option<Secret>,
 }
 
 impl NetConfig {
-    /// Reads the environment. A pinned test server turns the loopback guard on by itself.
+    /// Reads the environment. A pinned test server — ours or the one standing in for
+    /// Anthropic — turns the loopback guard on by itself: a run that names either can reach
+    /// nothing else, so neither the production server nor `api.anthropic.com`.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let test_api_url = var("RAVEN_TEST_API_URL");
-        let policy = if test_api_url.is_some() { Policy::LoopbackOnly } else { Policy::from_env() };
+        let test_anthropic_url = var(raven_net::refine::TEST_URL_ENV);
+        let pinned = test_api_url.is_some() || test_anthropic_url.is_some();
+        let policy = if pinned { Policy::LoopbackOnly } else { Policy::from_env() };
         Self {
             test_api_url,
             env_api_url: var("RAVEN_API_URL"),
             env_token: var("RAVEN_API_TOKEN").map(Secret::new).filter(|token| !token.is_empty()),
             policy,
+            test_anthropic_url,
+            env_anthropic_key: var(raven_net::refine::KEY_ENV).map(Secret::new).filter(|key| !key.is_empty()),
         }
     }
 }
@@ -177,6 +191,19 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         wall_base: wall_millis().saturating_sub(config.started.elapsed().as_millis() as u64),
     };
 
+    // The Anthropic key of ✦ refine: its own owner-only file in this app's data dir, behind the
+    // same store as the API token. `ANTHROPIC_API_KEY` wins for the run and is never written.
+    let refine_keys = FileTokenStore::new(config.data.anthropic_key_path());
+    let env_key = net.env_anthropic_key.as_ref().map(Secret::expose);
+    let (refine_key, key_error) = match token::resolve(env_key, &refine_keys) {
+        Ok(found) => (found, None),
+        Err(error) => {
+            (token::ApiToken::default(), Some(format!("the anthropic api key was not read: {error}")))
+        }
+    };
+    let refine_setup =
+        crate::refine::Setup { has_key: !refine_key.value.is_empty(), from_env: refine_key.from_env };
+
     let (events_tx, events) = unbounded::<Event>();
     let (store_tx, store_rx) = unbounded::<StoreRequest>();
     let (clipboard_tx, clipboard_rx) = unbounded::<clipboard::Request>();
@@ -196,12 +223,25 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     // Not joined at exit: nothing it holds needs saving, and leaving does not wait for a parse.
     let (index_tx, index_rx) = unbounded::<IndexRequest>();
     index_worker::spawn(index_rx, events_tx.clone());
+    // Phase 10: the refine thread (its client is built on the first refine) and the export thread.
+    let mut refiner = refine_worker::spawn(
+        refine_worker::Launch {
+            policy: net.policy.for_dev(config.data.is_dev()),
+            api_base: raven_net::refine::api_base(net.test_anthropic_url.as_deref()),
+            key: refine_key.value,
+        },
+        events_tx.clone(),
+    );
+    let export_dir = config.printer.default_dir();
+    let export_tx = export_worker::spawn(config.printer.clone(), events_tx.clone());
 
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), sort, size);
-    app.notice = settings_error.or(token_error);
+    app.notice = settings_error.or(token_error).or(key_error);
+    crate::refine::start(&mut app, refine_setup);
+    app.export.dir = export_dir;
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
@@ -265,6 +305,25 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                 }
                 // A sync thread that is gone leaves the notes local; nothing to do about it here.
                 Command::Sync(request) => drop(sync_tx.send(request)),
+                Command::Refine(request) => match request {
+                    RefineRequest::Run(work) => refiner.run(work),
+                    RefineRequest::Cancel(run) => refiner.cancel(run),
+                    RefineRequest::SaveKey(key) => {
+                        let saved = refine_keys.save(&key).map_err(|error| error.to_string());
+                        if saved.is_ok() {
+                            refiner.set_key(key);
+                        }
+                        let _ = events_tx.send(Event::Refine(RefineEvent::KeySaved(saved)));
+                    }
+                    RefineRequest::RemoveKey => {
+                        let removed = refine_keys.save(&Secret::default()).map_err(|error| error.to_string());
+                        if removed.is_ok() {
+                            refiner.set_key(Secret::default());
+                        }
+                        let _ = events_tx.send(Event::Refine(RefineEvent::KeyRemoved(removed)));
+                    }
+                },
+                Command::Export(request) => drop(export_tx.send(request)),
                 Command::Quit => break 'run,
             }
         }
@@ -310,6 +369,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     // log back into the database file.
     drop(sync_tx);
     sync.stop();
+    // A refine still on the network is told to stop; its thread is not waited for.
+    refiner.cancel_all();
     if let Some(path) = &config.stats_file {
         std::fs::write(path, stats.to_json())
             .with_context(|| format!("could not write {}", path.display()))?;

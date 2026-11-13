@@ -123,6 +123,11 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             fit(&cell.title, usize::from(cell.width.saturating_sub(4))),
             style,
         );
+        // A note with a refine carries its mark on the tab (`refine-tab-mark`), in the blank
+        // before the title.
+        if let Some(mark) = crate::refine::tab_mark(app, &cell.id) {
+            buffer.set_string(cell.x, area.y, mark, style.fg(theme.accent));
+        }
         buffer.set_string(
             cell.close(),
             area.y,

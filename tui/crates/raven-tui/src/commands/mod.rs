@@ -9,6 +9,7 @@ mod editor;
 mod explorer;
 mod notes;
 mod preview;
+mod refine;
 mod settings;
 mod workspace;
 
@@ -31,6 +32,7 @@ const TABLES: &[&[CommandSpec]] = &[
     editor::COMMANDS,
     preview::COMMANDS,
     settings::COMMANDS,
+    refine::COMMANDS,
     workspace::COMMANDS,
 ];
 

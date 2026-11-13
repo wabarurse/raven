@@ -26,6 +26,7 @@ use crate::screens::{self, EXPLORER, NOTE, STATUS_BAR, ScreenId};
 use crate::shell;
 use crate::sync::{self, Setup, SyncState};
 use crate::theme::Theme;
+use crate::{export, refine};
 
 /// W12: the text is saved this long after the last change (`AUTOSAVE_MS` in `noteDraft.svelte.ts`).
 pub const AUTOSAVE_MS: u64 = 800;
@@ -88,6 +89,10 @@ pub struct App {
     pending_sync: Option<Setup>,
     /// The workspace shell (phase 5): tabs, the split pane, popups, toasts, pane sizes.
     pub shell: shell::State,
+    /// ✦ refine (phase 10): the queue of refines and whether the Anthropic key is set up.
+    pub refine: refine::State,
+    /// "export pdf…" (phase 10): the path prompt and the export under way.
+    pub export: export::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -170,6 +175,8 @@ impl App {
             full_screen: None,
             pending_sync: None,
             shell: shell::State::default(),
+            refine: refine::State::default(),
+            export: export::State::default(),
         }
     }
 
@@ -230,10 +237,15 @@ impl App {
 
     /// When the app next needs a [`Event::Tick`], if nothing else happens first.
     pub fn next_deadline(&self) -> Option<u64> {
-        [self.autosave_deadline(), self.sync.next_deadline(), shell::next_deadline(self)]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.autosave_deadline(),
+            self.sync.next_deadline(),
+            shell::next_deadline(self),
+            refine::next_deadline(self),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn autosave_deadline(&self) -> Option<u64> {
@@ -472,8 +484,12 @@ impl App {
                 self.notice = Some(message);
                 Vec::new()
             }
+            Event::Refine(event) => refine::on_event(self, event),
+            Event::Export(event) => export::on_event(self, event),
             Event::Terminate => self.quit(),
         };
+        refine::after_update(self, &mut commands);
+        export::after_update(self);
         shell::after_update(self, &mut commands);
         commands
     }
@@ -484,8 +500,11 @@ impl App {
             return Vec::new();
         }
         let focused = screens::find(self.focus);
-        let contexts = [focused.context.unwrap_or(Context::Global), Context::Global];
-        if let Some(binding) = keymap::resolve(&contexts, key) {
+        // The refine bar's keys come first while the note with the keyboard has one.
+        let own = [focused.context.unwrap_or(Context::Global), Context::Global];
+        let with_bar = refine::key_context(self).map(|bar| [bar, own[0], own[1]]);
+        let contexts: &[Context] = with_bar.as_ref().map_or(&own, |contexts| contexts);
+        if let Some(binding) = keymap::resolve(contexts, key) {
             return match &binding.target {
                 Target::Command(id) => self.run_command(id),
                 Target::Edit(action) => self.edit(action.clone()),
