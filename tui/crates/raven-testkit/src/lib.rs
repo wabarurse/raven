@@ -6,7 +6,10 @@
 //!   emulator.
 //! - [`fake_api`]: a loopback HTTP server that answers like the Go API (sync model, bearer
 //!   token, recorded calls).
+//! - [`dev_stack`]: the real API on loopback and a second device on the TypeScript engine,
+//!   for `npm run test:tui:sync` only.
 
+pub mod dev_stack;
 pub mod fake_api;
 pub mod pty;
 pub mod screen;

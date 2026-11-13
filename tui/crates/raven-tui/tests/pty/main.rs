@@ -8,6 +8,7 @@ mod acceptance;
 mod live_preview;
 mod panic;
 mod resize;
+mod roundtrip;
 mod self_test;
 mod signals;
 mod start_quit;
