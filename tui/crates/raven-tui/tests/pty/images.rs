@@ -198,6 +198,10 @@ fn a_silent_terminal_is_asked_after_the_first_frame_and_gets_half_blocks() {
     // Half-blocks: block characters in 24-bit colours, and no graphics protocol.
     let raw = wait_for_bytes(&session, "the picture", "▄".as_bytes());
     keep("halfblocks", &raw);
+    // Half-blocks are cells, so the emulator's screen shows the picture: kept as a page.
+    if let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(PathBuf::from) {
+        std::fs::write(dir.join("halfblocks.html"), session.html()).expect("the evidence is written");
+    }
     assert!(position(&raw, b"38;2;").is_some() && position(&raw, b"48;2;").is_some());
     for protocol in [&b"\x1b_G"[..], b"\x1b]1337;File=", b"\x1bPq"] {
         assert!(position(&raw, protocol).is_none());
