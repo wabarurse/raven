@@ -385,6 +385,7 @@ pub fn spans_and_links(text: &str, kind: LineKind, depth: u8, in_comment: bool) 
     if has_inline_markup(&rest) {
         inline(&rest, content, &mut canvas);
     }
+    bare_urls(&rest, content, &mut canvas);
     if in_comment || rest.contains("%%") {
         comments(&chars, in_comment, &mut canvas);
     }
@@ -618,6 +619,90 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
     highlights(rest, base, canvas);
 }
 
+/// Bare web addresses (K5), as the GFM `Autolink` of `@lezer/markdown` finds them: `www.` or
+/// `http(s)://` not after a word character, a host with a dot in it, an optional `/path` up to
+/// a space or `<`, and trailing punctuation left out. Nothing inside code, math or another link.
+fn bare_urls(rest: &str, base: usize, canvas: &mut Canvas) {
+    if !rest.contains("www.") && !rest.contains("://") {
+        return;
+    }
+    let chars: Vec<char> = rest.chars().collect();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let host = |c: char| word(c) || c == '-';
+    let starts = |at: usize, text: &str| chars[at..].iter().copied().take(text.len()).eq(text.chars());
+    let mut at = 0;
+    while at < chars.len() {
+        let prefix = ["https://", "http://", "www."].into_iter().find(|prefix| starts(at, prefix));
+        let Some(prefix) = prefix.filter(|_| at == 0 || !word(chars[at - 1])) else {
+            at += 1;
+            continue;
+        };
+        if canvas.faces[base + at].has(Face::CODE | Face::MATH | Face::LINK | Face::COMMENT) {
+            at += 1;
+            continue;
+        }
+        // `[\w-]+(\.[\w-]+)+(\/[^\s<]*)?`
+        let from = at + prefix.len();
+        let mut end = from;
+        let mut labels = Vec::new();
+        loop {
+            let label = chars[end..].iter().take_while(|&&c| host(c)).count();
+            if label == 0 {
+                // A dot with nothing after it is not part of the host.
+                end -= usize::from(!labels.is_empty());
+                break;
+            }
+            labels.push((end, end + label));
+            end += label;
+            if chars.get(end) == Some(&'.') {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        // The last two labels of the host have no `_`.
+        let named =
+            labels.len() >= 2 && !labels[labels.len() - 2..].iter().any(|&(a, b)| chars[a..b].contains(&'_'));
+        if !named {
+            at += 1;
+            continue;
+        }
+        if chars.get(end) == Some(&'/') {
+            end += chars[end..].iter().take_while(|&&c| !c.is_whitespace() && c != '<').count();
+        }
+        while end > from {
+            let last = chars[end - 1];
+            let count = |c: char| chars[from..end].iter().filter(|&&other| other == c).count();
+            if matches!(last, '?' | '!' | '.' | ',' | ':' | '*' | '_' | '~')
+                || (last == ')' && count(')') > count('('))
+            {
+                end -= 1;
+            } else if last == ';' {
+                // `&name;` at the end is an entity, not part of the address.
+                let body = chars[from..end - 1].iter().rev().take_while(|&&c| word(c) || c == '#').count();
+                let amp = end - 1 - body;
+                if body > 0 && amp > from && chars[amp - 1] == '&' {
+                    end = amp - 1;
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        let address: String = chars[at..end].iter().collect();
+        let target = if prefix == "www." { format!("https://{address}") } else { address };
+        canvas.add(base + at, base + end, Face::LINK);
+        let (start, stop) = ((base + at) as u32, (base + end) as u32);
+        let slot = canvas.links.partition_point(|link| link.start < start);
+        canvas.links.insert(
+            slot,
+            Link { start, end: stop, text: (start, stop), kind: LinkKind::External, target, alias: false },
+        );
+        at = end.max(at + 1);
+    }
+}
+
 /// `==text==`, with strata-editor's pattern `==((?:[^=]|=[^=])+)==`; code is not looked into.
 fn highlights(rest: &str, base: usize, canvas: &mut Canvas) {
     if !rest.contains("==") {
@@ -754,6 +839,49 @@ mod tests {
         assert!(face_of("[[Target|shown]]", P, "shown").has(Face::LINK));
         // An image and an unresolved reference keep their source.
         assert_eq!(rendered("![alt](pic.png) [ref] [a][b]", P), "![alt](pic.png) [ref] [a][b]");
+    }
+
+    #[test]
+    fn bare_web_addresses_are_links_as_gfm_finds_them() {
+        let found = |text: &str| -> Vec<(String, String)> {
+            let chars: Vec<char> = text.chars().collect();
+            spans_and_links(text, P, 0, false)
+                .1
+                .iter()
+                .filter(|link| link.text == (link.start, link.end))
+                .map(|link| {
+                    (chars[link.start as usize..link.end as usize].iter().collect(), link.target.clone())
+                })
+                .collect()
+        };
+        let same = |text: &str, address: &str| {
+            assert_eq!(found(text), [(address.to_owned(), address.to_owned())], "{text}")
+        };
+        same("see https://example.com/x", "https://example.com/x");
+        same("(https://example.com/a_(b)) and", "https://example.com/a_(b)");
+        same("go to http://a.b/c?d=1, then", "http://a.b/c?d=1");
+        same("is it https://x.y/z?", "https://x.y/z");
+        same("https://x.y/z&amp; more", "https://x.y/z");
+        same("**https://x.y/z**", "https://x.y/z");
+        assert_eq!(
+            found("at www.example.com."),
+            [("www.example.com".to_owned(), "https://www.example.com".to_owned())]
+        );
+        // Not after a word character, not without a dot in the host, not in code or a link.
+        for text in [
+            "xhttps://example.com",
+            "http://localhost/x",
+            "http://a_b.c_d/x",
+            "`https://example.com`",
+            "[text](https://example.com/x)",
+            "<https://example.com/x>",
+            "[[https://example.com/x]]",
+        ] {
+            assert_eq!(found(text), [], "{text}");
+        }
+        // The address keeps its text when rendered and is drawn as a link.
+        assert_eq!(rendered("see https://x.y/z now", P), "see https://x.y/z now");
+        assert!(face_of("see https://x.y/z now", P, "x.y").has(Face::LINK));
     }
 
     #[test]

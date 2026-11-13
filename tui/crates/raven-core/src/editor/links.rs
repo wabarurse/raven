@@ -70,7 +70,13 @@ impl LinkContext {
             LinkDecor { start: link.start, end: link.end, text: link.text, ..LinkDecor::default() };
         match link.kind {
             LinkKind::External => {
-                decor.badge = match_app_link(&link.target).map(|found| app_badge(found.app))
+                if let Some(found) = match_app_link(&link.target) {
+                    decor.badge = Some(app_badge(found.app));
+                    // A bare address of an app reads as its label ("WAB-217", "owner/repo#41").
+                    if link.text == (link.start, link.end) {
+                        decor.label = Some(found.label.into());
+                    }
+                }
             }
             LinkKind::Embed => {}
             LinkKind::Wiki | LinkKind::Internal => {
