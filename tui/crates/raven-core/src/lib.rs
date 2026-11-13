@@ -6,6 +6,7 @@ pub mod editor;
 pub mod ident;
 pub mod text;
 pub mod time;
+pub mod titles;
 pub mod types;
 
 pub use types::Note;
