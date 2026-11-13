@@ -2,79 +2,79 @@
 source: crates/raven-tui/tests/screens/settings.rs
 expression: harness.snapshot()
 ---
- settings             settings
+ settings                    settings
 
-▎ server              server
+▎ server                     server
 
-                      raven server
-                      notes sync with this address. this run is pinned to it
-                      (RAVEN_TEST_API_URL).
-                       http://127.0.0.1:9
-                      now using http://127.0.0.1:9
-                       test connection   use default   save
+                             raven server
+                             notes sync with this address. this run is pinned
+                             to it (RAVEN_TEST_API_URL).
+                              http://127.0.0.1:9
+                             now using http://127.0.0.1:9
+                              test connection   use default   save
 
-                      api token
-                      the server's RAVEN_API_TOKEN, sent with every sync and
-                      file transfer. leave empty for a server without one; the
-                      same token goes on each device.
-                       set by RAVEN_API_TOKEN
-                      using the token in RAVEN_API_TOKEN for this run; it is
-                      not stored
-                       clear   save token
+                             api token
+                             the server's RAVEN_API_TOKEN, sent with every
+                             sync and file transfer. leave empty for a server
+                             without one; the same token goes on each device.
+                              set by RAVEN_API_TOKEN
+                             using the token in RAVEN_API_TOKEN for this run;
+                             it is not stored
+                              clear   save token
 
 
  raven
- ! saved locally ·
-   retry sync         esc back · tab next · enter select
+ ! saved locally · retry
+   sync                      esc back · tab next · enter select
 --
 cursor: hidden
 --
   0    0..1    #dadada on #262626
   0    1..9    #999999 on #262626 bold
-  0    9..20   #dadada on #262626
-  0   22..30   #dadada on #1e1e1e bold
-  1    0..20   #dadada on #262626
+  0    9..27   #dadada on #262626
+  0   29..37   #dadada on #1e1e1e bold
+  1    0..27   #dadada on #262626
   2    0..1    #a88bfa on #333333
   2    1..2    #dadada on #333333
   2    2..8    #dadada on #333333 bold
-  2    8..20   #dadada on #333333
-  2   22..28   #a88bfa on #1e1e1e bold
-  3    0..20   #dadada on #262626
-  4    0..20   #dadada on #262626
-  5    0..20   #dadada on #262626
-  5   22..76   #999999 on #1e1e1e
-  6    0..20   #dadada on #262626
-  6   22..43   #999999 on #1e1e1e
-  7    0..20   #dadada on #262626
-  7   22..78   #999999 on #262626
-  8    0..20   #dadada on #262626
-  8   22..50   #999999 on #1e1e1e
-  9    0..20   #dadada on #262626
-  9   22..39   #1e1e1e on #a88bfa bold
-  9   40..53   #999999 on #262626 dim
-  9   54..60   #999999 on #262626 dim
- 10    0..20   #dadada on #262626
- 11    0..20   #dadada on #262626
- 12    0..20   #dadada on #262626
- 12   22..76   #999999 on #1e1e1e
- 13    0..20   #dadada on #262626
- 13   22..78   #999999 on #1e1e1e
- 14    0..20   #dadada on #262626
- 14   22..53   #999999 on #1e1e1e
- 15    0..20   #dadada on #262626
- 15   22..78   #999999 on #262626
- 16    0..20   #dadada on #262626
- 16   22..76   #999999 on #1e1e1e
- 17    0..20   #dadada on #262626
- 17   22..32   #999999 on #1e1e1e
- 18    0..20   #dadada on #262626
- 18   22..29   #999999 on #262626 dim
- 18   30..42   #999999 on #262626 dim
- 19    0..20   #dadada on #262626
- 20    0..20   #dadada on #262626
+  2    8..27   #dadada on #333333
+  2   29..35   #a88bfa on #1e1e1e bold
+  3    0..27   #dadada on #262626
+  4    0..27   #dadada on #262626
+  5    0..27   #dadada on #262626
+  5   29..77   #999999 on #1e1e1e
+  6    0..27   #dadada on #262626
+  6   29..56   #999999 on #1e1e1e
+  7    0..27   #dadada on #262626
+  7   29..78   #999999 on #262626
+  8    0..27   #dadada on #262626
+  8   29..57   #999999 on #1e1e1e
+  9    0..27   #dadada on #262626
+  9   29..46   #1e1e1e on #a88bfa bold
+  9   47..60   #999999 on #262626 dim
+  9   61..67   #999999 on #262626 dim
+ 10    0..27   #dadada on #262626
+ 11    0..27   #dadada on #262626
+ 12    0..27   #dadada on #262626
+ 12   29..74   #999999 on #1e1e1e
+ 13    0..27   #dadada on #262626
+ 13   29..77   #999999 on #1e1e1e
+ 14    0..27   #dadada on #262626
+ 14   29..77   #999999 on #1e1e1e
+ 15    0..27   #dadada on #262626
+ 15   29..78   #999999 on #262626
+ 16    0..27   #dadada on #262626
+ 16   29..77   #999999 on #1e1e1e
+ 17    0..27   #dadada on #262626
+ 17   29..45   #999999 on #1e1e1e
+ 18    0..27   #dadada on #262626
+ 18   29..36   #999999 on #262626 dim
+ 18   37..49   #999999 on #262626 dim
+ 19    0..27   #dadada on #262626
+ 20    0..27   #dadada on #262626
  21    0..1    #999999 on #262626
  21    1..6    #999999 on #262626 bold
- 21    6..20   #999999 on #262626
- 22    0..20   #999999 on #262626
- 23    0..20   #999999 on #262626
- 23   22..56   #999999 on #1e1e1e
+ 21    6..27   #999999 on #262626
+ 22    0..27   #999999 on #262626
+ 23    0..27   #999999 on #262626
+ 23   29..63   #999999 on #1e1e1e

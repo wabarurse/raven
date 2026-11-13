@@ -426,8 +426,9 @@ fn rows(app: &App, width: u16) -> Vec<Row> {
 /// The section list on the left (when there is room for one) and the section.
 fn panes(app: &App, area: Rect) -> (Option<Rect>, Rect) {
     match app.layout().explorer {
-        Some(explorer) if explorer.width < area.width => {
-            let aside = Rect { width: explorer.width, ..area };
+        // The list ends where the explorer does: the screen covers the ribbon (phase 5) too.
+        Some(explorer) if explorer.right() < area.width => {
+            let aside = Rect { width: explorer.right(), ..area };
             (Some(aside), Rect { x: area.x + aside.width, width: area.width - aside.width, ..area })
         }
         _ => (None, area),

@@ -53,9 +53,8 @@ pub(crate) fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
 }
 
 /// The ribbon and the explorer pane of a 100-column terminal end here (`App::layout`: 3 + 24
-/// columns, the last one blank); the pill is in them. The settings screen's list is as wide
-/// as the explorer and starts at the left edge.
-const EXPLORER_CELLS: usize = 26;
+/// columns); the pill is in them. The settings screen's list is as wide as the two together.
+const EXPLORER_CELLS: usize = 27;
 
 /// The sync pill's words: the last rows of the explorer pane, from its mark on, unwrapped.
 pub(crate) fn pill(screen: &str) -> String {
