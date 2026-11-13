@@ -6,6 +6,7 @@
 //! - [`runtime`]: the event loop and the threads around it; [`terminal`]: set-up and restore.
 //! - [`shell`]: the workspace around the note (phase 5): tabs, the split pane, popups, toasts.
 //! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
+//! - [`graph`]: the graph tab (phase 7): the force simulation and its thread, the canvas, the pane.
 
 pub mod app;
 pub mod cli;
@@ -14,6 +15,7 @@ pub mod commands;
 pub mod event;
 pub mod export;
 pub mod export_worker;
+pub mod graph;
 pub mod index_worker;
 pub mod keymap;
 pub mod refine;
