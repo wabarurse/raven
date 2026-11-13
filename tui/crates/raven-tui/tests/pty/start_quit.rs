@@ -1,0 +1,70 @@
+use std::path::Path;
+use std::time::Duration;
+
+use raven_core::ident::APP_NAME;
+use raven_testkit::TempData;
+use raven_testkit::pty::Modes;
+
+use crate::{BIN, keys, start};
+
+#[test]
+fn the_binary_is_named_after_the_app() {
+    // `[[bin]] name` in Cargo.toml cannot read a constant; this is what keeps the two together.
+    let name = Path::new(BIN).file_stem().and_then(|name| name.to_str());
+    assert_eq!(name, Some(APP_NAME));
+}
+
+#[test]
+fn it_takes_the_terminal_over_and_gives_it_back() {
+    let data = TempData::new();
+    let mut session = start(&data, 120, 40);
+    let screen = session.wait_for_text("no notes yet");
+    assert!(screen.contains("notes") && screen.contains("no file is open"), "{screen}");
+    assert_eq!(
+        session.modes(),
+        Modes { alternate_screen: true, mouse_capture: true, bracketed_paste: true, cursor_hidden: true },
+        "nothing is focused that has a cursor, so it is hidden"
+    );
+
+    session.send(keys::CTRL_Q);
+    assert_eq!(session.wait_exit(), 0);
+    assert_eq!(session.modes(), Modes::RESTORED);
+    assert_eq!(session.screen().trim(), "", "the main screen is left as it was found");
+}
+
+#[test]
+fn nothing_is_written_while_idle() {
+    let data = TempData::new();
+    let mut session = start(&data, 120, 40);
+    session.wait_for_text("no notes yet");
+    std::thread::sleep(Duration::from_millis(200));
+    let written = session.raw().len();
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(session.raw().len(), written, "an idle app draws no frames");
+
+    // Still alive and listening.
+    session.send("+");
+    session.wait_for_text("new note (1)");
+    session.send(keys::CTRL_Q);
+    assert_eq!(session.wait_exit(), 0);
+}
+
+#[test]
+fn it_refuses_to_start_without_a_terminal() {
+    let data = TempData::new();
+    let run = |headless: bool| {
+        let mut command = std::process::Command::new(BIN);
+        command.env_clear().env("RAVEN_USER_DATA_DIR", data.path()).stdin(std::process::Stdio::null());
+        if headless {
+            command.env("RAVEN_HEADLESS", "1");
+        }
+        command.output().expect("the binary runs")
+    };
+    for headless in [false, true] {
+        let output = run(headless);
+        assert_eq!(output.status.code(), Some(2), "headless: {headless}");
+        assert!(output.stdout.is_empty(), "no escape sequences on a pipe");
+        assert!(String::from_utf8_lossy(&output.stderr).starts_with(APP_NAME));
+    }
+    assert!(!data.db_path().exists(), "a refused start touches no data");
+}

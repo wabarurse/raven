@@ -1,0 +1,16 @@
+[package]
+name = "raven-testkit"
+description = "raven-tui: dev-only test helpers. Temp data dirs, TestBackend screen dumps, pty runs of the real binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+portable-pty.workspace = true
+ratatui.workspace = true
+tempfile.workspace = true
+vt100.workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "raven-core"
+description = "raven-tui: pure logic. No IO, no async, no terminal — every port is testable as a function."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ropey.workspace = true
+serde.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,96 @@
+//! The screen registry: the regions of the app shell (S1).
+//!
+//! A screen is a file here with a `SCREEN` entry: how it draws, what the pointer does in it and
+//! which key-map context applies while it has the focus. The shell (`app.rs`) only knows the
+//! registry — a phase that adds a pane, a popup or a tab kind adds a file and lists it in
+//! [`SCREENS`].
+
+pub mod explorer;
+pub mod note;
+pub mod status_bar;
+
+use crossterm::event::MouseEvent;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+
+use crate::app::App;
+use crate::event::Command;
+use crate::keymap::Context;
+
+/// A screen's name. Compared by value; focus and layout refer to screens by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScreenId(pub &'static str);
+
+pub const EXPLORER: ScreenId = ScreenId("explorer");
+pub const NOTE: ScreenId = ScreenId("note");
+pub const STATUS_BAR: ScreenId = ScreenId("status-bar");
+
+pub struct ScreenSpec {
+    pub id: ScreenId,
+    /// The key-map rows that apply while this screen has the focus; `None` if it never has it.
+    pub context: Option<Context>,
+    pub render: fn(&mut App, &mut Frame, Rect),
+    /// A pointer event inside the screen's area (or a drag that began there).
+    pub mouse: fn(&mut App, MouseEvent, Rect) -> Vec<Command>,
+    /// Typed or pasted text while focused and no key-map row matched.
+    pub text: fn(&mut App, &str) -> Vec<Command>,
+}
+
+pub const SCREENS: &[ScreenSpec] = &[explorer::SCREEN, note::SCREEN, status_bar::SCREEN];
+
+pub fn find(id: ScreenId) -> &'static ScreenSpec {
+    SCREENS.iter().find(|screen| screen.id == id).expect("every screen id is registered")
+}
+
+pub(crate) fn no_mouse(_: &mut App, _: MouseEvent, _: Rect) -> Vec<Command> {
+    Vec::new()
+}
+
+pub(crate) fn no_text(_: &mut App, _: &str) -> Vec<Command> {
+    Vec::new()
+}
+
+/// Cuts `text` to `width` cells, ending in `…` when something was dropped.
+pub(crate) fn fit(text: &str, width: usize) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w + 1 > width {
+            break;
+        }
+        out.push(c);
+        used += w;
+    }
+    if width > 0 {
+        out.push('…');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn ids_are_unique() {
+        let mut seen = HashSet::new();
+        for screen in SCREENS {
+            assert!(seen.insert(screen.id), "{:?} is registered twice", screen.id);
+        }
+    }
+
+    #[test]
+    fn fit_cuts_on_cell_width() {
+        assert_eq!(fit("hello", 5), "hello");
+        assert_eq!(fit("hello world", 6), "hello…");
+        assert_eq!(fit("日本語のノート", 7), "日本語…");
+        assert_eq!(fit("abc", 0), "");
+    }
+}

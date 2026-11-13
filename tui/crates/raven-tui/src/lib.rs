@@ -1,0 +1,22 @@
+//! raven-tui: the desktop app, in a terminal. This library is the whole app; `main.rs` only
+//! parses the command line. Plan: `.claude/plans/2026-11-13-raven-tui.md`.
+//!
+//! - [`app`]: the state, `update` (no IO) and `view`.
+//! - [`keymap`], [`commands`], [`screens`]: the three registries later phases add files to.
+//! - [`runtime`]: the event loop and the threads around it; [`terminal`]: set-up and restore.
+
+pub mod app;
+pub mod cli;
+pub mod clipboard;
+pub mod commands;
+pub mod event;
+pub mod keymap;
+pub mod runtime;
+pub mod screens;
+pub mod self_test;
+pub mod store_worker;
+pub mod terminal;
+pub mod theme;
+
+pub use app::App;
+pub use event::{Command, Event, StoreEvent, StoreRequest};

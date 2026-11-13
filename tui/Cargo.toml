@@ -1,0 +1,64 @@
+# raven-tui — the desktop app, in a terminal. Plan: .claude/plans/2026-11-13-raven-tui.md
+#
+# A Cargo workspace of its own (own Cargo.lock), deliberately not joined to
+# desktop/src-tauri, so the desktop's lockfile and build never change.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/raven-tui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+# Versions checked on crates.io (2026-11-13); exact pins live in Cargo.lock.
+[workspace.dependencies]
+raven-core = { path = "crates/raven-core" }
+raven-store = { path = "crates/raven-store" }
+raven-net = { path = "crates/raven-net" }
+raven-testkit = { path = "crates/raven-testkit" }
+raven-tui = { path = "crates/raven-tui" }
+
+anyhow = "1.0.104"
+arboard = { version = "3.7.0", default-features = false }
+base64 = "0.23.1"
+clap = { version = "4.6.7", features = ["derive"] }
+crossbeam-channel = "0.5.17"
+crossterm = "0.29.0"
+directories = "6.0.0"
+insta = "1.49.0"
+portable-pty = "0.9.0"
+ratatui = "0.30.2"
+# TLS stays off until P3 turns on sync: this build cannot speak https at all.
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+rusqlite = { version = "0.42.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+signal-hook = "0.4.6"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "time"] }
+unicode-segmentation = "1.13.3"
+unicode-width = "0.2.3"
+url = "2.5.8"
+uuid = { version = "1.29.2", features = ["v4"] }
+vt100 = "0.18.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Tests drive the editor core and SQLite heavily; keep them quick without a release build.
+[profile.dev.package."*"]
+opt-level = 2

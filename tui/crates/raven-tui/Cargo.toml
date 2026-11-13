@@ -1,0 +1,34 @@
+[package]
+name = "raven-tui"
+description = "raven-tui: the binary. Event loop, screens, widgets, key map, theme."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "raven-tui"
+path = "src/main.rs"
+
+[dependencies]
+raven-core.workspace = true
+raven-store.workspace = true
+raven-net.workspace = true
+anyhow.workspace = true
+arboard.workspace = true
+base64.workspace = true
+clap.workspace = true
+crossbeam-channel.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+raven-testkit.workspace = true
+insta.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,233 @@
+//! The event loop and the threads around it.
+//!
+//! One UI thread owns the terminal and the [`App`]. It blocks on a single channel fed by the
+//! input thread, the store thread, the clipboard thread and the signal thread, and draws a
+//! frame only after an event changed something: idle means no frames and no wake-ups.
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, bail};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use crossterm::event::{KeyCode, KeyEventKind};
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use raven_store::settings::keys;
+use raven_store::{DataDir, Settings};
+
+use crate::app::App;
+use crate::clipboard;
+use crate::event::{Command, Event, StoreRequest};
+use crate::screens::explorer::Sort;
+use crate::store_worker;
+use crate::terminal;
+use crate::theme::Theme;
+
+pub struct Config {
+    pub data: DataDir,
+    pub theme: Theme,
+    pub clipboard: clipboard::Mode,
+    pub enhanced_keys: bool,
+    /// `RAVEN_TUI_FORCE_PANIC=1`: F12 panics on the UI thread, so the restore path can be tested.
+    pub force_panic: bool,
+    /// `RAVEN_TUI_STATS_FILE`: where to write the frame timings on exit (the budget checks read it).
+    pub stats_file: Option<PathBuf>,
+    /// When the process started, for the launch-to-first-frame figure.
+    pub started: Instant,
+}
+
+/// Frame timings of one run.
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    pub frames: u64,
+    /// Launch to the first frame on screen.
+    pub first_frame_ms: Option<f64>,
+    /// Launch to the first frame that shows the note list.
+    pub first_listed_frame_ms: Option<f64>,
+    pub draw_total_ms: f64,
+    pub draw_max_ms: f64,
+}
+
+impl Stats {
+    fn to_json(&self) -> String {
+        serde_json::json!({
+            "frames": self.frames,
+            "firstFrameMs": self.first_frame_ms,
+            "firstListedFrameMs": self.first_listed_frame_ms,
+            "drawTotalMs": self.draw_total_ms,
+            "drawMaxMs": self.draw_max_ms,
+        })
+        .to_string()
+    }
+}
+
+fn input_thread(events: Sender<Event>) {
+    use crossterm::event::Event as Input;
+    std::thread::Builder::new()
+        .name("input".to_owned())
+        .spawn(move || {
+            loop {
+                let event = match crossterm::event::read() {
+                    Ok(Input::Key(key)) => Event::Key(key),
+                    Ok(Input::Mouse(mouse)) => Event::Mouse(mouse),
+                    Ok(Input::Paste(text)) => Event::Paste(text),
+                    Ok(Input::Resize(width, height)) => Event::Resize(width, height),
+                    Ok(Input::FocusGained | Input::FocusLost) => continue,
+                    // The terminal is gone.
+                    Err(_) => {
+                        let _ = events.send(Event::Terminate);
+                        break;
+                    }
+                };
+                if events.send(event).is_err() {
+                    break;
+                }
+            }
+        })
+        .expect("the input thread starts");
+}
+
+fn signal_thread(events: Sender<Event>) -> io::Result<()> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGHUP, SIGINT])?;
+    std::thread::Builder::new().name("signals".to_owned()).spawn(move || {
+        let mut asked = false;
+        for _ in signals.forever() {
+            // The first signal saves and leaves through the loop; a second one does not wait for it.
+            if asked || events.send(Event::Terminate).is_err() {
+                terminal::restore();
+                std::process::exit(1);
+            }
+            asked = true;
+        }
+    })?;
+    Ok(())
+}
+
+/// Runs the app until it quits. The terminal is restored before this returns, whatever happens.
+pub fn run(config: Config) -> anyhow::Result<()> {
+    config.data.create()?;
+    // A settings file that cannot be read must not keep the notes out of reach.
+    let settings_path = config.data.settings_path();
+    let (settings, settings_error) = match Settings::load(&settings_path) {
+        Ok(settings) => (settings, None),
+        Err(error) => (Settings::in_memory(), Some(format!("settings.json was not read: {error}"))),
+    };
+    let sort = Sort::from_setting(settings.get_str(keys::NOTES_SORT));
+
+    let (events_tx, events) = unbounded::<Event>();
+    let (store_tx, store_rx) = unbounded::<StoreRequest>();
+    let (clipboard_tx, clipboard_rx) = unbounded::<clipboard::Request>();
+    let store = store_worker::spawn(config.data.db_path(), store_rx, events_tx.clone());
+
+    terminal::install_panic_hook();
+    let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
+    let size = crossterm::terminal::size().unwrap_or((80, 24));
+    let mut app = App::new(config.theme.clone(), sort, size);
+    app.notice = settings_error;
+    let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    signal_thread(events_tx.clone())?;
+    input_thread(events_tx.clone());
+    clipboard::spawn(clipboard_rx, events_tx);
+
+    let mut stats = Stats::default();
+    let mut pending = app.init();
+    let mut attached = true;
+    'run: loop {
+        for command in pending.drain(..) {
+            match command {
+                Command::Store(request) => {
+                    if store_tx.send(request).is_err() {
+                        app.fatal.get_or_insert_with(|| "the store stopped".to_owned());
+                        break 'run;
+                    }
+                }
+                Command::Copy(text) => match config.clipboard {
+                    clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Copy(text))),
+                    // Written here, between frames, so it cannot land inside one.
+                    clipboard::Mode::Osc52 => {
+                        let mut out = io::stdout();
+                        let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+                    }
+                },
+                Command::ReadClipboard => match config.clipboard {
+                    clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Read)),
+                    clipboard::Mode::Osc52 => {}
+                },
+                Command::Quit => break 'run,
+            }
+        }
+
+        if attached && app.needs_draw() {
+            let began = Instant::now();
+            if screen.draw(|frame| app.view(frame)).is_err() {
+                // The terminal went away under us: save and leave.
+                attached = false;
+                pending = app.quit();
+                continue;
+            }
+            let took = began.elapsed().as_secs_f64() * 1000.0;
+            let since_launch = config.started.elapsed().as_secs_f64() * 1000.0;
+            stats.frames += 1;
+            stats.draw_total_ms += took;
+            stats.draw_max_ms = stats.draw_max_ms.max(took);
+            stats.first_frame_ms.get_or_insert(since_launch);
+            if app.loaded {
+                stats.first_listed_frame_ms.get_or_insert(since_launch);
+            }
+        }
+
+        let now = || config.started.elapsed().as_millis() as u64;
+        let Some(event) =
+            next_event(&events, app.next_deadline().map(|deadline| deadline.saturating_sub(now())))
+        else {
+            break;
+        };
+        pending = handle(&mut app, event, now(), config.force_panic);
+        // Whatever else is already waiting (a held key, a burst of mouse reports) is handled
+        // before the next frame, so a slow terminal skips frames instead of falling behind.
+        while let Ok(event) = events.try_recv() {
+            pending.extend(handle(&mut app, event, now(), config.force_panic));
+        }
+    }
+
+    drop(guard);
+    // Closing the request channel lets the store finish every write it was sent, then end.
+    drop(store_tx);
+    let unsaved = store.join().unwrap_or_else(|_| Some("the store thread panicked".to_owned()));
+    if let Some(path) = &config.stats_file {
+        std::fs::write(path, stats.to_json())
+            .with_context(|| format!("could not write {}", path.display()))?;
+    }
+    if let Some(error) = app.fatal.take() {
+        bail!(error);
+    }
+    if let Some(error) = unsaved {
+        bail!("the last changes were not saved: {error}");
+    }
+    Ok(())
+}
+
+fn handle(app: &mut App, event: Event, now: u64, force_panic: bool) -> Vec<Command> {
+    if force_panic
+        && let Event::Key(key) = &event
+        && key.code == KeyCode::F(12)
+        && key.kind != KeyEventKind::Release
+    {
+        panic!("forced panic (RAVEN_TUI_FORCE_PANIC=1 and F12)");
+    }
+    app.update(event, now)
+}
+
+/// Blocks until something happens; a deadline that passes first comes back as a tick.
+fn next_event(events: &Receiver<Event>, wait_ms: Option<u64>) -> Option<Event> {
+    match wait_ms {
+        None => events.recv().ok(),
+        Some(wait) => match events.recv_timeout(Duration::from_millis(wait)) {
+            Ok(event) => Some(event),
+            Err(RecvTimeoutError::Timeout) => Some(Event::Tick),
+            Err(RecvTimeoutError::Disconnected) => None,
+        },
+    }
+}

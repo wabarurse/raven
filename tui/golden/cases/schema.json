@@ -1,0 +1,12 @@
+{
+  "comment": "Rows inserted after migration v1 only, then upgraded to the latest version.",
+  "notes": [
+    { "id": "n1", "content": "# Old body", "created_at": "2020-01-02T00:00:00.000Z", "updated_at": "2020-01-03T00:00:00.000Z", "dirty": 1 },
+    { "id": "n2", "content": "synced", "created_at": "2020-01-01T00:00:00.000Z", "updated_at": "2020-01-04T00:00:00.000Z", "dirty": 0 }
+  ],
+  "sync_state": [
+    { "key": "delta_cursor", "value": "1" },
+    { "key": "revision_cursor", "value": "2" },
+    { "key": "device_id", "value": "kept" }
+  ]
+}

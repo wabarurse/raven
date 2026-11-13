@@ -42,6 +42,8 @@ npm run test:e2e:mobile                         # vite build, then Playwright We
 npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test, then the XCUITest gesture matrix (ios/App/ravenUITests).
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
+npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
+npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size) on a release build; prints the figures.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
 `npm run check` = typecheck + test + test:rust. Each app's `package.json` has the same scripts
@@ -336,6 +338,32 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   Never a production request.
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
+
+## Terminal app (Rust + ratatui, `tui/`)
+- The desktop app in a terminal, built in phases (plan `.claude/plans/2026-11-13-raven-tui.md`; its
+  status line says which phases have landed). `make tui` runs it with `IS_DEV=true`; the binary is
+  `raven-tui`. It has its own data dir (`com.twozero.tui` on macOS, `raven-tui` under XDG; both
+  names are constants in `tui/crates/raven-core/src/ident.rs`) and never opens the desktop's database.
+- Cargo workspace, five crates: `raven-core` (no IO: editor core, title rules, types), `raven-store`
+  (rusqlite: schema v1–v4 ported from `shared/notesEngine/src/local/store.ts`, note repo, paths,
+  `settings.json`), `raven-net` (server address + the one HTTP client factory; with
+  `RAVEN_TUI_LOOPBACK_ONLY=1`, which the pty harness and `--self-test` set, it refuses and records
+  any address that is not loopback), `raven-tui` (the app), `raven-testkit` (temp data dir, screen
+  dumps, pty sessions).
+- `raven-tui`: `update` does no IO — it returns effects that `runtime.rs` and the store worker carry
+  out, and a frame is drawn only when something changed. A new screen, command group or key table
+  is a new file under `src/screens`, `src/commands` or `src/keymap` plus one line in that
+  directory's `mod.rs`; every binding lives in `src/keymap` (Ctrl stands for ⌘).
+- Rust reuses TypeScript by copy, with drift tests: `tui/golden/generate.ts` runs the TypeScript
+  module over `tui/golden/cases`, the output is committed under `tui/golden/expected`, the Rust
+  tests read it, and `npm run test:tui:golden` fails when a fresh run differs. A change to a ported
+  TypeScript module (`store.ts` migrations, `titles.ts`) therefore needs the Rust port updated.
+- Tests (all in `npm run check:tui`): unit tests next to the code; `tests/screens` (insta snapshots
+  of a `TestBackend` at 120×40 and 80×24), `tests/flows` (keys and mouse into the real `App` on a
+  real store with a paused clock, via `tests/support`), `tests/pty` (the built binary in a pty:
+  start, quit, panic, resize, signals, `--self-test`, the create → type → quit → relaunch flow).
+  Every test gets a fresh temp `RAVEN_USER_DATA_DIR`; `RAVEN_HEADLESS=1` makes the binary refuse
+  to take over a terminal (only `--self-test` runs).
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

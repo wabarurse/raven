@@ -1,0 +1,107 @@
+//! Where the terminal app keeps its files (plan §3). Its own directory — never the desktop's.
+//!
+//! ```text
+//! twozero.db     (twozero-dev.db when IS_DEV=true)   notes, files, sync_state
+//! blobs/         (blobs-dev)                          attachment bytes
+//! settings.json                                       the twozero.* keys
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use raven_core::ident::{APP_NAME, DATA_DIR_ID};
+
+use crate::{Result, StoreError, io_error};
+
+/// The run configuration read from the environment, with the desktop's variable names (S15).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunEnv {
+    /// `RAVEN_USER_DATA_DIR`: overrides the platform data dir. Every test sets it.
+    pub user_data_dir: Option<PathBuf>,
+    /// `IS_DEV=true`: the dev database and blob dir, and the local server.
+    pub is_dev: bool,
+}
+
+impl RunEnv {
+    pub fn from_process() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        Self {
+            user_data_dir: var("RAVEN_USER_DATA_DIR").map(PathBuf::from),
+            is_dev: var("IS_DEV").as_deref() == Some("true"),
+        }
+    }
+}
+
+/// The resolved data dir and the file names inside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataDir {
+    root: PathBuf,
+    is_dev: bool,
+}
+
+impl DataDir {
+    /// Resolves the directory without touching the disk.
+    pub fn resolve(env: &RunEnv) -> Result<Self> {
+        let root = match &env.user_data_dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let base = directories::BaseDirs::new().ok_or(StoreError::NoDataDir)?;
+                base.data_dir().join(if cfg!(target_os = "macos") { DATA_DIR_ID } else { APP_NAME })
+            }
+        };
+        Ok(Self { root, is_dev: env.is_dev })
+    }
+
+    /// Creates the directory (and the blob dir) if missing.
+    pub fn create(&self) -> Result<()> {
+        for dir in [self.root.clone(), self.blobs_dir()] {
+            std::fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        }
+        Ok(())
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn is_dev(&self) -> bool {
+        self.is_dev
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.root.join(if self.is_dev { "twozero-dev.db" } else { "twozero.db" })
+    }
+
+    pub fn blobs_dir(&self) -> PathBuf {
+        self.root.join(if self.is_dev { "blobs-dev" } else { "blobs" })
+    }
+
+    pub fn settings_path(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_override_wins_and_dev_switches_the_file_names() {
+        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), is_dev: false };
+        let dir = DataDir::resolve(&env).expect("resolves");
+        assert_eq!(dir.db_path(), PathBuf::from("/tmp/x/twozero.db"));
+        assert_eq!(dir.blobs_dir(), PathBuf::from("/tmp/x/blobs"));
+        assert_eq!(dir.settings_path(), PathBuf::from("/tmp/x/settings.json"));
+
+        let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env }).expect("resolves");
+        assert_eq!(dev.db_path(), PathBuf::from("/tmp/x/twozero-dev.db"));
+        assert_eq!(dev.blobs_dir(), PathBuf::from("/tmp/x/blobs-dev"));
+    }
+
+    #[test]
+    fn the_default_dir_is_the_terminal_apps_own_never_the_desktops() {
+        let dir = DataDir::resolve(&RunEnv::default()).expect("a home directory exists");
+        let root = dir.root().to_string_lossy().into_owned();
+        assert!(root.ends_with(if cfg!(target_os = "macos") { DATA_DIR_ID } else { APP_NAME }), "{root}");
+        assert!(!root.contains("com.twozero.desktop"), "{root}");
+    }
+}
