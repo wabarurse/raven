@@ -3,6 +3,7 @@
 //! file. Nothing here opens a socket.
 
 pub mod blobs;
+pub mod files;
 pub mod paths;
 pub mod repo;
 pub mod schema;
@@ -11,6 +12,7 @@ pub mod sync_state;
 pub mod token;
 
 pub use blobs::BlobDir;
+pub use files::FileAsset;
 pub use paths::{DataDir, RunEnv};
 pub use repo::{NoteWrite, Store};
 pub use settings::Settings;

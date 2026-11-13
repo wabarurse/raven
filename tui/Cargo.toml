@@ -22,7 +22,7 @@ raven-testkit = { path = "crates/raven-testkit" }
 raven-tui = { path = "crates/raven-tui" }
 
 anyhow = "1.0.104"
-arboard = { version = "3.7.0", default-features = false }
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 base64 = "0.23.1"
 # The system time zone, for the explorer's date groups (the standard library has none).
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
@@ -62,6 +62,13 @@ unicode-width = "0.2.3"
 url = "2.5.8"
 uuid = { version = "1.29.2", features = ["v4"] }
 vt100 = "0.18.1"
+# P8, attachments. Formats are the ones the desktop accepts and a decoder exists for in pure Rust
+# (no AVIF, no SVG). ratatui-image writes kitty, iTerm2 and sixel; its defaults (every image
+# format, its own crossterm, chafa) are off.
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+pdf-extract = "0.12.1"
+ratatui-image = { version = "11.1.0", default-features = false }
+rustix = { version = "1.1.6", features = ["event", "stdio"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

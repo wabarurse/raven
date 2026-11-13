@@ -10,6 +10,7 @@
 //! it falls back to there ([`Legacy`]). The tests at the bottom walk every row through both
 //! kinds of terminal.
 
+mod attach;
 mod chord;
 mod editor;
 mod explorer;
@@ -46,6 +47,12 @@ pub enum Context {
     Graph,
     /// The graph's settings pane.
     GraphPane,
+    /// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker.
+    Dialog,
+    /// The attachment viewer.
+    Viewer,
+    /// The "attachments" section of the explorer.
+    Catalog,
 }
 
 /// What a key does.
@@ -102,6 +109,7 @@ const TABLES: &[&[Binding]] = &[
     workspace::BINDINGS,
     refine::BINDINGS,
     graph::BINDINGS,
+    attach::BINDINGS,
 ];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -130,7 +138,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 10] = [
+    const CONTEXTS: [Context; 13] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -141,6 +149,9 @@ mod tests {
         Context::Prompt,
         Context::Graph,
         Context::GraphPane,
+        Context::Dialog,
+        Context::Viewer,
+        Context::Catalog,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

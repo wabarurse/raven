@@ -59,12 +59,21 @@ pub fn compute(app: &App) -> Layout {
     let placeholder = !app.shell.in_split && kind == Some(TabKind::Hnote);
     // The graph tab (phase 7) fills the main pane, whichever pane has the keyboard.
     let graph = kind == Some(TabKind::Graph);
+    let header_rows = screens::explorer::HEADER_ROWS;
+    let footer_rows = screens::footer::rows(app, explorer_width).min(height.saturating_sub(header_rows));
+    // The "attachments" section (phase 8) sits on the footer and takes its rows from the list.
+    let shelf_rows = if explorer_width > 0 {
+        let explorer = Rect::new(ribbon_width, 0, explorer_width, height);
+        let foot = Rect { y: height - footer_rows, height: footer_rows, ..explorer };
+        crate::attach::catalog::area(app, explorer, foot, header_rows).height
+    } else {
+        0
+    };
     Layout {
         explorer: (explorer_width > 0).then(|| Rect::new(ribbon_width, 0, explorer_width, height)),
         note,
         status_bar: Rect::new(left, height - status_rows, right, status_rows),
-        explorer_footer: screens::footer::rows(app, explorer_width)
-            .min(height.saturating_sub(screens::explorer::HEADER_ROWS)),
+        explorer_footer: footer_rows + shelf_rows,
         ribbon: (ribbon_width > 0).then(|| Rect::new(0, 0, ribbon_width, height)),
         tabs: (tab_rows > 0).then(|| Rect::new(left, 0, right, 1)),
         other,

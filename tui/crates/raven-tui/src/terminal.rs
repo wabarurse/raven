@@ -83,7 +83,11 @@ pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         // The graph thread catches its own too (`graph::worker::answer`).
-        if matches!(thread.name(), Some(crate::index_worker::THREAD | crate::graph::worker::THREAD)) {
+        // And the files thread (`attach::worker::spawn`).
+        if matches!(
+            thread.name(),
+            Some(crate::index_worker::THREAD | crate::graph::worker::THREAD | crate::attach::worker::THREAD)
+        ) {
             return;
         }
         restore();

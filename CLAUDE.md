@@ -493,6 +493,29 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `worker::build`. A test drives the thread's state inline (`Harness::graph`: answer, then
   settle); `Command::OpenUrl` is recorded in `Harness::opened`, and the binary writes addresses
   to `RAVEN_TUI_OPEN_LOG` instead of opening them when that is set.
+- Attachments and images (`raven-tui/src/attach/`, phase 8). `worker.rs` is the files thread:
+  imports (`Store::create_file_from_bytes` into the blob cache), image decoding and scaling
+  through `ratatui-image`, PDF text and outline (`pdf-extract`), save-as, the picture clipboard
+  (`arboard`), path completion. **The UI thread reads no file and decodes nothing**: `update`
+  returns `Command::Files`, and what a frame lacked (a picture at a size, a PDF's text) is noted
+  while drawing (`attach::State::picture_of` / `info_of`) and sent after the frame
+  (`take_wanted`, in `runtime.rs` and `Harness::draw`). The thread never talks to the server: a
+  file whose blob is not cached is "attachment unavailable. retry when connected.", the retry is
+  a sync run, and `attach::on_sync` asks again after it. `probe.rs` finds the terminal's
+  graphics (kitty / iTerm2 / sixel / half-blocks): the question is written **after the first
+  frame**, the input thread reads the answers for at most 150 ms before crossterm sees a byte,
+  and the answer is kept per terminal in `settings.json` (`twozero.tui.graphics`);
+  `RAVEN_TUI_IMAGES` or `twozero.tui.images` forces a mode (`raven-testkit`'s pty sessions set
+  `halfblocks`, so no test waits on the probe unless it sets `auto` and answers as a terminal).
+  `embed.rs` answers the editor's "how many rows under this line" (`Editor::set_embed_rows`,
+  from what the files thread has reported — never from a file) and paints those rows;
+  `dialog.rs` is the path prompts, rename, the reuse picker and a row's actions (one modal
+  screen, `Context::Dialog`); `viewer.rs` the full-screen viewer and PDF text reader;
+  `catalog.rs` the "attachments" section the explorer draws above its footer. The text helpers
+  (`raven_core::attachments`: kinds, `|W` / `|WxH`, file links) are held to the TypeScript by
+  `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
+  a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
+  iTerm2 and a sixel terminal and reads the bytes — bytes, not pixels.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

@@ -389,7 +389,10 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let focused = app.focus == EXPLORER;
     let foot = footer::area(app, area, HEADER_ROWS);
     footer::render(app, frame, foot, true);
-    let list = list_area(area, foot);
+    // The "attachments" section (M4) sits on the footer.
+    let shelf = crate::attach::catalog::area(app, area, foot, HEADER_ROWS);
+    crate::attach::catalog::render(app, frame, shelf);
+    let list = list_area(area, Rect { y: shelf.y, height: shelf.height + foot.height, ..foot });
     let inner = Rect { x: list.x + 1, width: list.width - 2, ..list };
     let message = |frame: &mut Frame, text: &str, style: Style| {
         frame.render_widget(Paragraph::new(text.to_owned()).style(style).wrap(Wrap { trim: true }), inner);
@@ -514,7 +517,11 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     let at = Position::new(event.column, event.row);
     let foot = footer::area(app, area, HEADER_ROWS);
-    let list = list_area(area, foot);
+    let shelf = crate::attach::catalog::area(app, area, foot, HEADER_ROWS);
+    if shelf.contains(at) {
+        return crate::attach::catalog::mouse(app, event, shelf);
+    }
+    let list = list_area(area, Rect { y: shelf.y, height: shelf.height + foot.height, ..foot });
     let count = app.explorer.rows.len();
     let notes_view = app.shell.view != View::Hnotes;
     let row_at = |app: &App| {

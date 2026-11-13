@@ -47,6 +47,8 @@ fn main() -> ExitCode {
             started,
             net: runtime::NetConfig::from_env(var),
             printer: raven_tui::export_worker::Printer::from_env(var),
+            graphics: raven_tui::attach::probe::Env::read(var),
+            images: var(raven_tui::attach::probe::MODE_ENV),
         })
     });
     match result {

@@ -9,6 +9,7 @@
 mod support;
 
 mod api_token;
+mod attachments;
 mod event_loop;
 mod explorer;
 mod explorer_sections;
@@ -24,6 +25,7 @@ mod list_tab;
 mod live_preview;
 mod mouse;
 mod note_bookmark;
+mod note_images;
 mod note_refine;
 mod note_select_all;
 mod notes_core;
@@ -36,5 +38,6 @@ mod spotlight;
 mod sync;
 mod tab_drag_split;
 mod task_checkbox;
+mod video_attachments;
 mod workspace_tabs;
 mod wrapped_line_cursor;

@@ -20,6 +20,8 @@ use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{DataDir, Secret, Settings};
 
 use crate::app::App;
+use crate::attach::probe::{self, ImagesMode};
+use crate::attach::worker::{self as files_worker, FilesEvent, FilesRequest};
 use crate::clipboard;
 use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
 use crate::export_worker::{self, Printer};
@@ -47,6 +49,10 @@ pub struct Config {
     pub net: NetConfig,
     /// What "export pdf…" prints and opens with (`RAVEN_DESKTOP_BIN`, `RAVEN_TUI_OPENER`).
     pub printer: Printer,
+    /// What the environment says about the terminal's graphics (phase 8).
+    pub graphics: probe::Env,
+    /// `RAVEN_TUI_IMAGES`: `auto`, or one way of showing pictures whatever the terminal says.
+    pub images: Option<String>,
 }
 
 /// Where the server and the token come from, before the saved settings are read.
@@ -117,11 +123,33 @@ impl Stats {
     }
 }
 
-fn input_thread(events: Sender<Event>) {
+/// Starts the input thread. With `ask` it first reads what the terminal answers about its
+/// graphics (`attach::probe`, at most 150 ms, after the first frame) and reports that; keys
+/// typed meanwhile are handed on as keys.
+fn input_thread(events: Sender<Event>, ask: Option<probe::Env>) {
     use crossterm::event::Event as Input;
     std::thread::Builder::new()
         .name("input".to_owned())
         .spawn(move || {
+            if let Some(env) = ask {
+                let answers = probe::read_answers(probe::TIMEOUT);
+                let mut probe = answers.decide(&env);
+                // A terminal that does not say how big a cell is may still have told its driver.
+                if answers.cell.is_none()
+                    && let Some(cell) = probe::cell_from_window()
+                {
+                    probe.cell = cell;
+                }
+                let probed = FilesEvent::Probed(probe);
+                if events.send(Event::Files(probed)).is_err() {
+                    return;
+                }
+                for key in probe::typed_keys(&answers.typed) {
+                    if events.send(Event::Key(key)).is_err() {
+                        return;
+                    }
+                }
+            }
             loop {
                 let event = match crossterm::event::read() {
                     Ok(Input::Key(key)) => Event::Key(key),
@@ -234,6 +262,42 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         events_tx.clone(),
     );
     let export_dir = config.printer.default_dir();
+    // Phase 8: the files thread (imports, decoding, PDF text), and what is known of the
+    // terminal's graphics. A terminal that has not been asked yet is asked after the first frame.
+    let (files_tx, files_rx) = unbounded::<FilesRequest>();
+    files_worker::spawn(
+        files_worker::Launch {
+            db_path: config.data.db_path(),
+            blobs_dir: config.data.blobs_dir(),
+            printer: config.printer.clone(),
+            pictures: match config.clipboard {
+                clipboard::Mode::System => Box::new(files_worker::SystemPictures::default()),
+                clipboard::Mode::Osc52 => Box::new(files_worker::NoPictures),
+            },
+        },
+        files_rx,
+        events_tx.clone(),
+    );
+    let images_mode = config
+        .images
+        .as_deref()
+        .and_then(ImagesMode::named)
+        .or_else(|| settings.get_str(probe::MODE_KEY).and_then(ImagesMode::named))
+        .unwrap_or_default();
+    let graphics_cache = settings.get(probe::CACHE_KEY).cloned();
+    let known_graphics = probe::cached(graphics_cache.as_ref(), &config.graphics.id);
+    let mut ask_terminal =
+        (images_mode == ImagesMode::Auto && known_graphics.is_none() && !config.graphics.tmux)
+            .then(|| config.graphics.clone());
+    let attach_setup = crate::attach::Setup {
+        mode: images_mode,
+        probe: known_graphics
+            .or_else(|| probe::cell_from_window().map(|cell| probe::Probe { cell, ..Default::default() })),
+        terminal: config.graphics.id.clone(),
+        cache: graphics_cache,
+        collapsed: settings.get_str(crate::attach::COLLAPSED_KEY).map(str::to_owned),
+        save_dir: export_dir.clone(),
+    };
     let export_tx = export_worker::spawn(config.printer.clone(), events_tx.clone());
     // The graph thread (phase 7): builds and lays out the graph; asleep unless the tab moves.
     let (graph_tx, graph_rx) = unbounded::<GraphRequest>();
@@ -253,13 +317,16 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     app.notice = settings_error.or(token_error).or(key_error);
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
+    crate::attach::start(&mut app, attach_setup);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
     app.shell.clock = crate::shell::Clock::system(setup.wall_base as i64);
     let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     signal_thread(events_tx.clone())?;
-    input_thread(events_tx.clone());
+    if ask_terminal.is_none() {
+        input_thread(events_tx.clone(), None);
+    }
     clipboard::spawn(clipboard_rx, events_tx.clone());
     // The code-block grammars are read while the first screens are drawn, not on the frame
     // that first shows a code block.
@@ -343,6 +410,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     }
                 },
                 Command::Export(request) => drop(export_tx.send(request)),
+                // Derived data again: without the thread the notes still work.
+                Command::Files(request) => drop(files_tx.send(request)),
                 Command::Quit => break 'run,
             }
         }
@@ -361,6 +430,17 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             stats.draw_total_ms += took;
             stats.draw_max_ms = stats.draw_max_ms.max(took);
             stats.first_frame_ms.get_or_insert(since_launch);
+            // What the frame lacked (a picture, a PDF's text) is asked of the files thread.
+            for request in app.attach.take_wanted() {
+                let _ = files_tx.send(request);
+            }
+            // The first frame is on screen: now the terminal is asked about its graphics, and
+            // the input thread starts by reading the answers.
+            if let Some(env) = ask_terminal.take() {
+                let mut out = io::stdout();
+                let _ = out.write_all(probe::query(&env).as_bytes()).and_then(|()| out.flush());
+                input_thread(events_tx.clone(), Some(env));
+            }
             if app.loaded {
                 stats.first_listed_frame_ms.get_or_insert(since_launch);
             }
