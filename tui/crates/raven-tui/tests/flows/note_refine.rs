@@ -526,3 +526,89 @@ fn a_refine_lands_in_the_pane_without_the_keyboard_and_is_saved_at_once() {
     let screen = harness.screen();
     assert!(screen.contains("refined") && screen.contains("revert"), "{screen}");
 }
+
+/// Refine and export as HTML pages, colours included, written to `RAVEN_TUI_EVIDENCE_DIR`, for
+/// a person to look at.
+#[test]
+#[ignore = "evidence: RAVEN_TUI_EVIDENCE_DIR=<dir> cargo test --test flows -- --ignored refine_screens_for_a_person"]
+fn refine_screens_for_a_person() {
+    let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
+    let list = "milk eggs bread and also call the dentist tomorrow about the appointment";
+    let anthropic = FakeAnthropic::start();
+    anthropic.refuse_key("sk-ant-bad");
+    let mut harness =
+        Harness::with_notes(130, 34, &[("Roadmap", ROUGH), ("Errands", &format!("keep this line\n{list}"))]);
+    harness.connect_refine(Some(&anthropic), None);
+    let mut step = 0;
+    let mut keep = |harness: &mut Harness, name: &str| {
+        step += 1;
+        std::fs::write(dir.join(format!("{step:02}-{name}.html")), harness.html())
+            .expect("evidence is written");
+    };
+
+    harness.open("Roadmap");
+    harness.alt('r');
+    harness.refine_until("the refusal", |harness| bar_text(harness) == NO_KEY);
+    keep(&mut harness, "refine-without-a-key");
+    harness.key(KeyCode::Esc);
+
+    harness.key(KeyCode::F(2));
+    focus(&mut harness, Item::RefineKey);
+    harness.type_text("sk-ant-bad");
+    keep(&mut harness, "settings-key-typed-as-bullets");
+    harness.key(KeyCode::Enter);
+    harness.refine_until("the refusal", |harness| harness.flat().contains("did not accept that api key"));
+    keep(&mut harness, "settings-key-refused");
+    focus(&mut harness, Item::RefineKey);
+    harness.type_text("sk-ant-good");
+    harness.key(KeyCode::Enter);
+    harness.refine_until("the key to be ready", |harness| harness.screen().contains(READY));
+    keep(&mut harness, "settings-key-ready");
+    harness.key(KeyCode::Esc);
+
+    anthropic.reply(REFINED);
+    anthropic.hold();
+    harness.open("Roadmap");
+    harness.alt('m');
+    keep(&mut harness, "note-menu-refine-and-export");
+    harness.choose("refine note or selection");
+    harness.refine_until("the completion to be asked for", |harness| {
+        anthropic.waiting() == 1 && bar_text(harness) == "refining with claude haiku 5.5…"
+    });
+    harness.advance(600);
+    keep(&mut harness, "refining-the-whole-note-shimmers");
+    harness.open("Errands");
+    keep(&mut harness, "another-note-while-it-runs-tab-mark");
+    anthropic.release();
+    harness.refine_until("the toast", |harness| harness.screen().contains("it’s in the note"));
+    keep(&mut harness, "finished-off-screen-toast");
+    harness.open("Roadmap");
+    harness.advance(6500);
+    keep(&mut harness, "refined-bar-with-usage");
+    harness.alt('u');
+    keep(&mut harness, "reverted");
+
+    anthropic.reply("- milk\n- eggs\n- bread\n- [ ] call the dentist tomorrow about the appointment");
+    anthropic.hold();
+    harness.open("Errands");
+    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
+    harness.alt('r');
+    harness.refine_until("the completion to be asked for", |harness| {
+        anthropic.waiting() == 1 && bar_text(harness) == "refining with claude haiku 5.5…"
+    });
+    harness.advance(700);
+    keep(&mut harness, "refining-a-selection-only-its-line-shimmers");
+    anthropic.release();
+    refined(&mut harness);
+    keep(&mut harness, "selection-refined");
+
+    harness.alt('p');
+    keep(&mut harness, "export-path-prompt");
+    harness.key(KeyCode::Enter);
+    keep(&mut harness, "export-saved-as-html-without-a-desktop-app");
+    harness.alt('p');
+    harness.key(KeyCode::Enter);
+    keep(&mut harness, "export-file-exists-enter-replaces");
+}
