@@ -8,6 +8,7 @@
 mod support;
 
 mod knowledge;
+mod workspace;
 
 use std::time::{Duration, Instant};
 
