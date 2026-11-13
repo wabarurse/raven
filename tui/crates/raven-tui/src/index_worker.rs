@@ -96,6 +96,8 @@ impl<T> Asked<T> {
 pub struct Worker {
     indexer: Indexer,
     published: Arc<NoteIndex>,
+    /// The index the last list replaced, until [`Worker::tidy`].
+    retired: Option<Arc<NoteIndex>>,
 }
 
 impl Worker {
@@ -113,7 +115,8 @@ impl Worker {
         match request {
             IndexRequest::Notes { generation, notes } => {
                 let changes = self.indexer.update(notes);
-                self.published = Arc::new(self.indexer.index().clone());
+                let published = Arc::new(self.indexer.index().clone());
+                self.retired = Some(std::mem::replace(&mut self.published, published));
                 IndexEvent::Indexed { generation, index: self.published.clone(), changes }
             }
             IndexRequest::Search { generation, query } => IndexEvent::Found {
@@ -127,6 +130,15 @@ impl Worker {
                 index: self.published.clone(),
             },
         }
+    }
+}
+
+impl Worker {
+    /// Lets go of the index the last list replaced — and, when nobody else still reads it, of
+    /// every note of the list it was made from. Freeing thousands of texts takes a good part of
+    /// what indexing a change does, so the thread does it after the answer is on its way.
+    pub fn tidy(&mut self) {
+        self.retired = None;
     }
 }
 
@@ -185,6 +197,7 @@ pub fn spawn(requests: Receiver<IndexRequest>, events: Sender<Event>) -> JoinHan
                     if events.send(answer(&mut worker, request)).is_err() {
                         return;
                     }
+                    worker.tidy();
                 }
             }
         })
@@ -239,6 +252,27 @@ mod tests {
         assert_eq!(updated.backlinks("b"), 2);
         // The snapshot handed out before is untouched: the UI can read it while the next is made.
         assert_eq!(index.backlinks("b"), 1);
+    }
+
+    #[test]
+    fn the_replaced_index_is_let_go_of_after_the_answer() {
+        let mut worker = Worker::new();
+        let first = list(&[("a", "Alpha", "")]);
+        worker.handle(IndexRequest::Notes { generation: 1, notes: first.clone() });
+        worker.tidy();
+        let held = |list: &Arc<Vec<Note>>| Arc::strong_count(list) - 1;
+        assert_eq!(held(&first), 2, "the indexer and the index it published");
+        let second = list(&[("a", "Alpha", "changed")]);
+        let answer = worker.handle(IndexRequest::Notes { generation: 2, notes: second.clone() });
+        assert_eq!(held(&first), 1, "kept while the answer is made and sent");
+        worker.tidy();
+        assert_eq!(held(&first), 0, "then freed here, not by whoever reads the answer");
+        drop(answer);
+        assert_eq!(held(&second), 2);
+        // Without a tidy the next list lets go of it all the same.
+        worker.handle(IndexRequest::Notes { generation: 3, notes: list(&[]) });
+        worker.handle(IndexRequest::Notes { generation: 4, notes: list(&[]) });
+        assert_eq!(held(&second), 0);
     }
 
     #[test]
