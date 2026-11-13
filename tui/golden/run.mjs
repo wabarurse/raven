@@ -56,7 +56,9 @@ try {
     logLevel: 'warn',
     // shared/ui modules (shareLinks.ts) are written for Vite: the engine alias, and a build-time
     // server — pinned to loopback here as in the vitest configs, never the production default.
-    resolve: { alias: { '@notes-engine': join(repo, 'shared', 'notesEngine', 'src') } },
+    // d3-force-3d (graphSim.ts) is the simulation force-graph runs on the desktop; it lives in
+    // desktop/node_modules, which a bare import from tui/ would not find.
+    resolve: { alias: { '@notes-engine': join(repo, 'shared', 'notesEngine', 'src'), 'd3-force-3d': require.resolve('d3-force-3d') } },
     transform: { define: { 'import.meta.env.VITE_API_URL': JSON.stringify('http://127.0.0.1:9') } },
   })
   await bundle.write({ file: join(work, 'generate.mjs'), format: 'esm', codeSplitting: false })

@@ -14,6 +14,7 @@ mod chord;
 mod editor;
 mod explorer;
 mod global;
+mod graph;
 mod preview;
 mod refine;
 mod settings;
@@ -41,6 +42,10 @@ pub enum Context {
     Refine,
     /// The path prompt of "export pdf…".
     Prompt,
+    /// The graph tab's canvas (phase 7).
+    Graph,
+    /// The graph's settings pane.
+    GraphPane,
 }
 
 /// What a key does.
@@ -96,6 +101,7 @@ const TABLES: &[&[Binding]] = &[
     settings::BINDINGS,
     workspace::BINDINGS,
     refine::BINDINGS,
+    graph::BINDINGS,
 ];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -124,7 +130,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 8] = [
+    const CONTEXTS: [Context; 10] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -133,6 +139,8 @@ mod tests {
         Context::Popup,
         Context::Refine,
         Context::Prompt,
+        Context::Graph,
+        Context::GraphPane,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

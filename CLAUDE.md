@@ -43,7 +43,7 @@ npm run test:ios                                # macOS + Xcode only: build, cap
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
-npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size) on a release build; prints the figures.
+npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size, graph step / settle / frame / idle CPU) on a release build; prints the figures.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
 npm run test:tui:pdf                            # optional (needs the desktop debug build — `npm run test:e2e` or `cd desktop && npx tauri build --debug --no-bundle` makes it — or RAVEN_TUI_TEST_DESKTOP_BIN): the terminal app's "export pdf…" on the real binary in a pty, printed by the REAL `raven-desktop --print-pdf`, lines read back by pdf.js. Bar: 1 passed; a missing desktop binary FAILS.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
@@ -441,8 +441,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `graph.local`: registering the command is all a later phase does to switch its item on. Tell
   the user something with `shell::toast::{success, error, info}` (4 s; errors 6 s). The key
   overlay (`?` / F1) is generated from the key map, so a new row shows up in it by itself.
-  A tab that is not a note fills the main pane with `Layout.content` (`screens::PLACEHOLDER`
-  until the graph and the handwritten viewer bring their screens).
+  A tab that is not a note fills the main pane with `Layout.content` (`screens::GRAPH` for the
+  graph tab; `screens::PLACEHOLDER` until the handwritten viewer brings its screen).
 - ✦ Refine and "export pdf…" (phase 10). `raven-core::refine` is the port of
   `shared/notesEngine/src/refine.ts` (manager, chunking, tidying, report; `golden/refine.ts`) and
   `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (`golden/exportHtml.ts`, byte for byte;
@@ -472,6 +472,27 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   A test that refines must start a `FakeAnthropic`. Pty sessions get `RAVEN_DESKTOP_BIN=none` and
   `RAVEN_TUI_OPENER=none`, so no test prints with the installed desktop app or starts a browser;
   only `npm run test:tui:pdf` runs a real desktop binary, and it must be named or built here.
+- The graph (`raven-tui/src/graph/`, phase 7). `sim.rs` is d3-force's tick over flat `f32`
+  arrays — link springs, the repel on a Z-order quadtree (θ² = 0.81), the centring step,
+  `raven_core::graph::apply_cohesion`, the velocity step — and is held to the real thing by
+  `tui/golden/graphSim.ts`, which runs `d3-force-3d` from `desktop/node_modules` with
+  `shared/graph/src/cohesion.ts` (position by position with θ = 0, by shape with the quadtree):
+  change a force and regenerate. `worker.rs` is the graph thread: it builds the model
+  (`raven_core::graph::build_graph` over the index — never on the UI thread), steps 8 ticks per
+  33 ms frame and sends `Event::Graph` (a `Built` model, then `Frame`s of positions) until the
+  layout rests; then it blocks on its channel, and it is paused while the tab is hidden. **Nothing
+  in the graph may add a timer or a poll**: `graph::after_update` (the end of every `App::update`)
+  sends a `Load` only when the index, the settings or the tab changed, and `tests/perf/graph.rs`
+  fails if the settled process uses CPU. `canvas.rs` draws braille links, glyph nodes and names
+  and resolves the pointer; `pane.rs` is the settings pane (one `Row` per option; add an option
+  by adding a row); `screen.rs` the header, footer and pointer; `mod.rs` the state, the stored
+  settings (`twozero.graph.settings`, `twozero.saved-graphs` — the desktop's blobs, through
+  `normalize_graph_settings` / `parse_graph_views`) and what a node does. Change settings only
+  through `graph::patch` (it marks the graph stale and keeps the saved view being edited in
+  step). Handwritten notes, stored files and authored links join the graph in
+  `worker::build`. A test drives the thread's state inline (`Harness::graph`: answer, then
+  settle); `Command::OpenUrl` is recorded in `Harness::opened`, and the binary writes addresses
+  to `RAVEN_TUI_OPEN_LOG` instead of opening them when that is set.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

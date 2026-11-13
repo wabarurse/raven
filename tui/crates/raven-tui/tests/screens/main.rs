@@ -7,6 +7,7 @@
 mod support;
 
 mod explorer;
+mod graph;
 mod note;
 mod preview;
 mod refine;

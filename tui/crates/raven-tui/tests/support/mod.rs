@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+mod graph;
+
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -16,6 +18,7 @@ use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
 use raven_testkit::{FakeAnthropic, FakeApi, TempData, screen};
 use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
+use raven_tui::graph::worker::{self as graph_worker, GraphRequest};
 use raven_tui::index_worker::{self, IndexRequest};
 use raven_tui::refine_worker::{self, RefineEvent, RefineRequest};
 use raven_tui::screens::explorer::Sort;
@@ -83,6 +86,13 @@ pub struct Harness {
     pub sync_sent: Vec<SyncRequest>,
     /// The engine and its client, once [`Harness::connect`] has started sync.
     net: Option<Net>,
+    /// The graph thread's state (phase 7). Its requests are answered at once, and the layout
+    /// is stepped until it rests — what the thread does over a second, without the waiting.
+    pub graph: graph_worker::Worker,
+    /// Every request the app sent to the graph thread, in order.
+    pub graph_sent: Vec<GraphRequest>,
+    /// Every address the app asked the system to open. Nothing is opened.
+    pub opened: Vec<String>,
     /// Every text the app put on the clipboard.
     pub copied: Vec<String>,
     /// What a clipboard read answers.
@@ -166,6 +176,9 @@ impl Harness {
             settings: Vec::new(),
             sync_sent: Vec::new(),
             net: None,
+            graph: graph_worker::Worker::new(),
+            graph_sent: Vec::new(),
+            opened: Vec::new(),
             copied: Vec::new(),
             clipboard: None,
             quit: false,
@@ -200,6 +213,16 @@ impl Harness {
                         queue.extend(self.app.update(event, self.now));
                     }
                 },
+                Command::Graph(request) => {
+                    self.graph_sent.push(request.clone());
+                    for event in graph_worker::answer(&mut self.graph, request) {
+                        queue.extend(self.app.update(event, self.now));
+                    }
+                    if let Some(frame) = self.graph.settle() {
+                        queue.extend(self.app.update(Event::Graph(frame), self.now));
+                    }
+                }
+                Command::OpenUrl(url) => self.opened.push(url),
                 Command::Copy(text) => self.copied.push(text),
                 Command::ReadClipboard => {
                     let text = self.clipboard.clone();

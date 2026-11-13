@@ -7,6 +7,7 @@
 mod acceptance;
 mod connect;
 mod export_pdf;
+mod graph;
 mod live_preview;
 mod panic;
 mod refine;

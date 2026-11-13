@@ -9,6 +9,7 @@ use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
 use crate::export_worker::{ExportEvent, ExportRequest};
+use crate::graph::worker::{GraphEvent, GraphRequest};
 use crate::index_worker::{IndexEvent, IndexRequest};
 use crate::refine_worker::{RefineEvent, RefineRequest};
 
@@ -26,6 +27,8 @@ pub enum Event {
     Sync(SyncEvent),
     /// An answer from the index thread, with the generation of the request it answers.
     Index(IndexEvent),
+    /// The graph thread's model or the positions of a frame (phase 7).
+    Graph(GraphEvent),
     /// The system clipboard's text, answering [`Command::ReadClipboard`]. `None` when it cannot be read.
     Clipboard(Option<String>),
     /// Something the user should know that is not an answer to a request (the clipboard is unreachable).
@@ -43,6 +46,10 @@ pub enum Command {
     Store(StoreRequest),
     /// Work for the index thread: a new note list, or a query.
     Index(IndexRequest),
+    /// Work for the graph thread: a graph to build and lay out, a node being dragged.
+    Graph(GraphRequest),
+    /// Open an address in the system's browser (the read-only web graph).
+    OpenUrl(String),
     /// Put text on the system clipboard.
     Copy(String),
     ReadClipboard,

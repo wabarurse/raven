@@ -23,6 +23,7 @@ use crate::app::App;
 use crate::clipboard;
 use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
 use crate::export_worker::{self, Printer};
+use crate::graph::worker::{self as graph_worker, GraphRequest};
 use crate::index_worker::{self, IndexRequest};
 use crate::refine_worker::{self, RefineEvent, RefineRequest};
 use crate::screens::explorer::Sort;
@@ -234,6 +235,16 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     );
     let export_dir = config.printer.default_dir();
     let export_tx = export_worker::spawn(config.printer.clone(), events_tx.clone());
+    // The graph thread (phase 7): builds and lays out the graph; asleep unless the tab moves.
+    let (graph_tx, graph_rx) = unbounded::<GraphRequest>();
+    graph_worker::spawn(graph_rx, events_tx.clone());
+    // A run that may only reach this machine (every test) never starts a browser.
+    let confined = net.test_api_url.is_some() || net.policy == Policy::LoopbackOnly;
+    let opener = crate::browser::Opener::choose(
+        std::env::var_os(crate::browser::LOG_ENV),
+        confined,
+        &config.printer.opener,
+    );
 
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
@@ -270,6 +281,14 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                 // The thread ends only when this sender is dropped, and it survives its own
                 // panics, so the send does not fail; if it ever did, the notes still work.
                 Command::Index(request) => drop(index_tx.send(request)),
+                // Like the index thread: derived data, and the thread outlives its own panics.
+                Command::Graph(request) => drop(graph_tx.send(request)),
+                Command::OpenUrl(url) => {
+                    if opener.open(&url).is_err() {
+                        let failed = raven_core::share_links::LINK_OPEN_FAILED.to_owned();
+                        let _ = events_tx.send(Event::Notice(failed));
+                    }
+                }
                 Command::Copy(text) => match config.clipboard {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Copy(text))),
                     // Written here, between frames, so it cannot land inside one.

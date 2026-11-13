@@ -35,7 +35,8 @@ fn the_ribbon_switches_views_and_marks_the_current_one() {
     harness.alt('3');
     assert_eq!(current_view(&harness.app), View::Graph);
     assert_eq!(harness.tabs(), ["graph"]);
-    assert!(harness.screen().contains("the graph is not in this build yet."));
+    // Phase 7: the graph itself; two notes without a link between them leave it empty.
+    assert!(harness.screen().contains(raven_tui::graph::NO_LINKS));
     // The rail follows the active tab's kind: opening a note is the notes view again.
     harness.open("one");
     assert_eq!(current_view(&harness.app), View::Notes);
