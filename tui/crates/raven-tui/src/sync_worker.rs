@@ -42,9 +42,8 @@ fn wall_millis() -> i64 {
 
 /// `testServer` of `SettingsScreen.svelte`: `/health` is public; "changes since now" proves the
 /// token as typed (saved or not) without downloading a note. The sentences are the desktop's.
-pub async fn test_connection(engine: &Engine, server: &str, token: &Secret) -> (String, bool) {
+pub async fn test_connection(http: &HttpClient, server: &str, token: &Secret) -> (String, bool) {
     const UNREACHABLE: &str = "could not reach that server.";
-    let http = engine.api().http();
     let health = match http.request(Method::GET, &format!("{server}/health")) {
         Ok(request) => request.timeout(REQUEST_TIMEOUT).send().await,
         Err(_) => return (UNREACHABLE.to_owned(), true),
@@ -103,7 +102,7 @@ pub async fn handle(
         SyncRequest::SetServer(server) => engine.api().set_base(&server),
         SyncRequest::SetToken(token) => engine.api().set_token(token),
         SyncRequest::Test { server, token } => {
-            let (text, error) = test_connection(engine, &server, &token).await;
+            let (text, error) = test_connection(engine.api().http(), &server, &token).await;
             emit(SyncEvent::Tested { text, error });
         }
     }
