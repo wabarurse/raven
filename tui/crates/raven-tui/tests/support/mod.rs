@@ -95,8 +95,6 @@ pub struct Harness {
     pub opened: Vec<String>,
     /// Every text the app put on the clipboard.
     pub copied: Vec<String>,
-    /// Every web address the app handed to the browser (never opened).
-    pub opened: Vec<String>,
     /// What a clipboard read answers.
     pub clipboard: Option<String>,
     pub quit: bool,
@@ -182,7 +180,6 @@ impl Harness {
             graph_sent: Vec::new(),
             opened: Vec::new(),
             copied: Vec::new(),
-            opened: Vec::new(),
             clipboard: None,
             quit: false,
             frames: 0,
@@ -227,7 +224,6 @@ impl Harness {
                 }
                 Command::OpenUrl(url) => self.opened.push(url),
                 Command::Copy(text) => self.copied.push(text),
-                Command::OpenUrl(url) => self.opened.push(url),
                 Command::ReadClipboard => {
                     let text = self.clipboard.clone();
                     queue.extend(self.app.update(Event::Clipboard(text), self.now));

@@ -49,7 +49,8 @@ pub enum Command {
     Index(IndexRequest),
     /// Work for the graph thread: a graph to build and lay out, a node being dragged.
     Graph(GraphRequest),
-    /// Open an address in the system's browser (the read-only web graph).
+    /// Open an address in the system's browser (the read-only web graph; a followed web link,
+    /// K5, `Bridge.openExternal`).
     OpenUrl(String),
     /// Put text on the system clipboard.
     Copy(String),
@@ -73,8 +74,6 @@ pub enum Command {
     /// Export a note as PDF (phase 10): the export thread builds the HTML and prints it.
     /// Answered by [`Event::Export`].
     Export(ExportRequest),
-    /// Hand a web address to the system's browser (K5, `Bridge.openExternal`).
-    OpenUrl(String),
     /// Leave once every request before this one has been carried out.
     Quit,
 }
