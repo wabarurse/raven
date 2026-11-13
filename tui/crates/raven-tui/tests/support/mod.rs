@@ -17,6 +17,7 @@ use raven_store::settings::keys as setting_keys;
 use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
 use raven_testkit::{FakeAnthropic, FakeApi, TempData, screen};
+use raven_tui::attach::worker::{self as files_worker, FilesRequest, Pictures};
 use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
 use raven_tui::graph::worker::{self as graph_worker, GraphRequest};
 use raven_tui::index_worker::{self, IndexRequest};
@@ -67,6 +68,29 @@ fn store_clock() -> i64 {
     NOW.fetch_add(1000, Ordering::Relaxed)
 }
 
+/// A picture as the clipboard holds it: width, height, RGBA.
+pub type Rgba = (u32, u32, Vec<u8>);
+
+/// The picture clipboard of a test: nothing leaves the process.
+#[derive(Clone, Default)]
+pub struct Clipboard {
+    /// What "paste image" finds.
+    pub holds: std::sync::Arc<std::sync::Mutex<Option<Rgba>>>,
+    /// Every picture "copy image" put on it, in order.
+    pub copied: std::sync::Arc<std::sync::Mutex<Vec<Rgba>>>,
+}
+
+impl Pictures for Clipboard {
+    fn get(&mut self) -> Option<Rgba> {
+        self.holds.lock().expect("clipboard lock").clone()
+    }
+
+    fn set(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {
+        self.copied.lock().expect("clipboard lock").push((width, height, rgba));
+        Ok(())
+    }
+}
+
 pub struct Harness {
     pub app: App,
     pub store: Store,
@@ -109,6 +133,13 @@ pub struct Harness {
     pub printer: Printer,
     /// What became of every export, in order.
     pub exports: Vec<ExportEvent>,
+    /// The files thread's state (phase 8). Its requests are answered at once, on the test's
+    /// own store connection.
+    pub files: files_worker::Worker,
+    /// Every request the app sent to the files thread, in order.
+    pub files_sent: Vec<FilesRequest>,
+    /// The picture clipboard: what a paste finds on it, and what was copied to it.
+    pub pictures: Clipboard,
     terminal: Terminal<TestBackend>,
 }
 
@@ -160,6 +191,30 @@ impl Harness {
             cwd: data.path().to_path_buf(),
         };
         app.export.dir = printer.default_dir();
+        // Phase 8: half-blocks at the default cell size, as a terminal that answered nothing;
+        // what the last run kept in `settings.json` applies as at launch.
+        let pictures = Clipboard::default();
+        let files = files_worker::Worker::new(
+            BlobDir::new(data.path().join("blobs")),
+            printer.clone(),
+            Box::new(pictures.clone()),
+        );
+        let saved = Settings::load(&data.path().join("settings.json")).ok();
+        let saved_str = |key: &str| saved.as_ref().and_then(|saved| saved.get_str(key)).map(str::to_owned);
+        let mode = saved_str(raven_tui::attach::probe::MODE_KEY)
+            .and_then(|name| raven_tui::attach::probe::ImagesMode::named(&name))
+            .unwrap_or_default();
+        raven_tui::attach::start(
+            &mut app,
+            raven_tui::attach::Setup {
+                mode,
+                probe: None,
+                terminal: "test".to_owned(),
+                cache: None,
+                collapsed: saved_str(raven_tui::attach::COLLAPSED_KEY),
+                save_dir: printer.default_dir(),
+            },
+        );
         // `checkModel` at launch: whether this data dir holds an Anthropic key.
         let has_key = FileTokenStore::new(data.path().join("anthropic-api-key"))
             .load()
@@ -188,6 +243,9 @@ impl Harness {
             refine_sent: Vec::new(),
             printer,
             exports: Vec::new(),
+            files,
+            files_sent: Vec::new(),
+            pictures,
             terminal,
         };
         let init = harness.app.init();
@@ -302,6 +360,12 @@ impl Harness {
                     let event = export_worker::export(&self.printer, request);
                     self.exports.push(event.clone());
                     queue.extend(self.app.update(Event::Export(event), self.now));
+                }
+                Command::Files(request) => {
+                    self.files_sent.push(request.clone());
+                    for event in self.files.answer(&mut self.store, request) {
+                        queue.extend(self.app.update(Event::Files(event), self.now));
+                    }
                 }
                 Command::Quit => self.quit = true,
             }
@@ -492,9 +556,18 @@ impl Harness {
     }
 
     /// Draws a frame whether or not the app asked for one.
+    /// What the frame lacked (a picture, a PDF's text) is asked of the files thread, as the
+    /// runtime does after a frame, and the frame is drawn again with the answers.
     pub fn draw(&mut self) {
-        let app = &mut self.app;
-        self.terminal.draw(|frame| app.view(frame)).expect("a frame is drawn");
+        for _ in 0..8 {
+            let app = &mut self.app;
+            self.terminal.draw(|frame| app.view(frame)).expect("a frame is drawn");
+            let wanted = self.app.attach.take_wanted();
+            if wanted.is_empty() {
+                break;
+            }
+            self.carry_out(wanted.into_iter().map(Command::Files).collect());
+        }
     }
 
     /// The screen as text.

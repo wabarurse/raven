@@ -297,9 +297,7 @@ impl Editor {
     /// What [`Editor::set_embed_rows`] answers has changed (a picture's size became known, the
     /// terminal's cell size, images switched off): every line is laid out again when next shown.
     pub fn embeds_changed(&mut self) {
-        for layout in &mut self.layouts {
-            *layout = None;
-        }
+        self.layouts.fill(None);
         self.clamp_top();
     }
 

@@ -79,6 +79,9 @@ impl Session {
         // unless it names a binary or an opener itself.
         command.env("RAVEN_DESKTOP_BIN", "none");
         command.env("RAVEN_TUI_OPENER", "none");
+        // The emulator answers no question, so none is asked about graphics (a silent terminal
+        // is waited on for 150 ms after the first frame); a test of the probe sets `auto`.
+        command.env("RAVEN_TUI_IMAGES", "halfblocks");
         for (key, value) in env {
             command.env(key, value);
         }
