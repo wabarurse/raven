@@ -205,7 +205,10 @@ mod tests {
     fn a_secret_never_prints_itself() {
         let secret = Secret::new("hunter2-hunter2");
         assert_eq!(format!("{secret:?}"), "Secret(…)");
-        assert_eq!(format!("{:?}", ApiToken { value: secret.clone(), from_env: false }).contains("hunter2"), false);
+        assert_eq!(
+            format!("{:?}", ApiToken { value: secret.clone(), from_env: false }).contains("hunter2"),
+            false
+        );
         assert_eq!(secret.masked(), "•••••••••••••••");
         assert_eq!(format!("{:?}", Secret::default()), "Secret(empty)");
     }

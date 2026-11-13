@@ -155,8 +155,11 @@ impl ApiClient {
         body: Option<String>,
     ) -> Result<T, ApiError> {
         let url = format!("{}{path}", self.base());
-        let mut request =
-            self.http.request(method, &url)?.timeout(REQUEST_TIMEOUT).header(CONTENT_TYPE, "application/json");
+        let mut request = self
+            .http
+            .request(method, &url)?
+            .timeout(REQUEST_TIMEOUT)
+            .header(CONTENT_TYPE, "application/json");
         if let Some(auth) = self.auth_for(&url) {
             request = request.header(AUTHORIZATION, auth);
         }
@@ -177,9 +180,11 @@ impl ApiClient {
                 message: String,
             }
             return Err(match serde_json::from_str::<Described>(&text) {
-                Ok(described) => {
-                    ApiError::Api { status: status.as_u16(), code: described.code, message: described.message }
-                }
+                Ok(described) => ApiError::Api {
+                    status: status.as_u16(),
+                    code: described.code,
+                    message: described.message,
+                },
                 Err(_) => {
                     ApiError::Status { status: status.as_u16(), url, body: text.chars().take(300).collect() }
                 }
@@ -289,7 +294,10 @@ mod tests {
 
     #[test]
     fn a_typed_server_becomes_an_origin_or_a_readable_error() {
-        assert_eq!(parse_server_url(" https://notes.example/api/x?y "), Ok("https://notes.example".to_owned()));
+        assert_eq!(
+            parse_server_url(" https://notes.example/api/x?y "),
+            Ok("https://notes.example".to_owned())
+        );
         assert_eq!(parse_server_url("http://10.0.0.2:8080/"), Ok("http://10.0.0.2:8080".to_owned()));
         assert_eq!(parse_server_url("ftp://notes.example"), Err("use an http:// or https:// address."));
         assert_eq!(
@@ -303,7 +311,8 @@ mod tests {
     fn only_a_401_reads_as_a_rejected_token() {
         assert!(ApiError::TokenRejected { url: "u".into() }.is_token_rejected());
         assert!(
-            ApiError::Api { status: 403, code: "UNAUTHORIZED".into(), message: "m".into() }.is_token_rejected()
+            ApiError::Api { status: 403, code: "UNAUTHORIZED".into(), message: "m".into() }
+                .is_token_rejected()
         );
         assert!(ApiError::Status { status: 401, url: "u".into(), body: String::new() }.is_token_rejected());
         assert!(!ApiError::Status { status: 500, url: "u".into(), body: String::new() }.is_token_rejected());

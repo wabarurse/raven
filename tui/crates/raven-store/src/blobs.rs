@@ -24,7 +24,8 @@ pub fn extension_of(name: &str) -> String {
         Some(dot) if dot + 1 < name.len() => name[dot + 1..].to_lowercase(),
         _ => return "bin".to_owned(),
     };
-    let plain = (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    let plain =
+        (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
     if plain { ext } else { "bin".to_owned() }
 }
 
@@ -109,8 +110,10 @@ impl Store {
     /// Moves a file to the trash.
     pub fn delete_file(&mut self, id: &str) -> Result<()> {
         let ts = self.now_iso();
-        self.connection()
-            .execute("UPDATE files SET is_deleted = 1, updated_at = ?1, dirty = 1 WHERE id = ?2", params![ts, id])?;
+        self.connection().execute(
+            "UPDATE files SET is_deleted = 1, updated_at = ?1, dirty = 1 WHERE id = ?2",
+            params![ts, id],
+        )?;
         Ok(())
     }
 }

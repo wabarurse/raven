@@ -108,9 +108,21 @@ mod tests {
             serde_json::to_string(&request).expect("serialises"),
             r#"{"clientTime":"now","notes":[{"baseUpdatedAt":null,"id":"n","title":"t","content":"c","isPinned":true,"isPublic":false,"isDeleted":false,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-02T00:00:00.000Z"}],"files":[]}"#
         );
-        let file = SyncFilePushWire { id: "f".into(), ext: "pdf".into(), has_thumbnail: true, ..Default::default() };
+        let file =
+            SyncFilePushWire { id: "f".into(), ext: "pdf".into(), has_thumbnail: true, ..Default::default() };
         let json = serde_json::to_value(&file).expect("serialises");
-        for key in ["id", "name", "ext", "mimeType", "sizeBytes", "hasThumbnail", "isPinned", "isDeleted", "createdAt", "updatedAt"] {
+        for key in [
+            "id",
+            "name",
+            "ext",
+            "mimeType",
+            "sizeBytes",
+            "hasThumbnail",
+            "isPinned",
+            "isDeleted",
+            "createdAt",
+            "updatedAt",
+        ] {
             assert!(json.get(key).is_some(), "{key}");
         }
     }
@@ -126,7 +138,8 @@ mod tests {
         assert!(!pull.notes[0].is_deleted);
         assert_eq!(pull.files[0].thumbnail_url, None);
 
-        let push: PushResponse = serde_json::from_str(r#"{"serverTime":"t","applied":{"notes":1,"files":0}}"#).expect("parses");
+        let push: PushResponse =
+            serde_json::from_str(r#"{"serverTime":"t","applied":{"notes":1,"files":0}}"#).expect("parses");
         assert_eq!(push.applied, Some(Applied { notes: 1, files: 0 }));
         assert_eq!(push.notes, None);
         let empty: PushResponse = serde_json::from_str("{}").expect("parses");
