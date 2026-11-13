@@ -522,6 +522,18 @@ impl Worker {
                 file: Some(file),
             });
         }
+        // Phase 9: a handwritten page's preview, fetched into the cache by the remote thread.
+        if let Some(rel) = src.strip_prefix(crate::hnotes::PREVIEW_SOURCE) {
+            let bytes = self.blobs.read(rel).ok_or(UNAVAILABLE)?;
+            let name = rel.rsplit('/').next().unwrap_or("page").to_owned();
+            return Ok(Loaded {
+                name,
+                kind: Kind::Image,
+                bytes,
+                path: Some(self.blobs.path(rel)),
+                file: None,
+            });
+        }
         let (mime, bytes) = data_uri(src).ok_or(NOT_AN_ATTACHMENT)?;
         let kind = attachment_kind(&mime, "").ok_or(NOT_AN_ATTACHMENT)?;
         let ext = mime.rsplit('/').next().unwrap_or("bin").split('+').next().unwrap_or("bin");

@@ -32,8 +32,6 @@ const WHEEL_ROWS: usize = 3;
 pub const EMPTY: &str = "no notes yet. press + to write one.";
 pub const EMPTY_BOOKMARKS: &str = "bookmark a note to see it here.";
 pub const EMPTY_TRASH: &str = "nothing in trash.";
-/// The handwritten list belongs to a later phase; the ribbon's second view says so.
-pub const HNOTES_PLACEHOLDER: &str = "handwritten notes are not in this build yet.";
 pub const TRY_AGAIN: &str = "try again";
 pub const BOOKMARK_MARK: &str = "★";
 pub const PUBLIC_MARK: &str = "◍";
@@ -379,6 +377,11 @@ pub fn section_cells(app: &App, area: Rect) -> Vec<(Section, u16, u16, String)> 
 }
 
 fn render(app: &mut App, frame: &mut Frame, area: Rect) {
+    // Phase 9: the ribbon's handwritten view has its own list.
+    if app.shell.view == View::Hnotes {
+        crate::hnotes::list::render(app, frame, area);
+        return;
+    }
     let theme = app.theme.clone();
     let panel = Style::new().fg(theme.text).bg(theme.panel);
     let muted = panel.fg(theme.muted);
@@ -397,15 +400,6 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let message = |frame: &mut Frame, text: &str, style: Style| {
         frame.render_widget(Paragraph::new(text.to_owned()).style(style).wrap(Wrap { trim: true }), inner);
     };
-
-    if app.shell.view == View::Hnotes {
-        let label = Span::styled(" handwritten", muted.add_modifier(Modifier::BOLD));
-        frame.render_widget(Line::from(label), Rect { height: 1, ..area });
-        if list.height > 0 {
-            message(frame, HNOTES_PLACEHOLDER, muted);
-        }
-        return;
-    }
 
     // The strip: the sort menu and "+" at the right edge.
     let accent = panel.fg(theme.accent).add_modifier(Modifier::BOLD);
@@ -515,6 +509,9 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
+    if app.shell.view == View::Hnotes {
+        return crate::hnotes::list::mouse(app, event, area);
+    }
     let at = Position::new(event.column, event.row);
     let foot = footer::area(app, area, HEADER_ROWS);
     let shelf = crate::attach::catalog::area(app, area, foot, HEADER_ROWS);

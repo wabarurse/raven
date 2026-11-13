@@ -17,6 +17,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         Some(Popup::Switcher(_) | Popup::Spotlight(_)) => palette::render(app, frame, area),
         Some(Popup::Menu(_)) => menu::render(app, frame, area),
         Some(Popup::Help { .. }) => help::render(app, frame, area),
+        Some(Popup::LinkPicker(_)) => crate::links::render(app, frame, area),
         None => {}
     }
     if !app.shell.toasts.is_empty() {
@@ -28,6 +29,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 pub fn text(app: &mut App, text: &str) -> Vec<Command> {
     match &app.shell.popup {
         Some(Popup::Switcher(_) | Popup::Spotlight(_)) => palette::type_text(app, text),
+        Some(Popup::LinkPicker(_)) => crate::links::type_text(app, text),
         // `?` opened the overlay and closes it again.
         Some(Popup::Help { .. }) if text == "?" => {
             close_popup(app);
@@ -43,6 +45,7 @@ pub fn step(app: &mut App, by: isize) -> Vec<Command> {
         Some(Popup::Switcher(_) | Popup::Spotlight(_)) => palette::step(app, by),
         Some(Popup::Menu(_)) => menu::step(app, by.signum()),
         Some(Popup::Help { .. }) => help::scroll(app, by),
+        Some(Popup::LinkPicker(_)) => crate::links::step(app, by),
         None => {}
     }
     Vec::new()
@@ -52,6 +55,7 @@ pub fn accept(app: &mut App, create: bool) -> Vec<Command> {
     match &app.shell.popup {
         Some(Popup::Switcher(_) | Popup::Spotlight(_)) => palette::accept(app, create),
         Some(Popup::Menu(_)) => menu::activate(app),
+        Some(Popup::LinkPicker(_)) => crate::links::accept(app),
         Some(Popup::Help { .. }) => {
             close_popup(app);
             Vec::new()
@@ -61,6 +65,9 @@ pub fn accept(app: &mut App, create: bool) -> Vec<Command> {
 }
 
 pub fn erase(app: &mut App) -> Vec<Command> {
+    if matches!(app.shell.popup, Some(Popup::LinkPicker(_))) {
+        return crate::links::erase(app);
+    }
     palette::erase(app)
 }
 
@@ -72,6 +79,7 @@ pub fn mouse(app: &mut App, event: MouseEvent) -> Option<Vec<Command>> {
         let commands = match event.kind {
             MouseEventKind::Down(MouseButton::Left) => match &app.shell.popup {
                 Some(Popup::Menu(_)) => menu::click(app, screen, column, row),
+                Some(Popup::LinkPicker(_)) => crate::links::click(app, screen, column, row),
                 Some(Popup::Switcher(_) | Popup::Spotlight(_)) => {
                     if palette::area(screen).0.contains(Position::new(column, row)) {
                         palette::click(app, screen, column, row)

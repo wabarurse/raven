@@ -21,6 +21,10 @@ fn focus_next(app: &mut App) -> Vec<Command> {
     if let Some(commands) = crate::graph::focus_next(app) {
         return commands;
     }
+    // So has a handwritten note (phase 9).
+    if let Some(commands) = crate::hnotes::focus_next(app) {
+        return commands;
+    }
     // The explorer, the note, the split pane's note, and round again.
     let has_split = app.shell.split.is_some() && app.layout().other.is_some();
     if app.focus == screens::EXPLORER || app.layout().explorer.is_none() && (app.shell.in_split || !has_split)

@@ -27,6 +27,8 @@ const WIDTH: u16 = 64;
 pub struct Entry {
     pub id: String,
     pub title: String,
+    /// A handwritten note (the spotlight lists them after the notes, phase 9).
+    pub hnote: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -50,15 +52,33 @@ fn shown(title: &str) -> String {
     if title.is_empty() { "untitled".to_owned() } else { title.to_owned() }
 }
 
-/// The spotlight's results: notes whose title holds the query, in list order.
+/// The spotlight's results: notes, then handwritten notes, whose label holds the query
+/// (`searchableGroups`, then `.slice(0, 50)`).
 fn spotlight_results(app: &App, query: &str) -> Vec<Entry> {
     let wanted = query.trim().to_lowercase();
-    app.notes
-        .iter()
-        .filter(|note| wanted.is_empty() || note.title.to_lowercase().contains(&wanted))
+    let notes =
+        app.notes.iter().map(|note| Entry { id: note.id.clone(), title: note.title.clone(), hnote: false });
+    let hnotes = app.hnotes.listed().iter().map(|h| Entry {
+        id: h.id.clone(),
+        title: h.label().to_owned(),
+        hnote: true,
+    });
+    notes
+        .chain(hnotes)
+        .filter(|entry| wanted.is_empty() || entry.title.to_lowercase().contains(&wanted))
         .take(LIMIT)
-        .map(|note| Entry { id: note.id.clone(), title: shown(&note.title) })
+        .map(|entry| Entry { title: shown(&entry.title), ..entry })
         .collect()
+}
+
+/// The handwritten notes arrived: an open spotlight lists them (phase 9).
+pub fn hnotes_changed(app: &mut App) {
+    let Some(Popup::Spotlight(palette)) = &app.shell.popup else { return };
+    let results = spotlight_results(app, &palette.query.clone());
+    if let Some(Popup::Spotlight(palette)) = &mut app.shell.popup {
+        palette.results = results;
+        palette.active = palette.active.min(palette.results.len().saturating_sub(1));
+    }
 }
 
 pub fn open_switcher(app: &mut App) -> Vec<Command> {
@@ -75,7 +95,8 @@ pub fn toggle_spotlight(app: &mut App) -> Vec<Command> {
     }
     let results = spotlight_results(app, "");
     open_popup(app, Popup::Spotlight(Palette { results, ..Palette::default() }));
-    Vec::new()
+    // The spotlight searches handwritten notes too (phase 9).
+    crate::hnotes::ensure_list(app)
 }
 
 /// The index thread answered the switcher's question. Says whether the popup changed.
@@ -88,7 +109,7 @@ pub fn index_answered(app: &mut App) -> bool {
         .take(LIMIT)
         .map(|&at| {
             let note = answer.index.note(at);
-            Entry { id: note.id.clone(), title: shown(&note.title) }
+            Entry { id: note.id.clone(), title: shown(&note.title), hnote: false }
         })
         .collect();
     palette.active = palette.active.min(palette.results.len().saturating_sub(1));
@@ -152,7 +173,9 @@ pub fn accept(app: &mut App, create: bool) -> Vec<Command> {
         Some(Popup::Spotlight(palette)) => (false, palette),
         _ => return Vec::new(),
     };
-    let note = palette.results.get(palette.active).or(palette.results.first()).map(|entry| entry.id.clone());
+    let chosen = palette.results.get(palette.active).or(palette.results.first());
+    let note = chosen.map(|entry| entry.id.clone());
+    let hnote = chosen.is_some_and(|entry| entry.hnote);
     let query = palette.query.clone();
     if switcher && (create || note.is_none()) && !query.trim().is_empty() {
         close_popup(app);
@@ -161,6 +184,11 @@ pub fn accept(app: &mut App, create: bool) -> Vec<Command> {
         return commands;
     }
     match note {
+        // `app.openEntity('hnote', id)`: the handwritten view, with the note's tab.
+        Some(id) if hnote => {
+            close_popup(app);
+            crate::hnotes::open(app, &id)
+        }
         Some(id) => {
             close_popup(app);
             app.open_note(&id)
@@ -255,7 +283,11 @@ pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
         let style =
             if row == palette.active { base.bg(theme.hover).add_modifier(Modifier::BOLD) } else { base };
         buffer.set_style(Rect { y, height: 1, ..list }, style);
-        let kind = if switcher { "" } else { "note" };
+        let kind = match (switcher, entry.hnote) {
+            (true, _) => "",
+            (false, true) => "handwritten",
+            (false, false) => "note",
+        };
         let room = inner.saturating_sub(2 + kind.width() + usize::from(!kind.is_empty()));
         buffer.set_string(list.x + 1, y, fit(&entry.title, room), style);
         if !kind.is_empty() {

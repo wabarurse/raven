@@ -156,7 +156,9 @@ fn input_thread(events: Sender<Event>, ask: Option<probe::Env>) {
                     Ok(Input::Mouse(mouse)) => Event::Mouse(mouse),
                     Ok(Input::Paste(text)) => Event::Paste(text),
                     Ok(Input::Resize(width, height)) => Event::Resize(width, height),
-                    Ok(Input::FocusGained | Input::FocusLost) => continue,
+                    // Phase 9: coming back to the window refreshes what the server holds.
+                    Ok(Input::FocusGained) => Event::FocusGained,
+                    Ok(Input::FocusLost) => continue,
                     // The terminal is gone.
                     Err(_) => {
                         let _ = events.send(Event::Terminate);
@@ -247,6 +249,17 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             token: api_token.value,
         },
         sync_rx,
+        events_tx.clone(),
+    );
+    // Phase 9: the remote thread — handwritten notes, links, connections — on the same guarded
+    // client, server and token as sync. Not joined at exit: it holds nothing to save.
+    let remote = crate::remote_worker::spawn(
+        crate::remote_worker::Launch {
+            blobs_dir: config.data.blobs_dir(),
+            policy: net.policy.for_dev(config.data.is_dev()),
+            server: setup.server.clone(),
+            token: setup.token.clone(),
+        },
         events_tx.clone(),
     );
     // Not joined at exit: nothing it holds needs saving, and leaving does not wait for a parse.
@@ -385,12 +398,20 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                 Command::SaveToken(token) => {
                     let saved = tokens.save(&token).map_err(|error| error.to_string());
                     if saved.is_ok() {
+                        remote.send(crate::remote_worker::RemoteRequest::SetToken(token.clone()));
                         let _ = sync_tx.send(SyncRequest::SetToken(token));
                     }
                     let _ = events_tx.send(Event::Sync(SyncEvent::TokenSaved(saved)));
                 }
                 // A sync thread that is gone leaves the notes local; nothing to do about it here.
-                Command::Sync(request) => drop(sync_tx.send(request)),
+                Command::Sync(request) => {
+                    // The remote thread talks to the server sync talks to.
+                    if let SyncRequest::SetServer(server) = &request {
+                        remote.send(crate::remote_worker::RemoteRequest::SetServer(server.clone()));
+                    }
+                    drop(sync_tx.send(request));
+                }
+                Command::Remote(request) => remote.send(request),
                 Command::Refine(request) => match request {
                     RefineRequest::Run(work) => refiner.run(work),
                     RefineRequest::Cancel(run) => refiner.cancel(run),

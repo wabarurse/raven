@@ -66,6 +66,10 @@ pub const ATTACH_DIALOG: ScreenId = ScreenId("attach-dialog");
 pub const ATTACH_VIEWER: ScreenId = ScreenId("attach-viewer");
 /// The "attachments" section: drawn by the explorer, a screen of its own for the focus.
 pub const CATALOG: ScreenId = ScreenId("catalog");
+/// A handwritten note in the main pane (phase 9), or "select a handwritten note".
+pub const HNOTE: ScreenId = ScreenId("hnote");
+/// The handwritten list's search field: drawn by the explorer, a screen of its own for the keys.
+pub const HNOTE_SEARCH: ScreenId = ScreenId("hnote-search");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -98,6 +102,8 @@ pub const SCREENS: &[ScreenSpec] = &[
     crate::attach::dialog::SCREEN,
     crate::attach::viewer::SCREEN,
     crate::attach::catalog::SCREEN,
+    crate::hnotes::pane::SCREEN,
+    crate::hnotes::pane::SEARCH,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

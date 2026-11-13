@@ -10,10 +10,12 @@ mod editor;
 mod explorer;
 mod graph;
 mod links;
+mod hnotes;
 mod notes;
 mod preview;
 mod refine;
 mod settings;
+mod share;
 mod workspace;
 
 use crate::app::App;
@@ -40,6 +42,8 @@ const TABLES: &[&[CommandSpec]] = &[
     graph::COMMANDS,
     links::COMMANDS,
     attach::COMMANDS,
+    share::COMMANDS,
+    hnotes::COMMANDS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static CommandSpec> {

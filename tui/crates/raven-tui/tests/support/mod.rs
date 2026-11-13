@@ -140,6 +140,9 @@ pub struct Harness {
     pub files_sent: Vec<FilesRequest>,
     /// The picture clipboard: what a paste finds on it, and what was copied to it.
     pub pictures: Clipboard,
+    /// Every request the app sent to the remote thread (phase 9), in order. They are carried out
+    /// at once on the sync engine's own client (same server, token and loopback guard).
+    pub remote_sent: Vec<raven_tui::remote_worker::RemoteRequest>,
     terminal: Terminal<TestBackend>,
 }
 
@@ -246,6 +249,7 @@ impl Harness {
             files,
             files_sent: Vec::new(),
             pictures,
+            remote_sent: Vec::new(),
             terminal,
         };
         let init = harness.app.init();
@@ -365,6 +369,19 @@ impl Harness {
                     self.files_sent.push(request.clone());
                     for event in self.files.answer(&mut self.store, request) {
                         queue.extend(self.app.update(Event::Files(event), self.now));
+                    }
+                }
+                Command::Remote(request) => {
+                    self.remote_sent.push(request.clone());
+                    let Some(net) = &self.net else { continue };
+                    let blobs = BlobDir::new(self.data.path().join("blobs"));
+                    let event = net.runtime.block_on(raven_tui::remote_worker::handle(
+                        net.engine.api(),
+                        &blobs,
+                        request,
+                    ));
+                    if let Some(event) = event {
+                        queue.extend(self.app.update(Event::Remote(event), self.now));
                     }
                 }
                 Command::Quit => self.quit = true,

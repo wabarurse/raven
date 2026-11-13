@@ -2,16 +2,16 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- settings                    now using http://127.0.0.1:9
-                              test connection   use default   save
-  server
-▎ refine                     api token
-                             the server's RAVEN_API_TOKEN, sent with every
-                             sync and file transfer. leave empty for a server
-                             without one; the same token goes on each device.
-                              no token
-                             no token stored on this device
+ settings                    no token stored on this device
                               clear   save token
+  server
+  connections                connections
+▎ refine
+                             google
+                             calendar + tasks sync
+                              connect
+                             could not reach the server.
+                              try again
 
                              refine
 
@@ -32,33 +32,30 @@ cursor: column 57, row 21
   0    0..1    #dadada on #262626
   0    1..9    #999999 on #262626 bold
   0    9..27   #dadada on #262626
-  0   29..57   #999999 on #1e1e1e
+  0   29..59   #999999 on #1e1e1e
   1    0..27   #dadada on #262626
-  1   29..46   #dadada on #333333
-  1   47..60   #999999 on #262626 dim
-  1   61..67   #a88bfa on #333333
+  1   29..36   #999999 on #262626 dim
+  1   37..49   #a88bfa on #333333
   2    0..2    #dadada on #262626
   2    2..8    #999999 on #262626
   2    8..27   #dadada on #262626
-  3    0..1    #a88bfa on #333333
-  3    1..2    #dadada on #333333
-  3    2..8    #dadada on #333333 bold
-  3    8..27   #dadada on #333333
-  4    0..27   #dadada on #262626
-  4   29..74   #999999 on #1e1e1e
+  3    0..2    #dadada on #262626
+  3    2..13   #999999 on #262626
+  3   13..27   #dadada on #262626
+  3   29..40   #a88bfa on #1e1e1e bold
+  4    0..1    #a88bfa on #333333
+  4    1..2    #dadada on #333333
+  4    2..8    #dadada on #333333 bold
+  4    8..27   #dadada on #333333
   5    0..27   #dadada on #262626
-  5   29..77   #999999 on #1e1e1e
   6    0..27   #dadada on #262626
-  6   29..77   #999999 on #1e1e1e
+  6   29..50   #999999 on #1e1e1e
   7    0..27   #dadada on #262626
-  7   29..30   #dadada on #262626
-  7   30..38   #999999 on #262626
-  7   38..78   #dadada on #262626
+  7   29..38   #a88bfa on #333333
   8    0..27   #dadada on #262626
-  8   29..59   #999999 on #1e1e1e
+  8   29..56   #dc2626 on #1e1e1e
   9    0..27   #dadada on #262626
-  9   29..36   #999999 on #262626 dim
-  9   37..49   #a88bfa on #333333
+  9   29..40   #dadada on #333333
  10    0..27   #dadada on #262626
  11    0..27   #dadada on #262626
  11   29..35   #a88bfa on #1e1e1e bold

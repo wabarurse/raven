@@ -678,6 +678,16 @@ pub fn open_in_browser(app: &mut App) -> Vec<Command> {
     opened.map(Command::OpenUrl).into_iter().collect()
 }
 
+/// The handwritten notes changed (phase 9): the graph is built again with them.
+pub fn hnotes_changed(app: &mut App) {
+    app.graph.dirty = true;
+}
+
+/// The authored links (`/api/links`) changed (phase 9): the graph is built again with them.
+pub fn links_changed(app: &mut App) {
+    app.graph.dirty = true;
+}
+
 /// The settings pane opens (with the keyboard in it) or closes.
 pub fn toggle_pane(app: &mut App) {
     if app.graph.pane.open {
