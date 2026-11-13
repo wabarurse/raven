@@ -106,6 +106,14 @@ impl Usage {
     pub fn line(&self) -> String {
         usage_line(MODEL_ID, self.input, self.output)
     }
+
+    /// The same line as a status bar has room for it: without the log tag and the price list
+    /// (`claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009`).
+    pub fn short(&self) -> String {
+        let line = self.line();
+        let line = line.strip_prefix("[refine] ").unwrap_or(&line);
+        line.split(" (at ").next().unwrap_or(line).to_owned()
+    }
 }
 
 /// One finished completion.
@@ -464,6 +472,7 @@ mod tests {
             done.usage.line(),
             "[refine] claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009 (at $0.1/$0.5 per MTok)"
         );
+        assert_eq!(done.usage.short(), "claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009");
 
         let request = requests.recv().expect("the request").to_ascii_lowercase();
         assert!(request.starts_with("post /v1/messages http/1.1"), "{request}");

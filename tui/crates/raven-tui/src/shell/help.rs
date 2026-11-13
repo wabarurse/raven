@@ -78,13 +78,15 @@ fn describe(action: &Action) -> Option<String> {
     })
 }
 
-const SECTIONS: [(Context, &str); 6] = [
+const SECTIONS: [(Context, &str); 8] = [
     (Context::Global, "everywhere"),
     (Context::Explorer, "note list"),
     (Context::Editor, "editor"),
     (Context::Find, "find in note"),
     (Context::Popup, "popups and menus"),
     (Context::Settings, "settings"),
+    (Context::Refine, "refine bar"),
+    (Context::Prompt, "export path"),
 ];
 
 /// One line of the overlay: a section heading, or keys and what they do.

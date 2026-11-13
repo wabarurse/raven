@@ -15,6 +15,7 @@ mod editor;
 mod explorer;
 mod global;
 mod preview;
+mod refine;
 mod settings;
 mod workspace;
 
@@ -36,6 +37,10 @@ pub enum Context {
     Settings,
     /// A popup: the quick switcher, the spotlight, a menu, the key overlay.
     Popup,
+    /// The refine bar of the note with the keyboard: its rows come before the editor's.
+    Refine,
+    /// The path prompt of "export pdf…".
+    Prompt,
 }
 
 /// What a key does.
@@ -90,6 +95,7 @@ const TABLES: &[&[Binding]] = &[
     preview::BINDINGS,
     settings::BINDINGS,
     workspace::BINDINGS,
+    refine::BINDINGS,
 ];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -118,13 +124,15 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 6] = [
+    const CONTEXTS: [Context; 8] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
         Context::Find,
         Context::Settings,
         Context::Popup,
+        Context::Refine,
+        Context::Prompt,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

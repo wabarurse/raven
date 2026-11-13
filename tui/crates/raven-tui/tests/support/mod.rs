@@ -14,8 +14,10 @@ use raven_net::{ApiClient, Engine, HttpClient, Policy, resolve_api_url};
 use raven_store::settings::keys as setting_keys;
 use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
-use raven_testkit::{FakeApi, TempData, screen};
+use raven_testkit::{FakeAnthropic, FakeApi, TempData, screen};
+use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
 use raven_tui::index_worker::{self, IndexRequest};
+use raven_tui::refine_worker::{self, RefineEvent, RefineRequest};
 use raven_tui::screens::explorer::Sort;
 use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
@@ -88,6 +90,15 @@ pub struct Harness {
     pub quit: bool,
     /// How many frames were drawn because the app asked for one.
     pub frames: usize,
+    /// The refine thread, once [`Harness::connect_refine`] has started it, and what it reports.
+    refiner: Option<refine_worker::Handle>,
+    refine_events: (crossbeam_channel::Sender<Event>, crossbeam_channel::Receiver<Event>),
+    /// Every request the app made of refine, in order.
+    pub refine_sent: Vec<RefineRequest>,
+    /// What "export pdf…" prints and opens with: nothing, unless a test says otherwise.
+    pub printer: Printer,
+    /// What became of every export, in order.
+    pub exports: Vec<ExportEvent>,
     terminal: Terminal<TestBackend>,
 }
 
@@ -130,6 +141,20 @@ impl Harness {
         // The wall clock stands still at the store clock's start, in UTC.
         app.shell.clock.wall_base = WALL_BASE as i64;
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+        // No desktop app and no browser, and the data dir as the home directory.
+        let printer = Printer {
+            desktop_bin: Some("none".to_owned()),
+            opener: Opener::None,
+            home: Some(data.path().to_path_buf()),
+            path_var: None,
+            cwd: data.path().to_path_buf(),
+        };
+        app.export.dir = printer.default_dir();
+        // `checkModel` at launch: whether this data dir holds an Anthropic key.
+        let has_key = FileTokenStore::new(data.path().join("anthropic-api-key"))
+            .load()
+            .is_ok_and(|key| !key.is_empty());
+        raven_tui::refine::start(&mut app, raven_tui::refine::Setup { has_key, from_env: false });
         let mut harness = Self {
             app,
             store,
@@ -145,6 +170,11 @@ impl Harness {
             clipboard: None,
             quit: false,
             frames: 0,
+            refiner: None,
+            refine_events: crossbeam_channel::unbounded(),
+            refine_sent: Vec::new(),
+            printer,
+            exports: Vec::new(),
             terminal,
         };
         let init = harness.app.init();
@@ -211,7 +241,90 @@ impl Harness {
                         queue.extend(self.app.update(Event::Sync(event), self.now));
                     }
                 }
+                Command::Refine(request) => {
+                    self.refine_sent.push(request.clone());
+                    match request {
+                        RefineRequest::Run(work) => {
+                            if let Some(refiner) = &mut self.refiner {
+                                refiner.run(work);
+                            }
+                        }
+                        RefineRequest::Cancel(run) => {
+                            if let Some(refiner) = &self.refiner {
+                                refiner.cancel(run);
+                            }
+                        }
+                        RefineRequest::SaveKey(key) => {
+                            let saved = self.refine_key_store().save(&key).map_err(|error| error.to_string());
+                            if let (Ok(()), Some(refiner)) = (&saved, &self.refiner) {
+                                refiner.set_key(key);
+                            }
+                            let event = Event::Refine(RefineEvent::KeySaved(saved));
+                            queue.extend(self.app.update(event, self.now));
+                        }
+                        RefineRequest::RemoveKey => {
+                            let removed = self
+                                .refine_key_store()
+                                .save(&Secret::default())
+                                .map_err(|error| error.to_string());
+                            if let (Ok(()), Some(refiner)) = (&removed, &self.refiner) {
+                                refiner.set_key(Secret::default());
+                            }
+                            let event = Event::Refine(RefineEvent::KeyRemoved(removed));
+                            queue.extend(self.app.update(event, self.now));
+                        }
+                    }
+                }
+                Command::Export(request) => {
+                    let event = export_worker::export(&self.printer, request);
+                    self.exports.push(event.clone());
+                    queue.extend(self.app.update(Event::Export(event), self.now));
+                }
                 Command::Quit => self.quit = true,
+            }
+        }
+    }
+
+    /// The Anthropic key file of this data dir.
+    pub fn refine_key_store(&self) -> FileTokenStore {
+        FileTokenStore::new(self.data.path().join("anthropic-api-key"))
+    }
+
+    /// Starts ✦ refine the way the runtime does at launch: the key comes from `env_key`
+    /// (`ANTHROPIC_API_KEY`) or the key file, and the real refine thread is started with the
+    /// loopback guard on. `anthropic` is what `RAVEN_TEST_ANTHROPIC_URL` names; without one the
+    /// thread is left pointing at the real API, which the guard refuses.
+    pub fn connect_refine(&mut self, anthropic: Option<&FakeAnthropic>, env_key: Option<&str>) {
+        let found = token::resolve(env_key, &self.refine_key_store()).expect("the key file is read");
+        let setup = raven_tui::refine::Setup { has_key: !found.value.is_empty(), from_env: found.from_env };
+        let url = anthropic.map(FakeAnthropic::url);
+        let launch = refine_worker::Launch {
+            policy: Policy::LoopbackOnly,
+            api_base: raven_net::refine::api_base(url.as_deref()),
+            key: found.value,
+        };
+        self.refiner = Some(refine_worker::spawn(launch, self.refine_events.0.clone()));
+        raven_tui::refine::start(&mut self.app, setup);
+    }
+
+    /// Takes what the refine thread has reported so far, without waiting.
+    pub fn take_refine_events(&mut self) {
+        while let Ok(event) = self.refine_events.1.try_recv() {
+            self.event(event);
+        }
+    }
+
+    /// Waits for the refine thread: its events are handled as they arrive until `done` holds.
+    pub fn refine_until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            self.take_refine_events();
+            if done(self) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for {what}:\n{}", self.screen());
+            if let Ok(event) = self.refine_events.1.recv_timeout(std::time::Duration::from_millis(20)) {
+                self.event(event);
             }
         }
     }

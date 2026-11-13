@@ -14,6 +14,7 @@ pub mod popup;
 pub mod ribbon;
 pub mod settings;
 pub mod status_bar;
+pub mod strip;
 pub mod tabs;
 pub mod toolbar;
 
@@ -50,6 +51,9 @@ pub const DIVIDER: ScreenId = ScreenId("divider");
 pub const PLACEHOLDER: ScreenId = ScreenId("placeholder");
 /// Whatever popup is open: the quick switcher, the spotlight, a menu, the key overlay.
 pub const POPUP: ScreenId = ScreenId("popup");
+/// The path prompt of "export pdf…": drawn by the note pane, a screen of its own for the focus
+/// and its keys.
+pub const EXPORT_PROMPT: ScreenId = ScreenId("export-prompt");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -75,6 +79,7 @@ pub const SCREENS: &[ScreenSpec] = &[
     panes::EDGE,
     panes::STAND_IN,
     popup::SCREEN,
+    strip::PROMPT,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

@@ -5,7 +5,7 @@ expression: harness.snapshot()
  settings                    settings
 
 ▎ server                     server
-
+  refine
                              raven server
                              notes sync with this address. this run is pinned
                              to it (RAVEN_TEST_API_URL).
@@ -22,9 +22,9 @@ expression: harness.snapshot()
                              it is not stored
                               clear   save token
 
-
+                             refine
  raven
- ! saved locally · retry
+ ! saved locally · retry     anthropic api key
    sync                      esc back · tab next · enter select
 --
 cursor: hidden
@@ -39,7 +39,9 @@ cursor: hidden
   2    2..8    #dadada on #333333 bold
   2    8..27   #dadada on #333333
   2   29..35   #a88bfa on #1e1e1e bold
-  3    0..27   #dadada on #262626
+  3    0..2    #dadada on #262626
+  3    2..8    #999999 on #262626
+  3    8..27   #dadada on #262626
   4    0..27   #dadada on #262626
   5    0..27   #dadada on #262626
   5   29..77   #999999 on #1e1e1e
@@ -72,6 +74,7 @@ cursor: hidden
  18   37..49   #999999 on #262626 dim
  19    0..27   #dadada on #262626
  20    0..27   #dadada on #262626
+ 20   29..35   #a88bfa on #1e1e1e bold
  21    0..1    #999999 on #262626
  21    1..6    #999999 on #262626 bold
  21    6..27   #999999 on #262626
