@@ -13,6 +13,7 @@ import { editor } from './editor'
 import { shareLinks } from './shareLinks'
 import { appLinks } from './appLinks'
 import { knowledge } from './knowledge'
+import { refine } from './refine'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
   write('appLinks', appLinks(cases('appLinks')))
   write('shareLinks', await shareLinks(cases('shareLinks')))
   write('knowledge', knowledge(cases('knowledge')))
+  write('refine', await refine(cases('refine')))
 }
 
 await main()

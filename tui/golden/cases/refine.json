@@ -1,0 +1,612 @@
+{
+  "segment": [
+    {
+      "text": "---\ntags: [a]\n---\nsome notes here\n\n```js\nconst x  =  1\n```\nmore notes"
+    },
+    {
+      "text": "paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0\n\nparagraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1\n\nparagraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2\n\nparagraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3\n\nparagraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4\n\nparagraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5",
+      "maxChars": 200
+    },
+    {
+      "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. ",
+      "maxChars": 300
+    },
+    {
+      "text": "---\nnot front matter, never closed\n\ntext"
+    },
+    {
+      "text": "a\r\nb\rc\n\n~~~~\ncode\n~~~\nstill code\n~~~~~\nafter\n```\nunclosed fence\nto the end"
+    },
+    {
+      "text": "line one of a long paragraph\nline two of a long paragraph\nline three of a long paragraph\nline four",
+      "maxChars": 40
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "maxChars": 30
+    },
+    {
+      "text": "émoji 😀😀😀😀😀😀😀😀😀😀 and more words here. another sentence!  third one? yes.",
+      "maxChars": 24
+    },
+    {
+      "text": "    ```\nfour spaces is not a fence\n    ```\n\n   ```\nthree is\n   ```\n \n﻿\nend"
+    },
+    {
+      "text": ""
+    },
+    {
+      "text": "\n\n\n"
+    }
+  ],
+  "clean": [
+    {
+      "output": "Here's the cleaned-up note:\n\n```markdown\n# Roadmap\n\n## Next\n- ship it\n```",
+      "title": "roadmap"
+    },
+    {
+      "output": "# Other\ntext",
+      "title": "Roadmap"
+    },
+    {
+      "output": "SURE, here you go:\n\n- a\n",
+      "title": ""
+    },
+    {
+      "output": "ok: \n\n~~~~MD\n- a\n\n- b\n~~~~  \n",
+      "title": "x"
+    },
+    {
+      "output": "okay then\n- not a preamble, no colon",
+      "title": ""
+    },
+    {
+      "output": "Okra: a vegetable\n- the word only starts with ok",
+      "title": ""
+    },
+    {
+      "output": "```\ncode stays\n```\nand text after",
+      "title": ""
+    },
+    {
+      "output": "#  Road-Map!  \n\n\nbody",
+      "title": "road map"
+    },
+    {
+      "output": "# Roadmap\nbody",
+      "title": ""
+    },
+    {
+      "output": "﻿  # Über Straße\ntext ",
+      "title": "über strasse"
+    },
+    {
+      "output": "Certainly! Here is the note:\n# ÜBER\nx",
+      "title": "über"
+    }
+  ],
+  "polish": [
+    {
+      "markdown": "# Trip\n\n**Flights**\n* $1400 before Feb\n+ check [[Aeroplan]]\n\n\n**Food:**\n- ramen\n##  \n",
+      "source": "flights 1400 before feb, check aeroplan, ramen"
+    },
+    {
+      "markdown": "## Burnout\nThings that help:\n- walking\n\nI think it is because of this: meetings.\n- x"
+    },
+    {
+      "markdown": "## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb"
+    },
+    {
+      "markdown": "---\n## Feeling Burnt Out\n\n---\n\n## Causes\n- meetings\n---\n---\n## Solutions\n\n---\n## Addressing All Hands\n- talk to Dana\n\n---\n"
+    },
+    {
+      "markdown": "## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |"
+    },
+    {
+      "markdown": "## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote."
+    },
+    {
+      "markdown": "## offsite planning\n- book flights",
+      "source": "for the offsite: book flights",
+      "selection": true
+    },
+    {
+      "markdown": "## offsite planning\n- book flights",
+      "source": "for the offsite: book flights"
+    },
+    {
+      "markdown": "## description\n-\n-  \n- real item"
+    },
+    {
+      "markdown": "## A\n- x\n\n---\n\n## Notes\n\n---\n"
+    },
+    {
+      "markdown": "##  Moving\n\n###  Why\ntext"
+    },
+    {
+      "markdown": "## Things that help:\n- walking"
+    },
+    {
+      "markdown": "- tracked in [PHO-17648](https://linear.app/made/up)",
+      "source": "tracked in PHO-17648"
+    },
+    {
+      "markdown": "- see [the plan](https://x.dev/a)",
+      "source": "see the plan https://x.dev/a"
+    },
+    {
+      "markdown": "- see [[Graph perf]]\n```\n**not a heading**\n```",
+      "source": "see [[Graph perf]]"
+    },
+    {
+      "markdown": "# Title\n## A\n* [ ] todo\n+ [x] done\n  * nested\n1)\n2. \n- [ ]\n***\n___\n**Bold:**\n**Also bold**:\ntext",
+      "source": "# has a title\nbody"
+    },
+    {
+      "markdown": "a label that is exactly at the limit of 40.:\n- x\n\na label that is one over the limit of 40..:\n- y\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- z\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- w"
+    },
+    {
+      "markdown": "## Links\n- ![[image.png]] and [[Invented]] and [[Kept|alias]]\n- [a](https://a.dev) [b](http://b.dev/x) [c](mailto:c@d.e)",
+      "source": "see [[Kept|alias]] at http://b.dev/x"
+    },
+    {
+      "markdown": "~~~\n## in a fence\n* star\n~~~\n\n\n\npara one\n\n\npara two\n- item\n\n\n| t |\n|---|\ntext under table\n\n---\n\n## Second\n> q\n\n> r\n\n1. one\n\n2. two\n\nlast"
+    },
+    {
+      "markdown": "source h1 note\r\n# Kept As H1\n# Another",
+      "source": "intro\r# real title\rmore"
+    },
+    {
+      "markdown": "## Só Título:  \n### sub:\n \n- x \n####### seven\n###### six\n- y",
+      "selection": false
+    },
+    {
+      "markdown": "**Section**\n**Part**\n- a\n**Other**:\n- b\n## Real\n**Third:**\n- c",
+      "selection": true
+    },
+    {
+      "markdown": ""
+    },
+    {
+      "markdown": "---\n\n---\n"
+    }
+  ],
+  "structure": [
+    "## A\ntext",
+    "- a",
+    "Just a paragraph.\nAnother one.",
+    "# only a title",
+    "text\n\n  1. item",
+    "text\n| a |",
+    "a - b",
+    "1) not counted",
+    "> quote",
+    "---",
+    "\n\n * star"
+  ],
+  "lowercase": [
+    "## What It Does\n- On Delete, Postgres reruns the SQL for Dana; the PDF export too. I think so.",
+    "- Run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [The Plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nAfter The Fence",
+    "## Roadmap Meeting With Sam\n- We need to ship **Sync** first.",
+    "## roadmap meeting with sam\n- we need to ship **sync** first.",
+    "SOC2 and It's O'Brien's A/B Test, X is one letter; ÉCOLE Élan ΣΟΦΟΣ Straße İstanbul ǅ",
+    "C#Sharp is not a tag, #Tag-One_2 is; [Empty]() [[Wiki]] `Co`de` http://A.b/C>D (https://E.f/G) [L](H) rest",
+    "~~~\nKeep Me\n```\nStill Kept\n~~~~\nNow Lower\n    ```\nNot A Fence Line\n```` \nIn Fence\n```\nStill In Fence\n`````\nOut Again",
+    "Ünïcödé Ωmega 123ABC ABC123 A1 a1B"
+  ],
+  "report": [
+    {
+      "original": "recieved feedback from sam, see [[Graph perf]] and https://x.dev/a. costs $15/mo #money",
+      "refined": "- Received feedback from Sam — see [[Graph perf]] and https://x.dev/a.\n- Costs: $15/mo #money"
+    },
+    {
+      "original": "recieved feedback from sam, see [[Graph perf]] and https://x.dev/a. costs $15/mo #money",
+      "refined": "- Received feedback."
+    },
+    {
+      "original": "my key vcp_0YbNOalXtsiDplth and prj_TsNxKPwjBtIILg0",
+      "refined": "nothing here"
+    },
+    {
+      "original": "",
+      "refined": "anything"
+    },
+    {
+      "original": "a b c",
+      "refined": ""
+    },
+    {
+      "original": "meet at 10:30 on 2026/11/13, v1.2.3, 3,5 kg, room 12b, x9, 4. then `code here` ![[img.png]] #a/b ##no a#no #1no 100% 7.",
+      "refined": "meet at 10:30, v1.2.3"
+    },
+    {
+      "original": "definately seperate occured wierd beleive tommorow",
+      "refined": "definitely separate occurred weird believe tomorrow"
+    },
+    {
+      "original": "the quick brown foxes jumped over the lazy dogs again and again",
+      "refined": "quick foxes"
+    },
+    {
+      "original": "naïve café señor ÉCOLE 東京タワー😀😀 words",
+      "refined": "naive cafe senor école 東京タワー😀😀"
+    },
+    {
+      "original": "one #tag two #tag three https://a.b/c, and https://a.b/c.",
+      "refined": ""
+    },
+    {
+      "original": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj",
+      "refined": "aaaa bbbb cccc dddd eeee ffff"
+    }
+  ],
+  "copied": [
+    {
+      "original": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "output": "## Saturday\n\nwent to the market and bought apples and pears then called mom about the party on saturday and we decided on the park"
+    },
+    {
+      "original": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "output": "## Market\n- Went to the market and bought apples and pears.\n## Party\n- Called Mom about the party on Saturday; we decided on the park."
+    },
+    {
+      "original": "too short to count",
+      "output": "too short to count"
+    },
+    {
+      "original": "one two three four five six seven eight nine ten eleven twelve thirteen",
+      "output": "one  two\nthree four five six seven eight nine x ten eleven twelve thirteen"
+    }
+  ],
+  "invented": [
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n- **Stats:** [Insert stats here]"
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Stats\n- **Total Runs:** [Total Runs]"
+    },
+    {
+      "original": "see [[Graph perf]] and [link](https://x.dev)",
+      "output": "- See [[Graph perf]] and [link](https://x.dev)"
+    },
+    {
+      "original": "idea: a weekly review note",
+      "output": "- see https://www.example.com/weekly"
+    },
+    {
+      "original": "see https://x.dev/a for the plan",
+      "output": "- See https://x.dev/a for the plan"
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n### Stats\n- Summation of all runs\n### Description\n### Cases\n- Auto collapsed\n  - For each case: stats (summation of all runs), description, rubric info"
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n"
+    },
+    {
+      "original": "a todo list",
+      "output": "- [ ] task\n- [x] done\n- [ab]\n- [abc]\n"
+    },
+    {
+      "original": "a todo list",
+      "output": "- [tbd]"
+    },
+    {
+      "original": "a [TBD] list",
+      "output": "- [TBD]"
+    },
+    {
+      "original": "kelvin",
+      "output": "[Key] [ſum] [key](url)"
+    },
+    {
+      "original": "one two three four five six seven eight",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    },
+    {
+      "original": "one two three four five six seven eight",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    },
+    {
+      "original": "one two three four five six seven",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    }
+  ],
+  "messages": [
+    {
+      "text": "x"
+    },
+    {
+      "text": "x",
+      "part": 2,
+      "parts": 3
+    },
+    {
+      "text": "x",
+      "part": 1,
+      "parts": 1,
+      "selection": true
+    },
+    {
+      "text": "x",
+      "part": 2,
+      "parts": 3,
+      "selection": true
+    }
+  ],
+  "markdown": [
+    {
+      "source": "ship teh sync rewrite\n\n```sh\nmake dev\n```\nthen mobile",
+      "title": "Plan",
+      "replies": [
+        "## Plan\n- ship the sync rewrite",
+        "```markdown\n- then mobile\n```"
+      ]
+    },
+    {
+      "source": "Met Sam about the roadmap. We need to ship sync first. Then mobile.",
+      "replies": [
+        "## Roadmap\n- Met Sam about the roadmap. Ship Sync first."
+      ]
+    },
+    {
+      "source": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "replies": [
+        "Went to the market and bought apples and pears, then called Mom about the party on Saturday; we decided on the park."
+      ]
+    },
+    {
+      "source": "and talk to dana about shortening the all hands to 45 min",
+      "replies": [
+        "## Agenda\n> The all hands is 45 minutes.\n## Topics\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n"
+      ]
+    },
+    {
+      "source": "for the offsite: book flights, find a venue near the lake, ask sam about the budget",
+      "selection": true,
+      "replies": [
+        "## Offsite\n* Book flights\n* Find a venue near the lake\n* Ask Sam about the budget"
+      ]
+    },
+    {
+      "source": "---\ntags: [a]\n---\n```\nonly code\n```",
+      "replies": []
+    },
+    {
+      "source": "---\ntags: [a]\n---\nfirst part stays\n\n```\ncode\n```\n\nsecond part chagnes",
+      "title": "T",
+      "replies": [
+        "first part stays",
+        "- second part changes"
+      ]
+    },
+    {
+      "source": "",
+      "replies": []
+    },
+    {
+      "source": "gone",
+      "replies": [
+        ""
+      ]
+    }
+  ],
+  "manager": [
+    {
+      "name": "reports the model missing, installs it once for concurrent callers, then ready",
+      "replies": [],
+      "steps": [
+        {
+          "op": "check"
+        },
+        {
+          "op": "install"
+        },
+        {
+          "op": "install"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "remove"
+        }
+      ]
+    },
+    {
+      "name": "refines in the background: queued → loading → refining → review, one job per note",
+      "installed": true,
+      "replies": [
+        "- Received the notes."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "recieved the notes",
+          "title": "Inbox"
+        },
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "something else"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "applied",
+          "noteId": "a",
+          "before": "recieved the notes",
+          "range": {
+            "from": 0,
+            "to": 21
+          }
+        },
+        {
+          "op": "dismiss",
+          "noteId": "a"
+        }
+      ]
+    },
+    {
+      "name": "runs jobs one at a time, and the first refine installs a missing model",
+      "replies": [
+        "- One.",
+        "- Two."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "one"
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "two"
+        },
+        {
+          "op": "settle"
+        }
+      ]
+    },
+    {
+      "name": "surfaces a load failure on the job and the model",
+      "failLoad": "Refine needs WebGPU",
+      "replies": [],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "text"
+        },
+        {
+          "op": "settle"
+        }
+      ]
+    },
+    {
+      "name": "cancelling mid-stream drops the job without reaching review",
+      "installed": true,
+      "replies": [
+        "a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply "
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "text"
+        },
+        {
+          "op": "until",
+          "noteId": "a",
+          "phase": "refining"
+        },
+        {
+          "op": "dismiss",
+          "noteId": "a"
+        },
+        {
+          "op": "settle"
+        }
+      ]
+    },
+    {
+      "name": "a checked, ready model starts instead of setting up; a selection keeps its range; an unchanged note is an error",
+      "installed": true,
+      "replies": [
+        "- Kept the range.",
+        "same text"
+      ],
+      "steps": [
+        {
+          "op": "check"
+        },
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "kept teh range",
+          "title": "T",
+          "range": {
+            "from": 4,
+            "to": 18
+          }
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "same text"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "applied",
+          "noteId": "b",
+          "before": "x",
+          "range": {
+            "from": 0,
+            "to": 1
+          }
+        },
+        {
+          "op": "applied",
+          "noteId": "a",
+          "before": "kept teh range",
+          "range": {
+            "from": 4,
+            "to": 21
+          }
+        },
+        {
+          "op": "remove"
+        }
+      ]
+    },
+    {
+      "name": "removing the model cancels what is running and keeps what is finished",
+      "installed": true,
+      "replies": [
+        "- One.",
+        "a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply ",
+        "- Three."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "one"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "two"
+        },
+        {
+          "op": "refine",
+          "noteId": "c",
+          "source": "three"
+        },
+        {
+          "op": "until",
+          "noteId": "b",
+          "phase": "refining"
+        },
+        {
+          "op": "remove"
+        },
+        {
+          "op": "settle"
+        }
+      ]
+    }
+  ]
+}
