@@ -1,0 +1,21 @@
+{
+ "ids": ["abc-123", "abc", "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9", "", "a b", "ünï/x", "?q#h"],
+ "bases": [
+  "https://twozero.example",
+  "https://twozero.example/",
+  "https://twozero.example///",
+  "http://127.0.0.1:8080",
+  "http://localhost:8080/api",
+  "http://localhost:8080/api/",
+  "https://twozero.example/ ",
+  "",
+  "/",
+  "//"
+ ],
+ "notes": [
+  { "id": "abc", "isPublic": true },
+  { "id": "abc", "isPublic": false },
+  { "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9", "isPublic": true },
+  { "id": "", "isPublic": true }
+ ]
+}

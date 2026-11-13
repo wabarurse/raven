@@ -6,6 +6,7 @@ pub mod date_groups;
 pub mod editor;
 pub mod graph;
 pub mod ident;
+pub mod share_links;
 #[cfg(test)]
 mod testing;
 pub mod text;

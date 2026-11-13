@@ -29,7 +29,16 @@ const { rolldown } = await import(pathToFileURL(rolldownPath).href)
 const work = mkdtempSync(join(tmpdir(), 'raven-tui-golden-'))
 let failed = false
 try {
-  const bundle = await rolldown({ input: join(here, 'generate.ts'), platform: 'node', external: [/^node:/], logLevel: 'warn' })
+  const bundle = await rolldown({
+    input: join(here, 'generate.ts'),
+    platform: 'node',
+    external: [/^node:/],
+    logLevel: 'warn',
+    // shared/ui modules (shareLinks.ts) are written for Vite: the engine alias, and a build-time
+    // server — pinned to loopback here as in the vitest configs, never the production default.
+    resolve: { alias: { '@notes-engine': join(repo, 'shared', 'notesEngine', 'src') } },
+    transform: { define: { 'import.meta.env.VITE_API_URL': JSON.stringify('http://127.0.0.1:9') } },
+  })
   await bundle.write({ file: join(work, 'generate.mjs'), format: 'esm' })
   await bundle.close()
   const out = join(work, 'out')
