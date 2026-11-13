@@ -9,6 +9,7 @@
 mod support;
 
 mod api_token;
+mod attachments;
 mod event_loop;
 mod explorer;
 mod explorer_sections;

@@ -26,8 +26,11 @@ use crate::screens::fit;
 use crate::screens::note::Open;
 use crate::theme::Theme;
 
-/// The most rows a picture takes in the note; the viewer shows it whole.
+/// The most rows a picture takes in the note until the pane's height is known; the viewer
+/// shows it whole.
 pub const MAX_ROWS: u16 = 20;
+/// The least that most is, however short the pane.
+pub const LEAST_MAX_ROWS: u16 = 6;
 /// The rows of a PDF embed without a height of its own: a header and nine lines of the page.
 pub const PDF_ROWS: u16 = 10;
 pub const READING_PDF: &str = "reading the pdf…";
@@ -58,6 +61,9 @@ pub struct Sizer {
     graphics: Cell<Graphics>,
     cell: Cell<(u16, u16)>,
     known: RefCell<HashMap<Arc<str>, Known>>,
+    /// The most rows an embed takes: the pane's height less two, so a picture at the width of
+    /// the text is never taller than what shows it.
+    max_rows: Cell<u16>,
 }
 
 fn div_ceil(a: u64, b: u64) -> u64 {
@@ -66,7 +72,18 @@ fn div_ceil(a: u64, b: u64) -> u64 {
 
 impl Sizer {
     pub fn new(graphics: Graphics, cell: (u16, u16)) -> Self {
-        Self { graphics: Cell::new(graphics), cell: Cell::new(cell), known: RefCell::default() }
+        Self {
+            graphics: Cell::new(graphics),
+            cell: Cell::new(cell),
+            known: RefCell::default(),
+            max_rows: Cell::new(MAX_ROWS),
+        }
+    }
+
+    /// Tells the text's height in rows. Returns whether the most rows of an embed changed.
+    pub fn set_text_rows(&self, rows: u16) -> bool {
+        let most = rows.saturating_sub(2).max(LEAST_MAX_ROWS);
+        self.max_rows.replace(most) != most
     }
 
     pub fn set_graphics(&self, graphics: Graphics, cell: (u16, u16)) {
@@ -101,6 +118,7 @@ impl Sizer {
         let (cell_w, cell_h) = self.cell.get();
         let (cell_w, cell_h) = (u64::from(cell_w), u64::from(cell_h));
         let alt = parse_embed_alt(&embed.alt);
+        let most = self.max_rows.get();
         // `![alt|W](…)`: W pixels wide; without it, the width of the text.
         let cols =
             alt.width.map_or(width, |px| (div_ceil(u64::from(px), cell_w) as u16).clamp(4.min(width), width));
@@ -111,7 +129,7 @@ impl Sizer {
                     div_ceil(u64::from(cols) * cell_w * u64::from(h.max(1)), u64::from(w.max(1)) * cell_h)
                 }
             };
-            (rows as u16).clamp(1, MAX_ROWS)
+            (rows as u16).clamp(1, most)
         };
         let known = self.known.borrow().get(&source_key(&embed.src)).copied();
         let one = Block { cols, rows: 1, picture: 0 };
@@ -125,7 +143,7 @@ impl Sizer {
             (Kind::Image, _) => Block { cols, rows: 0, picture: 0 },
             (Kind::Pdf, Some(Known::Pdf)) => {
                 let rows = alt.height.map_or(PDF_ROWS, |px| div_ceil(u64::from(px), cell_h) as u16);
-                Block { cols, rows: rows.clamp(3, MAX_ROWS), picture: 0 }
+                Block { cols, rows: rows.clamp(3, most), picture: 0 }
             }
             (Kind::Video, Some(Known::Video(Some((w, h))))) => {
                 let rows = picture_rows(w, h);

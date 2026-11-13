@@ -422,8 +422,12 @@ pub fn type_text(app: &mut App, text: &str) -> Vec<Command> {
         return Vec::new();
     }
     let pasted = clean_path(&typed);
-    if path_field && typed.chars().count() > 1 && (pasted.starts_with('/') || pasted.starts_with("~/")) {
+    let rooted = |path: &str| path.starts_with('/') || path.starts_with('~');
+    if path_field && typed.chars().count() > 1 && rooted(&pasted) {
         *field = pasted;
+    } else if path_field && field.ends_with('/') && rooted(&typed) {
+        // A path from the root or the home folder replaces the folder that was offered.
+        *field = typed;
     } else {
         field.push_str(&typed);
     }

@@ -239,6 +239,13 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
             open.editor.set_embed_rows(Some(Rc::new(move |line: &str, width: u16| sizer.rows(line, width))));
         }
     }
+    // An embed is never taller than the pane that shows it.
+    if app.note.is_some() {
+        let text = crate::screens::note::areas(app.layout().note, crate::screens::note::chrome(app)).text;
+        if text.height > 0 && app.attach.sizer.set_text_rows(text.height) {
+            relayout(app);
+        }
+    }
     // A dialog has the keyboard or it is closed; the viewer covers the terminal or it is closed.
     if app.attach.dialog.is_some() && app.focus != ATTACH_DIALOG {
         app.attach.dialog = None;
@@ -410,10 +417,24 @@ pub fn embed_at_caret(open: &Open) -> Option<AtCaret> {
     Some(AtCaret { line_start, text, embed })
 }
 
-/// The links to attachments on a line that are not its embeds: `(address, label)`.
+/// The links to attachments on a line that are not its embeds: `(address, label)`. Both forms
+/// are found: `[[file:id#page=2|label]]`, which is what "copy link" writes, and a markdown
+/// link to a file's address.
 pub fn file_links(line: &str) -> Vec<(String, String)> {
     let embeds = embeds_in(line);
     let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(offset) = line[at..].find("[[file:") {
+        let open = at + offset;
+        let Some(length) = line[open + 2..].find("]]") else { break };
+        let inner = &line[open + 2..open + 2 + length];
+        let (target, label) = inner.split_once('|').unwrap_or((inner, ""));
+        // `![[file:id]]` is an embed, not a link.
+        if !line[..open].ends_with('!') && attachment_id(target).is_some() {
+            found.push((target.to_owned(), label.to_owned()));
+        }
+        at = open + 2 + length;
+    }
     let mut at = 0;
     while let Some(offset) = line[at..].find("](") {
         let open = at + offset;
@@ -602,6 +623,12 @@ mod tests {
             format!("see [report, p. 2]({url}#page=2) and ![cat]({url}) or [web](https://example.com)");
         assert_eq!(file_links(&line), [(format!("{url}#page=2"), "report, p. 2".to_owned())]);
         assert_eq!(file_links("plain text ]( not closed"), []);
+        // What "copy link to page or selection" writes, and an embed in the same brackets.
+        assert_eq!(
+            file_links(&format!("[[file:{id}#page=2&selection=3%2C9|a.pdf, page 2]] ![[file:{id}|a.pdf]]")),
+            [(format!("file:{id}#page=2&selection=3%2C9"), "a.pdf, page 2".to_owned())]
+        );
+        assert_eq!(file_links("[[a note]] [[file:]]"), []);
         assert_eq!(file_links(&format!("![📄 a.pdf]({url} \"open:{url}\")")), []);
     }
 }
