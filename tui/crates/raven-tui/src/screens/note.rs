@@ -95,10 +95,7 @@ fn mode_named(name: &str) -> Option<Mode> {
 /// `twozero.notes.modes` as the app keeps it. Anything that is not a known mode is left out.
 pub fn modes_from_setting(value: Option<&Value>) -> std::collections::HashMap<String, Mode> {
     let Some(Value::Object(entries)) = value else { return Default::default() };
-    entries
-        .iter()
-        .filter_map(|(id, name)| Some((id.clone(), mode_named(name.as_str()?)?)))
-        .collect()
+    entries.iter().filter_map(|(id, name)| Some((id.clone(), mode_named(name.as_str()?)?))).collect()
 }
 
 /// The setting to store for the modes. Live preview is the default and is not written.
@@ -142,7 +139,7 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
         1.min(area.width / 2)
     };
     // The toolbar takes the pane's first row and the find bar its last, when there is room.
-    let toolbar = (chrome.toolbar && area.height >= 6).then(|| Rect { height: 1, ..area });
+    let toolbar = (chrome.toolbar && area.height >= 6).then_some(Rect { height: 1, ..area });
     let find = (chrome.find && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
     let top = u16::from(toolbar.is_some());
     let area = Rect { y: area.y + top, height: area.height - top - u16::from(find.is_some()), ..area };
@@ -368,5 +365,8 @@ pub fn set_mode(app: &mut App, mode: Mode) -> Vec<Command> {
     }
     // The toolbar comes and goes with reading view, and the text area with it.
     app.sync_viewport();
-    vec![Command::SaveSetting { key: raven_store::settings::keys::NOTES_MODES, value: modes_to_setting(&app.modes) }]
+    vec![Command::SaveSetting {
+        key: raven_store::settings::keys::NOTES_MODES,
+        value: modes_to_setting(&app.modes),
+    }]
 }

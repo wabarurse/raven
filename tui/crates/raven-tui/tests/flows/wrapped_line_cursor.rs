@@ -32,7 +32,8 @@ fn check(mode_source: bool) {
     let (first_x, first_y) = harness.cell_of("wab224w0 ");
     assert_eq!(first_x, area.x);
     // The rows the paragraph wraps to: each starts with a word of it.
-    let rows: Vec<String> = harness.editor_rows().into_iter().filter(|row| row.starts_with("wab224w")).collect();
+    let rows: Vec<String> =
+        harness.editor_rows().into_iter().filter(|row| row.starts_with("wab224w")).collect();
     assert!(rows.len() >= 3, "the paragraph really wraps: {rows:?}");
     let paragraph_start = text.find(&paragraph).expect("the paragraph");
     let margin = 3; // outside the text column, inside the pane
@@ -47,9 +48,15 @@ fn check(mode_source: bool) {
             harness.click(area.x + 4, intro_y);
             harness.click(area.right() + margin, y);
             // The end of that row, and the caret is drawn on that row (not at the start of the next).
-            let expected_end = if index + 1 < rows.len() { row_end } else { paragraph_start + paragraph.len() };
+            let expected_end =
+                if index + 1 < rows.len() { row_end } else { paragraph_start + paragraph.len() };
             assert_eq!(harness.caret(), expected_end, "row {}: click after its end", index + 1);
-            assert_eq!(caret_cell(&mut harness).1, y, "row {}: the caret stays on the clicked row", index + 1);
+            assert_eq!(
+                caret_cell(&mut harness).1,
+                y,
+                "row {}: the caret stays on the clicked row",
+                index + 1
+            );
 
             harness.click(area.x + 4, intro_y);
             harness.click(area.x - margin, y);

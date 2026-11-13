@@ -29,7 +29,11 @@ pub fn count(app: &App) -> String {
     let Some(open) = &app.note else { return String::new() };
     match (open.editor.find_query(), open.editor.find_status()) {
         (Some(query), Some((current, total))) if !query.is_empty() => {
-            if total == 0 { NO_RESULTS.to_owned() } else { format!("{current}/{total}") }
+            if total == 0 {
+                NO_RESULTS.to_owned()
+            } else {
+                format!("{current}/{total}")
+            }
         }
         _ => String::new(),
     }
@@ -62,7 +66,13 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         buffer.set_stringn(field_x, area.y, &shown, field, selected);
     }
     if width > right_cells {
-        buffer.set_stringn(area.x + (width - right_cells) as u16, area.y, fit(&right, right_cells), right_cells, quiet);
+        buffer.set_stringn(
+            area.x + (width - right_cells) as u16,
+            area.y,
+            fit(&right, right_cells),
+            right_cells,
+            quiet,
+        );
     }
     if app.focus == FIND {
         let caret = if query.is_empty() { 0 } else { query.width().min(field) };
@@ -92,7 +102,8 @@ fn text(app: &mut App, text: &str) -> Vec<Command> {
     if typed.is_empty() {
         return Vec::new();
     }
-    let mut query = if open.find_selected { String::new() } else { open.editor.find_query().unwrap_or("").to_owned() };
+    let mut query =
+        if open.find_selected { String::new() } else { open.editor.find_query().unwrap_or("").to_owned() };
     query.push_str(&typed);
     open.find_selected = false;
     open.editor.find_set(&query);

@@ -19,10 +19,18 @@ fn highlighter() -> &'static Highlighter<'static> {
     static THEME: OnceLock<Theme> = OnceLock::new();
     static HIGHLIGHTER: OnceLock<Highlighter<'static>> = OnceLock::new();
     HIGHLIGHTER.get_or_init(|| {
-        let theme = THEME
-            .get_or_init(|| two_face::theme::extra().get(two_face::theme::EmbeddedThemeName::OneHalfDark).clone());
+        let theme = THEME.get_or_init(|| {
+            two_face::theme::extra().get(two_face::theme::EmbeddedThemeName::OneHalfDark).clone()
+        });
         Highlighter::new(theme)
     })
+}
+
+/// Loads the grammars and the theme now (from a background thread at launch), so the first
+/// code block shown does not wait for them.
+pub fn warm() {
+    syntaxes();
+    highlighter();
 }
 
 /// Where the highlighter is after a line.
@@ -63,16 +71,21 @@ pub fn start(lang: &str) -> Option<CodeState> {
     })
 }
 
-/// Highlights one line, advancing `state` past it. Returns `(chars, colour)` runs.
-pub fn line(state: &mut CodeState, text: &str) -> Vec<(u32, (u8, u8, u8))> {
+/// A line's tokens: `(chars, colour)` runs.
+pub type Tokens = Vec<(u32, (u8, u8, u8))>;
+
+/// Highlights one line, advancing `state` past it.
+pub fn line(state: &mut CodeState, text: &str) -> Tokens {
     let mut with_break = String::with_capacity(text.len() + 1);
     with_break.push_str(text);
     with_break.push('\n');
     let Ok(ops) = state.parse.parse_line(&with_break, syntaxes()) else {
         return Vec::new();
     };
-    let mut tokens: Vec<(u32, (u8, u8, u8))> = Vec::new();
-    for (style, piece, _) in RangedHighlightIterator::new(&mut state.highlight, &ops, &with_break, highlighter()) {
+    let mut tokens = Tokens::new();
+    for (style, piece, _) in
+        RangedHighlightIterator::new(&mut state.highlight, &ops, &with_break, highlighter())
+    {
         let chars = piece.trim_end_matches('\n').chars().count() as u32;
         if chars == 0 {
             continue;
@@ -120,7 +133,26 @@ mod tests {
 
     #[test]
     fn names_written_after_the_fence_resolve() {
-        for lang in ["ts", "typescript", "js", "py", "python", "go", "sh", "bash", "shell", "json", "toml", "sql", "Rust", "swift", "svelte", "yaml", "html", "css"] {
+        for lang in [
+            "ts",
+            "typescript",
+            "js",
+            "py",
+            "python",
+            "go",
+            "sh",
+            "bash",
+            "shell",
+            "json",
+            "toml",
+            "sql",
+            "Rust",
+            "swift",
+            "svelte",
+            "yaml",
+            "html",
+            "css",
+        ] {
             assert!(start(lang).is_some(), "{lang}");
         }
         for lang in ["", "nonsense-lang", "text", "txt"] {

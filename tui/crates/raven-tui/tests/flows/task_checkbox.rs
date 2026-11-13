@@ -43,7 +43,8 @@ fn ctrl_l_creates_a_checkbox_that_toggles_on_click() {
 
 #[test]
 fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
-    let mut harness = Harness::with_notes(100, 30, &[("list", "- [ ] one\n- [x] two\n    - [ ] three\ntail")]);
+    let mut harness =
+        Harness::with_notes(100, 30, &[("list", "- [ ] one\n- [x] two\n    - [ ] three\ntail")]);
     harness.open("list");
     // The caret is on the first line; the other two are rendered: the box stands for the bullet.
     assert_eq!(harness.editor_rows(), ["- ☐ one", "☑ two", "    ☐ three", "tail"]);

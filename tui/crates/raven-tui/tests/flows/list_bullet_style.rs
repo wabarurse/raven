@@ -8,7 +8,10 @@ use crate::support::Harness;
 /// The glyph drawn in front of the item whose text holds `token`.
 fn bullet(harness: &mut Harness, token: &str) -> char {
     let rows = harness.editor_rows();
-    let row = rows.iter().find(|row| row.contains(token)).unwrap_or_else(|| panic!("no row holds {token}: {rows:?}"));
+    let row = rows
+        .iter()
+        .find(|row| row.contains(token))
+        .unwrap_or_else(|| panic!("no row holds {token}: {rows:?}"));
     row.trim_start().chars().next().expect("a marker")
 }
 

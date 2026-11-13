@@ -172,7 +172,9 @@ impl Layout {
             }
             // Markup shown as its characters reads as syntax.
             let face = match span.role {
-                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. }) => span.face.with(Face::MARK),
+                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. }) => {
+                    span.face.with(Face::MARK)
+                }
                 _ => span.face,
             };
             let count = span.end - span.start;
@@ -545,7 +547,10 @@ mod tests {
         // The box stands for `[x]`.
         assert_eq!(layout.offset_at(0, 0).0, 0);
         assert_eq!(layout.offset_at(0, 3).0, 3);
-        assert_eq!(layout.offset_at(0, 3).1.and_then(|seg| seg.glyph), Some(Glyph::Checkbox { checked: true }));
+        assert_eq!(
+            layout.offset_at(0, 3).1.and_then(|seg| seg.glyph),
+            Some(Glyph::Checkbox { checked: true })
+        );
         assert_eq!(layout.offset_at(0, 4).0, 6);
         // 日 covers cells 5 and 6: its left half is before it, its right half after it.
         assert_eq!(layout.offset_at(0, 5).0, 7);
@@ -557,9 +562,15 @@ mod tests {
         assert_eq!(layout.col_of(0, 6), 4);
         // A bullet stands for its `-`, and a task's box for the bullet too.
         let bullet = build("- 日本", Form::Rendered, 40);
-        assert_eq!((rows(&bullet), bullet.offset_at(0, 0).0, bullet.offset_at(0, 1).0), (vec!["• 日本".to_owned()], 0, 1));
+        assert_eq!(
+            (rows(&bullet), bullet.offset_at(0, 0).0, bullet.offset_at(0, 1).0),
+            (vec!["• 日本".to_owned()], 0, 1)
+        );
         let task = build("- [ ] x", Form::Rendered, 40);
-        assert_eq!((rows(&task), task.offset_at(0, 0).0, task.offset_at(0, 1).0), (vec!["☐ x".to_owned()], 2, 5));
+        assert_eq!(
+            (rows(&task), task.offset_at(0, 0).0, task.offset_at(0, 1).0),
+            (vec!["☐ x".to_owned()], 2, 5)
+        );
     }
 
     #[test]
@@ -581,7 +592,10 @@ mod tests {
         assert_eq!(layout.rows[1].lead, 4);
         // The same line as source hangs under the wider raw prefix.
         let source = build(text, Form::Source, 20);
-        assert_eq!(rows(&source), ["  - [ ] one two ", "        three four ", "        five six ", "        seven"]);
+        assert_eq!(
+            rows(&source),
+            ["  - [ ] one two ", "        three four ", "        five six ", "        seven"]
+        );
         // Columns on a hanging row count from the edge of the text area.
         let four = text.find("four").expect("four") as u32;
         assert_eq!(layout.row_of(four, false), 1);

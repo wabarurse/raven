@@ -131,6 +131,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     signal_thread(events_tx.clone())?;
     input_thread(events_tx.clone());
     clipboard::spawn(clipboard_rx, events_tx);
+    // The code-block grammars are read while the first screens are drawn, not on the frame
+    // that first shows a code block.
+    std::thread::spawn(raven_core::editor::highlight::warm);
 
     let mut stats = Stats::default();
     let mut pending = app.init();

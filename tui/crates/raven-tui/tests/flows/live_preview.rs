@@ -69,7 +69,13 @@ fn ctrl_e_toggles_reading_and_the_mode_is_kept_per_note() {
     assert!(harness.screen().contains("reading"));
     assert_eq!(harness.editor_rows()[0], "Plans");
     assert_eq!(harness.cursor(), None);
-    assert_eq!(harness.settings.last(), Some(&("twozero.notes.modes", json!({ harness.app.note.as_ref().expect("open").id.clone(): "read" }))));
+    assert_eq!(
+        harness.settings.last(),
+        Some(&(
+            "twozero.notes.modes",
+            json!({ harness.app.note.as_ref().expect("open").id.clone(): "read" })
+        ))
+    );
     // Another note is still in live preview; coming back, this one is still being read.
     harness.open("other");
     assert_eq!(mode(&harness), Mode::Live);

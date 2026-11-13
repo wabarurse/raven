@@ -12,8 +12,16 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "note.toggle_reading", title: "toggle reading view", run: toggle_reading },
     CommandSpec { id: "note.cycle_mode", title: "next view mode", run: cycle_mode },
     CommandSpec { id: "note.mode_live", title: "live preview", run: |app| note::set_mode(app, Mode::Live) },
-    CommandSpec { id: "note.mode_source", title: "source mode", run: |app| note::set_mode(app, Mode::Source) },
-    CommandSpec { id: "note.mode_reading", title: "reading view", run: |app| note::set_mode(app, Mode::Reading) },
+    CommandSpec {
+        id: "note.mode_source",
+        title: "source mode",
+        run: |app| note::set_mode(app, Mode::Source),
+    },
+    CommandSpec {
+        id: "note.mode_reading",
+        title: "reading view",
+        run: |app| note::set_mode(app, Mode::Reading),
+    },
     CommandSpec { id: "editor.toggle_toolbar", title: "formatting toolbar", run: toggle_toolbar },
     CommandSpec { id: "editor.find", title: "find in note", run: find_bar::open },
     CommandSpec { id: "find.next", title: "next match", run: |app| find_bar::step(app, true) },

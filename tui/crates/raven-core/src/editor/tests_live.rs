@@ -43,7 +43,7 @@ fn assert_fresh(editor: &mut Editor) {
         carry = record.carry;
     }
     let cached: Vec<Option<Rc<Layout>>> = editor.layouts.clone();
-    let tokens: Vec<Option<Vec<(u32, (u8, u8, u8))>>> =
+    let tokens: Vec<Option<highlight::Tokens>> =
         editor.code.iter().map(|code| code.as_ref().map(|code| code.tokens.clone())).collect();
     editor.layouts.iter_mut().for_each(|layout| *layout = None);
     editor.code.iter_mut().for_each(|code| *code = None);
@@ -249,6 +249,29 @@ fn a_wrapped_rendered_line_maps_rows_and_columns() {
 }
 
 #[test]
+fn home_and_end_stop_at_the_visual_row_first_then_at_the_line() {
+    let mut e = editor("    indented words that wrap onto a second row of the pane", 31, 6);
+    e.set_mode(Mode::Source);
+    assert_eq!(rows(&mut e), ["    indented words that wrap ", "onto a second row of the pane"]);
+    e.set_selection(Selection::caret(40));
+    mv(&mut e, Motion::LineEnd);
+    assert_eq!(caret(&e), 58);
+    mv(&mut e, Motion::LineStart);
+    assert_eq!(caret(&e), 29, "Home: the start of the visual row");
+    mv(&mut e, Motion::LineStart);
+    assert_eq!(caret(&e), 4, "again: the line, behind its indentation");
+    mv(&mut e, Motion::LineStart);
+    assert_eq!(caret(&e), 0, "and again: the very start");
+    mv(&mut e, Motion::LineStart);
+    assert_eq!(caret(&e), 4, "which toggles");
+    mv(&mut e, Motion::LineEnd);
+    assert_eq!(caret(&e), 29, "End: the end of the visual row");
+    assert_eq!(e.view().cursor, Some((29, 0)), "drawn at the end of the upper row");
+    mv(&mut e, Motion::LineEnd);
+    assert_eq!(caret(&e), 58, "again: the end of the line");
+}
+
+#[test]
 fn the_caret_cell_is_the_cell_a_click_there_would_pick() {
     // Whatever the caret reached by keyboard, a click on its cell must give the same position.
     let text = "# 見出し *with* style\n\n- [ ] task **one** `x`\n    - nested ==mark== [[link|shown]]\n> quote ~~gone~~ text\n\nplain 日本語 tail\n1. numbered %%hidden%% item\n```rust\nlet s = \"日本\";\n```\nend";
@@ -403,7 +426,8 @@ fn a_code_block_shows_its_fences_only_with_the_caret_inside() {
     assert_eq!(view.rows[1].layout.badge.as_deref(), Some("rust"));
     assert!(view.rows[1..4].iter().all(|row| row.layout.fill == Fill::Code));
     // The code is coloured by the highlighter.
-    let colours: std::collections::HashSet<_> = view.rows[2].segs().iter().filter_map(|seg| seg.face.color).collect();
+    let colours: std::collections::HashSet<_> =
+        view.rows[2].segs().iter().filter_map(|seg| seg.face.color).collect();
     assert!(colours.len() >= 2, "{colours:?}");
     // With the caret anywhere in the block, both fences show.
     mv(&mut e, Motion::Down);
@@ -478,7 +502,9 @@ fn the_rule_under_a_first_level_heading_is_not_a_place_for_the_caret() {
 #[test]
 fn wrapped_rows_of_list_items_and_quotes_hang_under_their_text() {
     let long = "the quick brown fox jumps over the lazy dog";
-    let text = format!("- first {long}\n  - nested {long}\n  - [ ] task {long}\n1. ordered {long}\n> quote {long}\nplain {long}\nend");
+    let text = format!(
+        "- first {long}\n  - nested {long}\n  - [ ] task {long}\n1. ordered {long}\n> quote {long}\nplain {long}\nend"
+    );
     let mut e = editor(&text, 31, 30);
     e.set_selection(Selection::caret(e.len_chars()));
     let shown = rows(&mut e);
@@ -544,7 +570,11 @@ fn find_counts_matches_and_walks_them_in_both_directions() {
     assert!(e.find_next());
     assert_eq!(e.selected_text().as_deref(), Some("ALPHA"));
     assert!(e.find_next());
-    assert_eq!((e.selected_text().as_deref(), e.find_status()), (Some("Alpha"), Some((1, 3))), "next wraps to the first");
+    assert_eq!(
+        (e.selected_text().as_deref(), e.find_status()),
+        (Some("Alpha"), Some((1, 3))),
+        "next wraps to the first"
+    );
     assert!(e.find_prev());
     assert_eq!(e.selected_text().as_deref(), Some("ALPHA"), "previous wraps to the last");
     // Matches are painted where the text is drawn: behind the hidden `**` on the rendered line.
@@ -607,8 +637,29 @@ fn random_edits_in_live_preview_keep_layouts_and_highlighting_fresh() {
         Motion::DocEnd,
     ];
     let pieces = [
-        "a", " ", "\n", "```\n", "```rust\n", "- ", "- [ ] ", "#", "> ", "**", "*", "`", "==", "%%", "[[x]]", "/*", "*/",
-        "\"", "日本", "\t", "x y z", "1. ", "    ",
+        "a",
+        " ",
+        "\n",
+        "```\n",
+        "```rust\n",
+        "- ",
+        "- [ ] ",
+        "#",
+        "> ",
+        "**",
+        "*",
+        "`",
+        "==",
+        "%%",
+        "[[x]]",
+        "/*",
+        "*/",
+        "\"",
+        "日本",
+        "\t",
+        "x y z",
+        "1. ",
+        "    ",
     ];
     for step in 0..2500u64 {
         let action = match next(18) {
@@ -617,8 +668,9 @@ fn random_edits_in_live_preview_keep_layouts_and_highlighting_fresh() {
             5 => Action::Backspace,
             6 => Action::Delete,
             7 => Action::Newline,
-            8 => [Action::Indent, Action::Outdent, Action::BackspaceWord, Action::DeleteWord, Action::Cut][next(5)]
-                .clone(),
+            8 => [Action::Indent, Action::Outdent, Action::BackspaceWord, Action::DeleteWord, Action::Cut]
+                [next(5)]
+            .clone(),
             9 => [Action::Undo, Action::Redo][next(2)].clone(),
             10 => Action::Click {
                 x: next(24) as u16,
@@ -645,7 +697,10 @@ fn random_edits_in_live_preview_keep_layouts_and_highlighting_fresh() {
             if e.mode() != Mode::Reading && col < 23 {
                 let hit = e.hit_at_cell(x, i32::from(y));
                 let head = e.selection().head;
-                assert_eq!(hit.offset, head, "step {step}: after {action:?} the caret at {head} is drawn at ({x}, {y})");
+                assert_eq!(
+                    hit.offset, head,
+                    "step {step}: after {action:?} the caret at {head} is drawn at ({x}, {y})"
+                );
             }
         }
         if step % 7 == 0 {

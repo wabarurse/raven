@@ -128,7 +128,10 @@ pub fn list_prefix_len(text: &str) -> usize {
         return 0;
     }
     at += gap;
-    if bytes.len() >= at + 3 && bytes[at] == b'[' && matches!(bytes[at + 1], b' ' | b'x' | b'X') && bytes[at + 2] == b']'
+    if bytes.len() >= at + 3
+        && bytes[at] == b'['
+        && matches!(bytes[at + 1], b' ' | b'x' | b'X')
+        && bytes[at + 2] == b']'
     {
         let gap = blanks(at + 3);
         if gap > 0 {
@@ -235,9 +238,7 @@ impl Canvas {
                 }
             };
             match spans.last_mut() {
-                Some(last)
-                    if last.role == role && last.face == face && !matches!(role, Role::Glyph(_)) =>
-                {
+                Some(last) if last.role == role && last.face == face && !matches!(role, Role::Glyph(_)) => {
                     last.end = at + 1;
                 }
                 _ => spans.push(Span { start: at, end: at + 1, face, role }),
@@ -249,7 +250,8 @@ impl Canvas {
 
 /// Characters that can start inline markup; a line without any is plain text.
 fn has_inline_markup(text: &str) -> bool {
-    text.bytes().any(|b| matches!(b, b'*' | b'_' | b'~' | b'`' | b'[' | b'\\' | b'<' | b'=' | b'%' | b'$' | b'&'))
+    text.bytes()
+        .any(|b| matches!(b, b'*' | b'_' | b'~' | b'`' | b'[' | b'\\' | b'<' | b'=' | b'%' | b'$' | b'&'))
 }
 
 /// The spans of a line of a code block. `tokens` are `(chars, colour)` runs from the highlighter.
@@ -318,7 +320,8 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
             canvas.add(0, len, Face::QUOTE);
             // A list item inside the quote (the scanner says so with a depth).
             if depth > 0 {
-                let marker = content + chars[content..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+                let marker =
+                    content + chars[content..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
                 content = list_markup(&chars, marker, depth, &mut canvas);
             }
         }
@@ -411,7 +414,8 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
         base + if ascii { byte } else { table[byte] as usize }
     };
     let bytes = rest.as_bytes();
-    let run = |from: usize, c: u8, max: usize| bytes[from..].iter().take(max).take_while(|&&b| b == c).count();
+    let run =
+        |from: usize, c: u8, max: usize| bytes[from..].iter().take(max).take_while(|&&b| b == c).count();
 
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_WIKILINKS | Options::ENABLE_MATH;
     // Links being walked: where the link starts and where its last piece of text ended.
@@ -489,7 +493,10 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
     while index + 1 < line.len() {
         let (_, c) = line[index];
         let position = base + index;
-        if c == '\\' && line[index + 1].1.is_ascii_punctuation() && !canvas.faces[position].has(Face::CODE | Face::MATH) {
+        if c == '\\'
+            && line[index + 1].1.is_ascii_punctuation()
+            && !canvas.faces[position].has(Face::CODE | Face::MATH)
+        {
             canvas.mark(position, position + 1);
             index += 2;
         } else {
@@ -587,7 +594,8 @@ mod tests {
     }
 
     fn face_of(text: &str, kind: LineKind, needle: &str) -> Face {
-        let at = text.find(needle).map(|byte| text[..byte].chars().count()).expect("needle is in the line") as u32;
+        let at =
+            text.find(needle).map(|byte| text[..byte].chars().count()).expect("needle is in the line") as u32;
         spans(text, kind, 1, false)
             .into_iter()
             .find(|span| span.start <= at && at < span.end)
@@ -599,7 +607,10 @@ mod tests {
 
     #[test]
     fn emphasis_hides_its_markers_and_styles_the_text() {
-        assert_eq!(rendered("a **bold** and *it* and ~~gone~~ and `code`", P), "a bold and it and gone and code");
+        assert_eq!(
+            rendered("a **bold** and *it* and ~~gone~~ and `code`", P),
+            "a bold and it and gone and code"
+        );
         let line = "a **bold** and *it* and ~~gone~~ and `code` and ***both***";
         assert!(face_of(line, P, "bold").has(Face::BOLD));
         assert!(face_of(line, P, "it").has(Face::ITALIC));
@@ -622,7 +633,10 @@ mod tests {
     #[test]
     fn links_show_their_text() {
         assert_eq!(rendered("see [the docs](https://x.y/z) now", P), "see the docs now");
-        assert_eq!(rendered("[[Target]] and [[Target|shown]] and [[a_b_c]]", P), "Target and shown and a_b_c");
+        assert_eq!(
+            rendered("[[Target]] and [[Target|shown]] and [[a_b_c]]", P),
+            "Target and shown and a_b_c"
+        );
         assert_eq!(rendered("<https://x.y> [**b**](u)", P), "https://x.y b");
         assert!(face_of("see [the docs](https://x.y/z)", P, "docs").has(Face::LINK));
         assert!(face_of("[[Target|shown]]", P, "shown").has(Face::LINK));

@@ -19,7 +19,9 @@ fn wrapped_rows(harness: &mut Harness, token: &str) -> (u16, Vec<u16>) {
     // The rows of this item run until the next row that holds another item's token.
     for (y, line) in lines.iter().enumerate().skip(usize::from(first) + 1) {
         let row: String = line.chars().skip(usize::from(area.x)).collect();
-        if row.trim().is_empty() || ["first-", "nested-", "task-", "ordered-", "plain-"].iter().any(|t| row.contains(t)) {
+        if row.trim().is_empty()
+            || ["first-", "nested-", "task-", "ordered-", "plain-"].iter().any(|t| row.contains(t))
+        {
             break;
         }
         let indent = row.chars().take_while(|c| *c == ' ').count() as u16;

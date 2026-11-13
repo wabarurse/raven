@@ -30,8 +30,8 @@ use highlight::CodeState;
 pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
 pub use inline::{Face, Glyph};
-pub use layout::{Fill, Form, Layout, Seg};
 use layout::LineInfo;
+pub use layout::{Fill, Form, Layout, Seg};
 pub use scan::LineKind;
 use scan::{Carry, LineRecord, scan_line};
 pub use view::{View, ViewRow};
@@ -143,7 +143,7 @@ pub struct Outcome {
 pub(crate) struct CodeLine {
     /// The highlighter after this line; `None` when no grammar knows the block's language.
     state: Option<CodeState>,
-    tokens: Vec<(u32, (u8, u8, u8))>,
+    tokens: highlight::Tokens,
 }
 
 /// A position in the wrapped document: a line and one of its visual rows.
@@ -337,7 +337,8 @@ impl Editor {
         while first > 0 && matches!(self.lines[first].kind, LineKind::FenceBody | LineKind::FenceClose) {
             first -= 1;
         }
-        while last + 1 < self.lines.len() && matches!(self.lines[last].kind, LineKind::FenceOpen | LineKind::FenceBody)
+        while last + 1 < self.lines.len()
+            && matches!(self.lines[last].kind, LineKind::FenceOpen | LineKind::FenceBody)
         {
             last += 1;
         }

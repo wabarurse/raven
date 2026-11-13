@@ -54,7 +54,21 @@ impl Theme {
     fn with(truecolor: bool, color: impl Fn((u8, u8, u8)) -> Color) -> Self {
         let [bg, panel, hover, text, muted, border, accent, danger, selection, code, highlight, find] =
             TOKENS.map(color);
-        Self { bg, panel, hover, text, muted, border, accent, danger, selection, code, highlight, find, truecolor }
+        Self {
+            bg,
+            panel,
+            hover,
+            text,
+            muted,
+            border,
+            accent,
+            danger,
+            selection,
+            code,
+            highlight,
+            find,
+            truecolor,
+        }
     }
 
     pub fn truecolor() -> Self {

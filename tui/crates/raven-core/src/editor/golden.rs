@@ -9,7 +9,8 @@ use super::scan::is_list_line;
 use super::*;
 
 fn golden() -> Value {
-    serde_json::from_str(include_str!("../../../../golden/expected/editor.json")).expect("the golden file parses")
+    serde_json::from_str(include_str!("../../../../golden/expected/editor.json"))
+        .expect("the golden file parses")
 }
 
 fn parse(marked: &str) -> Editor {
@@ -74,7 +75,12 @@ fn assert_section(golden: &Value, section: &str, action: Action) {
         editor.apply(action.clone(), 0);
     });
     assert!(count > 0, "{section} has no cases");
-    assert!(failures.is_empty(), "{} of {count} differ from CodeMirror:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} of {count} differ from CodeMirror:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -84,8 +90,10 @@ fn the_formatting_commands_do_what_codemirror_does() {
     let mut failures = Vec::new();
     for group in golden["format"].as_array().expect("format groups") {
         let name = group["command"].as_str().expect("command");
-        let format =
-            Format::ALL.into_iter().find(|format| format.name() == name).unwrap_or_else(|| panic!("{name} is ported"));
+        let format = Format::ALL
+            .into_iter()
+            .find(|format| format.name() == name)
+            .unwrap_or_else(|| panic!("{name} is ported"));
         seen.push(format);
         let (_, mut failed) = check(&group["cases"], name, |editor| {
             editor.apply(Action::Format(format), 0);
@@ -127,7 +135,8 @@ fn leaving_a_code_block_does_what_the_desktop_does() {
 #[test]
 fn a_typed_fence_is_closed_as_on_the_desktop() {
     let golden = golden();
-    let (count, failures) = check(&golden["autoCloseFence"], "autoCloseFence", |editor| editor.auto_close_fence(0));
+    let (count, failures) =
+        check(&golden["autoCloseFence"], "autoCloseFence", |editor| editor.auto_close_fence(0));
     assert!(count > 0);
     assert!(failures.is_empty(), "{} of {count} differ:\n{}", failures.len(), failures.join("\n"));
 }
@@ -137,8 +146,12 @@ fn bullets_are_hollow_where_the_desktop_draws_them_hollow() {
     let golden = golden();
     for case in golden["hollowBullets"].as_array().expect("cases") {
         let doc = case["doc"].as_str().expect("doc");
-        let expected: Vec<usize> =
-            case["result"].as_array().expect("lines").iter().map(|line| line.as_u64().expect("a line") as usize).collect();
+        let expected: Vec<usize> = case["result"]
+            .as_array()
+            .expect("lines")
+            .iter()
+            .map(|line| line.as_u64().expect("a line") as usize)
+            .collect();
         // The desktop marks the line; whether a bullet is then drawn on it is the renderer's
         // business (a task shows its box instead). So the test reads the scanner: an unordered
         // item at an even depth.
@@ -148,7 +161,7 @@ fn bullets_are_hollow_where_the_desktop_draws_them_hollow() {
                 let text = editor.line_text(line);
                 let after_quote = text.trim_start().trim_start_matches(['>', ' ']);
                 let depth = editor.list_depth(line);
-                depth > 0 && depth % 2 == 0 && after_quote.starts_with(['-', '*', '+'])
+                depth > 0 && depth.is_multiple_of(2) && after_quote.starts_with(['-', '*', '+'])
             })
             .collect();
         assert_eq!(hollow, expected, "{doc:?}");
@@ -160,7 +173,11 @@ fn the_hanging_indent_prefix_and_list_line_test_match_the_typescript() {
     let golden = golden();
     for case in golden["listPrefix"].as_array().expect("cases") {
         let line = case["line"].as_str().expect("line");
-        assert_eq!(inline::list_prefix_len(line) as u64, case["length"].as_u64().expect("length"), "{line:?}");
+        assert_eq!(
+            inline::list_prefix_len(line) as u64,
+            case["length"].as_u64().expect("length"),
+            "{line:?}"
+        );
         assert_eq!(is_list_line(line), case["isListLine"].as_bool().expect("isListLine"), "{line:?}");
     }
 }

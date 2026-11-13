@@ -426,7 +426,9 @@ impl Editor {
         }
         let start = self.line_start(line);
         match inline::checkbox_range(&self.line_text(line)) {
-            Some((from, to)) if pos > start + from && pos < start + to => start + if forward { to } else { from },
+            Some((from, to)) if pos > start + from && pos < start + to => {
+                start + if forward { to } else { from }
+            }
             _ => pos,
         }
     }
@@ -545,8 +547,14 @@ impl Editor {
             Motion::LineEnd => {
                 let (at, _) = self.locate(sel.head, self.stick_end);
                 let (offset, at_wrap) = self.offset_in_row(at, usize::MAX);
-                sticks = at_wrap;
-                offset
+                if offset == sel.head && at_wrap {
+                    // Already at the end of the visual row: on to the end of the line, as
+                    // `cursorLineBoundaryForward` does.
+                    self.line_start(at.line) + self.line_len(at.line)
+                } else {
+                    sticks = at_wrap;
+                    offset
+                }
             }
             Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown => {
                 let (at, col) = self.locate(sel.head, self.stick_end);

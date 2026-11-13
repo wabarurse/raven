@@ -225,7 +225,8 @@ impl Editor {
             })
             .collect();
         let all_tasks = lines.iter().all(|(_, _, parsed)| parsed.task.is_some());
-        let all_checked = all_tasks && lines.iter().all(|(_, _, parsed)| matches!(parsed.task, Some('x' | 'X')));
+        let all_checked =
+            all_tasks && lines.iter().all(|(_, _, parsed)| matches!(parsed.task, Some('x' | 'X')));
         let mut changes = Changes::default();
         for (start, text, parsed) in &lines {
             let chars: Vec<char> = text.chars().collect();
@@ -233,8 +234,7 @@ impl Editor {
                 if !all_tasks {
                     continue;
                 }
-                let Some(bracket) =
-                    (parsed.indent + parsed.bullet..chars.len()).find(|&at| chars[at] == '[')
+                let Some(bracket) = (parsed.indent + parsed.bullet..chars.len()).find(|&at| chars[at] == '[')
                 else {
                     continue;
                 };
@@ -266,7 +266,8 @@ impl Editor {
     /// fence, adding that line when the fence is the last one. Returns whether it applied.
     pub(crate) fn exit_code_block(&mut self, now: u64) -> bool {
         let line = self.rope.char_to_line(self.sel.head);
-        if !matches!(self.lines[line].kind, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose) {
+        if !matches!(self.lines[line].kind, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose)
+        {
             return false;
         }
         // The first line below that is ``` and nothing else.
@@ -349,7 +350,10 @@ impl TaskLine {
             at += marker + gap;
         }
         // `\[([ xX])\][ \t]?`
-        let boxed = at + 2 < len && chars[at] == '[' && matches!(chars[at + 1], ' ' | 'x' | 'X') && chars[at + 2] == ']';
+        let boxed = at + 2 < len
+            && chars[at] == '['
+            && matches!(chars[at + 1], ' ' | 'x' | 'X')
+            && chars[at + 2] == ']';
         let mut task = None;
         if boxed {
             task = Some(chars[at + 1]);

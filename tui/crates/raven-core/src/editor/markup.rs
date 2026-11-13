@@ -39,7 +39,8 @@ struct Ctx {
 impl Ctx {
     /// The markup as blanks: `>` kept for a quote, spaces for a list marker.
     fn blank(&self, max_width: Option<usize>, trailing: bool) -> String {
-        let mut result = format!("{}{}", self.space_before, if self.kind == CtxKind::Quote { ">" } else { "" });
+        let mut result =
+            format!("{}{}", self.space_before, if self.kind == CtxKind::Quote { ">" } else { "" });
         match max_width {
             Some(width) => {
                 while result.chars().count() < width {
@@ -62,7 +63,8 @@ impl Ctx {
 
     /// The markup of the next item: the number goes up by `add` in a numbered list.
     fn marker(&self, add: u64) -> String {
-        let number = if self.kind == CtxKind::Ordered { (self.number + add).to_string() } else { String::new() };
+        let number =
+            if self.kind == CtxKind::Ordered { (self.number + add).to_string() } else { String::new() };
         format!("{}{number}{}{}", self.space_before, self.mark, self.space_after)
     }
 }
@@ -166,7 +168,8 @@ impl Editor {
     /// of its marker — and the place of `line` among them.
     fn list_items(&self, line: usize) -> (Vec<(usize, usize)>, usize) {
         // A different bullet character or number delimiter starts another list.
-        let class = |chars: &[char], at: usize| list_ctx(chars, at, at, None).and_then(|ctx| ctx.mark.chars().next());
+        let class =
+            |chars: &[char], at: usize| list_ctx(chars, at, at, None).and_then(|ctx| ctx.mark.chars().next());
         let chars = self.line_chars(line);
         if self.lines[line].kind == LineKind::Quote {
             // The scanner does not look inside quotes: neighbours with the same marker column count.
@@ -291,7 +294,9 @@ impl Editor {
         for &(line, col) in &items[index..] {
             let chars = self.line_chars(line);
             let digits = chars[col.min(chars.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
-            let Ok(number) = chars[col.min(chars.len())..col + digits].iter().collect::<String>().parse::<u64>() else {
+            let Ok(number) =
+                chars[col.min(chars.len())..col + digits].iter().collect::<String>().parse::<u64>()
+            else {
                 return;
             };
             if let Some(previous) = previous {
@@ -417,8 +422,8 @@ impl Editor {
         let mut insert = String::new();
         let Some(last) = contexts.len().checked_sub(2) else { return insert };
         for index in 0..=last {
-            let width =
-                (index < last).then(|| column(chars, contexts[index + 1].from).saturating_sub(insert.chars().count()));
+            let width = (index < last)
+                .then(|| column(chars, contexts[index + 1].from).saturating_sub(insert.chars().count()));
             insert.push_str(&contexts[index].blank(width, index < last));
         }
         insert
@@ -444,7 +449,10 @@ impl Editor {
             if let Some(item) = item {
                 let text = self.line_chars(item);
                 let start = text.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-                let from = open.checked_sub(2).and_then(|outer| self.lines[item].carry.lists.col(outer)).unwrap_or(start);
+                let from = open
+                    .checked_sub(2)
+                    .and_then(|outer| self.lines[item].carry.lists.col(outer))
+                    .unwrap_or(start);
                 contexts.extend(list_ctx(&text, from, start, Some(item)));
             }
         }
@@ -461,7 +469,9 @@ impl Editor {
         let only_blanks = chars[..inner.to.min(chars.len())].iter().all(|c| c.is_whitespace());
         if col == space_end && (on_own_line || only_blanks) {
             let start = line_from + inner.from;
-            let has_markup = chars[inner.from.min(chars.len())..inner.to.min(chars.len())].iter().any(|c| !c.is_whitespace());
+            let has_markup = chars[inner.from.min(chars.len())..inner.to.min(chars.len())]
+                .iter()
+                .any(|c| !c.is_whitespace());
             let later_item = inner.item.is_some_and(|item| item == line && self.list_items(item).1 > 0);
             if later_item && has_markup {
                 let width = column(&chars, inner.to) - column(&chars, inner.from);

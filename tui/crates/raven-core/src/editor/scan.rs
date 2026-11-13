@@ -249,7 +249,8 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
     // An odd number of `%%` on the line opens a comment or closes the open one.
     let comment = before.comment ^ (text.matches("%%").count() % 2 == 1);
     let mut lists = before.lists;
-    let carry = |lists| Carry { fence: Fence::NONE, lists, quoted: ListStack::default(), comment, blank: false };
+    let carry =
+        |lists| Carry { fence: Fence::NONE, lists, quoted: ListStack::default(), comment, blank: false };
     if indent <= 3
         && let Some((marker, len)) = fence_run(rest)
         && (marker != b'`' || !rest[len..].contains('`'))
@@ -260,7 +261,8 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
     }
     if indent <= 3 {
         let hashes = rest.bytes().take_while(|&b| b == b'#').count();
-        let kind = if (1..=6).contains(&hashes) && matches!(rest.as_bytes().get(hashes), None | Some(b' ' | b'\t'))
+        let kind = if (1..=6).contains(&hashes)
+            && matches!(rest.as_bytes().get(hashes), None | Some(b' ' | b'\t'))
         {
             Some(LineKind::Heading(hashes as u8))
         } else if is_rule(rest) {
@@ -280,7 +282,12 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
                 quoted.open(content_col(inner_indent, inner));
                 depth = quoted.depth() as u8;
             }
-            return LineRecord { kind: LineKind::Quote, carry: Carry { quoted, ..carry(lists) }, depth, words };
+            return LineRecord {
+                kind: LineKind::Quote,
+                carry: Carry { quoted, ..carry(lists) },
+                depth,
+                words,
+            };
         } else {
             None
         };
@@ -434,7 +441,8 @@ mod tests {
 
     #[test]
     fn a_comment_stays_open_across_lines_until_it_is_closed() {
-        let open = |doc: &str| records(doc).into_iter().map(|record| record.carry.comment).collect::<Vec<_>>();
+        let open =
+            |doc: &str| records(doc).into_iter().map(|record| record.carry.comment).collect::<Vec<_>>();
         assert_eq!(open("a %%b%% c\n%% start\nmiddle\nend %% x\ny"), [false, true, true, false, false]);
         // Inside a code fence `%%` is code.
         assert_eq!(open("```\n%%\n```\nx"), [false, false, false, false]);

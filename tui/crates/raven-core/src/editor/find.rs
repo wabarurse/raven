@@ -16,7 +16,7 @@ pub(crate) struct Find {
 
 /// CodeMirror folds case with `toLowerCase`; one char to one char keeps offsets aligned.
 fn fold(c: char) -> char {
-    c.to_lowercase().next().unwrap_or(c)
+    if c.is_ascii() { c.to_ascii_lowercase() } else { c.to_lowercase().next().unwrap_or(c) }
 }
 
 impl Find {
@@ -68,7 +68,8 @@ impl Editor {
         self.refresh_find();
         let Some(find) = &self.find else { return false };
         let from = self.sel.from();
-        let previous = find.matches.iter().rev().find(|range| range.1 <= from).or(find.matches.last()).copied();
+        let previous =
+            find.matches.iter().rev().find(|range| range.1 <= from).or(find.matches.last()).copied();
         self.select_match(previous)
     }
 
@@ -94,14 +95,18 @@ impl Editor {
             return;
         }
         let needle = &find.needle;
+        let first = needle[0];
         let mut line_start = 0;
         let mut folded: Vec<char> = Vec::new();
         for line in self.rope.lines() {
             folded.clear();
-            folded.extend(line.chars().map(fold));
+            for chunk in line.chunks() {
+                folded.extend(chunk.chars().map(fold));
+            }
+            let last_start = folded.len().saturating_sub(needle.len());
             let mut at = 0;
-            while at + needle.len() <= folded.len() {
-                if folded[at..at + needle.len()] == needle[..] {
+            while at <= last_start && at + needle.len() <= folded.len() {
+                if folded[at] == first && folded[at..at + needle.len()] == needle[..] {
                     find.matches.push((line_start + at, line_start + at + needle.len()));
                     at += needle.len();
                 } else {

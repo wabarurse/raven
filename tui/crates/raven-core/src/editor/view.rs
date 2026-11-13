@@ -135,7 +135,9 @@ impl Editor {
         let row = layout.rows[at.row];
         let wraps_on = layout.rows.get(at.row + 1).is_some_and(|next| !next.virt);
         let checkbox = seg.and_then(|seg| match seg.glyph {
-            Some(Glyph::Checkbox { checked }) => Some((checked, start + seg.start as usize, start + seg.end as usize)),
+            Some(Glyph::Checkbox { checked }) => {
+                Some((checked, start + seg.start as usize, start + seg.end as usize))
+            }
             _ => None,
         });
         Hit { offset: start + offset as usize, sticks: !row.virt && offset == row.end && wraps_on, checkbox }
