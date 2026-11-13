@@ -403,6 +403,65 @@ fn remember(list: &mut HashMap<Box<str>, Vec<u32>>, key: &str, slot: u32) {
     }
 }
 
+/// Text below which comparing two lists is not worth another thread: starting one costs about
+/// what comparing this much does.
+const COMPARED_PER_THREAD: usize = 1 << 20;
+const COMPARING_THREADS: usize = 4;
+
+/// `listed` cut into at most `parts` stretches of about as much text each, in order. `listed`
+/// has an entry per note of the list, in the list's order (fewer only when the list repeats an
+/// id), so the note beside an entry stands in for it.
+fn stretches<'a, T>(listed: &'a [T], notes: &[Note], parts: usize) -> Vec<&'a [T]> {
+    let text: usize = notes.iter().map(|note| note.content.len()).sum();
+    let share = text / parts.max(1);
+    let mut cut = Vec::with_capacity(parts);
+    let (mut from, mut read) = (0, 0);
+    for (at, note) in notes.iter().enumerate().take(listed.len()) {
+        read += note.content.len();
+        if read >= share && cut.len() + 1 < parts {
+            cut.push(&listed[from..=at]);
+            (from, read) = (at + 1, 0);
+        }
+    }
+    cut.push(&listed[from..]);
+    cut
+}
+
+/// The entries of `listed` that `differs` picks, in order. Telling whether a note changed means
+/// reading its text and the text it had — every byte of both lists when nothing changed, which
+/// is the common case and, at thousands of notes, most of what an update costs. The lists are
+/// only read, so a large one is compared a few stretches at a time, side by side.
+fn compared<T: Copy + Send + Sync>(
+    listed: &[T],
+    notes: &[Note],
+    differs: &(impl Fn(&T) -> bool + Sync),
+) -> Vec<T> {
+    let pick = |stretch: &[T]| stretch.iter().copied().filter(|entry| differs(entry)).collect::<Vec<T>>();
+    let text: usize = notes.iter().map(|note| note.content.len()).sum();
+    let threads = (text / COMPARED_PER_THREAD)
+        .min(COMPARING_THREADS)
+        .min(std::thread::available_parallelism().map_or(1, usize::from));
+    if threads < 2 {
+        return pick(listed);
+    }
+    let stretches = stretches(listed, notes, threads);
+    let (mine, others) = stretches.split_last().unwrap_or((&listed, &[]));
+    std::thread::scope(|scope| {
+        let pick = &pick;
+        let others: Vec<_> = others.iter().map(|&stretch| scope.spawn(move || pick(stretch))).collect();
+        let last = pick(mine);
+        let mut picked = Vec::new();
+        for other in others {
+            match other.join() {
+                Ok(found) => picked.extend(found),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        picked.extend(last);
+        picked
+    })
+}
+
 impl Indexer {
     pub fn new() -> Self {
         Self::default()
@@ -526,32 +585,37 @@ impl Indexer {
         }
     }
 
-    /// Brings the index in step with `notes`. Costs a comparison per note, a parse per changed
-    /// note, and a lookup per reference a change can reach. A list that repeats an id keeps the
-    /// first note with it (the store's ids are a primary key).
+    /// Brings the index in step with `notes`. Costs a comparison per note (of its whole text:
+    /// nothing but the text says whether it changed), a parse per changed note, and a lookup per
+    /// reference a change can reach. A list that repeats an id keeps the first note with it (the
+    /// store's ids are a primary key).
     pub fn update(&mut self, notes: Arc<Vec<Note>>) -> IndexChanges {
         self.update += 1;
         let update = self.update;
         let before = std::mem::replace(&mut self.index.notes, notes.clone());
+        let was = std::mem::take(&mut self.index.order);
         let mut order = Vec::with_capacity(notes.len());
-        // (slot, new)
-        let mut changed: Vec<(u32, bool)> = Vec::new();
+        // The notes the index already has, to be compared with what they were: (slot, where it
+        // was in `before`). A new note is `(slot, VACANT)`.
+        let mut listed: Vec<(u32, u32)> = Vec::with_capacity(notes.len());
         for (at, note) in notes.iter().enumerate() {
-            let known = self.index.by_id.get(note.id.as_str()).copied();
+            // A list is nearly always the last one with a note changed: the note at the same
+            // place has the same id, and there is nothing to look up.
+            let here = was.get(at).copied().filter(|&slot| {
+                self.index.slots[slot as usize].at as usize == at
+                    && before.get(at).is_some_and(|old| old.id == note.id)
+            });
+            let known = here.or_else(|| self.index.by_id.get(note.id.as_str()).copied());
             let slot = match known {
                 Some(slot) if self.seen[slot as usize] == update => continue,
                 Some(slot) => {
-                    let entry = &mut self.index.slots[slot as usize];
-                    let old = &before[entry.at as usize];
-                    if old.title != note.title || old.content != note.content {
-                        changed.push((slot, false));
-                    }
+                    listed.push((slot, self.index.slots[slot as usize].at));
                     slot
                 }
                 None => {
                     let slot = self.allocate();
                     self.index.by_id.insert(Arc::from(note.id.as_str()), slot);
-                    changed.push((slot, true));
+                    listed.push((slot, VACANT));
                     slot
                 }
             };
@@ -559,6 +623,17 @@ impl Indexer {
             self.index.slots[slot as usize].at = at as u32;
             order.push(slot);
         }
+        // (slot, new)
+        let changed: Vec<(u32, bool)> = {
+            let slots = &self.index.slots;
+            let differs = |&(slot, old): &(u32, u32)| {
+                old == VACANT || {
+                    let (old, new) = (&before[old as usize], &notes[slots[slot as usize].at as usize]);
+                    old.title != new.title || old.content != new.content
+                }
+            };
+            compared(&listed, &notes, &differs).into_iter().map(|(slot, old)| (slot, old == VACANT)).collect()
+        };
         self.index.order = order;
         let live = self.index.slots.len() - self.free.len();
         let removed: Vec<u32> = if live == self.index.order.len() {
@@ -751,4 +826,173 @@ pub fn rename_references(index: &NoteIndex, target_id: &str, title: &str) -> Vec
         }
     }
     updates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(n: usize, title: &str, content: String) -> Note {
+        Note {
+            id: format!("id-{n}"),
+            title: title.to_owned(),
+            content,
+            is_bookmarked: false,
+            is_public: false,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    /// Enough text that an update compares it on several threads: 400 notes, about 6 MB.
+    fn large() -> Vec<Note> {
+        (0..400)
+            .map(|n| {
+                let filler = format!("line {n} of filler\n").repeat(1000);
+                let content = format!(
+                    "---\naliases: [also {n}]\n---\n## part\n[[note {}]] [[also {}#part]] [[note:id-{}]]\n{filler}",
+                    (n + 1) % 400,
+                    (n * 7) % 400,
+                    (n + 200) % 400
+                );
+                note(n, &format!("note {n}"), content)
+            })
+            .collect()
+    }
+
+    /// Everything an index answers, so that two can be held against each other.
+    fn told(index: &NoteIndex) -> Vec<String> {
+        (0..index.len())
+            .map(|at| {
+                let note = index.note(at);
+                let links: Vec<String> = index
+                    .references_at(at)
+                    .map(|found| {
+                        format!(
+                            "{}→{:?}@{:?}{}",
+                            found.reference.target,
+                            found.target.map(|target| &target.id),
+                            found.destination,
+                            if found.ambiguous { "?" } else { "" }
+                        )
+                    })
+                    .collect();
+                format!(
+                    "{} {:?} {:?} back={} at={:?} {:?} {links:?}",
+                    note.id,
+                    note.title,
+                    index.names_at(at),
+                    index.backlinks(&note.id),
+                    index.position(&note.id),
+                    index.metadata_at(at).headings,
+                )
+            })
+            .collect()
+    }
+
+    fn step(indexer: &mut Indexer, notes: &[Note], what: &str) -> IndexChanges {
+        let list = Arc::new(notes.to_vec());
+        let changes = indexer.update(list.clone());
+        assert_eq!(told(indexer.index()), told(&NoteIndex::build(list)), "{what}");
+        changes
+    }
+
+    #[test]
+    fn a_large_list_is_compared_in_stretches_and_nothing_is_missed() {
+        let mut notes = large();
+        let text: usize = notes.iter().map(|note| note.content.len()).sum();
+        assert!(text >= COMPARING_THREADS * COMPARED_PER_THREAD, "large enough for every thread: {text}");
+        let mut indexer = Indexer::new();
+        assert_eq!(step(&mut indexer, &notes, "built").parsed, 400);
+        assert_eq!(step(&mut indexer, &notes, "the same again"), IndexChanges::default());
+
+        // One change in each stretch, and at both ends of the list.
+        for at in [0, 1, 99, 100, 150, 199, 200, 250, 300, 398, 399] {
+            notes[at].content.push_str(&format!("\n[[note {}]] changed", (at + 3) % 400));
+            let changes = step(&mut indexer, &notes, "one text changed");
+            assert_eq!((changes.parsed, changes.removed), (1, 0), "note {at}");
+        }
+        // The same length, one byte different, at the very end of the text.
+        for at in [0, 133, 266, 399] {
+            let content = &mut notes[at].content;
+            content.pop();
+            content.push('D');
+            assert_eq!(step(&mut indexer, &notes, "one byte changed").parsed, 1, "note {at}");
+        }
+        // A rename: only the title differs; the notes that link to it are resolved again.
+        notes[250].title = "renamed".to_owned();
+        let changes = step(&mut indexer, &notes, "renamed");
+        assert_eq!(changes.parsed, 1);
+        assert!(changes.relinked >= 1, "{changes:?}");
+        // Several at once, in different stretches.
+        for at in [5, 105, 205, 305, 395] {
+            notes[at].content.insert_str(0, "#tag ");
+        }
+        assert_eq!(step(&mut indexer, &notes, "five changed").parsed, 5);
+        // The list in another order: nothing to parse, every note found again.
+        notes.reverse();
+        assert_eq!(step(&mut indexer, &notes, "reversed"), IndexChanges::default());
+        notes.swap(10, 300);
+        notes[10].content.push('x');
+        assert_eq!(step(&mut indexer, &notes, "moved and changed").parsed, 1);
+        // Notes leave and arrive in the middle, shifting everything after them.
+        notes.remove(120);
+        notes.remove(0);
+        let changes = step(&mut indexer, &notes, "two removed");
+        assert_eq!((changes.parsed, changes.removed), (0, 2));
+        notes.insert(40, note(1000, "arrived", "[[note 3]] and [[renamed]]".to_owned()));
+        notes[41].content.push('y');
+        let changes = step(&mut indexer, &notes, "one arrived, the next changed");
+        assert_eq!((changes.parsed, changes.removed), (2, 0));
+        // An id twice: the first one is the note; the second is not compared or counted.
+        let mut again = notes[7].clone();
+        again.content = "another text under the same id".to_owned();
+        notes.insert(300, again);
+        assert_eq!(step(&mut indexer, &notes, "an id twice"), IndexChanges::default());
+        notes[7].content.push('z');
+        assert_eq!(step(&mut indexer, &notes, "the first of the two changed").parsed, 1);
+    }
+
+    #[test]
+    fn stretches_cover_the_list_once_in_order() {
+        let sized = |sizes: &[usize]| -> Vec<Note> {
+            sizes.iter().enumerate().map(|(n, &size)| note(n, "t", "x".repeat(size))).collect()
+        };
+        let lists: [&[usize]; 7] = [
+            &[],
+            &[5],
+            &[0, 0, 0, 0],
+            &[1, 1, 1, 1, 1, 1, 1, 1],
+            // One note with nearly all the text, first, in the middle, last.
+            &[1000, 1, 1, 1, 1],
+            &[1, 1, 1000, 1, 1],
+            &[1, 1, 1, 1, 1000],
+        ];
+        for sizes in lists {
+            let notes = sized(sizes);
+            for parts in 1..=6 {
+                // As many entries as notes, and fewer (a list that repeats ids).
+                for listed in [notes.len(), notes.len().saturating_sub(2)] {
+                    let listed: Vec<usize> = (0..listed).collect();
+                    let cut = stretches(&listed, &notes, parts);
+                    assert!((1..=parts).contains(&cut.len()), "{sizes:?} in {parts}: {cut:?}");
+                    assert_eq!(cut.concat(), listed, "{sizes:?} in {parts}");
+                }
+            }
+        }
+        let even = stretches(&[0, 1, 2, 3, 4, 5, 6, 7], &sized(&[10; 8]), 4);
+        assert_eq!(even, [[0, 1], [2, 3], [4, 5], [6, 7]]);
+    }
+
+    #[test]
+    fn compared_keeps_the_order_whatever_the_size() {
+        for (count, size) in [(0, 0), (3, 10), (40, 200_000), (9, 1_500_000)] {
+            let notes: Vec<Note> = (0..count).map(|n| note(n, "t", "x".repeat(size))).collect();
+            let listed: Vec<usize> = (0..count).collect();
+            assert_eq!(compared(&listed, &notes, &|_| true), listed);
+            let odd: Vec<usize> = listed.iter().copied().filter(|n| n % 2 == 1).collect();
+            assert_eq!(compared(&listed, &notes, &|n| n % 2 == 1), odd);
+            assert_eq!(compared(&listed, &notes, &|_| false), Vec::<usize>::new());
+        }
+    }
 }
