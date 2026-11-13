@@ -17,11 +17,11 @@ use crate::shell::{self, Drag, MenuKind};
 
 pub const SCREEN: ScreenSpec = ScreenSpec { id: TABS, context: None, render, mouse, text: no_text };
 
-pub const BACK_MARK: &str = "‹";
-pub const FORWARD_MARK: &str = "›";
+pub const BACK_MARK: &str = "←";
+pub const FORWARD_MARK: &str = "→";
 pub const CLOSE_MARK: &str = "×";
 pub const MENU_MARK: &str = "⋯";
-/// ` ‹ › `: the two history buttons.
+/// ` ← → `: the two history buttons.
 const NAV_WIDTH: u16 = 5;
 /// Kept free at the right for "+" and the options button.
 const TAIL_WIDTH: u16 = 7;

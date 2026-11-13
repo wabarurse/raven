@@ -23,7 +23,8 @@ fn the_screen_follows_the_terminal_size() {
     // Too narrow for the explorer: the note takes the whole width.
     session.resize(30, 10);
     let screen = session.wait_for("the status bar on row 9", |screen| status_row(screen) == Some(9));
-    let title = screen.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+    // The tab strip is the first row (phase 5); the note's title is the first text under it.
+    let title = screen.lines().skip(1).find(|line| !line.trim().is_empty()).unwrap_or_default();
     assert_eq!(title.trim_end(), " new note (1)", "{screen}");
 
     // Typing still works at this size, and growing again shows the whole line.

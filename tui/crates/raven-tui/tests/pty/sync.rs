@@ -52,8 +52,10 @@ pub(crate) fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
     panic!("{needle:?} is not on screen:\n{screen}");
 }
 
-/// The explorer pane of a 100-column terminal is this wide (`App::layout`); the pill is in it.
-const EXPLORER_CELLS: usize = 25;
+/// The ribbon and the explorer pane of a 100-column terminal end here (`App::layout`: 3 + 24
+/// columns, the last one blank); the pill is in them. The settings screen's list is as wide
+/// as the explorer and starts at the left edge.
+const EXPLORER_CELLS: usize = 26;
 
 /// The sync pill's words: the last rows of the explorer pane, from its mark on, unwrapped.
 pub(crate) fn pill(screen: &str) -> String {
@@ -92,7 +94,8 @@ fn typing_while_an_upload_is_in_flight_does_not_create_a_conflict_copy() {
     }));
     let data = TempData::new();
     let mut session = start_with(&data, 100, 30, &[("RAVEN_TEST_API_URL", &api.url())]);
-    session.wait_for_text("places in nyc to visit");
+    // The list cuts the title at this width; the store has it whole (below).
+    session.wait_for_text("places in nyc");
     session.send(keys::ENTER);
     session.wait_for_text("Original list");
 

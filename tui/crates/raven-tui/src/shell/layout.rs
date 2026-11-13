@@ -27,8 +27,10 @@ pub fn compute(app: &App) -> Layout {
     let explorer_width = if app.explorer.hidden || width < MIN_WIDTH_WITH_EXPLORER {
         0
     } else {
-        let wanted =
-            app.shell.explorer_width.unwrap_or((width / 4).clamp(EXPLORER_MIN, EXPLORER_DEFAULT_MAX));
+        // Until a width is set the ribbon and the explorer together take a quarter of the
+        // terminal, as the explorer alone did before there was a ribbon.
+        let together = (width / 4).clamp(EXPLORER_MIN + ribbon_width, EXPLORER_DEFAULT_MAX);
+        let wanted = app.shell.explorer_width.unwrap_or(together - ribbon_width);
         wanted.min(width.saturating_sub(ribbon_width + MIN_NOTE_WIDTH))
     };
     let left = ribbon_width + explorer_width;

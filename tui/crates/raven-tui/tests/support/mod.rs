@@ -370,10 +370,18 @@ impl Harness {
     /// The sync pill as the explorer's footer (or the settings pane's) draws it: its label,
     /// read back whole when it wraps onto rows of its own.
     pub fn pill(&mut self) -> String {
-        let width = self.app.layout().explorer.map_or(self.app.size.0, |pane| pane.width);
+        // The settings screen covers the ribbon: its list starts at the left edge.
+        let covered = self.app.full_screen.is_some();
+        let (left, width) = self
+            .app
+            .layout()
+            .explorer
+            .map_or((0, self.app.size.0), |pane| (if covered { 0 } else { pane.x }, pane.width));
         let screen = self.screen();
-        let rows: Vec<String> =
-            screen.lines().map(|line| line.chars().take(usize::from(width)).collect()).collect();
+        let rows: Vec<String> = screen
+            .lines()
+            .map(|line| line.chars().skip(usize::from(left)).take(usize::from(width)).collect())
+            .collect();
         let Some((at, column)) = rows.iter().enumerate().rev().find_map(|(at, row)| {
             let column = row.find(['●', '!', '↻'])?;
             Some((at, column))

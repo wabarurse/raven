@@ -15,8 +15,8 @@ fn a_flat_list_most_recently_edited_first() {
     harness.type_text("edited");
     harness.advance(1000);
     assert_eq!(harness.titles(), ["oldest", "newest", "middle"]);
-    // The keyboard stays on the note it was on.
-    assert_eq!(harness.app.explorer.selected, 0);
+    // The keyboard stays on the note it was on: the first row under the "today" heading (X5).
+    assert_eq!(harness.app.explorer.selected, 1);
 }
 
 #[test]
@@ -29,17 +29,22 @@ fn new_notes_take_the_next_default_title() {
     // The new note is open, focused and selected in the list.
     assert_eq!(harness.app.focus, NOTE);
     assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("new note (3)"));
-    assert_eq!(harness.app.explorer.selected, 0);
+    assert_eq!(
+        harness.app.listed(harness.app.explorer.selected).map(|note| note.title.as_str()),
+        Some("new note (3)")
+    );
 }
 
 #[test]
 fn the_keyboard_walks_the_list_and_enter_opens() {
     let mut harness = Harness::with_notes(120, 40, &[("c", "third"), ("b", "second"), ("a", "first")]);
     assert_eq!(harness.app.focus, EXPLORER);
+    // The list starts on its first note, under the date heading.
+    assert_eq!(harness.app.explorer.selected, 1);
     harness.key(KeyCode::Down);
     harness.key(KeyCode::Down);
     harness.key(KeyCode::Down);
-    assert_eq!(harness.app.explorer.selected, 2, "the selection stops at the last note");
+    assert_eq!(harness.app.explorer.selected, 3, "the selection stops at the last note");
     harness.key(KeyCode::Up);
     harness.key(KeyCode::Enter);
     assert_eq!(harness.text(), "second");
@@ -49,6 +54,7 @@ fn the_keyboard_walks_the_list_and_enter_opens() {
     harness.key(KeyCode::F(6));
     assert_eq!(harness.app.focus, EXPLORER);
     harness.key(KeyCode::Home);
+    harness.key(KeyCode::Down);
     harness.key(KeyCode::Right);
     assert_eq!(harness.text(), "first");
 }
@@ -57,12 +63,13 @@ fn the_keyboard_walks_the_list_and_enter_opens() {
 fn the_pointer_opens_notes_and_presses_plus() {
     let mut harness = Harness::with_notes(120, 40, &[("b", "second"), ("a", "first")]);
     let screen = harness.screen();
-    let row = screen.lines().position(|line| line.contains(" b")).expect("b is listed") as u16;
-    harness.click(4, row);
+    let pane = harness.app.layout().explorer.expect("the explorer is shown");
+    let row = screen.lines().position(|line| line.trim() == "b").expect("b is listed") as u16;
+    harness.click(pane.x + 4, row);
     assert_eq!(harness.text(), "second");
 
-    let plus = screen.lines().next().and_then(|line| line.find('+')).expect("the header has a +") as u16;
-    harness.click(plus, 0);
+    // The strip's "+" is the explorer's last button.
+    harness.click(pane.right() - 2, 0);
     assert_eq!(harness.titles()[0], "new note (1)");
     assert_eq!(harness.text(), "");
 }
@@ -73,14 +80,15 @@ fn the_wheel_scrolls_the_list_without_moving_the_selection() {
     let notes: Vec<(&str, &str)> = titles.iter().map(|title| (title.as_str(), "")).collect();
     let mut harness = Harness::with_notes(80, 24, &notes);
     assert!(harness.screen().contains("note 60"));
-    harness.mouse(MouseEventKind::ScrollDown, 4, 5);
-    harness.mouse(MouseEventKind::ScrollDown, 4, 5);
+    let pane = harness.app.layout().explorer.expect("the explorer is shown");
+    harness.mouse(MouseEventKind::ScrollDown, pane.x + 4, 5);
+    harness.mouse(MouseEventKind::ScrollDown, pane.x + 4, 5);
     let screen = harness.screen();
     assert!(!screen.contains("note 60"), "{screen}");
-    assert_eq!(harness.app.explorer.selected, 0);
+    assert_eq!(harness.app.explorer.selected, 1);
     // Scrolling stops at the end of the list.
     for _ in 0..40 {
-        harness.mouse(MouseEventKind::ScrollDown, 4, 5);
+        harness.mouse(MouseEventKind::ScrollDown, pane.x + 4, 5);
     }
     let screen = harness.screen();
     // 21 rows of list: the header above them, the footer (name, settings, sync) below.
@@ -88,7 +96,9 @@ fn the_wheel_scrolls_the_list_without_moving_the_selection() {
         screen.contains("note 01") && screen.contains("note 21") && !screen.contains("note 22"),
         "{screen}"
     );
-    assert!(screen.lines().nth(23).is_some_and(|line| line.starts_with(" raven ⚙")), "{screen}");
+    let footer: String =
+        screen.lines().nth(23).unwrap_or_default().chars().skip(usize::from(pane.x)).collect();
+    assert!(footer.starts_with(" raven ⚙"), "{screen}");
     // The keyboard brings the selection back into view.
     harness.key(KeyCode::Down);
     assert!(harness.screen().contains("note 59"));
@@ -101,7 +111,8 @@ fn the_explorer_can_be_hidden_and_a_narrow_terminal_hides_it() {
     assert!(harness.app.layout().explorer.is_some());
     harness.ctrl('\\');
     assert!(harness.app.layout().explorer.is_none());
-    assert_eq!(harness.app.layout().note.x, 0);
+    // The ribbon stays; the note takes the explorer's columns.
+    assert_eq!(harness.app.layout().note.x, harness.app.layout().ribbon.map_or(0, |ribbon| ribbon.width));
     harness.ctrl('\\');
     assert!(harness.app.layout().explorer.is_some());
     assert_eq!(harness.app.focus, EXPLORER);

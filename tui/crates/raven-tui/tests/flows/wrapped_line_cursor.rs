@@ -90,7 +90,9 @@ fn the_same_in_source_mode() {
 fn up_and_down_move_by_visual_row_through_rendered_lines_and_keep_the_column() {
     // E15, with live preview on: the lines above and below the caret are rendered.
     let text = format!("# Heading\n\n**bold start** {}\n\n- item with `code` and a tail\nlast", paragraph());
-    let mut harness = Harness::with_notes(100, 40, &[("wrap", &text)]);
+    // 102 columns: the ribbon (phase 5) takes three, and the pane keeps the width this
+    // paragraph's wrapping was written for.
+    let mut harness = Harness::with_notes(102, 40, &[("wrap", &text)]);
     harness.open("wrap");
     let area = harness.text_area();
     // From the last line, column 10, straight up to the top and back.

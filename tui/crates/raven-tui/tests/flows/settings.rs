@@ -44,7 +44,8 @@ fn settings_opens_from_the_keyboard_and_the_footer_button_and_escape_goes_back()
     // From the note, and back to it.
     harness.open("groceries");
     assert_eq!(harness.app.focus, NOTE);
-    harness.chord(KeyCode::Char(','), KeyModifiers::ALT);
+    // The ribbon's fourth view (phase 5); Alt-, is the legacy "previous tab" since then.
+    harness.chord(KeyCode::Char('4'), KeyModifiers::ALT);
     assert_eq!(harness.app.focus, SETTINGS);
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, NOTE);
@@ -279,7 +280,8 @@ fn under_test_a_server_off_this_machine_is_refused_before_anything_is_sent() {
 #[test]
 fn a_short_terminal_scrolls_the_section_to_the_control_with_the_focus() {
     let api = FakeApi::start();
-    let mut harness = Harness::with_notes(60, 12, &[("groceries", "milk")]);
+    // 64 columns: the explorer is at least 24 wide since phase 5, and the section keeps 40.
+    let mut harness = Harness::with_notes(64, 12, &[("groceries", "milk")]);
     harness.connect(&Env::server(&api));
     harness.open("groceries");
     harness.key(KeyCode::F(2));
