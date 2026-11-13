@@ -9,6 +9,7 @@
 mod support;
 
 mod api_token;
+mod app_link_paste;
 mod event_loop;
 mod explorer;
 mod explorer_sections;
@@ -21,6 +22,7 @@ mod heading_links;
 mod inline_title;
 mod knowledge_index;
 mod legacy_wiki_links;
+mod linear_link_paste;
 mod list_bullet_style;
 mod list_hanging_indent;
 mod list_tab;

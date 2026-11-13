@@ -441,6 +441,7 @@ impl App {
         if let Some(follow) = outcome.follow {
             commands.extend(screens::note::follow(self, follow));
         }
+        commands.extend(screens::note::pasted(self, outcome.pasted));
         commands
     }
 

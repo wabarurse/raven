@@ -19,6 +19,7 @@ pub mod inline;
 pub mod layout;
 mod links;
 mod markup;
+mod paste;
 mod replace;
 pub mod scan;
 mod view;
@@ -37,6 +38,7 @@ pub use inline::{Face, Glyph, Link, LinkKind};
 use layout::LineInfo;
 pub use layout::{Fill, Form, Layout, LinkDecor, Seg};
 pub use links::{Follow, LinkContext, app_badge};
+pub use paste::PastedLink;
 pub use scan::LineKind;
 use scan::{Carry, LineRecord, scan_line};
 pub use view::{View, ViewRow};
@@ -144,6 +146,8 @@ pub struct Outcome {
     pub clipboard: Option<String>,
     /// A link was clicked (K3, K5): what following it asks of the app.
     pub follow: Option<Follow>,
+    /// A pasted app URL was written as a link (K6); a Linear one wants its title (K7).
+    pub pasted: Option<PastedLink>,
 }
 
 /// A line of a code block as the highlighter left it.
@@ -575,3 +579,5 @@ mod tests_complete;
 mod tests_links;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_paste;

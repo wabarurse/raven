@@ -61,6 +61,7 @@ impl Editor {
     pub fn apply(&mut self, action: Action, now_ms: u64) -> Outcome {
         let revision = self.revision;
         let mut clipboard = None;
+        let mut pasted = None;
         let mut keep_view = false;
         let reading = self.mode == Mode::Reading;
         if reading && action.edits() {
@@ -73,7 +74,8 @@ impl Editor {
             Action::Insert(c) => self.insert_char(c, now_ms),
             Action::Paste(text) => {
                 self.pending_closers.clear();
-                if !text.is_empty() {
+                pasted = self.paste_app_link(&text, now_ms);
+                if pasted.is_none() && !text.is_empty() {
                     self.replace_selection(&normalize_newlines(&text), EditKind::Other, now_ms);
                 }
             }
@@ -224,7 +226,7 @@ impl Editor {
             self.ensure_caret_visible();
         }
         self.refresh_find();
-        Outcome { changed: self.revision != revision, clipboard, follow: None }
+        Outcome { changed: self.revision != revision, clipboard, follow: None, pasted }
     }
 
     /// `insertNewlineAndIndent` outside any markup: the new line keeps the indentation of the

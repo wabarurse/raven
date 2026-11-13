@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use raven_core::Note;
+use raven_core::app_links::LinearIssueRef;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
@@ -89,6 +90,9 @@ pub enum SyncRequest {
     SetToken(Secret),
     /// The settings screen's "test connection": `/health`, then the sync API with `token`.
     Test { server: String, token: Secret },
+    /// K7: ask the server for the title of the Linear issue just pasted into `note` as `link`.
+    /// Answered with [`SyncEvent::LinearTitle`] when it has one.
+    LinearTitle { note: String, link: String, issue: LinearIssueRef },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +112,13 @@ pub enum SyncEvent {
     },
     /// The token was stored (or removed); `Err` says why it could not be.
     TokenSaved(Result<(), String>),
+    /// The title of a pasted Linear issue (K7), with the request's `note`, `link` and `issue`.
+    LinearTitle {
+        note: String,
+        link: String,
+        issue: LinearIssueRef,
+        title: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
