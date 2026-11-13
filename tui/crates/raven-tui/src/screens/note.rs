@@ -10,12 +10,12 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::editor::{Action, Editor, Face, Fill, Mode, ViewRow};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
 use crate::app::App;
-use crate::event::Command;
+use crate::event::{Command, StoreRequest};
 use crate::keymap::Context;
 use crate::refine;
 use crate::theme::Theme;
@@ -210,6 +210,14 @@ pub fn face_style(face: Face, theme: &Theme) -> Style {
     if face.has(Face::LINK) {
         style = style.fg(theme.accent).add_modifier(Modifier::UNDERLINED);
     }
+    if face.has(Face::MISSING) {
+        // A link that leads nowhere: dimmed, still underlined (`.cm-wikilink-unresolved`).
+        style = style.fg(theme.muted);
+    }
+    if face.has(Face::BADGE) {
+        // The tag of an app link (K6): its app's colour, never underlined.
+        style = style.add_modifier(Modifier::BOLD).remove_modifier(Modifier::UNDERLINED);
+    }
     if face.has(Face::DONE) {
         style = style.fg(theme.muted).add_modifier(Modifier::CROSSED_OUT);
     }
@@ -365,8 +373,49 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     app.edit(action)
 }
 
-/// The knowledge index or the open note changed (called by `App`).
-pub fn index_changed(_app: &mut App) {}
+/// The knowledge index or the open note changed (called by `App`): the editor resolves its
+/// links against the new index (K1).
+pub fn index_changed(app: &mut App) {
+    if let Some(open) = &mut app.note {
+        open.editor.set_index(app.index.clone(), &open.id);
+    }
+}
+
+/// K3, K5: carries out what following a link asks for (`open` of `surface.ts`).
+pub fn follow(app: &mut App, follow: Follow) -> Vec<Command> {
+    match follow {
+        Follow::Note { id, offset } => {
+            let commands = app.open_note(&id);
+            if let Some(open) = app.note.as_mut().filter(|open| open.id == id)
+                && let Some(offset) = offset
+            {
+                // The index's offsets are bytes of the stored text; the editor counts chars.
+                let at = open.editor.rope().try_byte_to_char(offset).unwrap_or(usize::MAX);
+                open.editor.jump(at);
+            }
+            commands
+        }
+        Follow::Create { title } => {
+            let mut commands = app.flush_draft();
+            commands.push(Command::Store(StoreRequest::CreateTitled { title }));
+            commands
+        }
+        Follow::External { url } => vec![Command::OpenUrl(url)],
+        Follow::Error(message) => {
+            app.notice = Some(message);
+            Vec::new()
+        }
+        Follow::Nothing => Vec::new(),
+    }
+}
+
+/// K3: Alt-Enter follows the link under the caret.
+pub fn follow_at_caret(app: &mut App) -> Vec<Command> {
+    match app.note.as_ref().and_then(|open| open.editor.follow_at_caret()) {
+        Some(found) => follow(app, found),
+        None => Vec::new(),
+    }
+}
 
 /// Typed text is one character; anything longer came from a paste.
 fn text(app: &mut App, text: &str) -> Vec<Command> {

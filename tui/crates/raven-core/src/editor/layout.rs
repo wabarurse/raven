@@ -95,6 +95,25 @@ struct Piece {
     s_end: u32,
     face: Face,
     glyph: Option<Glyph>,
+    /// Drawn as something other than its source, and one step for the caret: a glyph, the
+    /// label of a link, the tag of an app link.
+    unit: bool,
+}
+
+/// How a link of the line is shown (K1, K5, K6); the note index decides, so the editor fills
+/// this in from [`super::inline::Link`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkDecor {
+    /// The link as written, and the text it shows.
+    pub start: u32,
+    pub end: u32,
+    pub text: (u32, u32),
+    /// What a rendered line shows instead of the text: `title › section` for `[[note#section]]`.
+    pub label: Option<Box<str>>,
+    /// The tag of a link to a known app, and its colour.
+    pub badge: Option<(&'static str, (u8, u8, u8))>,
+    /// It leads nowhere.
+    pub missing: bool,
 }
 
 /// What the builder needs to know about the line besides its text.
@@ -105,6 +124,8 @@ pub struct LineInfo<'a> {
     pub prefix: usize,
     /// The info string of a code block's first line.
     pub lang: Option<&'a str>,
+    /// The links of the line, in order.
+    pub links: &'a [LinkDecor],
 }
 
 fn cells(grapheme: &str, col: usize) -> usize {
@@ -140,6 +161,49 @@ impl Layout {
         let mut display = String::with_capacity(text.len());
         let mut d = 0u32;
         for span in info.spans {
+            let decor = info.links.iter().find(|link| link.start <= span.start && span.start < link.end);
+            let missing = if decor.is_some_and(|link| link.missing) { Face::MISSING } else { 0 };
+            if rendered && let Some(link) = decor {
+                if span.start == link.start
+                    && let Some((tag, color)) = link.badge
+                {
+                    // The tag stands before the link and holds no source.
+                    let count = tag.chars().count() as u32 + 1;
+                    display.push_str(tag);
+                    display.push(' ');
+                    pieces.push(Piece {
+                        d_start: d,
+                        d_end: d + count,
+                        s_start: span.start,
+                        s_end: span.start,
+                        face: Face { color: Some(color), ..Face::of(Face::BADGE) },
+                        glyph: None,
+                        unit: true,
+                    });
+                    d += count;
+                }
+                if let Some(label) = &link.label
+                    && span.role == Role::Text
+                    && link.text.0 <= span.start
+                    && span.start < link.text.1
+                {
+                    if span.start == link.text.0 {
+                        let count = label.chars().count() as u32;
+                        display.push_str(label);
+                        pieces.push(Piece {
+                            d_start: d,
+                            d_end: d + count,
+                            s_start: link.text.0,
+                            s_end: link.text.1,
+                            face: span.face.with(missing),
+                            glyph: None,
+                            unit: true,
+                        });
+                        d += count;
+                    }
+                    continue;
+                }
+            }
             let glyph = match span.role {
                 Role::Text => None,
                 Role::Mark if rendered => continue,
@@ -166,6 +230,7 @@ impl Layout {
                     s_end: span.end,
                     face: span.face,
                     glyph: Some(glyph),
+                    unit: true,
                 });
                 d += count;
                 continue;
@@ -176,11 +241,12 @@ impl Layout {
                     span.face.with(Face::MARK)
                 }
                 _ => span.face,
-            };
+            }
+            .with(missing);
             let count = span.end - span.start;
             display.extend(&chars[span.start as usize..span.end as usize]);
             match pieces.last_mut() {
-                Some(last) if last.glyph.is_none() && last.face == face && last.s_end == span.start => {
+                Some(last) if !last.unit && last.face == face && last.s_end == span.start => {
                     last.d_end += count;
                     last.s_end = span.end;
                 }
@@ -191,6 +257,7 @@ impl Layout {
                     s_end: span.end,
                     face,
                     glyph: None,
+                    unit: false,
                 }),
             }
             d += count;
@@ -254,9 +321,9 @@ impl Layout {
                 let piece = &pieces[piece_at];
                 let (from, to) = (piece.d_start.max(row.start), piece.d_end.min(row.end));
                 if to > from || piece.d_start == piece.d_end {
-                    let s_from = piece.s_start + if piece.glyph.is_some() { 0 } else { from - piece.d_start };
+                    let s_from = piece.s_start + if piece.unit { 0 } else { from - piece.d_start };
                     row_start.get_or_insert(s_from);
-                    if let Some(glyph) = piece.glyph {
+                    if piece.unit {
                         let shown = d_slice(from, to);
                         let w = shown.width();
                         layout.segs.push(Seg {
@@ -267,7 +334,7 @@ impl Layout {
                             text: shown.into(),
                             face: piece.face,
                             unit: true,
-                            glyph: Some(glyph),
+                            glyph: piece.glyph,
                         });
                         col += w;
                     } else {
@@ -492,7 +559,7 @@ mod tests {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(text),
             _ => 0,
         };
-        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None }, form, width)
+        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[] }, form, width)
     }
 
     fn rows(layout: &Layout) -> Vec<String> {

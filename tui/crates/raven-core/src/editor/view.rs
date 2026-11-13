@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use super::inline::Glyph;
+use super::inline::{Glyph, Link};
 use super::layout::{Layout, Seg};
 use super::scan::LineKind;
 use super::{Editor, Mode, RowPos};
@@ -59,6 +59,8 @@ pub(crate) struct Hit {
     pub sticks: bool,
     /// A task box under the cell: its checked state and its source range.
     pub checkbox: Option<(bool, usize, usize)>,
+    /// A rendered link under the cell (K3).
+    pub link: Option<Link>,
 }
 
 impl Editor {
@@ -140,7 +142,14 @@ impl Editor {
             }
             _ => None,
         });
-        Hit { offset: start + offset as usize, sticks: !row.virt && offset == row.end && wraps_on, checkbox }
+        let on_text = seg.is_some();
+        let link = if on_text { self.rendered_link(at.line, offset) } else { None };
+        Hit {
+            offset: start + offset as usize,
+            sticks: !row.virt && offset == row.end && wraps_on,
+            checkbox,
+            link,
+        }
     }
 
     pub(crate) fn clamp_top(&mut self) {
@@ -171,6 +180,14 @@ impl Editor {
         self.clamp_top();
         let target = self.row_offset(self.top, rows);
         self.top = target.min(self.max_top());
+    }
+
+    /// `jump` of `surface.ts`: the caret goes to `at` and its row to the top of the viewport
+    /// (following a link to a heading).
+    pub fn jump(&mut self, at: usize) {
+        self.set_selection(super::Selection::caret(at));
+        let (caret, _) = self.locate(self.sel.head, self.stick_end);
+        self.top = caret.min(self.max_top());
     }
 
     /// Scroll the least amount that brings the caret into the viewport.
@@ -214,7 +231,14 @@ impl Editor {
             for _ in 0..y {
                 match self.row_after(at) {
                     Some(next) => at = next,
-                    None => return Hit { offset: self.rope.len_chars(), sticks: false, checkbox: None },
+                    None => {
+                        return Hit {
+                            offset: self.rope.len_chars(),
+                            sticks: false,
+                            checkbox: None,
+                            link: None,
+                        };
+                    }
                 }
             }
         }

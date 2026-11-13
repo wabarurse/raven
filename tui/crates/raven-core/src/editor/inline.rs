@@ -46,6 +46,10 @@ impl Face {
     pub const MATH: u16 = 1 << 12;
     /// A checkbox glyph.
     pub const CHECKBOX: u16 = 1 << 13;
+    /// A link that leads nowhere: no note has the name, or the note has no such heading (K1).
+    pub const MISSING: u16 = 1 << 14;
+    /// The tag in front of a link to a known app (K6).
+    pub const BADGE: u16 = 1 << 15;
 
     pub const fn plain() -> Self {
         Self { bits: 0, heading: 0, color: None }
@@ -103,6 +107,33 @@ pub struct Span {
     pub end: u32,
     pub face: Face,
     pub role: Role,
+}
+
+/// What a link is, which decides what following it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkKind {
+    /// `[[target]]` or `[[target|alias]]`.
+    Wiki,
+    /// `![[target]]`.
+    Embed,
+    /// `[text](Note.md#part)` or `[text](#part)`: a markdown link to a note. The target is
+    /// the address decoded, without `.md`.
+    Internal,
+    /// `[text](https://…)` or `<https://…>`.
+    External,
+}
+
+/// A link of the line (K1, K5): chars `start..end` as written, and the chars of the text it
+/// shows when rendered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub start: u32,
+    pub end: u32,
+    pub text: (u32, u32),
+    pub kind: LinkKind,
+    pub target: String,
+    /// A wiki link with its own text after `|`.
+    pub alias: bool,
 }
 
 /// `LIST_PREFIX` of `shared/notesEngine/src/listHangingIndent.ts`: the number of leading chars a
@@ -199,11 +230,12 @@ enum Cell {
 struct Canvas {
     faces: Vec<Face>,
     cells: Vec<Cell>,
+    links: Vec<Link>,
 }
 
 impl Canvas {
     fn new(len: usize, face: Face) -> Self {
-        Self { faces: vec![face; len], cells: vec![Cell::Text; len] }
+        Self { faces: vec![face; len], cells: vec![Cell::Text; len], links: Vec::new() }
     }
     fn add(&mut self, from: usize, to: usize, bits: u16) {
         for face in &mut self.faces[from.min(to)..to] {
@@ -221,6 +253,10 @@ impl Canvas {
             self.cells[at] = if at == from { Cell::Glyph(glyph) } else { Cell::GlyphMore };
             self.faces[at].bits |= bits;
         }
+    }
+    fn finish(mut self) -> (Vec<Span>, Vec<Link>) {
+        let links = std::mem::take(&mut self.links);
+        (self.spans(), links)
     }
     fn spans(self) -> Vec<Span> {
         let mut spans: Vec<Span> = Vec::new();
@@ -280,10 +316,15 @@ pub fn code_spans(len: usize, tokens: &[(u32, (u8, u8, u8))]) -> Vec<Span> {
 /// `in_comment` says a `%%` comment was already open when the line began. Lines of a code block
 /// go through [`code_spans`] instead.
 pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Span> {
+    spans_and_links(text, kind, depth, in_comment).0
+}
+
+/// [`spans`], and the links of the line in the order they are written.
+pub fn spans_and_links(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> (Vec<Span>, Vec<Link>) {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     if len == 0 {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let mut canvas = Canvas::new(len, Face::plain());
     let indent = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
@@ -327,16 +368,16 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
         }
         LineKind::Rule => {
             canvas.glyph(indent, len, Glyph::Rule, Face::RULE);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::FenceOpen | LineKind::FenceClose => {
             canvas.add(0, len, Face::CODE);
             canvas.mark(0, len);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::FenceBody => {
             canvas.add(0, len, Face::CODE);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::Blank | LineKind::Paragraph | LineKind::TableRow | LineKind::Embed => {}
     }
@@ -347,7 +388,31 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
     if in_comment || rest.contains("%%") {
         comments(&chars, in_comment, &mut canvas);
     }
-    canvas.spans()
+    // A link inside a comment is not one.
+    let Canvas { faces, links, .. } = &mut canvas;
+    links.retain(|link| !faces[link.start as usize].has(Face::COMMENT));
+    canvas.finish()
+}
+
+/// What a markdown link's address leads to: a note (`Note.md#part`, `#part`, as `surface.ts`
+/// tells them apart) or the web.
+fn address_kind(address: &str) -> Option<(LinkKind, String)> {
+    let lower = address.to_ascii_lowercase();
+    let note = address.starts_with('#')
+        || lower.find(".md").is_some_and(|at| matches!(lower.as_bytes().get(at + 3), None | Some(b'#')));
+    if note {
+        let decoded = crate::text::decode_uri_component(address).unwrap_or_else(|| address.to_owned());
+        let lower = decoded.to_ascii_lowercase();
+        let target = match lower.find(".md") {
+            Some(at) if matches!(lower.as_bytes().get(at + 3), None | Some(b'#')) => {
+                format!("{}{}", &decoded[..at], &decoded[at + 3..])
+            }
+            _ => decoded,
+        };
+        return Some((LinkKind::Internal, target));
+    }
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        .then(|| (LinkKind::External, address.to_owned()))
 }
 
 /// The markup of a list item whose marker is at char `at`: the bullet (or number), and the box
@@ -418,8 +483,9 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
         |from: usize, c: u8, max: usize| bytes[from..].iter().take(max).take_while(|&&b| b == c).count();
 
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_WIKILINKS | Options::ENABLE_MATH;
-    // Links being walked: where the link starts and where its last piece of text ended.
-    let mut links: Vec<(usize, usize, LinkType)> = Vec::new();
+    // Links being walked: where the link starts, where its last piece of text ended, and its
+    // place in `canvas.links` when it leads somewhere.
+    let mut links: Vec<(usize, usize, LinkType, Option<usize>)> = Vec::new();
     for (event, range) in Parser::new_ext(&source, options).into_offset_iter() {
         if range.start < LEAD {
             continue;
@@ -456,34 +522,80 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
                 canvas.mark(to.saturating_sub(ticks).max(from), to);
             }
             Event::InlineMath(_) | Event::DisplayMath(_) => canvas.add(from, to, Face::MATH),
-            Event::Start(Tag::Link { link_type, .. }) => {
+            Event::Start(Tag::Link { link_type, dest_url, .. }) => {
                 canvas.add(from, to, Face::LINK);
+                let mut found = None;
                 match link_type {
                     LinkType::WikiLink { has_pothole } => {
                         canvas.mark(from, from + 2);
                         canvas.mark(to - 2, to);
-                        if has_pothole && let Some(pipe) = rest[first..last].find('|') {
-                            canvas.mark(from, at(range.start + pipe + 1));
-                        }
+                        let inner = &rest[first + 2..last - 2];
+                        let pipe = if has_pothole { inner.find('|') } else { None };
+                        let text_from = match pipe {
+                            Some(pipe) => {
+                                let after = at(range.start + 2 + pipe + 1);
+                                canvas.mark(from, after);
+                                after
+                            }
+                            None => from + 2,
+                        };
+                        let target = inner[..pipe.unwrap_or(inner.len())].trim().to_owned();
+                        found = Some((LinkKind::Wiki, target, (text_from, to - 2), pipe.is_some()));
                     }
                     LinkType::Autolink | LinkType::Email => {
                         canvas.mark(from, from + 1);
                         canvas.mark(to - 1, to);
+                        if let Some((kind, target)) = address_kind(&dest_url) {
+                            found = Some((kind, target, (from + 1, to - 1), false));
+                        }
                     }
-                    _ => canvas.mark(from, from + 1),
+                    _ => {
+                        canvas.mark(from, from + 1);
+                        if let Some((kind, target)) = address_kind(&dest_url) {
+                            found = Some((kind, target, (from + 1, from + 1), false));
+                        }
+                    }
                 }
-                links.push((from, from + 1, link_type));
+                let slot = found.map(|(kind, target, text, alias)| {
+                    canvas.links.push(Link {
+                        start: from as u32,
+                        end: to as u32,
+                        text: (text.0 as u32, text.1 as u32),
+                        kind,
+                        target,
+                        alias,
+                    });
+                    canvas.links.len() - 1
+                });
+                links.push((from, from + 1, link_type, slot));
             }
             Event::End(TagEnd::Link) => {
-                if let Some((_, text_end, link_type)) = links.pop()
+                if let Some((_, text_end, link_type, slot)) = links.pop()
                     && !matches!(link_type, LinkType::WikiLink { .. } | LinkType::Autolink | LinkType::Email)
                 {
                     // `](url)`, or `][ref]`: everything after the link's text.
                     canvas.mark(text_end, to);
+                    if let Some(slot) = slot {
+                        canvas.links[slot].text.1 = text_end as u32;
+                    }
                 }
             }
-            // An inline image keeps its source until phase 8 draws it.
-            Event::Start(Tag::Image { .. }) => canvas.add(from, to, Face::LINK),
+            // `![[note]]` (K8). Any other inline image keeps its source until phase 8 draws it.
+            Event::Start(Tag::Image { link_type, .. }) => {
+                canvas.add(from, to, Face::LINK);
+                if matches!(link_type, LinkType::WikiLink { .. }) && last - first >= 5 {
+                    let inner = &rest[first + 3..last - 2];
+                    let target = inner.split('|').next().unwrap_or(inner).trim().to_owned();
+                    canvas.links.push(Link {
+                        start: from as u32,
+                        end: to as u32,
+                        text: (from as u32 + 3, to as u32 - 2),
+                        kind: LinkKind::Embed,
+                        target,
+                        alias: inner.contains('|'),
+                    });
+                }
+            }
             _ => {}
         }
     }

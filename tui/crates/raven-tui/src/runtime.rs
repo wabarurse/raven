@@ -47,6 +47,9 @@ pub struct Config {
     pub net: NetConfig,
     /// What "export pdf…" prints and opens with (`RAVEN_DESKTOP_BIN`, `RAVEN_TUI_OPENER`).
     pub printer: Printer,
+    /// `RAVEN_TUI_OPEN_LOG`: web addresses the app would open are appended to this file and no
+    /// browser is started (tests). The same holds, without the file, while the loopback guard is on.
+    pub open_log: Option<PathBuf>,
 }
 
 /// Where the server and the token come from, before the saved settings are read.
@@ -343,6 +346,11 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     }
                 },
                 Command::Export(request) => drop(export_tx.send(request)),
+                Command::OpenUrl(url) => {
+                    if let Err(error) = open_url(&url, config.open_log.as_deref(), net.policy) {
+                        app.notice = Some(format!("could not open the link: {error}"));
+                    }
+                }
                 Command::Quit => break 'run,
             }
         }
@@ -401,6 +409,26 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         bail!("the last changes were not saved: {error}");
     }
     Ok(())
+}
+
+/// K5: hands a web address to the system's browser. A run under test (an open log, or the
+/// loopback guard) starts nothing: the address is written to the log, if there is one.
+fn open_url(url: &str, log: Option<&std::path::Path>, policy: Policy) -> io::Result<()> {
+    if let Some(path) = log {
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+        return writeln!(file, "{url}");
+    }
+    if policy == Policy::LoopbackOnly {
+        return Ok(());
+    }
+    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 fn handle(app: &mut App, event: Event, now: u64, force_panic: bool) -> Vec<Command> {

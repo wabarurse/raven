@@ -76,4 +76,6 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Editor, Chord::ctrl('c'), Edit(Action::Copy)).desktop("⌘C"),
     Binding::new(Editor, Chord::ctrl('x'), Edit(Action::Cut)).desktop("⌘X"),
     Binding::new(Editor, Chord::ctrl('v'), Command("editor.paste")).desktop("⌘V"),
+    // K3: the desktop follows a link on a click; the keyboard has Alt-Enter.
+    Binding::new(Editor, key(Enter).alt(), Command("editor.follow-link")),
 ];

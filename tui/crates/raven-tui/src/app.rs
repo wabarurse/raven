@@ -424,7 +424,11 @@ impl App {
         if outcome.changed {
             open.dirty_at = Some(now);
         }
-        outcome.clipboard.map(Command::Copy).into_iter().collect()
+        let mut commands: Vec<Command> = outcome.clipboard.map(Command::Copy).into_iter().collect();
+        if let Some(follow) = outcome.follow {
+            commands.extend(screens::note::follow(self, follow));
+        }
+        commands
     }
 
     /// Sends the open note's text to the store if it has changes the store has not been sent.

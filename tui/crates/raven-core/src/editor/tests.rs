@@ -314,9 +314,9 @@ fn copy_and_cut_take_the_selection_or_the_whole_line() {
     let mut e = editor("one\ntwo\nthree", 40, 10);
     e.set_selection(Selection { anchor: 4, head: 6 });
     let copied = e.apply(Action::Copy, 0);
-    assert_eq!(copied, Outcome { changed: false, clipboard: Some("tw".into()) });
+    assert_eq!(copied, Outcome { changed: false, clipboard: Some("tw".into()), follow: None });
     let cut = e.apply(Action::Cut, 0);
-    assert_eq!(cut, Outcome { changed: true, clipboard: Some("tw".into()) });
+    assert_eq!(cut, Outcome { changed: true, clipboard: Some("tw".into()), follow: None });
     assert_eq!(e.text(), "one\no\nthree");
     // Nothing selected: the line and its break.
     let cut = e.apply(Action::Cut, 0);

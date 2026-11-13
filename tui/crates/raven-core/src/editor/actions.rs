@@ -175,7 +175,11 @@ impl Editor {
                     // A click on a task box flips it and leaves the caret where it was (E5).
                     self.flip_checkbox(checked, from, to, now_ms);
                     self.refresh_find();
-                    return Outcome { changed: true, clipboard: None };
+                    return Outcome { changed: true, ..Outcome::default() };
+                }
+                // A click on a rendered link follows it; the caret stays (K3, K5).
+                if let Some(link) = hit.link.as_ref().filter(|_| !extend && count == 1) {
+                    return Outcome { follow: Some(self.follow(link)), ..Outcome::default() };
                 }
                 let (at, sticks) = (hit.offset, hit.sticks);
                 keep_view = reading;
@@ -220,7 +224,7 @@ impl Editor {
             self.ensure_caret_visible();
         }
         self.refresh_find();
-        Outcome { changed: self.revision != revision, clipboard }
+        Outcome { changed: self.revision != revision, clipboard, follow: None }
     }
 
     /// `insertNewlineAndIndent` outside any markup: the new line keeps the indentation of the

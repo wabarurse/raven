@@ -16,6 +16,7 @@ pub mod highlight;
 mod history;
 pub mod inline;
 pub mod layout;
+mod links;
 mod markup;
 mod replace;
 pub mod scan;
@@ -30,9 +31,10 @@ pub use format::Format;
 use highlight::CodeState;
 pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
-pub use inline::{Face, Glyph};
+pub use inline::{Face, Glyph, Link, LinkKind};
 use layout::LineInfo;
-pub use layout::{Fill, Form, Layout, Seg};
+pub use layout::{Fill, Form, Layout, LinkDecor, Seg};
+pub use links::{Follow, LinkContext, app_badge};
 pub use scan::LineKind;
 use scan::{Carry, LineRecord, scan_line};
 pub use view::{View, ViewRow};
@@ -138,6 +140,8 @@ pub struct Outcome {
     pub changed: bool,
     /// Text to put on the system clipboard (copy and cut).
     pub clipboard: Option<String>,
+    /// A link was clicked (K3, K5): what following it asks of the app.
+    pub follow: Option<Follow>,
 }
 
 /// A line of a code block as the highlighter left it.
@@ -172,6 +176,8 @@ pub struct Editor {
     /// The lines shown as source in live preview, and the selection and revision they are for.
     reveal: Option<(Selection, u64, (usize, usize))>,
     find: Option<find::Find>,
+    /// The note index links are resolved against (K1); `None` until the app has one.
+    links: Option<LinkContext>,
     words: usize,
     history: History,
     /// Closing brackets inserted automatically that still sit right after the caret, nearest last.
@@ -199,6 +205,7 @@ impl Editor {
             code: vec![None; count],
             reveal: None,
             find: None,
+            links: None,
             words: 0,
             history: History::default(),
             pending_closers: Vec::new(),
@@ -371,10 +378,17 @@ impl Editor {
         let record = self.lines[line];
         let spans = if record.kind == LineKind::FenceBody {
             let code = self.code_tokens(line);
-            inline::code_spans(text.chars().count(), &code.tokens)
+            (inline::code_spans(text.chars().count(), &code.tokens), Vec::new())
         } else {
             let in_comment = line > 0 && self.lines[line - 1].carry.comment;
-            inline::spans(&text, record.kind, record.depth, in_comment)
+            inline::spans_and_links(&text, record.kind, record.depth, in_comment)
+        };
+        let (spans, links) = spans;
+        let decor: Vec<LinkDecor> = match (&self.links, form) {
+            (Some(context), Form::Revealed | Form::Rendered) => {
+                links.iter().map(|link| context.decor(link)).collect()
+            }
+            _ => Vec::new(),
         };
         let prefix = match record.kind {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(&text),
@@ -382,7 +396,7 @@ impl Editor {
             _ => 0,
         };
         let lang = (record.kind == LineKind::FenceOpen).then(|| highlight::language(&text)).flatten();
-        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang };
+        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor };
         let layout = Rc::new(Layout::build(&text, &info, form, self.wrap_width()));
         self.layouts[line] = Some(Rc::clone(&layout));
         layout
@@ -553,5 +567,7 @@ pub fn normalize_newlines(text: &str) -> String {
 mod golden;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_links;
 #[cfg(test)]
 mod tests_live;

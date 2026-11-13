@@ -72,6 +72,8 @@ pub enum Command {
     /// Export a note as PDF (phase 10): the export thread builds the HTML and prints it.
     /// Answered by [`Event::Export`].
     Export(ExportRequest),
+    /// Hand a web address to the system's browser (K5, `Bridge.openExternal`).
+    OpenUrl(String),
     /// Leave once every request before this one has been carried out.
     Quit,
 }
@@ -118,8 +120,8 @@ pub enum StoreRequest {
     Save { id: String, content: Arc<str>, seq: u64 },
     /// Keep text whose note is gone as a new note, "`title` (conflict copy …)".
     KeepCopy { title: String, content: Arc<str> },
-    /// Create a note with this title (the quick switcher's "create"); a blank one takes the
-    /// next default title.
+    /// Create a note with this title (the quick switcher's "create"; K3: following a link to a
+    /// note that is not there); a blank one takes the next default title.
     CreateTitled { title: String },
     /// Set or remove a note's bookmark (X7).
     Bookmark { id: String, on: bool },
