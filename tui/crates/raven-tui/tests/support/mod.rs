@@ -488,6 +488,12 @@ impl Harness {
         self.carry_out(commands);
     }
 
+    /// Runs a registered command by id, as a key or a menu would.
+    pub fn run_command(&mut self, id: &str) {
+        let commands = self.app.run_command(id);
+        self.carry_out(commands);
+    }
+
     /// Carries out commands a test got from the app itself (`App::ask_search`).
     pub fn run(&mut self, commands: Vec<Command>) {
         self.carry_out(commands);

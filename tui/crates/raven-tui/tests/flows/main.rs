@@ -34,6 +34,7 @@ mod mouse;
 mod note_bookmark;
 mod note_embeds;
 mod note_images;
+mod note_public_link;
 mod note_refine;
 mod note_select_all;
 mod notes_core;
