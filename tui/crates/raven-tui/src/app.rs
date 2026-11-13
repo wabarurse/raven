@@ -93,6 +93,8 @@ pub struct App {
     pub refine: refine::State,
     /// "export pdf…" (phase 10): the path prompt and the export under way.
     pub export: export::State,
+    /// The graph tab (phase 7): settings, saved views, the layout last published, the view.
+    pub graph: crate::graph::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -116,6 +118,9 @@ pub struct Layout {
     pub divider: Option<Rect>,
     /// What fills `note`: the note screen, or the stand-in for a tab that is not a note.
     pub content: ScreenId,
+    /// What fills `other`: the pane without the keyboard, or the graph when it is the main
+    /// pane's tab and the keyboard is in the split pane.
+    pub other_content: ScreenId,
 }
 
 impl Layout {
@@ -126,7 +131,7 @@ impl Layout {
             Some((STATUS_BAR, self.status_bar)),
             self.ribbon.map(|area| (screens::RIBBON, area)),
             self.tabs.map(|area| (screens::TABS, area)),
-            self.other.map(|area| (screens::OTHER_PANE, area)),
+            self.other.map(|area| (self.other_content, area)),
             self.split_bar.map(|area| (screens::SPLIT_BAR, area)),
             self.divider.map(|area| (screens::DIVIDER, area)),
         ]
@@ -177,6 +182,7 @@ impl App {
             shell: shell::State::default(),
             refine: refine::State::default(),
             export: export::State::default(),
+            graph: crate::graph::State::default(),
         }
     }
 
@@ -480,6 +486,13 @@ impl App {
             Event::Store(event) => self.on_store(event),
             Event::Sync(event) => sync::on_event(self, event),
             Event::Index(event) => self.on_index(event),
+            Event::Graph(event) => {
+                // A frame of a graph that is not on screen is no reason to draw.
+                if !crate::graph::on_event(self, event) {
+                    self.nothing_changed();
+                }
+                Vec::new()
+            }
             Event::Notice(message) => {
                 self.notice = Some(message);
                 Vec::new()
@@ -491,6 +504,7 @@ impl App {
         refine::after_update(self, &mut commands);
         export::after_update(self);
         shell::after_update(self, &mut commands);
+        crate::graph::after_update(self, &mut commands);
         commands
     }
 
@@ -554,7 +568,10 @@ impl App {
                 self.pointer_owner.take().and_then(|id| layout.regions().find(|(other, _)| *other == id))
             }
             MouseEventKind::Moved => {
-                self.nothing_changed();
+                // Only the graph answers to a pointer that just moves: the node under it is lit.
+                if !crate::graph::screen::hover(self, mouse) {
+                    self.nothing_changed();
+                }
                 None
             }
             _ => under,

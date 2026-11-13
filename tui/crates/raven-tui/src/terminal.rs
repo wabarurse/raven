@@ -81,7 +81,9 @@ pub fn restore() {
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if std::thread::current().name() == Some(crate::index_worker::THREAD) {
+        let thread = std::thread::current();
+        // The graph thread catches its own too (`graph::worker::answer`).
+        if matches!(thread.name(), Some(crate::index_worker::THREAD | crate::graph::worker::THREAD)) {
             return;
         }
         restore();

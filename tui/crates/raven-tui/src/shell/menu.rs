@@ -32,6 +32,8 @@ pub enum MenuKind {
     },
     /// The notes the split pane can show.
     SplitPicker,
+    /// A note's node on the graph (G15): the desktop's native menu with "copy link".
+    GraphNode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +163,7 @@ fn items(app: &App, kind: &MenuKind) -> Vec<Item> {
             ]
         }
         MenuKind::Note => note_items(app),
+        MenuKind::GraphNode => vec![Item::command("copy link", "graph.copy_link")],
         MenuKind::Tab { id } => {
             let tabs = &app.shell.workspace.tabs;
             let at = tabs.iter().position(|tab| tab == id);

@@ -7,6 +7,7 @@
 mod app;
 mod editor;
 mod explorer;
+mod graph;
 mod notes;
 mod preview;
 mod refine;
@@ -34,6 +35,7 @@ const TABLES: &[&[CommandSpec]] = &[
     settings::COMMANDS,
     refine::COMMANDS,
     workspace::COMMANDS,
+    graph::COMMANDS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static CommandSpec> {

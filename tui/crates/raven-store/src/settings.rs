@@ -21,6 +21,10 @@ pub mod keys {
     pub const NOTES_FILES_WIDTH: &str = "twozero.notes.filesWidth";
     /// Where each note was left (W10): `{ "<note id>": { anchor, head, scrollTop } }`.
     pub const NOTES_POSITIONS: &str = "twozero.notes.positions";
+    /// The graph's settings (G9–G13): the desktop's `GraphSettings` blob.
+    pub const GRAPH_SETTINGS: &str = "twozero.graph.settings";
+    /// The saved graph views (G14): `[{ id, name, settings }]`.
+    pub const SAVED_GRAPHS: &str = "twozero.saved-graphs";
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

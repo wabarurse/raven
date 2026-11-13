@@ -354,6 +354,11 @@ impl Sim {
         }
     }
 
+    /// A node is being dragged: the layout stays warm and never settles.
+    pub fn held(&self) -> bool {
+        self.pinned.is_some()
+    }
+
     /// Lets the dragged node go and reheats, as `onNodeDragEnd` does.
     pub fn release(&mut self) {
         self.pinned = None;
@@ -449,7 +454,10 @@ impl Sim {
             let chunk = n.div_ceil(self.threads);
             std::thread::scope(|scope| {
                 for (index, (fx, fy)) in fx.chunks_mut(chunk).zip(fy.chunks_mut(chunk)).enumerate() {
-                    scope.spawn(move || repel(tree, index * chunk, fx, fy, strength, alpha, seed));
+                    // Named like the graph thread, which answers for a panic in them.
+                    let work = move || repel(tree, index * chunk, fx, fy, strength, alpha, seed);
+                    let thread = std::thread::Builder::new().name(super::worker::THREAD.to_owned());
+                    thread.spawn_scoped(scope, work).expect("a thread for the repel starts");
                 }
             });
         } else {

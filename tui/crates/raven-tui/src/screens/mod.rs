@@ -54,6 +54,10 @@ pub const POPUP: ScreenId = ScreenId("popup");
 /// The path prompt of "export pdf…": drawn by the note pane, a screen of its own for the focus
 /// and its keys.
 pub const EXPORT_PROMPT: ScreenId = ScreenId("export-prompt");
+/// The graph tab (G17): the canvas, with its header and footer.
+pub const GRAPH: ScreenId = ScreenId("graph");
+/// The graph's settings pane: drawn by the graph screen, a screen of its own for the focus.
+pub const GRAPH_PANE: ScreenId = ScreenId("graph-pane");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -80,6 +84,8 @@ pub const SCREENS: &[ScreenSpec] = &[
     panes::STAND_IN,
     popup::SCREEN,
     strip::PROMPT,
+    crate::graph::screen::SCREEN,
+    crate::graph::screen::PANE,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

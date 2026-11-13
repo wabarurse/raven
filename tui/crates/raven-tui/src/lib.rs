@@ -9,6 +9,7 @@
 //! - [`graph`]: the graph tab (phase 7): the force simulation and its thread, the canvas, the pane.
 
 pub mod app;
+pub mod browser;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;

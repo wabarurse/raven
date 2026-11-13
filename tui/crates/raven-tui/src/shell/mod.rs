@@ -184,6 +184,8 @@ pub fn restore(app: &mut App, settings: &Settings) {
             })
             .collect();
     }
+    // Phase 7: the graph's settings and saved views.
+    crate::graph::restore(app, settings);
 }
 
 /// The desktop writes the width as a string of pixels; a number is read too.
