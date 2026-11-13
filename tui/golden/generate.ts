@@ -12,6 +12,7 @@ import { dateGroups } from './dateGroups'
 import { editor } from './editor'
 import { shareLinks } from './shareLinks'
 import { appLinks } from './appLinks'
+import { knowledge } from './knowledge'
 
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: generate <cases dir> <output dir>')
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
   write('graph', graph(cases('graph')))
   write('appLinks', appLinks(cases('appLinks')))
   write('shareLinks', await shareLinks(cases('shareLinks')))
+  write('knowledge', knowledge(cases('knowledge')))
 }
 
 await main()
