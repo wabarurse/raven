@@ -97,6 +97,64 @@ fn a_saved_server_is_kept_in_settings_and_the_next_run_goes_to_it() {
     assert_eq!(harness.blocked(), [] as [&str; 0]);
 }
 
+fn remote(id: &str, title: &str) -> serde_json::Value {
+    let at = "2026-09-15T04:00:00.000Z";
+    serde_json::json!({
+        "id": id, "title": title, "content": format!("text of {title}"),
+        "isPinned": false, "isDeleted": false, "createdAt": at, "updatedAt": at,
+    })
+}
+
+/// The review's finding: the cursor counted on the old server made the new one look empty.
+#[test]
+fn a_server_changed_in_settings_brings_in_the_notes_it_already_holds() {
+    // The server in use has seen more revisions than the one the device moves to.
+    let first = FakeApi::start();
+    for i in 0..12 {
+        first.seed(remote(&format!("first-{i}"), &format!("first {i:02}")));
+    }
+    let second = FakeApi::start();
+    second.seed(remote("second-a", "second 01"));
+    second.seed(remote("second-b", "second 02"));
+    let mut harness = Harness::new(100, 30);
+    harness.connect(&Env::server(&first));
+    assert_eq!(harness.titles().len(), 12);
+
+    harness.key(KeyCode::F(2));
+    harness.paste(&second.url());
+    harness.key(KeyCode::Enter);
+    assert_eq!(harness.pill(), "synced · just now");
+    harness.key(KeyCode::Esc);
+
+    let titles = harness.titles();
+    assert_eq!(titles.len(), 14, "{titles:?}");
+    for title in ["second 01", "second 02", "first 00", "first 11"] {
+        assert!(titles.iter().any(|listed| listed == title), "{title} is not listed: {titles:?}");
+        assert!(harness.screen().contains(title), "{}", harness.screen());
+    }
+    // Nothing was written to either server: the first one's notes stay on this device only.
+    for api in [&first, &second] {
+        let writes = api.calls().iter().filter(|call| call.method != "GET").count();
+        assert_eq!(writes, 0, "{}", api.url());
+    }
+    assert_eq!(second.notes().len(), 2);
+
+    // The same after a restart on the saved server, and back on the first one.
+    let mut harness = harness.relaunch();
+    harness.connect(&Env::server(&first));
+    assert_eq!(harness.titles().len(), 14);
+    second.seed(remote("second-c", "written later on the second server"));
+    harness.key(KeyCode::F(5));
+    assert_eq!(harness.titles().len(), 15);
+    harness.key(KeyCode::F(2));
+    focus(&mut harness, Item::UseDefault);
+    harness.key(KeyCode::Enter);
+    first.seed(remote("first-late", "written later on the first server"));
+    harness.key(KeyCode::F(5));
+    assert!(harness.titles().iter().any(|title| title == "written later on the first server"));
+    assert_eq!(first.calls().iter().filter(|call| call.method != "GET").count(), 0);
+}
+
 #[test]
 fn an_address_that_is_not_one_is_refused_with_a_sentence_and_nothing_is_saved() {
     let api = FakeApi::start();
