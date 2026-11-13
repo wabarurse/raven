@@ -22,6 +22,7 @@ mod markup;
 mod paste;
 mod replace;
 pub mod scan;
+mod table;
 mod view;
 pub mod wrap;
 
@@ -41,6 +42,7 @@ pub use links::{Follow, LinkContext, app_badge};
 pub use paste::PastedLink;
 pub use scan::LineKind;
 use scan::{Carry, LineRecord, scan_line};
+pub use table::{TABLE_MENU, TableMenu, TableMenuItem};
 pub use view::{View, ViewRow};
 
 /// How the note is shown (W6). Per note; the desktop's default is live preview.
@@ -104,6 +106,8 @@ pub enum Action {
     Insert(char),
     Paste(String),
     Newline,
+    /// Shift-Enter: a line break inside a table's cell (`<br>`); Enter anywhere else.
+    SoftBreak,
     Backspace,
     Delete,
     BackspaceWord,
@@ -150,6 +154,9 @@ pub struct Outcome {
     pub pasted: Option<PastedLink>,
 }
 
+/// What is shown as source for a selection at a revision: the lines, or a table's cell.
+type Reveal = (Selection, u64, (usize, usize), Option<table::CellAt>);
+
 /// A line of a code block as the highlighter left it.
 pub(crate) struct CodeLine {
     /// The highlighter after this line; `None` when no grammar knows the block's language.
@@ -179,8 +186,17 @@ pub struct Editor {
     /// Highlighter results for lines of code blocks. Within a block the cached lines are always
     /// the first ones: a line is highlighted from the state the line above it left.
     code: Vec<Option<Rc<CodeLine>>>,
-    /// The lines shown as source in live preview, and the selection and revision they are for.
-    reveal: Option<(Selection, u64, (usize, usize))>,
+    /// The lines shown as source in live preview, the table cell being edited instead when the
+    /// selection sits in one (E14), and the selection and revision they are for.
+    reveal: Option<Reveal>,
+    /// The tables of the note (E14), found again after a change.
+    tables: Option<(u64, Rc<Vec<table::TableBlock>>)>,
+    /// For a line of a table: the width each of its cells takes rendered. Kept in step with
+    /// `layouts`.
+    cell_widths: Vec<Option<Rc<[u16]>>>,
+    /// The column widths of the tables on screen, for one revision and width: a table's first
+    /// line, the cell being edited, the widths.
+    grids: ((u64, u16), Vec<table::Grid>),
     find: Option<find::Find>,
     /// The note index links are resolved against (K1); `None` until the app has one.
     links: Option<LinkContext>,
@@ -210,6 +226,9 @@ impl Editor {
             layouts: vec![None; count],
             code: vec![None; count],
             reveal: None,
+            tables: None,
+            cell_widths: vec![None; count],
+            grids: ((0, 0), Vec::new()),
             find: None,
             links: None,
             words: 0,
@@ -340,11 +359,18 @@ impl Editor {
     /// widened to the whole code block at either end (a block shows its fences as soon as the
     /// caret is anywhere inside it, as on the desktop).
     fn reveal_range(&mut self) -> (usize, usize) {
-        if let Some((sel, revision, range)) = self.reveal
+        self.reveal_state().0
+    }
+
+    /// [`Self::reveal_range`], and the cell of a table the selection sits in: that cell alone
+    /// shows its source and the table stays a grid. A selection that touches a table any other
+    /// way shows all of it as source.
+    pub(crate) fn reveal_state(&mut self) -> ((usize, usize), Option<table::CellAt>) {
+        if let Some((sel, revision, range, cell)) = self.reveal
             && sel == self.sel
             && revision == self.revision
         {
-            return range;
+            return (range, cell);
         }
         let mut first = self.rope.char_to_line(self.sel.from());
         let mut last = self.rope.char_to_line(self.sel.to());
@@ -356,8 +382,17 @@ impl Editor {
         {
             last += 1;
         }
-        self.reveal = Some((self.sel, self.revision, (first, last)));
-        (first, last)
+        let cell = self.selection_cell();
+        if cell.is_none() {
+            if let Some(block) = self.table_of(first) {
+                first = block.first;
+            }
+            if let Some(block) = self.table_of(last) {
+                last = block.last;
+            }
+        }
+        self.reveal = Some((self.sel, self.revision, (first, last), cell));
+        ((first, last), cell)
     }
 
     /// Whether `line` is shown as source, revealed or rendered right now.
@@ -374,9 +409,15 @@ impl Editor {
 
     /// The layout of a line in its current form, built once per (line version, width, form).
     pub(crate) fn layout(&mut self, line: usize) -> Rc<Layout> {
+        if self.lines[line].table != 0
+            && let Some(layout) = self.table_layout(line)
+        {
+            return layout;
+        }
         let form = self.form_of(line);
         if let Some(layout) = &self.layouts[line]
             && layout.form == form
+            && layout.table.is_none()
         {
             return Rc::clone(layout);
         }
@@ -458,6 +499,7 @@ impl Editor {
         self.words -= self.lines[first..=last].iter().map(|record| record.words as usize).sum::<usize>();
         self.lines.splice(first..=last, std::iter::repeat_n(LineRecord::default(), fresh));
         self.layouts.splice(first..=last, std::iter::repeat_n(None, fresh));
+        self.cell_widths.splice(first..=last, std::iter::repeat_n(None, fresh));
         self.code.splice(first..=last, std::iter::repeat_n(None, fresh));
         let stop = self.rescan(first, fresh);
         self.settle_code(first + fresh - 1, stop, code_before);
@@ -503,6 +545,7 @@ impl Editor {
                 }
                 // The line itself did not change but what it is did: its layout is stale.
                 self.layouts[line] = None;
+                self.cell_widths[line] = None;
                 self.code[line] = None;
             }
             self.words = self.words - self.lines[line].words as usize + record.words as usize;
@@ -581,3 +624,5 @@ mod tests_links;
 mod tests_live;
 #[cfg(test)]
 mod tests_paste;
+#[cfg(test)]
+mod tests_table;

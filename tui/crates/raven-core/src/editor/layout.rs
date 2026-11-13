@@ -78,8 +78,9 @@ pub struct RowSpec {
 pub struct TableMark {
     /// The cells' widths, the same for every line of the table.
     pub widths: std::rc::Rc<[u16]>,
-    /// The cell shown as source: the one holding the caret.
-    pub focus: Option<usize>,
+    /// The cell shown as source — the one holding the caret — and the char of the line its
+    /// source is shown up to (blanks typed at its end are part of it while it is being edited).
+    pub focus: Option<(usize, u32)>,
     /// Header, separator, body, and whether it is the table's last line.
     pub role: (u8, bool),
 }
@@ -627,9 +628,22 @@ const BORDER_BOTTOM: [char; 3] = ['└', '┴', '┘'];
 pub struct CellSpec {
     pub start: u32,
     pub end: u32,
-    pub layout: Layout,
+    /// The cell's text in pieces that each start a row (a rendered `<br>` separates two), with
+    /// the char of the cell each starts at.
+    pub parts: Vec<(u32, Layout)>,
     /// 0 left, 1 centre, 2 right.
     pub align: u8,
+}
+
+impl CellSpec {
+    /// The rows of text the cell takes: the piece, its row, and the piece's place in the cell.
+    fn rows(&self) -> impl Iterator<Item = (&Layout, usize, u32)> {
+        self.parts.iter().flat_map(|(at, layout)| {
+            (0..layout.rows.len())
+                .take_while(|row| !layout.rows[*row].virt)
+                .map(move |row| (layout, row, *at))
+        })
+    }
 }
 
 // --- tables (E14) ----------------------------------------------------------------------------
@@ -678,25 +692,24 @@ impl Layout {
                 layout.cells.push(CellBox { x, width: *width, start: cell.start, end: cell.end });
                 x += width + 3;
             }
-            let text_rows = |cell: &CellSpec| cell.layout.rows.iter().take_while(|row| !row.virt).count();
-            let height = cells.iter().map(text_rows).max().unwrap_or(1).max(1);
+            let rows: Vec<Vec<(&Layout, usize, u32)>> =
+                cells.iter().map(|cell| cell.rows().collect()).collect();
+            let height = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
             for row in 0..height {
                 let first = layout.segs.len() as u32;
-                for (cell, place) in cells.iter().zip(layout.cells.clone()) {
-                    if row >= text_rows(cell) {
-                        continue;
-                    }
-                    let spare = usize::from(place.width).saturating_sub(cell.layout.row_width(row)) as u16;
+                for ((cell, rows), place) in cells.iter().zip(&rows).zip(layout.cells.clone()) {
+                    let Some(&(part, part_row, at)) = rows.get(row) else { continue };
+                    let spare = usize::from(place.width).saturating_sub(part.row_width(part_row)) as u16;
                     let shift = place.x
                         + match cell.align {
                             1 => spare / 2,
                             2 => spare,
                             _ => 0,
                         };
-                    for seg in cell.layout.row_segs(row) {
+                    for seg in part.row_segs(part_row) {
                         layout.segs.push(Seg {
-                            start: seg.start + cell.start,
-                            end: seg.end + cell.start,
+                            start: seg.start + cell.start + at,
+                            end: seg.end + cell.start + at,
                             x: seg.x + shift,
                             ..seg.clone()
                         });
@@ -744,6 +757,41 @@ impl Layout {
         }
     }
 
+    /// The rows of the line on which `cell` has text: the first and the last. An empty cell
+    /// has the line's first text row.
+    pub fn cell_rows(&self, cell: usize) -> (usize, usize) {
+        let first = self.rows.iter().position(|row| !row.virt).unwrap_or(0);
+        let mut last = first;
+        for row in first + 1..self.rows.len() {
+            if self.rows[row].virt || self.cell_segs(row, cell).is_empty() {
+                break;
+            }
+            last = row;
+        }
+        (first, last)
+    }
+
+    /// The source offset at cell column `col` of `row`, inside `cell` whatever is drawn there.
+    pub fn cell_hit(&self, row: usize, cell: usize, col: usize) -> u32 {
+        let Some(place) = self.cells.get(cell) else { return self.len };
+        let segs = self.cell_segs(row, cell);
+        let (_, last) = self.cell_rows(cell);
+        let end = match segs.last() {
+            Some(seg) if row < last => seg.end,
+            _ => place.end,
+        };
+        let col = col.max(usize::from(place.x));
+        Self::offset_in(segs, col).map_or(end, |(at, _)| at)
+    }
+
+    /// The border under a table's last line, if `row` is it (a click there leaves the table).
+    pub fn is_bottom_border(&self, row: usize) -> bool {
+        self.table.as_ref().is_some_and(|mark| mark.role.1)
+            && self.rows[row].virt
+            && row > 0
+            && row + 1 == self.rows.len()
+    }
+
     fn table_row_of(&self, at: u32) -> usize {
         let first = self.rows.iter().position(|row| !row.virt).unwrap_or(0);
         if self.cells.is_empty() {
@@ -760,24 +808,6 @@ impl Layout {
             }
         }
         found
-    }
-
-    /// The source a cell shows on `row`: the row's part of the cell holding `at`. Home and End
-    /// go to its ends.
-    pub fn cell_row_span(&self, row: usize, at: u32) -> (u32, u32) {
-        let cell = self.cell_of_offset(at);
-        let Some(place) = self.cells.get(cell) else { return (at, at) };
-        let segs = self.cell_segs(row, cell);
-        let last =
-            self.rows.get(row + 1).is_none_or(|next| next.virt) || self.cell_segs(row + 1, cell).is_empty();
-        let first = self.rows[..row].iter().rev().take_while(|above| !above.virt).count() == 0
-            || self.cell_segs(row - 1, cell).is_empty();
-        match (segs.first(), segs.last()) {
-            (Some(from), Some(to)) => {
-                (if first { place.start } else { from.start }, if last { place.end } else { to.end })
-            }
-            _ => (place.end, place.end),
-        }
     }
 
     fn table_row_text(&self, row: usize) -> String {

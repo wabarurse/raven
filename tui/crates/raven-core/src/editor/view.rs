@@ -61,6 +61,10 @@ pub(crate) struct Hit {
     pub checkbox: Option<(bool, usize, usize)>,
     /// A rendered link under the cell (K3).
     pub link: Option<Link>,
+    /// The row the cell is on.
+    pub at: RowPos,
+    /// The cell is under the note's last row.
+    pub below: bool,
 }
 
 impl Editor {
@@ -151,9 +155,12 @@ impl Editor {
         let link = if on_text { self.rendered_link(at.line, offset) } else { None };
         Hit {
             offset: start + offset as usize,
-            sticks: !row.virt && offset == row.end && wraps_on,
+            // A table's rows all hold the whole line: none is the upper side of a wrap.
+            sticks: !row.virt && offset == row.end && wraps_on && layout.table.is_none(),
             checkbox,
             link,
+            at,
+            below: false,
         }
     }
 
@@ -242,6 +249,8 @@ impl Editor {
                             sticks: false,
                             checkbox: None,
                             link: None,
+                            at,
+                            below: true,
                         };
                     }
                 }

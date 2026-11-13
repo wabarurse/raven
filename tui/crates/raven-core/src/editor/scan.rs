@@ -119,6 +119,29 @@ pub struct LineRecord {
     pub depth: u8,
     /// Whitespace-separated words on the line; the status bar's count is their sum.
     pub words: u32,
+    /// What the line could be in a table (E14): [`HAS_PIPE`], [`IS_SEPARATOR`]. Never set inside
+    /// a code block.
+    pub table: u8,
+}
+
+/// The line holds a `|`: it can be a table's header or one of its body lines.
+pub const HAS_PIPE: u8 = 1;
+/// The line is a table's `| --- | :---: |` line when the line above it holds a `|`.
+pub const IS_SEPARATOR: u8 = 2;
+
+fn table_flags(text: &str) -> u8 {
+    let mut flags = 0;
+    if text.contains('|') {
+        flags |= HAS_PIPE;
+    }
+    // Only dashes, colons, pipes and blanks can make a separator; most lines stop at their first byte.
+    if text.bytes().all(|b| matches!(b, b'-' | b':' | b'|' | b' ' | b'\t'))
+        && text.contains("---")
+        && crate::tables::separator_row(text).is_some()
+    {
+        flags |= IS_SEPARATOR;
+    }
+    flags
 }
 
 fn count_words(text: &str) -> u32 {
@@ -226,9 +249,17 @@ fn content_col(indent: usize, rest: &str) -> usize {
 
 /// Scan one line (without its line break) given what the line before handed down.
 pub fn scan_line(text: &str, before: Carry) -> LineRecord {
+    let mut record = scan_block(text, before);
+    if !matches!(record.kind, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose) {
+        record.table = table_flags(text);
+    }
+    record
+}
+
+fn scan_block(text: &str, before: Carry) -> LineRecord {
     let words = count_words(text);
     let (indent, rest) = split_indent(text);
-    let record = |kind, carry| LineRecord { kind, carry, depth: 0, words };
+    let record = |kind, carry| LineRecord { kind, carry, depth: 0, words, table: 0 };
     if before.fence.is_open() {
         let closes = indent <= 3
             && fence_run(rest).is_some_and(|(marker, len)| {
@@ -287,6 +318,7 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
                 carry: Carry { quoted, ..carry(lists) },
                 depth,
                 words,
+                table: 0,
             };
         } else {
             None
@@ -318,7 +350,7 @@ pub fn scan_line(text: &str, before: Carry) -> LineRecord {
         } else {
             LineKind::ListItem { indent, ordered }
         };
-        return LineRecord { kind, carry: carry(lists), depth, words };
+        return LineRecord { kind, carry: carry(lists), depth, words, table: 0 };
     }
     // Text right after an item's own text continues it wherever it starts (a lazy continuation);
     // after a blank line it has to be indented under the item to stay inside.

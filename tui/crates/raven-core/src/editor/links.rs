@@ -122,6 +122,9 @@ impl Editor {
         }
         self.links = Some(LinkContext { index, note_id: note_id.to_owned() });
         self.layouts.iter_mut().for_each(|layout| *layout = None);
+        // A link's label can be another width than its source.
+        self.cell_widths.iter_mut().for_each(|widths| *widths = None);
+        self.grids.1.clear();
     }
 
     pub fn link_context(&self) -> Option<&LinkContext> {
@@ -163,7 +166,14 @@ impl Editor {
     /// The link drawn under a cell of a rendered line — a click there follows it; on the line
     /// being edited a click places the caret instead.
     pub(crate) fn rendered_link(&mut self, line: usize, offset: u32) -> Option<Link> {
-        if self.form_of(line) != Form::Rendered {
+        let rendered = match self.grid_of(line) {
+            // In a table every cell is rendered but the one being edited.
+            Some(_) => self.editing_cell().is_none_or(|(cell, _)| {
+                cell.line != line || !(cell.span.start..=cell.span.limit).contains(&offset)
+            }),
+            None => self.form_of(line) == Form::Rendered,
+        };
+        if !rendered {
             return None;
         }
         self.line_links(line)

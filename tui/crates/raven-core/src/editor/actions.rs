@@ -70,6 +70,25 @@ impl Editor {
         // Whether the closing fence may be added behind a freshly typed ``` (`maybeAutoCloseFence`
         // runs after every change the user makes, not after undo and redo).
         let may_close_fence = !matches!(action, Action::Undo | Action::Redo | Action::Click { .. });
+        // A table's cell answers for itself while the caret is in it (E14).
+        if self.table_action(&action, now_ms) {
+            self.ensure_caret_visible();
+            self.refresh_find();
+            return Outcome { changed: self.revision != revision, ..Outcome::default() };
+        }
+        let forward = matches!(
+            action,
+            Action::Move(
+                Motion::Right | Motion::Down | Motion::WordRight | Motion::PageDown | Motion::LineEnd,
+                _
+            )
+        );
+        let moves = matches!(action, Action::Move(_, false));
+        // Where a drag started, when that is inside a table's cell.
+        let drag_from = matches!(action, Action::Drag { .. })
+            .then(|| self.editing_cell().map(|_| self.sel.anchor))
+            .flatten();
+        let mut clicked = None;
         match action {
             Action::Insert(c) => self.insert_char(c, now_ms),
             Action::Paste(text) => {
@@ -79,7 +98,7 @@ impl Editor {
                     self.replace_selection(&normalize_newlines(&text), EditKind::Other, now_ms);
                 }
             }
-            Action::Newline => {
+            Action::Newline | Action::SoftBreak => {
                 self.pending_closers.clear();
                 if !self.newline_continue_markup(now_ms) {
                     self.newline_and_indent(now_ms);
@@ -200,6 +219,7 @@ impl Editor {
                 };
                 self.stick_end = sticks && count == 1;
                 self.after_motion(false);
+                clicked = (count > 1).then_some(at);
             }
             Action::Drag { x, y } => {
                 // Dragging past an edge scrolls one row towards it, then selects to that row.
@@ -221,6 +241,12 @@ impl Editor {
         }
         if self.revision != revision && may_close_fence {
             self.auto_close_fence(now_ms);
+        }
+        if moves && !reading {
+            self.snap_into_cell(forward);
+        }
+        if let Some(anchor) = clicked.or(drag_from) {
+            self.keep_in_cell(anchor);
         }
         if !keep_view {
             self.ensure_caret_visible();
@@ -334,7 +360,7 @@ impl Editor {
         self.delete_range(from, head, EditKind::Backspace, now);
     }
 
-    fn delete_range(&mut self, from: usize, to: usize, kind: EditKind, now: u64) {
+    pub(super) fn delete_range(&mut self, from: usize, to: usize, kind: EditKind, now: u64) {
         if from < to {
             self.edit(vec![(from, to - from, String::new())], Selection::caret(from), kind, now);
         }
@@ -440,7 +466,7 @@ impl Editor {
     }
 
     /// One grapheme cluster forward or back; a line break is one step.
-    fn step(&self, pos: usize, forward: bool) -> usize {
+    pub(super) fn step(&self, pos: usize, forward: bool) -> usize {
         self.skip_box(self.step_grapheme(pos, forward), forward)
     }
 
@@ -478,7 +504,7 @@ impl Editor {
     }
 
     /// CodeMirror's `moveByGroup`: over whitespace, then over one run of the same category.
-    fn word_step(&self, pos: usize, forward: bool) -> usize {
+    pub(super) fn word_step(&self, pos: usize, forward: bool) -> usize {
         let line = self.rope.char_to_line(pos);
         let start = self.line_start(line);
         let chars: Vec<char> = self.line_text(line).chars().collect();
