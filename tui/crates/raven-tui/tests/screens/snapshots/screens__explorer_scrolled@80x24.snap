@@ -1,0 +1,59 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ notes            +
+
+  note 22
+  note 21
+  note 20
+  note 19
+  note 18
+  note 17
+  note 16
+  note 15
+  note 14
+  note 13                                 no file is open
+  note 12
+  note 11
+  note 10
+  note 09
+  note 08
+  note 07
+  note 06
+  note 05
+  note 04
+  note 03
+  note 02
+  note 01
+--
+cursor: hidden
+--
+  0    0..6    #999999 on #262626 bold
+  0    6..17   #dadada on #262626
+  0   17..20   #a88bfa on #262626 bold
+  1    0..20   #dadada on #262626
+  2    0..20   #dadada on #262626
+  3    0..20   #dadada on #262626
+  4    0..20   #dadada on #262626
+  5    0..20   #dadada on #262626
+  6    0..20   #dadada on #262626
+  7    0..20   #dadada on #262626
+  8    0..20   #dadada on #262626
+  9    0..20   #dadada on #262626
+ 10    0..20   #dadada on #262626
+ 11    0..20   #dadada on #262626
+ 11   20..80   #999999 on #1e1e1e
+ 12    0..20   #dadada on #262626
+ 13    0..20   #dadada on #262626
+ 14    0..20   #dadada on #262626
+ 15    0..20   #dadada on #262626
+ 16    0..20   #dadada on #262626
+ 17    0..20   #dadada on #262626
+ 18    0..20   #dadada on #262626
+ 19    0..20   #dadada on #262626
+ 20    0..20   #dadada on #262626
+ 21    0..20   #dadada on #262626
+ 22    0..20   #dadada on #262626
+ 23    0..20   #dadada on #333333
+ 23   20..80   #999999 on #1e1e1e

@@ -74,8 +74,22 @@ pub fn styles(buffer: &Buffer, base: Style) -> String {
     let mut out = String::new();
     for y in area.top()..area.bottom() {
         let mut run: Option<(u16, Style)> = None;
+        // A wide grapheme's second cell is painted in the grapheme's style by the terminal;
+        // ratatui leaves that cell's own style at the default.
+        let mut wide: Option<(usize, Style)> = None;
         for x in area.left()..=area.right() {
-            let style = (x < area.right()).then(|| buffer[(x, y)].style());
+            let style = (x < area.right()).then(|| match wide.take() {
+                Some((left, style)) => {
+                    wide = (left > 1).then(|| (left - 1, style));
+                    style
+                }
+                None => {
+                    let cell = &buffer[(x, y)];
+                    let extra = unicode_cells(cell.symbol()).saturating_sub(1);
+                    wide = (extra > 0).then(|| (extra, cell.style()));
+                    cell.style()
+                }
+            });
             if let Some((start, current)) = run
                 && style.map(look) != Some(look(current))
             {
@@ -108,5 +122,12 @@ mod tests {
         buffer.set_string(0, 1, "hey", accent);
         assert_eq!(text(&buffer), " 日本 ok\nhey\n");
         assert_eq!(styles(&buffer, Style::new()), "  1    0..3    #a88bfa on - bold\n");
+    }
+
+    #[test]
+    fn a_wide_character_is_one_run_two_cells_long() {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 6, 1));
+        buffer.set_string(0, 0, "a日b", Style::new().bg(Color::Indexed(4)));
+        assert_eq!(styles(&buffer, Style::new()), "  0    0..4    - on i4\n");
     }
 }

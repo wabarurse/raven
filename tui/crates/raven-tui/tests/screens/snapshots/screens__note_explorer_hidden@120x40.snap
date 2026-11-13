@@ -1,0 +1,49 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+
+                standup
+
+                yesterday: the key map
+                today: the store thread
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                  source mode   8 words   47 characters
+--
+cursor: column 16, row 3
+--
+  1   16..104  #dadada on #1e1e1e bold
+ 39    0..120  #999999 on #1e1e1e

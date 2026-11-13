@@ -66,6 +66,9 @@ pub struct State {
     /// The first row shown.
     pub offset: usize,
     pub hidden: bool,
+    /// The selection moved since the last frame, so the next one scrolls it into view. Unset,
+    /// the wheel is free to scroll the selection out of sight.
+    pub follow: bool,
 }
 
 impl State {
@@ -73,17 +76,27 @@ impl State {
     pub fn step(&mut self, by: isize, count: usize) {
         let last = count.saturating_sub(1) as isize;
         self.selected = (self.selected as isize).saturating_add(by).clamp(0, last.max(0)) as usize;
+        self.follow |= by != 0;
     }
 
-    /// Scrolls just enough to show the selection in `rows` rows.
+    /// Puts the selection on `row` and has the list scroll to it.
+    pub fn select(&mut self, row: usize) {
+        self.selected = row;
+        self.follow = true;
+    }
+
+    /// Keeps the scroll offset within `count` rows shown `rows` at a time, scrolling just
+    /// enough to show the selection if it moved.
     pub fn reveal(&mut self, rows: usize, count: usize) {
         if rows == 0 {
             return;
         }
-        if self.selected < self.offset {
-            self.offset = self.selected;
-        } else if self.selected >= self.offset + rows {
-            self.offset = self.selected + 1 - rows;
+        if std::mem::take(&mut self.follow) {
+            if self.selected < self.offset {
+                self.offset = self.selected;
+            } else if self.selected >= self.offset + rows {
+                self.offset = self.selected + 1 - rows;
+            }
         }
         self.offset = self.offset.min(count.saturating_sub(rows));
     }

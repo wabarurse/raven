@@ -168,17 +168,19 @@ impl App {
     }
 
     fn set_notes(&mut self, notes: Arc<Vec<Note>>) {
-        let keep = self
-            .select_when_listed
-            .take()
-            .or_else(|| self.listed(self.explorer.selected).map(|note| note.id.clone()));
+        let created = self.select_when_listed.take();
+        let is_new = created.is_some();
+        let keep = created.or_else(|| self.listed(self.explorer.selected).map(|note| note.id.clone()));
         self.order = explorer::order(&notes, self.sort);
         self.notes = notes;
         self.loaded = true;
         if let Some(id) = keep
             && let Some(row) = self.order.iter().position(|&at| self.notes[at].id == id)
+            && (is_new || row != self.explorer.selected)
         {
-            self.explorer.selected = row;
+            // The list follows the selection to its new row; a snapshot that moves nothing
+            // leaves a list the wheel has scrolled where it is.
+            self.explorer.select(row);
         }
         self.explorer.step(0, self.order.len());
         // The open note follows its stored title; it closes if it is gone from the store.
