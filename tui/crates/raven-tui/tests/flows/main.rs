@@ -22,6 +22,7 @@ mod graph_names;
 mod graph_subgraph_link;
 mod heading_links;
 mod inline_title;
+mod hnotes;
 mod knowledge_index;
 mod legacy_wiki_links;
 mod linear_link_paste;

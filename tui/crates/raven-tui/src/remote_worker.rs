@@ -150,7 +150,12 @@ pub async fn handle(api: &ApiClient, blobs: &BlobDir, request: RemoteRequest) ->
             RemoteEvent::Pages { id, answer }
         }
         RemoteRequest::Preview { key, url } => {
-            let answer = match api.hnote_image(&url).await {
+            // A `data:` preview is decoded here: it never reaches the network.
+            let fetched = match crate::attach::worker::data_uri(&url) {
+                Some((_, bytes)) => Ok(bytes),
+                None => api.hnote_image(&url).await,
+            };
+            let answer = match fetched {
                 Ok(bytes) => {
                     let rel = format!("{key}.{}", picture_extension(&bytes));
                     blobs

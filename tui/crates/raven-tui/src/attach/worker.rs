@@ -382,7 +382,7 @@ pub fn pasted_paths(pasted: &str) -> Option<Vec<String>> {
 }
 
 /// What a `data:` address holds: its type and bytes.
-fn data_uri(src: &str) -> Option<(String, Vec<u8>)> {
+pub(crate) fn data_uri(src: &str) -> Option<(String, Vec<u8>)> {
     let rest = src.strip_prefix("data:")?;
     let (head, data) = rest.split_once(',')?;
     let mut parts = head.split(';');
