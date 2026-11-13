@@ -92,7 +92,7 @@ impl Store {
 
     /// The TypeScript `nowISO`: strictly increasing, so two writes in the same millisecond
     /// still order.
-    fn now_iso(&mut self) -> String {
+    pub fn now_iso(&mut self) -> String {
         self.last_write_ms = (self.clock)().max(self.last_write_ms + 1);
         iso_from_millis(self.last_write_ms)
     }

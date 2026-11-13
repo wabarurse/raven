@@ -15,8 +15,10 @@ pub mod runtime;
 pub mod screens;
 pub mod self_test;
 pub mod store_worker;
+pub mod sync;
+pub mod sync_worker;
 pub mod terminal;
 pub mod theme;
 
 pub use app::App;
-pub use event::{Command, Event, StoreEvent, StoreRequest};
+pub use event::{Command, Event, StoreEvent, StoreRequest, SyncEvent, SyncRequest};

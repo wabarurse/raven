@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Paragraph, Wrap};
 use raven_core::Note;
 use unicode_width::UnicodeWidthStr;
 
-use super::{EXPLORER, ScreenSpec, fit, no_text};
+use super::{EXPLORER, ScreenSpec, fit, footer, no_text};
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
@@ -102,9 +102,10 @@ impl State {
     }
 }
 
-fn list_area(area: Rect) -> Rect {
+/// The rows between the header and the footer.
+fn list_area(area: Rect, footer: Rect) -> Rect {
     let top = HEADER_ROWS.min(area.height);
-    Rect { y: area.y + top, height: area.height - top, ..area }
+    Rect { y: area.y + top, height: area.height - top - footer.height, ..area }
 }
 
 fn render(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -123,7 +124,9 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     frame
         .render_widget(Span::styled(" + ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), plus);
 
-    let list = list_area(area);
+    let foot = footer::area(app, area, HEADER_ROWS);
+    footer::render(app, frame, foot, true);
+    let list = list_area(area, foot);
     let count = app.list_len();
     if count == 0 {
         if app.loaded && list.height > 0 {
@@ -173,7 +176,8 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     let at = Position::new(event.column, event.row);
-    let list = list_area(area);
+    let foot = footer::area(app, area, HEADER_ROWS);
+    let list = list_area(area, foot);
     let count = app.list_len();
     match event.kind {
         MouseEventKind::ScrollDown => {
@@ -184,6 +188,9 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
         MouseEventKind::Down(MouseButton::Left) => {
             if at.y == area.y && at.x + 3 >= area.right() {
                 return app.run_command("note.new");
+            }
+            if foot.contains(at) {
+                return footer::click(app, at, foot, true);
             }
             if list.contains(at) {
                 let index = app.explorer.offset + usize::from(at.y - list.y);

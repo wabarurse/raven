@@ -1,0 +1,61 @@
+---
+source: crates/raven-tui/tests/screens/settings.rs
+expression: harness.snapshot()
+---
+ notes            +
+
+  standup
+  reading list
+  groceries
+
+
+
+
+
+
+                                          no file is open
+
+
+
+
+
+
+
+
+
+ raven ⚙
+ ! saved locally ·
+   retry sync
+--
+cursor: hidden
+--
+  0    0..6    #999999 on #262626 bold
+  0    6..17   #dadada on #262626
+  0   17..20   #a88bfa on #262626 bold
+  1    0..20   #dadada on #262626
+  2    0..20   #dadada on #333333
+  3    0..20   #dadada on #262626
+  4    0..20   #dadada on #262626
+  5    0..20   #dadada on #262626
+  6    0..20   #dadada on #262626
+  7    0..20   #dadada on #262626
+  8    0..20   #dadada on #262626
+  9    0..20   #dadada on #262626
+ 10    0..20   #dadada on #262626
+ 11    0..20   #dadada on #262626
+ 11   20..80   #999999 on #1e1e1e
+ 12    0..20   #dadada on #262626
+ 13    0..20   #dadada on #262626
+ 14    0..20   #dadada on #262626
+ 15    0..20   #dadada on #262626
+ 16    0..20   #dadada on #262626
+ 17    0..20   #dadada on #262626
+ 18    0..20   #dadada on #262626
+ 19    0..20   #dadada on #262626
+ 20    0..20   #dadada on #262626
+ 21    0..1    #999999 on #262626
+ 21    1..6    #999999 on #262626 bold
+ 21    6..20   #999999 on #262626
+ 22    0..20   #999999 on #262626
+ 23    0..20   #999999 on #262626
+ 23   20..80   #999999 on #1e1e1e

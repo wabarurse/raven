@@ -41,7 +41,7 @@ expression: harness.snapshot()
 
 
 
-                                                                                source mode   92 words   544 characters
+ raven ⚙                                                                        source mode   92 words   544 characters
 --
 cursor: column 34, row 3
 --
@@ -145,5 +145,7 @@ cursor: column 34, row 3
  36    0..30   #dadada on #262626
  37    0..30   #dadada on #262626
  38    0..30   #dadada on #262626
- 39    0..30   #dadada on #262626
+ 39    0..1    #999999 on #262626
+ 39    1..6    #999999 on #262626 bold
+ 39    6..30   #999999 on #262626
  39   30..120  #999999 on #1e1e1e

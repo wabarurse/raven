@@ -1,6 +1,7 @@
 //! `raven-tui --self-test` (S15): checks the native half without taking over the terminal,
 //! prints a report and says whether everything passed. It reads the real data dir but writes
-//! only scratch files it removes again, and it sends no request.
+//! only scratch files it removes again. It talks to a server only when `RAVEN_TEST_API_URL`
+//! pins one on this machine — never to the one the app would use otherwise.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -8,7 +9,8 @@ use std::path::Path;
 use raven_core::ident::APP_NAME;
 use raven_net::{HttpClient, Method, PROD_API_URL, Policy, resolve_api_url};
 use raven_store::schema::{SCHEMA_VERSION, user_version};
-use raven_store::{DataDir, NoteWrite, RunEnv, Settings, Store};
+use raven_store::token::{self, FileTokenStore};
+use raven_store::{DataDir, NoteWrite, RunEnv, Secret, Settings, Store};
 
 pub struct Report {
     pub text: String,
@@ -74,6 +76,34 @@ fn check_guard() -> Check {
     Ok("a request leaving loopback is refused and recorded · 0 requests sent".to_owned())
 }
 
+/// Where the api token comes from — never the token.
+fn check_token(data: &DataDir, env_token: Option<&str>) -> (Check, Secret) {
+    let store = FileTokenStore::new(data.api_token_path());
+    match token::resolve(env_token, &store) {
+        Err(error) => (Err(text(error)), Secret::default()),
+        Ok(found) => {
+            let from = if found.from_env {
+                "from RAVEN_API_TOKEN, not stored".to_owned()
+            } else if found.value.is_empty() {
+                "none stored".to_owned()
+            } else {
+                format!("stored in {}", store.path().display())
+            };
+            (Ok(from), found.value)
+        }
+    }
+}
+
+/// Asks the pinned server what "test connection" in settings asks: `/health`, then "changes
+/// since now" with the token. The client it uses can reach this machine only.
+fn check_pinned_server(server: &str, token: &Secret) -> Check {
+    let http = HttpClient::new(Policy::LoopbackOnly).map_err(text)?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(text)?;
+    let (answer, failed) = runtime.block_on(crate::sync_worker::test_connection(&http, server, token));
+    let line = format!("{server} · pinned by RAVEN_TEST_API_URL · {answer}");
+    if failed { Err(line) } else { Ok(line) }
+}
+
 /// Runs the checks. `var` reads the environment.
 pub fn run(env: &RunEnv, var: impl Fn(&str) -> Option<String>) -> Report {
     let mut checks: Vec<(&str, Check)> = Vec::new();
@@ -92,14 +122,24 @@ pub fn run(env: &RunEnv, var: impl Fn(&str) -> Option<String>) -> Report {
                 "settings",
                 settings.map(|_| data.settings_path().display().to_string()).map_err(text),
             ));
+            let pinned = var("RAVEN_TEST_API_URL");
             let server = resolve_api_url(
-                var("RAVEN_TEST_API_URL").as_deref(),
+                pinned.as_deref(),
                 saved_server.as_deref(),
                 var("RAVEN_API_URL").as_deref(),
                 env.is_dev,
             );
-            // Nothing talks to the server before sync lands (phase 3); the address is reported, not contacted.
-            checks.push(("server", Ok(format!("{server} · not contacted"))));
+            let (token_check, token) = check_token(&data, var("RAVEN_API_TOKEN").as_deref());
+            checks.push(("api token", token_check));
+            // A server the app would sync real notes with is named, not contacted.
+            checks.push((
+                "server",
+                if pinned.is_some() {
+                    check_pinned_server(&server, &token)
+                } else {
+                    Ok(format!("{server} · not contacted"))
+                },
+            ));
         }
     }
     checks.push(("network guard", check_guard()));

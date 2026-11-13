@@ -9,6 +9,7 @@ mod support;
 mod explorer;
 mod note;
 mod preview;
+mod settings;
 mod status_bar;
 
 use support::Harness;

@@ -5,12 +5,15 @@
 //! One file per concern; a phase that adds one adds a file and a `mod` line here.
 
 mod acceptance;
+mod connect;
 mod live_preview;
 mod panic;
 mod resize;
+mod roundtrip;
 mod self_test;
 mod signals;
 mod start_quit;
+mod sync;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
@@ -24,6 +27,9 @@ pub mod keys {
     pub const CTRL_Q: &str = "\x11";
     pub const CTRL_A: &str = "\x01";
     pub const ENTER: &str = "\r";
+    pub const ESC: &str = "\x1b";
+    pub const F2: &str = "\x1bOQ";
+    pub const F5: &str = "\x1b[15~";
     pub const F6: &str = "\x1b[17~";
     pub const F12: &str = "\x1b[24~";
     pub const CTRL_END: &str = "\x1b[1;5F";

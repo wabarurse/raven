@@ -44,6 +44,7 @@ npm run test:ravenh                             # macOS + Xcode only: build rave
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
 npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size) on a release build; prints the figures.
+npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
 ```
 `npm run check` = typecheck + test + test:rust. Each app's `package.json` has the same scripts
@@ -372,6 +373,24 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `listIndentExtension.ts`, `listBulletStyle.ts`, `listHangingIndent.ts`, the fence helpers of
   `editorExtensions.ts` and CodeMirror's Enter / Backspace in markdown are held to CodeMirror by
   `tui/golden/editor.ts` (`golden/expected/editor.json`): change one of those and the port follows.
+- Sync (`tui/crates/raven-net`: `sync.rs` is the port of `shared/notesEngine/src/sync/{push,pull,index}.ts`,
+  `scheduler.rs` / `status.rs` of `scheduler.ts` / `statusStore.ts`; `raven-tui/src/sync_worker.rs`
+  runs it off the UI thread). The terminal app is one more device with its own database and
+  cursor. Server: `RAVEN_TEST_API_URL` (loopback only, pins the run) → the address saved in
+  settings (`twozero.server` in `settings.json`) → `RAVEN_API_URL` → `http://localhost:8080` under
+  `IS_DEV=true` → production (`server.rs`; its constants are checked against `apiUrl.ts`). Token:
+  `RAVEN_API_TOKEN` wins and is never written; otherwise the `api-token` file in the data dir
+  (mode 0600) behind `raven-store`'s `TokenStore` — the one place to put a keychain. It is a
+  `Secret` (its `Debug` prints no value and it has no `Display`), sent as a bearer by `ApiClient` on API URLs only
+  and drawn as bullets. F2 (or Alt-,) opens settings, F5 syncs now; the pill is in the explorer
+  footer and a 401 reads "api token rejected · check settings". HTTPS is rustls (ring provider)
+  verifying against the operating system's trust store; no OpenSSL.
+- Sync tests never leave this machine: `raven-testkit`'s `FakeApi` models
+  `backend/internal/sync/service.go` on a loopback port (`raven-net/tests/sync.rs` is
+  `sync.test.ts` case for case; `tests/flows/{sync,api_token,settings}.rs` and `tests/pty/sync.rs`
+  are the desktop's `sync-conflict` / `api-token` specs), every test client is `LoopbackOnly`, and
+  the pty tests read the process's sockets from the OS (`lsof`). `npm run test:tui:sync`
+  (`tui/scripts/sync-roundtrip.mjs`) is the only run with a real server, and it builds it itself.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

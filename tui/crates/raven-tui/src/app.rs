@@ -21,6 +21,7 @@ use crate::keymap::{self, Context, Target};
 use crate::screens::explorer::{self, Sort};
 use crate::screens::note::Open;
 use crate::screens::{self, EXPLORER, NOTE, STATUS_BAR, ScreenId};
+use crate::sync::{self, Setup, SyncState};
 use crate::theme::Theme;
 
 /// W12: the text is saved this long after the last change (`AUTOSAVE_MS` in `noteDraft.svelte.ts`).
@@ -60,6 +61,14 @@ pub struct App {
     pointer_owner: Option<ScreenId>,
     /// A note to select in the list once the snapshot holding it arrives.
     select_when_listed: Option<String>,
+    /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
+    pub sync: SyncState,
+    pub settings: screens::settings::State,
+    /// A screen that covers the whole terminal while it is open (settings); the panes
+    /// underneath are neither drawn nor given the pointer.
+    pub full_screen: Option<ScreenId>,
+    /// Sync starts once the store has answered: the launch configuration waits here until then.
+    pending_sync: Option<Setup>,
 }
 
 /// Where each screen goes for a terminal size.
@@ -68,6 +77,8 @@ pub struct Layout {
     pub explorer: Option<Rect>,
     pub note: Rect,
     pub status_bar: Rect,
+    /// Rows of the explorer's footer (the sync pill wraps when the pane is narrow).
+    pub explorer_footer: u16,
 }
 
 impl Layout {
@@ -83,7 +94,9 @@ impl Layout {
 
     /// How many notes the list shows at once.
     pub fn explorer_rows(&self) -> usize {
-        self.explorer.map_or(0, |area| usize::from(area.height.saturating_sub(explorer::HEADER_ROWS)))
+        self.explorer.map_or(0, |area| {
+            usize::from(area.height.saturating_sub(explorer::HEADER_ROWS + self.explorer_footer))
+        })
     }
 }
 
@@ -111,12 +124,27 @@ impl App {
             next_seq: 0,
             pointer_owner: None,
             select_when_listed: None,
+            sync: SyncState::default(),
+            settings: screens::settings::State::default(),
+            full_screen: None,
+            pending_sync: None,
         }
     }
 
     /// What to ask for at launch.
     pub fn init(&self) -> Vec<Command> {
         vec![Command::Store(StoreRequest::Load)]
+    }
+
+    /// Turns sync on with what the runtime found at launch. The first run starts as soon as
+    /// the store has answered (so the sync thread never opens a database still being created).
+    pub fn start_sync(&mut self, setup: Setup) -> Vec<Command> {
+        if self.loaded {
+            let now = self.now;
+            return self.sync.start(setup, now);
+        }
+        self.pending_sync = Some(setup);
+        Vec::new()
     }
 
     // --- layout and drawing ------------------------------------------------------------------
@@ -133,6 +161,8 @@ impl App {
             explorer: (explorer_width > 0).then(|| Rect::new(0, 0, explorer_width, height)),
             note: Rect::new(explorer_width, 0, width - explorer_width, height - status_rows),
             status_bar: Rect::new(explorer_width, height - status_rows, width - explorer_width, status_rows),
+            explorer_footer: screens::footer::rows(self, explorer_width)
+                .min(height.saturating_sub(explorer::HEADER_ROWS)),
         }
     }
 
@@ -140,6 +170,11 @@ impl App {
     pub fn view(&mut self, frame: &mut Frame) {
         let area = frame.area();
         self.size = (area.width, area.height);
+        if let Some(id) = self.full_screen {
+            (screens::find(id).render)(self, frame, area);
+            self.needs_draw = false;
+            return;
+        }
         let layout = self.layout();
         self.explorer.reveal(layout.explorer_rows(), self.order.len());
         for (id, area) in layout.regions() {
@@ -160,6 +195,13 @@ impl App {
 
     /// When the app next needs a [`Event::Tick`], if nothing else happens first.
     pub fn next_deadline(&self) -> Option<u64> {
+        match (self.autosave_deadline(), self.sync.next_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn autosave_deadline(&self) -> Option<u64> {
         self.note.as_ref().and_then(|open| open.dirty_at).map(|at| at + AUTOSAVE_MS)
     }
 
@@ -191,14 +233,31 @@ impl App {
         }
         self.explorer.step(0, self.order.len());
         // The open note follows its stored title; it closes if it is gone from the store.
+        let mut replaced = false;
         if let Some(open) = &mut self.note {
             match self.notes.iter().find(|note| note.id == open.id) {
-                Some(note) => open.title.clone_from(&note.title),
+                Some(note) => {
+                    open.title.clone_from(&note.title);
+                    // Text that changed underneath (a pull) is taken only when nothing typed
+                    // here is waiting to be saved: local edits are never overwritten.
+                    let settled = open.dirty_at.is_none() && open.in_flight.is_none() && !open.is_unsaved();
+                    if settled && open.editor.text() != note.content {
+                        let mode = open.editor.mode();
+                        *open = Open::new(note);
+                        open.editor.set_mode(mode);
+                        replaced = true;
+                    }
+                }
                 None => {
                     self.note = None;
-                    self.focus = EXPLORER;
+                    if self.focus == NOTE || self.focus == screens::FIND {
+                        self.focus = EXPLORER;
+                    }
                 }
             }
+        }
+        if replaced {
+            self.sync_viewport();
         }
     }
 
@@ -211,6 +270,11 @@ impl App {
             _ => screens::find(screen).context.is_some(),
         };
         if reachable {
+            // Going to a pane leaves the screen that covers it (a new note from settings).
+            if self.full_screen.is_some_and(|open| open != screen) {
+                self.full_screen = None;
+                self.settings.forget();
+            }
             self.focus = screen;
         }
     }
@@ -309,14 +373,17 @@ impl App {
                 Vec::new()
             }
             Event::Tick => {
-                if self.next_deadline().is_some_and(|deadline| now >= deadline) {
-                    self.flush_draft()
-                } else {
+                let autosave = self.autosave_deadline().is_some_and(|deadline| now >= deadline);
+                let mut commands = if autosave { self.flush_draft() } else { Vec::new() };
+                let (changed, sync) = self.sync.tick(now);
+                commands.extend(sync);
+                if !autosave && !changed {
                     self.nothing_changed();
-                    Vec::new()
                 }
+                commands
             }
             Event::Store(event) => self.on_store(event),
+            Event::Sync(event) => sync::on_event(self, event),
             Event::Notice(message) => {
                 self.notice = Some(message);
                 Vec::new()
@@ -353,6 +420,14 @@ impl App {
     }
 
     fn on_mouse(&mut self, mouse: MouseEvent) -> Vec<Command> {
+        if let Some(id) = self.full_screen {
+            if mouse.kind == MouseEventKind::Moved {
+                self.nothing_changed();
+                return Vec::new();
+            }
+            let area = Rect::new(0, 0, self.size.0, self.size.1);
+            return (screens::find(id).mouse)(self, mouse, area);
+        }
         let layout = self.layout();
         let at = Position::new(mouse.column, mouse.row);
         let under = layout.regions().find(|(_, area)| area.contains(at));
@@ -381,10 +456,17 @@ impl App {
 
     fn on_store(&mut self, event: StoreEvent) -> Vec<Command> {
         match event {
-            StoreEvent::Notes(notes) => self.set_notes(notes),
+            StoreEvent::Notes(notes) => {
+                self.set_notes(notes);
+                if let Some(setup) = self.pending_sync.take() {
+                    let now = self.now;
+                    return self.sync.start(setup, now);
+                }
+            }
             StoreEvent::Created(note) => {
                 self.select_when_listed = Some(note.id.clone());
                 self.show(Open::new(&note));
+                self.sync.local_write(self.now);
             }
             StoreEvent::Saved { id, seq } => {
                 if let Some(open) = &mut self.note
@@ -396,6 +478,8 @@ impl App {
                     open.in_flight = None;
                     self.notice = None;
                 }
+                // `kickPush`: the write reaches the server 1.5 s after the last one.
+                self.sync.local_write(self.now);
             }
             StoreEvent::SaveFailed { id, seq, error } => {
                 if let Some(open) = &mut self.note

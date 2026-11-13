@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
                         ▎ a quote that says something worth quoting
 
-                                            reading   92 words   544 characters
+ raven ⚙                                    reading   92 words   544 characters
 --
 cursor: hidden
 --
@@ -79,5 +79,7 @@ cursor: hidden
  21    0..20   #dadada on #262626
  21   24..67   #999999 on #1e1e1e
  22    0..20   #dadada on #262626
- 23    0..20   #dadada on #262626
+ 23    0..1    #999999 on #262626
+ 23    1..6    #999999 on #262626 bold
+ 23    6..20   #999999 on #262626
  23   20..80   #999999 on #1e1e1e

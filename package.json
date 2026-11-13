@@ -27,6 +27,8 @@
     "test:tui:perf": "cargo test --manifest-path tui/Cargo.toml --release -p raven-tui --test perf -- --ignored --nocapture --test-threads=1",
     "precheck:tui": "node scripts/link-deps.mjs",
     "check:tui": "cargo fmt --manifest-path tui/Cargo.toml --all --check && cargo clippy --manifest-path tui/Cargo.toml --workspace --all-targets -- -D warnings && npm run test:tui && node tui/golden/run.mjs",
+    "pretest:tui:sync": "node scripts/link-deps.mjs",
+    "test:tui:sync": "node tui/scripts/sync-roundtrip.mjs",
     "link:deps": "node scripts/link-deps.mjs",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md"
   }

@@ -15,6 +15,7 @@ mod editor;
 mod explorer;
 mod global;
 mod preview;
+mod settings;
 
 use crossterm::event::KeyEvent;
 use raven_core::editor::Action;
@@ -30,6 +31,8 @@ pub enum Context {
     Editor,
     /// The find bar of the note pane.
     Find,
+    /// The settings screen.
+    Settings,
 }
 
 /// What a key does.
@@ -77,7 +80,8 @@ impl Binding {
 }
 
 /// Every file of rows. Order matters only between rows of one context: the first match wins.
-const TABLES: &[&[Binding]] = &[global::BINDINGS, explorer::BINDINGS, editor::BINDINGS, preview::BINDINGS];
+const TABLES: &[&[Binding]] =
+    &[global::BINDINGS, explorer::BINDINGS, editor::BINDINGS, preview::BINDINGS, settings::BINDINGS];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
     TABLES.iter().flat_map(|table| table.iter())
@@ -105,7 +109,8 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 4] = [Context::Global, Context::Explorer, Context::Editor, Context::Find];
+    const CONTEXTS: [Context; 5] =
+        [Context::Global, Context::Explorer, Context::Editor, Context::Find, Context::Settings];
 
     fn stack(context: Context) -> Vec<Context> {
         if context == Context::Global { vec![Context::Global] } else { vec![context, Context::Global] }

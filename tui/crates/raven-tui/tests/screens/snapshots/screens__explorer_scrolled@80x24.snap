@@ -4,7 +4,6 @@ expression: harness.snapshot()
 ---
  notes            +
 
-  note 22
   note 21
   note 20
   note 19
@@ -13,8 +12,8 @@ expression: harness.snapshot()
   note 16
   note 15
   note 14
-  note 13                                 no file is open
-  note 12
+  note 13
+  note 12                                 no file is open
   note 11
   note 10
   note 09
@@ -26,6 +25,7 @@ expression: harness.snapshot()
   note 03
   note 02
   note 01
+ raven ⚙
 --
 cursor: hidden
 --
@@ -54,6 +54,8 @@ cursor: hidden
  19    0..20   #dadada on #262626
  20    0..20   #dadada on #262626
  21    0..20   #dadada on #262626
- 22    0..20   #dadada on #262626
- 23    0..20   #dadada on #333333
+ 22    0..20   #dadada on #333333
+ 23    0..1    #999999 on #262626
+ 23    1..6    #999999 on #262626 bold
+ 23    6..20   #999999 on #262626
  23   20..80   #999999 on #1e1e1e

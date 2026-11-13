@@ -4,6 +4,7 @@
 //! twozero.db     (twozero-dev.db when IS_DEV=true)   notes, files, sync_state
 //! blobs/         (blobs-dev)                          attachment bytes
 //! settings.json                                       the twozero.* keys
+//! api-token      mode 0600                            the server's RAVEN_API_TOKEN
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -77,6 +78,11 @@ impl DataDir {
 
     pub fn settings_path(&self) -> PathBuf {
         self.root.join("settings.json")
+    }
+
+    /// The owner-only file holding this device's API token (`token.rs`).
+    pub fn api_token_path(&self) -> PathBuf {
+        self.root.join("api-token")
     }
 }
 

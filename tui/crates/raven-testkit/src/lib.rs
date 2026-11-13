@@ -4,13 +4,19 @@
 //! - [`screen`]: text and style dumps of a ratatui buffer, for snapshots.
 //! - [`pty`]: the built binary in a pseudo-terminal, its screen read back through a terminal
 //!   emulator.
-//!
-//! The fake API joins in phase 3 with the first code that sends a request.
+//! - [`fake_api`]: a loopback HTTP server that answers like the Go API (sync model, bearer
+//!   token, recorded calls).
+//! - [`dev_stack`]: the real API on loopback and a second device on the TypeScript engine,
+//!   for `npm run test:tui:sync` only.
 
+pub mod dev_stack;
+pub mod fake_api;
 pub mod pty;
 pub mod screen;
 
 use std::path::{Path, PathBuf};
+
+pub use fake_api::FakeApi;
 
 /// A fresh, empty data dir that is removed when dropped.
 pub struct TempData {

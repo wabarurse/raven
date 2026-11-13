@@ -10,11 +10,48 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
-use raven_store::{NoteWrite, Store};
-use raven_testkit::{TempData, screen};
+use raven_net::{ApiClient, Engine, HttpClient, Policy, resolve_api_url};
+use raven_store::settings::keys as setting_keys;
+use raven_store::token::{self, FileTokenStore, TokenStore as _};
+use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
+use raven_testkit::{FakeApi, TempData, screen};
 use raven_tui::screens::explorer::Sort;
+use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
-use raven_tui::{App, Command, Event, StoreRequest, store_worker};
+use raven_tui::{App, Command, Event, StoreRequest, SyncEvent, SyncRequest, store_worker, sync_worker};
+
+/// The app clock's zero on the wall clock, for "synced · 2m ago".
+pub const WALL_BASE: u64 = 1_763_000_000_000;
+
+/// How a run reaches its server — what the runtime reads from the environment.
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    /// `RAVEN_TEST_API_URL`.
+    pub test_api_url: Option<String>,
+    /// `RAVEN_API_URL`.
+    pub api_url: Option<String>,
+    /// `RAVEN_API_TOKEN`.
+    pub api_token: Option<String>,
+}
+
+impl Env {
+    /// Pinned to the fake API, as every run that boots the app under test is.
+    pub fn pinned(api: &FakeApi) -> Self {
+        Self { test_api_url: Some(api.url()), ..Self::default() }
+    }
+
+    /// The fake API as the build's server, not pinned: settings may point the app elsewhere
+    /// (the loopback guard still holds).
+    pub fn server(api: &FakeApi) -> Self {
+        Self { api_url: Some(api.url()), ..Self::default() }
+    }
+}
+
+/// The sync worker's half, run inline: one request at a time, to completion.
+struct Net {
+    engine: Engine,
+    runtime: tokio::runtime::Runtime,
+}
 
 /// A store clock that moves one second per call, so every write gets its own timestamp.
 fn store_clock() -> i64 {
@@ -32,6 +69,10 @@ pub struct Harness {
     pub sent: Vec<StoreRequest>,
     /// Every setting the app asked to keep, in order.
     pub settings: Vec<(&'static str, serde_json::Value)>,
+    /// Every request the app sent to the sync worker, in order.
+    pub sync_sent: Vec<SyncRequest>,
+    /// The engine and its client, once [`Harness::connect`] has started sync.
+    net: Option<Net>,
     /// Every text the app put on the clipboard.
     pub copied: Vec<String>,
     /// What a clipboard read answers.
@@ -80,6 +121,8 @@ impl Harness {
             now: 0,
             sent: Vec::new(),
             settings: Vec::new(),
+            sync_sent: Vec::new(),
+            net: None,
             copied: Vec::new(),
             clipboard: None,
             quit: false,
@@ -107,10 +150,94 @@ impl Harness {
                     let text = self.clipboard.clone();
                     queue.extend(self.app.update(Event::Clipboard(text), self.now));
                 }
-                Command::SaveSetting { key, value } => self.settings.push((key, value)),
+                Command::SaveSetting { key, value } => {
+                    let mut saved = self.saved_settings();
+                    saved.set(key, value.clone());
+                    saved.save().expect("settings.json is written");
+                    self.settings.push((key, value));
+                }
+                Command::RemoveSetting { key } => {
+                    let mut saved = self.saved_settings();
+                    saved.remove(key);
+                    saved.save().expect("settings.json is written");
+                }
+                Command::SaveToken(token) => {
+                    let saved = self.token_store().save(&token).map_err(|error| error.to_string());
+                    if saved.is_ok()
+                        && let Some(net) = &self.net
+                    {
+                        net.engine.api().set_token(token);
+                    }
+                    queue.extend(self.app.update(Event::Sync(SyncEvent::TokenSaved(saved)), self.now));
+                }
+                Command::Sync(request) => {
+                    self.sync_sent.push(request.clone());
+                    let Some(net) = &self.net else { continue };
+                    let mut events = Vec::new();
+                    net.runtime.block_on(sync_worker::handle(
+                        &net.engine,
+                        &mut self.store,
+                        request,
+                        &mut |event| {
+                            events.push(event);
+                        },
+                    ));
+                    for event in events {
+                        queue.extend(self.app.update(Event::Sync(event), self.now));
+                    }
+                }
                 Command::Quit => self.quit = true,
             }
         }
+    }
+
+    /// `settings.json` of this data dir, as it is on disk now.
+    pub fn saved_settings(&self) -> Settings {
+        Settings::load(&self.data.path().join("settings.json")).expect("settings.json is read")
+    }
+
+    /// The token file of this data dir.
+    pub fn token_store(&self) -> FileTokenStore {
+        FileTokenStore::new(self.data.path().join("api-token"))
+    }
+
+    /// Starts sync the way the runtime does at launch: the server and the token are resolved
+    /// from `env`, the saved settings and the token file, and the first run goes out. The
+    /// loopback guard is on, as in every test.
+    pub fn connect(&mut self, env: &Env) {
+        let saved = self.saved_settings();
+        let resolve = |saved: Option<&str>| {
+            resolve_api_url(env.test_api_url.as_deref(), saved, env.api_url.as_deref(), false)
+        };
+        let found = token::resolve(env.api_token.as_deref(), &self.token_store()).expect("the token is read");
+        let setup = Setup {
+            server: resolve(saved.get_str(setting_keys::SERVER)),
+            default_server: resolve(None),
+            pinned: env.test_api_url.is_some(),
+            token: found.value.clone(),
+            token_from_env: found.from_env,
+            wall_base: WALL_BASE,
+        };
+        let http = HttpClient::new(Policy::LoopbackOnly).expect("a client is built");
+        let engine = Engine::new(
+            ApiClient::new(http, &setup.server, found.value),
+            BlobDir::new(self.data.path().join("blobs")),
+        );
+        let runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime starts");
+        self.net = Some(Net { engine, runtime });
+        let commands = self.app.start_sync(setup);
+        self.carry_out(commands);
+    }
+
+    /// Requests the app tried to send off this machine (the guard refused them).
+    pub fn blocked(&self) -> Vec<String> {
+        self.net.as_ref().map(|net| net.engine.api().http().blocked()).unwrap_or_default()
+    }
+
+    /// The token as a test may name it.
+    pub fn stored_token(&self) -> Secret {
+        self.token_store().load().expect("the token file is read")
     }
 
     pub fn event(&mut self, event: Event) {
@@ -193,6 +320,32 @@ impl Harness {
     pub fn screen(&mut self) -> String {
         self.draw();
         screen::text(self.terminal.backend().buffer())
+    }
+
+    /// The sync pill as the explorer's footer (or the settings pane's) draws it: its label,
+    /// read back whole when it wraps onto rows of its own.
+    pub fn pill(&mut self) -> String {
+        let width = self.app.layout().explorer.map_or(self.app.size.0, |pane| pane.width);
+        let screen = self.screen();
+        let rows: Vec<String> =
+            screen.lines().map(|line| line.chars().take(usize::from(width)).collect()).collect();
+        let Some((at, column)) = rows.iter().enumerate().rev().find_map(|(at, row)| {
+            let column = row.find(['●', '!', '↻'])?;
+            Some((at, column))
+        }) else {
+            return String::new();
+        };
+        let first = rows[at][column..].chars().skip(1).collect::<String>();
+        let mut words: Vec<&str> = first.split_whitespace().collect();
+        for row in &rows[at + 1..] {
+            words.extend(row.split_whitespace());
+        }
+        words.join(" ")
+    }
+
+    /// The screen with every run of blanks and line breaks as one space, for sentences that wrap.
+    pub fn flat(&mut self) -> String {
+        self.screen().split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     /// The screen as text, then where the cursor is, then every styled run.
