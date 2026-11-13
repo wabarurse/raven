@@ -133,7 +133,14 @@ fn input_thread(events: Sender<Event>, ask: Option<probe::Env>) {
         .spawn(move || {
             if let Some(env) = ask {
                 let answers = probe::read_answers(probe::TIMEOUT);
-                let probed = FilesEvent::Probed(answers.decide(&env));
+                let mut probe = answers.decide(&env);
+                // A terminal that does not say how big a cell is may still have told its driver.
+                if answers.cell.is_none()
+                    && let Some(cell) = probe::cell_from_window()
+                {
+                    probe.cell = cell;
+                }
+                let probed = FilesEvent::Probed(probe);
                 if events.send(Event::Files(probed)).is_err() {
                     return;
                 }
