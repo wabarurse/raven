@@ -607,7 +607,8 @@ impl App {
                 }
                 self.notice = Some(format!("could not save: {error}"));
             }
-            StoreEvent::Failed(error) => self.notice = Some(error),
+            // A toast, or the explorer's error view when the list never arrived: `shell::store_event`.
+            StoreEvent::Failed(_) => {}
             StoreEvent::Fatal(error) => {
                 self.fatal = Some(error);
                 self.quitting = true;

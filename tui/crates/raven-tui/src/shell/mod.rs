@@ -212,6 +212,13 @@ fn positions_setting(positions: &BTreeMap<String, Position>) -> Value {
 /// The end of every `App::update`: expired toasts go, and what changed in the shell's stored
 /// state is written. Anything added goes before a `Quit`, which ends the run.
 pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
+    // A popup has the keyboard or it is closed: a command that took the focus elsewhere
+    // (a new note from under the quick switcher) ends it.
+    if app.shell.popup.is_some() && app.focus != POPUP {
+        let focus = app.focus;
+        close_popup(app);
+        app.focus = focus;
+    }
     let now = app.now;
     let before = app.shell.toasts.len();
     app.shell.toasts.retain(|toast| toast.until > now);

@@ -280,8 +280,9 @@ fn under_test_a_server_off_this_machine_is_refused_before_anything_is_sent() {
 #[test]
 fn a_short_terminal_scrolls_the_section_to_the_control_with_the_focus() {
     let api = FakeApi::start();
-    // 64 columns: the explorer is at least 24 wide since phase 5, and the section keeps 40.
-    let mut harness = Harness::with_notes(64, 12, &[("groceries", "milk")]);
+    // 67 columns: the list is as wide as the ribbon and the explorer since phase 5 (27), and
+    // the section keeps the 40 this was written for.
+    let mut harness = Harness::with_notes(67, 12, &[("groceries", "milk")]);
     harness.connect(&Env::server(&api));
     harness.open("groceries");
     harness.key(KeyCode::F(2));
