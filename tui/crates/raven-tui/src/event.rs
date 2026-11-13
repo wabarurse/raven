@@ -116,6 +116,8 @@ pub enum StoreRequest {
     Load,
     /// Create an empty note with the next default title.
     Create,
+    /// Rename a note (E13). The store rewrites the links to it in the same write (K4).
+    Rename { id: String, title: String },
     /// Write a note's text. `seq` comes back in the acknowledgement.
     Save { id: String, content: Arc<str>, seq: u64 },
     /// Keep text whose note is gone as a new note, "`title` (conflict copy …)".
@@ -142,6 +144,8 @@ pub enum StoreEvent {
     Kept(Note),
     /// The notes in the trash, after a load or a write that changes it.
     Trashed(Arc<Vec<Note>>),
+    /// A note was renamed, and the links to it rewritten.
+    Renamed,
     Saved {
         id: String,
         seq: u64,

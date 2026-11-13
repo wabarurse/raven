@@ -73,6 +73,11 @@ impl Editor {
         (RowPos { line, row }, layout.col_of(row, offset))
     }
 
+    /// The caret is on the first row of the document (↑ from here leaves the text).
+    pub fn caret_on_first_row(&mut self) -> bool {
+        self.locate(self.sel.head, self.stick_end).0 == RowPos::default()
+    }
+
     pub(crate) fn row_before(&mut self, at: RowPos) -> Option<RowPos> {
         if at.row > 0 {
             return Some(RowPos { line: at.line, row: at.row - 1 });

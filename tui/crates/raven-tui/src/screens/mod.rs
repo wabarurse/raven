@@ -16,6 +16,7 @@ pub mod settings;
 pub mod status_bar;
 pub mod strip;
 pub mod tabs;
+pub mod title;
 pub mod toolbar;
 
 use crossterm::event::MouseEvent;
@@ -86,6 +87,7 @@ pub const SCREENS: &[ScreenSpec] = &[
     strip::PROMPT,
     crate::graph::screen::SCREEN,
     crate::graph::screen::PANE,
+    title::SCREEN,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

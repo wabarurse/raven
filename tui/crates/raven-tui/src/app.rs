@@ -82,6 +82,8 @@ pub struct App {
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
     pub settings: screens::settings::State,
+    /// The note's title while it is being edited (E13).
+    pub title: screens::title::State,
     /// A screen that covers the whole terminal while it is open (settings); the panes
     /// underneath are neither drawn nor given the pointer.
     pub full_screen: Option<ScreenId>,
@@ -177,6 +179,7 @@ impl App {
             orphan: None,
             sync: SyncState::default(),
             settings: screens::settings::State::default(),
+            title: screens::title::State::default(),
             full_screen: None,
             pending_sync: None,
             shell: shell::State::default(),
@@ -315,7 +318,10 @@ impl App {
                         self.orphan = closed;
                     }
                     self.backlinks = None;
-                    if self.focus == NOTE || self.focus == screens::FIND {
+                    if self.focus == NOTE
+                        || self.focus == screens::FIND
+                        || self.focus == screens::title::TITLE
+                    {
                         self.focus = EXPLORER;
                     }
                 }
@@ -419,6 +425,10 @@ impl App {
     /// Applies an edit or motion to the open note.
     pub fn edit(&mut self, action: Action) -> Vec<Command> {
         let now = self.now;
+        // The note pane's own keys come first (↑ on the first row goes to the title).
+        if let Some(commands) = screens::note::intercept(self, &action) {
+            return commands;
+        }
         let Some(open) = self.note.as_mut() else { return Vec::new() };
         let outcome = open.editor.apply(action, now);
         if outcome.changed {
@@ -522,6 +532,8 @@ impl App {
         };
         refine::after_update(self, &mut commands);
         export::after_update(self);
+        // Leaving the title field renames the note, however the focus left it (E13).
+        commands.extend(screens::title::settle(self));
         shell::after_update(self, &mut commands);
         crate::graph::after_update(self, &mut commands);
         commands
@@ -639,6 +651,8 @@ impl App {
                 self.sync.local_write(self.now);
                 return commands;
             }
+            // The rename and the notes it rewrote go to the server like any other write.
+            StoreEvent::Renamed => self.sync.local_write(self.now),
             StoreEvent::Saved { id, seq } => {
                 if let Some(open) = &mut self.note
                     && open.id == id

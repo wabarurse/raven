@@ -10,7 +10,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, ViewRow};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
@@ -307,11 +307,6 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
         return;
     };
-    if title.height > 0 && title.width > 0 {
-        let shown = if open.title.is_empty() { "untitled" } else { open.title.as_str() };
-        let style = base.add_modifier(Modifier::BOLD);
-        frame.render_widget(Line::styled(fit(shown, usize::from(title.width)), style), title);
-    }
     if text.width >= 2 && text.height > 0 {
         open.editor.set_viewport(text.width, text.height);
         let view = open.editor.view();
@@ -326,6 +321,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             frame.set_cursor_position((text.x + x, text.y + y));
         }
     }
+    super::title::render(app, frame, title);
     if let Some(row) = toolbar_row {
         toolbar::render(frame, row, &theme);
     }
@@ -338,7 +334,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let Areas { toolbar: toolbar_row, text, find, strip: strip_row, .. } = areas(area, chrome(app));
+    let Areas { toolbar: toolbar_row, title, text, find, strip: strip_row } = areas(area, chrome(app));
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
@@ -350,6 +346,9 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     }
     if pressed && on(strip_row) {
         return strip::click(app, event.column, strip_row.unwrap_or_default());
+    }
+    if pressed && title.height > 0 && event.row == title.y && text.y > title.y {
+        return super::title::click(app, event.column, title);
     }
     let Some(open) = app.note.as_mut() else { return Vec::new() };
     if text.width == 0 || text.height == 0 {
@@ -371,6 +370,20 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
         _ => return Vec::new(),
     };
     app.edit(action)
+}
+
+/// What the note pane does with an edit before the editor sees it; `None` hands it on.
+pub fn intercept(app: &mut App, action: &Action) -> Option<Vec<Command>> {
+    let open = app.note.as_mut()?;
+    match action {
+        // E13: the title is the row above the first line; ↑ from there edits it.
+        Action::Move(Motion::Up, false)
+            if open.editor.mode() != Mode::Reading && open.editor.caret_on_first_row() =>
+        {
+            Some(super::title::rename(app))
+        }
+        _ => None,
+    }
 }
 
 /// The knowledge index or the open note changed (called by `App`): the editor resolves its

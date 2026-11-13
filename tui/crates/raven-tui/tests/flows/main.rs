@@ -18,6 +18,7 @@ mod graph_disconnected_groups;
 mod graph_names;
 mod graph_subgraph_link;
 mod heading_links;
+mod inline_title;
 mod knowledge_index;
 mod list_bullet_style;
 mod list_hanging_indent;
