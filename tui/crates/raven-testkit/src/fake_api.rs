@@ -505,7 +505,8 @@ fn answer(shared: &Shared, call: &Call, port: u16) -> Reply {
         return Reply::data(json!({ "status": "ok" }));
     }
     // `publicAPIPaths`: file content and thumbnails stay open for the share pages.
-    let public = path.starts_with("/api/files/") && (path.ends_with("/content") || path.ends_with("/thumbnail"));
+    let public =
+        path.starts_with("/api/files/") && (path.ends_with("/content") || path.ends_with("/thumbnail"));
     if path.starts_with("/api/")
         && !public
         && let Some(token) = &state.token
@@ -539,7 +540,11 @@ fn answer(shared: &Shared, call: &Call, port: u16) -> Reply {
             Some(bytes) => Reply::bytes("application/octet-stream", bytes.clone()),
             None => Reply::error(404, "NOT_FOUND", "file not found"),
         },
-        _ => Reply { status: 404, content_type: "text/plain".to_owned(), body: b"404 page not found\n".to_vec() },
+        _ => Reply {
+            status: 404,
+            content_type: "text/plain".to_owned(),
+            body: b"404 page not found\n".to_vec(),
+        },
     }
 }
 
@@ -553,8 +558,14 @@ mod tests {
         assert_eq!(parse_iso("2026-09-15T04:00:00.000Z"), parse_iso("2026-09-15T04:00:00Z"));
         assert_eq!(parse_iso("2026-09-15T04:00:00.5Z") - parse_iso("2026-09-15T04:00:00Z"), 500);
         assert_eq!(parse_iso("2026-09-15T04:00:00.123456Z") - parse_iso("2026-09-15T04:00:00Z"), 123);
-        assert_eq!(raven_core::time::iso_from_millis(parse_iso("2030-02-28T23:59:59.999Z")), "2030-02-28T23:59:59.999Z");
-        assert_eq!(raven_core::time::iso_from_millis(parse_iso("2024-03-01T00:00:00.000Z")), "2024-03-01T00:00:00.000Z");
+        assert_eq!(
+            raven_core::time::iso_from_millis(parse_iso("2030-02-28T23:59:59.999Z")),
+            "2030-02-28T23:59:59.999Z"
+        );
+        assert_eq!(
+            raven_core::time::iso_from_millis(parse_iso("2024-03-01T00:00:00.000Z")),
+            "2024-03-01T00:00:00.000Z"
+        );
         assert_eq!(parse_iso("not a time"), 0);
     }
 
@@ -575,7 +586,10 @@ mod tests {
         assert_eq!(state.pull(1)["notes"].as_array().map(Vec::len), Some(0));
 
         // Older than what the server holds: not applied, the server's row comes back.
-        let out = state.push(&json!({ "notes": [note("a", "stale", "2025-01-01T00:00:00.000Z", Some(first))] }), "http://h");
+        let out = state.push(
+            &json!({ "notes": [note("a", "stale", "2025-01-01T00:00:00.000Z", Some(first))] }),
+            "http://h",
+        );
         assert_eq!(out["applied"]["notes"], 0);
         assert_eq!(out["notes"][0]["content"], "one");
         assert_eq!(state.notes.len(), 1);
@@ -586,12 +600,16 @@ mod tests {
         assert_eq!(state.notes.len(), 1);
 
         // Newer, but built on the revision before that one: the server's text is kept as a copy.
-        let out = state.push(&json!({ "notes": [note("a", "three", "2026-01-03T00:00:00.000Z", Some(first))] }), "http://h");
+        let out = state.push(
+            &json!({ "notes": [note("a", "three", "2026-01-03T00:00:00.000Z", Some(first))] }),
+            "http://h",
+        );
         assert_eq!(out["applied"]["notes"], 1);
         assert_eq!(out["notes"][0]["content"], "three");
         let titles: Vec<&str> = state.notes.values().map(ServerNote::title).collect();
         assert_eq!(titles.len(), 2);
-        let copy = state.notes.values().find(|note| note.title().starts_with("A (conflict copy ")).expect("a copy");
+        let copy =
+            state.notes.values().find(|note| note.title().starts_with("A (conflict copy ")).expect("a copy");
         assert_eq!(copy.content(), "two");
         assert_eq!(state.revision, 4, "each write, and the copy, is a revision");
     }
