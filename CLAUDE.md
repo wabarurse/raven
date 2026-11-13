@@ -391,6 +391,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   are the desktop's `sync-conflict` / `api-token` specs), every test client is `LoopbackOnly`, and
   the pty tests read the process's sockets from the OS (`lsof`). `npm run test:tui:sync`
   (`tui/scripts/sync-roundtrip.mjs`) is the only run with a real server, and it builds it itself.
+- More ports in `raven-core`, each held to its TypeScript original by a file of the same name
+  under `tui/golden/` (`cases/*.json` in, `expected/*.json` out): `knowledge/` (`knowledge.ts`),
+  `workspace.rs`, `date_groups.rs` (+ `time.rs`: the caller passes the time zone), `graph/`
+  (`shared/graph` model, degree, cohesion, symbols), `share_links.rs`, `app_links.rs`. Positions in
+  `knowledge` are byte offsets; `unit_of_byte` gives JavaScript's. Nothing on screen uses them yet.
+- The note index is kept, not rebuilt (`knowledge::Indexer`), on its own thread
+  (`raven-tui/src/index_worker.rs`): `App::set_notes` sends each new list, `App::ask_search` /
+  `ask_quick_switch` send a query, and the answer comes back as `Event::Index` with the
+  **generation** of its request — an answer to anything but the last request of its kind is
+  dropped. `App.index` (an `Arc<NoteIndex>`) is one event behind `App.notes`; read notes through
+  `index.snapshot()` when positions matter. Parse, resolve and search only on that thread.
+  `npm run test:tui:perf` prints its figures on 5 000 generated notes.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,
