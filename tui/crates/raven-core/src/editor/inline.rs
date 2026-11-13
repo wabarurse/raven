@@ -1,0 +1,734 @@
+//! The inline pass (plan §4, design 3): one line of markdown → spans, each a source range with
+//! how it looks and what it is — text, a marker that hides when the line is rendered, or markup
+//! that is drawn as a glyph (a bullet, a checkbox, a quote bar, a rule).
+//!
+//! The line's block prefix comes from the scanner's [`LineKind`]. The rest goes through
+//! pulldown-cmark (emphasis, strikethrough, code spans, links, `[[wiki links]]`, math), then
+//! raven's own `==highlight==` and `%%comment%%` are laid over it, following the desktop's
+//! rules (`strata-editor`'s wysiwyg extension and `referenceDecorations.ts`).
+//!
+//! Nothing here knows whether the line is being shown as source or rendered: the layout decides
+//! that per line and drops or keeps the markers accordingly. Phase 6 adds links' targets, embeds
+//! and tables on the same spans ([`Role`] is where a new kind of rendered markup goes).
+
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+
+use super::scan::LineKind;
+
+/// How a run of text looks. The terminal widget turns this into colours and SGR attributes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+pub struct Face {
+    pub bits: u16,
+    /// Heading level 1–6; 0 outside a heading.
+    pub heading: u8,
+    /// A code token's colour, from the syntax theme.
+    pub color: Option<(u8, u8, u8)>,
+}
+
+impl Face {
+    pub const BOLD: u16 = 1 << 0;
+    pub const ITALIC: u16 = 1 << 1;
+    pub const STRIKE: u16 = 1 << 2;
+    /// Inline code or a line of a code block.
+    pub const CODE: u16 = 1 << 3;
+    pub const HIGHLIGHT: u16 = 1 << 4;
+    pub const LINK: u16 = 1 << 5;
+    /// Markdown syntax shown as source: `**`, `#`, `[`, `](url)` …
+    pub const MARK: u16 = 1 << 6;
+    pub const QUOTE: u16 = 1 << 7;
+    /// The text of a completed task.
+    pub const DONE: u16 = 1 << 8;
+    pub const COMMENT: u16 = 1 << 9;
+    /// A list marker: the bullet glyph or the number.
+    pub const LIST_MARK: u16 = 1 << 10;
+    pub const RULE: u16 = 1 << 11;
+    /// TeX source (E19: a terminal cannot typeset it).
+    pub const MATH: u16 = 1 << 12;
+    /// A checkbox glyph.
+    pub const CHECKBOX: u16 = 1 << 13;
+
+    pub const fn plain() -> Self {
+        Self { bits: 0, heading: 0, color: None }
+    }
+    pub const fn of(bits: u16) -> Self {
+        Self { bits, heading: 0, color: None }
+    }
+    pub const fn has(self, bits: u16) -> bool {
+        self.bits & bits != 0
+    }
+    pub const fn with(self, bits: u16) -> Self {
+        Self { bits: self.bits | bits, ..self }
+    }
+}
+
+/// Markup that is drawn as something other than its characters when the line is rendered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    /// `-`, `*` or `+`. Hollow at every second depth (`listBulletStyle.ts`).
+    Bullet { hollow: bool },
+    /// `[ ]` or `[x]`.
+    Checkbox { checked: bool },
+    /// The `>` of a quote.
+    QuoteBar,
+    /// `---`: drawn across the whole text column.
+    Rule,
+}
+
+impl Glyph {
+    pub const fn text(self) -> &'static str {
+        match self {
+            Glyph::Bullet { hollow: false } => "•",
+            Glyph::Bullet { hollow: true } => "◦",
+            Glyph::Checkbox { checked: false } => "☐",
+            Glyph::Checkbox { checked: true } => "☑",
+            Glyph::QuoteBar => "▎",
+            Glyph::Rule => "─",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Text,
+    /// Hidden when the line is rendered, shown (muted) when it is source.
+    Mark,
+    /// One glyph when rendered, its characters when source.
+    Glyph(Glyph),
+}
+
+/// A run of the line: chars `start..end`, how it looks and what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+    pub face: Face,
+    pub role: Role,
+}
+
+/// `LIST_PREFIX` of `shared/notesEngine/src/listHangingIndent.ts`: the number of leading chars a
+/// wrapped row aligns after — indent, list marker, optional task box and the whitespace after
+/// them. 0 when the line is not a list item with text.
+pub fn list_prefix_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let blanks = |from: usize| bytes[from..].iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
+    let mut at = blanks(0);
+    match bytes.get(at) {
+        Some(b'-' | b'+' | b'*') => at += 1,
+        Some(b'0'..=b'9') => {
+            let digits = bytes[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 9 || !matches!(bytes.get(at + digits), Some(b'.' | b')')) {
+                return 0;
+            }
+            at += digits + 1;
+        }
+        _ => return 0,
+    }
+    let gap = blanks(at);
+    if gap == 0 {
+        return 0;
+    }
+    at += gap;
+    if bytes.len() >= at + 3 && bytes[at] == b'[' && matches!(bytes[at + 1], b' ' | b'x' | b'X') && bytes[at + 2] == b']'
+    {
+        let gap = blanks(at + 3);
+        if gap > 0 {
+            at += 3 + gap;
+        }
+    }
+    // All of the prefix is ASCII, so bytes are chars.
+    if at < bytes.len() { at } else { 0 }
+}
+
+/// Chars of a quote's `>` markers and the space after them: what its wrapped rows align after.
+pub fn quote_prefix_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = bytes.iter().take(3).take_while(|&&b| b == b' ').count();
+    let mut end = 0;
+    while bytes.get(at) == Some(&b'>') {
+        at += 1;
+        if bytes.get(at) == Some(&b' ') {
+            at += 1;
+        }
+        end = at;
+        let gap = bytes[at..].iter().take(3).take_while(|&&b| b == b' ').count();
+        if bytes.get(at + gap) == Some(&b'>') {
+            at += gap;
+        }
+    }
+    if end < bytes.len() { end } else { 0 }
+}
+
+/// The chars of a task item's `[ ]` or `[x]`, when the line is one.
+pub fn checkbox_range(text: &str) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let blanks = |from: usize| bytes[from..].iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
+    let mut at = blanks(0);
+    match bytes.get(at)? {
+        b'-' | b'+' | b'*' => at += 1,
+        b'0'..=b'9' => {
+            let digits = bytes[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 9 || !matches!(bytes.get(at + digits), Some(b'.' | b')')) {
+                return None;
+            }
+            at += digits + 1;
+        }
+        _ => return None,
+    }
+    let gap = blanks(at);
+    at += gap;
+    let boxed = gap > 0
+        && bytes.len() >= at + 3
+        && bytes[at] == b'['
+        && matches!(bytes[at + 1], b' ' | b'x' | b'X')
+        && bytes[at + 2] == b']'
+        && matches!(bytes.get(at + 3), None | Some(b' ' | b'\t'));
+    boxed.then_some((at, at + 3))
+}
+
+/// What is known about one char while the line is being worked out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cell {
+    Text,
+    Mark,
+    Glyph(Glyph),
+    /// A further char of the glyph that started before it.
+    GlyphMore,
+}
+
+struct Canvas {
+    faces: Vec<Face>,
+    cells: Vec<Cell>,
+}
+
+impl Canvas {
+    fn new(len: usize, face: Face) -> Self {
+        Self { faces: vec![face; len], cells: vec![Cell::Text; len] }
+    }
+    fn add(&mut self, from: usize, to: usize, bits: u16) {
+        for face in &mut self.faces[from.min(to)..to] {
+            face.bits |= bits;
+        }
+    }
+    fn mark(&mut self, from: usize, to: usize) {
+        for at in from.min(to)..to {
+            self.cells[at] = Cell::Mark;
+            self.faces[at].bits |= Face::MARK;
+        }
+    }
+    fn glyph(&mut self, from: usize, to: usize, glyph: Glyph, bits: u16) {
+        for at in from..to {
+            self.cells[at] = if at == from { Cell::Glyph(glyph) } else { Cell::GlyphMore };
+            self.faces[at].bits |= bits;
+        }
+    }
+    fn spans(self) -> Vec<Span> {
+        let mut spans: Vec<Span> = Vec::new();
+        for (at, (&cell, &face)) in self.cells.iter().zip(&self.faces).enumerate() {
+            let at = at as u32;
+            let role = match cell {
+                Cell::Text => Role::Text,
+                Cell::Mark => Role::Mark,
+                Cell::Glyph(glyph) => Role::Glyph(glyph),
+                Cell::GlyphMore => {
+                    if let Some(last) = spans.last_mut() {
+                        last.end = at + 1;
+                    }
+                    continue;
+                }
+            };
+            match spans.last_mut() {
+                Some(last)
+                    if last.role == role && last.face == face && !matches!(role, Role::Glyph(_)) =>
+                {
+                    last.end = at + 1;
+                }
+                _ => spans.push(Span { start: at, end: at + 1, face, role }),
+            }
+        }
+        spans
+    }
+}
+
+/// Characters that can start inline markup; a line without any is plain text.
+fn has_inline_markup(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'*' | b'_' | b'~' | b'`' | b'[' | b'\\' | b'<' | b'=' | b'%' | b'$' | b'&'))
+}
+
+/// The spans of a line of a code block. `tokens` are `(chars, colour)` runs from the highlighter.
+pub fn code_spans(len: usize, tokens: &[(u32, (u8, u8, u8))]) -> Vec<Span> {
+    let face = Face::of(Face::CODE);
+    let mut spans = Vec::with_capacity(tokens.len().max(1));
+    let mut at = 0u32;
+    for &(chars, color) in tokens {
+        let end = (at + chars).min(len as u32);
+        if end > at {
+            let face = Face { color: Some(color), ..face };
+            match spans.last_mut() {
+                Some(Span { end: last_end, face: last_face, .. }) if *last_face == face => *last_end = end,
+                _ => spans.push(Span { start: at, end, face, role: Role::Text }),
+            }
+        }
+        at = end;
+    }
+    if (at as usize) < len {
+        spans.push(Span { start: at, end: len as u32, face, role: Role::Text });
+    }
+    spans
+}
+
+/// The spans of one line. `depth` is the list depth the scanner found (1 for a top-level item);
+/// `in_comment` says a `%%` comment was already open when the line began. Lines of a code block
+/// go through [`code_spans`] instead.
+pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Span> {
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if len == 0 {
+        return Vec::new();
+    }
+    let mut canvas = Canvas::new(len, Face::plain());
+    let indent = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+    // Where the inline content starts, after the block's own markup.
+    let mut content = 0;
+    match kind {
+        LineKind::Heading(level) => {
+            for face in &mut canvas.faces {
+                face.heading = level;
+            }
+            let hashes = indent + usize::from(level);
+            let gap = chars[hashes.min(len)..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+            content = (hashes + gap).min(len);
+            canvas.mark(indent, content);
+        }
+        LineKind::ListItem { .. } | LineKind::Task { .. } => {
+            let marker_end = indent + chars[indent..].iter().take_while(|c| !matches!(c, ' ' | '\t')).count();
+            if marker_end == indent + 1 && matches!(chars[indent], '-' | '*' | '+') {
+                // Solid at depth 1, hollow at 2, solid at 3 … (`lists.length % 2` in the desktop).
+                let hollow = depth.is_multiple_of(2) && depth > 0;
+                canvas.glyph(indent, marker_end, Glyph::Bullet { hollow }, Face::LIST_MARK);
+            } else {
+                canvas.add(indent, marker_end, Face::LIST_MARK);
+            }
+            content = marker_end + chars[marker_end..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+            if let LineKind::Task { checked, .. } = kind {
+                let end = (content + 3).min(len);
+                canvas.glyph(content, end, Glyph::Checkbox { checked }, Face::CHECKBOX);
+                content = end;
+                if checked {
+                    canvas.add(end, len, Face::DONE);
+                }
+            }
+        }
+        LineKind::Quote => {
+            let mut at = indent;
+            while at < len && chars[at] == '>' {
+                canvas.glyph(at, at + 1, Glyph::QuoteBar, Face::QUOTE);
+                at += 1;
+                if at < len && chars[at] == ' ' {
+                    at += 1;
+                }
+                content = at;
+                // A nested quote: up to three spaces, then another `>`.
+                let gap = chars[at..].iter().take(3).take_while(|c| **c == ' ').count();
+                if chars.get(at + gap) == Some(&'>') {
+                    at += gap;
+                }
+            }
+            canvas.add(0, len, Face::QUOTE);
+        }
+        LineKind::Rule => {
+            canvas.glyph(indent, len, Glyph::Rule, Face::RULE);
+            return canvas.spans();
+        }
+        LineKind::FenceOpen | LineKind::FenceClose => {
+            canvas.add(0, len, Face::CODE);
+            canvas.mark(0, len);
+            return canvas.spans();
+        }
+        LineKind::FenceBody => {
+            canvas.add(0, len, Face::CODE);
+            return canvas.spans();
+        }
+        LineKind::Blank | LineKind::Paragraph | LineKind::TableRow | LineKind::Embed => {}
+    }
+    let rest: String = chars[content..].iter().collect();
+    if has_inline_markup(&rest) {
+        inline(&rest, content, &mut canvas);
+    }
+    if in_comment || rest.contains("%%") {
+        comments(&chars, in_comment, &mut canvas);
+    }
+    canvas.spans()
+}
+
+/// The inline markup of `rest`, which starts at char `base` of the line.
+fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
+    // Parsed as the tail of a paragraph ("a " in front), so nothing in it can be taken for a
+    // block: an indented line is not a code block, a leading `#` or `-` is text. A space before
+    // the content flanks emphasis the same way the start of a line does.
+    const LEAD: usize = 2;
+    let source = format!("a {rest}");
+    // Byte offset in `source` → char offset in the line.
+    let ascii = rest.is_ascii();
+    let table: Vec<u32> = if ascii {
+        Vec::new()
+    } else {
+        let mut table = vec![0u32; rest.len() + 1];
+        let mut count = 0u32;
+        for (byte, c) in rest.char_indices() {
+            for slot in &mut table[byte..byte + c.len_utf8()] {
+                *slot = count;
+            }
+            count += 1;
+        }
+        table[rest.len()] = count;
+        table
+    };
+    let at = |byte: usize| -> usize {
+        let byte = byte.saturating_sub(LEAD).min(rest.len());
+        base + if ascii { byte } else { table[byte] as usize }
+    };
+    let bytes = rest.as_bytes();
+    let run = |from: usize, c: u8, max: usize| bytes[from..].iter().take(max).take_while(|&&b| b == c).count();
+
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_WIKILINKS | Options::ENABLE_MATH;
+    // Links being walked: where the link starts and where its last piece of text ended.
+    let mut links: Vec<(usize, usize, LinkType)> = Vec::new();
+    for (event, range) in Parser::new_ext(&source, options).into_offset_iter() {
+        if range.start < LEAD {
+            continue;
+        }
+        let (from, to) = (at(range.start), at(range.end));
+        // Offsets in `rest`, for looking at the delimiter characters.
+        let (first, last) = (range.start - LEAD, range.end - LEAD);
+        if let Some(link) = links.last_mut()
+            && !matches!(event, Event::End(TagEnd::Link))
+        {
+            link.1 = link.1.max(to);
+        }
+        match event {
+            Event::Start(Tag::Strong) => {
+                canvas.add(from, to, Face::BOLD);
+                canvas.mark(from, from + 2);
+                canvas.mark(to - 2, to);
+            }
+            Event::Start(Tag::Emphasis) => {
+                canvas.add(from, to, Face::ITALIC);
+                canvas.mark(from, from + 1);
+                canvas.mark(to - 1, to);
+            }
+            Event::Start(Tag::Strikethrough) => {
+                let width = run(first, b'~', 2).max(1);
+                canvas.add(from, to, Face::STRIKE);
+                canvas.mark(from, from + width);
+                canvas.mark(to - width, to);
+            }
+            Event::Code(_) => {
+                let ticks = run(first, b'`', last - first).max(1);
+                canvas.add(from, to, Face::CODE);
+                canvas.mark(from, from + ticks);
+                canvas.mark(to.saturating_sub(ticks).max(from), to);
+            }
+            Event::InlineMath(_) | Event::DisplayMath(_) => canvas.add(from, to, Face::MATH),
+            Event::Start(Tag::Link { link_type, .. }) => {
+                canvas.add(from, to, Face::LINK);
+                match link_type {
+                    LinkType::WikiLink { has_pothole } => {
+                        canvas.mark(from, from + 2);
+                        canvas.mark(to - 2, to);
+                        if has_pothole && let Some(pipe) = rest[first..last].find('|') {
+                            canvas.mark(from, at(range.start + pipe + 1));
+                        }
+                    }
+                    LinkType::Autolink | LinkType::Email => {
+                        canvas.mark(from, from + 1);
+                        canvas.mark(to - 1, to);
+                    }
+                    _ => canvas.mark(from, from + 1),
+                }
+                links.push((from, from + 1, link_type));
+            }
+            Event::End(TagEnd::Link) => {
+                if let Some((_, text_end, link_type)) = links.pop()
+                    && !matches!(link_type, LinkType::WikiLink { .. } | LinkType::Autolink | LinkType::Email)
+                {
+                    // `](url)`, or `][ref]`: everything after the link's text.
+                    canvas.mark(text_end, to);
+                }
+            }
+            // An inline image keeps its source until phase 8 draws it.
+            Event::Start(Tag::Image { .. }) => canvas.add(from, to, Face::LINK),
+            _ => {}
+        }
+    }
+    // A backslash escape hides its backslash.
+    let line: Vec<(usize, char)> = rest.char_indices().collect();
+    let mut index = 0;
+    while index + 1 < line.len() {
+        let (_, c) = line[index];
+        let position = base + index;
+        if c == '\\' && line[index + 1].1.is_ascii_punctuation() && !canvas.faces[position].has(Face::CODE | Face::MATH) {
+            canvas.mark(position, position + 1);
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    highlights(rest, base, canvas);
+}
+
+/// `==text==`, with strata-editor's pattern `==((?:[^=]|=[^=])+)==`; code is not looked into.
+fn highlights(rest: &str, base: usize, canvas: &mut Canvas) {
+    if !rest.contains("==") {
+        return;
+    }
+    let chars: Vec<char> = rest.chars().collect();
+    let is = |at: usize, c: char| chars.get(at) == Some(&c) && !canvas.faces[base + at].has(Face::CODE);
+    let mut at = 0;
+    let mut found = Vec::new();
+    while at + 1 < chars.len() {
+        if !(is(at, '=') && is(at + 1, '=')) {
+            at += 1;
+            continue;
+        }
+        // The body: any char but `=`, or an `=` followed by something else.
+        let mut end = at + 2;
+        loop {
+            if end >= chars.len() {
+                break;
+            }
+            if !is(end, '=') {
+                end += 1;
+            } else if end + 1 < chars.len() && !is(end + 1, '=') {
+                end += 2;
+            } else {
+                break;
+            }
+        }
+        if end > at + 2 && is(end, '=') && is(end + 1, '=') {
+            found.push((at, end + 2));
+            at = end + 2;
+        } else {
+            at += 1;
+        }
+    }
+    for (from, to) in found {
+        canvas.add(base + from, base + to, Face::HIGHLIGHT);
+        canvas.mark(base + from, base + from + 2);
+        canvas.mark(base + to - 2, base + to);
+    }
+}
+
+/// `%%comment%%`: the whole comment hides when the line is rendered (`referenceDecorations.ts`).
+/// A comment left open runs to the end of the line and on into the next.
+fn comments(chars: &[char], mut open: bool, canvas: &mut Canvas) {
+    let len = chars.len();
+    let mut from = 0;
+    let mut at = 0;
+    while at < len {
+        let delimiter =
+            at + 1 < len && chars[at] == '%' && chars[at + 1] == '%' && !canvas.faces[at].has(Face::CODE);
+        if !delimiter {
+            at += 1;
+            continue;
+        }
+        if open {
+            canvas.add(from, at + 2, Face::COMMENT);
+            canvas.mark(from, at + 2);
+        } else {
+            from = at;
+        }
+        open = !open;
+        at += 2;
+    }
+    if open {
+        canvas.add(from, len, Face::COMMENT);
+        canvas.mark(from, len);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The line as it reads rendered (marks dropped, glyphs drawn) and as `text{face}` runs.
+    fn rendered(text: &str, kind: LineKind) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        spans(text, kind, 1, false)
+            .iter()
+            .filter_map(|span| match span.role {
+                Role::Mark => None,
+                Role::Glyph(glyph) => Some(glyph.text().to_owned()),
+                Role::Text => Some(chars[span.start as usize..span.end as usize].iter().collect::<String>()),
+            })
+            .collect()
+    }
+
+    fn face_of(text: &str, kind: LineKind, needle: &str) -> Face {
+        let at = text.find(needle).map(|byte| text[..byte].chars().count()).expect("needle is in the line") as u32;
+        spans(text, kind, 1, false)
+            .into_iter()
+            .find(|span| span.start <= at && at < span.end)
+            .expect("a span covers the needle")
+            .face
+    }
+
+    const P: LineKind = LineKind::Paragraph;
+
+    #[test]
+    fn emphasis_hides_its_markers_and_styles_the_text() {
+        assert_eq!(rendered("a **bold** and *it* and ~~gone~~ and `code`", P), "a bold and it and gone and code");
+        let line = "a **bold** and *it* and ~~gone~~ and `code` and ***both***";
+        assert!(face_of(line, P, "bold").has(Face::BOLD));
+        assert!(face_of(line, P, "it").has(Face::ITALIC));
+        assert!(face_of(line, P, "gone").has(Face::STRIKE));
+        assert!(face_of(line, P, "code").has(Face::CODE));
+        let both = face_of(line, P, "both");
+        assert!(both.has(Face::BOLD) && both.has(Face::ITALIC));
+        assert_eq!(face_of(line, P, "and"), Face::plain());
+        assert_eq!(rendered("__bold__ _it_ snake_case_word 2*3*4", P), "bold it snake_case_word 234");
+    }
+
+    #[test]
+    fn unbalanced_or_escaped_markers_stay_text() {
+        assert_eq!(rendered("a * b ** c", P), "a * b ** c");
+        assert_eq!(rendered(r"\*not it\* and \\ and a\b", P), r"*not it* and \ and a\b");
+        assert_eq!(rendered("`**code**` stays", P), "**code** stays");
+        assert_eq!(rendered("``a ` b``", P), "a ` b");
+    }
+
+    #[test]
+    fn links_show_their_text() {
+        assert_eq!(rendered("see [the docs](https://x.y/z) now", P), "see the docs now");
+        assert_eq!(rendered("[[Target]] and [[Target|shown]] and [[a_b_c]]", P), "Target and shown and a_b_c");
+        assert_eq!(rendered("<https://x.y> [**b**](u)", P), "https://x.y b");
+        assert!(face_of("see [the docs](https://x.y/z)", P, "docs").has(Face::LINK));
+        assert!(face_of("[[Target|shown]]", P, "shown").has(Face::LINK));
+        // An image and an unresolved reference keep their source.
+        assert_eq!(rendered("![alt](pic.png) [ref] [a][b]", P), "![alt](pic.png) [ref] [a][b]");
+    }
+
+    #[test]
+    fn highlight_and_comment_are_ravens_own() {
+        assert_eq!(rendered("a ==marked== b %%hidden%% c", P), "a marked b  c");
+        assert!(face_of("a ==marked== b", P, "marked").has(Face::HIGHLIGHT));
+        assert_eq!(rendered("==a=b== ==**both**== =x= ====", P), "a=b both =x= ====");
+        assert_eq!(rendered("`==code==` and `%%code%%`", P), "==code== and %%code%%");
+        // An unclosed comment runs to the end of the line; one already open ends at the first `%%`.
+        assert_eq!(rendered("keep %%dropped", P), "keep ");
+        let open: String = {
+            let text = "still hidden %% shown";
+            let chars: Vec<char> = text.chars().collect();
+            spans(text, P, 0, true)
+                .iter()
+                .filter(|span| span.role == Role::Text)
+                .map(|span| chars[span.start as usize..span.end as usize].iter().collect::<String>())
+                .collect()
+        };
+        assert_eq!(open, " shown");
+    }
+
+    #[test]
+    fn block_prefixes_become_glyphs_or_hide() {
+        assert_eq!(rendered("## Title with *it*", LineKind::Heading(2)), "Title with it");
+        assert_eq!(face_of("## Title", LineKind::Heading(2), "Title").heading, 2);
+        let item = LineKind::ListItem { indent: 0, ordered: false };
+        assert_eq!(rendered("- item", item), "• item");
+        assert_eq!(rendered("    * item", LineKind::ListItem { indent: 4, ordered: false }), "    • item");
+        assert_eq!(rendered("12. item", LineKind::ListItem { indent: 0, ordered: true }), "12. item");
+        assert_eq!(rendered("- [ ] todo", LineKind::Task { indent: 0, checked: false }), "• ☐ todo");
+        assert_eq!(rendered("- [x] done", LineKind::Task { indent: 0, checked: true }), "• ☑ done");
+        assert!(face_of("- [x] done", LineKind::Task { indent: 0, checked: true }, "done").has(Face::DONE));
+        assert_eq!(rendered("> quoted **text**", LineKind::Quote), "▎ quoted text");
+        assert_eq!(rendered("> > nested", LineKind::Quote), "▎ ▎ nested");
+        assert_eq!(rendered("---", LineKind::Rule), "─");
+        assert_eq!(rendered("```rust", LineKind::FenceOpen), "");
+        assert_eq!(rendered("# not *parsed*", LineKind::FenceBody), "# not *parsed*");
+    }
+
+    #[test]
+    fn bullets_are_hollow_at_every_second_depth() {
+        let item = LineKind::ListItem { indent: 0, ordered: false };
+        let glyph = |depth| spans("- x", item, depth, false)[0].role;
+        assert_eq!(glyph(1), Role::Glyph(Glyph::Bullet { hollow: false }));
+        assert_eq!(glyph(2), Role::Glyph(Glyph::Bullet { hollow: true }));
+        assert_eq!(glyph(3), Role::Glyph(Glyph::Bullet { hollow: false }));
+        assert_eq!(glyph(4), Role::Glyph(Glyph::Bullet { hollow: true }));
+    }
+
+    #[test]
+    fn spans_cover_the_line_exactly_once_whatever_it_holds() {
+        let lines = [
+            "plain",
+            "日本語 **太字** と `コード` と [[リンク|別名]]",
+            "    indented *text* is not a code block",
+            "# heading ==with== %%all%% **of** it",
+            "- [x] task with [link](u) and \\* escape",
+            "> quote with ~~strike~~ and $x^2$ math",
+            "| a | **b** |",
+            "e\u{301} *x* 👍🏽 **y**",
+            "***",
+            "*",
+            "[",
+            "%%",
+            "====",
+        ];
+        let kinds = [
+            P,
+            LineKind::Heading(1),
+            LineKind::ListItem { indent: 0, ordered: false },
+            LineKind::Task { indent: 0, checked: true },
+            LineKind::Quote,
+            LineKind::TableRow,
+            LineKind::FenceOpen,
+            LineKind::Rule,
+        ];
+        for line in lines {
+            for kind in kinds {
+                for in_comment in [false, true] {
+                    let found = spans(line, kind, 2, in_comment);
+                    let mut at = 0;
+                    for span in &found {
+                        assert_eq!(span.start, at, "{line:?} as {kind:?}");
+                        assert!(span.end > span.start, "{line:?} as {kind:?}");
+                        at = span.end;
+                    }
+                    assert_eq!(at as usize, line.chars().count(), "{line:?} as {kind:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn quote_prefix_and_checkbox_range() {
+        assert_eq!(quote_prefix_len("> text"), 2);
+        assert_eq!(quote_prefix_len(">text"), 1);
+        assert_eq!(quote_prefix_len("> > deep"), 4);
+        assert_eq!(quote_prefix_len(">"), 0);
+        assert_eq!(quote_prefix_len("plain"), 0);
+        assert_eq!(checkbox_range("- [ ] a"), Some((2, 5)));
+        assert_eq!(checkbox_range("  1. [x]"), Some((5, 8)));
+        assert_eq!(checkbox_range("- [ ]a"), None);
+        assert_eq!(checkbox_range("[ ] a"), None);
+    }
+
+    #[test]
+    fn the_hanging_indent_prefix_is_the_typescripts() {
+        for (line, len) in [
+            ("- item", 2),
+            ("  - nested", 4),
+            ("  - [ ] task", 8),
+            ("1. ordered", 3),
+            ("12) x", 4),
+            ("- ", 0),
+            ("-", 0),
+            ("plain", 0),
+            ("- [ ]", 2),
+            ("- [x]  done", 7),
+            ("\t* tab", 3),
+            ("-  two spaces", 3),
+            ("1234567890. x", 0),
+        ] {
+            assert_eq!(list_prefix_len(line), len, "{line:?}");
+        }
+    }
+}

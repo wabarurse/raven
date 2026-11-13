@@ -1,9 +1,12 @@
-use super::scan::{Fence, scan_line};
+use super::scan::{Carry, scan_line};
 use super::*;
 use crate::text;
 
+/// An editor in source mode, which is what these tests are about; live preview and reading have
+/// their own in `tests_live.rs`.
 fn editor(text: &str, width: u16, height: u16) -> Editor {
     let mut editor = Editor::new(text);
+    editor.set_mode(Mode::Source);
     editor.set_viewport(width, height);
     editor
 }
@@ -35,14 +38,15 @@ fn caret(editor: &Editor) -> usize {
 fn assert_consistent(editor: &Editor) {
     let content = editor.text();
     assert_eq!(editor.lines.len(), editor.rope.len_lines());
-    assert_eq!(editor.wraps.len(), editor.lines.len());
+    assert_eq!(editor.layouts.len(), editor.lines.len());
+    assert_eq!(editor.code.len(), editor.lines.len());
     assert_eq!(editor.word_count(), text::word_count(&content));
     assert_eq!(editor.utf16_len(), text::utf16_len(&content));
-    let mut fence = Fence::NONE;
+    let mut carry = Carry::default();
     for (index, line) in content.split('\n').enumerate() {
-        let record = scan_line(line, fence);
+        let record = scan_line(line, carry);
         assert_eq!(editor.lines[index], record, "line {index}: {line:?}");
-        fence = record.fence_after;
+        carry = record.carry;
     }
     assert!(editor.selection().to() <= editor.len_chars());
 }
@@ -332,8 +336,9 @@ fn the_view_paints_selection_cells_and_a_selected_line_break() {
     let mut e = editor("abc\n\ndef", 20, 5);
     e.set_selection(Selection { anchor: 1, head: 6 });
     let view = e.view();
-    let cells: Vec<_> = view.rows.iter().map(|row| (row.text.as_str(), row.selected)).collect();
-    assert_eq!(cells, [("abc", Some((1, 4))), ("", Some((0, 1))), ("def", Some((0, 1)))]);
+    let cells: Vec<_> = view.rows.iter().map(|row| (row.text(), row.selected)).collect();
+    let expected = [("abc", Some((1, 4))), ("", Some((0, 1))), ("def", Some((0, 1)))];
+    assert_eq!(cells, expected.map(|(text, selected)| (text.to_owned(), selected)));
     assert_eq!(view.cursor, Some((1, 2)));
     // Wrapped rows: the selection runs across the soft break without an extra cell.
     let mut e = editor("aaaa bbbb cccc", 9, 5); // rows "aaaa " / "bbbb " / "cccc"
@@ -346,29 +351,29 @@ fn the_view_paints_selection_cells_and_a_selected_line_break() {
 fn the_viewport_follows_the_caret_and_the_wheel_leaves_it_alone() {
     let doc: String = (0..100).map(|i| format!("line {i}\n")).collect();
     let mut e = editor(&doc, 20, 10);
-    assert_eq!(e.view().rows[0].text, "line 0");
+    assert_eq!(e.view().rows[0].text(), "line 0");
     for _ in 0..25 {
         mv(&mut e, Motion::Down);
     }
     let view = e.view();
-    assert_eq!(view.rows[9].text, "line 25");
+    assert_eq!(view.rows[9].text(), "line 25");
     assert_eq!(view.cursor, Some((0, 9)));
     e.apply(Action::Scroll(30), 0);
     let view = e.view();
-    assert_eq!(view.rows[0].text, "line 46");
+    assert_eq!(view.rows[0].text(), "line 46");
     assert_eq!(view.cursor, None);
     assert_eq!(caret(&e), doc.find("line 25").unwrap());
     // Typing brings the caret back into view.
     e.apply(Action::Insert('!'), 0);
-    assert_eq!(e.view().rows[0].text, "!line 25");
+    assert_eq!(e.view().rows[0].text(), "!line 25");
     // The wheel stops at the last full screen (the document ends with an empty line).
     e.apply(Action::Scroll(1000), 0);
     let view = e.view();
     assert_eq!(view.rows.len(), 10);
-    assert_eq!(view.rows[8].text, "line 99");
-    assert_eq!(view.rows[9].text, "");
+    assert_eq!(view.rows[8].text(), "line 99");
+    assert_eq!(view.rows[9].text(), "");
     e.apply(Action::Scroll(-1000), 0);
-    assert_eq!(e.view().rows[0].text, "line 0");
+    assert_eq!(e.view().rows[0].text(), "line 0");
     mv(&mut e, Motion::PageDown);
     assert_eq!(e.view().cursor.map(|(_, y)| y), Some(9));
     mv(&mut e, Motion::DocEnd);
@@ -402,11 +407,11 @@ fn dragging_selects_and_scrolls_at_the_edges() {
     e.apply(Action::Drag { x: 3, y: 3 }, 0);
     assert_eq!(e.selected_text().as_deref(), Some("ow 1\nrow 2\nrow"));
     e.apply(Action::Drag { x: 3, y: 5 }, 0); // below the viewport: scroll one row
-    assert_eq!(e.view().rows[0].text, "row 1");
+    assert_eq!(e.view().rows[0].text(), "row 1");
     assert_eq!(e.selected_text().as_deref(), Some("ow 1\nrow 2\nrow 3\nrow 4\nrow"));
     e.apply(Action::Drag { x: 0, y: -1 }, 0);
     e.apply(Action::Drag { x: 0, y: -1 }, 0);
-    assert_eq!(e.view().rows[0].text, "row 0");
+    assert_eq!(e.view().rows[0].text(), "row 0");
     assert_eq!(e.selection(), Selection { anchor: 7, head: 0 });
 }
 
@@ -431,7 +436,7 @@ fn resizing_rewraps_and_keeps_the_caret_in_view() {
     let view = e.view();
     assert_eq!(view.rows.len(), 4);
     assert!(view.cursor.is_some());
-    assert!(view.rows.iter().all(|row| row.text.chars().count() <= 21));
+    assert!(view.rows.iter().all(|row| row.text().chars().count() <= 21));
     e.set_viewport(200, 60);
     assert_eq!(e.view().rows.len(), 5);
 }

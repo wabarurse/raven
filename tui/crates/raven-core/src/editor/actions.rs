@@ -1,11 +1,12 @@
 //! What each [`Action`] does. The behaviours follow the desktop editor: CodeMirror's default
-//! commands, `closeBrackets`, and `listIndentExtension.ts` for Tab and Shift-Tab.
+//! commands, `closeBrackets`, `listIndentExtension.ts` for Tab and Shift-Tab, and the markdown
+//! and formatting commands in `markup.rs` and `format.rs`.
 
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::history::EditKind;
 use super::scan::is_list_line;
-use super::{Action, Editor, INDENT_UNIT, Motion, Outcome, Selection, normalize_newlines};
+use super::{Action, Editor, INDENT_UNIT, Mode, Motion, Outcome, Selection, inline, normalize_newlines};
 
 /// `closeBrackets` defaults: these open a pair…
 fn closer_for(open: char) -> Option<char> {
@@ -40,12 +41,34 @@ fn categorize(c: char) -> Category {
     }
 }
 
+impl Action {
+    /// Whether the action changes the document (and so does nothing while a note is being read).
+    fn edits(&self) -> bool {
+        !matches!(
+            self,
+            Action::Move(..)
+                | Action::SelectAll
+                | Action::Copy
+                | Action::Click { .. }
+                | Action::Drag { .. }
+                | Action::Scroll(_)
+        )
+    }
+}
+
 impl Editor {
     /// Run one action. `now_ms` is any monotonic clock; it only groups undo steps.
     pub fn apply(&mut self, action: Action, now_ms: u64) -> Outcome {
         let revision = self.revision;
         let mut clipboard = None;
         let mut keep_view = false;
+        let reading = self.mode == Mode::Reading;
+        if reading && action.edits() {
+            return Outcome::default();
+        }
+        // Whether the closing fence may be added behind a freshly typed ``` (`maybeAutoCloseFence`
+        // runs after every change the user makes, not after undo and redo).
+        let may_close_fence = !matches!(action, Action::Undo | Action::Redo | Action::Click { .. });
         match action {
             Action::Insert(c) => self.insert_char(c, now_ms),
             Action::Paste(text) => {
@@ -56,15 +79,14 @@ impl Editor {
             }
             Action::Newline => {
                 self.pending_closers.clear();
-                let line = self.rope.char_to_line(self.sel.from());
-                let before_caret = self.sel.from() - self.line_start(line);
-                let indent: String = self
-                    .line_text(line)
-                    .chars()
-                    .take(before_caret)
-                    .take_while(|c| matches!(c, ' ' | '\t'))
-                    .collect();
-                self.replace_selection(&format!("\n{indent}"), EditKind::Other, now_ms);
+                if !self.newline_continue_markup(now_ms) {
+                    self.newline_and_indent(now_ms);
+                }
+            }
+            Action::Format(format) => self.format(format, now_ms),
+            Action::ToggleTask => self.toggle_task(now_ms),
+            Action::ExitCodeBlock => {
+                self.exit_code_block(now_ms);
             }
             Action::Backspace => self.backspace(now_ms),
             Action::Delete => {
@@ -96,6 +118,20 @@ impl Editor {
             }
             Action::Indent => self.indent(now_ms),
             Action::Outdent => self.outdent(now_ms),
+            // A note being read has no caret: the motion keys scroll it, Shift still selects.
+            Action::Move(motion, false) if reading => {
+                let page = i32::from(self.height.max(2)) - 1;
+                match motion {
+                    Motion::Up => self.scroll_by(-1),
+                    Motion::Down => self.scroll_by(1),
+                    Motion::PageUp => self.scroll_by(-page),
+                    Motion::PageDown => self.scroll_by(page),
+                    Motion::DocStart => self.scroll_by(i32::MIN + 1),
+                    Motion::DocEnd => self.scroll_by(i32::MAX),
+                    _ => {}
+                }
+                keep_view = true;
+            }
             Action::Move(motion, extend) => self.move_caret(motion, extend),
             Action::SelectAll => {
                 self.sel = Selection { anchor: 0, head: self.rope.len_chars() };
@@ -131,7 +167,18 @@ impl Editor {
                 }
             }
             Action::Click { x, y, count, extend } => {
-                let (at, sticks) = self.offset_at_cell(x, i32::from(y));
+                let hit = self.hit_at_cell(x, i32::from(y));
+                if let Some((checked, from, to)) = hit.checkbox
+                    && count == 1
+                    && !extend
+                {
+                    // A click on a task box flips it and leaves the caret where it was (E5).
+                    self.flip_checkbox(checked, from, to, now_ms);
+                    self.refresh_find();
+                    return Outcome { changed: true, clipboard: None };
+                }
+                let (at, sticks) = (hit.offset, hit.sticks);
+                keep_view = reading;
                 self.sel = match count {
                     1 if extend => Selection { anchor: self.sel.anchor, head: at },
                     1 => Selection::caret(at),
@@ -155,9 +202,9 @@ impl Editor {
                 } else if y >= i32::from(self.height) {
                     self.scroll_by(1);
                 }
-                let (at, sticks) = self.offset_at_cell(x, y.clamp(0, i32::from(self.height) - 1));
-                self.sel.head = at;
-                self.stick_end = sticks;
+                let hit = self.hit_at_cell(x, y.clamp(0, i32::from(self.height) - 1));
+                self.sel.head = hit.offset;
+                self.stick_end = hit.sticks;
                 self.after_motion(false);
                 keep_view = true;
             }
@@ -166,10 +213,39 @@ impl Editor {
                 keep_view = true;
             }
         }
+        if self.revision != revision && may_close_fence {
+            self.auto_close_fence(now_ms);
+        }
         if !keep_view {
             self.ensure_caret_visible();
         }
+        self.refresh_find();
         Outcome { changed: self.revision != revision, clipboard }
+    }
+
+    /// `insertNewlineAndIndent` outside any markup: the new line keeps the indentation of the
+    /// one it was split from, and a line that held nothing but indentation gives it up.
+    fn newline_and_indent(&mut self, now: u64) {
+        let (from, to) = (self.sel.from(), self.sel.to());
+        let line = self.rope.char_to_line(from);
+        let start = self.line_start(line);
+        let chars: Vec<char> = self.line_text(line).chars().collect();
+        let col = from - start;
+        let indent: String = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).collect();
+        let mut delete_from = from;
+        if col > 0 && col < 100 && chars[..col].iter().all(|c| c.is_whitespace()) {
+            delete_from = start;
+        }
+        let mut delete_to = to;
+        if self.rope.char_to_line(to) == line {
+            let end = start + chars.len();
+            while delete_to < end && chars[delete_to - start].is_whitespace() {
+                delete_to += 1;
+            }
+        }
+        let insert = format!("\n{indent}");
+        let after = Selection::caret(delete_from + insert.chars().count());
+        self.edit(vec![(delete_from, delete_to - delete_from, insert)], after, EditKind::Other, now);
     }
 
     // --- typing ----------------------------------------------------------------------------
@@ -220,6 +296,9 @@ impl Editor {
         }
         let head = self.sel.head;
         if head == 0 {
+            return;
+        }
+        if self.delete_markup_backward(now) {
             return;
         }
         let prev = self.char_at(head - 1);
@@ -329,8 +408,29 @@ impl Editor {
 
     // --- motion ----------------------------------------------------------------------------
 
+    /// A position inside a task box moves out of it, the way it was heading: in live preview
+    /// the box is one step for the caret (`atomicRanges` on the desktop).
+    fn skip_box(&self, pos: usize, forward: bool) -> usize {
+        if self.mode != Mode::Live {
+            return pos;
+        }
+        let line = self.rope.char_to_line(pos);
+        if !matches!(self.lines[line].kind, super::LineKind::Task { .. }) {
+            return pos;
+        }
+        let start = self.line_start(line);
+        match inline::checkbox_range(&self.line_text(line)) {
+            Some((from, to)) if pos > start + from && pos < start + to => start + if forward { to } else { from },
+            _ => pos,
+        }
+    }
+
     /// One grapheme cluster forward or back; a line break is one step.
     fn step(&self, pos: usize, forward: bool) -> usize {
+        self.skip_box(self.step_grapheme(pos, forward), forward)
+    }
+
+    fn step_grapheme(&self, pos: usize, forward: bool) -> usize {
         let line = self.rope.char_to_line(pos);
         let start = self.line_start(line);
         let col = pos - start;
@@ -384,7 +484,7 @@ impl Editor {
             }
             if forward { col += 1 } else { col -= 1 }
         }
-        start + col
+        self.skip_box(start + col, forward)
     }
 
     /// The run of same-category characters around `pos` (double click).
@@ -402,6 +502,25 @@ impl Editor {
         Selection { anchor: start + from, head: start + to }
     }
 
+    /// Home, as `cursorLineBoundaryBackward`: the start of the visual row, then the start of the
+    /// line — where it first stops behind the indentation.
+    fn line_boundary_backward(&mut self, head: usize) -> usize {
+        let (at, _) = self.locate(head, self.stick_end);
+        let line_from = self.line_start(at.line);
+        let layout = self.layout(at.line);
+        let mut target = line_from + if at.row == 0 { 0 } else { layout.rows[at.row].start as usize };
+        if target == head {
+            target = line_from;
+        }
+        if target == line_from {
+            let indent = self.line_text(at.line).chars().take_while(|c| c.is_whitespace()).count();
+            if indent > 0 && head != line_from + indent {
+                target = line_from + indent;
+            }
+        }
+        target
+    }
+
     fn move_caret(&mut self, motion: Motion, extend: bool) {
         let sel = self.sel;
         let vertical = matches!(motion, Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown);
@@ -416,10 +535,7 @@ impl Editor {
             Motion::WordRight => self.word_step(sel.head, true),
             Motion::DocStart => 0,
             Motion::DocEnd => self.rope.len_chars(),
-            Motion::LineStart => {
-                let (at, _) = self.locate(sel.head, self.stick_end);
-                self.offset_in_row(at, 0).0
-            }
+            Motion::LineStart => self.line_boundary_backward(sel.head),
             Motion::LineEnd => {
                 let (at, _) = self.locate(sel.head, self.stick_end);
                 let (offset, at_wrap) = self.offset_in_row(at, usize::MAX);
@@ -436,7 +552,7 @@ impl Editor {
                     Motion::PageUp => -page,
                     _ => page,
                 };
-                let target = self.row_offset(at, rows);
+                let target = self.caret_row_offset(at, rows);
                 if target == at {
                     // Already on the first or last row: go to the very start or end.
                     if rows < 0 { 0 } else { self.rope.len_chars() }

@@ -1,8 +1,9 @@
 //! The block scanner: one small record per line (plan §4, design 2).
 //!
-//! A record is the line's kind plus the fence state after it, so an edit only has to rescan from
-//! the changed line until a record comes out equal to the cached one. Source mode uses the kind to
-//! colour a line; live preview (P4) builds its rendering on the same records.
+//! A record is the line's kind plus what the line hands to the next one (the open fence, the
+//! lists it sits in, an open `%%` comment), so an edit only has to rescan from the changed line
+//! until a record comes out equal to the cached one. Live preview builds its rendering on these
+//! records; nothing else in the editor looks further than one line.
 
 use crate::text::is_js_space;
 
@@ -50,11 +51,60 @@ impl Fence {
     }
 }
 
+/// Lists nest this deep before the scanner stops telling the levels apart.
+const MAX_LISTS: usize = 12;
+
+/// The list items a line sits inside, outermost first: the column where each item's text starts.
+/// A later line belongs to an item when it is indented at least that far (CommonMark's rule,
+/// which is also how the desktop's syntax tree nests them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ListStack {
+    cols: [u8; MAX_LISTS],
+    len: u8,
+}
+
+impl ListStack {
+    pub fn depth(self) -> usize {
+        usize::from(self.len)
+    }
+
+    /// Closes every item whose text starts right of `indent`.
+    fn close_to(&mut self, indent: usize) {
+        while self.len > 0 && indent < usize::from(self.cols[usize::from(self.len) - 1]) {
+            self.len -= 1;
+        }
+    }
+
+    fn open(&mut self, content_col: usize) {
+        let col = content_col.min(255) as u8;
+        if usize::from(self.len) == MAX_LISTS {
+            self.cols[MAX_LISTS - 1] = col;
+        } else {
+            self.cols[usize::from(self.len)] = col;
+            self.len += 1;
+        }
+    }
+}
+
+/// What a line hands to the one after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Carry {
+    pub fence: Fence,
+    pub lists: ListStack,
+    /// A `%%` comment is still open at the line break.
+    pub comment: bool,
+    /// The line was blank, so a paragraph after it starts afresh instead of continuing an item.
+    pub blank: bool,
+}
+
 /// The cached scan of one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct LineRecord {
     pub kind: LineKind,
-    pub fence_after: Fence,
+    /// The state after this line.
+    pub carry: Carry,
+    /// For a list item: how many lists it sits in (1 for a top-level item). 0 otherwise.
+    pub depth: u8,
     /// Whitespace-separated words on the line; the status bar's count is their sum.
     pub words: u32,
 }
@@ -134,47 +184,70 @@ fn is_embed(rest: &str) -> bool {
     false
 }
 
-/// Scan one line (without its line break) given the fence state before it.
-pub fn scan_line(text: &str, fence_before: Fence) -> LineRecord {
+/// The column an item's text starts at, given the marker's indent and the text from the marker on.
+fn content_col(indent: usize, rest: &str) -> usize {
+    let marker = rest.bytes().take_while(|b| !matches!(b, b' ' | b'\t')).count();
+    let spaces = rest[marker..].bytes().take_while(|&b| b == b' ').count();
+    let blank = rest[marker..].trim().is_empty();
+    // One to four spaces belong to the marker; more (or none, on an empty item) count as one.
+    indent + marker + if blank || !(1..=4).contains(&spaces) { 1 } else { spaces }
+}
+
+/// Scan one line (without its line break) given what the line before handed down.
+pub fn scan_line(text: &str, before: Carry) -> LineRecord {
     let words = count_words(text);
     let (indent, rest) = split_indent(text);
-    if fence_before.is_open() {
+    let record = |kind, carry| LineRecord { kind, carry, depth: 0, words };
+    if before.fence.is_open() {
         let closes = indent <= 3
             && fence_run(rest).is_some_and(|(marker, len)| {
-                marker == fence_before.marker
-                    && len >= fence_before.len as usize
+                marker == before.fence.marker
+                    && len >= before.fence.len as usize
                     && rest[len..].trim().is_empty()
             });
+        let carry = Carry { blank: false, ..before };
         return if closes {
-            LineRecord { kind: LineKind::FenceClose, fence_after: Fence::NONE, words }
+            record(LineKind::FenceClose, Carry { fence: Fence::NONE, ..carry })
         } else {
-            LineRecord { kind: LineKind::FenceBody, fence_after: fence_before, words }
+            record(LineKind::FenceBody, carry)
         };
     }
-    let plain = |kind| LineRecord { kind, fence_after: Fence::NONE, words };
     if rest.is_empty() {
-        return plain(LineKind::Blank);
+        return record(LineKind::Blank, Carry { blank: true, ..before });
     }
+    // An odd number of `%%` on the line opens a comment or closes the open one.
+    let comment = before.comment ^ (text.matches("%%").count() % 2 == 1);
+    let mut lists = before.lists;
+    let carry = |lists| Carry { fence: Fence::NONE, lists, comment, blank: false };
     if indent <= 3
         && let Some((marker, len)) = fence_run(rest)
         && (marker != b'`' || !rest[len..].contains('`'))
     {
-        let fence_after = Fence { marker, len: len.min(255) as u8 };
-        return LineRecord { kind: LineKind::FenceOpen, fence_after, words };
+        lists.close_to(indent);
+        let fence = Fence { marker, len: len.min(255) as u8 };
+        return record(LineKind::FenceOpen, Carry { fence, comment: before.comment, ..carry(lists) });
     }
     if indent <= 3 {
         let hashes = rest.bytes().take_while(|&b| b == b'#').count();
-        if (1..=6).contains(&hashes) && matches!(rest.as_bytes().get(hashes), None | Some(b' ' | b'\t')) {
-            return plain(LineKind::Heading(hashes as u8));
-        }
-        if is_rule(rest) {
-            return plain(LineKind::Rule);
-        }
-        if rest.starts_with('>') {
-            return plain(LineKind::Quote);
+        let kind = if (1..=6).contains(&hashes) && matches!(rest.as_bytes().get(hashes), None | Some(b' ' | b'\t'))
+        {
+            Some(LineKind::Heading(hashes as u8))
+        } else if is_rule(rest) {
+            Some(LineKind::Rule)
+        } else if rest.starts_with('>') {
+            Some(LineKind::Quote)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            lists.close_to(indent);
+            return record(kind, carry(lists));
         }
     }
     if let Some((ordered, body)) = after_list_marker(rest) {
+        lists.close_to(indent);
+        lists.open(content_col(indent, rest));
+        let depth = lists.depth() as u8;
         let indent = indent.min(255) as u8;
         let bytes = body.as_bytes();
         let boxed = bytes.len() >= 3
@@ -182,19 +255,26 @@ pub fn scan_line(text: &str, fence_before: Fence) -> LineRecord {
             && bytes[2] == b']'
             && matches!(bytes[1], b' ' | b'x' | b'X')
             && matches!(bytes.get(3), None | Some(b' ' | b'\t'));
-        return plain(if boxed {
+        let kind = if boxed {
             LineKind::Task { indent, checked: bytes[1] != b' ' }
         } else {
             LineKind::ListItem { indent, ordered }
-        });
+        };
+        return LineRecord { kind, carry: carry(lists), depth, words };
     }
-    if is_embed(rest) {
-        return plain(LineKind::Embed);
+    // Text right after an item's own text continues it wherever it starts (a lazy continuation);
+    // after a blank line it has to be indented under the item to stay inside.
+    if before.blank {
+        lists.close_to(indent);
     }
-    if rest.starts_with('|') {
-        return plain(LineKind::TableRow);
-    }
-    plain(LineKind::Paragraph)
+    let kind = if is_embed(rest) {
+        LineKind::Embed
+    } else if rest.starts_with('|') {
+        LineKind::TableRow
+    } else {
+        LineKind::Paragraph
+    };
+    record(kind, carry(lists))
 }
 
 /// `LIST_LINE` of `shared/notesEngine/src/listIndentExtension.ts`: a list marker followed by
@@ -207,15 +287,19 @@ pub fn is_list_line(text: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn kinds(doc: &str) -> Vec<LineKind> {
-        let mut fence = Fence::NONE;
+    fn records(doc: &str) -> Vec<LineRecord> {
+        let mut carry = Carry::default();
         doc.split('\n')
             .map(|line| {
-                let record = scan_line(line, fence);
-                fence = record.fence_after;
-                record.kind
+                let record = scan_line(line, carry);
+                carry = record.carry;
+                record
             })
             .collect()
+    }
+
+    fn kinds(doc: &str) -> Vec<LineKind> {
+        records(doc).into_iter().map(|record| record.kind).collect()
     }
 
     #[test]
@@ -265,9 +349,33 @@ mod tests {
 
     #[test]
     fn counts_words_per_line() {
-        assert_eq!(scan_line("- [ ] buy  milk", Fence::NONE).words, 5);
-        assert_eq!(scan_line("", Fence::NONE).words, 0);
-        assert_eq!(scan_line("```", Fence { marker: b'`', len: 3 }).words, 1);
+        assert_eq!(scan_line("- [ ] buy  milk", Carry::default()).words, 5);
+        assert_eq!(scan_line("", Carry::default()).words, 0);
+        let in_fence = Carry { fence: Fence { marker: b'`', len: 3 }, ..Carry::default() };
+        assert_eq!(scan_line("```", in_fence).words, 1);
+    }
+
+    #[test]
+    fn list_depth_follows_the_item_text_column_not_the_indent_width() {
+        let depths = |doc: &str| records(doc).into_iter().map(|record| record.depth).collect::<Vec<_>>();
+        // Four-space and two-space nests count the same; a sibling returns to its own level.
+        assert_eq!(depths("- a\n    - b\n        - c\n    - d\n- e"), [1, 2, 3, 2, 1]);
+        assert_eq!(depths("- a\n  - b\n    - c\n- d"), [1, 2, 3, 1]);
+        // A numbered list nests a bulleted one, and one space of indent is still a sibling.
+        assert_eq!(depths("1. a\n   - b\n2. c\n - d"), [1, 2, 1, 1]);
+        // A blank line keeps the list open; text at the margin after it closes it.
+        assert_eq!(depths("- a\n\n  - b\n\ntext\n  - c"), [1, 0, 2, 0, 0, 1]);
+        // Text straight after an item continues it, so the next nested item is still nested.
+        assert_eq!(depths("- a\nlazy\n  - b"), [1, 0, 2]);
+        assert_eq!(depths("- a\n# heading\n  - b"), [1, 0, 1]);
+    }
+
+    #[test]
+    fn a_comment_stays_open_across_lines_until_it_is_closed() {
+        let open = |doc: &str| records(doc).into_iter().map(|record| record.carry.comment).collect::<Vec<_>>();
+        assert_eq!(open("a %%b%% c\n%% start\nmiddle\nend %% x\ny"), [false, true, true, false, false]);
+        // Inside a code fence `%%` is code.
+        assert_eq!(open("```\n%%\n```\nx"), [false, false, false, false]);
     }
 
     #[test]
