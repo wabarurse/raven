@@ -34,6 +34,8 @@ pub const TOKEN_SAVED: &str = "api token saved — it is sent with every sync fr
 pub const TOKEN_CLEARED: &str = "api token cleared — syncs are sent without one.";
 const SERVER_PLACEHOLDER: &str = "https://api.example.com";
 const TOKEN_PLACEHOLDER: &str = "no token";
+/// What the token field reads when the environment supplies the token (it is never shown).
+const TOKEN_FROM_ENV: &str = "set by RAVEN_API_TOKEN";
 /// A field is at most this wide.
 const FIELD_CELLS: u16 = 60;
 /// Rows above the section list: the pane's title and a blank line.
@@ -526,6 +528,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 let cells = field_cells(body);
                 let inner = usize::from(cells.saturating_sub(2));
                 let (shown, placeholder) = match item {
+                    Item::Token if app.sync.token_from_env => (String::new(), TOKEN_FROM_ENV),
                     Item::Token => ("•".repeat(app.settings.token_chars()), TOKEN_PLACEHOLDER),
                     _ => (app.settings.server.clone(), SERVER_PLACEHOLDER),
                 };
