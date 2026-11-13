@@ -61,7 +61,7 @@ pub struct App {
     /// The quick switcher's notes for the last query asked ([`App::ask_quick_switch`]), as
     /// positions in the answer's index.
     pub quick_switch: Asked<Vec<usize>>,
-    /// Backlinks of the open note; `None` until phase 6 (K9) fills it from `index.backlinks(id)`.
+    /// Backlinks of the open note (K9), from `index.backlinks(id)`; `None` while no note is open.
     pub backlinks: Option<usize>,
     pub focus: ScreenId,
     /// A message for the status bar (a failed save).
@@ -314,6 +314,7 @@ impl App {
                         commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
                         self.orphan = closed;
                     }
+                    self.backlinks = None;
                     if self.focus == NOTE || self.focus == screens::FIND {
                         self.focus = EXPLORER;
                     }
@@ -345,10 +346,12 @@ impl App {
     }
 
     fn on_index(&mut self, event: IndexEvent) -> Vec<Command> {
+        let mut shown = false;
         match event {
             IndexEvent::Indexed { generation, index, .. } => {
                 if generation == self.index_generation {
                     self.index = index;
+                    shown = self.index_changed();
                 }
             }
             IndexEvent::Found { generation, index, hits } => {
@@ -359,11 +362,22 @@ impl App {
             }
         }
         // A frame is owed only when something on screen reads the answer: the quick switcher
-        // does. (The backlink count, K9, asks for its frame here too once phase 6 draws it.)
-        if !shell::palette::index_answered(self) {
+        // does, and so does an open note (K9, the backlink count).
+        let answered = shell::palette::index_answered(self);
+        if !answered && !shown {
             self.nothing_changed();
         }
         Vec::new()
+    }
+
+    /// The index or the open note changed: what the note pane reads from the index follows
+    /// (K9, the status bar's backlink count). Says whether anything on screen reads it.
+    fn index_changed(&mut self) -> bool {
+        let backlinks = self.note.as_ref().map(|open| self.index.backlinks(&open.id));
+        let changed = backlinks != self.backlinks;
+        self.backlinks = backlinks;
+        crate::screens::note::index_changed(self);
+        changed
     }
 
     // --- the open note -----------------------------------------------------------------------
@@ -399,6 +413,7 @@ impl App {
         self.set_focus(NOTE);
         self.sync_viewport();
         shell::after_show(self);
+        self.index_changed();
     }
 
     /// Applies an edit or motion to the open note.

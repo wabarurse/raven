@@ -365,6 +365,9 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     app.edit(action)
 }
 
+/// The knowledge index or the open note changed (called by `App`).
+pub fn index_changed(_app: &mut App) {}
+
 /// Typed text is one character; anything longer came from a paste.
 fn text(app: &mut App, text: &str) -> Vec<Command> {
     let mut chars = text.chars();

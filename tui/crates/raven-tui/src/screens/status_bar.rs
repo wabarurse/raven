@@ -29,8 +29,7 @@ const GAP: &str = "   ";
 pub fn fields(app: &App) -> Vec<String> {
     let Some(open) = &app.note else { return Vec::new() };
     let mut fields = Vec::with_capacity(4);
-    // Backlinks come from the knowledge index (`App::index`); phase 6 (K9) fills the field.
-    // Until then it is left out rather than shown as a zero that may be wrong.
+    // Backlinks come from the knowledge index (`App::index`, K9).
     if let Some(backlinks) = app.backlinks {
         fields.push(format!("{backlinks} backlinks"));
     }
