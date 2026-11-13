@@ -44,6 +44,14 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
                 Err(error) => failed("could not create a note", &error),
             }
         }
+        StoreRequest::CreateForLink { title, source, revision, from, head } => {
+            match store.create_note(&NoteWrite { title: Some(title), ..NoteWrite::default() }) {
+                Ok(note) => {
+                    vec![StoreEvent::CreatedForLink { note, source, revision, from, head }, snapshot(store)]
+                }
+                Err(_) => vec![StoreEvent::Failed(crate::screens::complete::CREATE_FAILED.to_owned())],
+            }
+        }
         StoreRequest::Rename { id, title } => {
             // `updateNote(id, { title })`: the rename and the links it rewrites are one write.
             match store.update_note(&id, &NoteWrite { title: Some(title), ..NoteWrite::default() }) {

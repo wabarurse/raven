@@ -49,6 +49,9 @@ pub enum Context {
     GraphPane,
     /// The note's title field while it is being edited (E13).
     Title,
+    /// The `[[` completion list while it is open over the editor (K2); the editor's rows apply
+    /// to every key it does not take.
+    Completion,
 }
 
 /// What a key does.
@@ -134,7 +137,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 11] = [
+    const CONTEXTS: [Context; 12] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -146,6 +149,7 @@ mod tests {
         Context::Graph,
         Context::GraphPane,
         Context::Title,
+        Context::Completion,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

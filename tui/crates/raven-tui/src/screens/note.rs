@@ -43,6 +43,8 @@ pub struct Open {
     pub in_flight: Option<(u64, u64)>,
     /// The find bar's text is selected as a whole: the next character typed replaces it.
     pub find_selected: bool,
+    /// The `[[` completion list while it is open (K2).
+    pub completion: Option<super::complete::Popup>,
     last_click: Option<(u64, u16, u16, u8)>,
 }
 
@@ -56,6 +58,7 @@ impl Open {
             dirty_at: None,
             in_flight: None,
             find_selected: false,
+            completion: None,
             last_click: None,
         }
     }
@@ -319,6 +322,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
         if focused && let Some((x, y)) = view.cursor {
             frame.set_cursor_position((text.x + x, text.y + y));
+            super::complete::render(app, frame, text, (text.x + x, text.y + y));
         }
     }
     super::title::render(app, frame, title);
@@ -338,6 +342,15 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
+    if pressed && let Some(commands) = super::complete::click(app, event.column, event.row) {
+        return commands;
+    }
+    if let MouseEventKind::ScrollDown | MouseEventKind::ScrollUp = event.kind
+        && let Some(commands) =
+            super::complete::wheel(app, event.column, event.row, event.kind == MouseEventKind::ScrollDown)
+    {
+        return commands;
+    }
     if pressed && on(toolbar_row) {
         return toolbar::click(app, event.column.saturating_sub(area.x));
     }

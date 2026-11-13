@@ -1,9 +1,24 @@
 //! Commands of phase 6: the inline title (E13), links (K2, K3), folding (E12) and tables (E14).
 
 use super::CommandSpec;
+use crate::screens::complete;
 use crate::screens::title::{self, Key};
 
 pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec { id: "complete.next", title: "completion: next", run: |app| complete::step(app, 1) },
+    CommandSpec { id: "complete.prev", title: "completion: previous", run: |app| complete::step(app, -1) },
+    CommandSpec {
+        id: "complete.page_down",
+        title: "completion: page down",
+        run: |app| complete::page(app, true),
+    },
+    CommandSpec {
+        id: "complete.page_up",
+        title: "completion: page up",
+        run: |app| complete::page(app, false),
+    },
+    CommandSpec { id: "complete.accept", title: "completion: accept", run: complete::accept },
+    CommandSpec { id: "complete.close", title: "completion: close", run: complete::close },
     CommandSpec { id: "note.rename", title: "rename note", run: title::rename },
     CommandSpec { id: "title.commit", title: "leave the title", run: title::commit },
     CommandSpec { id: "title.cancel", title: "keep the old title", run: title::cancel },

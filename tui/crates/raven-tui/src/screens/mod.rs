@@ -5,6 +5,7 @@
 //! registry — a phase that adds a pane, a popup or a tab kind adds a file and lists it in
 //! [`SCREENS`].
 
+pub mod complete;
 pub mod explorer;
 pub mod find_bar;
 pub mod footer;

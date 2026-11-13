@@ -116,6 +116,9 @@ pub enum StoreRequest {
     Load,
     /// Create an empty note with the next default title.
     Create,
+    /// Create a note for the `[[` completion's "create new note" (K2). It is not opened: the
+    /// answer carries back where the link to it goes.
+    CreateForLink { title: String, source: String, revision: u64, from: usize, head: usize },
     /// Rename a note (E13). The store rewrites the links to it in the same write (K4).
     Rename { id: String, title: String },
     /// Write a note's text. `seq` comes back in the acknowledgement.
@@ -144,6 +147,14 @@ pub enum StoreEvent {
     Kept(Note),
     /// The notes in the trash, after a load or a write that changes it.
     Trashed(Arc<Vec<Note>>),
+    /// The note "create new note" asked for, and where the request said the link goes.
+    CreatedForLink {
+        note: Note,
+        source: String,
+        revision: u64,
+        from: usize,
+        head: usize,
+    },
     /// A note was renamed, and the links to it rewritten.
     Renamed,
     Saved {

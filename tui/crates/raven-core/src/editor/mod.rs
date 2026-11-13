@@ -10,6 +10,7 @@
 //! the [`View`] that comes out, and the tests drive it the same way.
 
 mod actions;
+mod complete;
 mod find;
 mod format;
 pub mod highlight;
@@ -27,6 +28,7 @@ use std::rc::Rc;
 
 use ropey::Rope;
 
+pub use complete::{Choice, Completion, Completions};
 pub use format::Format;
 use highlight::CodeState;
 pub use history::GROUP_DELAY_MS;
@@ -567,6 +569,8 @@ pub fn normalize_newlines(text: &str) -> String {
 mod golden;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_complete;
 #[cfg(test)]
 mod tests_links;
 #[cfg(test)]

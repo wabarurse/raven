@@ -1,10 +1,12 @@
 //! Keys of phase 6: the inline title (E13), following a link (K3), folding (E12) and the cells
 //! of a table (E14).
 
-use crossterm::event::KeyCode::{Backspace, Delete, Down, End, Enter, Esc, Home, Left, Right, Tab};
+use crossterm::event::KeyCode::{
+    Backspace, Delete, Down, End, Enter, Esc, Home, Left, PageDown, PageUp, Right, Tab, Up,
+};
 
 use super::Target::Command;
-use super::{Binding, Chord, Context::Editor, Context::Title};
+use super::{Binding, Chord, Context::Completion, Context::Editor, Context::Title};
 
 pub const BINDINGS: &[Binding] = &[
     // The desktop's title is an input one clicks into; a terminal needs a key as well (F2 is
@@ -22,4 +24,11 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Title, Chord::key(Backspace), Command("title.erase")),
     Binding::new(Title, Chord::key(Delete), Command("title.delete")),
     Binding::new(Title, Chord::ctrl('a'), Command("title.select_all")).desktop("⌘A"),
+    // CodeMirror's `completionKeymap`, while the `[[` list is open.
+    Binding::new(Completion, Chord::key(Down), Command("complete.next")).desktop("↓"),
+    Binding::new(Completion, Chord::key(Up), Command("complete.prev")).desktop("↑"),
+    Binding::new(Completion, Chord::key(PageDown), Command("complete.page_down")).desktop("PageDown"),
+    Binding::new(Completion, Chord::key(PageUp), Command("complete.page_up")).desktop("PageUp"),
+    Binding::new(Completion, Chord::key(Enter), Command("complete.accept")).desktop("Enter"),
+    Binding::new(Completion, Chord::key(Esc), Command("complete.close")).desktop("Escape"),
 ];
