@@ -16,6 +16,7 @@ mod explorer;
 mod explorer_sections;
 mod export_pdf_newlines;
 mod folding;
+mod google_connect;
 mod graph;
 mod graph_disconnected_groups;
 mod graph_names;
