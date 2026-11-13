@@ -22,7 +22,7 @@ raven-testkit = { path = "crates/raven-testkit" }
 raven-tui = { path = "crates/raven-tui" }
 
 anyhow = "1.0.104"
-arboard = { version = "3.7.0", default-features = false }
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 base64 = "0.23.1"
 # The system time zone, for the explorer's date groups (the standard library has none).
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
