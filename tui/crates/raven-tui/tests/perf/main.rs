@@ -194,6 +194,45 @@ fn launch_to_first_frame_with_1_000_notes() {
     assert!(seen.median() <= 50.0 * HEADROOM);
 }
 
+/// The same budget as the in-process frame test, but on the real binary writing to a real
+/// pseudo-terminal: the time the app itself measures around each draw, escape bytes included.
+#[test]
+#[ignore = "perf: npm run test:tui:perf"]
+fn frames_of_the_real_binary_typing_in_a_10_000_line_note() {
+    release_only();
+    let data = TempData::new();
+    {
+        let mut store = Store::open(&data.db_path()).expect("the database opens");
+        let write = NoteWrite { title: Some("long".to_owned()), ..NoteWrite::content(&*long_note(10_000)) };
+        store.create_note(&write).expect("a note is created");
+    }
+    let stats_path = data.path().join("stats.json");
+    let stats_file = stats_path.to_string_lossy().into_owned();
+    let mut session = Session::spawn(BIN, &[], &data, 200, 60, &[("RAVEN_TUI_STATS_FILE", &stats_file)]);
+    session.wait_for_text("long");
+    session.send("\r");
+    session.wait_for_text("## section 0");
+    for n in 0..400 {
+        // One key at a time, spaced out, so each gets a frame of its own; a page now and then so
+        // whole screens are redrawn too.
+        session.send(if n % 20 == 19 { "\x1b[6~" } else { "x" });
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    session.send("\x11");
+    assert_eq!(session.wait_exit(), 0);
+    let stats: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&stats_path).expect("the stats were written"))
+            .expect("the stats parse");
+    let frames = stats["frames"].as_f64().expect("a frame count");
+    let average = stats["drawTotalMs"].as_f64().expect("a total") / frames;
+    println!(
+        "real binary in a pty, 10 000 lines, 200x60: {frames} frames, average {average:.3} ms, worst {:.3} ms (budget 2 ms average)",
+        stats["drawMaxMs"].as_f64().expect("a worst frame")
+    );
+    assert!(frames >= 200.0, "the keys were drawn one frame at a time, not in a few batches");
+    assert!(average <= 2.0 * HEADROOM);
+}
+
 #[test]
 #[ignore = "perf: npm run test:tui:perf"]
 fn the_release_binary_is_small() {
