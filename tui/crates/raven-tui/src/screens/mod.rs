@@ -7,7 +7,9 @@
 
 pub mod explorer;
 pub mod find_bar;
+pub mod footer;
 pub mod note;
+pub mod settings;
 pub mod status_bar;
 pub mod toolbar;
 
@@ -28,6 +30,8 @@ pub const NOTE: ScreenId = ScreenId("note");
 /// The find bar: drawn by the note pane, a screen of its own for the focus and its keys.
 pub const FIND: ScreenId = ScreenId("find");
 pub const STATUS_BAR: ScreenId = ScreenId("status-bar");
+/// The settings screen: it covers the whole terminal while it is open.
+pub const SETTINGS: ScreenId = ScreenId("settings");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -40,7 +44,8 @@ pub struct ScreenSpec {
     pub text: fn(&mut App, &str) -> Vec<Command>,
 }
 
-pub const SCREENS: &[ScreenSpec] = &[explorer::SCREEN, note::SCREEN, status_bar::SCREEN, find_bar::SCREEN];
+pub const SCREENS: &[ScreenSpec] =
+    &[explorer::SCREEN, note::SCREEN, status_bar::SCREEN, find_bar::SCREEN, settings::SCREEN];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {
     SCREENS.iter().find(|screen| screen.id == id).expect("every screen id is registered")

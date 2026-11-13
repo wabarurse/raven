@@ -41,7 +41,7 @@ expression: harness.snapshot()
 
 
 
-
+ raven ⚙
 --
 cursor: hidden
 --
@@ -161,7 +161,7 @@ cursor: hidden
  38    0..1    #dadada on #262626
  38    1..29   #999999 on #262626
  38   29..30   #dadada on #262626
- 39    0..1    #dadada on #262626
- 39    1..29   #999999 on #262626
- 39   29..30   #dadada on #262626
+ 39    0..1    #999999 on #262626
+ 39    1..6    #999999 on #262626 bold
+ 39    6..30   #999999 on #262626
  39   30..120  #999999 on #1e1e1e

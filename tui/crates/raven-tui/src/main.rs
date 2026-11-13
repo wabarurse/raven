@@ -45,6 +45,7 @@ fn main() -> ExitCode {
             force_panic: var("RAVEN_TUI_FORCE_PANIC").as_deref() == Some("1"),
             stats_file: var("RAVEN_TUI_STATS_FILE").map(Into::into),
             started,
+            net: runtime::NetConfig::from_env(var),
         })
     });
     match result {

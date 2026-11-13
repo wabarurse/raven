@@ -25,7 +25,7 @@ expression: harness.snapshot()
                         ☑ done task
 
                      find: bullet                                 2/2   ‹  ›  ✕
-                                       live preview   92 words   544 characters
+ raven ⚙                               live preview   92 words   544 characters
 --
 cursor: column 33, row 22
 --
@@ -106,5 +106,7 @@ cursor: column 33, row 22
  22   20..27   #999999 on #262626
  22   27..66   #dadada on #262626
  22   66..80   #999999 on #262626
- 23    0..20   #dadada on #262626
+ 23    0..1    #999999 on #262626
+ 23    1..6    #999999 on #262626 bold
+ 23    6..20   #999999 on #262626
  23   20..80   #999999 on #1e1e1e

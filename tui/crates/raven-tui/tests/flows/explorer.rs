@@ -83,7 +83,12 @@ fn the_wheel_scrolls_the_list_without_moving_the_selection() {
         harness.mouse(MouseEventKind::ScrollDown, 4, 5);
     }
     let screen = harness.screen();
-    assert!(screen.contains("note 01") && screen.contains("note 22"), "{screen}");
+    // 21 rows of list: the header above them, the footer (name, settings, sync) below.
+    assert!(
+        screen.contains("note 01") && screen.contains("note 21") && !screen.contains("note 22"),
+        "{screen}"
+    );
+    assert!(screen.lines().nth(23).is_some_and(|line| line.starts_with(" raven ⚙")), "{screen}");
     // The keyboard brings the selection back into view.
     harness.key(KeyCode::Down);
     assert!(harness.screen().contains("note 59"));

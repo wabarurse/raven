@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use raven_core::Note;
+use raven_net::{ErrorKind, Progress, Status};
+use raven_store::Secret;
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -16,6 +18,8 @@ pub enum Event {
     /// A timer the app asked for (`App::next_deadline`) came due.
     Tick,
     Store(StoreEvent),
+    /// News from the sync worker, or the answer to a [`Command::SaveToken`].
+    Sync(SyncEvent),
     /// The system clipboard's text, answering [`Command::ReadClipboard`]. `None` when it cannot be read.
     Clipboard(Option<String>),
     /// Something the user should know that is not an answer to a request (the clipboard is unreachable).
@@ -35,8 +39,48 @@ pub enum Command {
         key: &'static str,
         value: serde_json::Value,
     },
+    /// Forget a per-device setting, so its default applies again.
+    RemoveSetting {
+        key: &'static str,
+    },
+    /// Keep the API token of this device (an empty one removes it) and hand it to the sync
+    /// worker. Answered by [`SyncEvent::TokenSaved`].
+    SaveToken(Secret),
+    Sync(SyncRequest),
     /// Leave once every request before this one has been carried out.
     Quit,
+}
+
+/// What the sync worker is asked to do. It serves one request at a time, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncRequest {
+    /// One push-then-pull (`syncNow`). Ends with [`SyncEvent::Finished`].
+    Run,
+    /// Talk to this server from the next request on.
+    SetServer(String),
+    /// Send this token from the next request on.
+    SetToken(Secret),
+    /// The settings screen's "test connection": `/health`, then the sync API with `token`.
+    Test { server: String, token: Secret },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncEvent {
+    Status(Status, Option<ErrorKind>),
+    Progress(Option<Progress>),
+    /// A run finished without error.
+    Synced,
+    /// Rows changed underneath the UI: the note list is read again.
+    RemoteChanged,
+    /// The run that was asked for has ended, either way.
+    Finished,
+    /// What "test connection" found: the sentence to show, and whether it is an error.
+    Tested {
+        text: String,
+        error: bool,
+    },
+    /// The token was stored (or removed); `Err` says why it could not be.
+    TokenSaved(Result<(), String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

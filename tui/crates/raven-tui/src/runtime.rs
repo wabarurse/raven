@@ -13,14 +13,18 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use crossterm::event::{KeyCode, KeyEventKind};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use raven_net::{Policy, resolve_api_url};
 use raven_store::settings::keys;
-use raven_store::{DataDir, Settings};
+use raven_store::token::{self, FileTokenStore, TokenStore as _};
+use raven_store::{DataDir, Secret, Settings};
 
 use crate::app::App;
 use crate::clipboard;
-use crate::event::{Command, Event, StoreRequest};
+use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
 use crate::screens::explorer::Sort;
 use crate::store_worker;
+use crate::sync::Setup;
+use crate::sync_worker;
 use crate::terminal;
 use crate::theme::Theme;
 
@@ -35,6 +39,40 @@ pub struct Config {
     pub stats_file: Option<PathBuf>,
     /// When the process started, for the launch-to-first-frame figure.
     pub started: Instant,
+    pub net: NetConfig,
+}
+
+/// Where the server and the token come from, before the saved settings are read.
+#[derive(Clone, Debug)]
+pub struct NetConfig {
+    /// `RAVEN_TEST_API_URL`: pins the run to a loopback server, whatever is saved.
+    pub test_api_url: Option<String>,
+    /// `RAVEN_API_URL`.
+    pub env_api_url: Option<String>,
+    /// `RAVEN_API_TOKEN`: wins for this run and is never written.
+    pub env_token: Option<Secret>,
+    /// What the HTTP client may reach.
+    pub policy: Policy,
+}
+
+impl NetConfig {
+    /// Reads the environment. A pinned test server turns the loopback guard on by itself.
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let test_api_url = var("RAVEN_TEST_API_URL");
+        let policy = if test_api_url.is_some() { Policy::LoopbackOnly } else { Policy::from_env() };
+        Self {
+            test_api_url,
+            env_api_url: var("RAVEN_API_URL"),
+            env_token: var("RAVEN_API_TOKEN").map(Secret::new).filter(|token| !token.is_empty()),
+            policy,
+        }
+    }
+}
+
+fn wall_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 /// Frame timings of one run.
@@ -116,27 +154,60 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     };
     let sort = Sort::from_setting(settings.get_str(keys::NOTES_SORT));
 
+    // The server and the token of this device (plan §3).
+    let net = &config.net;
+    let resolve = |saved: Option<&str>| {
+        resolve_api_url(net.test_api_url.as_deref(), saved, net.env_api_url.as_deref(), config.data.is_dev())
+    };
+    let tokens = FileTokenStore::new(config.data.api_token_path());
+    let env_token = net.env_token.as_ref().map(Secret::expose);
+    let (api_token, token_error) = match token::resolve(env_token, &tokens) {
+        Ok(found) => (found, None),
+        Err(error) => (token::ApiToken::default(), Some(format!("the api token was not read: {error}"))),
+    };
+    let setup = Setup {
+        server: resolve(settings.get_str(keys::SERVER)),
+        default_server: resolve(None),
+        pinned: net.test_api_url.is_some(),
+        token: api_token.value.clone(),
+        token_from_env: api_token.from_env,
+        wall_base: wall_millis().saturating_sub(config.started.elapsed().as_millis() as u64),
+    };
+
     let (events_tx, events) = unbounded::<Event>();
     let (store_tx, store_rx) = unbounded::<StoreRequest>();
     let (clipboard_tx, clipboard_rx) = unbounded::<clipboard::Request>();
+    let (sync_tx, sync_rx) = unbounded::<SyncRequest>();
     let store = store_worker::spawn(config.data.db_path(), store_rx, events_tx.clone());
+    let sync = sync_worker::spawn(
+        sync_worker::Launch {
+            db_path: config.data.db_path(),
+            blobs_dir: config.data.blobs_dir(),
+            policy: net.policy,
+            server: setup.server.clone(),
+            token: api_token.value,
+        },
+        sync_rx,
+        events_tx.clone(),
+    );
 
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), sort, size);
-    app.notice = settings_error;
+    app.notice = settings_error.or(token_error);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     signal_thread(events_tx.clone())?;
     input_thread(events_tx.clone());
-    clipboard::spawn(clipboard_rx, events_tx);
+    clipboard::spawn(clipboard_rx, events_tx.clone());
     // The code-block grammars are read while the first screens are drawn, not on the frame
     // that first shows a code block.
     std::thread::spawn(raven_core::editor::highlight::warm);
 
     let mut stats = Stats::default();
     let mut pending = app.init();
+    pending.extend(app.start_sync(setup));
     let mut attached = true;
     'run: loop {
         for command in pending.drain(..) {
@@ -166,6 +237,22 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                         app.notice = Some(format!("settings.json was not saved: {error}"));
                     }
                 }
+                Command::RemoveSetting { key } => {
+                    if settings.remove(key)
+                        && let Err(error) = settings.save()
+                    {
+                        app.notice = Some(format!("settings.json was not saved: {error}"));
+                    }
+                }
+                Command::SaveToken(token) => {
+                    let saved = tokens.save(&token).map_err(|error| error.to_string());
+                    if saved.is_ok() {
+                        let _ = sync_tx.send(SyncRequest::SetToken(token));
+                    }
+                    let _ = events_tx.send(Event::Sync(SyncEvent::TokenSaved(saved)));
+                }
+                // A sync thread that is gone leaves the notes local; nothing to do about it here.
+                Command::Sync(request) => drop(sync_tx.send(request)),
                 Command::Quit => break 'run,
             }
         }
@@ -207,6 +294,10 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     // Closing the request channel lets the store finish every write it was sent, then end.
     drop(store_tx);
     let unsaved = store.join().unwrap_or_else(|_| Some("the store thread panicked".to_owned()));
+    // After the store, so the last connection to close is the one that folds the write-ahead
+    // log back into the database file.
+    drop(sync_tx);
+    sync.stop();
     if let Some(path) = &config.stats_file {
         std::fs::write(path, stats.to_json())
             .with_context(|| format!("could not write {}", path.display()))?;

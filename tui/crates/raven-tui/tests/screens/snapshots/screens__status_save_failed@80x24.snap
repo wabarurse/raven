@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
 
 
-                     could not save: di…  live preview   1 words   4 characters
+ raven ⚙             could not save: di…  live preview   1 words   4 characters
 --
 cursor: column 28, row 3
 --
@@ -58,7 +58,9 @@ cursor: column 28, row 3
  20    0..20   #dadada on #262626
  21    0..20   #dadada on #262626
  22    0..20   #dadada on #262626
- 23    0..20   #dadada on #262626
+ 23    0..1    #999999 on #262626
+ 23    1..6    #999999 on #262626 bold
+ 23    6..20   #999999 on #262626
  23   20..21   #999999 on #1e1e1e
  23   21..40   #dc2626 on #1e1e1e
  23   40..80   #999999 on #1e1e1e

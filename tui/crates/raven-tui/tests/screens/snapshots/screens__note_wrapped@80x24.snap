@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
 
 
-                                       live preview   47 words   244 characters
+ raven ⚙                               live preview   47 words   244 characters
 --
 cursor: column 24, row 3
 --
@@ -70,5 +70,7 @@ cursor: column 24, row 3
  20    0..20   #dadada on #262626
  21    0..20   #dadada on #262626
  22    0..20   #dadada on #262626
- 23    0..20   #dadada on #262626
+ 23    0..1    #999999 on #262626
+ 23    1..6    #999999 on #262626 bold
+ 23    6..20   #999999 on #262626
  23   20..80   #999999 on #1e1e1e
