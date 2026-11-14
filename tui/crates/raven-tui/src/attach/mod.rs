@@ -14,6 +14,7 @@
 pub mod catalog;
 pub mod dialog;
 pub mod embed;
+pub mod ink;
 pub mod probe;
 pub mod viewer;
 pub mod worker;

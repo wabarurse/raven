@@ -2626,6 +2626,7 @@ dependencies = [
 name = "raven-testkit"
 version = "0.1.0"
 dependencies = [
+ "image",
  "portable-pty",
  "ratatui",
  "raven-core",

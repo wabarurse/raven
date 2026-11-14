@@ -10,14 +10,10 @@ use raven_tui::remote_worker::RemoteEvent;
 use crate::snapshot_at_both_sizes;
 use crate::support::Harness;
 
-/// A page of 61×79 pixels (US Letter's proportions): pale green paper with a dark band of ink.
+/// A US Letter page at 2× (1224×1584), ruled, with thin strokes of writing
+/// (`raven_testkit::pages`): the snapshot shows the strokes, not bands.
 fn page_png() -> Vec<u8> {
-    let image = image::RgbImage::from_fn(61, 79, |_, y| {
-        if (8..12).contains(&y) { image::Rgb([23, 43, 77]) } else { image::Rgb([225, 236, 228]) }
-    });
-    let mut png = Vec::new();
-    image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).expect("encoded");
-    png
+    raven_testkit::pages::written_page_png(1224, 1584)
 }
 
 fn hnote(id: &str, title: Option<&str>, pinned: bool) -> Hnote {

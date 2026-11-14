@@ -71,10 +71,18 @@ fn move_tab(app: &mut App, by: isize) -> Vec<Command> {
 
 /// The options of the note that has the keyboard, under the button that opens them.
 fn note_menu(app: &mut App) -> Vec<Command> {
+    let layout = app.layout();
     if app.note.is_none() {
+        // A handwritten note in the main pane has its own options (preview, open externally).
+        if crate::hnotes::pane::is_drawn(app) && crate::hnotes::shown_id(app).is_some() {
+            let at = layout.tabs.map_or((layout.note.x, layout.note.y), |strip| {
+                (strip.right().saturating_sub(24), strip.y + 1)
+            });
+            app.set_focus(screens::HNOTE);
+            shell::menu::open(app, MenuKind::Hnote, at);
+        }
         return Vec::new();
     }
-    let layout = app.layout();
     let at = match (app.shell.in_split, layout.split_bar, layout.tabs) {
         (true, Some(bar), _) => (bar.right().saturating_sub(24), bar.y + 1),
         (_, _, Some(strip)) => (strip.right().saturating_sub(24), strip.y + 1),

@@ -7,6 +7,7 @@
 //! - [`fake_api`]: a loopback HTTP server that answers like the Go API (sync model, bearer
 //!   token, recorded calls).
 //! - [`fake_remote`]: the fake API's handwritten notes, links and connections (phase 9).
+//! - [`pages`]: handwritten page pictures with real strokes (thin ink on ruled paper).
 //! - [`fake_anthropic`]: a loopback HTTP server that answers like Anthropic's Messages API (key
 //!   check, streamed completions, recorded calls) — what every test that refines talks to.
 //! - [`dev_stack`]: the real API on loopback and a second device on the TypeScript engine,
@@ -16,6 +17,7 @@ pub mod dev_stack;
 pub mod fake_anthropic;
 pub mod fake_api;
 pub mod fake_remote;
+pub mod pages;
 pub mod pty;
 pub mod screen;
 

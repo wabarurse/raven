@@ -11,7 +11,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "hnote.first_page", title: "first page", run: pane::home },
     CommandSpec { id: "hnote.last_page", title: "last page", run: pane::end },
     CommandSpec { id: "hnote.link", title: "link...", run: pane::link },
-    CommandSpec { id: "hnote.view", title: "view the page (zoom and pan)", run: pane::view },
+    CommandSpec { id: "hnote.view", title: "preview the page full-screen (zoom and pan)", run: pane::view },
     CommandSpec { id: "hnote.open", title: "open the page in the system viewer", run: pane::open_externally },
     CommandSpec { id: "hnote.retry", title: "retry the page's preview", run: pane::retry },
     CommandSpec { id: "hnote.leave", title: "back to the list", run: pane::leave },

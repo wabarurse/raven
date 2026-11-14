@@ -7,12 +7,12 @@ expression: harness.snapshot()
     ▾ ye┌ link picker ─────────────────────────────────────────────────┐
 ▎✎ ▎ Whi│ › search notes and handwritten notes...                      │
      unt│ linked                                                       │
- ◈   Ske│ Linked note                                                × │▀▀▀▀▀▀▀
-        │ add a link                                                   │▄▄▄▄▄▄▄
- ⚙      │ Groceries                                               note │▄▄▄▄▄▄▄
+ ◈   Ske│ Linked note                                                × │
+        │ add a link                                                   │▀
+ ⚙      │ Groceries                                               note │
         │ untitled                                               hnote │
-        │ Sketches                                               hnote │
-        │                                                              │
+        │ Sketches                                               hnote │▀
+        │                                                              │▄
         │                                                              │
         │                                                              │
         │                                                              │
@@ -22,9 +22,9 @@ expression: harness.snapshot()
         └──────────────────────────────────────────────────────────────┘
 
 
-
-
-                            2 pages  ·  3 handwritten notes
+                                   ▄ ▀
+                                     ▄                     ▀▀ ▄▄▄▄ ▀▀
+                            2 pages  ·  3 handwritten notes  ·  p preview · o o
     raven ⚙
 --
 cursor: column 12, row 3
@@ -88,7 +88,7 @@ cursor: column 12, row 3
   5   69..70   #999999 on #262626
   5   70..71   #dadada on #262626
   5   71..72   #999999 on #262626
-  5   72..79   #94a2aa on #192d4e
+  5   72..79   #e1ece4 on #e1ece4
   6    0..3    #999999 on #262626
   6    3..8    #dadada on #262626
   6    8..9    #999999 on #262626
@@ -96,7 +96,8 @@ cursor: column 12, row 3
   6   10..20   #999999 on #262626 bold
   6   20..71   #dadada on #262626
   6   71..72   #999999 on #262626
-  6   72..79   #304360 on #172b4d
+  6   72..73   #e1ece4 on #181c28
+  6   73..79   #e1ece4 on #e1ece4
   7    0..3    #999999 on #262626
   7    3..8    #dadada on #262626
   7    8..9    #999999 on #262626
@@ -104,7 +105,7 @@ cursor: column 12, row 3
   7   66..70   #999999 on #333333
   7   70..71   #dadada on #333333 bold
   7   71..72   #999999 on #262626
-  7   72..79   #e1ece4 on #c8d4d1
+  7   72..79   #e1ece4 on #e1ece4
   8    0..3    #999999 on #262626
   8    3..8    #dadada on #262626
   8    8..9    #999999 on #262626
@@ -120,13 +121,15 @@ cursor: column 12, row 3
   9   65..70   #999999 on #262626
   9   70..71   #dadada on #262626
   9   71..72   #999999 on #262626
-  9   72..79   #e1ece4 on #e1ece4
+  9   72..73   #e1ece4 on #181c28
+  9   73..79   #e1ece4 on #e1ece4
  10    0..3    #999999 on #262626
  10    3..8    #dadada on #262626
  10    8..9    #999999 on #262626
  10    9..71   #dadada on #262626
  10   71..72   #999999 on #262626
- 10   72..79   #e1ece4 on #e1ece4
+ 10   72..73   #e1ece4 on #181c28
+ 10   73..79   #e1ece4 on #e1ece4
  11    0..3    #999999 on #262626
  11    3..8    #dadada on #262626
  11    8..9    #999999 on #262626
@@ -144,7 +147,8 @@ cursor: column 12, row 3
  13    8..9    #999999 on #262626
  13    9..71   #dadada on #262626
  13   71..72   #999999 on #262626
- 13   72..79   #e1ece4 on #e1ece4
+ 13   72..73   #181c28 on #181c28
+ 13   73..79   #e1ece4 on #e1ece4
  14    0..3    #999999 on #262626
  14    3..8    #dadada on #262626
  14    8..9    #999999 on #262626
@@ -177,13 +181,26 @@ cursor: column 12, row 3
  19   28..79   #e1ece4 on #e1ece4
  20    0..3    #999999 on #262626
  20    3..27   #dadada on #262626
- 20   28..79   #e1ece4 on #e1ece4
+ 20   28..35   #e1ece4 on #e1ece4
+ 20   35..36   #e1ece4 on #181c28
+ 20   36..37   #181c28 on #181c28
+ 20   37..38   #e1ece4 on #181c28
+ 20   38..79   #e1ece4 on #e1ece4
  21    0..3    #999999 on #262626
  21    3..27   #dadada on #262626
- 21   28..79   #e1ece4 on #e1ece4
+ 21   28..37   #e1ece4 on #e1ece4
+ 21   37..38   #e1ece4 on #181c28
+ 21   38..39   #181c28 on #181c28
+ 21   39..59   #e1ece4 on #e1ece4
+ 21   59..61   #e1ece4 on #181c28
+ 21   61..62   #181c28 on #181c28
+ 21   62..66   #e1ece4 on #181c28
+ 21   66..67   #181c28 on #181c28
+ 21   67..69   #e1ece4 on #181c28
+ 21   69..79   #e1ece4 on #e1ece4
  22    0..3    #999999 on #262626
  22    3..27   #dadada on #262626
- 22   28..59   #999999 on #1e1e1e
+ 22   28..79   #999999 on #1e1e1e
  23    0..4    #999999 on #262626
  23    4..9    #999999 on #262626 bold
  23    9..27   #999999 on #262626
