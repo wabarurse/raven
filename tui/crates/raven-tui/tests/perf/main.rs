@@ -8,6 +8,7 @@
 mod support;
 
 mod attachments;
+mod blocks;
 mod graph;
 mod knowledge;
 mod workspace;
