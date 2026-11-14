@@ -56,9 +56,19 @@ fn prompt_path(harness: &Harness) -> String {
     harness.app.export.prompt.as_ref().map(|prompt| prompt.path.clone()).unwrap_or_default()
 }
 
-fn wait_for_file(path: &Path) {
+/// The text a stand-in program writes to `path`, once it is whole. The program runs on its own
+/// (the opener is spawned, not waited for), so the file can exist before its line is in it:
+/// `echo … > file` creates the file, then writes. Reading as soon as it existed is the race
+/// that failed this flow once (P9, P10): an empty read. A file counts as written when it ends
+/// with the newline `echo` puts last.
+fn wait_for_line(path: &Path) -> String {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !path.exists() {
+    loop {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && text.ends_with('\n')
+        {
+            return text;
+        }
         assert!(std::time::Instant::now() < deadline, "{} was never written", path.display());
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -112,7 +122,12 @@ fn export_pdf_keeps_each_typed_line_on_its_own_line() {
 fn without_a_desktop_app_the_page_is_saved_as_html_and_opened_in_the_browser() {
     let mut harness = two_lines();
     let opened = harness.data.path().join("opened.txt");
-    let browser = script(&harness, "browser", &format!("echo \"$1\" > '{}'", opened.display()));
+    // Written beside the file and moved into place, so the file never exists half-written.
+    let browser = script(
+        &harness,
+        "browser",
+        &format!("echo \"$1\" > '{0}.part' && mv '{0}.part' '{0}'", opened.display()),
+    );
     // No desktop binary (every flow's default); the "browser" records what it is given.
     assert_eq!(harness.printer.desktop_binary(), None);
     harness.printer.opener = Opener::Program(browser);
@@ -128,8 +143,7 @@ fn without_a_desktop_app_the_page_is_saved_as_html_and_opened_in_the_browser() {
     assert!(!harness.data.path().join("new note (1).pdf").exists(), "nothing pretends to be a pdf");
     let html = std::fs::read_to_string(&page).expect("the page is read");
     assert!(html.contains(&format!("<p>{LINE1}<br />{LINE2}</p>")), "{html}");
-    wait_for_file(&opened);
-    assert_eq!(std::fs::read_to_string(&opened).expect("read").trim(), page.to_string_lossy());
+    assert_eq!(wait_for_line(&opened).trim(), page.to_string_lossy());
 
     // With nothing to open it either, the message says to open it.
     harness.printer.opener = Opener::None;
@@ -214,4 +228,27 @@ fn a_print_that_fails_says_so_and_the_text_typed_since_the_last_save_is_exported
     harness.key(KeyCode::Enter);
     let html = std::fs::read_to_string(harness.data.path().join("new note (1).html")).expect("read");
     assert!(html.contains(&format!("<p>{LINE1}<br />{LINE2}<br />hello3</p>")), "{html}");
+}
+
+/// The race of `without_a_desktop_app_…` (P9 saw it fail once): a program that creates its file
+/// first and writes its line later. Reading on existence alone got "" here; `wait_for_line`
+/// waits for the line.
+#[cfg(unix)]
+#[test]
+fn a_file_the_opener_is_still_writing_is_read_once_whole() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("opened.txt");
+    let mut writer = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!(": > '{0}'; sleep 0.3; echo /the/page.html >> '{0}'", file.display()))
+        .spawn()
+        .expect("sh runs");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !file.exists() {
+        assert!(std::time::Instant::now() < deadline, "the file was never created");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "", "it exists before its line is in it");
+    assert_eq!(wait_for_line(&file), "/the/page.html\n");
+    writer.wait().expect("sh ends");
 }
