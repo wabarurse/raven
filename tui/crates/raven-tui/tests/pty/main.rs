@@ -14,6 +14,7 @@ mod images;
 mod install;
 mod links_tables_folds;
 mod live_preview;
+mod mockup;
 mod panic;
 mod refine;
 mod resize;

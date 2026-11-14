@@ -143,8 +143,10 @@ pub struct Areas {
 }
 
 pub fn areas(area: Rect, chrome: Chrome) -> Areas {
-    let padding = if area.width >= TEXT_COLUMNS + 2 * SIDE_PADDING {
-        (area.width - TEXT_COLUMNS) / 2
+    // mockup-pick (throwaway): the gallery may widen the text column.
+    let columns = crate::mockup::hooks::text_columns(TEXT_COLUMNS);
+    let padding = if area.width >= columns + 2 * SIDE_PADDING {
+        (area.width - columns) / 2
     } else if area.width >= 40 {
         SIDE_PADDING
     } else {

@@ -53,6 +53,26 @@ pub struct Config {
     pub graphics: probe::Env,
     /// `RAVEN_TUI_IMAGES`: `auto`, or one way of showing pictures whatever the terminal says.
     pub images: Option<String>,
+    /// mockup-pick (throwaway): the gallery that wraps the app. `None` in every real run.
+    pub lens: Option<Box<dyn Lens>>,
+}
+
+/// mockup-pick (throwaway, `src/mockup`): something that stands between the loop and the app —
+/// it sees every event first, draws the frame and may keep a command from running. Delete with
+/// the gallery.
+pub trait Lens {
+    /// Handles one event; hands it to `app.update` itself when the app should see it.
+    fn event(&mut self, app: &mut App, event: Event, now: u64) -> Vec<Command>;
+    /// Draws the whole frame (the app inside it).
+    fn view(&mut self, app: &mut App, frame: &mut ratatui::Frame);
+    /// A command about to run: `None` keeps it from running. `events` answers it instead.
+    fn command(&mut self, command: Command, events: &Sender<Event>) -> Option<Command>;
+    /// Something of the gallery's own changed on screen.
+    fn needs_draw(&self) -> bool;
+    /// When the gallery next wants a tick.
+    fn deadline(&self) -> Option<u64>;
+    /// The terminal is about to be given back.
+    fn finish(&mut self);
 }
 
 /// Where the server and the token come from, before the saved settings are read.
@@ -191,7 +211,8 @@ fn signal_thread(events: Sender<Event>) -> io::Result<()> {
 }
 
 /// Runs the app until it quits. The terminal is restored before this returns, whatever happens.
-pub fn run(config: Config) -> anyhow::Result<()> {
+pub fn run(mut config: Config) -> anyhow::Result<()> {
+    let mut lens = config.lens.take();
     config.data.create()?;
     // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
     let _instance = config.data.lock()?;
@@ -355,6 +376,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let mut shown_title: Option<String> = None;
     'run: loop {
         for command in pending.drain(..) {
+            let command = match lens.as_mut() {
+                Some(lens) => match lens.command(command, &events_tx) {
+                    Some(command) => command,
+                    None => continue,
+                },
+                None => command,
+            };
             match command {
                 Command::Store(request) => {
                     if store_tx.send(request).is_err() {
@@ -442,9 +470,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             }
         }
 
-        if attached && app.needs_draw() {
+        if attached && (app.needs_draw() || lens.as_ref().is_some_and(|lens| lens.needs_draw())) {
             let began = Instant::now();
-            if screen.draw(|frame| app.view(frame)).is_err() {
+            let drawn = match lens.as_mut() {
+                Some(lens) => screen.draw(|frame| lens.view(&mut app, frame)).map(drop),
+                None => screen.draw(|frame| app.view(frame)).map(drop),
+            };
+            if drawn.is_err() {
                 // The terminal went away under us: save and leave.
                 attached = false;
                 pending = app.quit();
@@ -480,19 +512,26 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         }
 
         let now = || config.started.elapsed().as_millis() as u64;
-        let Some(event) =
-            next_event(&events, app.next_deadline().map(|deadline| deadline.saturating_sub(now())))
-        else {
+        let deadline =
+            [app.next_deadline(), lens.as_ref().and_then(|lens| lens.deadline())].into_iter().flatten().min();
+        let Some(event) = next_event(&events, deadline.map(|deadline| deadline.saturating_sub(now()))) else {
             break;
         };
-        pending = handle(&mut app, event, now(), config.force_panic);
+        let mut handle = |app: &mut App, event: Event| match lens.as_mut() {
+            Some(lens) => lens.event(app, event, now()),
+            None => handle(app, event, now(), config.force_panic),
+        };
+        pending = handle(&mut app, event);
         // Whatever else is already waiting (a held key, a burst of mouse reports) is handled
         // before the next frame, so a slow terminal skips frames instead of falling behind.
         while let Ok(event) = events.try_recv() {
-            pending.extend(handle(&mut app, event, now(), config.force_panic));
+            pending.extend(handle(&mut app, event));
         }
     }
 
+    if let Some(lens) = lens.as_mut() {
+        lens.finish();
+    }
     drop(guard);
     // Closing the request channel lets the store finish every write it was sent, then end.
     drop(store_tx);

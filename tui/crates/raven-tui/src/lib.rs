@@ -26,6 +26,8 @@ pub mod hnotes;
 pub mod index_worker;
 pub mod keymap;
 pub mod links;
+/// mockup-pick (throwaway): the design gallery behind `--mockup-pick`. Delete with its hooks.
+pub mod mockup;
 pub mod refine;
 pub mod refine_worker;
 pub mod remote;

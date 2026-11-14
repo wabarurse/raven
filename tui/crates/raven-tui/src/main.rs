@@ -36,6 +36,17 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
+    // mockup-pick (throwaway): the design gallery, on sample data in a temp data dir.
+    if cli.mockup_pick {
+        return match raven_tui::mockup::run(started, var) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{APP_NAME}: {error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let result = DataDir::resolve(&env).map_err(anyhow::Error::from).and_then(|data| {
         runtime::run(runtime::Config {
             data,
@@ -49,6 +60,7 @@ fn main() -> ExitCode {
             printer: raven_tui::export_worker::Printer::from_env(var),
             graphics: raven_tui::attach::probe::Env::read(var),
             images: var(raven_tui::attach::probe::MODE_ENV),
+            lens: None,
         })
     });
     match result {

@@ -19,4 +19,7 @@ pub struct Cli {
     /// Check the store, the blob dir, the settings file and the network guard, print a report and exit 0 or 1.
     #[arg(long)]
     pub self_test: bool,
+    /// mockup-pick (throwaway): the design gallery on sample data. Not a feature.
+    #[arg(long, hide = true)]
+    pub mockup_pick: bool,
 }

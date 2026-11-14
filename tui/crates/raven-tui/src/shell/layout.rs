@@ -70,7 +70,7 @@ pub fn compute(app: &App) -> Layout {
     } else {
         0
     };
-    Layout {
+    let layout = Layout {
         explorer: (explorer_width > 0).then(|| Rect::new(ribbon_width, 0, explorer_width, height)),
         note,
         status_bar: Rect::new(left, height - status_rows, right, status_rows),
@@ -88,5 +88,7 @@ pub fn compute(app: &App) -> Layout {
             NOTE
         },
         other_content: if graph && app.shell.in_split { GRAPH } else { OTHER_PANE },
-    }
+    };
+    // mockup-pick (throwaway): the gallery may hide or move the chrome.
+    crate::mockup::hooks::layout(app, layout)
 }
