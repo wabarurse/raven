@@ -9,6 +9,7 @@ mod connect;
 mod export_pdf;
 mod graph;
 mod images;
+mod links_tables_folds;
 mod live_preview;
 mod panic;
 mod refine;
