@@ -42,6 +42,9 @@ pub enum MenuKind {
     HnoteRow {
         id: String,
     },
+    /// The options of the handwritten note in the main pane: its page full-screen or in the
+    /// system's viewer.
+    Hnote,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,6 +181,13 @@ fn items(app: &App, kind: &MenuKind) -> Vec<Item> {
             ]
         }
         MenuKind::Note => note_items(app),
+        MenuKind::Hnote => vec![
+            Item::command("preview page", "hnote.view"),
+            Item::command("open page externally", "hnote.open"),
+            Item::separator(),
+            Item::command("link...", "hnote.link"),
+            Item::command("retry page", "hnote.retry"),
+        ],
         MenuKind::GraphNode => vec![Item::command("copy link", "graph.copy_link")],
         MenuKind::Table(menu) => menu
             .items

@@ -56,19 +56,9 @@ impl Evidence {
     }
 }
 
+/// A US Letter page at 2× with thin strokes of writing on ruled paper (`raven_testkit::pages`).
 fn page_png() -> Vec<u8> {
-    let image = image::RgbaImage::from_fn(612, 792, |_, y| {
-        if (60..140).contains(&y) || (300..340).contains(&y) {
-            image::Rgba([23, 43, 77, 255])
-        } else {
-            image::Rgba([225, 236, 228, 255])
-        }
-    });
-    let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(image)
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-        .expect("encoded");
-    bytes
+    raven_testkit::pages::written_page_png(1224, 1584)
 }
 
 fn serve(api: &FakeApi) {

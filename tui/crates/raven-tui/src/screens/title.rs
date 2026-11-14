@@ -35,6 +35,22 @@ pub struct Draft {
     pub caret: usize,
     /// The whole text is selected: the next character typed replaces it.
     pub selected: bool,
+    /// The field's own undo and redo (an `<input>`'s): text and caret before each step.
+    pub undo: Vec<(String, usize)>,
+    pub redo: Vec<(String, usize)>,
+    /// The kind of the last edit: a run of typing (or of erasing) is one undo step.
+    pub last_edit: Option<Key>,
+}
+
+impl Draft {
+    /// Called before an edit of `kind`: opens a new undo step unless it continues the last one.
+    fn step(&mut self, kind: Key) {
+        if self.last_edit != Some(kind) {
+            self.undo.push((self.text.clone(), self.caret));
+        }
+        self.redo.clear();
+        self.last_edit = Some(kind);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,6 +74,9 @@ fn begin(app: &mut App, caret: Option<usize>) -> Vec<Command> {
         caret: caret.map_or(len, |at| at.min(len)),
         selected: caret.is_none() && len > 0,
         text,
+        undo: Vec::new(),
+        redo: Vec::new(),
+        last_edit: None,
     });
     app.set_focus(TITLE);
     Vec::new()
@@ -133,13 +152,41 @@ pub enum Key {
     Backspace,
     Delete,
     SelectAll,
+    /// Typing (only as an undo step's kind).
+    Type,
+    Undo,
+    Redo,
 }
 
 pub fn key(app: &mut App, key: Key) -> Vec<Command> {
     let Some(draft) = &mut app.title.draft else { return Vec::new() };
     let len = draft.text.chars().count();
+    if matches!(key, Key::Undo | Key::Redo) {
+        let (from, to) = if key == Key::Undo {
+            (&mut draft.undo, &mut draft.redo)
+        } else {
+            (&mut draft.redo, &mut draft.undo)
+        };
+        if let Some((text, caret)) = from.pop() {
+            to.push((std::mem::replace(&mut draft.text, text), draft.caret));
+            draft.caret = caret;
+            draft.selected = false;
+        }
+        draft.last_edit = None;
+        return Vec::new();
+    }
+    let edits = matches!(key, Key::Backspace | Key::Delete)
+        && (draft.selected
+            || (key == Key::Backspace && draft.caret > 0)
+            || (key == Key::Delete && draft.caret < len));
+    if edits {
+        draft.step(if draft.selected { Key::SelectAll } else { key });
+    } else {
+        draft.last_edit = None;
+    }
     let was_selected = std::mem::take(&mut draft.selected);
     match key {
+        Key::Type | Key::Undo | Key::Redo => {}
         Key::Left => draft.caret = if was_selected { 0 } else { draft.caret.saturating_sub(1) },
         Key::Right => draft.caret = if was_selected { len } else { (draft.caret + 1).min(len) },
         Key::Home => draft.caret = 0,
@@ -175,6 +222,14 @@ fn text(app: &mut App, text: &str) -> Vec<Command> {
     let typed: String = text.chars().filter(|c| !c.is_control()).collect();
     if typed.is_empty() {
         return Vec::new();
+    }
+    // A paste, or typing over the selected title, is a step of its own.
+    if draft.selected || typed.chars().count() > 1 {
+        draft.last_edit = None;
+    }
+    draft.step(Key::Type);
+    if typed.chars().count() > 1 {
+        draft.last_edit = None;
     }
     if std::mem::take(&mut draft.selected) {
         draft.text.clear();

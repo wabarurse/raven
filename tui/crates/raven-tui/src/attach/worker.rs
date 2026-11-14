@@ -15,6 +15,7 @@ use crossbeam_channel::{Receiver, Sender};
 use image::DynamicImage;
 use ratatui::layout::Size;
 use ratatui_image::picker::{Picker, ProtocolType};
+use ratatui_image::protocol::halfblocks::Halfblocks;
 use ratatui_image::sliced::SlicedProtocol;
 use ratatui_image::{FontSize, Resize};
 use raven_core::attachments::{
@@ -612,6 +613,23 @@ impl Worker {
             Graphics::Sixel => ProtocolType::Sixel,
         };
         let size = Size::new(key.cols.max(1), key.rows.max(1));
+        // A handwritten page in half-blocks: shrunk here, keeping the ink (`ink.rs`), instead
+        // of ratatui-image's Nearest-then-Triangle, which washes thin strokes out.
+        if protocol == ProtocolType::Halfblocks && key.src.starts_with(crate::hnotes::PREVIEW_SOURCE) {
+            let font = FontSize::new(key.cell.0.max(1), key.cell.1.max(1));
+            let cells = Resize::Scale(None).size_for(&shown, font, size);
+            let small = super::ink::shrink(
+                &shown.to_rgb8(),
+                u32::from(cells.width.max(1)),
+                u32::from(cells.height.max(1)) * 2,
+            );
+            let blocks = Halfblocks::new(DynamicImage::ImageRgb8(small), cells)
+                .map_err(|error| format!("this picture could not be drawn: {error}"))?;
+            return Ok(Picture {
+                rows: Arc::new(SlicedProtocol::Halfblocks(blocks)),
+                size: (cells.width, cells.height),
+            });
+        }
         let rows =
             SlicedProtocol::new_with_resize(&picker(key.cell, protocol), shown, size, Resize::Scale(None))
                 .map_err(|error| format!("this picture could not be drawn: {error}"))?;
@@ -660,7 +678,12 @@ impl Worker {
 
     fn open(&mut self, store: &Store, src: &str) -> Result<String, String> {
         let loaded = self.load(store, src)?;
-        let path = loaded.path.ok_or("save it first: this picture is not a file")?;
+        let mut path = loaded.path.clone().ok_or("save it first: this picture is not a file")?;
+        // A handwritten page sits in the cache under a name with no extension, which the
+        // system viewer would not know: it is opened from a copy in the temp dir, as a .png.
+        if src.starts_with(crate::hnotes::PREVIEW_SOURCE) {
+            path = temp_copy(&loaded.name, &loaded.bytes)?;
+        }
         self.opened.push(path.clone());
         let program: PathBuf = match &self.printer.opener {
             Opener::None => return Ok(loaded.name),
@@ -771,6 +794,22 @@ impl Worker {
             }
         }
     }
+}
+
+/// Writes a picture to `<temp dir>/raven-tui/<name>.<its format's extension>` for the system
+/// viewer, and returns where.
+pub fn temp_copy(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let ext = image::guess_format(bytes)
+        .ok()
+        .and_then(|format| format.extensions_str().first().copied())
+        .unwrap_or("png");
+    let safe: String =
+        name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+    let dir = std::env::temp_dir().join("raven-tui");
+    std::fs::create_dir_all(&dir).map_err(|error| format!("could not open it: {error}"))?;
+    let path = dir.join(format!("raven-page-{safe}.{ext}"));
+    std::fs::write(&path, bytes).map_err(|error| format!("could not open it: {error}"))?;
+    Ok(path)
 }
 
 fn dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {

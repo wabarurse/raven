@@ -20,20 +20,26 @@ pub const PREVIEW_PATH: &str = "/api/hnotes/hn-a/pages/p1/blobs/preview";
 /// The page's paper colour, to find the picture on screen.
 pub const PAPER: (u8, u8, u8) = (225, 236, 228);
 
-/// A 612×792 page (US Letter, as ravenh draws), the spec's pale green, with a dark band of ink.
+/// The ink's colour, to find the writing on screen.
+pub const INK: (u8, u8, u8) = (24, 28, 40);
+
+/// A 612×792 page (US Letter, as ravenh draws) on the spec's pale green, ruled, with thin
+/// strokes of writing in near-black ink (`raven_testkit::pages`).
 pub fn page_png() -> Vec<u8> {
-    let image = image::RgbaImage::from_fn(612, 792, |_, y| {
-        if (80..120).contains(&y) {
-            image::Rgba([23, 43, 77, 255])
-        } else {
-            image::Rgba([225, 236, 228, 255])
-        }
-    });
-    let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(image)
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-        .expect("encoded");
-    bytes
+    raven_testkit::pages::written_page_png(612, 792)
+}
+
+/// The page's strokes are on screen as strokes: ink on at least 8 rows, and no row inked across
+/// (nearly) the whole picture's width — a band of colour is not writing (the strokes span 10–88 %).
+pub fn assert_writing(harness: &mut Harness, where_: &str) {
+    let paper = harness.coloured(PAPER);
+    let width = paper.iter().map(|(_, _, cells)| *cells).max().unwrap_or(0);
+    let ink = harness.coloured(INK);
+    assert!(ink.len() >= 8, "{where_}: the writing is on {} rows only:\n{}", ink.len(), harness.screen());
+    assert!(
+        ink.iter().all(|(_, _, cells)| *cells * 100 < width.max(2) * 85),
+        "{where_}: a row of ink as wide as the page is a band, not writing: {ink:?} (page {width} wide)"
+    );
 }
 
 fn hnote(id: &str, title: Option<&str>, created: &str, updated: &str) -> Value {
@@ -115,6 +121,8 @@ fn list_select_pages_ctrl_j_and_the_link_picker() {
     // Page 1 is drawn (its paper's colour is on screen) and fills the pane, as a page fills
     // the desktop's column.
     assert!(!harness.coloured(PAPER).is_empty(), "the preview is on screen");
+    // The writing shows in half-blocks: ink on many rows, and on none as a full-width band.
+    assert_writing(&mut harness, "the pane");
     let screen = harness.screen();
     assert!(screen.contains("2 pages") && screen.contains("2 handwritten notes"), "{screen}");
     // Further down the column, page 2 has no preview yet. Pages are in position order: page
@@ -271,15 +279,34 @@ fn the_keyboard_walks_the_list_and_the_pages() {
     assert!(harness.app.hnotes.pane.as_ref().is_some_and(|pane| pane.scroll > 0));
     harness.key(KeyCode::Home);
     assert_eq!(harness.app.hnotes.pane.as_ref().map(|pane| pane.scroll), Some(0));
-    // Enter shows page 1 in the attachment viewer; Esc comes back.
+    // Enter (or `p`) previews page 1 full-screen in the attachment viewer, the writing bigger
+    // than the column; Esc comes back.
     harness.key(KeyCode::Enter);
     assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    assert_writing(&mut harness, "the preview");
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, HNOTE);
-    // `o` hands the cached page to the system viewer (recorded by the files thread here).
+    harness.key(KeyCode::Char('p'));
+    assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    harness.key(KeyCode::Esc);
+    // `o` writes the page to a temp .png and hands that to the system viewer (recorded by the
+    // files thread here, never run).
     harness.key(KeyCode::Char('o'));
     assert_eq!(harness.files.opened.len(), 1);
-    assert!(harness.files.opened[0].extension().is_some_and(|ext| ext == "png"));
+    let opened = harness.files.opened[0].clone();
+    assert!(opened.extension().is_some_and(|ext| ext == "png"), "{opened:?}");
+    assert!(opened.starts_with(std::env::temp_dir()), "{opened:?}");
+    assert_eq!(std::fs::read(&opened).ok(), Some(page_png()), "the copy is the page's picture");
+    // The note menu (Alt-M) of a handwritten tab: preview, open externally, link, retry.
+    harness.alt('m');
+    assert_eq!(harness.menu(), ["preview page", "open page externally", "link...", "retry page"]);
+    harness.choose("preview page");
+    assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    harness.key(KeyCode::Esc);
+    harness.alt('m');
+    harness.choose("open page externally");
+    assert_eq!(harness.files.opened.len(), 2);
+    assert_eq!(harness.app.focus, HNOTE);
     // `l` is "link…".
     harness.key(KeyCode::Char('l'));
     assert!(matches!(harness.app.shell.popup, Some(Popup::LinkPicker(_))));

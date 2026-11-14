@@ -24,6 +24,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Hnote, key(End), Command("hnote.last_page")),
     Binding::new(Hnote, Chord::char('l'), Command("hnote.link")),
     Binding::new(Hnote, key(Enter), Command("hnote.view")),
+    Binding::new(Hnote, Chord::char('p'), Command("hnote.view")),
     Binding::new(Hnote, Chord::char('o'), Command("hnote.open")),
     Binding::new(Hnote, Chord::char('r'), Command("hnote.retry")),
     Binding::new(Hnote, key(Esc), Command("hnote.leave")),

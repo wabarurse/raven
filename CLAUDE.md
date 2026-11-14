@@ -544,6 +544,17 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   can hold saves on their way to the store (`Harness::hold_saves` / `answer_saves`) to reproduce
   races with the store thread. `npm run test:tui:perf` also measures memory at 5 000 notes
   (macOS physical footprint), the whole app's idle CPU and a never-run binary's first launch.
+- Undo and handwritten previews (fix 2026-11-14). **Undo is per note**: a note leaving a pane
+  parks its history (`shell::park` → `shell.histories`, `Editor::take_history`), and the next
+  editor on the same text adopts it (`make_open`, `Editor::adopt_history`); closing the tab drops
+  it. Redo is **Ctrl-Y** in every terminal — Apple Terminal sends Ctrl-Shift-Z as Ctrl-Z and keeps
+  ⌘ for itself; with the kitty protocol Ctrl-Shift-Z works and Super (⌘) reads as Ctrl
+  (`Chord::from_event`). The key overlay marks kitty-only chords with † (explained under
+  "terminal keys"). The title field has its own undo (`screens/title.rs`). **Handwritten pages in
+  half-blocks** are shrunk by `attach/ink.rs` (a block with ink becomes the ink, else the paper),
+  never by ratatui-image's averaging, which washes strokes out; `p` / Enter preview a page
+  full-screen, `o` opens a temp .png copy with the system viewer, Alt-M on a handwritten tab has
+  both. Page fixtures must have strokes (`raven_testkit::pages`), never flat bands.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

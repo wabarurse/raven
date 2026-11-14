@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image.workspace = true
 portable-pty.workspace = true
 ratatui.workspace = true
 raven-core.workspace = true

@@ -52,6 +52,7 @@ mod tab_drag_split;
 mod table_navigation;
 mod tables;
 mod task_checkbox;
+mod undo_redo;
 mod video_attachments;
 mod wiki_link;
 mod workspace_tabs;

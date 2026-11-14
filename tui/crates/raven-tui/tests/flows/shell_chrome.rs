@@ -137,6 +137,18 @@ fn every_line_of_the_overlay_names_what_its_key_does() {
     }
     // A chord with a legacy fallback prints both.
     assert!(lines.iter().any(|line| matches!(line, Line::Keys { keys, does } if does == "next tab" && keys == "ctrl-tab (alt-.)")), "{lines:?}");
+    // Redo: Ctrl-Y everywhere; Ctrl-Shift-Z is marked as needing the kitty keyboard protocol,
+    // because Apple Terminal sends it as Ctrl-Z (the mark is explained under "terminal keys").
+    let keys_for = |what: &str| {
+        lines.iter().find_map(|line| match line {
+            Line::Keys { keys, does } if does == what => Some(keys.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(keys_for("undo").as_deref(), Some("ctrl-z"));
+    assert_eq!(keys_for("redo").as_deref(), Some("ctrl-y, ctrl-shift-z†"));
+    assert_eq!(keys_for("only with the kitty keyboard protocol").as_deref(), Some("†"));
+    assert!(lines.contains(&Line::Heading("terminal keys")), "{lines:?}");
 }
 
 #[test]

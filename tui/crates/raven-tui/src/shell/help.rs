@@ -118,8 +118,10 @@ pub fn lines() -> Vec<Line> {
             };
             let Some(does) = does else { continue };
             let mut keys = chord_label(row.chord);
-            if let Legacy::Chord(chord) = row.legacy {
-                keys = format!("{keys} ({})", chord_label(chord));
+            match row.legacy {
+                Legacy::Chord(chord) => keys = format!("{keys} ({})", chord_label(chord)),
+                Legacy::Unreachable => keys.push(KITTY_ONLY),
+                Legacy::Auto => {}
             }
             match rows.iter_mut().find(|(_, other)| *other == does) {
                 Some((joined, _)) => {
@@ -137,9 +139,29 @@ pub fn lines() -> Vec<Line> {
         }
         out.push(Line::Heading(title));
         out.extend(rows.into_iter().map(|(keys, does)| Line::Keys { keys, does }));
+        if context == Context::Editor {
+            out.push(Line::Blank);
+            out.push(Line::Heading("terminal keys"));
+            out.extend(
+                TERMINAL_KEYS
+                    .iter()
+                    .map(|(keys, does)| Line::Keys { keys: (*keys).to_owned(), does: (*does).to_owned() }),
+            );
+        }
     }
     out
 }
+
+/// Marks a key only a terminal speaking the kitty keyboard protocol can send.
+const KITTY_ONLY: char = '†';
+
+/// What differs between terminals (plan §1 "Keys"). Apple Terminal sends Ctrl-Shift-Z as the
+/// same byte as Ctrl-Z and keeps every ⌘ chord for itself.
+const TERMINAL_KEYS: [(&str, &str); 3] = [
+    ("†", "only with the kitty keyboard protocol"),
+    ("⌘-key", "as ctrl-key where the terminal passes it"),
+    ("ctrl-y", "redo in every terminal, apple's included"),
+];
 
 pub fn area(screen: Rect) -> Rect {
     let width = WIDTH.min(screen.width.saturating_sub(4)).max(screen.width.min(20));

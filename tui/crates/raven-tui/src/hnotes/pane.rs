@@ -4,9 +4,11 @@
 //! tab open the handwritten view shows "select a handwritten note".
 //!
 //! A preview is a picture of phase 8's: real pixels on kitty, iTerm2 and sixel terminals, half
-//! blocks elsewhere (where handwriting is not legible — plan §8), a card when images are off.
-//! Enter shows the page in the attachment viewer (zoom and pan, phase 8), `o` opens it in the
-//! system's image viewer, `r` fetches it again ("retry page N"), `l` is "link…".
+//! blocks elsewhere (shrunk keeping the ink, `attach/ink.rs`, so writing stays visible, if
+//! coarse), a card when images are off. Enter or `p` previews the page full-screen in the
+//! attachment viewer (zoom and pan, phase 8), `o` opens a .png copy of it in the system's
+//! image viewer, `r` fetches it again ("retry page N"), `l` is "link…"; the note menu (Alt-M,
+//! ⋯) has the same.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
@@ -45,6 +47,8 @@ pub const LOADING_PAGES: &str = "loading pages…";
 pub const PAGES_FAILED: &str = "could not load pages.";
 pub const LINK: &str = "link...";
 pub const INFINITE: &str = "infinite canvas";
+/// The status row's hint where a page has a picture.
+pub const PREVIEW_HINT: &str = "p preview · o open externally";
 /// The widest a page is drawn, in pixels (`max-width: 820px`).
 const MAX_PAGE_PX: u32 = 820;
 /// What a page is assumed to measure before its size is known (US Letter, as ravenh draws).
@@ -321,6 +325,12 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     if app.hnotes.loaded() {
         let count = app.hnotes.listed().len();
         parts.push(format!("{count} handwritten {}", if count == 1 { "note" } else { "notes" }));
+    }
+    // The way to a bigger picture than the column allows (the page's preview or the system's
+    // image viewer), where there is a picture.
+    let pictured = matches!(app.hnotes.pages.get(&id), Some(Ok(pages)) if pages.iter().any(|page| page.shown_url().is_some()));
+    if pictured {
+        parts.push(PREVIEW_HINT.to_owned());
     }
     let line = parts.join("  ·  ");
     frame.buffer_mut().set_stringn(
