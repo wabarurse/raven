@@ -13,7 +13,7 @@ pub mod token;
 
 pub use blobs::BlobDir;
 pub use files::FileAsset;
-pub use paths::{DataDir, RunEnv};
+pub use paths::{DataDir, InstanceLock, RunEnv};
 pub use repo::{NoteWrite, Store};
 pub use settings::Settings;
 pub use token::{ApiToken, FileTokenStore, Secret, TokenStore};
@@ -41,6 +41,8 @@ pub enum StoreError {
         "this database was written by a newer raven (schema v{found}; this build knows v{known}). update raven-tui."
     )]
     NewerSchema { found: i64, known: i64 },
+    #[error("another raven-tui is already running on {0} (one app a data dir; its lock is held)")]
+    AlreadyRunning(std::path::PathBuf),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;

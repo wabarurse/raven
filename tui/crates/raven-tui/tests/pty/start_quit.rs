@@ -68,3 +68,24 @@ fn it_refuses_to_start_without_a_terminal() {
     }
     assert!(!data.db_path().exists(), "a refused start touches no data");
 }
+
+/// S14 (P11): one app a data dir. A second launch on the same data dir is refused before it
+/// takes the terminal, and says why; once the first has quit, the next launch starts.
+#[test]
+fn a_second_app_on_the_same_data_dir_is_refused() {
+    let data = TempData::new();
+    let mut first = start(&data, 100, 30);
+    first.wait_for_text("no notes yet");
+    let mut second = start(&data, 100, 30);
+    assert_eq!(second.wait_exit(), 1);
+    let said = second.screen();
+    assert!(said.contains("already running on"), "{said}");
+    assert_eq!(second.modes(), Modes::RESTORED, "the terminal was never taken");
+
+    first.send(keys::CTRL_Q);
+    assert_eq!(first.wait_exit(), 0);
+    let mut third = start(&data, 100, 30);
+    third.wait_for_text("no notes yet");
+    third.send(keys::CTRL_Q);
+    assert_eq!(third.wait_exit(), 0);
+}

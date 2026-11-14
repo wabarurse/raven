@@ -193,6 +193,8 @@ fn signal_thread(events: Sender<Event>) -> io::Result<()> {
 /// Runs the app until it quits. The terminal is restored before this returns, whatever happens.
 pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
+    // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
+    let _instance = config.data.lock()?;
     // A settings file that cannot be read must not keep the notes out of reach.
     let settings_path = config.data.settings_path();
     let (mut settings, settings_error) = match Settings::load(&settings_path) {
