@@ -104,6 +104,9 @@ pub struct Harness {
     /// While set, requests to the index wait here instead, until [`Harness::answer_index`]: the
     /// index thread being busy.
     pub index_held: Option<Vec<IndexRequest>>,
+    /// While set, the store's `Save` requests wait here, until [`Harness::answer_saves`]: a save
+    /// on its way to the store thread (P11, the unfocused pane's deletion race).
+    pub saves_held: Option<Vec<StoreRequest>>,
     /// Every setting the app asked to keep, in order.
     pub settings: Vec<(&'static str, serde_json::Value)>,
     /// Every request the app sent to the sync worker, in order.
@@ -231,6 +234,7 @@ impl Harness {
             sent: Vec::new(),
             index: index_worker::Worker::new(),
             index_held: None,
+            saves_held: None,
             settings: Vec::new(),
             sync_sent: Vec::new(),
             net: None,
@@ -262,6 +266,10 @@ impl Harness {
         let mut queue: std::collections::VecDeque<Command> = commands.into();
         while let Some(command) = queue.pop_front() {
             match command {
+                Command::Store(request @ StoreRequest::Save { .. }) if self.saves_held.is_some() => {
+                    self.sent.push(request.clone());
+                    self.saves_held.get_or_insert_default().push(request);
+                }
                 Command::Store(request) => {
                     self.sent.push(request.clone());
                     for event in store_worker::handle(&mut self.store, request) {
@@ -497,6 +505,22 @@ impl Harness {
     /// Carries out commands a test got from the app itself (`App::ask_search`).
     pub fn run(&mut self, commands: Vec<Command>) {
         self.carry_out(commands);
+    }
+
+    /// From now on saves wait on their way to the store, until [`Harness::answer_saves`].
+    #[allow(dead_code)]
+    pub fn hold_saves(&mut self) {
+        self.saves_held.get_or_insert_default();
+    }
+
+    /// The saves that waited reach the store, in order, and the next ones go straight there.
+    #[allow(dead_code)]
+    pub fn answer_saves(&mut self) {
+        for request in self.saves_held.take().unwrap_or_default() {
+            for event in store_worker::handle(&mut self.store, request) {
+                self.event(Event::Store(event));
+            }
+        }
     }
 
     /// From now on the index thread is busy: its requests wait until [`Harness::answer_index`].
