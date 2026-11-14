@@ -225,6 +225,18 @@ pub fn face_style(face: Face, theme: &Theme) -> Style {
         // The tag of an app link (K6): its app's colour, never underlined.
         style = style.add_modifier(Modifier::BOLD).remove_modifier(Modifier::UNDERLINED);
     }
+    if face.has(Face::TAG) {
+        // strata-editor's `.cm-tag` in the dark theme: `--tag-color` on `--tag-bg`.
+        style = style.fg(theme.rgb((0x58, 0xa8, 0xb8))).bg(theme.rgb((0x1a, 0x30, 0x38)));
+    }
+    if face.has(Face::FOOTNOTE) {
+        // `.cm-footnote-ref` / `-def`: `--syntax-footnote`, bold (no superscript in a cell).
+        style = style.fg(theme.rgb((0x98, 0x88, 0xc8))).add_modifier(Modifier::BOLD);
+    }
+    if face.has(Face::CALLOUT) {
+        // A callout's header: bold, in its type's colour (`face.color`, set above).
+        style = style.add_modifier(Modifier::BOLD);
+    }
     if face.has(Face::DONE) {
         style = style.fg(theme.muted).add_modifier(Modifier::CROSSED_OUT);
     }

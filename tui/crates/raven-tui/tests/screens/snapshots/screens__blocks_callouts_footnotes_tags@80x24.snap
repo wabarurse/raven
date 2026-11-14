@@ -1,0 +1,122 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+                      ⇅  +  ← →  Marks × │ +                                  ⋯
+▎≡  notes bookmarks trash
+    ▾ today         1 note     Marks
+ ✎ ▎ Marks
+                               intro for #project and #raven/tui
+ ◈
+                               ⓘ Info
+ ⚙                             ▎ the body of a callout
+
+                               △ mind the gap
+                               ▎ folded on the desktop
+
+                               a claim1 and moresrc.
+
+                               1: the first source
+                               src: the second
+
+                               end
+
+
+
+
+
+    raven ⚙                 0 backlinks  live preview  35 words  197 characters
+--
+cursor: column 34, row 17
+--
+  0    0..3    #999999 on #262626
+  0    3..22   #dadada on #262626
+  0   22..23   #999999 on #262626
+  0   23..25   #dadada on #262626
+  0   25..26   #a88bfa on #262626 bold
+  0   26..27   #dadada on #262626
+  0   27..28   #999999 on #262626
+  0   28..29   #999999 on #262626 dim
+  0   29..30   #999999 on #262626
+  0   30..31   #999999 on #262626 dim
+  0   31..32   #999999 on #262626
+  0   32..39   #dadada on #1e1e1e bold
+  0   39..40   #999999 on #1e1e1e
+  0   40..41   #dadada on #1e1e1e bold
+  0   41..42   #303030 on #262626
+  0   42..43   #999999 on #262626
+  0   43..44   #a88bfa on #262626 bold
+  0   44..78   #999999 on #262626
+  0   78..79   #dadada on #262626
+  0   79..80   #999999 on #262626
+  1    0..1    #a88bfa on #262626
+  1    1..2    #dadada on #262626 bold
+  1    2..3    #999999 on #262626
+  1    3..4    #dadada on #262626
+  1    4..9    #dadada on #262626 bold underline
+  1    9..10   #dadada on #262626
+  1   10..19   #999999 on #262626
+  1   19..20   #dadada on #262626
+  1   20..25   #999999 on #262626
+  1   25..27   #dadada on #262626
+  2    0..6    #999999 on #262626
+  2    6..11   #999999 on #262626 bold
+  2   11..27   #999999 on #262626
+  2   31..76   #dadada on #1e1e1e bold
+  3    0..3    #999999 on #262626
+  3    3..4    #a88bfa on #333333
+  3    4..5    #dadada on #333333
+  3    5..10   #dadada on #333333 bold
+  3   10..27   #dadada on #333333
+  4    0..3    #999999 on #262626
+  4    3..27   #dadada on #262626
+  4   41..49   #58a8b8 on #1a3038
+  4   54..64   #58a8b8 on #1a3038
+  5    0..3    #999999 on #262626
+  5    3..27   #dadada on #262626
+  6    0..3    #999999 on #262626
+  6    3..27   #dadada on #262626
+  6   31..37   #448aff on #1e1e1e bold
+  7    0..3    #999999 on #262626
+  7    3..27   #dadada on #262626
+  7   31..54   #999999 on #1e1e1e
+  8    0..3    #999999 on #262626
+  8    3..27   #dadada on #262626
+  9    0..3    #999999 on #262626
+  9    3..27   #dadada on #262626
+  9   31..45   #d0b078 on #1e1e1e bold
+ 10    0..3    #999999 on #262626
+ 10    3..27   #dadada on #262626
+ 10   31..54   #999999 on #1e1e1e
+ 11    0..3    #999999 on #262626
+ 11    3..27   #dadada on #262626
+ 12    0..3    #999999 on #262626
+ 12    3..27   #dadada on #262626
+ 12   38..39   #9888c8 on #1e1e1e bold
+ 12   48..51   #9888c8 on #1e1e1e bold
+ 13    0..3    #999999 on #262626
+ 13    3..27   #dadada on #262626
+ 14    0..3    #999999 on #262626
+ 14    3..27   #dadada on #262626
+ 14   31..32   #9888c8 on #1e1e1e bold
+ 15    0..3    #999999 on #262626
+ 15    3..27   #dadada on #262626
+ 15   31..34   #9888c8 on #1e1e1e bold
+ 16    0..3    #999999 on #262626
+ 16    3..27   #dadada on #262626
+ 17    0..3    #999999 on #262626
+ 17    3..27   #dadada on #262626
+ 18    0..3    #999999 on #262626
+ 18    3..27   #dadada on #262626
+ 19    0..3    #999999 on #262626
+ 19    3..27   #dadada on #262626
+ 20    0..3    #999999 on #262626
+ 20    3..27   #dadada on #262626
+ 21    0..3    #999999 on #262626
+ 21    3..27   #dadada on #262626
+ 22    0..3    #999999 on #262626
+ 22    3..27   #dadada on #262626
+ 23    0..4    #999999 on #262626
+ 23    4..9    #999999 on #262626 bold
+ 23    9..27   #999999 on #262626
+ 23   27..80   #999999 on #1e1e1e

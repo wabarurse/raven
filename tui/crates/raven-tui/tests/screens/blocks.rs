@@ -41,3 +41,20 @@ fn a_folded_section_and_a_cell_being_edited() {
         harness.click(x + 2, y);
     });
 }
+
+/// P11: what P4 and P6 left as plain text (Appendix C, E3) — a callout's header, footnotes and
+/// `#tags` — rendered, with the caret on the last line.
+#[test]
+fn callouts_footnotes_and_tags() {
+    const NOTE_TEXT: &[(&str, &str)] = &[(
+        "Marks",
+        "intro for #project and #raven/tui\n\n> [!info]\n> the body of a callout\n\n\
+         > [!warning]- mind the gap\n> folded on the desktop\n\na claim[^1] and more[^src].\n\n\
+         [^1]: the first source\n[^src]: the second\n\nend",
+    )];
+    snapshot_at_both_sizes("blocks_callouts_footnotes_tags", NOTE_TEXT, |harness| {
+        harness.open("Marks");
+        harness.app.set_focus(NOTE);
+        harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    });
+}
