@@ -256,3 +256,78 @@ pub fn spawn(launch: Launch, events: Sender<Event>) -> Remote {
         .ok();
     Remote { requests }
 }
+
+#[cfg(test)]
+mod tests {
+    use raven_net::{ApiClient, HttpClient, PROD_API_URL, Policy};
+    use raven_store::{BlobDir, Secret};
+
+    use super::*;
+
+    fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(future)
+    }
+
+    /// Every request of this thread goes through the guarded client: under the loopback guard
+    /// (every test) and in a dev run (`IS_DEV`), the production server and Google are refused
+    /// before a socket is opened, and the refusal is recorded.
+    #[test]
+    fn the_guard_keeps_production_and_google_out_of_reach() {
+        let blobs = BlobDir::new(std::env::temp_dir().join("raven-tui-remote-guard-unused"));
+        for policy in [Policy::LoopbackOnly, Policy::NoProduction] {
+            let http = HttpClient::new(policy).expect("a client");
+            let api = ApiClient::new(http, PROD_API_URL, Secret::new("t"));
+            for request in [
+                RemoteRequest::Hnotes,
+                RemoteRequest::Links,
+                RemoteRequest::Connections,
+                RemoteRequest::GoogleStart,
+                RemoteRequest::Preview {
+                    key: "k".into(),
+                    url: format!("{PROD_API_URL}/api/hnotes/a/preview"),
+                },
+            ] {
+                let event = block_on(handle(&api, &blobs, request.clone())).expect("an answer");
+                let failed = match event {
+                    RemoteEvent::Hnotes(answer) => answer.is_err(),
+                    RemoteEvent::Links(answer) => answer.is_err(),
+                    RemoteEvent::Connections(answer) => answer.is_err(),
+                    RemoteEvent::GoogleStarted(answer) => answer.is_err(),
+                    RemoteEvent::Preview { answer, .. } => answer.is_err(),
+                    other => panic!("unexpected {other:?}"),
+                };
+                assert!(failed, "{request:?} under {policy:?}");
+            }
+            assert_eq!(api.http().requests(), 0, "nothing was sent under {policy:?}");
+            assert_eq!(api.http().blocked().len(), 5, "{:?}", api.http().blocked());
+        }
+        // Under the loopback guard a Google address is refused too (the app never fetches it,
+        // it only hands it to the browser — this is the guard behind that rule).
+        let http = HttpClient::new(Policy::LoopbackOnly).expect("a client");
+        let api = ApiClient::new(http, "http://127.0.0.1:9", Secret::default());
+        let url = "https://accounts.google.com/o/oauth2/auth".to_owned();
+        let event = block_on(handle(&api, &blobs, RemoteRequest::Preview { key: "k".into(), url }));
+        assert!(matches!(event, Some(RemoteEvent::Preview { answer: Err(_), .. })));
+        assert_eq!(api.http().blocked(), ["https://accounts.google.com/o/oauth2/auth"]);
+    }
+
+    #[test]
+    fn a_data_preview_never_reaches_the_network() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let blobs = BlobDir::new(dir.path().to_path_buf());
+        let http = HttpClient::new(Policy::LoopbackOnly).expect("a client");
+        let api = ApiClient::new(http, "http://127.0.0.1:9", Secret::default());
+        let png = "data:image/png;base64,iVBORw0KGgo=";
+        let event = block_on(handle(
+            &api,
+            &blobs,
+            RemoteRequest::Preview { key: "hnotes/a/p".into(), url: png.into() },
+        ));
+        assert_eq!(
+            event,
+            Some(RemoteEvent::Preview { key: "hnotes/a/p".into(), answer: Ok("hnotes/a/p.png".into()) })
+        );
+        assert_eq!(api.http().requests(), 0);
+        assert!(blobs.has("hnotes/a/p.png"));
+    }
+}
