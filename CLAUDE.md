@@ -43,7 +43,7 @@ npm run test:ios                                # macOS + Xcode only: build, cap
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
-npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size, graph step / settle / frame / idle CPU) on a release build; prints the figures.
+npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size, graph step / settle / frame, index, search, memory, idle CPU) on a release build; prints the figures.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
 npm run test:tui:pdf                            # optional (needs the desktop debug build — `npm run test:e2e` or `cd desktop && npx tauri build --debug --no-bundle` makes it — or RAVEN_TUI_TEST_DESKTOP_BIN): the terminal app's "export pdf…" on the real binary in a pty, printed by the REAL `raven-desktop --print-pdf`, lines read back by pdf.js. Bar: 1 passed; a missing desktop binary FAILS.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
@@ -529,6 +529,21 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (golden-tested against `knowledge.ts`). Keys: Alt-n rename, Alt-Enter follow, Shift-Enter (Alt-b)
   a line break in a cell, Ctrl-Shift-[ / ] fold / unfold and Ctrl-Alt-[ / ] all (Alt-{ / Alt-}
   and Alt-( / Alt-) on a legacy terminal). Alt-- / Alt-= are the embed's size (phase 8), not folds.
+- Using it and shipping it (phase 11). `make install-tui` builds the release binary and copies it
+  to `~/.local/bin/raven-tui` (`BINDIR=…` elsewhere; `tui/scripts/install.sh`): one file, never
+  the data dir or a setting — test it only into a temp `HOME` (`tests/pty/install.rs` does). The
+  parity table (every §1 row and the test that covers it), the budget figures and the terminal
+  matrix (what was run for real, what degrades where) are the plan's Appendix C "P11". Rules
+  that phase added, each with a test: **one app a data dir** (`DataDir::lock`, an advisory lock
+  on `lock` / `lock-dev`, taken in `runtime::run` before the terminal) — so a test must not start
+  two apps on one temp dir; **no RGB on a 256-colour terminal** (`Theme::fit` runs last in
+  `App::view`; draw colours through the theme, `theme.rgb` for any other); the **terminal title**
+  follows the active tab (`App::window_title`, OSC 2, pushed / popped with XTWINOPS 22 / 23);
+  **Ctrl-V over OSC 52** pastes the run's own last copy (`clipboard::Osc52`); the pane without the
+  keyboard keeps its text as a conflict copy too (`App::set_notes`, `orphan_other`). The harness
+  can hold saves on their way to the store (`Harness::hold_saves` / `answer_saves`) to reproduce
+  races with the store thread. `npm run test:tui:perf` also measures memory at 5 000 notes
+  (macOS physical footprint), the whole app's idle CPU and a never-run binary's first launch.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,
