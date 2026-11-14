@@ -68,6 +68,9 @@ pub struct Picker {
     /// The highlighted row: linked rows first, then suggestions.
     pub active: usize,
     pub offset: usize,
+    /// The arrows moved the highlight. Until they do it stays on the first suggestion, so Enter
+    /// after typing links what was typed and never removes a link.
+    pub moved: bool,
 }
 
 /// One row of the picker.
@@ -150,12 +153,17 @@ pub fn rows(app: &App, picker: &Picker) -> Vec<Row> {
     rows
 }
 
-/// The end of every update: the highlighted row stays on a row that exists.
+/// The end of every update: the highlighted row stays on a row that exists, and on the first
+/// suggestion until the arrows move it.
 pub fn after_update(app: &mut App) {
     let Some(open) = picker(app).cloned() else { return };
-    let count = rows(app, &open).len();
+    let rows = rows(app, &open);
+    let first = rows.iter().position(|row| matches!(row, Row::Suggestion { .. })).unwrap_or(0);
     if let Some(picker) = picker_mut(app) {
-        picker.active = picker.active.min(count.saturating_sub(1));
+        if !picker.moved {
+            picker.active = first;
+        }
+        picker.active = picker.active.min(rows.len().saturating_sub(1));
     }
 }
 
@@ -193,7 +201,7 @@ fn picker(app: &App) -> Option<&Picker> {
 pub fn type_text(app: &mut App, text: &str) -> Vec<Command> {
     if let Some(picker) = picker_mut(app) {
         picker.query.extend(text.chars().filter(|c| !c.is_control()));
-        picker.active = 0;
+        picker.moved = false;
         picker.offset = 0;
     }
     Vec::new()
@@ -202,7 +210,7 @@ pub fn type_text(app: &mut App, text: &str) -> Vec<Command> {
 pub fn erase(app: &mut App) -> Vec<Command> {
     if let Some(picker) = picker_mut(app) {
         picker.query.pop();
-        picker.active = 0;
+        picker.moved = false;
         picker.offset = 0;
     }
     Vec::new()
@@ -214,6 +222,7 @@ pub fn step(app: &mut App, by: isize) {
     if let Some(picker) = picker_mut(app) {
         let last = count.saturating_sub(1) as isize;
         picker.active = (picker.active as isize + by).clamp(0, last.max(0)) as usize;
+        picker.moved = true;
     }
 }
 
@@ -225,7 +234,7 @@ fn choose(app: &mut App, row: Row) -> Vec<Command> {
         Row::Suggestion { kind, id, .. } => {
             if let Some(picker) = picker_mut(app) {
                 picker.query.clear();
-                picker.active = 0;
+                picker.moved = false;
                 picker.offset = 0;
             }
             vec![Command::Remote(RemoteRequest::CreateLink(LinkBody {

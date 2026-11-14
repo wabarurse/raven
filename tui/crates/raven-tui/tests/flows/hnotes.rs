@@ -330,3 +330,73 @@ fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
     assert_eq!(harness.app.shell.view, View::Hnotes);
     assert!(harness.blocked().is_empty());
 }
+
+/// `LinkPicker.svelte` beyond the spec: the links the note has, each with its remove button;
+/// suggestions without the note itself and without what is linked already, the most linked
+/// first; a pick clears the query and keeps the picker open.
+#[test]
+fn the_link_picker_lists_removes_and_orders_by_degree() {
+    let api = FakeApi::start();
+    seed(&api);
+    let mut harness = launch(&api, &[("Alpha", ""), ("Beta", ""), ("Gamma", "")]);
+    let id = |harness: &Harness, title: &str| {
+        harness.app.notes.iter().find(|note| note.title == title).expect("seeded").id.clone()
+    };
+    let (alpha, gamma) = (id(&harness, "Alpha"), id(&harness, "Gamma"));
+    api.remote(|remote| {
+        // Gamma is the most linked; the Whiteboard is already linked to Alpha.
+        for (n, (a, b)) in [("hn-b", gamma.as_str()), ("hn-a", alpha.as_str())].into_iter().enumerate() {
+            remote.add_link(json!({ "id": format!("seed-{n}"), "entityAType": "hnote", "entityAId": a,
+                "entityBType": "note", "entityBId": b, "createdAt": "2026-09-05T00:00:00Z" }));
+        }
+    });
+    harness.alt('2');
+    click_row(&mut harness, "Whiteboard");
+    harness.key(KeyCode::Char('l'));
+    let rows = |harness: &Harness| match &harness.app.shell.popup {
+        Some(Popup::LinkPicker(picker)) => raven_tui::links::rows(&harness.app, picker),
+        _ => panic!("the picker is not open"),
+    };
+    let screen = harness.screen();
+    assert!(screen.contains("linked") && screen.contains("add a link"), "{screen}");
+    let shown: Vec<String> = rows(&harness)
+        .iter()
+        .map(|row| match row {
+            raven_tui::links::Row::Linked { label, .. } => format!("linked {label}"),
+            raven_tui::links::Row::Suggestion { label, kind, .. } => format!("{kind} {label}"),
+        })
+        .collect();
+    // The note itself is not offered; Alpha is linked; Gamma and the untitled note (one link
+    // each, notes first) before Beta (none).
+    assert_eq!(shown, ["linked Alpha", "note Gamma", "hnote untitled", "note Beta"]);
+
+    // Enter on a suggestion links it, clears the query and keeps the picker open.
+    harness.type_text("bet");
+    harness.key(KeyCode::Enter);
+    assert!(matches!(harness.app.shell.popup, Some(Popup::LinkPicker(_))));
+    assert_eq!(calls(&api, "POST", "/api/links").len(), 1);
+    assert!(
+        rows(&harness)
+            .iter()
+            .any(|row| matches!(row, raven_tui::links::Row::Linked { label, .. } if label == "Beta"))
+    );
+
+    // Enter on a linked row removes that link (the desktop's `×`): the arrows go up to it.
+    let first = rows(&harness).into_iter().next();
+    assert!(matches!(first, Some(raven_tui::links::Row::Linked { .. })));
+    for _ in 0..8 {
+        harness.key(KeyCode::Up);
+    }
+    assert!(matches!(&harness.app.shell.popup, Some(Popup::LinkPicker(picker)) if picker.active == 0));
+    harness.key(KeyCode::Enter);
+    assert_eq!(
+        calls(&api, "DELETE", "/api/links/seed-1").len() + calls(&api, "DELETE", "/api/links/link-1").len(),
+        1
+    );
+    assert_eq!(
+        rows(&harness).iter().filter(|row| matches!(row, raven_tui::links::Row::Linked { .. })).count(),
+        1
+    );
+    harness.key(KeyCode::Esc);
+    assert!(harness.app.shell.popup.is_none());
+}
