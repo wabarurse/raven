@@ -103,19 +103,19 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
 
     // Fold everything, then unfold everything: 625 sections each time.
     let fold_all = keystrokes(&mut harness, 200, |harness, n| {
-        let bracket = if n % 2 == 0 { '[' } else { ']' };
+        let bracket = if n.is_multiple_of(2) { '[' } else { ']' };
         harness.chord(KeyCode::Char(bracket), KeyModifiers::CONTROL | KeyModifiers::ALT);
     });
     report("fold all / unfold all (625 sections)", &fold_all);
 
     // With every other section folded: moving and typing between folds.
     harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
-    for section in 0..625 {
-        if section % 2 == 0 {
+    for section in 0..625usize {
+        if section.is_multiple_of(2) {
             harness.alt('{');
         }
         harness.key(KeyCode::Down);
-        while line_of(&harness) % 16 != 0 && line_of(&harness) + 1 < 10_000 {
+        while !line_of(&harness).is_multiple_of(16) && line_of(&harness) + 1 < 10_000 {
             harness.key(KeyCode::Down);
         }
     }
