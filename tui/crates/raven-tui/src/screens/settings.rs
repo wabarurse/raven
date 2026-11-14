@@ -664,7 +664,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let last = (rows.len() as u16).saturating_sub(body.height);
     let mut scroll = app.settings.scroll.min(last);
     // What follows the focus in its section (its buttons, the sentence under them) comes along
-    // too, as far as the screen allows — the sections are longer since phase 9's connections.
+    // too — the page is longer since phase 9's connections.
     let section_end = rows
         .iter()
         .enumerate()
@@ -672,7 +672,8 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .find(|(_, row)| matches!(row, Row::Section(_)))
         .map_or(rows.len() as u16, |(at, _)| at as u16)
         .saturating_sub(1);
-    let wanted = section_end.min(focus_row + body.height.saturating_sub(1)).max(focus_row + 1);
+    // At most the two rows after the control (a field's buttons and the sentence under them).
+    let wanted = section_end.min(focus_row + 2).max(focus_row + 1);
     if wanted + 1 > scroll + body.height {
         scroll = (wanted + 1 - body.height).min(last);
     }

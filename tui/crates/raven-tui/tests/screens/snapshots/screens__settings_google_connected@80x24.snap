@@ -2,12 +2,11 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- settings                    server
-
-  server                     raven server
-▎ connections                notes sync with this address. the default is ; a
-  refine                     change applies to this device.
-                              https://api.example.com
+ settings
+                             raven server
+  server                     notes sync with this address. the default is ; a
+▎ connections                change applies to this device.
+  refine                      https://api.example.com
                              now using
                               test connection   use default   save
 
@@ -25,6 +24,7 @@ expression: harness.snapshot()
                              calendar + tasks sync
                               disconnect
                              connected as wab179@example.com
+                             scopes: calendar, tasks
  raven                       esc back · tab next · enter select
 --
 cursor: hidden
@@ -32,56 +32,55 @@ cursor: hidden
   0    0..1    #dadada on #262626
   0    1..9    #999999 on #262626 bold
   0    9..27   #dadada on #262626
-  0   29..35   #a88bfa on #1e1e1e bold
   1    0..27   #dadada on #262626
   2    0..2    #dadada on #262626
   2    2..8    #999999 on #262626
   2    8..27   #dadada on #262626
+  2   29..77   #999999 on #1e1e1e
   3    0..1    #a88bfa on #333333
   3    1..2    #dadada on #333333
   3    2..13   #dadada on #333333 bold
   3   13..27   #dadada on #333333
-  3   29..77   #999999 on #1e1e1e
+  3   29..59   #999999 on #1e1e1e
   4    0..2    #dadada on #262626
   4    2..8    #999999 on #262626
   4    8..27   #dadada on #262626
-  4   29..59   #999999 on #1e1e1e
+  4   29..30   #dadada on #262626
+  4   30..53   #999999 on #262626
+  4   53..78   #dadada on #262626
   5    0..27   #dadada on #262626
-  5   29..30   #dadada on #262626
-  5   30..53   #999999 on #262626
-  5   53..78   #dadada on #262626
+  5   29..39   #999999 on #1e1e1e
   6    0..27   #dadada on #262626
-  6   29..39   #999999 on #1e1e1e
+  6   29..46   #dadada on #333333
+  6   47..60   #999999 on #262626 dim
+  6   61..67   #a88bfa on #333333
   7    0..27   #dadada on #262626
-  7   29..46   #dadada on #333333
-  7   47..60   #999999 on #262626 dim
-  7   61..67   #a88bfa on #333333
   8    0..27   #dadada on #262626
   9    0..27   #dadada on #262626
+  9   29..74   #999999 on #1e1e1e
  10    0..27   #dadada on #262626
- 10   29..74   #999999 on #1e1e1e
+ 10   29..77   #999999 on #1e1e1e
  11    0..27   #dadada on #262626
  11   29..77   #999999 on #1e1e1e
  12    0..27   #dadada on #262626
- 12   29..77   #999999 on #1e1e1e
+ 12   29..30   #dadada on #262626
+ 12   30..38   #999999 on #262626
+ 12   38..78   #dadada on #262626
  13    0..27   #dadada on #262626
- 13   29..30   #dadada on #262626
- 13   30..38   #999999 on #262626
- 13   38..78   #dadada on #262626
+ 13   29..59   #999999 on #1e1e1e
  14    0..27   #dadada on #262626
- 14   29..59   #999999 on #1e1e1e
+ 14   29..36   #999999 on #262626 dim
+ 14   37..49   #a88bfa on #333333
  15    0..27   #dadada on #262626
- 15   29..36   #999999 on #262626 dim
- 15   37..49   #a88bfa on #333333
  16    0..27   #dadada on #262626
+ 16   29..40   #a88bfa on #1e1e1e bold
  17    0..27   #dadada on #262626
- 17   29..40   #a88bfa on #1e1e1e bold
  18    0..27   #dadada on #262626
  19    0..27   #dadada on #262626
+ 19   29..50   #999999 on #1e1e1e
  20    0..27   #dadada on #262626
- 20   29..50   #999999 on #1e1e1e
+ 20   29..41   #1e1e1e on #a88bfa bold
  21    0..27   #dadada on #262626
- 21   29..41   #1e1e1e on #a88bfa bold
  22    0..27   #dadada on #262626
  23    0..1    #999999 on #262626
  23    1..6    #999999 on #262626 bold
