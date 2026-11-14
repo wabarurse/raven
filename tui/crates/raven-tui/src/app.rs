@@ -226,16 +226,17 @@ impl App {
         self.size = (area.width, area.height);
         if let Some(id) = self.full_screen {
             (screens::find(id).render)(self, frame, area);
-            self.needs_draw = false;
-            return;
+        } else {
+            let layout = self.layout();
+            self.explorer.reveal(layout.explorer_rows(), self.list_len());
+            for (id, area) in layout.regions() {
+                (screens::find(id).render)(self, frame, area);
+            }
+            shell::overlay::render(self, frame, area);
+            attach::dialog::render(self, frame, area);
         }
-        let layout = self.layout();
-        self.explorer.reveal(layout.explorer_rows(), self.list_len());
-        for (id, area) in layout.regions() {
-            (screens::find(id).render)(self, frame, area);
-        }
-        shell::overlay::render(self, frame, area);
-        attach::dialog::render(self, frame, area);
+        // A 256-colour terminal gets no RGB, whatever drew it (S11).
+        self.theme.fit(frame.buffer_mut());
         self.needs_draw = false;
     }
 

@@ -615,6 +615,13 @@ impl Harness {
             .collect()
     }
 
+    /// The frame as cells, after a draw.
+    #[allow(dead_code)]
+    pub fn buffer(&mut self) -> ratatui::buffer::Buffer {
+        self.draw();
+        self.terminal.backend().buffer().clone()
+    }
+
     /// The screen as text.
     pub fn screen(&mut self) -> String {
         self.draw();

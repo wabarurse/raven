@@ -12,6 +12,7 @@ mod explorer;
 mod graph;
 mod hnotes;
 mod note;
+mod palette256;
 mod preview;
 mod refine;
 mod settings;
