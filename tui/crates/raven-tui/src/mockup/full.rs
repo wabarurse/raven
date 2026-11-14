@@ -166,6 +166,7 @@ pub fn on_key(
         if is_ctrl(&key, '\\') || is_ctrl(&key, '4') || is_ctrl(&key, 'j') {
             st.drawer = !st.drawer;
             app.explorer.hidden = false;
+            super::hooks::set(Some(chrome(st, variant, now)));
             app.set_focus(if st.drawer { EXPLORER } else { NOTE });
             app.request_draw();
             return Some(Vec::new());
@@ -174,6 +175,7 @@ pub fn on_key(
             match key.code {
                 KeyCode::Esc => {
                     st.drawer = false;
+                    super::hooks::set(Some(chrome(st, variant, now)));
                     app.set_focus(NOTE);
                     app.request_draw();
                     return Some(Vec::new());

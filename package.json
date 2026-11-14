@@ -32,6 +32,9 @@
     "pretest:tui:pdf": "node scripts/link-deps.mjs",
     "test:tui:pdf": "node tui/scripts/export-pdf.mjs",
     "link:deps": "node scripts/link-deps.mjs",
-    "link:agents": "ln -sf CLAUDE.md AGENTS.md"
+    "link:agents": "ln -sf CLAUDE.md AGENTS.md",
+    "tui:mockups": "cargo run --release --manifest-path tui/Cargo.toml -p raven-tui -- --mockup-pick",
+    "pretui:mockups:shots": "node scripts/link-deps.mjs",
+    "tui:mockups:shots": "node tui/scripts/mockup-shots.mjs"
   }
 }

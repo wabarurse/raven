@@ -65,17 +65,18 @@ pub fn layout(app: &App, layout: Layout) -> Layout {
     let ribbon = layout.ribbon.filter(|_| chrome.ribbon);
     let ribbon_width = ribbon.map_or(0, |area| area.width);
     let explorer_width = layout.explorer.map_or(0, |area| area.width);
-    let explorer = match chrome.explorer {
-        Dock::Docked | Dock::Drawer(true) if explorer_width > 0 => {
-            Some(Rect::new(ribbon_width, 0, explorer_width, height))
-        }
-        _ => None,
-    };
-    let docked = if chrome.explorer == Dock::Docked { explorer.map_or(0, |area| area.width) } else { 0 };
+    let docked = if chrome.explorer == Dock::Docked { explorer_width } else { 0 };
     let left = (ribbon_width + docked).min(width);
     let right = width - left;
     let tabs = layout.tabs.filter(|_| chrome.tabs).map(|_| Rect::new(left, 0, right, 1));
     let top = u16::from(tabs.is_some());
+    let explorer = match chrome.explorer {
+        _ if explorer_width == 0 => None,
+        Dock::Docked => Some(Rect::new(ribbon_width, 0, explorer_width, height)),
+        // A drawer comes out under the tab strip.
+        Dock::Drawer(true) => Some(Rect::new(ribbon_width, top, explorer_width, height - top)),
+        _ => None,
+    };
     let bottom = u16::from(chrome.status && height > top + 1);
     let status_bar =
         if bottom == 1 { Rect::new(left, height - 1, right, 1) } else { Rect::new(left, 0, 0, 0) };
@@ -86,5 +87,40 @@ pub fn layout(app: &App, layout: Layout) -> Layout {
         status_bar,
         note: Rect::new(left, top, right, height.saturating_sub(top + bottom)),
         ..layout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screens::explorer::Sort;
+    use crate::theme::Theme;
+
+    fn app() -> App {
+        App::new(Theme::truecolor(), Sort::default(), (160, 45))
+    }
+
+    #[test]
+    fn unset_it_changes_nothing() {
+        set(None);
+        let app = app();
+        assert_eq!(layout(&app, app.layout()), app.layout());
+        assert_eq!(text_columns(88), 88);
+    }
+
+    #[test]
+    fn zen_gives_the_note_every_cell_and_a_drawer_keeps_its_width() {
+        let app = app();
+        set(Some(Chrome::ZEN));
+        let zen = app.layout();
+        assert_eq!(zen.note, Rect::new(0, 0, 160, 45));
+        assert!(zen.explorer.is_none() && zen.ribbon.is_none() && zen.tabs.is_none());
+        set(Some(Chrome { explorer: Dock::Drawer(true), ..Chrome::FULL }));
+        let drawer = app.layout();
+        let explorer = drawer.explorer.expect("the drawer is out");
+        assert!(drawer.note.x < explorer.right(), "the note runs under the drawer");
+        set(Some(Chrome { text_columns: Some(EDGE_TO_EDGE), ..Chrome::FULL }));
+        assert_eq!(text_columns(88), EDGE_TO_EDGE);
+        set(None);
     }
 }

@@ -157,7 +157,7 @@ impl State {
         if self.zoom == ZOOM_ONE {
             return;
         }
-        let step = (100 * ZOOM_ONE / self.zoom) as i32;
+        let step = (250 * ZOOM_ONE / self.zoom) as i32;
         let half = (500 * ZOOM_ONE / self.zoom) as i32;
         let clamp = |v: i32| v.clamp(half, 1000 - half) as u16;
         self.centre = (clamp(self.centre.0 as i32 + dx * step), clamp(self.centre.1 as i32 + dy * step));

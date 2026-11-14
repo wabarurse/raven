@@ -1,6 +1,6 @@
 //! The gallery's sample data: markdown notes for the store, and handwritten pages drawn here
 //! with a small stroke font — thin dark ink on light ruled paper, at the size an iPad preview
-//! has (a page 1224 × 1584 px, letters 16 px high), so legibility is judged honestly.
+//! has (a page 1224 × 1584 px, letters 20 px high), so legibility is judged honestly.
 
 use image::{ImageBuffer, Rgb, RgbImage};
 
@@ -383,12 +383,12 @@ impl Ink {
 pub fn page(index: usize) -> RgbImage {
     let (title, lines, sketch) = PAGES[index % PAGES.len()];
     let (width, height) = PAGE_SIZE;
-    let mut ink = Ink::new(PAGE_SIZE, 1.3);
+    let mut ink = Ink::new(PAGE_SIZE, 1.5);
     let mut wobble = Wobble(0x9e37_79b9 ^ (index as u32 + 1).wrapping_mul(2_654_435_761));
     let margin = 130.0;
     let rule = 56.0;
     // The title, bigger, underlined.
-    let end = ink.write(title, margin, 2.0 * rule + 10.0, 26.0, &mut wobble);
+    let end = ink.write(title, margin, 2.0 * rule + 10.0, 30.0, &mut wobble);
     ink.stroke(&[
         (margin - 6.0, 2.0 * rule + 22.0),
         ((margin + end) / 2.0, 2.0 * rule + 25.0),
@@ -396,7 +396,7 @@ pub fn page(index: usize) -> RgbImage {
     ]);
     let mut row = 4.0;
     for line in lines {
-        ink.write(line, margin, row * rule - 8.0, 16.0, &mut wobble);
+        ink.write(line, margin, row * rule - 10.0, 20.0, &mut wobble);
         row += 1.0;
     }
     let top = (row + 1.0) * rule;
@@ -421,7 +421,7 @@ pub fn page(index: usize) -> RgbImage {
                     .collect();
                 ink.stroke(&circle);
             }
-            ink.write("q: why does it wobble at 60 fps?", margin, top + 420.0, 16.0, &mut wobble);
+            ink.write("q: why does it wobble at 60 fps?", margin, top + 420.0, 20.0, &mut wobble);
         }
         Sketch::Boxes => {
             for (i, label) in ["notes", "index", "graph"].iter().enumerate() {
@@ -447,8 +447,8 @@ pub fn page(index: usize) -> RgbImage {
                 })
                 .collect();
             ink.stroke(&wave);
-            ink.write("pi", x0 + 420.0, y0 + 40.0, 16.0, &mut wobble);
-            ink.write("2 pi", x0 + 840.0, y0 + 40.0, 16.0, &mut wobble);
+            ink.write("pi", x0 + 420.0, y0 + 40.0, 20.0, &mut wobble);
+            ink.write("2 pi", x0 + 840.0, y0 + 40.0, 20.0, &mut wobble);
         }
     }
 

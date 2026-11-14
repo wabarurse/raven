@@ -108,3 +108,10 @@ MAIN ?= $(shell git worktree list --porcelain | head -1 | sed 's/^worktree //')
 # it themselves (pre-hooks) in a worktree that was never touched by `make`.
 link-deps:
 	MAIN="$(MAIN)" node scripts/link-deps.mjs
+
+# mockup-pick (throwaway, 2026-11-14): the terminal app's design gallery — vim navigation, full
+# screen, handwritten preview — on sample notes in a temp data dir; nothing synced, nothing kept.
+# Inside: ctrl-g opens the gallery bar (1 2 3 section, A–H variant), ctrl-q quits.
+.PHONY: tui-mockups
+tui-mockups:
+	cargo run --release --manifest-path tui/Cargo.toml -p raven-tui -- --mockup-pick
