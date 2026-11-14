@@ -5,8 +5,8 @@ expression: harness.snapshot()
  settings                    settings
 
 ▎ server                     server
-  refine
-                             raven server
+  connections
+  refine                     raven server
                              notes sync with this address. the default is
                              http://127.0.0.1:9; a change applies to this
                              device.
@@ -22,9 +22,9 @@ expression: harness.snapshot()
                              no token stored on this device
                               clear   save token
 
-                             refine
+                             connections
  raven
- ! saved locally · retry     anthropic api key
+ ! saved locally · retry     google
    sync                      esc back · tab next · enter select
 --
 cursor: column 44, row 16
@@ -40,9 +40,11 @@ cursor: column 44, row 16
   2    8..27   #dadada on #333333
   2   29..35   #a88bfa on #1e1e1e bold
   3    0..2    #dadada on #262626
-  3    2..8    #999999 on #262626
-  3    8..27   #dadada on #262626
-  4    0..27   #dadada on #262626
+  3    2..13   #999999 on #262626
+  3   13..27   #dadada on #262626
+  4    0..2    #dadada on #262626
+  4    2..8    #999999 on #262626
+  4    8..27   #dadada on #262626
   5    0..27   #dadada on #262626
   5   29..73   #999999 on #1e1e1e
   6    0..27   #dadada on #262626
@@ -74,7 +76,7 @@ cursor: column 44, row 16
  18   37..49   #a88bfa on #333333
  19    0..27   #dadada on #262626
  20    0..27   #dadada on #262626
- 20   29..35   #a88bfa on #1e1e1e bold
+ 20   29..40   #a88bfa on #1e1e1e bold
  21    0..1    #999999 on #262626
  21    1..6    #999999 on #262626 bold
  21    6..27   #999999 on #262626

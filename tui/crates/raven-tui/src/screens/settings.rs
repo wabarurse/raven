@@ -1,6 +1,6 @@
 //! The settings screen (C1), with its server section: the server address (C2) and the API
 //! token (C3) — `shared/ui/src/features/settings/SettingsScreen.svelte`, same rows, same words.
-//! The connections and refine sections belong to later phases.
+//! The connections section (C4, C5) is phase 9's (`crate::connections`), refine phase 10's.
 //!
 //! It covers the whole terminal while it is open: a section list on the left with the sync
 //! pill under it (as on the desktop), the section on the right. Tab and the arrows move between
@@ -46,7 +46,10 @@ const TOKEN_FROM_ENV: &str = "set by RAVEN_API_TOKEN";
 const REFINE_KEY_PLACEHOLDER: &str = "sk-ant-…";
 pub const REFINE_KEY_FROM_ENV: &str = "using the key in ANTHROPIC_API_KEY for this run; it is not stored";
 /// The sections, as the list on the left names them.
-const SECTIONS: [&str; 2] = ["server", "refine"];
+const SECTIONS: [&str; 3] = ["server", "connections", "refine"];
+/// The sections' places in [`SECTIONS`].
+const CONNECTIONS: usize = 1;
+const REFINE: usize = 2;
 /// A field is at most this wide.
 const FIELD_CELLS: u16 = 60;
 /// Rows above the section list: the pane's title and a blank line.
@@ -62,13 +65,18 @@ pub enum Item {
     Token,
     Clear,
     SaveToken,
+    /// Connections (C4, C5): Google's "connect" or "disconnect", and "try again" after the
+    /// list could not be loaded.
+    Connect,
+    Disconnect,
+    RetryConnections,
     /// Refine (R3): the Anthropic key field, "save" and "remove key".
     RefineKey,
     SaveKey,
     RemoveKey,
 }
 
-const ORDER: [Item; 10] = [
+const ORDER: [Item; 13] = [
     Item::Server,
     Item::Test,
     Item::UseDefault,
@@ -76,6 +84,9 @@ const ORDER: [Item; 10] = [
     Item::Token,
     Item::Clear,
     Item::SaveToken,
+    Item::Connect,
+    Item::Disconnect,
+    Item::RetryConnections,
     Item::RefineKey,
     Item::SaveKey,
     Item::RemoveKey,
@@ -88,7 +99,11 @@ impl Item {
 
     /// The section of the screen the control is in.
     fn section(self) -> usize {
-        usize::from(matches!(self, Self::RefineKey | Self::SaveKey | Self::RemoveKey))
+        match self {
+            Self::Connect | Self::Disconnect | Self::RetryConnections => CONNECTIONS,
+            Self::RefineKey | Self::SaveKey | Self::RemoveKey => REFINE,
+            _ => 0,
+        }
     }
 }
 
@@ -193,6 +208,9 @@ pub fn enabled(app: &App, item: Item) -> bool {
         Item::Clear => !sync.token_from_env && !sync.token.is_empty(),
         // `RefineKeySetting.svelte`: the field and "save" until a key works, "remove key" once
         // one is stored. A key from the environment is neither edited nor removed here.
+        Item::Connect => app.connections.google().is_none(),
+        Item::Disconnect => app.connections.google().is_some(),
+        Item::RetryConnections => app.connections.error.is_some(),
         Item::RefineKey | Item::SaveKey | Item::RemoveKey if app.refine.key_from_env => false,
         Item::RefineKey => {
             matches!(app.refine.manager.model(), ModelStatus::Missing | ModelStatus::Error { .. })
@@ -218,6 +236,9 @@ fn label(app: &App, item: Item) -> &'static str {
         Item::SaveKey if matches!(app.refine.manager.model(), ModelStatus::Installing { .. }) => "checking…",
         Item::SaveKey => "save",
         Item::RemoveKey => "remove key",
+        Item::Connect => "connect",
+        Item::Disconnect => "disconnect",
+        Item::RetryConnections => crate::screens::explorer::TRY_AGAIN,
         Item::Server | Item::Token | Item::RefineKey => "",
     }
 }
@@ -234,7 +255,8 @@ pub fn open(app: &mut App) -> Vec<Command> {
     app.settings.focus_on(first);
     app.full_screen = Some(SETTINGS);
     app.focus = SETTINGS;
-    Vec::new()
+    // `useConnections` mounts with the screen: the list is asked for each time it opens.
+    crate::connections::refetch(app)
 }
 
 pub fn close(app: &mut App) -> Vec<Command> {
@@ -292,6 +314,9 @@ pub fn activate(app: &mut App) -> Vec<Command> {
             crate::refine::save_key(key)
         }
         Item::RemoveKey => vec![Command::Refine(RefineRequest::RemoveKey)],
+        Item::Connect => crate::connections::connect_google(app),
+        Item::Disconnect => crate::connections::disconnect(app),
+        Item::RetryConnections => crate::connections::refetch(app),
     }
 }
 
@@ -480,6 +505,30 @@ fn rows(app: &App, width: u16) -> Vec<Row> {
     rows.push(Row::Buttons(&[Item::Clear, Item::SaveToken]));
     note(&mut rows, &app.settings.token_note);
 
+    // Connections (C4, C5): `SettingsScreen.svelte`'s connections section, same rows, same words.
+    rows.extend([Row::Blank, Row::Section("connections"), Row::Blank, Row::Name("google")]);
+    quiet(&mut rows, "calendar + tasks sync");
+    let google = app.connections.google();
+    rows.push(Row::Buttons(if google.is_some() { &[Item::Disconnect] } else { &[Item::Connect] }));
+    if app.connections.waiting() {
+        rows.extend(
+            footer::wrap(crate::connections::WAITING, width).into_iter().map(|line| Row::Note(line, false)),
+        );
+    }
+    if let Some(google) = google {
+        let name = google.display_name.as_deref().unwrap_or("unknown account");
+        let connected = format!("connected as {name}");
+        let scopes = format!("scopes: {}", google.scopes.join(", "));
+        for text in [connected, scopes] {
+            rows.extend(footer::wrap(&text, width).into_iter().map(|line| Row::Note(line, false)));
+        }
+    }
+    if let Some(error) = app.connections.error_text() {
+        let text = if error.is_empty() { crate::connections::LOAD_FAILED.to_owned() } else { error };
+        rows.extend(footer::wrap(&text, width).into_iter().map(|line| Row::Note(line, true)));
+        rows.push(Row::Buttons(&[Item::RetryConnections]));
+    }
+
     // Refine (R3): `RefineKeySetting.svelte`, same rows, same words.
     let name = app.refine.manager.name();
     rows.extend([Row::Blank, Row::Section("refine"), Row::Blank, Row::Name("anthropic api key")]);
@@ -594,9 +643,10 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // to "remove key") hands it to the one that took its place. While the key is being checked
     // there is none, and the focus waits.
     let focus = app.settings.focus;
-    if focus.section() == 1
+    if focus.section() != 0
         && !enabled(app, focus)
-        && let Some(item) = ORDER.into_iter().find(|item| item.section() == 1 && enabled(app, *item))
+        && let Some(item) =
+            ORDER.into_iter().find(|item| item.section() == focus.section() && enabled(app, *item))
     {
         app.settings.focus_on(item);
     }
@@ -613,8 +663,19 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .unwrap_or(0) as u16;
     let last = (rows.len() as u16).saturating_sub(body.height);
     let mut scroll = app.settings.scroll.min(last);
-    if focus_row + 2 > scroll + body.height {
-        scroll = (focus_row + 2 - body.height).min(last);
+    // What follows the focus in its section (its buttons, the sentence under them) comes along
+    // too — the page is longer since phase 9's connections.
+    let section_end = rows
+        .iter()
+        .enumerate()
+        .skip(usize::from(focus_row) + 1)
+        .find(|(_, row)| matches!(row, Row::Section(_)))
+        .map_or(rows.len() as u16, |(at, _)| at as u16)
+        .saturating_sub(1);
+    // At most the two rows after the control (a field's buttons and the sentence under them).
+    let wanted = section_end.min(focus_row + 2).max(focus_row + 1);
+    if wanted + 1 > scroll + body.height {
+        scroll = (wanted + 1 - body.height).min(last);
     }
     // The setting's name and description come along when there is room above.
     if focus_row < scroll + 1 {
@@ -689,7 +750,8 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         break;
                     }
                     let able = enabled(app, item);
-                    let cta = matches!(item, Item::SaveServer | Item::SaveToken | Item::SaveKey);
+                    let cta =
+                        matches!(item, Item::SaveServer | Item::SaveToken | Item::SaveKey | Item::Connect);
                     let style = if !able {
                         quiet.bg(theme.panel).add_modifier(Modifier::DIM)
                     } else if focus == item {

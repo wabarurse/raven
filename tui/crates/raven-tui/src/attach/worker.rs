@@ -382,7 +382,7 @@ pub fn pasted_paths(pasted: &str) -> Option<Vec<String>> {
 }
 
 /// What a `data:` address holds: its type and bytes.
-fn data_uri(src: &str) -> Option<(String, Vec<u8>)> {
+pub(crate) fn data_uri(src: &str) -> Option<(String, Vec<u8>)> {
     let rest = src.strip_prefix("data:")?;
     let (head, data) = rest.split_once(',')?;
     let mut parts = head.split(';');
@@ -520,6 +520,18 @@ impl Worker {
                 bytes,
                 path: Some(self.blobs.path(&rel)),
                 file: Some(file),
+            });
+        }
+        // Phase 9: a handwritten page's preview, fetched into the cache by the remote thread.
+        if let Some(rel) = src.strip_prefix(crate::hnotes::PREVIEW_SOURCE) {
+            let bytes = self.blobs.read(rel).ok_or(UNAVAILABLE)?;
+            let name = rel.rsplit('/').next().unwrap_or("page").to_owned();
+            return Ok(Loaded {
+                name,
+                kind: Kind::Image,
+                bytes,
+                path: Some(self.blobs.path(rel)),
+                file: None,
             });
         }
         let (mime, bytes) = data_uri(src).ok_or(NOT_AN_ATTACHMENT)?;

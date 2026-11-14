@@ -184,6 +184,10 @@ fn a_key_saved_in_settings_refines_a_note_and_revert_puts_it_back() {
     let mut session = start_with(&data, 110, 32, &[("RAVEN_TEST_ANTHROPIC_URL", &url)]);
     session.wait_for_text("new note (1)");
     session.send(keys::F2);
+    // Phase 9 put connections between server and refine: the section list goes to refine.
+    let screen = session.wait_for_text("raven server");
+    let (column, row) = cell_of(&screen, "refine");
+    session.send(&keys::click(column, row));
     session.wait_for_text(READY);
     assert!(!contains(&session.raw(), KEY.as_bytes()));
     quit(session);
@@ -213,6 +217,13 @@ fn a_guarded_run_cannot_reach_api_anthropic_com() {
         // The key came from the environment: it is used for the run and never stored or shown.
         session.send(keys::ESC);
         session.wait_for("the bar to close", |screen| !screen.contains("could not reach anthropic"));
+        // Phase 9 put connections between server and refine, and a key from the environment
+        // leaves refine nothing to focus: a taller terminal shows the whole page.
+        session.resize(110, 60);
+        session.wait_for("the larger screen", |screen| {
+            screen.lines().filter(|line| !line.trim().is_empty()).count() > 0
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
         session.send(keys::F2);
         let screen = session.wait_for("the refine section", |screen| {
             screen.split_whitespace().collect::<Vec<_>>().join(" ").contains("it is not stored")

@@ -23,10 +23,13 @@ fn the_ribbon_switches_views_and_marks_the_current_one() {
     }
     assert!(screen.contains("▎≡"), "the current view is marked: {screen}");
 
-    // Handwritten: the list belongs to a later phase and says so.
+    // Handwritten (phase 9): its own list, asked of the server (none here, so still loading),
+    // and "select a handwritten note" in the main pane.
     harness.alt('2');
     assert_eq!(current_view(&harness.app), View::Hnotes);
-    assert!(harness.explorer_text().contains("handwritten notes are not in this build yet."));
+    let list = harness.explorer_text();
+    assert!(list.contains("loading handwritten notes…") && list.contains("bookmarks"), "{list}");
+    assert!(harness.screen().contains("select a handwritten note"));
     harness.alt('1');
     assert!(harness.titles().contains(&"one".to_owned()));
     assert_eq!(harness.app.focus, EXPLORER);
@@ -238,6 +241,7 @@ fn the_note_menu_sets_the_mode_and_its_switches_keep_it_open() {
             "refine note or selection",
             "public link",
             "open in browser",
+            "copy link",
             "export pdf…",
             "quick switcher",
             "local graph",

@@ -127,6 +127,8 @@ pub enum Popup {
     Help {
         scroll: usize,
     },
+    /// The link picker (H3, phase 9).
+    LinkPicker(crate::links::Picker),
 }
 
 #[derive(Default)]
@@ -186,6 +188,8 @@ pub fn restore(app: &mut App, settings: &Settings) {
     }
     // Phase 7: the graph's settings and saved views.
     crate::graph::restore(app, settings);
+    // Phase 9: the handwritten list's order.
+    crate::hnotes::restore(app, settings);
 }
 
 /// The desktop writes the width as a string of pixels; a number is read too.
@@ -507,7 +511,7 @@ pub fn after_show(app: &mut App) {
 pub fn tab_title(app: &App, id: &str) -> String {
     match workspace::tab_kind(id) {
         TabKind::Graph => "graph".to_owned(),
-        TabKind::Hnote => "handwritten".to_owned(),
+        TabKind::Hnote => crate::hnotes::title(app, workspace::tab_entity_id(id)),
         TabKind::Note => {
             let open = [&app.note, &app.shell.other].into_iter().flatten().find(|open| open.id == id);
             let title = match open {

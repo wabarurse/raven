@@ -97,6 +97,12 @@ pub struct App {
     pub graph: crate::graph::State,
     /// Attachments and images (phase 8): the files, the pictures, the dialogs, the viewer.
     pub attach: attach::State,
+    /// Handwritten notes (phase 9): the list, the open note's pages, their previews.
+    pub hnotes: crate::hnotes::State,
+    /// The links of `/api/links` and the link picker (phase 9).
+    pub links: crate::links::State,
+    /// The connected apps of settings and the wait for Google (phase 9).
+    pub connections: crate::connections::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -186,6 +192,9 @@ impl App {
             export: export::State::default(),
             graph: crate::graph::State::default(),
             attach: attach::State::default(),
+            hnotes: crate::hnotes::State::default(),
+            links: crate::links::State::default(),
+            connections: crate::connections::State::default(),
         }
     }
 
@@ -252,6 +261,7 @@ impl App {
             self.sync.next_deadline(),
             shell::next_deadline(self),
             refine::next_deadline(self),
+            crate::remote::next_deadline(self),
         ]
         .into_iter()
         .flatten()
@@ -531,6 +541,8 @@ impl App {
             Event::Refine(event) => refine::on_event(self, event),
             Event::Export(event) => export::on_event(self, event),
             Event::Files(event) => attach::on_event(self, event),
+            Event::Remote(event) => crate::remote::on_event(self, event),
+            Event::FocusGained => crate::remote::focus_gained(self),
             Event::Terminate => self.quit(),
         };
         refine::after_update(self, &mut commands);
@@ -542,6 +554,7 @@ impl App {
         crate::graph::after_update(self, &mut commands);
         screens::note::index_changed(self);
         attach::after_update(self, &mut commands);
+        crate::remote::after_update(self, &mut commands);
         commands
     }
 

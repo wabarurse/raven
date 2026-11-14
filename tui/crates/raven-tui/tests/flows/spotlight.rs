@@ -1,5 +1,5 @@
 //! `desktop/e2e/spotlight.spec.ts` (S4): ⌘K / ⌥Space open the spotlight; arrows and Enter open
-//! a note. Handwritten notes join its list in phase 9.
+//! a note or a handwritten note (phase 9).
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use raven_tui::screens::{EXPLORER, NOTE, POPUP};
@@ -86,4 +86,42 @@ fn the_pointer_opens_a_result_and_a_press_outside_closes_the_popup() {
     harness.mouse(MouseEventKind::Down(MouseButton::Left), 1, 38);
     assert!(harness.app.shell.popup.is_none());
     assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("Spot beta"));
+}
+
+/// The spec's second test: ⌥Space opens the spotlight and jumps to a handwritten note.
+#[test]
+fn alt_space_opens_the_spotlight_and_jumps_to_a_handwritten_note() {
+    use raven_testkit::FakeApi;
+    use raven_tui::screens::HNOTE;
+    use raven_tui::shell::View;
+    let api = FakeApi::start();
+    api.remote(|remote| {
+        remote.set_hnotes(vec![
+            serde_json::json!({ "id": "h-spot", "title": "Sketch spot", "previewUrl": null,
+            "isPinned": false, "createdAt": "2026-09-01T00:00:00Z", "updatedAt": "2026-09-02T00:00:00Z" }),
+        ]);
+    });
+    let mut harness = Harness::with_notes(120, 40, &[("Spot alpha", "alpha"), ("Spot beta", "beta")]);
+    harness.connect(&crate::support::Env::pinned(&api));
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
+    // Notes first (in list order), then handwritten notes.
+    let all = results(&harness);
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[2], "Sketch spot");
+    harness.type_text("sketch");
+    assert_eq!(results(&harness), ["Sketch spot"]);
+    let pane = harness.app.layout().note;
+    let row = harness.region(pane);
+    assert!(row.contains("Sketch spot") && row.contains("handwritten"), "{row}");
+    harness.key(KeyCode::Enter);
+    assert_eq!(raven_tui::shell::current_view(&harness.app), View::Hnotes);
+    assert_eq!(harness.app.focus, HNOTE);
+    let title = harness.region(ratatui::layout::Rect { height: 1, ..harness.app.layout().note });
+    assert!(title.contains("Sketch spot"), "{title}");
+    // No matches.
+    harness.ctrl('k');
+    harness.type_text("zzz-nothing");
+    assert!(harness.screen().contains("no matches"));
+    harness.key(KeyCode::Esc);
+    assert!(harness.blocked().is_empty());
 }

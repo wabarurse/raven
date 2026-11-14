@@ -140,6 +140,9 @@ pub struct Harness {
     pub files_sent: Vec<FilesRequest>,
     /// The picture clipboard: what a paste finds on it, and what was copied to it.
     pub pictures: Clipboard,
+    /// Every request the app sent to the remote thread (phase 9), in order. They are carried out
+    /// at once on the sync engine's own client (same server, token and loopback guard).
+    pub remote_sent: Vec<raven_tui::remote_worker::RemoteRequest>,
     terminal: Terminal<TestBackend>,
 }
 
@@ -246,6 +249,7 @@ impl Harness {
             files,
             files_sent: Vec::new(),
             pictures,
+            remote_sent: Vec::new(),
             terminal,
         };
         let init = harness.app.init();
@@ -367,6 +371,19 @@ impl Harness {
                         queue.extend(self.app.update(Event::Files(event), self.now));
                     }
                 }
+                Command::Remote(request) => {
+                    self.remote_sent.push(request.clone());
+                    let Some(net) = &self.net else { continue };
+                    let blobs = BlobDir::new(self.data.path().join("blobs"));
+                    let event = net.runtime.block_on(raven_tui::remote_worker::handle(
+                        net.engine.api(),
+                        &blobs,
+                        request,
+                    ));
+                    if let Some(event) = event {
+                        queue.extend(self.app.update(Event::Remote(event), self.now));
+                    }
+                }
                 Command::Quit => self.quit = true,
             }
         }
@@ -468,6 +485,12 @@ impl Harness {
 
     pub fn event(&mut self, event: Event) {
         let commands = self.app.update(event, self.now);
+        self.carry_out(commands);
+    }
+
+    /// Runs a registered command by id, as a key or a menu would.
+    pub fn run_command(&mut self, id: &str) {
+        let commands = self.app.run_command(id);
         self.carry_out(commands);
     }
 

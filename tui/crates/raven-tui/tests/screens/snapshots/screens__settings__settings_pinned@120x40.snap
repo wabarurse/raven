@@ -5,8 +5,8 @@ expression: harness.snapshot()
  settings                       settings
 
 ▎ server                        server
-  refine
-                                raven server
+  connections
+  refine                        raven server
                                 notes sync with this address. this run is pinned to it (RAVEN_TEST_API_URL).
                                  http://127.0.0.1:9
                                 now using http://127.0.0.1:9
@@ -19,6 +19,14 @@ expression: harness.snapshot()
                                 using the token in RAVEN_API_TOKEN for this run; it is not stored
                                  clear   save token
 
+                                connections
+
+                                google
+                                calendar + tasks sync
+                                 connect
+                                could not reach the server.
+                                 try again
+
                                 refine
 
                                 anthropic api key
@@ -29,14 +37,6 @@ expression: harness.snapshot()
                                  sk-ant-…
                                  save
                                 no api key yet
-
-
-
-
-
-
-
-
 
 
 
@@ -56,9 +56,11 @@ cursor: hidden
   2    8..30   #dadada on #333333
   2   32..38   #a88bfa on #1e1e1e bold
   3    0..2    #dadada on #262626
-  3    2..8    #999999 on #262626
-  3    8..30   #dadada on #262626
-  4    0..30   #dadada on #262626
+  3    2..13   #999999 on #262626
+  3   13..30   #dadada on #262626
+  4    0..2    #dadada on #262626
+  4    2..8    #999999 on #262626
+  4    8..30   #dadada on #262626
   5    0..30   #dadada on #262626
   5   32..108  #999999 on #1e1e1e
   6    0..30   #dadada on #262626
@@ -84,31 +86,36 @@ cursor: hidden
  15   40..52   #999999 on #262626 dim
  16    0..30   #dadada on #262626
  17    0..30   #dadada on #262626
- 17   32..38   #a88bfa on #1e1e1e bold
+ 17   32..43   #a88bfa on #1e1e1e bold
  18    0..30   #dadada on #262626
  19    0..30   #dadada on #262626
  20    0..30   #dadada on #262626
- 20   32..113  #999999 on #1e1e1e
+ 20   32..53   #999999 on #1e1e1e
  21    0..30   #dadada on #262626
- 21   32..118  #999999 on #1e1e1e
+ 21   32..41   #a88bfa on #333333
  22    0..30   #dadada on #262626
- 22   32..115  #999999 on #1e1e1e
+ 22   32..59   #dc2626 on #1e1e1e
  23    0..30   #dadada on #262626
- 23   32..101  #999999 on #1e1e1e
+ 23   32..43   #dadada on #333333
  24    0..30   #dadada on #262626
- 24   32..33   #dadada on #262626
- 24   33..41   #999999 on #262626
- 24   41..92   #dadada on #262626
  25    0..30   #dadada on #262626
- 25   32..38   #999999 on #262626 dim
+ 25   32..38   #a88bfa on #1e1e1e bold
  26    0..30   #dadada on #262626
  27    0..30   #dadada on #262626
  28    0..30   #dadada on #262626
+ 28   32..113  #999999 on #1e1e1e
  29    0..30   #dadada on #262626
+ 29   32..118  #999999 on #1e1e1e
  30    0..30   #dadada on #262626
+ 30   32..115  #999999 on #1e1e1e
  31    0..30   #dadada on #262626
+ 31   32..101  #999999 on #1e1e1e
  32    0..30   #dadada on #262626
+ 32   32..33   #dadada on #262626
+ 32   33..41   #999999 on #262626
+ 32   41..92   #dadada on #262626
  33    0..30   #dadada on #262626
+ 33   32..38   #999999 on #262626 dim
  34    0..30   #dadada on #262626
  35    0..30   #dadada on #262626
  36    0..30   #dadada on #262626

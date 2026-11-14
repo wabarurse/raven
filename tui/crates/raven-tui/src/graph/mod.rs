@@ -216,11 +216,14 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
             state.live = true;
             state.dirty = false;
             let reset = std::mem::take(&mut state.reset);
+            let inputs = Arc::new(extra_inputs(app));
+            let state = &app.graph;
             extra.push(Command::Graph(GraphRequest::Load {
                 generation: state.generation,
                 index: app.index.clone(),
                 settings: Box::new(state.settings.clone()),
                 reset,
+                extra: inputs,
             }));
         }
     } else if std::mem::take(&mut app.graph.live) {
@@ -589,6 +592,9 @@ pub fn open_node(app: &mut App, node: usize) -> Vec<Command> {
         }
         "missing" => vec![Command::Store(StoreRequest::CreateTitled { title: target.to_owned() })],
         "note" => app.open_note(target),
+        // Phase 9: `app.openEntity` for a handwritten note and a stored file.
+        "hnote" => crate::hnotes::open(app, target),
+        "file" if app.attach.file(target).is_some() => crate::attach::viewer::open_file(app, target),
         _ => {
             toast::info(app, CANNOT_OPEN);
             Vec::new()
@@ -676,6 +682,54 @@ pub fn open_in_browser(app: &mut App) -> Vec<Command> {
     });
     say(app, said);
     opened.map(Command::OpenUrl).into_iter().collect()
+}
+
+/// What the graph gets besides the notes (phase 9): the stored files always (their nodes show
+/// with the "attachments" switch), the handwritten notes and the authored links in the
+/// "everything" scope, as the desktop asks for them only then.
+fn extra_inputs(app: &App) -> worker::Extra {
+    let server = app.sync.server.clone();
+    let files = app
+        .attach
+        .files
+        .iter()
+        .map(|file| {
+            let url = raven_core::attachments::stable_file_url(&server, &file.id);
+            (file.id.clone(), file.name.clone(), url)
+        })
+        .collect();
+    if app.graph.settings.scope != raven_core::graph::Scope::All {
+        return worker::Extra { files, ..worker::Extra::default() };
+    }
+    let hnotes = app.hnotes.listed().iter().map(|h| (h.id.clone(), h.label().to_owned())).collect();
+    let links = app
+        .links
+        .all
+        .iter()
+        .flatten()
+        .map(|link| raven_core::graph::EntityLink {
+            entity_a_type: link.entity_a_type.clone(),
+            entity_a_id: link.entity_a_id.clone(),
+            entity_b_type: link.entity_b_type.clone(),
+            entity_b_id: link.entity_b_id.clone(),
+        })
+        .collect();
+    worker::Extra { files, hnotes, links }
+}
+
+/// The handwritten notes changed (phase 9): the graph is built again with them.
+pub fn hnotes_changed(app: &mut App) {
+    app.graph.dirty = true;
+}
+
+/// The stored files changed (phase 9): the graph is built again with them.
+pub fn files_changed(app: &mut App) {
+    app.graph.dirty = true;
+}
+
+/// The authored links (`/api/links`) changed (phase 9): the graph is built again with them.
+pub fn links_changed(app: &mut App) {
+    app.graph.dirty = true;
 }
 
 /// The settings pane opens (with the keyboard in it) or closes.

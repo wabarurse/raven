@@ -10,6 +10,7 @@ mod attachments;
 mod blocks;
 mod explorer;
 mod graph;
+mod hnotes;
 mod note;
 mod preview;
 mod refine;

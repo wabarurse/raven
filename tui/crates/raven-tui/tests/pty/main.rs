@@ -8,6 +8,7 @@ mod acceptance;
 mod connect;
 mod export_pdf;
 mod graph;
+mod hnotes;
 mod images;
 mod links_tables_folds;
 mod live_preview;

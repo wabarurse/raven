@@ -8,6 +8,8 @@
 //! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
 //! - [`graph`]: the graph tab (phase 7): the force simulation and its thread, the canvas, the pane.
 //! - [`attach`]: attachments and images (phase 8): the files thread, pictures, the viewer.
+//! - [`remote`], [`hnotes`], [`links`], [`connections`], [`share`] (phase 9): the server-held data
+//!   (handwritten notes, `/api/links`, connections) on the remote thread, and the public link.
 
 pub mod app;
 pub mod attach;
@@ -15,17 +17,23 @@ pub mod browser;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;
+pub mod connections;
 pub mod event;
 pub mod export;
 pub mod export_worker;
 pub mod graph;
+pub mod hnotes;
 pub mod index_worker;
 pub mod keymap;
+pub mod links;
 pub mod refine;
 pub mod refine_worker;
+pub mod remote;
+pub mod remote_worker;
 pub mod runtime;
 pub mod screens;
 pub mod self_test;
+pub mod share;
 pub mod shell;
 pub mod store_worker;
 pub mod sync;

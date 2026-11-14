@@ -74,6 +74,12 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
                 Err(error) => failed("could not change the bookmark", &error),
             }
         }
+        StoreRequest::SetPublic { id, on } => {
+            match store.update_note(&id, &NoteWrite { is_public: Some(on), ..NoteWrite::default() }) {
+                Ok(_) => vec![snapshot(store)],
+                Err(error) => failed("could not change the public link", &error),
+            }
+        }
         StoreRequest::Trash { id } => match store.delete_note(&id) {
             Ok(()) => vec![snapshot(store), trash(store)],
             Err(error) => failed("could not move the note to trash", &error),

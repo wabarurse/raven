@@ -36,6 +36,12 @@ pub enum MenuKind {
     GraphNode,
     /// A cell of a table in the note (E14): rows, columns, alignment.
     Table(TableMenu),
+    /// The handwritten list's sort menu (phase 9).
+    HnoteSort,
+    /// A row of the handwritten list (phase 9).
+    HnoteRow {
+        id: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +66,11 @@ pub enum Act {
     SplitNote(String),
     /// An entry of a cell's menu.
     Table(TableMenu, usize),
+    HnoteSort(Sort),
+    HnoteBookmark {
+        id: String,
+        on: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +187,17 @@ fn items(app: &App, kind: &MenuKind) -> Vec<Item> {
                 Item::new(label, Act::Table(menu.clone(), index)).enabled_if(enabled)
             })
             .collect(),
+        MenuKind::HnoteSort => SORTS
+            .iter()
+            .map(|&(sort, label)| Item::new(label, Act::HnoteSort(sort)).checked(app.hnotes.sort == sort))
+            .collect(),
+        MenuKind::HnoteRow { id } => {
+            let on = app.hnotes.find(id).is_some_and(|hnote| hnote.is_pinned);
+            vec![Item::new(
+                if on { "remove bookmark" } else { "bookmark" },
+                Act::HnoteBookmark { id: id.clone(), on: !on },
+            )]
+        }
         MenuKind::Tab { id } => {
             let tabs = &app.shell.workspace.tabs;
             let at = tabs.iter().position(|tab| tab == id);
@@ -230,6 +252,8 @@ fn note_items(app: &App) -> Vec<Item> {
     items.push(Item::heading("share"));
     items.push(Item::command("public link", "note.toggle_public").checked(public).keep_open());
     items.push(Item::command("open in browser", "note.open_in_browser").enabled_if(public));
+    // A terminal addition (P1): the same address on the clipboard.
+    items.push(Item::command("copy link", "note.copy_link").enabled_if(public));
     items.push(Item::command("export pdf…", "note.export_pdf"));
     items.push(Item::heading("go"));
     items.push(Item::command("quick switcher", "switcher.open"));
@@ -250,10 +274,25 @@ pub fn open(app: &mut App, kind: MenuKind, at: (u16, u16)) {
     let selected = items
         .iter()
         .position(|item| {
-            item.enabled && item.check == Some(true) && matches!(kind, MenuKind::Sort | MenuKind::SplitPicker)
+            item.enabled
+                && item.check == Some(true)
+                && matches!(kind, MenuKind::Sort | MenuKind::SplitPicker | MenuKind::HnoteSort)
         })
         .unwrap_or_else(|| first_enabled(&items));
     open_popup(app, Popup::Menu(Menu { kind, items, selected, at }));
+}
+
+/// Builds the open menu's items again from the app's state (a switch's answer arrived), keeping
+/// the highlighted row.
+pub fn refresh(app: &mut App) {
+    let Some(Popup::Menu(menu)) = &app.shell.popup else { return };
+    let items = items(app, &menu.kind);
+    if let Some(menu) = menu_mut(app)
+        && !items.is_empty()
+    {
+        menu.selected = menu.selected.min(items.len() - 1);
+        menu.items = items;
+    }
 }
 
 fn menu_mut(app: &mut App) -> Option<&mut Menu> {
@@ -312,6 +351,8 @@ fn run(app: &mut App, act: Act) -> Vec<Command> {
         Act::SplitTab(id) => super::split_tab(app, &id),
         Act::SplitNote(id) => super::set_split(app, Some(id), None),
         Act::Table(menu, item) => screens::note::table_menu(app, &menu, item),
+        Act::HnoteSort(sort) => crate::hnotes::set_sort(app, sort),
+        Act::HnoteBookmark { id, on } => crate::hnotes::bookmark(&id, on),
     }
 }
 

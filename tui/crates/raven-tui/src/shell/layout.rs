@@ -6,7 +6,7 @@ use raven_core::workspace::{self, TabKind};
 
 use super::{EXPLORER_MIN, SPLIT_MAX, SPLIT_MIN};
 use crate::app::{App, Layout};
-use crate::screens::{self, GRAPH, NOTE, OTHER_PANE, PLACEHOLDER};
+use crate::screens::{self, GRAPH, HNOTE, NOTE, OTHER_PANE};
 
 /// The ribbon's width (S2).
 pub const RIBBON_WIDTH: u16 = 3;
@@ -56,7 +56,8 @@ pub fn compute(app: &App) -> Layout {
     }
     // A tab that is not a note (the graph) has its own screen in the main pane.
     let kind = app.shell.workspace.active.as_deref().filter(|id| !id.is_empty()).map(workspace::tab_kind);
-    let placeholder = !app.shell.in_split && kind == Some(TabKind::Hnote);
+    // A handwritten tab, or the handwritten view with nothing open (phase 9).
+    let hnote = !app.shell.in_split && kind != Some(TabKind::Graph) && crate::hnotes::pane::wanted(app);
     // The graph tab (phase 7) fills the main pane, whichever pane has the keyboard.
     let graph = kind == Some(TabKind::Graph);
     let header_rows = screens::explorer::HEADER_ROWS;
@@ -81,8 +82,8 @@ pub fn compute(app: &App) -> Layout {
         divider,
         content: if graph && !app.shell.in_split {
             GRAPH
-        } else if placeholder {
-            PLACEHOLDER
+        } else if hnote {
+            HNOTE
         } else {
             NOTE
         },

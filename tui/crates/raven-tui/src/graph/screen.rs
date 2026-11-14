@@ -63,6 +63,9 @@ pub fn buttons(header: Rect, title: &str) -> Vec<(Button, Rect)> {
         .collect()
 }
 
+/// `partial` in `GraphPane.svelte`.
+pub const PARTIAL: &str = "some online items are unavailable. local note links remain available.";
+
 fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let parts = areas(app, area);
     // A canvas that changed size (the pane, the terminal) is fitted again while nobody has
@@ -144,6 +147,20 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             };
             state.canvas.draw(&look, frame.buffer_mut(), parts.canvas);
         }
+    }
+
+    // Phase 9: in "everything", handwritten notes and authored links come from the server; when
+    // either could not be had, the desktop's notice says so on top of the canvas.
+    let partial =
+        app.graph.settings.scope == Scope::All && (app.links.all_error || app.hnotes.error.is_some());
+    if partial && parts.canvas.height > 1 && parts.canvas.width > 4 {
+        let room = usize::from(parts.canvas.width - 2);
+        frame.buffer_mut().set_string(
+            parts.canvas.x + 1,
+            parts.canvas.y,
+            fit(PARTIAL, room),
+            base.fg(app.theme.highlight),
+        );
     }
 
     // The footer: the count, and the lit node — the only place a node with one link is named.

@@ -16,6 +16,7 @@ mod editor;
 mod explorer;
 mod global;
 mod graph;
+mod hnotes;
 mod links;
 mod preview;
 mod refine;
@@ -59,6 +60,10 @@ pub enum Context {
     Viewer,
     /// The "attachments" section of the explorer.
     Catalog,
+    /// A handwritten note in the main pane (phase 9).
+    Hnote,
+    /// The handwritten list's search field.
+    HnoteSearch,
 }
 
 /// What a key does.
@@ -117,6 +122,7 @@ const TABLES: &[&[Binding]] = &[
     graph::BINDINGS,
     links::BINDINGS,
     attach::BINDINGS,
+    hnotes::BINDINGS,
 ];
 
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -145,7 +151,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 15] = [
+    const CONTEXTS: [Context; 17] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -161,6 +167,8 @@ mod tests {
         Context::Dialog,
         Context::Viewer,
         Context::Catalog,
+        Context::Hnote,
+        Context::HnoteSearch,
     ];
 
     fn stack(context: Context) -> Vec<Context> {

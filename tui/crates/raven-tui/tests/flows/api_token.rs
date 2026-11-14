@@ -1,7 +1,7 @@
 //! `desktop/e2e/api-token.spec.ts`: the shared api token rides on every request to the server as
 //! `Authorization: Bearer …`, a device without one keeps working against an open server, and a
 //! 401 reads as "api token rejected" — recovering without a restart once the right token is
-//! saved in settings. (The spec's handwritten-preview cases belong to the handwritten pane.)
+//! saved in settings. The spec's three handwritten-preview cases are at the end (phase 9).
 //!
 //! What a terminal adds: the token is drawn as bullets, never as text; it is kept in a file
 //! only its owner can read; and `RAVEN_API_TOKEN` supplies it for a run without being stored.
@@ -268,4 +268,100 @@ fn the_environment_token_wins_is_never_written_and_cannot_be_changed_in_settings
         harness.key(KeyCode::Enter);
     }
     assert_eq!(harness.stored_token().expose(), "stored-and-wrong");
+}
+
+// --- phase 9: the handwritten page preview on the API ---------------------------------------
+//
+// The server hands the handwritten pane its page previews as URLs on our API
+// (`/api/hnotes/{id}/pages/{pid}/blobs/preview?v=…`), which the token guard covers. The remote
+// thread fetches them with the token; a device without one fetches plainly.
+
+mod previews {
+    use raven_testkit::FakeApi;
+    use raven_testkit::fake_api::{Call, Reply};
+    use serde_json::json;
+
+    use super::{TOKEN, bearer};
+    use crate::hnotes::{PAPER, click_row, page_png};
+    use crate::support::{Env, Harness};
+
+    const PREVIEW_PATH: &str = "/api/hnotes/hn-a/pages/p1/blobs/preview?v=2026-09-03";
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Guard {
+        All,
+        Preview,
+        None,
+    }
+
+    fn launch(token: Option<&str>, guard: Guard) -> (FakeApi, Harness) {
+        let api = FakeApi::start();
+        api.remote(|remote| {
+            remote.set_hnotes(vec![json!({ "id": "hn-a", "title": "Whiteboard", "previewUrl": null, "isPinned": false,
+                "layout": "pages", "createdAt": "2026-09-01T00:00:00Z", "updatedAt": "2026-09-03T00:00:00Z" })]);
+            remote.set_pages("hn-a", vec![crate::hnotes::page("p1", 0, Some(&format!("{{origin}}{PREVIEW_PATH}")))]);
+            remote.set_blob(PREVIEW_PATH.split('?').next().unwrap_or_default(), "image/png", page_png());
+        });
+        api.script(move |call| {
+            let guarded =
+                guard == Guard::All || (guard == Guard::Preview && call.url.starts_with(PREVIEW_PATH));
+            (guarded && call.authorization != bearer())
+                .then(|| Reply::error(401, "UNAUTHORIZED", "missing or invalid api token"))
+        });
+        let mut harness = Harness::with_notes(120, 40, &[]);
+        harness.connect(&Env { api_token: token.map(str::to_owned), ..Env::pinned(&api) });
+        harness.alt('2');
+        click_row(&mut harness, "Whiteboard");
+        (api, harness)
+    }
+
+    fn preview_calls(api: &FakeApi) -> Vec<Call> {
+        api.calls().into_iter().filter(|call| call.url.starts_with(PREVIEW_PATH)).collect()
+    }
+
+    /// The picture is decoded (612 pixels wide) and its paper is on screen.
+    fn rendered(harness: &mut Harness) -> bool {
+        let painted = !harness.coloured(PAPER).is_empty();
+        let decoded = harness.app.attach.info.iter().any(|(src, info)| {
+            src.starts_with(raven_tui::hnotes::PREVIEW_SOURCE)
+                && matches!(info, Ok(raven_tui::attach::worker::Info::Image { width: 612, .. }))
+        });
+        decoded && painted
+    }
+
+    #[test]
+    fn a_handwritten_page_preview_on_the_api_is_fetched_with_the_stored_token_and_renders() {
+        let (api, mut harness) = launch(Some(TOKEN), Guard::All);
+        assert!(rendered(&mut harness), "{}", harness.screen());
+        let calls = preview_calls(&api);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].authorization, bearer());
+        // The retry after a failure is a fresh, still-authenticated request.
+        harness.key(crossterm::event::KeyCode::Char('r'));
+        assert!(rendered(&mut harness));
+        let calls = preview_calls(&api);
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1].url.contains("retry=1"), "{}", calls[1].url);
+        assert_eq!(calls[1].authorization, bearer());
+        assert!(harness.blocked().is_empty());
+    }
+
+    #[test]
+    fn without_a_token_the_preview_is_fetched_plainly_and_still_renders_against_an_open_server() {
+        let (api, mut harness) = launch(None, Guard::None);
+        assert!(rendered(&mut harness));
+        let calls = preview_calls(&api);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].authorization, None);
+    }
+
+    #[test]
+    fn a_preview_the_server_rejects_shows_the_retry_placeholder_not_a_broken_image() {
+        let (api, mut harness) = launch(None, Guard::Preview);
+        let screen = harness.screen();
+        assert!(screen.contains("page 1 — preview could not load"), "{screen}");
+        assert!(screen.contains("[ retry page 1 ]"));
+        assert!(harness.coloured(PAPER).is_empty());
+        assert_eq!(preview_calls(&api).len(), 1);
+    }
 }

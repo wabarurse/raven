@@ -14,6 +14,7 @@ use crate::export_worker::{ExportEvent, ExportRequest};
 use crate::graph::worker::{GraphEvent, GraphRequest};
 use crate::index_worker::{IndexEvent, IndexRequest};
 use crate::refine_worker::{RefineEvent, RefineRequest};
+use crate::remote_worker::{RemoteEvent, RemoteRequest};
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -41,6 +42,10 @@ pub enum Event {
     Export(ExportEvent),
     /// An answer from the files thread, or what the terminal said about graphics (phase 8).
     Files(FilesEvent),
+    /// An answer from the remote thread: handwritten notes, links, connections (phase 9).
+    Remote(RemoteEvent),
+    /// The terminal window got the focus back (`refetchOnFocus`, phase 9).
+    FocusGained,
     /// SIGTERM, SIGHUP, SIGINT or the terminal going away: save and leave.
     Terminate,
 }
@@ -79,6 +84,9 @@ pub enum Command {
     Export(ExportRequest),
     /// Attachments (phase 8): work for the files thread. Answered by [`Event::Files`].
     Files(FilesRequest),
+    /// Work for the remote thread (phase 9): handwritten notes, links, connections. Answered
+    /// by [`Event::Remote`].
+    Remote(RemoteRequest),
     /// Leave once every request before this one has been carried out.
     Quit,
 }
@@ -149,6 +157,8 @@ pub enum StoreRequest {
     Trash { id: String },
     /// Bring a note back from the trash (X8).
     Restore { id: String },
+    /// Publish or unpublish a note (P1, `updateNote(id, { is_public })`).
+    SetPublic { id: String, on: bool },
     /// Remove a trashed note from this device for good (X8).
     DeleteForever { id: String },
 }
