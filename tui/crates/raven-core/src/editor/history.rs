@@ -71,6 +71,10 @@ impl History {
         self.open = true;
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.undo.is_empty() && self.redo.is_empty()
+    }
+
     /// The caret moved without an edit: whatever comes next is a new step.
     pub fn seal(&mut self) {
         self.open = false;
@@ -103,6 +107,6 @@ pub struct UndoHistory {
 impl UndoHistory {
     /// Whether there is anything to undo or redo.
     pub fn is_empty(&self) -> bool {
-        self.history.undo.is_empty() && self.history.redo.is_empty()
+        self.history.is_empty()
     }
 }

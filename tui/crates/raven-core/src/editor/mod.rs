@@ -265,6 +265,11 @@ impl Editor {
         self.rope.to_string()
     }
 
+    /// Whether there is anything to undo or redo.
+    pub fn has_history(&self) -> bool {
+        !self.history.is_empty()
+    }
+
     /// Takes the undo history out (the editor keeps none), with the text it belongs to.
     pub fn take_history(&mut self) -> UndoHistory {
         UndoHistory { history: std::mem::take(&mut self.history), text: self.text() }
