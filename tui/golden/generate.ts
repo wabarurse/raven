@@ -16,6 +16,8 @@ import { knowledge } from './knowledge'
 import { refine } from './refine'
 import { exportHtml } from './exportHtml'
 import { graphSim } from './graphSim'
+import { rename } from './rename'
+import { tables } from './tables'
 import { attachments } from './attachments'
 
 const [casesDir, outDir] = process.argv.slice(2)
@@ -102,6 +104,8 @@ async function main(): Promise<void> {
   write('refine', await refine(cases('refine')))
   write('exportHtml', exportHtml(cases('exportHtml')))
   write('graphSim', graphSim(cases('graphSim')))
+  write('rename', await rename(cases('rename')))
+  write('tables', tables(cases('tables')))
   write('attachments', attachments(cases('attachments')))
 }
 

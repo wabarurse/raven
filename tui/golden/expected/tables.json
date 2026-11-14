@@ -1,0 +1,804 @@
+{
+  "split": [
+    {
+      "row": "| a | b |",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\\| a \\| b \\|"
+    },
+    {
+      "row": "a | b",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "a \\| b"
+    },
+    {
+      "row": "|a|b|",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\\|a\\|b\\|"
+    },
+    {
+      "row": "| a | b",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\\| a \\| b"
+    },
+    {
+      "row": "a | b |",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "a \\| b \\|"
+    },
+    {
+      "row": "  | a |  b  |  ",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "  \\| a \\|  b  \\|  "
+    },
+    {
+      "row": "| a \\| b | c |",
+      "cells": [
+        "a \\| b",
+        "c"
+      ],
+      "escaped": "\\| a \\| b \\| c \\|"
+    },
+    {
+      "row": "| `a | b` | c |",
+      "cells": [
+        "`a | b`",
+        "c"
+      ],
+      "escaped": "\\| `a \\| b` \\| c \\|"
+    },
+    {
+      "row": "| [[Note|alias]] | x |",
+      "cells": [
+        "[[Note|alias]]",
+        "x"
+      ],
+      "escaped": "\\| [[Note\\|alias]] \\| x \\|"
+    },
+    {
+      "row": "| [[[a|b]] | c |",
+      "cells": [
+        "[[[a|b]] | c"
+      ],
+      "escaped": "\\| [[[a\\|b]] \\| c \\|"
+    },
+    {
+      "row": "| ]] | [[x | y |",
+      "cells": [
+        "]]",
+        "[[x | y"
+      ],
+      "escaped": "\\| ]] \\| [[x \\| y \\|"
+    },
+    {
+      "row": "|  |  |",
+      "cells": [
+        "",
+        ""
+      ],
+      "escaped": "\\|  \\|  \\|"
+    },
+    {
+      "row": "||",
+      "cells": [
+        ""
+      ],
+      "escaped": "\\|\\|"
+    },
+    {
+      "row": "|",
+      "cells": [
+        ""
+      ],
+      "escaped": "\\|"
+    },
+    {
+      "row": "",
+      "cells": [
+        ""
+      ],
+      "escaped": ""
+    },
+    {
+      "row": "   ",
+      "cells": [
+        ""
+      ],
+      "escaped": "   "
+    },
+    {
+      "row": "| a | b \\|",
+      "cells": [
+        "a",
+        "b \\|"
+      ],
+      "escaped": "\\| a \\| b \\|"
+    },
+    {
+      "row": "| a | b \\\\|",
+      "cells": [
+        "a",
+        "b \\\\",
+        ""
+      ],
+      "escaped": "\\| a \\| b \\\\|"
+    },
+    {
+      "row": "| é | 中文 | 😀 |",
+      "cells": [
+        "é",
+        "中文",
+        "😀"
+      ],
+      "escaped": "\\| é \\| 中文 \\| 😀 \\|"
+    },
+    {
+      "row": "| a | b |",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\\| a \\| b \\|"
+    },
+    {
+      "row": "---",
+      "cells": [
+        "---"
+      ],
+      "escaped": "---"
+    },
+    {
+      "row": "| --- | :---: | ---: |",
+      "cells": [
+        "---",
+        ":---:",
+        "---:"
+      ],
+      "escaped": "\\| --- \\| :---: \\| ---: \\|"
+    },
+    {
+      "row": "| `unclosed | b |",
+      "cells": [
+        "`unclosed | b"
+      ],
+      "escaped": "\\| `unclosed \\| b \\|"
+    },
+    {
+      "row": "| \\` | b |",
+      "cells": [
+        "\\`",
+        "b"
+      ],
+      "escaped": "\\| \\` \\| b \\|"
+    },
+    {
+      "row": "| a\\",
+      "cells": [
+        "a\\"
+      ],
+      "escaped": "\\| a\\"
+    },
+    {
+      "row": "\\| a | b",
+      "cells": [
+        "\\| a",
+        "b"
+      ],
+      "escaped": "\\| a \\| b"
+    },
+    {
+      "row": "| a || b |",
+      "cells": [
+        "a",
+        "",
+        "b"
+      ],
+      "escaped": "\\| a \\|\\| b \\|"
+    },
+    {
+      "row": "\t| a\t|\tb |",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\t\\| a\t\\|\tb \\|"
+    },
+    {
+      "row": "| a | b |\r",
+      "cells": [
+        "a",
+        "b"
+      ],
+      "escaped": "\\| a \\| b \\|\r"
+    }
+  ],
+  "find": [
+    {
+      "text": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "before\n\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n\nafter",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "before\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\nafter",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        },
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "a | b\n---|---\nc | d",
+      "tables": [
+        {
+          "source": "a | b\n---|---\nc | d",
+          "rows": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| a | b |\n| --- | --- |\n| c | d |"
+        }
+      ]
+    },
+    {
+      "text": "a | b\n---\nc | d",
+      "tables": [
+        {
+          "source": "a | b\n---\nc | d",
+          "rows": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| a | b |\n| --- | --- |\n| c | d |"
+        }
+      ]
+    },
+    {
+      "text": "| a | b |\n| -- | --- |\n| c | d |",
+      "tables": []
+    },
+    {
+      "text": "| a | b |\n| --- |\n| c |",
+      "tables": [
+        {
+          "source": "| a | b |\n| --- |\n| c |",
+          "rows": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "c"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| a | b |\n| --- | --- |\n| c |  |"
+        }
+      ]
+    },
+    {
+      "text": "```\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n```\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+      "tables": [
+        {
+          "source": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+          "rows": [
+            [
+              "Header",
+              "Second"
+            ],
+            [
+              "alpha",
+              "bravo"
+            ],
+            [
+              "charlie",
+              "delta"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |"
+        }
+      ]
+    },
+    {
+      "text": "~~~\n| a |\n| --- |\n```\n| a |\n| --- |",
+      "tables": [
+        {
+          "source": "| a |\n| --- |",
+          "rows": [
+            [
+              "a"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| a |\n| --- |"
+        }
+      ]
+    },
+    {
+      "text": "  ```js\n| a |\n| --- |",
+      "tables": []
+    },
+    {
+      "text": "| a | b |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 | 4 |\n| 5 |",
+      "tables": [
+        {
+          "source": "| a | b |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 | 4 |\n| 5 |",
+          "rows": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "1",
+              "2",
+              "3",
+              "4"
+            ],
+            [
+              "5"
+            ]
+          ],
+          "align": [
+            "left",
+            "center",
+            "right"
+          ],
+          "serialized": "| a | b |  |  |\n| --- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n| 5 |  |  |  |"
+        }
+      ]
+    },
+    {
+      "text": "A | B\n---|---\n---|---\nx|y\n\nz | w",
+      "tables": [
+        {
+          "source": "A | B\n---|---\n---|---\nx|y",
+          "rows": [
+            [
+              "A",
+              "B"
+            ],
+            [
+              "---",
+              "---"
+            ],
+            [
+              "x",
+              "y"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| A | B |\n| --- | --- |\n| --- | --- |\n| x | y |"
+        }
+      ]
+    },
+    {
+      "text": "| é | 中 |\n| --- | --- |\n| 😀 | x |\nno pipe here\n| y |",
+      "tables": [
+        {
+          "source": "| é | 中 |\n| --- | --- |\n| 😀 | x |",
+          "rows": [
+            [
+              "é",
+              "中"
+            ],
+            [
+              "😀",
+              "x"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| é | 中 |\n| --- | --- |\n| 😀 | x |"
+        }
+      ]
+    },
+    {
+      "text": "| a |\n| --- |\n| b |\n   \n| c |",
+      "tables": [
+        {
+          "source": "| a |\n| --- |\n| b |",
+          "rows": [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| a |\n| --- |\n| b |"
+        }
+      ]
+    },
+    {
+      "text": "| a |\r\n| --- |\r\n| b |",
+      "tables": [
+        {
+          "source": "| a |\r\n| --- |\r\n| b |",
+          "rows": [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| a |\n| --- |\n| b |"
+        }
+      ]
+    },
+    {
+      "text": "- item | x\n- --- | ---\n",
+      "tables": []
+    },
+    {
+      "text": "| a | b |\n| --- | --- |",
+      "tables": [
+        {
+          "source": "| a | b |\n| --- | --- |",
+          "rows": [
+            [
+              "a",
+              "b"
+            ]
+          ],
+          "align": [
+            "left",
+            "left"
+          ],
+          "serialized": "| a | b |\n| --- | --- |"
+        }
+      ]
+    },
+    {
+      "text": "| a | b |\n",
+      "tables": []
+    },
+    {
+      "text": "",
+      "tables": []
+    },
+    {
+      "text": "| h |\n| --- |\n| ```x |\n| y |\n```\n| z |\n| --- |",
+      "tables": [
+        {
+          "source": "| h |\n| --- |\n| ```x |\n| y |",
+          "rows": [
+            [
+              "h"
+            ],
+            [
+              "```x"
+            ],
+            [
+              "y"
+            ]
+          ],
+          "align": [
+            "left"
+          ],
+          "serialized": "| h |\n| --- |\n| ```x |\n| y |"
+        }
+      ]
+    }
+  ],
+  "serialize": [
+    {
+      "rows": [
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c",
+          "d"
+        ]
+      ],
+      "align": [
+        "left",
+        "left"
+      ],
+      "text": "| a | b |\n| --- | --- |\n| c | d |"
+    },
+    {
+      "rows": [
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "align": [
+        "left",
+        "center",
+        "right"
+      ],
+      "text": "| a | b |  |\n| --- | :---: | ---: |\n| c |  |  |"
+    },
+    {
+      "rows": [
+        [
+          "a"
+        ],
+        [
+          "c",
+          "d",
+          "e"
+        ]
+      ],
+      "align": [
+        "right"
+      ],
+      "text": "| a |  |  |\n| ---: | --- | --- |\n| c | d | e |"
+    },
+    {
+      "rows": [
+        [
+          "a\nb",
+          "c\r\nd"
+        ],
+        [
+          "",
+          ""
+        ]
+      ],
+      "align": [
+        "center",
+        "left"
+      ],
+      "text": "| a<br>b | c<br>d |\n| :---: | --- |\n|  |  |"
+    },
+    {
+      "rows": [
+        [
+          "only"
+        ]
+      ],
+      "align": [],
+      "text": "| only |\n| --- |"
+    },
+    {
+      "rows": [
+        [
+          "x \\| y",
+          "`a|b`"
+        ],
+        [
+          "[[n|a]]",
+          ""
+        ]
+      ],
+      "align": [
+        "left",
+        "right"
+      ],
+      "text": "| x \\| y | `a|b` |\n| --- | ---: |\n| [[n|a]] |  |"
+    }
+  ]
+}

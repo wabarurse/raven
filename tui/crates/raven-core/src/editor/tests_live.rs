@@ -187,8 +187,15 @@ fn a_click_on_rendered_text_lands_on_the_character_under_the_pointer() {
     click(&mut e, 50, 3);
     assert_eq!(caret(&e), at(&e, "\n\n- first"));
     e.set_selection(Selection::caret(0));
+    // A click on the link's text follows it and leaves the caret (K5, phase 6); beside it the
+    // click places the caret, and from then on the line is source.
+    let outcome = e.apply(Action::Click { x: 6, y: 14, count: 1, extend: false }, 0);
+    assert_eq!(outcome.follow, Some(Follow::External { url: "https://x.y".into() }));
+    assert_eq!(caret(&e), 0);
+    click(&mut e, 2, 14);
+    assert_eq!(caret(&e), at(&e, "st [link]"));
     // The link's text maps into the brackets.
-    click(&mut e, 6, 14);
+    click(&mut e, 7, 14);
     assert_eq!(caret(&e), at(&e, "ink]"));
 }
 
@@ -790,8 +797,14 @@ fn any_line_lays_out_in_every_form_and_width_without_losing_a_character() {
             LineKind::Quote => inline::quote_prefix_len(&text),
             _ => 0,
         };
-        let info =
-            LineInfo { kind: record.kind, spans: &spans, prefix, lang: None, embed_rows: (round % 5) as u16 };
+        let info = LineInfo {
+            kind: record.kind,
+            spans: &spans,
+            prefix,
+            lang: None,
+            links: &[],
+            embed_rows: (round % 5) as u16,
+        };
         for form in [Form::Source, Form::Revealed, Form::Rendered] {
             for width in [1usize, 2, 3, 7, 16, 40] {
                 let layout = Layout::build(&text, &info, form, width);

@@ -46,6 +46,10 @@ impl Face {
     pub const MATH: u16 = 1 << 12;
     /// A checkbox glyph.
     pub const CHECKBOX: u16 = 1 << 13;
+    /// A link that leads nowhere: no note has the name, or the note has no such heading (K1).
+    pub const MISSING: u16 = 1 << 14;
+    /// The tag in front of a link to a known app (K6).
+    pub const BADGE: u16 = 1 << 15;
 
     pub const fn plain() -> Self {
         Self { bits: 0, heading: 0, color: None }
@@ -106,6 +110,33 @@ pub struct Span {
     pub end: u32,
     pub face: Face,
     pub role: Role,
+}
+
+/// What a link is, which decides what following it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkKind {
+    /// `[[target]]` or `[[target|alias]]`.
+    Wiki,
+    /// `![[target]]`.
+    Embed,
+    /// `[text](Note.md#part)` or `[text](#part)`: a markdown link to a note. The target is
+    /// the address decoded, without `.md`.
+    Internal,
+    /// `[text](https://…)` or `<https://…>`.
+    External,
+}
+
+/// A link of the line (K1, K5): chars `start..end` as written, and the chars of the text it
+/// shows when rendered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub start: u32,
+    pub end: u32,
+    pub text: (u32, u32),
+    pub kind: LinkKind,
+    pub target: String,
+    /// A wiki link with its own text after `|`.
+    pub alias: bool,
 }
 
 /// `LIST_PREFIX` of `shared/notesEngine/src/listHangingIndent.ts`: the number of leading chars a
@@ -202,11 +233,12 @@ enum Cell {
 struct Canvas {
     faces: Vec<Face>,
     cells: Vec<Cell>,
+    links: Vec<Link>,
 }
 
 impl Canvas {
     fn new(len: usize, face: Face) -> Self {
-        Self { faces: vec![face; len], cells: vec![Cell::Text; len] }
+        Self { faces: vec![face; len], cells: vec![Cell::Text; len], links: Vec::new() }
     }
     fn add(&mut self, from: usize, to: usize, bits: u16) {
         for face in &mut self.faces[from.min(to)..to] {
@@ -224,6 +256,10 @@ impl Canvas {
             self.cells[at] = if at == from { Cell::Glyph(glyph) } else { Cell::GlyphMore };
             self.faces[at].bits |= bits;
         }
+    }
+    fn finish(mut self) -> (Vec<Span>, Vec<Link>) {
+        let links = std::mem::take(&mut self.links);
+        (self.spans(), links)
     }
     fn spans(self) -> Vec<Span> {
         let mut spans: Vec<Span> = Vec::new();
@@ -283,10 +319,15 @@ pub fn code_spans(len: usize, tokens: &[(u32, (u8, u8, u8))]) -> Vec<Span> {
 /// `in_comment` says a `%%` comment was already open when the line began. Lines of a code block
 /// go through [`code_spans`] instead.
 pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Span> {
+    spans_and_links(text, kind, depth, in_comment).0
+}
+
+/// [`spans`], and the links of the line in the order they are written.
+pub fn spans_and_links(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> (Vec<Span>, Vec<Link>) {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     if len == 0 {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let mut canvas = Canvas::new(len, Face::plain());
     let indent = chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count();
@@ -330,16 +371,16 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
         }
         LineKind::Rule => {
             canvas.glyph(indent, len, Glyph::Rule, Face::RULE);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::FenceOpen | LineKind::FenceClose => {
             canvas.add(0, len, Face::CODE);
             canvas.mark(0, len);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::FenceBody => {
             canvas.add(0, len, Face::CODE);
-            return canvas.spans();
+            return canvas.finish();
         }
         LineKind::Blank | LineKind::Paragraph | LineKind::TableRow | LineKind::Embed => {}
     }
@@ -347,10 +388,35 @@ pub fn spans(text: &str, kind: LineKind, depth: u8, in_comment: bool) -> Vec<Spa
     if has_inline_markup(&rest) {
         inline(&rest, content, &mut canvas);
     }
+    bare_urls(&rest, content, &mut canvas);
     if in_comment || rest.contains("%%") {
         comments(&chars, in_comment, &mut canvas);
     }
-    canvas.spans()
+    // A link inside a comment is not one.
+    let Canvas { faces, links, .. } = &mut canvas;
+    links.retain(|link| !faces[link.start as usize].has(Face::COMMENT));
+    canvas.finish()
+}
+
+/// What a markdown link's address leads to: a note (`Note.md#part`, `#part`, as `surface.ts`
+/// tells them apart) or the web.
+fn address_kind(address: &str) -> Option<(LinkKind, String)> {
+    let lower = address.to_ascii_lowercase();
+    let note = address.starts_with('#')
+        || lower.find(".md").is_some_and(|at| matches!(lower.as_bytes().get(at + 3), None | Some(b'#')));
+    if note {
+        let decoded = crate::text::decode_uri_component(address).unwrap_or_else(|| address.to_owned());
+        let lower = decoded.to_ascii_lowercase();
+        let target = match lower.find(".md") {
+            Some(at) if matches!(lower.as_bytes().get(at + 3), None | Some(b'#')) => {
+                format!("{}{}", &decoded[..at], &decoded[at + 3..])
+            }
+            _ => decoded,
+        };
+        return Some((LinkKind::Internal, target));
+    }
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        .then(|| (LinkKind::External, address.to_owned()))
 }
 
 /// The markup of a list item whose marker is at char `at`: the bullet (or number), and the box
@@ -421,8 +487,9 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
         |from: usize, c: u8, max: usize| bytes[from..].iter().take(max).take_while(|&&b| b == c).count();
 
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_WIKILINKS | Options::ENABLE_MATH;
-    // Links being walked: where the link starts and where its last piece of text ended.
-    let mut links: Vec<(usize, usize, LinkType)> = Vec::new();
+    // Links being walked: where the link starts, where its last piece of text ended, and its
+    // place in `canvas.links` when it leads somewhere.
+    let mut links: Vec<(usize, usize, LinkType, Option<usize>)> = Vec::new();
     for (event, range) in Parser::new_ext(&source, options).into_offset_iter() {
         if range.start < LEAD {
             continue;
@@ -459,38 +526,84 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
                 canvas.mark(to.saturating_sub(ticks).max(from), to);
             }
             Event::InlineMath(_) | Event::DisplayMath(_) => canvas.add(from, to, Face::MATH),
-            Event::Start(Tag::Link { link_type, .. }) => {
+            Event::Start(Tag::Link { link_type, dest_url, .. }) => {
                 canvas.add(from, to, Face::LINK);
+                let mut found = None;
                 match link_type {
                     LinkType::WikiLink { has_pothole } => {
                         canvas.mark(from, from + 2);
                         canvas.mark(to - 2, to);
-                        if has_pothole && let Some(pipe) = rest[first..last].find('|') {
-                            canvas.mark(from, at(range.start + pipe + 1));
-                        }
+                        let inner = &rest[first + 2..last - 2];
+                        let pipe = if has_pothole { inner.find('|') } else { None };
+                        let text_from = match pipe {
+                            Some(pipe) => {
+                                let after = at(range.start + 2 + pipe + 1);
+                                canvas.mark(from, after);
+                                after
+                            }
+                            None => from + 2,
+                        };
+                        let target = inner[..pipe.unwrap_or(inner.len())].trim().to_owned();
+                        found = Some((LinkKind::Wiki, target, (text_from, to - 2), pipe.is_some()));
                     }
                     LinkType::Autolink | LinkType::Email => {
                         canvas.mark(from, from + 1);
                         canvas.mark(to - 1, to);
+                        if let Some((kind, target)) = address_kind(&dest_url) {
+                            found = Some((kind, target, (from + 1, to - 1), false));
+                        }
                     }
-                    _ => canvas.mark(from, from + 1),
+                    _ => {
+                        canvas.mark(from, from + 1);
+                        if let Some((kind, target)) = address_kind(&dest_url) {
+                            found = Some((kind, target, (from + 1, from + 1), false));
+                        }
+                    }
                 }
-                links.push((from, from + 1, link_type));
+                let slot = found.map(|(kind, target, text, alias)| {
+                    canvas.links.push(Link {
+                        start: from as u32,
+                        end: to as u32,
+                        text: (text.0 as u32, text.1 as u32),
+                        kind,
+                        target,
+                        alias,
+                    });
+                    canvas.links.len() - 1
+                });
+                links.push((from, from + 1, link_type, slot));
             }
             Event::End(TagEnd::Link) => {
-                if let Some((_, text_end, link_type)) = links.pop()
+                if let Some((_, text_end, link_type, slot)) = links.pop()
                     && !matches!(link_type, LinkType::WikiLink { .. } | LinkType::Autolink | LinkType::Email)
                 {
                     // `](url)`, or `][ref]`: everything after the link's text.
                     canvas.mark(text_end, to);
+                    if let Some(slot) = slot {
+                        canvas.links[slot].text.1 = text_end as u32;
+                    }
                 }
             }
-            // M5: an embed is drawn as a card, `▣ label`; its picture goes on rows of its own
-            // under the line (`Layout::embed_rows`). One written by reference keeps its source.
-            Event::Start(Tag::Image { .. }) => {
+            // `![[note]]` is a note embed (K8). M5: any other embed is drawn as a card,
+            // `▣ label`; its picture goes on rows of its own under the line
+            // (`Layout::embed_rows`). One written by reference keeps its source.
+            Event::Start(Tag::Image { link_type, .. }) => {
                 canvas.add(from, to, Face::LINK);
                 let source = &rest[first..last];
-                if let Some(close) = source.rfind("](")
+                if matches!(link_type, LinkType::WikiLink { .. }) {
+                    if last - first >= 5 {
+                        let inner = &rest[first + 3..last - 2];
+                        let target = inner.split('|').next().unwrap_or(inner).trim().to_owned();
+                        canvas.links.push(Link {
+                            start: from as u32,
+                            end: to as u32,
+                            text: (from as u32 + 3, to as u32 - 2),
+                            kind: LinkKind::Embed,
+                            target,
+                            alias: inner.contains('|'),
+                        });
+                    }
+                } else if let Some(close) = source.rfind("](")
                     && source.starts_with("![")
                     && source.ends_with(')')
                 {
@@ -521,6 +634,90 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
         }
     }
     highlights(rest, base, canvas);
+}
+
+/// Bare web addresses (K5), as the GFM `Autolink` of `@lezer/markdown` finds them: `www.` or
+/// `http(s)://` not after a word character, a host with a dot in it, an optional `/path` up to
+/// a space or `<`, and trailing punctuation left out. Nothing inside code, math or another link.
+fn bare_urls(rest: &str, base: usize, canvas: &mut Canvas) {
+    if !rest.contains("www.") && !rest.contains("://") {
+        return;
+    }
+    let chars: Vec<char> = rest.chars().collect();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let host = |c: char| word(c) || c == '-';
+    let starts = |at: usize, text: &str| chars[at..].iter().copied().take(text.len()).eq(text.chars());
+    let mut at = 0;
+    while at < chars.len() {
+        let prefix = ["https://", "http://", "www."].into_iter().find(|prefix| starts(at, prefix));
+        let Some(prefix) = prefix.filter(|_| at == 0 || !word(chars[at - 1])) else {
+            at += 1;
+            continue;
+        };
+        if canvas.faces[base + at].has(Face::CODE | Face::MATH | Face::LINK | Face::COMMENT) {
+            at += 1;
+            continue;
+        }
+        // `[\w-]+(\.[\w-]+)+(\/[^\s<]*)?`
+        let from = at + prefix.len();
+        let mut end = from;
+        let mut labels = Vec::new();
+        loop {
+            let label = chars[end..].iter().take_while(|&&c| host(c)).count();
+            if label == 0 {
+                // A dot with nothing after it is not part of the host.
+                end -= usize::from(!labels.is_empty());
+                break;
+            }
+            labels.push((end, end + label));
+            end += label;
+            if chars.get(end) == Some(&'.') {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        // The last two labels of the host have no `_`.
+        let named =
+            labels.len() >= 2 && !labels[labels.len() - 2..].iter().any(|&(a, b)| chars[a..b].contains(&'_'));
+        if !named {
+            at += 1;
+            continue;
+        }
+        if chars.get(end) == Some(&'/') {
+            end += chars[end..].iter().take_while(|&&c| !c.is_whitespace() && c != '<').count();
+        }
+        while end > from {
+            let last = chars[end - 1];
+            let count = |c: char| chars[from..end].iter().filter(|&&other| other == c).count();
+            if matches!(last, '?' | '!' | '.' | ',' | ':' | '*' | '_' | '~')
+                || (last == ')' && count(')') > count('('))
+            {
+                end -= 1;
+            } else if last == ';' {
+                // `&name;` at the end is an entity, not part of the address.
+                let body = chars[from..end - 1].iter().rev().take_while(|&&c| word(c) || c == '#').count();
+                let amp = end - 1 - body;
+                if body > 0 && amp > from && chars[amp - 1] == '&' {
+                    end = amp - 1;
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        let address: String = chars[at..end].iter().collect();
+        let target = if prefix == "www." { format!("https://{address}") } else { address };
+        canvas.add(base + at, base + end, Face::LINK);
+        let (start, stop) = ((base + at) as u32, (base + end) as u32);
+        let slot = canvas.links.partition_point(|link| link.start < start);
+        canvas.links.insert(
+            slot,
+            Link { start, end: stop, text: (start, stop), kind: LinkKind::External, target, alias: false },
+        );
+        at = end.max(at + 1);
+    }
 }
 
 /// `==text==`, with strata-editor's pattern `==((?:[^=]|=[^=])+)==`; code is not looked into.
@@ -671,6 +868,49 @@ mod tests {
         assert!(face_of("![alt](pic.png)", P, "alt").has(Face::LINK));
         // Written by reference there is no address to hide.
         assert_eq!(rendered("![alt][ref]", P), "![alt][ref]");
+    }
+
+    #[test]
+    fn bare_web_addresses_are_links_as_gfm_finds_them() {
+        let found = |text: &str| -> Vec<(String, String)> {
+            let chars: Vec<char> = text.chars().collect();
+            spans_and_links(text, P, 0, false)
+                .1
+                .iter()
+                .filter(|link| link.text == (link.start, link.end))
+                .map(|link| {
+                    (chars[link.start as usize..link.end as usize].iter().collect(), link.target.clone())
+                })
+                .collect()
+        };
+        let same = |text: &str, address: &str| {
+            assert_eq!(found(text), [(address.to_owned(), address.to_owned())], "{text}")
+        };
+        same("see https://example.com/x", "https://example.com/x");
+        same("(https://example.com/a_(b)) and", "https://example.com/a_(b)");
+        same("go to http://a.b/c?d=1, then", "http://a.b/c?d=1");
+        same("is it https://x.y/z?", "https://x.y/z");
+        same("https://x.y/z&amp; more", "https://x.y/z");
+        same("**https://x.y/z**", "https://x.y/z");
+        assert_eq!(
+            found("at www.example.com."),
+            [("www.example.com".to_owned(), "https://www.example.com".to_owned())]
+        );
+        // Not after a word character, not without a dot in the host, not in code or a link.
+        for text in [
+            "xhttps://example.com",
+            "http://localhost/x",
+            "http://a_b.c_d/x",
+            "`https://example.com`",
+            "[text](https://example.com/x)",
+            "<https://example.com/x>",
+            "[[https://example.com/x]]",
+        ] {
+            assert_eq!(found(text), [], "{text}");
+        }
+        // The address keeps its text when rendered and is drawn as a link.
+        assert_eq!(rendered("see https://x.y/z now", P), "see https://x.y/z now");
+        assert!(face_of("see https://x.y/z now", P, "x.y").has(Face::LINK));
     }
 
     #[test]

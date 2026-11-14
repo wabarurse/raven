@@ -5,6 +5,7 @@
 //! registry — a phase that adds a pane, a popup or a tab kind adds a file and lists it in
 //! [`SCREENS`].
 
+pub mod complete;
 pub mod explorer;
 pub mod find_bar;
 pub mod footer;
@@ -16,6 +17,7 @@ pub mod settings;
 pub mod status_bar;
 pub mod strip;
 pub mod tabs;
+pub mod title;
 pub mod toolbar;
 
 use crossterm::event::MouseEvent;
@@ -92,6 +94,7 @@ pub const SCREENS: &[ScreenSpec] = &[
     strip::PROMPT,
     crate::graph::screen::SCREEN,
     crate::graph::screen::PANE,
+    title::SCREEN,
     crate::attach::dialog::SCREEN,
     crate::attach::viewer::SCREEN,
     crate::attach::catalog::SCREEN,

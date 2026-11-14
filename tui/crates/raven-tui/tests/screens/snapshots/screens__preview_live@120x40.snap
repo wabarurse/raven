@@ -41,7 +41,7 @@ expression: harness.snapshot()
 
 
 
-    raven ⚙                                                                    live preview   92 words   544 characters
+    raven ⚙                                                      0 backlinks   live preview   92 words   544 characters
 --
 cursor: column 34, row 9
 --
@@ -123,7 +123,7 @@ cursor: column 34, row 9
  10   51..59   #a88bfa on #1e1e1e underline
  10   59..81   #999999 on #1e1e1e
  10   88..100  #999999 on #1e1e1e
- 10  100..108  #a88bfa on #1e1e1e underline
+ 10  100..108  #999999 on #1e1e1e underline
  10  108..110  #999999 on #1e1e1e
  11    0..3    #999999 on #262626
  11    3..30   #dadada on #262626

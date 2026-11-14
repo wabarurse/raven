@@ -1,0 +1,147 @@
+{
+ "rows": [
+  "| a | b |",
+  "a | b",
+  "|a|b|",
+  "| a | b",
+  "a | b |",
+  "  | a |  b  |  ",
+  "| a \\| b | c |",
+  "| `a | b` | c |",
+  "| [[Note|alias]] | x |",
+  "| [[[a|b]] | c |",
+  "| ]] | [[x | y |",
+  "|  |  |",
+  "||",
+  "|",
+  "",
+  "   ",
+  "| a | b \\|",
+  "| a | b \\\\|",
+  "| é | 中文 | 😀 |",
+  "| a | b |",
+  "---",
+  "| --- | :---: | ---: |",
+  "| `unclosed | b |",
+  "| \\` | b |",
+  "| a\\",
+  "\\| a | b",
+  "| a || b |",
+  "\t| a\t|\tb |",
+  "| a | b |\r"
+ ],
+ "docs": [
+  "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+  "before\n\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+  "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n",
+  "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n\nafter",
+  "before\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\nafter",
+  "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+  "a | b\n---|---\nc | d",
+  "a | b\n---\nc | d",
+  "| a | b |\n| -- | --- |\n| c | d |",
+  "| a | b |\n| --- |\n| c |",
+  "```\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |\n```\n| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |",
+  "~~~\n| a |\n| --- |\n```\n| a |\n| --- |",
+  "  ```js\n| a |\n| --- |",
+  "| a | b |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 | 4 |\n| 5 |",
+  "A | B\n---|---\n---|---\nx|y\n\nz | w",
+  "| é | 中 |\n| --- | --- |\n| 😀 | x |\nno pipe here\n| y |",
+  "| a |\n| --- |\n| b |\n   \n| c |",
+  "| a |\r\n| --- |\r\n| b |",
+  "- item | x\n- --- | ---\n",
+  "| a | b |\n| --- | --- |",
+  "| a | b |\n",
+  "",
+  "| h |\n| --- |\n| ```x |\n| y |\n```\n| z |\n| --- |"
+ ],
+ "tables": [
+  {
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "c",
+     "d"
+    ]
+   ],
+   "align": [
+    "left",
+    "left"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "c"
+    ]
+   ],
+   "align": [
+    "left",
+    "center",
+    "right"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "a"
+    ],
+    [
+     "c",
+     "d",
+     "e"
+    ]
+   ],
+   "align": [
+    "right"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "a\nb",
+     "c\r\nd"
+    ],
+    [
+     "",
+     ""
+    ]
+   ],
+   "align": [
+    "center",
+    "left"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "only"
+    ]
+   ],
+   "align": []
+  },
+  {
+   "rows": [
+    [
+     "x \\| y",
+     "`a|b`"
+    ],
+    [
+     "[[n|a]]",
+     ""
+    ]
+   ],
+   "align": [
+    "left",
+    "right"
+   ]
+  }
+ ]
+}

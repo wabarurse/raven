@@ -105,6 +105,14 @@ pub async fn handle(
             let (text, error) = test_connection(engine.api().http(), &server, &token).await;
             emit(SyncEvent::Tested { text, error });
         }
+        // No account can see the issue, or the server cannot be reached: the link stays as
+        // pasted, and nothing is said (`appLinkExtension`'s empty `catch`).
+        SyncRequest::LinearTitle { note, link, issue } => {
+            let found = engine.api().linear_issue_title(&issue.identifier, &issue.workspace).await;
+            if let Ok(Some(title)) = found {
+                emit(SyncEvent::LinearTitle { note, link, issue, title });
+            }
+        }
     }
 }
 
@@ -183,7 +191,9 @@ pub fn spawn(launch: Launch, requests: Receiver<SyncRequest>, events: Sender<Eve
                                 error: true,
                             });
                         }
-                        SyncRequest::SetServer(_) | SyncRequest::SetToken(_) => {}
+                        SyncRequest::SetServer(_)
+                        | SyncRequest::SetToken(_)
+                        | SyncRequest::LinearTitle { .. } => {}
                     },
                 }
             }

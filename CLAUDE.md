@@ -516,6 +516,19 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
   a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
   iTerm2 and a sixel terminal and reads the bytes — bytes, not pixels.
+- Links, embeds, tables, folding (phase 6), all inside the editor core: `links.rs` resolves a
+  line's links against the index the app hands in (`Editor::set_index`, called for both panes
+  after every event) and says what following one asks (`Follow`; the note pane runs it through
+  `App::open_note`); `complete.rs` is the `[[` list; `paste.rs` the app-link paste and the Linear
+  title swap (the title comes through raven-net's client, never from the UI thread); `table.rs`
+  (on the port `raven_core::tables`) lays a table out as a grid of cells, the caret's cell alone
+  showing source; `embed.rs` draws a whole-line `![[note]]` from a second `Editor` in reading
+  mode (virtual rows; a click on its title opens the note); `fold.rs` keeps folds as char ranges
+  mapped through every `splice` — hidden lines have no rows, and `row_before` / `row_after` skip
+  them. A rename rewrites other notes with `knowledge::rename_references` in the same store write
+  (golden-tested against `knowledge.ts`). Keys: Alt-n rename, Alt-Enter follow, Shift-Enter (Alt-b)
+  a line break in a cell, Ctrl-Shift-[ / ] fold / unfold and Ctrl-Alt-[ / ] all (Alt-{ / Alt-}
+  and Alt-( / Alt-) on a legacy terminal). Alt-- / Alt-= are the embed's size (phase 8), not folds.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

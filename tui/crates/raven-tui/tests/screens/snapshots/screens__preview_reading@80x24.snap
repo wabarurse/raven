@@ -25,7 +25,7 @@ expression: harness.snapshot()
                                ☑ done task
 
                                ▎ a quote that says something worth quoting
-    raven ⚙                                 reading   92 words   544 characters
+    raven ⚙                   0 backlinks   reading   92 words   544 characters
 --
 cursor: hidden
 --
@@ -93,10 +93,10 @@ cursor: hidden
  10   31..35   #cccccc on #262626
  10   37..46   #dadada on #4a401f
  10   55..63   #a88bfa on #1e1e1e underline
- 10   70..73   #a88bfa on #1e1e1e underline
+ 10   70..73   #999999 on #1e1e1e underline
  11    0..3    #999999 on #262626
  11    3..27   #dadada on #262626
- 11   31..36   #a88bfa on #1e1e1e underline
+ 11   31..36   #999999 on #1e1e1e underline
  12    0..3    #999999 on #262626
  12    3..27   #dadada on #262626
  13    0..3    #999999 on #262626

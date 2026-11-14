@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
 
 
-    raven ⚙                 could not s…  live preview   1 words   4 characters
+    raven ⚙                 could not save: disk full     live preview  1 words
 --
 cursor: column 35, row 4
 --
@@ -110,5 +110,5 @@ cursor: column 35, row 4
  23    4..9    #999999 on #262626 bold
  23    9..27   #999999 on #262626
  23   27..28   #999999 on #1e1e1e
- 23   28..40   #dc2626 on #1e1e1e
- 23   40..80   #999999 on #1e1e1e
+ 23   28..53   #dc2626 on #1e1e1e
+ 23   53..80   #999999 on #1e1e1e

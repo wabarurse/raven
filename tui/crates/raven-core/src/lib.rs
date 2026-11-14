@@ -12,6 +12,7 @@ pub mod ident;
 pub mod knowledge;
 pub mod refine;
 pub mod share_links;
+pub mod tables;
 #[cfg(test)]
 mod testing;
 pub mod text;

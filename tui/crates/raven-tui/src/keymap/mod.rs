@@ -16,6 +16,7 @@ mod editor;
 mod explorer;
 mod global;
 mod graph;
+mod links;
 mod preview;
 mod refine;
 mod settings;
@@ -47,6 +48,11 @@ pub enum Context {
     Graph,
     /// The graph's settings pane.
     GraphPane,
+    /// The note's title field while it is being edited (E13).
+    Title,
+    /// The `[[` completion list while it is open over the editor (K2); the editor's rows apply
+    /// to every key it does not take.
+    Completion,
     /// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker.
     Dialog,
     /// The attachment viewer.
@@ -109,6 +115,7 @@ const TABLES: &[&[Binding]] = &[
     workspace::BINDINGS,
     refine::BINDINGS,
     graph::BINDINGS,
+    links::BINDINGS,
     attach::BINDINGS,
 ];
 
@@ -138,7 +145,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 13] = [
+    const CONTEXTS: [Context; 15] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
@@ -149,6 +156,8 @@ mod tests {
         Context::Prompt,
         Context::Graph,
         Context::GraphPane,
+        Context::Title,
+        Context::Completion,
         Context::Dialog,
         Context::Viewer,
         Context::Catalog,

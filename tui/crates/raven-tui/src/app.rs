@@ -61,8 +61,6 @@ pub struct App {
     /// The quick switcher's notes for the last query asked ([`App::ask_quick_switch`]), as
     /// positions in the answer's index.
     pub quick_switch: Asked<Vec<usize>>,
-    /// Backlinks of the open note; `None` until phase 6 (K9) fills it from `index.backlinks(id)`.
-    pub backlinks: Option<usize>,
     pub focus: ScreenId,
     /// A message for the status bar (a failed save).
     pub notice: Option<String>,
@@ -82,6 +80,8 @@ pub struct App {
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
     pub settings: screens::settings::State,
+    /// The note's title while it is being edited (E13).
+    pub title: screens::title::State,
     /// A screen that covers the whole terminal while it is open (settings); the panes
     /// underneath are neither drawn nor given the pointer.
     pub full_screen: Option<ScreenId>,
@@ -166,7 +166,6 @@ impl App {
             index_generation: 0,
             search: Asked::default(),
             quick_switch: Asked::default(),
-            backlinks: None,
             focus: EXPLORER,
             notice: None,
             fatal: None,
@@ -179,6 +178,7 @@ impl App {
             orphan: None,
             sync: SyncState::default(),
             settings: screens::settings::State::default(),
+            title: screens::title::State::default(),
             full_screen: None,
             pending_sync: None,
             shell: shell::State::default(),
@@ -318,7 +318,10 @@ impl App {
                         commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
                         self.orphan = closed;
                     }
-                    if self.focus == NOTE || self.focus == screens::FIND {
+                    if self.focus == NOTE
+                        || self.focus == screens::FIND
+                        || self.focus == screens::title::TITLE
+                    {
                         self.focus = EXPLORER;
                     }
                 }
@@ -349,10 +352,13 @@ impl App {
     }
 
     fn on_index(&mut self, event: IndexEvent) -> Vec<Command> {
+        let mut shown = false;
         match event {
             IndexEvent::Indexed { generation, index, .. } => {
                 if generation == self.index_generation {
                     self.index = index;
+                    // An open note reads it: its links (K1) and its backlink count (K9).
+                    shown = self.note.is_some();
                 }
             }
             IndexEvent::Found { generation, index, hits } => {
@@ -363,8 +369,9 @@ impl App {
             }
         }
         // A frame is owed only when something on screen reads the answer: the quick switcher
-        // does. (The backlink count, K9, asks for its frame here too once phase 6 draws it.)
-        if !shell::palette::index_answered(self) {
+        // does, and so does an open note (K9, the backlink count).
+        let answered = shell::palette::index_answered(self);
+        if !answered && !shown {
             self.nothing_changed();
         }
         Vec::new()
@@ -408,12 +415,24 @@ impl App {
     /// Applies an edit or motion to the open note.
     pub fn edit(&mut self, action: Action) -> Vec<Command> {
         let now = self.now;
+        // The note pane's own keys come first (↑ on the first row goes to the title).
+        if let Some(commands) = screens::note::intercept(self, &action) {
+            return commands;
+        }
         let Some(open) = self.note.as_mut() else { return Vec::new() };
+        let typed = matches!(action, Action::Insert(_) | Action::Backspace);
         let outcome = open.editor.apply(action, now);
         if outcome.changed {
             open.dirty_at = Some(now);
         }
-        outcome.clipboard.map(Command::Copy).into_iter().collect()
+        // The `[[` completion list follows what was typed (K2).
+        screens::complete::after_edit(self, typed);
+        let mut commands: Vec<Command> = outcome.clipboard.map(Command::Copy).into_iter().collect();
+        if let Some(follow) = outcome.follow {
+            commands.extend(screens::note::follow(self, follow));
+        }
+        commands.extend(screens::note::pasted(self, outcome.pasted));
+        commands
     }
 
     /// Sends the open note's text to the store if it has changes the store has not been sent.
@@ -516,8 +535,12 @@ impl App {
         };
         refine::after_update(self, &mut commands);
         export::after_update(self);
+        // Leaving the title field renames the note, however the focus left it (E13).
+        commands.extend(screens::title::settle(self));
+        screens::complete::settle(self);
         shell::after_update(self, &mut commands);
         crate::graph::after_update(self, &mut commands);
+        screens::note::index_changed(self);
         attach::after_update(self, &mut commands);
         commands
     }
@@ -528,11 +551,16 @@ impl App {
             return Vec::new();
         }
         let focused = screens::find(self.focus);
-        // The refine bar's keys come first while the note with the keyboard has one.
-        let own = [focused.context.unwrap_or(Context::Global), Context::Global];
-        let with_bar = refine::key_context(self).map(|bar| [bar, own[0], own[1]]);
-        let contexts: &[Context] = with_bar.as_ref().map_or(&own, |contexts| contexts);
-        if let Some(binding) = keymap::resolve(contexts, key) {
+        // An open completion list takes its keys before the editor does (K2); then the refine
+        // bar's keys, while the note with the keyboard has one.
+        let own = focused.context.unwrap_or(Context::Global);
+        let mut contexts = Vec::with_capacity(4);
+        if screens::complete::is_open(self) {
+            contexts.push(Context::Completion);
+        }
+        contexts.extend(refine::key_context(self));
+        contexts.extend([own, Context::Global]);
+        if let Some(binding) = keymap::resolve(&contexts, key) {
             return match &binding.target {
                 Target::Command(id) => self.run_command(id),
                 Target::Edit(action) => self.edit(action.clone()),
@@ -640,6 +668,12 @@ impl App {
                 self.sync.local_write(self.now);
                 return commands;
             }
+            StoreEvent::CreatedForLink { note, source, revision, from, head } => {
+                screens::complete::created(self, &note, &source, revision, (from, head));
+                self.sync.local_write(self.now);
+            }
+            // The rename and the notes it rewrote go to the server like any other write.
+            StoreEvent::Renamed => self.sync.local_write(self.now),
             StoreEvent::Saved { id, seq } => {
                 if let Some(open) = &mut self.note
                     && open.id == id

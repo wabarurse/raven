@@ -200,6 +200,27 @@ impl ApiClient {
             .map_err(|error| ApiError::Decode { url, message: error.to_string() })
     }
 
+    /// `resolveLinearIssue` of `shared/ui/src/lib/linearIssues.ts` (K7): the title of a Linear
+    /// issue, through the accounts connected on the server. `Ok(None)` when it has none.
+    pub async fn linear_issue_title(
+        &self,
+        identifier: &str,
+        workspace: &str,
+    ) -> Result<Option<String>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Issue {
+            #[serde(default)]
+            title: Option<String>,
+        }
+        let path = format!(
+            "/api/connections/linear/issues/{}?workspace={}",
+            encode_uri_component(identifier),
+            encode_uri_component(workspace)
+        );
+        let issue: Issue = self.fetch(Method::GET, &path, None).await?;
+        Ok(issue.title.filter(|title| !title.is_empty()))
+    }
+
     /// PUTs raw bytes to `url` (a blob upload).
     pub async fn upload(&self, url: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), ApiError> {
         let mut request = self

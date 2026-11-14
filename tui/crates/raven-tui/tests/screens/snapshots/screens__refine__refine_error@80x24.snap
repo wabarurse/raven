@@ -25,7 +25,7 @@ expression: harness.snapshot()
 
     raven ⚙
     ! saved locally ·       ✦ add your anthropic api key in settings → refine.
-      retry sync                         live preview   8 words   47 characters
+      retry sync              0 backlinks  live preview  8 words  47 characters
 --
 cursor: column 31, row 4
 --

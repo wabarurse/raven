@@ -54,7 +54,10 @@ pub const BINDINGS: &[Binding] = &[
     select(key(PageDown), Motion::PageDown),
     // Editing.
     Binding::new(Editor, key(Enter), Edit(Action::Newline)),
-    Binding::new(Editor, key(Enter).shift(), Edit(Action::Newline)),
+    // In a cell of a table ⇧↵ is a line break in the cell (E14); elsewhere it is ↵.
+    // A legacy terminal sends ↵ for it: Alt-b is the break there.
+    Binding::new(Editor, key(Enter).shift(), Edit(Action::SoftBreak))
+        .legacy(Legacy::Chord(Chord::char('b').alt())),
     Binding::new(Editor, key(Backspace), Edit(Action::Backspace)),
     Binding::new(Editor, key(Backspace).shift(), Edit(Action::Backspace)),
     Binding::new(Editor, key(Delete), Edit(Action::Delete)),
@@ -76,4 +79,6 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Editor, Chord::ctrl('c'), Edit(Action::Copy)).desktop("⌘C"),
     Binding::new(Editor, Chord::ctrl('x'), Edit(Action::Cut)).desktop("⌘X"),
     Binding::new(Editor, Chord::ctrl('v'), Command("editor.paste")).desktop("⌘V"),
+    // K3: the desktop follows a link on a click; the keyboard has Alt-Enter.
+    Binding::new(Editor, key(Enter).alt(), Command("editor.follow-link")),
 ];

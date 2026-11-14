@@ -242,6 +242,9 @@ pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
         SyncEvent::RemoteChanged => return vec![Command::Store(StoreRequest::Load)],
         SyncEvent::Finished => return app.sync.finished(),
         SyncEvent::Tested { text, error } => screens::settings::tested(app, text, error),
+        SyncEvent::LinearTitle { note, link, issue, title } => {
+            screens::note::linear_title(app, &note, &link, &issue, &title);
+        }
         SyncEvent::TokenSaved(result) => {
             let token = app.sync.pending_token.take().unwrap_or_default();
             let saved = result.is_ok();

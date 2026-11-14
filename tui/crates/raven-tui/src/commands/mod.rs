@@ -9,6 +9,7 @@ mod attach;
 mod editor;
 mod explorer;
 mod graph;
+mod links;
 mod notes;
 mod preview;
 mod refine;
@@ -37,6 +38,7 @@ const TABLES: &[&[CommandSpec]] = &[
     refine::COMMANDS,
     workspace::COMMANDS,
     graph::COMMANDS,
+    links::COMMANDS,
     attach::COMMANDS,
 ];
 

@@ -6,7 +6,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::history::EditKind;
 use super::scan::is_list_line;
-use super::{Action, Editor, INDENT_UNIT, Mode, Motion, Outcome, Selection, inline, normalize_newlines};
+use super::{
+    Action, Editor, Follow, INDENT_UNIT, Mode, Motion, Outcome, Selection, inline, normalize_newlines,
+};
 
 /// `closeBrackets` defaults: these open a pair…
 fn closer_for(open: char) -> Option<char> {
@@ -61,6 +63,7 @@ impl Editor {
     pub fn apply(&mut self, action: Action, now_ms: u64) -> Outcome {
         let revision = self.revision;
         let mut clipboard = None;
+        let mut pasted = None;
         let mut keep_view = false;
         let reading = self.mode == Mode::Reading;
         if reading && action.edits() {
@@ -69,15 +72,35 @@ impl Editor {
         // Whether the closing fence may be added behind a freshly typed ``` (`maybeAutoCloseFence`
         // runs after every change the user makes, not after undo and redo).
         let may_close_fence = !matches!(action, Action::Undo | Action::Redo | Action::Click { .. });
+        // A table's cell answers for itself while the caret is in it (E14).
+        if self.table_action(&action, now_ms) {
+            self.ensure_caret_visible();
+            self.refresh_find();
+            return Outcome { changed: self.revision != revision, ..Outcome::default() };
+        }
+        let forward = matches!(
+            action,
+            Action::Move(
+                Motion::Right | Motion::Down | Motion::WordRight | Motion::PageDown | Motion::LineEnd,
+                _
+            )
+        );
+        let moves = matches!(action, Action::Move(_, false));
+        // Where a drag started, when that is inside a table's cell.
+        let drag_from = matches!(action, Action::Drag { .. })
+            .then(|| self.editing_cell().map(|_| self.sel.anchor))
+            .flatten();
+        let mut clicked = None;
         match action {
             Action::Insert(c) => self.insert_char(c, now_ms),
             Action::Paste(text) => {
                 self.pending_closers.clear();
-                if !text.is_empty() {
+                pasted = self.paste_app_link(&text, now_ms);
+                if pasted.is_none() && !text.is_empty() {
                     self.replace_selection(&normalize_newlines(&text), EditKind::Other, now_ms);
                 }
             }
-            Action::Newline => {
+            Action::Newline | Action::SoftBreak => {
                 self.pending_closers.clear();
                 if !self.newline_continue_markup(now_ms) {
                     self.newline_and_indent(now_ms);
@@ -175,7 +198,17 @@ impl Editor {
                     // A click on a task box flips it and leaves the caret where it was (E5).
                     self.flip_checkbox(checked, from, to, now_ms);
                     self.refresh_find();
-                    return Outcome { changed: true, clipboard: None };
+                    return Outcome { changed: true, ..Outcome::default() };
+                }
+                // K8: the title of a note embed opens the note; the rest of its block ignores
+                // the click.
+                if let Some(embed) = hit.embed.filter(|_| !extend) {
+                    let follow = embed.map(|id| Follow::Note { id, offset: None });
+                    return Outcome { follow, ..Outcome::default() };
+                }
+                // A click on a rendered link follows it; the caret stays (K3, K5).
+                if let Some(link) = hit.link.as_ref().filter(|_| !extend && count == 1) {
+                    return Outcome { follow: Some(self.follow(link)), ..Outcome::default() };
                 }
                 let (at, sticks) = (hit.offset, hit.sticks);
                 keep_view = reading;
@@ -194,6 +227,7 @@ impl Editor {
                 };
                 self.stick_end = sticks && count == 1;
                 self.after_motion(false);
+                clicked = (count > 1).then_some(at);
             }
             Action::Drag { x, y } => {
                 // Dragging past an edge scrolls one row towards it, then selects to that row.
@@ -216,11 +250,17 @@ impl Editor {
         if self.revision != revision && may_close_fence {
             self.auto_close_fence(now_ms);
         }
+        if moves && !reading {
+            self.snap_into_cell(forward);
+        }
+        if let Some(anchor) = clicked.or(drag_from) {
+            self.keep_in_cell(anchor);
+        }
         if !keep_view {
             self.ensure_caret_visible();
         }
         self.refresh_find();
-        Outcome { changed: self.revision != revision, clipboard }
+        Outcome { changed: self.revision != revision, clipboard, follow: None, pasted }
     }
 
     /// `insertNewlineAndIndent` outside any markup: the new line keeps the indentation of the
@@ -328,7 +368,7 @@ impl Editor {
         self.delete_range(from, head, EditKind::Backspace, now);
     }
 
-    fn delete_range(&mut self, from: usize, to: usize, kind: EditKind, now: u64) {
+    pub(super) fn delete_range(&mut self, from: usize, to: usize, kind: EditKind, now: u64) {
         if from < to {
             self.edit(vec![(from, to - from, String::new())], Selection::caret(from), kind, now);
         }
@@ -434,7 +474,7 @@ impl Editor {
     }
 
     /// One grapheme cluster forward or back; a line break is one step.
-    fn step(&self, pos: usize, forward: bool) -> usize {
+    pub(super) fn step(&self, pos: usize, forward: bool) -> usize {
         self.skip_box(self.step_grapheme(pos, forward), forward)
     }
 
@@ -472,7 +512,7 @@ impl Editor {
     }
 
     /// CodeMirror's `moveByGroup`: over whitespace, then over one run of the same category.
-    fn word_step(&self, pos: usize, forward: bool) -> usize {
+    pub(super) fn word_step(&self, pos: usize, forward: bool) -> usize {
         let line = self.rope.char_to_line(pos);
         let start = self.line_start(line);
         let chars: Vec<char> = self.line_text(line).chars().collect();
@@ -580,6 +620,8 @@ impl Editor {
                 }
             }
         };
+        // E12: a fold is one step for ← and →.
+        let head = if vertical { head } else { self.skip_folds(head, head > sel.head) };
         self.sel = if extend { Selection { anchor: sel.anchor, head } } else { Selection::caret(head) };
         self.stick_end = sticks;
         self.after_motion(vertical);

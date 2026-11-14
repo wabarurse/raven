@@ -7,6 +7,7 @@
 mod support;
 
 mod attachments;
+mod blocks;
 mod explorer;
 mod graph;
 mod note;

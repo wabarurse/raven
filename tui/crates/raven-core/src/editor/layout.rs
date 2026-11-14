@@ -59,6 +59,30 @@ pub struct LayoutRow {
     pub lead: u16,
     /// Drawn, but no source: the caret never rests here.
     pub virt: bool,
+    /// A virtual row that is a line across the text column (under a first-level heading).
+    pub rule: bool,
+}
+
+/// A row handed to [`Layout::assemble`] or [`Layout::push_virtual`]: its segments, placed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowSpec {
+    pub segs: Vec<Seg>,
+    pub virt: bool,
+    pub rule: bool,
+    pub lead: u16,
+}
+
+/// What a line of a table was laid out for (E14): when any of it changes the line is laid out
+/// again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableMark {
+    /// The cells' widths, the same for every line of the table.
+    pub widths: std::rc::Rc<[u16]>,
+    /// The cell shown as source — the one holding the caret — and the char of the line its
+    /// source is shown up to (blanks typed at its end are part of it while it is being edited).
+    pub focus: Option<(usize, u32)>,
+    /// Header, separator, body, and whether it is the table's last line.
+    pub role: (u8, bool),
 }
 
 /// What is painted behind or instead of a row's text.
@@ -85,10 +109,42 @@ pub struct Layout {
     pub lead_text: Box<str>,
     /// A source range the caret steps over in one go (the task box of a revealed line).
     pub atomic: Option<(u32, u32)>,
+    /// Set on a line of a table drawn as a grid.
+    pub table: Option<TableMark>,
+    /// The line is an embed (K8) and the rows of its block follow.
+    pub block: bool,
+    /// The cells of a line of a table, left to right; empty for any other line.
+    pub cells: Vec<CellBox>,
     /// How many of the last rows are kept for the line's embed (M5): virtual rows the widget
     /// draws the picture on.
     pub embed_rows: u16,
+    /// The block of a note embed (K8) on this line.
+    pub embed: Option<EmbedBlock>,
 }
+
+/// Where a note embed's block is in a layout (K8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbedBlock {
+    /// The note a click on the block's first row opens; `None` when the block is a line of text.
+    pub note: Option<String>,
+    /// The block's first row; the rows from there on are the block.
+    pub head: usize,
+}
+
+/// A cell of a table's line: where it is drawn and the source it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellBox {
+    pub x: u16,
+    pub width: u16,
+    /// Its text, in chars of the line. An empty cell is an empty range where the caret rests.
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Which line of a table a layout is for.
+pub const TABLE_HEADER: u8 = 0;
+pub const TABLE_SEPARATOR: u8 = 1;
+pub const TABLE_BODY: u8 = 2;
 
 /// A piece of the line before wrapping: display chars `d` standing for source chars `s`.
 struct Piece {
@@ -98,6 +154,25 @@ struct Piece {
     s_end: u32,
     face: Face,
     glyph: Option<Glyph>,
+    /// Drawn as something other than its source, and one step for the caret: a glyph, the
+    /// label of a link, the tag of an app link.
+    unit: bool,
+}
+
+/// How a link of the line is shown (K1, K5, K6); the note index decides, so the editor fills
+/// this in from [`super::inline::Link`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkDecor {
+    /// The link as written, and the text it shows.
+    pub start: u32,
+    pub end: u32,
+    pub text: (u32, u32),
+    /// What a rendered line shows instead of the text: `title › section` for `[[note#section]]`.
+    pub label: Option<Box<str>>,
+    /// The tag of a link to a known app, and its colour.
+    pub badge: Option<(&'static str, (u8, u8, u8))>,
+    /// It leads nowhere.
+    pub missing: bool,
 }
 
 /// What the builder needs to know about the line besides its text.
@@ -108,6 +183,8 @@ pub struct LineInfo<'a> {
     pub prefix: usize,
     /// The info string of a code block's first line.
     pub lang: Option<&'a str>,
+    /// The links of the line, in order.
+    pub links: &'a [LinkDecor],
     /// Rows to keep under the line for its embed (0 for none). Not kept in source mode.
     pub embed_rows: u16,
 }
@@ -132,7 +209,11 @@ impl Layout {
             badge: None,
             lead_text: "".into(),
             atomic: None,
+            table: None,
+            block: false,
+            cells: Vec::new(),
             embed_rows: 0,
+            embed: None,
         };
         if info.kind == LineKind::FenceOpen
             && form != Form::Source
@@ -146,6 +227,49 @@ impl Layout {
         let mut display = String::with_capacity(text.len());
         let mut d = 0u32;
         for span in info.spans {
+            let decor = info.links.iter().find(|link| link.start <= span.start && span.start < link.end);
+            let missing = if decor.is_some_and(|link| link.missing) { Face::MISSING } else { 0 };
+            if rendered && let Some(link) = decor {
+                if span.start == link.start
+                    && let Some((tag, color)) = link.badge
+                {
+                    // The tag stands before the link and holds no source.
+                    let count = tag.chars().count() as u32 + 1;
+                    display.push_str(tag);
+                    display.push(' ');
+                    pieces.push(Piece {
+                        d_start: d,
+                        d_end: d + count,
+                        s_start: span.start,
+                        s_end: span.start,
+                        face: Face { color: Some(color), ..Face::of(Face::BADGE) },
+                        glyph: None,
+                        unit: true,
+                    });
+                    d += count;
+                }
+                if let Some(label) = &link.label
+                    && span.role == Role::Text
+                    && link.text.0 <= span.start
+                    && span.start < link.text.1
+                {
+                    if span.start == link.text.0 {
+                        let count = label.chars().count() as u32;
+                        display.push_str(label);
+                        pieces.push(Piece {
+                            d_start: d,
+                            d_end: d + count,
+                            s_start: link.text.0,
+                            s_end: link.text.1,
+                            face: span.face.with(missing),
+                            glyph: None,
+                            unit: true,
+                        });
+                        d += count;
+                    }
+                    continue;
+                }
+            }
             let glyph = match span.role {
                 Role::Text => None,
                 Role::Mark if rendered => continue,
@@ -172,6 +296,7 @@ impl Layout {
                     s_end: span.end,
                     face: span.face,
                     glyph: Some(glyph),
+                    unit: true,
                 });
                 d += count;
                 continue;
@@ -182,11 +307,12 @@ impl Layout {
                     span.face.with(Face::MARK)
                 }
                 _ => span.face,
-            };
+            }
+            .with(missing);
             let count = span.end - span.start;
             display.extend(&chars[span.start as usize..span.end as usize]);
             match pieces.last_mut() {
-                Some(last) if last.glyph.is_none() && last.face == face && last.s_end == span.start => {
+                Some(last) if !last.unit && last.face == face && last.s_end == span.start => {
                     last.d_end += count;
                     last.s_end = span.end;
                 }
@@ -197,6 +323,7 @@ impl Layout {
                     s_end: span.end,
                     face,
                     glyph: None,
+                    unit: false,
                 }),
             }
             d += count;
@@ -260,9 +387,9 @@ impl Layout {
                 let piece = &pieces[piece_at];
                 let (from, to) = (piece.d_start.max(row.start), piece.d_end.min(row.end));
                 if to > from || piece.d_start == piece.d_end {
-                    let s_from = piece.s_start + if piece.glyph.is_some() { 0 } else { from - piece.d_start };
+                    let s_from = piece.s_start + if piece.unit { 0 } else { from - piece.d_start };
                     row_start.get_or_insert(s_from);
-                    if let Some(glyph) = piece.glyph {
+                    if piece.unit {
                         let shown = d_slice(from, to);
                         let w = shown.width();
                         layout.segs.push(Seg {
@@ -273,7 +400,7 @@ impl Layout {
                             text: shown.into(),
                             face: piece.face,
                             unit: true,
-                            glyph: Some(glyph),
+                            glyph: piece.glyph,
                         });
                         col += w;
                     } else {
@@ -296,13 +423,22 @@ impl Layout {
                 end: len,
                 lead: lead as u16,
                 virt: false,
+                rule: false,
             });
         }
 
         // 4. Rows that hold no source. E2: a first-level heading gets a rule under it.
         if info.kind == LineKind::Heading(1) && form != Form::Source {
             let at = layout.segs.len() as u32;
-            layout.rows.push(LayoutRow { first: at, last: at, start: len, end: len, lead: 0, virt: true });
+            layout.rows.push(LayoutRow {
+                first: at,
+                last: at,
+                start: len,
+                end: len,
+                lead: 0,
+                virt: true,
+                rule: true,
+            });
         }
         // M5: the picture of an embed, also while the caret is on its line (the desktop keeps
         // the widget under the revealed source).
@@ -316,11 +452,61 @@ impl Layout {
                     end: len,
                     lead: 0,
                     virt: true,
+                    rule: false,
                 });
             }
             layout.embed_rows = info.embed_rows;
         }
         layout
+    }
+
+    /// A layout put together row by row (a line of a table, the head of an embed). Each text
+    /// row holds the whole line; the segments carry their own cells and source.
+    pub fn assemble(form: Form, len: u32, lead_text: &str, rows: Vec<RowSpec>) -> Self {
+        let mut layout = Layout {
+            form,
+            len,
+            segs: Vec::new(),
+            rows: Vec::with_capacity(rows.len()),
+            fill: Fill::None,
+            badge: None,
+            lead_text: lead_text.into(),
+            atomic: None,
+            table: None,
+            block: false,
+            cells: Vec::new(),
+            embed_rows: 0,
+            embed: None,
+        };
+        for row in rows {
+            layout.push_row(row);
+        }
+        layout
+    }
+
+    fn push_row(&mut self, row: RowSpec) {
+        let first = self.segs.len() as u32;
+        self.segs.extend(row.segs);
+        let (start, end) = if row.virt { (self.len, self.len) } else { (0, self.len) };
+        self.rows.push(LayoutRow {
+            first,
+            last: self.segs.len() as u32,
+            start,
+            end,
+            lead: row.lead,
+            virt: row.virt,
+            rule: row.rule,
+        });
+    }
+
+    /// Adds a row as given (the rows of a note embed's block).
+    pub fn push_spec(&mut self, row: RowSpec) {
+        self.push_row(row);
+    }
+
+    /// Adds a row that holds no source under the line (the rows of an embed).
+    pub fn push_virtual(&mut self, segs: Vec<Seg>, rule: bool) {
+        self.push_row(RowSpec { segs, virt: true, rule, lead: 0 });
     }
 
     /// For one of the rows kept for the embed: which one, counted from the top of the picture.
@@ -334,27 +520,42 @@ impl Layout {
         &self.segs[row.first as usize..row.last as usize]
     }
 
-    /// Rows the caret can rest on.
-    fn text_rows(&self) -> usize {
-        self.rows.iter().take_while(|row| !row.virt).count()
+    /// The rows the caret can rest on: the first of them and how many (a table's header has
+    /// its top border above them; its separator has none).
+    fn text_rows(&self) -> (usize, usize) {
+        let first = self.rows.iter().position(|row| !row.virt).unwrap_or(0);
+        (first, self.rows[first..].iter().take_while(|row| !row.virt).count())
     }
 
     /// The row holding source offset `at`. At a wrap boundary that is the lower row, unless
     /// `stick_end` says the caret belongs to the end of the upper one.
     pub fn row_of(&self, at: u32, stick_end: bool) -> usize {
-        let rows = &self.rows[..self.text_rows()];
+        if self.table.is_some() {
+            return self.table_row_of(at);
+        }
+        let (first, count) = self.text_rows();
+        let rows = &self.rows[first..first + count];
         let mut row = rows.iter().rposition(|row| row.start <= at).unwrap_or(0);
         if stick_end && row > 0 && rows[row].start == at {
             row -= 1;
         }
-        row
+        first + row
     }
 
     /// The cell column of source offset `at` in `row`. An offset inside hidden markup sits where
     /// the markup would be; one inside a unit sits before it.
     pub fn col_of(&self, row: usize, at: u32) -> usize {
-        let mut col = usize::from(self.rows[row].lead);
-        for seg in self.row_segs(row) {
+        if !self.cells.is_empty() {
+            let cell = self.cell_of_offset(at);
+            let at = at.clamp(self.cells[cell].start, self.cells[cell].end);
+            return Self::col_in(self.cell_segs(row, cell), usize::from(self.cells[cell].x), at);
+        }
+        Self::col_in(self.row_segs(row), usize::from(self.rows[row].lead), at)
+    }
+
+    fn col_in(segs: &[Seg], lead: usize, at: u32) -> usize {
+        let mut col = lead;
+        for seg in segs {
             if at <= seg.start {
                 return usize::from(seg.x);
             }
@@ -393,18 +594,35 @@ impl Layout {
         if info.virt {
             return (self.len, None);
         }
-        let segs = self.row_segs(row);
+        if !self.cells.is_empty() {
+            let cell = self.cell_of_col(col);
+            let segs = self.cell_segs(row, cell);
+            // Below a cell's last row of text, and right of it, is the end of the cell.
+            let last = self.rows.get(row + 1).is_none_or(|next| next.virt)
+                || self.cell_segs(row + 1, cell).is_empty();
+            let end = match segs.last() {
+                Some(seg) if !last => seg.end,
+                _ => self.cells[cell].end,
+            };
+            return Self::offset_in(segs, col).unwrap_or((end, None));
+        }
+        // Past the text: the end of the row; on the line's last row that is the end of the line,
+        // behind any hidden closing markers.
+        Self::offset_in(self.row_segs(row), col).unwrap_or((info.end, None))
+    }
+
+    fn offset_in(segs: &[Seg], col: usize) -> Option<(u32, Option<&Seg>)> {
         for seg in segs {
             let (x, w) = (usize::from(seg.x), usize::from(seg.width));
             if col >= x + w.max(1) {
                 continue;
             }
             if col < x {
-                return (seg.start, None);
+                return Some((seg.start, None));
             }
             if seg.unit {
                 let past_middle = w > 1 && col >= x + w.div_ceil(2);
-                return (if past_middle { seg.end } else { seg.start }, Some(seg));
+                return Some((if past_middle { seg.end } else { seg.start }, Some(seg)));
             }
             let mut at = x;
             let mut pos = seg.start;
@@ -413,16 +631,14 @@ impl Layout {
                 let chars = grapheme.chars().count() as u32;
                 if col < at + gw.max(1) {
                     let past_middle = gw > 1 && col >= at + gw.div_ceil(2);
-                    return (if past_middle { pos + chars } else { pos }, Some(seg));
+                    return Some((if past_middle { pos + chars } else { pos }, Some(seg)));
                 }
                 at += gw;
                 pos += chars;
             }
-            return (seg.end, Some(seg));
+            return Some((seg.end, Some(seg)));
         }
-        // Past the text: the end of the row; on the line's last row that is the end of the line,
-        // behind any hidden closing markers.
-        (info.end, None)
+        None
     }
 
     /// The row's first caret position: the start of its first segment, so that Home on a
@@ -435,7 +651,10 @@ impl Layout {
     pub fn row_text(&self, row: usize) -> String {
         let info = &self.rows[row];
         let mut text = String::new();
-        if info.virt {
+        if self.table.is_some() {
+            return self.table_row_text(row);
+        }
+        if info.rule {
             return Glyph::Rule.text().to_owned();
         }
         if info.lead > 0 {
@@ -444,6 +663,238 @@ impl Layout {
         for seg in self.row_segs(row) {
             text.push_str(&seg.text);
         }
+        text
+    }
+}
+
+/// The corners and joints of a table's border rows.
+const BORDER_TOP: [char; 3] = ['┌', '┬', '┐'];
+const BORDER_MIDDLE: [char; 3] = ['├', '┼', '┤'];
+const BORDER_BOTTOM: [char; 3] = ['└', '┴', '┘'];
+
+/// A cell of a table's line, laid out on its own at the width of its column.
+pub struct CellSpec {
+    pub start: u32,
+    pub end: u32,
+    /// The cell's text in pieces that each start a row (a rendered `<br>` separates two), with
+    /// the char of the cell each starts at.
+    pub parts: Vec<(u32, Layout)>,
+    /// 0 left, 1 centre, 2 right.
+    pub align: u8,
+}
+
+impl CellSpec {
+    /// The rows of text the cell takes: the piece, its row, and the piece's place in the cell.
+    fn rows(&self) -> impl Iterator<Item = (&Layout, usize, u32)> {
+        self.parts.iter().flat_map(|(at, layout)| {
+            (0..layout.rows.len())
+                .take_while(|row| !layout.rows[*row].virt)
+                .map(move |row| (layout, row, *at))
+        })
+    }
+}
+
+// --- tables (E14) ----------------------------------------------------------------------------
+//
+// A line of a table is drawn as one row of the grid: `│ cell │ cell │`, as many screen rows
+// tall as its tallest cell wraps to. The header has the grid's top border above it, the
+// separator line is the border under the header, and the last line has the bottom border below
+// it — all rows without source. The borders are not segments: the painter draws them from the
+// column widths, so a cell's segments are exactly its text.
+impl Layout {
+    /// The layout of one line of a table. `cells` is empty for the separator line.
+    pub fn table_line(form: Form, len: u32, mark: TableMark, cells: Vec<CellSpec>) -> Self {
+        let mut layout = Layout {
+            form,
+            len,
+            segs: Vec::new(),
+            rows: Vec::new(),
+            fill: Fill::None,
+            badge: None,
+            lead_text: "".into(),
+            atomic: None,
+            table: None,
+            block: false,
+            cells: Vec::with_capacity(cells.len()),
+            embed_rows: 0,
+            embed: None,
+        };
+        let border = |layout: &mut Layout| {
+            let at = layout.segs.len() as u32;
+            layout.rows.push(LayoutRow {
+                first: at,
+                last: at,
+                start: len,
+                end: len,
+                lead: 0,
+                virt: true,
+                rule: false,
+            });
+        };
+        let (role, last) = mark.role;
+        if role != TABLE_BODY {
+            // The top border above the header; the separator line is itself a border.
+            border(&mut layout);
+        }
+        if role != TABLE_SEPARATOR {
+            let mut x = 2u16;
+            for (cell, width) in cells.iter().zip(mark.widths.iter()) {
+                layout.cells.push(CellBox { x, width: *width, start: cell.start, end: cell.end });
+                x += width + 3;
+            }
+            let rows: Vec<Vec<(&Layout, usize, u32)>> =
+                cells.iter().map(|cell| cell.rows().collect()).collect();
+            let height = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            for row in 0..height {
+                let first = layout.segs.len() as u32;
+                for ((cell, rows), place) in cells.iter().zip(&rows).zip(layout.cells.clone()) {
+                    let Some(&(part, part_row, at)) = rows.get(row) else { continue };
+                    let spare = usize::from(place.width).saturating_sub(part.row_width(part_row)) as u16;
+                    let shift = place.x
+                        + match cell.align {
+                            1 => spare / 2,
+                            2 => spare,
+                            _ => 0,
+                        };
+                    for seg in part.row_segs(part_row) {
+                        layout.segs.push(Seg {
+                            start: seg.start + cell.start + at,
+                            end: seg.end + cell.start + at,
+                            x: seg.x + shift,
+                            ..seg.clone()
+                        });
+                    }
+                }
+                layout.rows.push(LayoutRow {
+                    first,
+                    last: layout.segs.len() as u32,
+                    start: 0,
+                    end: len,
+                    lead: 0,
+                    virt: false,
+                    rule: false,
+                });
+            }
+        }
+        if last {
+            border(&mut layout);
+        }
+        layout.table = Some(mark);
+        layout
+    }
+
+    /// The cell holding source offset `at`: the last one that starts at or before it.
+    pub fn cell_of_offset(&self, at: u32) -> usize {
+        self.cells.iter().rposition(|cell| cell.start <= at).unwrap_or(0)
+    }
+
+    /// The cell drawn at `col`; a border belongs to the cell on its right.
+    fn cell_of_col(&self, col: usize) -> usize {
+        self.cells.iter().rposition(|cell| usize::from(cell.x) <= col + 2).unwrap_or(0)
+    }
+
+    /// The segments of one cell on one row.
+    fn cell_segs(&self, row: usize, cell: usize) -> &[Seg] {
+        let segs = self.row_segs(row);
+        let Some(place) = self.cells.get(cell) else { return &[] };
+        let inside = |seg: &Seg| seg.x >= place.x && seg.x < place.x + place.width + 2;
+        match segs.iter().position(inside) {
+            Some(first) => {
+                let count = segs[first..].iter().take_while(|seg| inside(seg)).count();
+                &segs[first..first + count]
+            }
+            None => &[],
+        }
+    }
+
+    /// The rows of the line on which `cell` has text: the first and the last. An empty cell
+    /// has the line's first text row.
+    pub fn cell_rows(&self, cell: usize) -> (usize, usize) {
+        let first = self.rows.iter().position(|row| !row.virt).unwrap_or(0);
+        let mut last = first;
+        for row in first + 1..self.rows.len() {
+            if self.rows[row].virt || self.cell_segs(row, cell).is_empty() {
+                break;
+            }
+            last = row;
+        }
+        (first, last)
+    }
+
+    /// The source offset at cell column `col` of `row`, inside `cell` whatever is drawn there.
+    pub fn cell_hit(&self, row: usize, cell: usize, col: usize) -> u32 {
+        let Some(place) = self.cells.get(cell) else { return self.len };
+        let segs = self.cell_segs(row, cell);
+        let (_, last) = self.cell_rows(cell);
+        let end = match segs.last() {
+            Some(seg) if row < last => seg.end,
+            _ => place.end,
+        };
+        let col = col.max(usize::from(place.x));
+        Self::offset_in(segs, col).map_or(end, |(at, _)| at)
+    }
+
+    /// The border under a table's last line, if `row` is it (a click there leaves the table).
+    pub fn is_bottom_border(&self, row: usize) -> bool {
+        self.table.as_ref().is_some_and(|mark| mark.role.1)
+            && self.rows[row].virt
+            && row > 0
+            && row + 1 == self.rows.len()
+    }
+
+    fn table_row_of(&self, at: u32) -> usize {
+        let first = self.rows.iter().position(|row| !row.virt).unwrap_or(0);
+        if self.cells.is_empty() {
+            return first;
+        }
+        let cell = self.cell_of_offset(at);
+        let mut found = first;
+        for row in first..self.rows.len() {
+            if self.rows[row].virt {
+                break;
+            }
+            if self.cell_segs(row, cell).first().is_some_and(|seg| seg.start <= at) {
+                found = row;
+            }
+        }
+        found
+    }
+
+    fn table_row_text(&self, row: usize) -> String {
+        let Some(mark) = &self.table else { return String::new() };
+        let mut text = String::new();
+        if self.rows[row].virt {
+            let (role, _) = mark.role;
+            let [left, joint, right] = match (role, row) {
+                (TABLE_HEADER, _) => BORDER_TOP,
+                (TABLE_SEPARATOR, 0) => BORDER_MIDDLE,
+                _ => BORDER_BOTTOM,
+            };
+            text.push(left);
+            for (index, width) in mark.widths.iter().enumerate() {
+                if index > 0 {
+                    text.push(joint);
+                }
+                text.extend(std::iter::repeat_n('─', usize::from(*width) + 2));
+            }
+            text.push(right);
+            return text;
+        }
+        let mut col = 0;
+        for (index, width) in mark.widths.iter().enumerate() {
+            text.push_str("│ ");
+            col += 2;
+            let end = col + usize::from(*width) + 1;
+            for seg in self.cell_segs(row, index) {
+                let x = usize::from(seg.x);
+                text.extend(std::iter::repeat_n(' ', x.saturating_sub(col)));
+                text.push_str(&seg.text);
+                col = col.max(x) + usize::from(seg.width);
+            }
+            text.extend(std::iter::repeat_n(' ', end.saturating_sub(col)));
+            col = end;
+        }
+        text.push('│');
         text
     }
 }
@@ -520,7 +971,12 @@ mod tests {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(text),
             _ => 0,
         };
-        Layout::build(text, &LineInfo { kind, spans: &spans, prefix, lang: None, embed_rows: 0 }, form, width)
+        Layout::build(
+            text,
+            &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[], embed_rows: 0 },
+            form,
+            width,
+        )
     }
 
     fn rows(layout: &Layout) -> Vec<String> {

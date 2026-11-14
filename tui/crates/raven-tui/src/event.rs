@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use raven_core::Note;
+use raven_core::app_links::LinearIssueRef;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
@@ -51,7 +52,8 @@ pub enum Command {
     Index(IndexRequest),
     /// Work for the graph thread: a graph to build and lay out, a node being dragged.
     Graph(GraphRequest),
-    /// Open an address in the system's browser (the read-only web graph).
+    /// Open an address in the system's browser (the read-only web graph; a followed web link,
+    /// K5, `Bridge.openExternal`).
     OpenUrl(String),
     /// Put text on the system clipboard.
     Copy(String),
@@ -92,6 +94,9 @@ pub enum SyncRequest {
     SetToken(Secret),
     /// The settings screen's "test connection": `/health`, then the sync API with `token`.
     Test { server: String, token: Secret },
+    /// K7: ask the server for the title of the Linear issue just pasted into `note` as `link`.
+    /// Answered with [`SyncEvent::LinearTitle`] when it has one.
+    LinearTitle { note: String, link: String, issue: LinearIssueRef },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +116,13 @@ pub enum SyncEvent {
     },
     /// The token was stored (or removed); `Err` says why it could not be.
     TokenSaved(Result<(), String>),
+    /// The title of a pasted Linear issue (K7), with the request's `note`, `link` and `issue`.
+    LinearTitle {
+        note: String,
+        link: String,
+        issue: LinearIssueRef,
+        title: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,12 +131,17 @@ pub enum StoreRequest {
     Load,
     /// Create an empty note with the next default title.
     Create,
+    /// Create a note for the `[[` completion's "create new note" (K2). It is not opened: the
+    /// answer carries back where the link to it goes.
+    CreateForLink { title: String, source: String, revision: u64, from: usize, head: usize },
+    /// Rename a note (E13). The store rewrites the links to it in the same write (K4).
+    Rename { id: String, title: String },
     /// Write a note's text. `seq` comes back in the acknowledgement.
     Save { id: String, content: Arc<str>, seq: u64 },
     /// Keep text whose note is gone as a new note, "`title` (conflict copy …)".
     KeepCopy { title: String, content: Arc<str> },
-    /// Create a note with this title (the quick switcher's "create"); a blank one takes the
-    /// next default title.
+    /// Create a note with this title (the quick switcher's "create"; K3: following a link to a
+    /// note that is not there); a blank one takes the next default title.
     CreateTitled { title: String },
     /// Set or remove a note's bookmark (X7).
     Bookmark { id: String, on: bool },
@@ -145,6 +162,16 @@ pub enum StoreEvent {
     Kept(Note),
     /// The notes in the trash, after a load or a write that changes it.
     Trashed(Arc<Vec<Note>>),
+    /// The note "create new note" asked for, and where the request said the link goes.
+    CreatedForLink {
+        note: Note,
+        source: String,
+        revision: u64,
+        from: usize,
+        head: usize,
+    },
+    /// A note was renamed, and the links to it rewritten.
+    Renamed,
     Saved {
         id: String,
         seq: u64,

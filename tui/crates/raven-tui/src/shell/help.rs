@@ -78,10 +78,12 @@ fn describe(action: &Action) -> Option<String> {
     })
 }
 
-const SECTIONS: [(Context, &str); 13] = [
+const SECTIONS: [(Context, &str); 15] = [
     (Context::Global, "everywhere"),
     (Context::Explorer, "note list"),
     (Context::Editor, "editor"),
+    (Context::Title, "note title"),
+    (Context::Completion, "link completion"),
     (Context::Find, "find in note"),
     (Context::Popup, "popups and menus"),
     (Context::Settings, "settings"),

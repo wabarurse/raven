@@ -10,15 +10,21 @@
 //! the [`View`] that comes out, and the tests drive it the same way.
 
 mod actions;
+mod complete;
+mod embed;
 mod find;
+mod fold;
 mod format;
 pub mod highlight;
 mod history;
 pub mod inline;
 pub mod layout;
+mod links;
 mod markup;
+mod paste;
 mod replace;
 pub mod scan;
+mod table;
 mod view;
 pub mod wrap;
 
@@ -26,15 +32,19 @@ use std::rc::Rc;
 
 use ropey::Rope;
 
+pub use complete::{Choice, Completion, Completions};
 pub use format::Format;
 use highlight::CodeState;
 pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
-pub use inline::{Face, Glyph};
+pub use inline::{Face, Glyph, Link, LinkKind};
 use layout::LineInfo;
-pub use layout::{Fill, Form, Layout, Seg};
+pub use layout::{Fill, Form, Layout, LinkDecor, Seg};
+pub use links::{Follow, LinkContext, app_badge};
+pub use paste::PastedLink;
 pub use scan::LineKind;
 use scan::{Carry, LineRecord, scan_line};
+pub use table::{TABLE_MENU, TableMenu, TableMenuItem};
 pub use view::{View, ViewRow};
 
 /// How the note is shown (W6). Per note; the desktop's default is live preview.
@@ -98,6 +108,8 @@ pub enum Action {
     Insert(char),
     Paste(String),
     Newline,
+    /// Shift-Enter: a line break inside a table's cell (`<br>`); Enter anywhere else.
+    SoftBreak,
     Backspace,
     Delete,
     BackspaceWord,
@@ -138,7 +150,14 @@ pub struct Outcome {
     pub changed: bool,
     /// Text to put on the system clipboard (copy and cut).
     pub clipboard: Option<String>,
+    /// A link was clicked (K3, K5): what following it asks of the app.
+    pub follow: Option<Follow>,
+    /// A pasted app URL was written as a link (K6); a Linear one wants its title (K7).
+    pub pasted: Option<PastedLink>,
 }
+
+/// What is shown as source for a selection at a revision: the lines, or a table's cell.
+type Reveal = (Selection, u64, (usize, usize), Option<table::CellAt>);
 
 /// A line of a code block as the highlighter left it.
 pub(crate) struct CodeLine {
@@ -169,9 +188,20 @@ pub struct Editor {
     /// Highlighter results for lines of code blocks. Within a block the cached lines are always
     /// the first ones: a line is highlighted from the state the line above it left.
     code: Vec<Option<Rc<CodeLine>>>,
-    /// The lines shown as source in live preview, and the selection and revision they are for.
-    reveal: Option<(Selection, u64, (usize, usize))>,
+    /// The lines shown as source in live preview, the table cell being edited instead when the
+    /// selection sits in one (E14), and the selection and revision they are for.
+    reveal: Option<Reveal>,
+    /// The tables of the note (E14), found again after a change.
+    tables: Option<(u64, Rc<Vec<table::TableBlock>>)>,
+    /// For a line of a table: the width each of its cells takes rendered. Kept in step with
+    /// `layouts`.
+    cell_widths: Vec<Option<Rc<[u16]>>>,
+    /// The column widths of the tables on screen, for one revision and width: a table's first
+    /// line, the cell being edited, the widths.
+    grids: ((u64, u16), Vec<table::Grid>),
     find: Option<find::Find>,
+    /// The note index links are resolved against (K1); `None` until the app has one.
+    links: Option<LinkContext>,
     words: usize,
     history: History,
     /// Closing brackets inserted automatically that still sit right after the caret, nearest last.
@@ -185,6 +215,11 @@ pub struct Editor {
     /// text and the text width. The app answers from what it knows of the files; the editor
     /// does not know what a picture is.
     embed_rows: Option<EmbedRows>,
+    /// For the editor inside a note embed's block (K8): the notes embedded on the way to it,
+    /// outermost first. Empty for the note pane's own editor.
+    embed_trail: Vec<String>,
+    /// The folded ranges (E12), in chars, sorted.
+    folds: Vec<(usize, usize)>,
 }
 
 /// See [`Editor::set_embed_rows`].
@@ -205,7 +240,11 @@ impl Editor {
             layouts: vec![None; count],
             code: vec![None; count],
             reveal: None,
+            tables: None,
+            cell_widths: vec![None; count],
+            grids: ((0, 0), Vec::new()),
             find: None,
+            links: None,
             words: 0,
             history: History::default(),
             pending_closers: Vec::new(),
@@ -215,6 +254,8 @@ impl Editor {
             revision: 0,
             last_rescan: 0,
             embed_rows: None,
+            embed_trail: Vec::new(),
+            folds: Vec::new(),
         };
         editor.rescan(0, count);
         editor
@@ -349,11 +390,18 @@ impl Editor {
     /// widened to the whole code block at either end (a block shows its fences as soon as the
     /// caret is anywhere inside it, as on the desktop).
     fn reveal_range(&mut self) -> (usize, usize) {
-        if let Some((sel, revision, range)) = self.reveal
+        self.reveal_state().0
+    }
+
+    /// [`Self::reveal_range`], and the cell of a table the selection sits in: that cell alone
+    /// shows its source and the table stays a grid. A selection that touches a table any other
+    /// way shows all of it as source.
+    pub(crate) fn reveal_state(&mut self) -> ((usize, usize), Option<table::CellAt>) {
+        if let Some((sel, revision, range, cell)) = self.reveal
             && sel == self.sel
             && revision == self.revision
         {
-            return range;
+            return (range, cell);
         }
         let mut first = self.rope.char_to_line(self.sel.from());
         let mut last = self.rope.char_to_line(self.sel.to());
@@ -365,8 +413,17 @@ impl Editor {
         {
             last += 1;
         }
-        self.reveal = Some((self.sel, self.revision, (first, last)));
-        (first, last)
+        let cell = self.selection_cell();
+        if cell.is_none() {
+            if let Some(block) = self.table_of(first) {
+                first = block.first;
+            }
+            if let Some(block) = self.table_of(last) {
+                last = block.last;
+            }
+        }
+        self.reveal = Some((self.sel, self.revision, (first, last), cell));
+        ((first, last), cell)
     }
 
     /// Whether `line` is shown as source, revealed or rendered right now.
@@ -383,9 +440,15 @@ impl Editor {
 
     /// The layout of a line in its current form, built once per (line version, width, form).
     pub(crate) fn layout(&mut self, line: usize) -> Rc<Layout> {
+        if self.lines[line].table != 0
+            && let Some(layout) = self.table_layout(line)
+        {
+            return layout;
+        }
         let form = self.form_of(line);
         if let Some(layout) = &self.layouts[line]
             && layout.form == form
+            && layout.table.is_none()
         {
             return Rc::clone(layout);
         }
@@ -393,10 +456,17 @@ impl Editor {
         let record = self.lines[line];
         let spans = if record.kind == LineKind::FenceBody {
             let code = self.code_tokens(line);
-            inline::code_spans(text.chars().count(), &code.tokens)
+            (inline::code_spans(text.chars().count(), &code.tokens), Vec::new())
         } else {
             let in_comment = line > 0 && self.lines[line - 1].carry.comment;
-            inline::spans(&text, record.kind, record.depth, in_comment)
+            inline::spans_and_links(&text, record.kind, record.depth, in_comment)
+        };
+        let (spans, links) = spans;
+        let decor: Vec<LinkDecor> = match (&self.links, form) {
+            (Some(context), Form::Revealed | Form::Rendered) => {
+                links.iter().map(|link| context.decor(link)).collect()
+            }
+            _ => Vec::new(),
         };
         let prefix = match record.kind {
             LineKind::ListItem { .. } | LineKind::Task { .. } => inline::list_prefix_len(&text),
@@ -404,13 +474,21 @@ impl Editor {
             _ => 0,
         };
         let lang = (record.kind == LineKind::FenceOpen).then(|| highlight::language(&text)).flatten();
-        let embed_rows = match (&self.embed_rows, record.kind) {
-            (_, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose) | (None, _) => 0,
-            (Some(rows), _) if text.contains("![") => rows(&text, self.wrap_width() as u16),
+        let code = matches!(record.kind, LineKind::FenceOpen | LineKind::FenceBody | LineKind::FenceClose);
+        // K8: a line holding only an embed of a note shows the note, except in source mode.
+        let note_embed = (!code && form != Form::Source).then(|| embed::embed_target(&text)).flatten();
+        let embed_rows = match &self.embed_rows {
+            Some(rows) if !code && note_embed.is_none() && text.contains("![") => {
+                rows(&text, self.wrap_width() as u16)
+            }
             _ => 0,
         };
-        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, embed_rows };
-        let layout = Rc::new(Layout::build(&text, &info, form, self.wrap_width()));
+        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor, embed_rows };
+        let mut layout = Layout::build(&text, &info, form, self.wrap_width());
+        if let Some(target) = note_embed {
+            self.embed_block(&mut layout, &target);
+        }
+        let layout = Rc::new(layout);
         self.layouts[line] = Some(Rc::clone(&layout));
         layout
     }
@@ -455,6 +533,7 @@ impl Editor {
         // same place, the code below is still highlighted correctly.
         let code_before = self.code[last].clone();
         let removed = self.rope.slice(at..at + remove).to_string();
+        self.map_folds(at, remove, insert.chars().count());
         if remove > 0 {
             self.rope.remove(at..at + remove);
         }
@@ -465,6 +544,7 @@ impl Editor {
         self.words -= self.lines[first..=last].iter().map(|record| record.words as usize).sum::<usize>();
         self.lines.splice(first..=last, std::iter::repeat_n(LineRecord::default(), fresh));
         self.layouts.splice(first..=last, std::iter::repeat_n(None, fresh));
+        self.cell_widths.splice(first..=last, std::iter::repeat_n(None, fresh));
         self.code.splice(first..=last, std::iter::repeat_n(None, fresh));
         let stop = self.rescan(first, fresh);
         self.settle_code(first + fresh - 1, stop, code_before);
@@ -510,6 +590,7 @@ impl Editor {
                 }
                 // The line itself did not change but what it is did: its layout is stale.
                 self.layouts[line] = None;
+                self.cell_widths[line] = None;
                 self.code[line] = None;
             }
             self.words = self.words - self.lines[line].words as usize + record.words as usize;
@@ -533,6 +614,7 @@ impl Editor {
         self.sel = after;
         self.stick_end = false;
         self.goal_col = None;
+        self.settle_folds();
     }
 
     /// Replace the selection (or insert at the caret) and leave the caret after the new text.
@@ -548,6 +630,7 @@ impl Editor {
             self.splice(change.at, change.inserted.chars().count(), &change.removed);
         }
         self.sel = step.before;
+        self.settle_folds();
     }
 
     fn redo(&mut self) {
@@ -556,10 +639,12 @@ impl Editor {
             self.splice(change.at, change.removed.chars().count(), &change.inserted);
         }
         self.sel = step.after;
+        self.settle_folds();
     }
 
     /// Housekeeping after the caret moved without an edit.
     fn after_motion(&mut self, vertical: bool) {
+        self.settle_folds();
         self.history.seal();
         self.pending_closers.clear();
         if !vertical {
@@ -581,4 +666,16 @@ mod golden;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_complete;
+#[cfg(test)]
+mod tests_embed;
+#[cfg(test)]
+mod tests_fold;
+#[cfg(test)]
+mod tests_links;
+#[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_paste;
+#[cfg(test)]
+mod tests_table;

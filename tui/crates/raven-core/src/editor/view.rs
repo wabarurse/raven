@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use super::inline::Glyph;
+use super::inline::{Glyph, Link};
 use super::layout::{Layout, Seg};
 use super::scan::LineKind;
 use super::{Editor, Mode, RowPos};
@@ -23,6 +23,12 @@ pub struct ViewRow {
     pub selected: Option<(u16, u16)>,
     /// Cells of find matches on this row, end exclusive.
     pub matches: Vec<(u16, u16)>,
+    /// The fold gutter beside the line's first row (E12): `Some(true)` for a folded line. The
+    /// desktop shows its gutter only under the pointer; a terminal marks folded lines, and a
+    /// click beside any line folds or unfolds it.
+    pub fold: Option<bool>,
+    /// The line is folded and this is its last row of text: `…` follows it.
+    pub folded: bool,
 }
 
 impl ViewRow {
@@ -63,6 +69,15 @@ pub(crate) struct Hit {
     pub sticks: bool,
     /// A task box under the cell: its checked state and its source range.
     pub checkbox: Option<(bool, usize, usize)>,
+    /// A rendered link under the cell (K3).
+    pub link: Option<Link>,
+    /// The row the cell is on.
+    pub at: RowPos,
+    /// The cell is under the note's last row.
+    pub below: bool,
+    /// On the block of a note embed (K8): the note its title opens, or `Some(None)` for a row
+    /// of the block that does nothing.
+    pub embed: Option<Option<String>>,
 }
 
 impl Editor {
@@ -75,11 +90,16 @@ impl Editor {
         (RowPos { line, row }, layout.col_of(row, offset))
     }
 
+    /// The caret is on the first row of the document (↑ from here leaves the text).
+    pub fn caret_on_first_row(&mut self) -> bool {
+        self.locate(self.sel.head, self.stick_end).0 == RowPos::default()
+    }
+
     pub(crate) fn row_before(&mut self, at: RowPos) -> Option<RowPos> {
         if at.row > 0 {
             return Some(RowPos { line: at.line, row: at.row - 1 });
         }
-        let line = at.line.checked_sub(1)?;
+        let line = self.shown_upto(at.line.checked_sub(1)?);
         Some(RowPos { line, row: self.layout(line).rows.len() - 1 })
     }
 
@@ -87,7 +107,7 @@ impl Editor {
         if at.row + 1 < self.layout(at.line).rows.len() {
             return Some(RowPos { line: at.line, row: at.row + 1 });
         }
-        (at.line + 1 < self.lines.len()).then_some(RowPos { line: at.line + 1, row: 0 })
+        self.shown_from(at.line + 1).map(|line| RowPos { line, row: 0 })
     }
 
     /// Step `count` rows from `at` (negative is up), stopping at either end of the document.
@@ -144,17 +164,33 @@ impl Editor {
             }
             _ => None,
         });
-        Hit { offset: start + offset as usize, sticks: !row.virt && offset == row.end && wraps_on, checkbox }
+        let on_text = seg.is_some();
+        let link = if on_text { self.rendered_link(at.line, offset) } else { None };
+        let embed = layout
+            .embed
+            .as_ref()
+            .filter(|block| at.row >= block.head)
+            .map(|block| block.note.clone().filter(|_| at.row == block.head));
+        Hit {
+            offset: start + offset as usize,
+            // A table's rows all hold the whole line: none is the upper side of a wrap.
+            sticks: !row.virt && offset == row.end && wraps_on && layout.table.is_none(),
+            checkbox,
+            link,
+            at,
+            below: false,
+            embed,
+        }
     }
 
     pub(crate) fn clamp_top(&mut self) {
-        self.top.line = self.top.line.min(self.lines.len() - 1);
+        self.top.line = self.shown_upto(self.top.line.min(self.lines.len() - 1));
         self.top.row = self.top.row.min(self.layout(self.top.line).rows.len() - 1);
     }
 
     /// The last scroll position that still fills the viewport (no scrolling past the end).
     fn max_top(&mut self) -> RowPos {
-        let last_line = self.lines.len() - 1;
+        let last_line = self.shown_upto(self.lines.len() - 1);
         let last = RowPos { line: last_line, row: self.layout(last_line).rows.len() - 1 };
         self.row_offset(last, -(i32::from(self.height) - 1))
     }
@@ -177,6 +213,14 @@ impl Editor {
         self.top = target.min(self.max_top());
     }
 
+    /// `jump` of `surface.ts`: the caret goes to `at` and its row to the top of the viewport
+    /// (following a link to a heading).
+    pub fn jump(&mut self, at: usize) {
+        self.set_selection(super::Selection::caret(at));
+        let (caret, _) = self.locate(self.sel.head, self.stick_end);
+        self.top = caret.min(self.max_top());
+    }
+
     /// Scroll the least amount that brings the caret into the viewport.
     pub(crate) fn ensure_caret_visible(&mut self) {
         self.clamp_top();
@@ -189,7 +233,7 @@ impl Editor {
         // caret more than `height` lines down is out without laying anything out.
         let height = usize::from(self.height);
         let mut visible = false;
-        if caret.line - self.top.line < height {
+        if caret.line - self.top.line < height || !self.folds.is_empty() {
             let mut at = self.top;
             for _ in 0..height {
                 if at == caret {
@@ -218,7 +262,17 @@ impl Editor {
             for _ in 0..y {
                 match self.row_after(at) {
                     Some(next) => at = next,
-                    None => return Hit { offset: self.rope.len_chars(), sticks: false, checkbox: None },
+                    None => {
+                        return Hit {
+                            offset: self.rope.len_chars(),
+                            sticks: false,
+                            checkbox: None,
+                            link: None,
+                            at,
+                            below: true,
+                            embed: None,
+                        };
+                    }
                 }
             }
         }
@@ -277,6 +331,10 @@ impl Editor {
                     .collect(),
                 _ => Vec::new(),
             };
+            let first_text = layout.rows.iter().position(|row| !row.virt).unwrap_or(0);
+            let fold = (pos.row == first_text && self.fold_on(pos.line).is_some()).then_some(true);
+            let last_text = layout.rows.iter().rposition(|row| !row.virt).unwrap_or(0);
+            let folded = pos.row == last_text && self.fold_on(pos.line).is_some();
             if pos == caret && show_caret {
                 view.cursor = Some((caret_col.min(usize::from(width) - 1) as u16, view.rows.len() as u16));
             }
@@ -287,6 +345,8 @@ impl Editor {
                 layout,
                 selected,
                 matches,
+                fold,
+                folded,
             });
             at = self.row_after(pos);
         }

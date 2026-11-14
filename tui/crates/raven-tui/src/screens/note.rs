@@ -10,12 +10,13 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::editor::{Action, Editor, Face, Fill, Mode, ViewRow};
+use raven_core::app_links::{LinearIssueRef, format_linear_issue_link};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, PastedLink, TableMenu, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
 use crate::app::App;
-use crate::event::Command;
+use crate::event::{Command, StoreRequest, SyncRequest};
 use crate::keymap::Context;
 use crate::refine;
 use crate::theme::Theme;
@@ -43,6 +44,8 @@ pub struct Open {
     pub in_flight: Option<(u64, u64)>,
     /// The find bar's text is selected as a whole: the next character typed replaces it.
     pub find_selected: bool,
+    /// The `[[` completion list while it is open (K2).
+    pub completion: Option<super::complete::Popup>,
     /// The editor has been told how to ask for an embed's rows (`attach::after_update`).
     pub embeds: bool,
     last_click: Option<(u64, u16, u16, u8)>,
@@ -58,6 +61,7 @@ impl Open {
             dirty_at: None,
             in_flight: None,
             find_selected: false,
+            completion: None,
             embeds: false,
             last_click: None,
         }
@@ -213,6 +217,14 @@ pub fn face_style(face: Face, theme: &Theme) -> Style {
     if face.has(Face::LINK) {
         style = style.fg(theme.accent).add_modifier(Modifier::UNDERLINED);
     }
+    if face.has(Face::MISSING) {
+        // A link that leads nowhere: dimmed, still underlined (`.cm-wikilink-unresolved`).
+        style = style.fg(theme.muted);
+    }
+    if face.has(Face::BADGE) {
+        // The tag of an app link (K6): its app's colour, never underlined.
+        style = style.add_modifier(Modifier::BOLD).remove_modifier(Modifier::UNDERLINED);
+    }
     if face.has(Face::DONE) {
         style = style.fg(theme.muted).add_modifier(Modifier::CROSSED_OUT);
     }
@@ -232,6 +244,11 @@ pub fn face_style(face: Face, theme: &Theme) -> Style {
     style
 }
 
+/// The column of the fold gutter (E12): two cells left of the text, when the pane leaves room.
+fn gutter_x(area: Rect, text: Rect) -> Option<u16> {
+    (text.x >= area.x + 2).then(|| text.x - 2)
+}
+
 /// Paints one row of the editor's view at `y`.
 fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &ViewRow, theme: &Theme) {
     let width = usize::from(text.width);
@@ -241,22 +258,33 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
         // Kept for the line's embed (M5): `attach::embed::paint` draws the picture on it.
         return;
     }
-    if row.is_virtual() {
+    if row.layout.table.is_some() {
+        // A line of a table (E14): the grid, then the cells' text over it.
+        let grid = row.layout.row_text(row.row);
+        buffer.set_stringn(text.x, y, &grid, width, Style::new().fg(theme.border).bg(theme.bg));
+    } else if row.is_virtual() && row.layout.rows[row.row].rule {
         // The rule under a first-level heading (E2).
         buffer.set_stringn(text.x, y, "─".repeat(width), width, Style::new().fg(theme.border).bg(theme.bg));
         return;
     }
-    match row.layout.fill {
+    // The other virtual rows are a table's borders, or the block of a note embed (K8), which
+    // brings its own text.
+    let block = row.is_virtual() && row.layout.table.is_none();
+    if row.is_virtual() && !block {
+        return;
+    }
+    let fill = if block { Fill::None } else { row.layout.fill };
+    match fill {
         Fill::Code => buffer.set_style(line, Style::new().fg(theme.code).bg(theme.panel)),
         Fill::Rule => {
             buffer.set_stringn(text.x, y, "─".repeat(width), width, quiet);
         }
         Fill::None => {}
     }
-    if row.lead() > 0 {
+    if row.lead() > 0 && !block {
         buffer.set_stringn(text.x, y, &row.layout.lead_text, width, quiet);
     }
-    if row.layout.fill != Fill::Rule {
+    if fill != Fill::Rule {
         for seg in row.segs() {
             let x = usize::from(seg.x);
             if x >= width {
@@ -274,6 +302,13 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
         if row.layout.row_width(0) + cells + 3 <= width {
             let x = text.x + (width - cells - 1) as u16;
             buffer.set_stringn(x, y, &label, cells, Style::new().fg(theme.muted).bg(theme.panel));
+        }
+    }
+    if row.folded {
+        // E12: `…` after a folded line (`.cm-foldPlaceholder`).
+        let x = Editor::placeholder_x(&row.layout);
+        if x < text.width {
+            buffer.set_stringn(text.x + x, y, "…", 1, Style::new().fg(theme.muted).bg(theme.panel));
         }
     }
     let mut tint = |(from, to): (u16, u16), color| {
@@ -306,17 +341,19 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
         return;
     };
-    if title.height > 0 && title.width > 0 {
-        let shown = if open.title.is_empty() { "untitled" } else { open.title.as_str() };
-        let style = base.add_modifier(Modifier::BOLD);
-        frame.render_widget(Line::styled(fit(shown, usize::from(title.width)), style), title);
-    }
     if text.width >= 2 && text.height > 0 {
         open.editor.set_viewport(text.width, text.height);
         let view = open.editor.view();
         let buffer = frame.buffer_mut();
         for (y, row) in view.rows.iter().enumerate() {
             paint_row(buffer, text, text.y + y as u16, row, &theme);
+            if let Some(folded) = row.fold
+                && let Some(x) = gutter_x(area, text)
+            {
+                // E12: the fold gutter, left of the text (`foldGutter`'s `›` and `⌄`).
+                let mark = if folded { "▸" } else { "▾" };
+                buffer.set_stringn(x, text.y + y as u16, mark, 1, Style::new().fg(theme.muted).bg(theme.bg));
+            }
             if lit.is_some_and(|(first, last)| (first..=last).contains(&row.line)) {
                 strip::shimmer(buffer, text, text.y + y as u16, row, now, &theme);
             }
@@ -324,8 +361,10 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         crate::attach::embed::paint(&mut app.attach, open, &view, buffer, text, &theme);
         if focused && let Some((x, y)) = view.cursor {
             frame.set_cursor_position((text.x + x, text.y + y));
+            super::complete::render(app, frame, text, (text.x + x, text.y + y));
         }
     }
+    super::title::render(app, frame, title);
     if let Some(row) = toolbar_row {
         toolbar::render(frame, row, &theme);
     }
@@ -338,10 +377,19 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let Areas { toolbar: toolbar_row, text, find, strip: strip_row, .. } = areas(area, chrome(app));
+    let Areas { toolbar: toolbar_row, title, text, find, strip: strip_row } = areas(area, chrome(app));
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
+    if pressed && let Some(commands) = super::complete::click(app, event.column, event.row) {
+        return commands;
+    }
+    if let MouseEventKind::ScrollDown | MouseEventKind::ScrollUp = event.kind
+        && let Some(commands) =
+            super::complete::wheel(app, event.column, event.row, event.kind == MouseEventKind::ScrollDown)
+    {
+        return commands;
+    }
     if pressed && on(toolbar_row) {
         return toolbar::click(app, event.column.saturating_sub(area.x));
     }
@@ -350,6 +398,9 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     }
     if pressed && on(strip_row) {
         return strip::click(app, event.column, strip_row.unwrap_or_default());
+    }
+    if pressed && title.height > 0 && event.row == title.y && text.y > title.y {
+        return super::title::click(app, event.column, title);
     }
     if text.width == 0 || text.height == 0 {
         return Vec::new();
@@ -364,6 +415,19 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
         return commands;
     }
     let Some(open) = app.note.as_mut() else { return Vec::new() };
+    if pressed && (0..i32::from(text.height)).contains(&y) {
+        let row = y as u16;
+        // E12: a click in the gutter folds or unfolds the line beside it; one on `…` unfolds.
+        if gutter_x(area, text).is_some_and(|gutter| event.column == gutter) {
+            if let Some(line) = open.editor.line_at_row(row) {
+                open.editor.toggle_fold(line);
+            }
+            return Vec::new();
+        }
+        if event.column >= text.x && open.editor.unfold_at_cell(event.column - text.x, row) {
+            return Vec::new();
+        }
+    }
     let action = match event.kind {
         MouseEventKind::Down(MouseButton::Left) => {
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;
@@ -372,12 +436,140 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             app.set_focus(NOTE);
             Action::Click { x, y, count, extend }
         }
+        MouseEventKind::Down(MouseButton::Right) => {
+            // E14: the menu of the cell under the pointer (rows, columns, alignment).
+            let y = y.clamp(0, i32::from(text.height) - 1) as u16;
+            let Some(menu) = open.editor.table_menu_at(x, y) else { return Vec::new() };
+            app.set_focus(NOTE);
+            crate::shell::menu::open(app, crate::shell::MenuKind::Table(menu), (event.column, event.row));
+            return Vec::new();
+        }
         MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x, y },
         MouseEventKind::ScrollDown => Action::Scroll(WHEEL_ROWS),
         MouseEventKind::ScrollUp => Action::Scroll(-WHEEL_ROWS),
         _ => return Vec::new(),
     };
     app.edit(action)
+}
+
+/// Runs an entry of a cell's menu (E14) on the open note.
+pub fn table_menu(app: &mut App, menu: &TableMenu, item: usize) -> Vec<Command> {
+    let now = app.now;
+    if let Some(open) = app.note.as_mut()
+        && open.editor.table_menu_run(menu, item, now)
+    {
+        open.dirty_at = Some(now);
+    }
+    Vec::new()
+}
+
+/// What the note pane does with an edit before the editor sees it; `None` hands it on.
+pub fn intercept(app: &mut App, action: &Action) -> Option<Vec<Command>> {
+    let open = app.note.as_mut()?;
+    match action {
+        // E13: the title is the row above the first line; ↑ from there edits it.
+        Action::Move(Motion::Up, false)
+            if open.editor.mode() != Mode::Reading && open.editor.caret_on_first_row() =>
+        {
+            Some(super::title::rename(app))
+        }
+        _ => None,
+    }
+}
+
+/// Called by `App` after every event: an editor resolves its links against the current
+/// knowledge index (K1). Nothing happens when it already does.
+pub fn index_changed(app: &mut App) {
+    // Both panes of a split: the shell moves editors between them without telling anyone.
+    for open in [&mut app.note, &mut app.shell.other].into_iter().flatten() {
+        open.editor.set_index(app.index.clone(), &open.id);
+    }
+}
+
+/// K3, K5: carries out what following a link asks for (`open` of `surface.ts`).
+pub fn follow(app: &mut App, follow: Follow) -> Vec<Command> {
+    match follow {
+        Follow::Note { id, offset } => {
+            let commands = app.open_note(&id);
+            if let Some(open) = app.note.as_mut().filter(|open| open.id == id)
+                && let Some(offset) = offset
+            {
+                // The index's offsets are bytes of the stored text; the editor counts chars.
+                let at = open.editor.rope().try_byte_to_char(offset).unwrap_or(usize::MAX);
+                open.editor.jump(at);
+            }
+            commands
+        }
+        Follow::Create { title } => {
+            let mut commands = app.flush_draft();
+            commands.push(Command::Store(StoreRequest::CreateTitled { title }));
+            commands
+        }
+        Follow::External { url } => vec![Command::OpenUrl(url)],
+        Follow::Error(message) => {
+            app.notice = Some(message);
+            Vec::new()
+        }
+        Follow::Nothing => Vec::new(),
+    }
+}
+
+/// K7: a Linear issue was pasted as a link — its title is asked for.
+pub fn pasted(app: &App, pasted: Option<PastedLink>) -> Vec<Command> {
+    let Some(open) = &app.note else { return Vec::new() };
+    match pasted {
+        Some(PastedLink { link, linear: Some(issue) }) => {
+            vec![Command::Sync(SyncRequest::LinearTitle { note: open.id.clone(), link, issue })]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// K7: the title arrived. The link becomes `[WAB-217: title](url)` where it is now, if the note
+/// it was pasted into is still the one open and still has it.
+pub fn linear_title(app: &mut App, note: &str, link: &str, issue: &LinearIssueRef, title: &str) {
+    let now = app.now;
+    if let Some(open) = &mut app.note
+        && open.id == note
+        && open.editor.replace_link(link, &format_linear_issue_link(issue, Some(title)), now)
+    {
+        open.dirty_at = Some(now);
+    }
+}
+
+/// What a fold key asks for (E12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fold {
+    /// `foldCode`: fold at the caret.
+    Here,
+    /// `unfoldCode`: unfold at the caret.
+    Open,
+    /// `foldAll`.
+    All,
+    /// `unfoldAll`.
+    OpenAll,
+}
+
+/// Runs a fold key on the open note.
+pub fn fold(app: &mut App, which: Fold) -> Vec<Command> {
+    if let Some(open) = app.note.as_mut() {
+        let editor = &mut open.editor;
+        match which {
+            Fold::Here => editor.fold_at_caret(),
+            Fold::Open => editor.unfold_at_caret(),
+            Fold::All => editor.fold_all(),
+            Fold::OpenAll => editor.unfold_all(),
+        };
+    }
+    Vec::new()
+}
+
+/// K3: Alt-Enter follows the link under the caret.
+pub fn follow_at_caret(app: &mut App) -> Vec<Command> {
+    match app.note.as_ref().and_then(|open| open.editor.follow_at_caret()) {
+        Some(found) => follow(app, found),
+        None => Vec::new(),
+    }
 }
 
 /// Typed text is one character; anything longer came from a paste.
