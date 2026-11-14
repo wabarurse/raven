@@ -40,6 +40,12 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Title, Chord::key(Backspace), Command("title.erase")),
     Binding::new(Title, Chord::key(Delete), Command("title.delete")),
     Binding::new(Title, Chord::ctrl('a'), Command("title.select_all")).desktop("⌘A"),
+    // The field's own history, with the editor's keys.
+    Binding::new(Title, Chord::ctrl('z'), Command("title.undo")).desktop("⌘Z"),
+    Binding::new(Title, Chord::ctrl('y'), Command("title.redo")).desktop("⌘⇧Z"),
+    Binding::new(Title, Chord::ctrl('z').shift(), Command("title.redo"))
+        .legacy(Legacy::Unreachable)
+        .desktop("⌘⇧Z"),
     // CodeMirror's `completionKeymap`, while the `[[` list is open.
     Binding::new(Completion, Chord::key(Down), Command("complete.next")).desktop("↓"),
     Binding::new(Completion, Chord::key(Up), Command("complete.prev")).desktop("↑"),

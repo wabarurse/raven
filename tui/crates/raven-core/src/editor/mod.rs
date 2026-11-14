@@ -35,8 +35,8 @@ use ropey::Rope;
 pub use complete::{Choice, Completion, Completions};
 pub use format::Format;
 use highlight::CodeState;
-pub use history::GROUP_DELAY_MS;
 use history::{Change, EditKind, History};
+pub use history::{GROUP_DELAY_MS, UndoHistory};
 pub use inline::{Face, Glyph, Link, LinkKind};
 use layout::LineInfo;
 pub use layout::{Fill, Form, Layout, LinkDecor, Seg};
@@ -263,6 +263,22 @@ impl Editor {
 
     pub fn text(&self) -> String {
         self.rope.to_string()
+    }
+
+    /// Takes the undo history out (the editor keeps none), with the text it belongs to.
+    pub fn take_history(&mut self) -> UndoHistory {
+        UndoHistory { history: std::mem::take(&mut self.history), text: self.text() }
+    }
+
+    /// Takes over a history taken from another editor, when it was recorded on this very text;
+    /// otherwise it is dropped and `false` returned. The next edit starts a new step.
+    pub fn adopt_history(&mut self, mut taken: UndoHistory) -> bool {
+        if taken.text != self.rope {
+            return false;
+        }
+        taken.history.seal();
+        self.history = taken.history;
+        true
     }
     pub fn rope(&self) -> &Rope {
         &self.rope

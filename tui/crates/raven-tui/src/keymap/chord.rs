@@ -38,8 +38,12 @@ impl Chord {
     /// The normal form of a key press. Letters are lower-case with shift as a flag when Ctrl or
     /// Alt is held; without them a character is just that character (`+`, `Q`), and Shift-Tab
     /// is `BackTab`.
+    ///
+    /// ⌘ is Ctrl: a terminal speaking the kitty keyboard protocol reports a ⌘ chord it does
+    /// not keep for itself (⌘Z, ⌘⇧Z in kitty, Ghostty, WezTerm) as Super, and it does what
+    /// the desktop's ⌘ chord does instead of typing the letter.
     pub fn from_event(key: KeyEvent) -> Self {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let ctrl = key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
@@ -111,6 +115,14 @@ mod tests {
         assert_eq!(legacy_form(Chord::key(KeyCode::Backspace).alt()), Chord::key(KeyCode::Backspace).alt());
         let shift_left = Chord::key(KeyCode::Left).shift();
         assert_eq!(legacy_form(shift_left), shift_left);
+    }
+
+    #[test]
+    fn command_is_ctrl_where_the_terminal_reports_it() {
+        let cmd_z = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::SUPER);
+        assert_eq!(Chord::from_event(cmd_z), Chord::ctrl('z'));
+        let cmd_shift_z = KeyEvent::new(KeyCode::Char('Z'), KeyModifiers::SUPER | KeyModifiers::SHIFT);
+        assert_eq!(Chord::from_event(cmd_shift_z), Chord::ctrl('z').shift());
     }
 
     #[test]

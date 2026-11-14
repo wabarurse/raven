@@ -7,7 +7,7 @@ expression: harness.snapshot()
   │ everywhere                                                               │
  ✎│ ctrl-q                          quit                                     │
   │ ctrl-n                          new note                                 │
- ◈│ ctrl-\, ctrl-j                  toggle the explorer                      │
+ ◈│ ctrl-\, ctrl-j†                 toggle the explorer                      │
   │ f6                              focus the next pane                      │
  ⚙│ ctrl-e                          toggle reading view                      │
   │ f2, alt-4                       settings                                 │
@@ -62,8 +62,8 @@ cursor: hidden
   4   77..78   #999999 on #262626
   5    0..3    #999999 on #262626
   5    3..4    #dadada on #262626
-  5    4..18   #a88bfa on #262626
-  5   18..77   #dadada on #262626
+  5    4..19   #a88bfa on #262626
+  5   19..77   #dadada on #262626
   5   77..78   #999999 on #262626
   6    0..3    #999999 on #262626
   6    3..4    #dadada on #262626

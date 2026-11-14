@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use raven_core::Note;
-use raven_core::editor::Selection;
+use raven_core::editor::{Selection, UndoHistory};
 use raven_core::workspace::{self, Direction, Side, TabKind, Workspace};
 use raven_store::Settings;
 use raven_store::settings::keys;
@@ -156,6 +156,10 @@ pub struct State {
     pub toasts: Vec<Toast>,
     pub positions: BTreeMap<String, Position>,
     positions_dirty: bool,
+    /// The undo history of each open tab whose note is in no pane (W1): a tab switched away
+    /// from and back keeps its undo and redo, as a desktop tab keeps its editor state. Dropped
+    /// when the tab closes; never written to disk (the desktop's is not either).
+    pub histories: BTreeMap<String, UndoHistory>,
     pub clock: Clock,
     /// The note list could not be read (S7): the explorer shows this with "try again".
     pub load_error: Option<String>,
@@ -350,11 +354,33 @@ fn active_note(app: &App) -> Option<String> {
 }
 
 /// A fresh editor for a listed note, in its mode and where it was left.
-fn make_open(app: &App, id: &str) -> Option<Open> {
+fn make_open(app: &mut App, id: &str) -> Option<Open> {
     let note = app.notes.iter().find(|note| note.id == id)?;
     let mut open = Open::new(note);
     open.editor.set_mode(app.modes.get(id).copied().unwrap_or_default());
+    // Undo carries on where the note was left, when its text is still what it was then.
+    if let Some(history) = app.shell.histories.remove(id) {
+        open.editor.adopt_history(history);
+    }
     Some(open)
+}
+
+/// A note leaves its pane: its undo history is kept for when its tab is shown again.
+pub fn park(shell: &mut State, open: &mut Open) {
+    let history = open.editor.take_history();
+    if history.is_empty() {
+        shell.histories.remove(&open.id);
+    } else {
+        shell.histories.insert(open.id.clone(), history);
+    }
+}
+
+/// Histories of notes that are no longer a tab (or the split pane's note) go.
+fn prune_histories(app: &mut App) {
+    let shell = &mut app.shell;
+    let tabs = &shell.workspace.tabs;
+    let split = shell.split.as_deref();
+    shell.histories.retain(|id, _| tabs.iter().any(|tab| tab == id) || split == Some(id.as_str()));
 }
 
 fn remember(shell: &mut State, open: &Open) {
@@ -414,6 +440,9 @@ pub fn reconcile(app: &mut App, take_focus: bool) -> Vec<Command> {
         commands.extend(focus_pane(app, false));
         commands.extend(app.flush_draft());
         remember_position(app);
+        if let Some(open) = app.note.as_mut() {
+            park(&mut app.shell, open);
+        }
         app.note = active.as_deref().and_then(|id| make_open(app, id));
         app.sync_viewport();
         restore_position(app);
@@ -427,8 +456,9 @@ pub fn reconcile(app: &mut App, take_focus: bool) -> Vec<Command> {
     if !keeps && app.shell.split.is_some() {
         // With the keyboard in the main pane, `other` is the split's editor.
         commands.extend(focus_pane(app, false));
-        if let Some(open) = app.shell.other.take() {
+        if let Some(mut open) = app.shell.other.take() {
             remember(&mut app.shell, &open);
+            park(&mut app.shell, &mut open);
         }
         app.shell.split = None;
     }
@@ -437,8 +467,9 @@ pub fn reconcile(app: &mut App, take_focus: bool) -> Vec<Command> {
             let shown = if app.shell.in_split { &app.note } else { &app.shell.other };
             if shown.as_ref().is_none_or(|open| open.id != id) {
                 commands.extend(focus_pane(app, false));
-                if let Some(open) = app.shell.other.take() {
+                if let Some(mut open) = app.shell.other.take() {
                     remember(&mut app.shell, &open);
+                    park(&mut app.shell, &mut open);
                 }
                 let mut open = make_open(app, &id);
                 if let (Some(open), Some(at)) = (&mut open, app.shell.positions.get(&id)) {
@@ -456,6 +487,7 @@ pub fn reconcile(app: &mut App, take_focus: bool) -> Vec<Command> {
         Some(TabKind::Note) if app.shell.view == View::Graph => app.shell.view = View::Notes,
         _ => {}
     }
+    prune_histories(app);
     if take_focus && app.note.is_some() {
         app.set_focus(NOTE);
     } else if app.note.is_none() && (app.focus == NOTE || app.focus == FIND) {
@@ -489,6 +521,9 @@ pub fn before_show(app: &mut App) {
         app.shell.in_split = false;
     }
     remember_position(app);
+    if let Some(open) = app.note.as_mut() {
+        park(&mut app.shell, open);
+    }
 }
 
 /// `App::show` has put a note in the main pane: it becomes the active tab.
@@ -577,9 +612,10 @@ pub fn split_tab(app: &mut App, id: &str) -> Vec<Command> {
 pub fn set_split(app: &mut App, split: Option<String>, workspace: Option<Workspace>) -> Vec<Command> {
     let mut commands = focus_pane(app, false);
     if app.shell.split != split
-        && let Some(open) = app.shell.other.take()
+        && let Some(mut open) = app.shell.other.take()
     {
         remember(&mut app.shell, &open);
+        park(&mut app.shell, &mut open);
     }
     app.shell.split = split;
     if let Some(next) = workspace {

@@ -22,6 +22,7 @@ mod self_test;
 mod signals;
 mod start_quit;
 mod sync;
+mod undo_redo;
 mod workspace;
 
 use raven_testkit::TempData;
@@ -37,6 +38,7 @@ pub mod keys {
     pub const CTRL_A: &str = "\x01";
     pub const ENTER: &str = "\r";
     pub const ESC: &str = "\x1b";
+    pub const F1: &str = "\x1bOP";
     pub const F2: &str = "\x1bOQ";
     pub const F5: &str = "\x1b[15~";
     pub const F6: &str = "\x1b[17~";

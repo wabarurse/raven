@@ -98,6 +98,32 @@ fn a_burst_of_typing_is_one_undo_step_and_a_pause_starts_another() {
 }
 
 #[test]
+fn a_history_moves_to_a_fresh_editor_on_the_same_text_and_only_there() {
+    let mut e = editor("", 40, 10);
+    type_str(&mut e, "one", 0);
+    type_str(&mut e, " two", GROUP_DELAY_MS + 1);
+    e.apply(Action::Undo, 2000);
+    let taken = e.take_history();
+    assert!(!taken.is_empty());
+    // A note opened again on what was saved: undo and redo carry on where they were.
+    let mut back = editor("one", 40, 10);
+    assert!(back.adopt_history(taken));
+    back.apply(Action::Redo, 3000);
+    assert_eq!(back.text(), "one two");
+    back.apply(Action::Undo, 3000);
+    back.apply(Action::Undo, 3000);
+    assert_eq!(back.text(), "");
+    assert_consistent(&back);
+    // Text that changed meanwhile (a pull) does not take a history recorded on other text.
+    let mut e = editor("", 40, 10);
+    type_str(&mut e, "mine", 0);
+    let mut pulled = editor("theirs", 40, 10);
+    assert!(!pulled.adopt_history(e.take_history()));
+    pulled.apply(Action::Undo, 0);
+    assert_eq!(pulled.text(), "theirs");
+}
+
+#[test]
 fn a_caret_move_or_a_different_kind_of_edit_splits_undo_steps() {
     let mut e = editor("", 40, 10);
     type_str(&mut e, "ab", 0);

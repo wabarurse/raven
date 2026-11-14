@@ -90,3 +90,19 @@ impl History {
         Some(step)
     }
 }
+
+/// A note's undo history, taken out of its editor when the note leaves a pane and handed to the
+/// next editor that shows the same text (a tab switched away from and back, W1): undo is per
+/// note, as each desktop tab keeps its CodeMirror state.
+pub struct UndoHistory {
+    pub(crate) history: History,
+    /// The text the history ends at: a history only fits the document it was recorded on.
+    pub(crate) text: String,
+}
+
+impl UndoHistory {
+    /// Whether there is anything to undo or redo.
+    pub fn is_empty(&self) -> bool {
+        self.history.undo.is_empty() && self.history.redo.is_empty()
+    }
+}

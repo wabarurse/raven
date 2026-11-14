@@ -33,6 +33,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "title.end", title: "title: end", run: |app| title::key(app, Key::End) },
     CommandSpec { id: "title.erase", title: "title: erase", run: |app| title::key(app, Key::Backspace) },
     CommandSpec { id: "title.delete", title: "title: delete", run: |app| title::key(app, Key::Delete) },
+    CommandSpec { id: "title.undo", title: "title: undo", run: |app| title::key(app, Key::Undo) },
+    CommandSpec { id: "title.redo", title: "title: redo", run: |app| title::key(app, Key::Redo) },
     CommandSpec {
         id: "title.select_all",
         title: "title: select all",
