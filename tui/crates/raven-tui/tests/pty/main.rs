@@ -5,11 +5,13 @@
 //! One file per concern; a phase that adds one adds a file and a `mod` line here.
 
 mod acceptance;
+mod clipboard;
 mod connect;
 mod export_pdf;
 mod graph;
 mod hnotes;
 mod images;
+mod install;
 mod links_tables_folds;
 mod live_preview;
 mod panic;

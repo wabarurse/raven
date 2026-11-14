@@ -9,6 +9,7 @@ mod support;
 
 mod attachments;
 mod blocks;
+mod budgets;
 mod graph;
 mod knowledge;
 mod workspace;

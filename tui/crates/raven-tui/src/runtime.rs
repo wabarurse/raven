@@ -193,6 +193,8 @@ fn signal_thread(events: Sender<Event>) -> io::Result<()> {
 /// Runs the app until it quits. The terminal is restored before this returns, whatever happens.
 pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
+    // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
+    let _instance = config.data.lock()?;
     // A settings file that cannot be read must not keep the notes out of reach.
     let settings_path = config.data.settings_path();
     let (mut settings, settings_error) = match Settings::load(&settings_path) {
@@ -238,6 +240,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let (events_tx, events) = unbounded::<Event>();
     let (store_tx, store_rx) = unbounded::<StoreRequest>();
     let (clipboard_tx, clipboard_rx) = unbounded::<clipboard::Request>();
+    let mut osc52 = clipboard::Osc52::default();
     let (sync_tx, sync_rx) = unbounded::<SyncRequest>();
     let store = store_worker::spawn(config.data.db_path(), store_rx, events_tx.clone());
     let sync = sync_worker::spawn(
@@ -349,6 +352,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let mut pending = app.init();
     pending.extend(app.start_sync(setup));
     let mut attached = true;
+    let mut shown_title: Option<String> = None;
     'run: loop {
         for command in pending.drain(..) {
             match command {
@@ -374,12 +378,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     // Written here, between frames, so it cannot land inside one.
                     clipboard::Mode::Osc52 => {
                         let mut out = io::stdout();
-                        let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+                        let _ = out.write_all(osc52.copy(text).as_bytes()).and_then(|()| out.flush());
                     }
                 },
                 Command::ReadClipboard => match config.clipboard {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Read)),
-                    clipboard::Mode::Osc52 => {}
+                    // A terminal does not hand its clipboard back: the last copy of this run.
+                    clipboard::Mode::Osc52 => drop(events_tx.send(osc52.read())),
                 },
                 Command::SaveSetting { key, value } => {
                     if settings.set(key, value)
@@ -464,6 +469,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             }
             if app.loaded {
                 stats.first_listed_frame_ms.get_or_insert(since_launch);
+            }
+            // S10: the title follows the active tab; written only when it changes.
+            let title = app.window_title();
+            if shown_title.as_deref() != Some(title.as_str()) {
+                let mut out = io::stdout();
+                let _ = out.write_all(terminal::title_sequence(&title).as_bytes()).and_then(|()| out.flush());
+                shown_title = Some(title);
             }
         }
 

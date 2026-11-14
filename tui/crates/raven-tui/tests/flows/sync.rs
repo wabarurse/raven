@@ -247,3 +247,88 @@ fn nothing_is_sent_and_no_pill_is_drawn_until_sync_is_started() {
     assert_eq!(harness.sync_sent, []);
     assert_eq!(harness.pill(), "");
 }
+
+/// P11 (P5 left it open): the pane WITHOUT the keyboard. Leaving the split pane saves its
+/// note; if that note's deletion is pulled while the save is still on its way to the store,
+/// the text typed there is kept as a conflict copy too, and the split pane shows the copy.
+#[test]
+fn text_saved_from_the_split_pane_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
+    let api = FakeApi::start();
+    let mut harness = Harness::with_notes(140, 30, &[("keep", "a"), ("plan", "milk")]);
+    harness.connect(&Env::pinned(&api));
+    let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
+    harness.open("keep");
+    harness.alt('m');
+    harness.choose("split right");
+    assert_eq!(harness.split_note().as_deref(), Some("plan"));
+
+    // Typing in the split pane, then the keyboard goes back to the main pane: the split's text
+    // is sent to the store, and the store has not answered yet.
+    harness.key(KeyCode::F(6));
+    assert!(harness.app.shell.in_split);
+    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.type_text(" and eggs");
+    harness.hold_saves();
+    harness.key(KeyCode::F(6));
+    harness.key(KeyCode::F(6));
+    assert!(!harness.app.shell.in_split, "the keyboard is in the main pane");
+    assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the save is on its way");
+
+    // Another device deletes the note; the pull lands before the save.
+    let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
+    tombstone["isDeleted"] = json!(true);
+    api.seed(tombstone);
+    harness.advance(30_000);
+    harness.answer_saves();
+
+    let titles = harness.titles();
+    assert!(!titles.contains(&"plan".to_owned()), "{titles:?}");
+    let copy = titles.iter().find(|title| title.starts_with("plan (conflict copy ")).cloned();
+    let copy = copy.unwrap_or_else(|| panic!("the text typed in the split pane was dropped: {titles:?}"));
+    assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs"));
+    // The split pane shows the copy; the main pane and its keyboard stay where they were.
+    assert_eq!(harness.split_note().as_deref(), Some(copy.as_str()));
+    assert!(!harness.app.shell.in_split);
+    assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("keep"));
+    let other = harness.app.shell.other.as_ref().expect("the split pane's editor");
+    assert_eq!(other.editor.text(), "milk and eggs");
+
+    // The copy is uploaded as a new note; the deletion stands.
+    harness.advance(30_000);
+    assert!(server_titles(&api).contains(&copy), "{:?}", server_titles(&api));
+    assert!(api.note(plan.id()).expect("still held").is_deleted());
+    assert_eq!(harness.titles().iter().filter(|title| title.contains("conflict copy")).count(), 1);
+}
+
+/// The same with the keyboard in the split pane and the main pane's note deleted: the copy
+/// opens as a tab in the main pane, the way the focused pane's copy does.
+#[test]
+fn text_saved_from_the_main_pane_while_the_split_has_the_keyboard_is_kept_too() {
+    let api = FakeApi::start();
+    let mut harness = Harness::with_notes(140, 30, &[("keep", "a"), ("plan", "milk")]);
+    harness.connect(&Env::pinned(&api));
+    let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
+    harness.open("plan");
+    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.type_text(" and eggs");
+    harness.alt('m');
+    harness.choose("split right");
+    assert_eq!(harness.split_note().as_deref(), Some("keep"));
+    harness.hold_saves();
+    harness.key(KeyCode::F(6));
+    assert!(harness.app.shell.in_split, "the keyboard is in the split pane");
+    assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the save is on its way");
+
+    let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
+    tombstone["isDeleted"] = json!(true);
+    api.seed(tombstone);
+    harness.advance(30_000);
+    harness.answer_saves();
+
+    let titles = harness.titles();
+    let copy = titles.iter().find(|title| title.starts_with("plan (conflict copy ")).cloned();
+    let copy = copy.unwrap_or_else(|| panic!("the text typed in the main pane was dropped: {titles:?}"));
+    assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs"));
+    assert_eq!(harness.active_tab().as_deref(), Some(copy.as_str()), "the copy is the main pane's tab");
+    assert_eq!(harness.titles().iter().filter(|title| title.contains("conflict copy")).count(), 1);
+}

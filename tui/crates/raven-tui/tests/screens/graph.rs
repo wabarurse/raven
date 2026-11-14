@@ -22,7 +22,7 @@ fn title(n: usize) -> String {
 
 /// Sixty notes: a few hubs most of the others link to, a chain, two notes that link each
 /// other and nothing else, one that links a note that does not exist, and tags on every fifth.
-fn sixty() -> Vec<(String, String)> {
+pub(crate) fn sixty() -> Vec<(String, String)> {
     let mut state = 0x9e37_79b9u32;
     let mut next = move |below: usize| {
         state ^= state << 13;

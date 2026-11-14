@@ -77,6 +77,8 @@ pub struct App {
     /// The editor of a note that left the store with unsaved text in it, until the copy that
     /// keeps the text exists and it opens again on that.
     orphan: Option<Open>,
+    /// The same for the pane without the keyboard, and whether it was the split pane.
+    orphan_other: Option<(Open, bool)>,
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
     pub settings: screens::settings::State,
@@ -182,6 +184,7 @@ impl App {
             pointer_owner: None,
             select_when_listed: None,
             orphan: None,
+            orphan_other: None,
             sync: SyncState::default(),
             settings: screens::settings::State::default(),
             title: screens::title::State::default(),
@@ -226,17 +229,26 @@ impl App {
         self.size = (area.width, area.height);
         if let Some(id) = self.full_screen {
             (screens::find(id).render)(self, frame, area);
-            self.needs_draw = false;
-            return;
+        } else {
+            let layout = self.layout();
+            self.explorer.reveal(layout.explorer_rows(), self.list_len());
+            for (id, area) in layout.regions() {
+                (screens::find(id).render)(self, frame, area);
+            }
+            shell::overlay::render(self, frame, area);
+            attach::dialog::render(self, frame, area);
         }
-        let layout = self.layout();
-        self.explorer.reveal(layout.explorer_rows(), self.list_len());
-        for (id, area) in layout.regions() {
-            (screens::find(id).render)(self, frame, area);
-        }
-        shell::overlay::render(self, frame, area);
-        attach::dialog::render(self, frame, area);
+        // A 256-colour terminal gets no RGB, whatever drew it (S11).
+        self.theme.fit(frame.buffer_mut());
         self.needs_draw = false;
+    }
+
+    /// The terminal's title (S10): the active tab's name, then the app's.
+    pub fn window_title(&self) -> String {
+        match self.shell.workspace.active.as_deref() {
+            Some(id) => format!("{} — raven", shell::tab_title(self, id)),
+            None => "raven".to_owned(),
+        }
     }
 
     /// Whether anything changed since the last frame. Nothing is drawn while this is false.
@@ -335,6 +347,20 @@ impl App {
                         self.focus = EXPLORER;
                     }
                 }
+            }
+        }
+        // The pane without the keyboard (P11): it has no autosave timer — leaving it saved it —
+        // but that save can still be on its way when the deletion lands. Its text is kept the
+        // same way; the copy comes back into the pane it was typed in.
+        let gone = |open: &Open| !self.notes.iter().any(|note| note.id == open.id);
+        if let Some(other) = self.shell.other.as_ref().filter(|open| gone(open)) {
+            let unsaved = other.dirty_at.is_some() || other.in_flight.is_some() || other.is_unsaved();
+            let text = other.editor.text();
+            if unsaved && !text.is_empty() {
+                let title = other.title.clone();
+                commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
+                let was_split = !self.shell.in_split;
+                self.orphan_other = self.shell.other.take().map(|open| (open, was_split));
             }
         }
         if replaced {
@@ -660,8 +686,38 @@ impl App {
                 self.show(Open::new(&note));
                 self.sync.local_write(self.now);
             }
+            StoreEvent::Kept(note)
+                if self
+                    .orphan_other
+                    .as_ref()
+                    .is_some_and(|(open, split)| *split && open.editor.text() == note.content) =>
+            {
+                // Typed in the split pane: the copy opens there, as the editor was (caret, mode,
+                // undo); the main pane and the keyboard stay where they are.
+                let Some((mut open, _)) = self.orphan_other.take() else { return Vec::new() };
+                open.id.clone_from(&note.id);
+                open.title.clone_from(&note.title);
+                open.saved_revision = open.editor.revision();
+                open.dirty_at = None;
+                open.in_flight = None;
+                // Set straight in: the store's list with the copy comes after this answer, and
+                // the split is kept by the shell once the copy is listed.
+                open.editor.set_index(self.index.clone(), &note.id);
+                self.shell.split = Some(note.id.clone());
+                self.shell.other = Some(open);
+                self.sync_viewport();
+                shell::toast::info(self, DELETED_ELSEWHERE);
+                self.sync.local_write(self.now);
+                return Vec::new();
+            }
             StoreEvent::Kept(note) => {
                 let commands = self.flush_draft();
+                // The main pane's note, when the keyboard was in the split pane.
+                if self.orphan.is_none()
+                    && let Some((open, false)) = self.orphan_other.take()
+                {
+                    self.orphan = Some(open);
+                }
                 // The editor that held the text opens again as it was (caret, mode, undo), now
                 // on the copy, so typing carries on where it stopped.
                 let held = self.orphan.take().filter(|open| open.editor.text() == note.content);

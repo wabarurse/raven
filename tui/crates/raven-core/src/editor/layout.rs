@@ -303,9 +303,13 @@ impl Layout {
             }
             // Markup shown as its characters reads as syntax.
             let face = match span.role {
-                Role::Glyph(Glyph::Rule | Glyph::QuoteBar | Glyph::Checkbox { .. } | Glyph::Embed) => {
-                    span.face.with(Face::MARK)
-                }
+                Role::Glyph(
+                    Glyph::Rule
+                    | Glyph::QuoteBar
+                    | Glyph::Checkbox { .. }
+                    | Glyph::Embed
+                    | Glyph::Callout { .. },
+                ) => span.face.with(Face::MARK),
                 _ => span.face,
             }
             .with(missing);

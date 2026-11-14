@@ -89,6 +89,30 @@ impl DataDir {
         self.root.join(if self.is_dev { "api-token-dev" } else { "api-token" })
     }
 
+    /// The single-instance lock (S14): held by a running app for as long as it runs.
+    pub fn lock_path(&self) -> PathBuf {
+        self.root.join(if self.is_dev { "lock-dev" } else { "lock" })
+    }
+
+    /// Takes the single-instance lock (S14, plan §3 "lock"): an advisory lock on the `lock`
+    /// file, released by the system when the process ends however it ends (no stale lock after
+    /// a crash). A second app on the same data dir is refused before it takes the terminal;
+    /// a dev run and a normal run lock different files, as they share no other file either.
+    pub fn lock(&self) -> Result<InstanceLock> {
+        let path = self.lock_path();
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(io_error(&path))?;
+        match file.try_lock() {
+            Ok(()) => Ok(InstanceLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(StoreError::AlreadyRunning(self.root.clone())),
+            Err(std::fs::TryLockError::Error(error)) => Err(io_error(&path)(error)),
+        }
+    }
+
     /// The owner-only file holding the Anthropic key of ✦ refine: the desktop's file name
     /// (`KEY_FILE` in `desktop/src-tauri/src/refine.rs`), in this app's own directory. The
     /// desktop's file is never read.
@@ -97,9 +121,30 @@ impl DataDir {
     }
 }
 
+/// The held single-instance lock; dropping it (or the process ending) releases it.
+#[derive(Debug)]
+pub struct InstanceLock {
+    _file: std::fs::File,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_app_a_data_dir_and_the_lock_goes_with_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let env = RunEnv { user_data_dir: Some(dir.path().to_path_buf()), is_dev: false };
+        let data = DataDir::resolve(&env).expect("resolves");
+        let held = data.lock().expect("the first app takes it");
+        assert!(matches!(data.lock(), Err(StoreError::AlreadyRunning(path)) if path == dir.path()));
+        // A dev run is another app with other files.
+        let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env }).expect("resolves");
+        let dev_held = dev.lock().expect("a dev run has its own lock");
+        drop(held);
+        let _again = data.lock().expect("released when the first app ends");
+        drop(dev_held);
+    }
 
     #[test]
     fn the_override_wins_and_dev_switches_the_file_names() {
@@ -132,6 +177,7 @@ mod tests {
                 dir.settings_path(),
                 dir.api_token_path(),
                 dir.anthropic_key_path(),
+                dir.lock_path(),
             ]
         };
         for file in files(&dev) {

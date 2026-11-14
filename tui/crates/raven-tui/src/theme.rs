@@ -93,6 +93,31 @@ impl Theme {
         }
     }
 
+    /// Whether colours go out as 24-bit.
+    pub fn is_truecolor(&self) -> bool {
+        self.truecolor
+    }
+
+    /// The last step of a frame on a terminal without 24-bit colour: any colour still written
+    /// as RGB (a half-block picture's pixels, which `ratatui-image` paints as RGB) becomes its
+    /// nearest palette entry, so nothing on screen is sent as `38;2` / `48;2` to a terminal that
+    /// would show it wrong. Nothing to do with 24-bit colour.
+    pub fn fit(&self, buffer: &mut ratatui::buffer::Buffer) {
+        if self.truecolor {
+            return;
+        }
+        let fit = |color: &mut Color| {
+            if let Color::Rgb(r, g, b) = *color {
+                *color = Color::Indexed(nearest_256((r, g, b)));
+            }
+        };
+        for cell in &mut buffer.content {
+            fit(&mut cell.fg);
+            fit(&mut cell.bg);
+            fit(&mut cell.underline_color);
+        }
+    }
+
     /// Text on the note background.
     pub fn base(&self) -> Style {
         Style::new().fg(self.text).bg(self.bg)

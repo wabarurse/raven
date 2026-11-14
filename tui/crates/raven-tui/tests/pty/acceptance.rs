@@ -67,8 +67,9 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
         .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm"))
         .collect();
     files.sort();
-    // `settings.json` holds the open tabs and where the note was left (phase 5).
-    assert_eq!(files, ["blobs", "settings.json", "twozero.db"]);
+    // `settings.json` holds the open tabs and where the note was left (phase 5); `lock` is the
+    // single-instance lock of plan §3 (P11).
+    assert_eq!(files, ["blobs", "lock", "settings.json", "twozero.db"]);
 }
 
 #[test]

@@ -68,3 +68,45 @@ fn it_refuses_to_start_without_a_terminal() {
     }
     assert!(!data.db_path().exists(), "a refused start touches no data");
 }
+
+/// S14 (P11): one app a data dir. A second launch on the same data dir is refused before it
+/// takes the terminal, and says why; once the first has quit, the next launch starts.
+#[test]
+fn a_second_app_on_the_same_data_dir_is_refused() {
+    let data = TempData::new();
+    let mut first = start(&data, 100, 30);
+    first.wait_for_text("no notes yet");
+    let mut second = start(&data, 100, 30);
+    assert_eq!(second.wait_exit(), 1);
+    let said = second.screen();
+    assert!(said.contains("already running on"), "{said}");
+    assert_eq!(second.modes(), Modes::RESTORED, "the terminal was never taken");
+
+    first.send(keys::CTRL_Q);
+    assert_eq!(first.wait_exit(), 0);
+    let mut third = start(&data, 100, 30);
+    third.wait_for_text("no notes yet");
+    third.send(keys::CTRL_Q);
+    assert_eq!(third.wait_exit(), 0);
+}
+
+/// S10 (P11): the terminal's title names the active note (OSC 2), follows the tab, and the
+/// terminal's own title is pushed on entry and taken back on exit (XTWINOPS 22 / 23).
+#[test]
+fn the_terminal_title_follows_the_active_note_and_is_given_back() {
+    let has = |raw: &[u8], needle: &str| raw.windows(needle.len()).any(|window| window == needle.as_bytes());
+    let data = TempData::new();
+    let mut session = start(&data, 100, 30);
+    session.wait_for_text("no notes yet");
+    session.wait_for("the app's title", |_| has(&session.raw(), "\x1b]2;raven\x07"));
+    assert!(has(&session.raw(), "\x1b[22;0t"), "the terminal's own title is kept first");
+    session.send("+");
+    session.wait_for_text("new note (1)");
+    session.wait_for("the note's title", |_| has(&session.raw(), "\x1b]2;new note (1) — raven\x07"));
+    session.send(keys::CTRL_Q);
+    assert_eq!(session.wait_exit(), 0);
+    let raw = session.raw();
+    let popped = raw.windows(7).rposition(|window| window == b"\x1b[23;0t").expect("the title is given back");
+    let last_set = raw.windows(4).rposition(|window| window == b"\x1b]2;").expect("a title was set");
+    assert!(popped > last_set, "nothing sets a title after it is given back");
+}

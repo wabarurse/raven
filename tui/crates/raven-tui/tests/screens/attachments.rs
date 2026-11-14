@@ -32,7 +32,7 @@ fn pdf() -> Vec<u8> {
 }
 
 /// A note with a picture 160 px wide (20 cells, 5 rows) and a PDF, both in the blob cache.
-fn with_attachments(harness: &mut Harness) {
+pub(crate) fn with_attachments(harness: &mut Harness) {
     let blobs = BlobDir::new(harness.data.path().join("blobs"));
     let picture = harness
         .store

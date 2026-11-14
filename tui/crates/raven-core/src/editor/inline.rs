@@ -18,7 +18,7 @@ use super::scan::LineKind;
 /// How a run of text looks. The terminal widget turns this into colours and SGR attributes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub struct Face {
-    pub bits: u16,
+    pub bits: u32,
     /// Heading level 1–6; 0 outside a heading.
     pub heading: u8,
     /// A code token's colour, from the syntax theme.
@@ -26,41 +26,48 @@ pub struct Face {
 }
 
 impl Face {
-    pub const BOLD: u16 = 1 << 0;
-    pub const ITALIC: u16 = 1 << 1;
-    pub const STRIKE: u16 = 1 << 2;
+    pub const BOLD: u32 = 1 << 0;
+    pub const ITALIC: u32 = 1 << 1;
+    pub const STRIKE: u32 = 1 << 2;
     /// Inline code or a line of a code block.
-    pub const CODE: u16 = 1 << 3;
-    pub const HIGHLIGHT: u16 = 1 << 4;
-    pub const LINK: u16 = 1 << 5;
+    pub const CODE: u32 = 1 << 3;
+    pub const HIGHLIGHT: u32 = 1 << 4;
+    pub const LINK: u32 = 1 << 5;
     /// Markdown syntax shown as source: `**`, `#`, `[`, `](url)` …
-    pub const MARK: u16 = 1 << 6;
-    pub const QUOTE: u16 = 1 << 7;
+    pub const MARK: u32 = 1 << 6;
+    pub const QUOTE: u32 = 1 << 7;
     /// The text of a completed task.
-    pub const DONE: u16 = 1 << 8;
-    pub const COMMENT: u16 = 1 << 9;
+    pub const DONE: u32 = 1 << 8;
+    pub const COMMENT: u32 = 1 << 9;
     /// A list marker: the bullet glyph or the number.
-    pub const LIST_MARK: u16 = 1 << 10;
-    pub const RULE: u16 = 1 << 11;
+    pub const LIST_MARK: u32 = 1 << 10;
+    pub const RULE: u32 = 1 << 11;
     /// TeX source (E19: a terminal cannot typeset it).
-    pub const MATH: u16 = 1 << 12;
+    pub const MATH: u32 = 1 << 12;
     /// A checkbox glyph.
-    pub const CHECKBOX: u16 = 1 << 13;
+    pub const CHECKBOX: u32 = 1 << 13;
     /// A link that leads nowhere: no note has the name, or the note has no such heading (K1).
-    pub const MISSING: u16 = 1 << 14;
+    pub const MISSING: u32 = 1 << 14;
     /// The tag in front of a link to a known app (K6).
-    pub const BADGE: u16 = 1 << 15;
+    pub const BADGE: u32 = 1 << 15;
+    /// A `#tag` (strata-editor's `.cm-tag`: its own colour on its own ground).
+    pub const TAG: u32 = 1 << 16;
+    /// A footnote's `[^id]` or the `[^id]:` of its definition (`.cm-footnote-ref` / `-def`).
+    pub const FOOTNOTE: u32 = 1 << 17;
+    /// The header of a callout (`> [!info] title`): its icon and title, bold, in the type's
+    /// colour (carried in [`Face::color`]).
+    pub const CALLOUT: u32 = 1 << 18;
 
     pub const fn plain() -> Self {
         Self { bits: 0, heading: 0, color: None }
     }
-    pub const fn of(bits: u16) -> Self {
+    pub const fn of(bits: u32) -> Self {
         Self { bits, heading: 0, color: None }
     }
-    pub const fn has(self, bits: u16) -> bool {
+    pub const fn has(self, bits: u32) -> bool {
         self.bits & bits != 0
     }
-    pub const fn with(self, bits: u16) -> Self {
+    pub const fn with(self, bits: u32) -> Self {
         Self { bits: self.bits | bits, ..self }
     }
 }
@@ -78,6 +85,107 @@ pub enum Glyph {
     Rule,
     /// The `![` of an image or attachment embed (M5): the card's mark, before its label.
     Embed,
+    /// The `> [!type]` of a callout's first line: its icon, and the type's default title when
+    /// the line has no title of its own.
+    Callout { kind: Callout, titled: bool },
+}
+
+/// The callout types strata-editor knows (`CALLOUT_TYPES`); any other type is drawn as
+/// [`Callout::Other`], with the info icon, as there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callout {
+    Note,
+    Info,
+    Tip,
+    Warning,
+    Danger,
+    Success,
+    Question,
+    Quote,
+    Example,
+    Bug,
+    Important,
+    Caution,
+    Abstract,
+    Other,
+}
+
+impl Callout {
+    /// The type as written (`[!INFO]` is `info`).
+    pub fn of(kind: &str) -> Self {
+        match kind.to_ascii_lowercase().as_str() {
+            "note" => Self::Note,
+            "info" => Self::Info,
+            "tip" => Self::Tip,
+            "warning" => Self::Warning,
+            "danger" => Self::Danger,
+            "success" => Self::Success,
+            "question" => Self::Question,
+            "quote" => Self::Quote,
+            "example" => Self::Example,
+            "bug" => Self::Bug,
+            "important" => Self::Important,
+            "caution" => Self::Caution,
+            "abstract" => Self::Abstract,
+            _ => Self::Other,
+        }
+    }
+
+    /// The header's colour in the desktop's dark theme: `DARK_CALLOUTS[styleType].header`,
+    /// with the editor theme's own `info` header (`editorTheme.ts`). The style type folds
+    /// aliases as `getCalloutStyleType` does (important / caution → warning, abstract → info);
+    /// an unknown type has no colours of its own there, so it takes the text's.
+    pub const fn header(self) -> Option<(u8, u8, u8)> {
+        Some(match self {
+            Self::Info | Self::Abstract => (0x44, 0x8a, 0xff),
+            Self::Warning | Self::Important | Self::Caution => (0xd0, 0xb0, 0x78),
+            Self::Danger => (0xd0, 0x88, 0x88),
+            Self::Success => (0x78, 0xb8, 0x88),
+            Self::Tip => (0x68, 0xb8, 0xa8),
+            Self::Note => (0x88, 0x98, 0xc8),
+            Self::Question => (0x98, 0x88, 0xc0),
+            Self::Quote => (0x88, 0x90, 0x98),
+            Self::Example => (0x68, 0xa8, 0xc8),
+            Self::Bug => (0xc8, 0x88, 0x88),
+            Self::Other => return None,
+        })
+    }
+
+    /// The icon, then the default title (`defaultTitle`), for a header without a title.
+    const fn untitled(self) -> &'static str {
+        match self {
+            Self::Note => "✎ Note",
+            Self::Info => "ⓘ Info",
+            Self::Tip => "☼ Tip",
+            Self::Warning => "△ Warning",
+            Self::Danger => "⊘ Danger",
+            Self::Success => "✓ Success",
+            Self::Question => "? Question",
+            Self::Quote => "❝ Quote",
+            Self::Example => "≡ Example",
+            Self::Bug => "✱ Bug",
+            Self::Important => "△ Important",
+            Self::Caution => "△ Caution",
+            Self::Abstract => "✎ Abstract",
+            Self::Other => "ⓘ ",
+        }
+    }
+
+    /// The icon alone, before a title of the line's own.
+    const fn icon(self) -> &'static str {
+        match self {
+            Self::Note | Self::Abstract => "✎ ",
+            Self::Info | Self::Other => "ⓘ ",
+            Self::Tip => "☼ ",
+            Self::Warning | Self::Important | Self::Caution => "△ ",
+            Self::Danger => "⊘ ",
+            Self::Success => "✓ ",
+            Self::Question => "? ",
+            Self::Quote => "❝ ",
+            Self::Example => "≡ ",
+            Self::Bug => "✱ ",
+        }
+    }
 }
 
 impl Glyph {
@@ -90,6 +198,8 @@ impl Glyph {
             Glyph::QuoteBar => "▎",
             Glyph::Rule => "─",
             Glyph::Embed => "▣ ",
+            Glyph::Callout { kind, titled: true } => kind.icon(),
+            Glyph::Callout { kind, titled: false } => kind.untitled(),
         }
     }
 }
@@ -240,7 +350,7 @@ impl Canvas {
     fn new(len: usize, face: Face) -> Self {
         Self { faces: vec![face; len], cells: vec![Cell::Text; len], links: Vec::new() }
     }
-    fn add(&mut self, from: usize, to: usize, bits: u16) {
+    fn add(&mut self, from: usize, to: usize, bits: u32) {
         for face in &mut self.faces[from.min(to)..to] {
             face.bits |= bits;
         }
@@ -251,7 +361,7 @@ impl Canvas {
             self.faces[at].bits |= Face::MARK;
         }
     }
-    fn glyph(&mut self, from: usize, to: usize, glyph: Glyph, bits: u16) {
+    fn glyph(&mut self, from: usize, to: usize, glyph: Glyph, bits: u32) {
         for at in from..to {
             self.cells[at] = if at == from { Cell::Glyph(glyph) } else { Cell::GlyphMore };
             self.faces[at].bits |= bits;
@@ -362,6 +472,9 @@ pub fn spans_and_links(text: &str, kind: LineKind, depth: u8, in_comment: bool) 
                 }
             }
             canvas.add(0, len, Face::QUOTE);
+            if let Some(start) = callout_header(&chars, &mut canvas) {
+                content = start;
+            }
             // A list item inside the quote (the scanner says so with a depth).
             if depth > 0 {
                 let marker =
@@ -389,6 +502,8 @@ pub fn spans_and_links(text: &str, kind: LineKind, depth: u8, in_comment: bool) 
         inline(&rest, content, &mut canvas);
     }
     bare_urls(&rest, content, &mut canvas);
+    footnotes(&chars, content, &mut canvas);
+    tags(&chars, content, &mut canvas);
     if in_comment || rest.contains("%%") {
         comments(&chars, in_comment, &mut canvas);
     }
@@ -720,6 +835,111 @@ fn bare_urls(rest: &str, base: usize, canvas: &mut Canvas) {
     }
 }
 
+/// The first line of a callout, strata-editor's `^(>\s*\[!(\w+)\]([+-])?)\s*(.*)?$`: the
+/// syntax part becomes the icon (and the default title when the line has none), the title is
+/// bold in the type's colour. Returns where the title starts. Only a line that starts with its
+/// `>` qualifies, as there.
+fn callout_header(chars: &[char], canvas: &mut Canvas) -> Option<usize> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if chars.first() != Some(&'>') {
+        return None;
+    }
+    let mut at = 1 + chars[1..].iter().take_while(|c| c.is_whitespace()).count();
+    if chars.get(at) != Some(&'[') || chars.get(at + 1) != Some(&'!') {
+        return None;
+    }
+    let kind_from = at + 2;
+    let kind_to = kind_from + chars[kind_from..].iter().take_while(|&&c| word(c)).count();
+    if kind_to == kind_from || chars.get(kind_to) != Some(&']') {
+        return None;
+    }
+    at = kind_to + 1;
+    if matches!(chars.get(at), Some('+' | '-')) {
+        at += 1;
+    }
+    let syntax_end = at;
+    let title = syntax_end + chars[syntax_end..].iter().take_while(|c| c.is_whitespace()).count();
+    let kind = Callout::of(&chars[kind_from..kind_to].iter().collect::<String>());
+    let titled = title < chars.len();
+    let face = Face { bits: Face::CALLOUT | Face::QUOTE, heading: 0, color: kind.header() };
+    // The bar the quote put on the `>` gives way to the icon: the whole syntax is one glyph.
+    for at in 0..syntax_end {
+        canvas.cells[at] =
+            if at == 0 { Cell::Glyph(Glyph::Callout { kind, titled }) } else { Cell::GlyphMore };
+        canvas.faces[at] = face;
+    }
+    // The space between the syntax and the title hides with it.
+    canvas.mark(syntax_end, title);
+    for at in title..chars.len() {
+        canvas.faces[at].bits |= face.bits;
+        canvas.faces[at].color = face.color;
+    }
+    Some(title)
+}
+
+/// Footnotes (strata-editor's `[^id]` references and `[^id]: ` definitions): rendered, the id
+/// alone, bold, in the footnote colour; `[^` and `]` hide. A definition is a line that starts
+/// with one (from char 0, as `^\[\^([^\]]+)\]:\s*` there). Nothing inside code or a link.
+fn footnotes(chars: &[char], base: usize, canvas: &mut Canvas) {
+    let len = chars.len();
+    if !chars[base.min(len)..].windows(2).any(|pair| pair == ['[', '^']) {
+        return;
+    }
+    let mut at = base;
+    while at + 3 < len + 1 {
+        if !(chars[at] == '[' && chars.get(at + 1) == Some(&'^')) {
+            at += 1;
+            continue;
+        }
+        let id_from = at + 2;
+        let id_to = id_from + chars[id_from..].iter().take_while(|&&c| c != ']').count();
+        if id_to >= len || id_to == id_from {
+            at += 1;
+            continue;
+        }
+        let quiet = (at..=id_to).any(|i| {
+            canvas.cells[i] != Cell::Text || canvas.faces[i].has(Face::CODE | Face::MATH | Face::LINK)
+        });
+        if quiet {
+            at = id_to + 1;
+            continue;
+        }
+        canvas.mark(at, id_from);
+        canvas.add(id_from, id_to, Face::FOOTNOTE);
+        canvas.mark(id_to, id_to + 1);
+        at = id_to + 1;
+    }
+}
+
+/// `#tag`, strata-editor's `(?<![&\w])#([\w][\w/-]*)` (`\w` is ASCII there): the `#` and the
+/// name in the tag's colours. Nothing inside code, a link, math or a comment.
+fn tags(chars: &[char], base: usize, canvas: &mut Canvas) {
+    let len = chars.len();
+    if !chars[base.min(len)..].contains(&'#') {
+        return;
+    }
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut at = base;
+    while at < len {
+        let starts = chars[at] == '#'
+            && chars.get(at + 1).is_some_and(|&c| word(c))
+            && (at == 0 || !(word(chars[at - 1]) || chars[at - 1] == '&'));
+        if !starts {
+            at += 1;
+            continue;
+        }
+        let end = at + 1 + chars[at + 1..].iter().take_while(|&&c| word(c) || c == '/' || c == '-').count();
+        let quiet = (at..end).any(|i| {
+            canvas.cells[i] != Cell::Text
+                || canvas.faces[i].has(Face::CODE | Face::MATH | Face::LINK | Face::COMMENT)
+        });
+        if !quiet {
+            canvas.add(at, end, Face::TAG);
+        }
+        at = end;
+    }
+}
+
 /// `==text==`, with strata-editor's pattern `==((?:[^=]|=[^=])+)==`; code is not looked into.
 fn highlights(rest: &str, base: usize, canvas: &mut Canvas) {
     if !rest.contains("==") {
@@ -818,6 +1038,47 @@ mod tests {
     }
 
     const P: LineKind = LineKind::Paragraph;
+
+    /// P11: the three gaps P4 and P6 left (Appendix C, E3).
+    #[test]
+    fn tags_take_their_colours_where_strata_editor_finds_them() {
+        let line = "plan #project/raven-tui, not a&#x27; or word#tag, `#code` and [#link](https://a.b)";
+        assert!(face_of(line, P, "#project/raven-tui").has(Face::TAG));
+        assert!(!face_of(line, P, "x27").has(Face::TAG), "after & it is an entity");
+        assert!(!face_of(line, P, "tag,").has(Face::TAG), "after a word character it is not a tag");
+        assert!(!face_of(line, P, "code").has(Face::TAG), "nothing inside code");
+        assert!(!face_of(line, P, "link").has(Face::TAG), "nothing inside a link");
+        assert!(!face_of("# heading", LineKind::Heading(1), "heading").has(Face::TAG));
+        assert!(face_of("## heading #tagged", LineKind::Heading(2), "#tagged").has(Face::TAG));
+        assert_eq!(rendered("a #tag stays written", P), "a #tag stays written");
+    }
+
+    #[test]
+    fn footnotes_show_their_id_alone() {
+        assert_eq!(rendered("a claim[^1] and another[^note-2].", P), "a claim1 and anothernote-2.");
+        assert!(face_of("a claim[^1] here", P, "1").has(Face::FOOTNOTE));
+        assert_eq!(rendered("[^1]: the source", P), "1: the source");
+        assert!(face_of("[^1]: the source", P, "1").has(Face::FOOTNOTE));
+        assert!(!face_of("[^1]: the source", P, "source").has(Face::FOOTNOTE));
+        assert_eq!(rendered("`[^1]` stays code, [^] is nothing", P), "[^1] stays code, [^] is nothing");
+    }
+
+    #[test]
+    fn a_callouts_first_line_is_its_icon_and_title() {
+        let q = LineKind::Quote;
+        assert_eq!(rendered("> [!info]", q), "ⓘ Info");
+        assert_eq!(rendered("> [!WARNING]- careful now", q), "△ careful now");
+        assert_eq!(rendered("> [!tip] a **bold** tip", q), "☼ a bold tip");
+        assert_eq!(rendered("> [!custom] own words", q), "ⓘ own words");
+        let face = face_of("> [!danger] hot", q, "hot");
+        assert!(face.has(Face::CALLOUT));
+        assert_eq!(face.color, Some((0xd0, 0x88, 0x88)));
+        assert_eq!(face_of("> [!custom] own", q, "own").color, None);
+        // The body is a quote as before; a `[!x]` that is not at the start is text.
+        assert_eq!(rendered("> the body", q), "▎ the body");
+        assert_eq!(rendered("> see [!info] later", q), "▎ see [!info] later");
+        assert_eq!(rendered(">[!note]", q), "✎ Note");
+    }
 
     #[test]
     fn emphasis_hides_its_markers_and_styles_the_text() {

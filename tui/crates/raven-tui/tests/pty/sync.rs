@@ -194,7 +194,7 @@ fn a_rejected_token_is_fixed_in_settings_and_the_pill_follows() {
         .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm"))
         .collect();
     files.sort();
-    assert_eq!(files, ["api-token", "blobs", "twozero.db"]);
+    assert_eq!(files, ["api-token", "blobs", "lock", "twozero.db"]);
 
     // A note written now reaches the server, with the token on the request.
     session.send(keys::ESC);
@@ -338,6 +338,8 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
         "api-token",
         "blobs",
         "blobs-dev",
+        "lock",
+        "lock-dev",
         "settings-dev.json",
         "settings.json",
         "twozero-dev.db",

@@ -309,7 +309,7 @@ fn graph_frames_at_200x60() {
 }
 
 /// The process's CPU time so far, in seconds (`ps -o cputime`, hundredths).
-fn cpu_seconds(pid: u32) -> f64 {
+pub(crate) fn cpu_seconds(pid: u32) -> f64 {
     let out = std::process::Command::new("ps")
         .args(["-o", "cputime=", "-p", &pid.to_string()])
         .output()
