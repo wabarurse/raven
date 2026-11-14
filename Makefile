@@ -12,6 +12,8 @@
 #   make dev-down       # stop infra (keeps data)   / dev-reset wipes it
 #   make link-deps      # worktree: symlink node_modules from the main checkout
 #   make link-agents    # repair the AGENTS.md -> CLAUDE.md symlink
+#   make tui            # the terminal app (tui/) on the dev stack
+#   make install-tui    # release build of the terminal app -> ~/.local/bin/raven-tui (BINDIR=... elsewhere)
 #
 # LAN_IP is auto-detected (macOS en0) for the mobile app so a physical device
 # or simulator can reach the Go backend. Override: `make dev-mobile LAN_IP=1.2.3.4`.
@@ -33,7 +35,7 @@ LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2
 # (config.go yields to explicitly-exported vars — this guarantees isolation).
 DEV_BACKEND := env -u DATABASE_URL -u S3_ENDPOINT -u S3_PUBLIC_ENDPOINT -u S3_ACCESS_KEY -u S3_SECRET_KEY -u S3_BUCKET IS_DEV=true
 
-.PHONY: dev dev-infra dev-backend dev-desktop dev-desktop-server dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps tui
+.PHONY: dev dev-infra dev-backend dev-desktop dev-desktop-server dev-mobile dev-down dev-reset require-lan-ip link-agents link-deps tui install-tui
 
 require-lan-ip:
 	@test -n "$(LAN_IP)" || { echo "ERROR: could not auto-detect LAN IP. Re-run with LAN_IP=<your-ip>, e.g. make dev-mobile LAN_IP=192.168.1.42"; exit 1; }
@@ -78,6 +80,11 @@ dev: require-lan-ip dev-infra
 # and on the local API address, never production by accident. Pass flags with ARGS="…".
 tui:
 	IS_DEV=true cargo run --manifest-path tui/Cargo.toml -p raven-tui -- $(ARGS)
+
+# Release build of the terminal app, installed as one binary: ~/.local/bin/raven-tui by default,
+# BINDIR=… for another directory you can write (no root needed). Touches no data dir or setting.
+install-tui:
+	@BINDIR="$(BINDIR)" sh tui/scripts/install.sh
 
 dev-down:
 	$(COMPOSE) down

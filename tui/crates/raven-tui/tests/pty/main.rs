@@ -11,6 +11,7 @@ mod export_pdf;
 mod graph;
 mod hnotes;
 mod images;
+mod install;
 mod links_tables_folds;
 mod live_preview;
 mod panic;

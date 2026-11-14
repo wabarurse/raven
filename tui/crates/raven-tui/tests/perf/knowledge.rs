@@ -169,7 +169,7 @@ fn body_of(n: usize, random: &mut Random) -> String {
     text
 }
 
-fn generated_notes() -> Vec<Note> {
+pub(crate) fn generated_notes() -> Vec<Note> {
     let mut random = Random(20_261_113);
     (0..NOTES)
         .map(|n| Note {
