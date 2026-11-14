@@ -223,6 +223,7 @@ fn handwritten_previews_zoom_flip_and_record_opens() {
     session.send("++");
     session.wait_for_text("400%");
     session.send("kkkkkhhh");
+    session.wait_for_text("at 31% 19%");
     session.wait_for("the zoomed page", picture);
     shots.keep("hnote-B-zoom-400", &session);
     session.send("0l");

@@ -13,7 +13,8 @@
 //!
 //! To delete: this directory, `pub mod mockup` in `lib.rs`, the `mockup_pick` flag in `cli.rs`
 //! and its branch in `main.rs`, the `Lens` hook in `runtime.rs` (and `lens: None` in `main.rs`),
-//! the hook lines in `shell/layout.rs` and `screens/note.rs`, `tests/pty/mockup.rs`, and the
+//! the hook lines in `shell/layout.rs` and `screens/note.rs`, `tests/pty/mockup.rs`,
+//! `tui/scripts/mockup-shots.mjs`, and the
 //! `tui-mockups` targets in the Makefile and package.json.
 
 mod full;

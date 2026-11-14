@@ -531,7 +531,12 @@ fn viewer(st: &mut State, app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let hnote = &HNOTES[st.hnote];
     let page = hnote.pages[st.page];
-    let right = format!("page {}/{} · {}%", st.page + 1, hnote.pages.len(), st.zoom / 100);
+    let at = if st.zoom > ZOOM_ONE {
+        format!(" · at {}% {}%", st.centre.0 / 10, st.centre.1 / 10)
+    } else {
+        String::new()
+    };
+    let right = format!("page {}/{} · {}%{at}", st.page + 1, hnote.pages.len(), st.zoom / 100);
     header(app, frame.buffer_mut(), area, hnote.title, &right);
     let inner =
         Rect { x: area.x + 1, y: area.y + 1, width: area.width.saturating_sub(2), height: area.height - 2 };
