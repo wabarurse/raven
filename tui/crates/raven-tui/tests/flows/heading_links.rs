@@ -1,9 +1,9 @@
 //! `desktop/e2e/heading-links.spec.ts` (K1, K3): `[[Note#Heading]]` shows the note and its
 //! section, and following it opens the note with the caret on the heading, scrolled to it.
 //!
-//! The spec's last step follows a link in the split pane; tabs, the back button and the split
-//! are the workspace shell's (P5), so here every link is followed from the one note pane and
-//! the source note is opened again from the list in between.
+//! The links are followed from the one note pane and the source note is opened again from the
+//! list in between; the spec's last step — a link followed in the split pane opens there, the
+//! main tab stays — is `a_link_followed_in_the_split_pane_opens_there` (P11; P6 left it).
 
 use crossterm::event::{KeyCode, KeyModifiers};
 
@@ -113,4 +113,57 @@ fn a_link_to_a_missing_note_or_section_is_dimmed_and_says_why_it_leads_nowhere()
     harness.chord(KeyCode::Enter, KeyModifiers::ALT);
     assert_eq!(harness.app.note.as_ref().expect("open").title, "target");
     assert_eq!(harness.caret(), 0);
+}
+
+/// The spec's last step: note options → split right, the split's note picker → "Heading source
+/// split", then the link "Heading target › Plan" in the split pane. The main pane keeps its tab
+/// (still the active one), the split pane shows the target with the caret on `## **Plan**`.
+#[test]
+fn a_link_followed_in_the_split_pane_opens_there() {
+    let (source, target) = (source_body(), target_body());
+    let mut harness = Harness::with_notes(
+        160,
+        40,
+        &[("Heading source", &source), ("Heading target", &target), ("Heading source split", &source)],
+    );
+    harness.open("Heading source");
+    let source_id = open_id(&harness).to_owned();
+    harness.alt('m');
+    harness.choose("split right");
+    let bar = harness.app.layout().split_bar.expect("the split pane has a header");
+    harness.click(bar.x + 2, bar.y);
+    harness.choose("Heading source split");
+    assert_eq!(harness.split_note().as_deref(), Some("Heading source split"));
+
+    // The keyboard goes to the split pane with a press in it; the caret leaves the link's line
+    // so the link is rendered, then a press on it follows it.
+    harness.key(KeyCode::F(6));
+    assert!(harness.app.shell.in_split);
+    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
+    harness.key(KeyCode::Down);
+    harness.key(KeyCode::Down);
+    harness.key(KeyCode::Down);
+    harness.key(KeyCode::Down);
+    let other = harness.app.layout().note;
+    let screen = harness.screen();
+    let (x, y) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(y, line)| {
+            let at = line.find("Heading target › Plan")?;
+            let x = line[..at].chars().count() as u16;
+            (x >= other.x).then_some((x, y as u16))
+        })
+        .unwrap_or_else(|| panic!("the split pane shows the link: {screen}"));
+    harness.click(x + 2, y);
+
+    assert_eq!(harness.active_tab().as_deref(), Some("Heading source"), "the main tab stays selected");
+    assert_eq!(harness.split_note().as_deref(), Some("Heading target"), "the split shows the target");
+    assert!(harness.app.shell.in_split, "the keyboard stays in the split pane");
+    assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("Heading target"));
+    assert_eq!(harness.caret(), target.find("## **Plan**").expect("the heading"));
+    // The main pane still holds the source note.
+    let main = harness.app.shell.other.as_ref().expect("the main pane's note");
+    assert_eq!(main.id, source_id);
 }

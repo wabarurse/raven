@@ -502,7 +502,18 @@ pub fn index_changed(app: &mut App) {
 pub fn follow(app: &mut App, follow: Follow) -> Vec<Command> {
     match follow {
         Follow::Note { id, offset } => {
-            let commands = app.open_note(&id);
+            // A link followed in the split pane opens its note there, and the main pane keeps
+            // its tab (`heading-links.spec.ts`, last step: the split's `<select>` shows the
+            // target, the main tab stays selected). The main pane's own note opens in the main
+            // pane, as the split never shows it.
+            let in_split = app.shell.in_split && app.shell.workspace.active.as_deref() != Some(id.as_str());
+            let commands = if in_split {
+                let mut commands = crate::shell::set_split(app, Some(id.clone()), None);
+                commands.extend(crate::shell::focus_pane(app, true));
+                commands
+            } else {
+                app.open_note(&id)
+            };
             if let Some(open) = app.note.as_mut().filter(|open| open.id == id)
                 && let Some(offset) = offset
             {
