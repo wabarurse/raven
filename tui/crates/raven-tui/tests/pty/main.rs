@@ -9,6 +9,7 @@ mod clipboard;
 mod connect;
 mod export_pdf;
 mod graph;
+mod hnote_preview;
 mod hnotes;
 mod images;
 mod install;
