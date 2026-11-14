@@ -352,6 +352,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let mut pending = app.init();
     pending.extend(app.start_sync(setup));
     let mut attached = true;
+    let mut shown_title: Option<String> = None;
     'run: loop {
         for command in pending.drain(..) {
             match command {
@@ -468,6 +469,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             }
             if app.loaded {
                 stats.first_listed_frame_ms.get_or_insert(since_launch);
+            }
+            // S10: the title follows the active tab; written only when it changes.
+            let title = app.window_title();
+            if shown_title.as_deref() != Some(title.as_str()) {
+                let mut out = io::stdout();
+                let _ = out.write_all(terminal::title_sequence(&title).as_bytes()).and_then(|()| out.flush());
+                shown_title = Some(title);
             }
         }
 

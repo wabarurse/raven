@@ -243,6 +243,14 @@ impl App {
         self.needs_draw = false;
     }
 
+    /// The terminal's title (S10): the active tab's name, then the app's.
+    pub fn window_title(&self) -> String {
+        match self.shell.workspace.active.as_deref() {
+            Some(id) => format!("{} — raven", shell::tab_title(self, id)),
+            None => "raven".to_owned(),
+        }
+    }
+
     /// Whether anything changed since the last frame. Nothing is drawn while this is false.
     pub fn needs_draw(&self) -> bool {
         self.needs_draw

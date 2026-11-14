@@ -44,6 +44,9 @@ pub fn enter(enhanced_keys: bool) -> io::Result<Guard> {
     ACTIVE.store(true, Ordering::SeqCst);
     let guard = Guard(());
     let mut out = io::stdout();
+    // `CSI 22 ; 0 t` keeps the terminal's own title on its title stack (xterm's XTWINOPS; a
+    // terminal without it ignores it), so the title S10 sets can be taken back on exit.
+    out.write_all(PUSH_TITLE.as_bytes())?;
     queue!(out, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
     if enhanced_keys {
         // Lets Ctrl-Shift-Z, Ctrl-I and Ctrl-Enter arrive as themselves (see `keymap`).
@@ -71,7 +74,18 @@ pub fn restore() {
         LeaveAlternateScreen,
         cursor::Show
     );
+    let _ = out.write_all(POP_TITLE.as_bytes()).and_then(|()| out.flush());
     let _ = disable_raw_mode();
+}
+
+const PUSH_TITLE: &str = "\x1b[22;0t";
+const POP_TITLE: &str = "\x1b[23;0t";
+
+/// S10: the terminal's title, set with OSC 2 — the desktop's window shows the app and its note
+/// there. Control characters are left out so a title cannot end the sequence early.
+pub fn title_sequence(title: &str) -> String {
+    let clean: String = title.chars().filter(|c| !c.is_control()).collect();
+    format!("\x1b]2;{clean}\x07")
 }
 
 /// A panic anywhere restores the terminal before the message is printed, so the message lands
@@ -112,6 +126,12 @@ mod tests {
         assert!(speaks_kitty_keys(env(&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "WezTerm")])));
         assert!(!speaks_kitty_keys(env(&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal")])));
         assert!(!speaks_kitty_keys(env(&[])));
+    }
+
+    #[test]
+    fn a_title_cannot_end_its_own_sequence() {
+        assert_eq!(title_sequence("plan — raven"), "\x1b]2;plan — raven\x07");
+        assert_eq!(title_sequence("evil\x07\x1b]2;x"), "\x1b]2;evil]2;x\x07");
     }
 
     #[test]
