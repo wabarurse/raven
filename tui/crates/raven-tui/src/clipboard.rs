@@ -33,6 +33,34 @@ pub fn osc52(text: &str) -> String {
     format!("\x1b]52;c;{}\x07", base64::engine::general_purpose::STANDARD.encode(text))
 }
 
+/// What says why Ctrl-V brought nothing over SSH before this run copied anything.
+pub const OSC52_PASTE_HINT: &str = "nothing copied here yet: paste with your terminal's own paste key";
+
+/// The clipboard over SSH (OSC 52), which a terminal never hands back: copies go out as the
+/// escape sequence, and the text this run copied last is kept, so Ctrl-V pastes it back. Text
+/// copied anywhere else arrives through the terminal's own paste (bracketed paste).
+#[derive(Debug, Default)]
+pub struct Osc52 {
+    last: Option<String>,
+}
+
+impl Osc52 {
+    /// What to write to the terminal for a copy.
+    pub fn copy(&mut self, text: String) -> String {
+        let escape = osc52(&text);
+        self.last = Some(text);
+        escape
+    }
+
+    /// The answer to Ctrl-V: the last copy, or a hint when there is none.
+    pub fn read(&self) -> Event {
+        match &self.last {
+            Some(text) => Event::Clipboard(Some(text.clone())),
+            None => Event::Notice(OSC52_PASTE_HINT.to_owned()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Copy(String),
@@ -81,6 +109,13 @@ mod tests {
     fn osc_52_carries_the_text_as_base64() {
         assert_eq!(osc52("hi there"), "\x1b]52;c;aGkgdGhlcmU=\x07");
         assert_eq!(osc52("日本"), "\x1b]52;c;5pel5pys\x07");
+        // P11: Ctrl-V over SSH pastes what this run copied last, and says what to do before.
+        let mut clipboard = Osc52::default();
+        assert!(matches!(clipboard.read(), Event::Notice(text) if text == OSC52_PASTE_HINT));
+        assert_eq!(clipboard.copy("hi there".to_owned()), "\x1b]52;c;aGkgdGhlcmU=\x07");
+        assert!(matches!(clipboard.read(), Event::Clipboard(Some(text)) if text == "hi there"));
+        clipboard.copy("second".to_owned());
+        assert!(matches!(clipboard.read(), Event::Clipboard(Some(text)) if text == "second"));
     }
 
     #[test]

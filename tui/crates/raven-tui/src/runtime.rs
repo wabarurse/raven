@@ -238,6 +238,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let (events_tx, events) = unbounded::<Event>();
     let (store_tx, store_rx) = unbounded::<StoreRequest>();
     let (clipboard_tx, clipboard_rx) = unbounded::<clipboard::Request>();
+    let mut osc52 = clipboard::Osc52::default();
     let (sync_tx, sync_rx) = unbounded::<SyncRequest>();
     let store = store_worker::spawn(config.data.db_path(), store_rx, events_tx.clone());
     let sync = sync_worker::spawn(
@@ -374,12 +375,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     // Written here, between frames, so it cannot land inside one.
                     clipboard::Mode::Osc52 => {
                         let mut out = io::stdout();
-                        let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+                        let _ = out.write_all(osc52.copy(text).as_bytes()).and_then(|()| out.flush());
                     }
                 },
                 Command::ReadClipboard => match config.clipboard {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Read)),
-                    clipboard::Mode::Osc52 => {}
+                    // A terminal does not hand its clipboard back: the last copy of this run.
+                    clipboard::Mode::Osc52 => drop(events_tx.send(osc52.read())),
                 },
                 Command::SaveSetting { key, value } => {
                     if settings.set(key, value)
