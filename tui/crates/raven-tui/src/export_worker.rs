@@ -175,10 +175,17 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> std::io::Result<Self> {
+        // The clock alone named two prints of one process the same when they started in the
+        // same microsecond (macOS's clock steps by 1 µs): the first to finish removed the
+        // directory under the other's printer. A counter makes every name of a process its own,
+        // and `create_dir` (not `create_dir_all`) refuses a directory that is already there.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_nanos());
-        let dir = std::env::temp_dir().join(format!("raven-tui-print-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
+        let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("raven-tui-print-{}-{nanos}-{count}", std::process::id()));
+        std::fs::create_dir(&dir)?;
         Ok(Self(dir))
     }
 }
@@ -298,6 +305,25 @@ pub fn spawn(printer: Printer, events: Sender<Event>) -> Sender<ExportRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The export_pdf_newlines flake (seen by P9 and P10): two prints at once shared one scratch
+    /// directory, and the first to end removed the other's input page before it was printed.
+    #[test]
+    fn prints_started_together_never_share_a_scratch_dir() {
+        let scratches: Vec<Scratch> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..16).map(|_| scope.spawn(|| Scratch::new().expect("made"))).collect();
+            handles.into_iter().map(|handle| handle.join().expect("joined")).collect()
+        });
+        let mut names: Vec<&PathBuf> = scratches.iter().map(|scratch| &scratch.0).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 16, "every print has its own directory");
+        let kept = scratches[1].0.clone();
+        std::fs::write(kept.join("print-input.html"), "<p>kept</p>").expect("written");
+        let mut scratches = scratches;
+        drop(scratches.remove(0));
+        assert!(kept.join("print-input.html").is_file(), "ending one print leaves the others' pages");
+    }
 
     fn printer(dir: &Path) -> Printer {
         Printer {
@@ -420,10 +446,15 @@ mod tests {
             export(&printer, request("~/page.pdf", false)),
             ExportEvent::Html { path: page.clone(), opened: true }
         );
+        // The opener is spawned, not waited for: read its file once its line is whole.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !opened.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(std::fs::read_to_string(&opened).expect("reads").trim(), page.to_string_lossy());
+        let text = loop {
+            match std::fs::read_to_string(&opened) {
+                Ok(text) if text.ends_with('\n') => break text,
+                _ if Instant::now() > deadline => panic!("the opener never wrote its line"),
+                _ => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        assert_eq!(text.trim(), page.to_string_lossy());
     }
 }
