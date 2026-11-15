@@ -22,7 +22,8 @@ fn entry(rope: &Rope, at: usize, now: &str, then: &str) -> Entry {
     let doc = Doc::new(rope);
     let p = doc.pos(at);
     let lines = |s: &str| s.matches('\n').count();
-    let whole = p.col == 0 && (now.is_empty() || now.ends_with('\n')) && (then.is_empty() || then.ends_with('\n'));
+    let whole =
+        p.col == 0 && (now.is_empty() || now.ends_with('\n')) && (then.is_empty() || then.ends_with('\n'));
     if whole {
         Entry { top: p.line, oldsize: lines(now), newsize: lines(then) }
     } else {

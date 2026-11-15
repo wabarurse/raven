@@ -9,7 +9,7 @@ use super::doc::{Doc, Pos};
 use super::ex::ExCommand;
 use super::key::Key;
 use super::motion::{self, MotionKind};
-use super::parse::{self, Action, AppKey, Cmd, Motion, Object, Op, Parse, Scroll, Target, VisualMode};
+use super::parse::{self, Action, AppKey, Cmd, Motion, Object, Parse, Scroll, Target, VisualMode};
 use super::registers::{Clipboard, MemoryClipboard, Register, Registers};
 use super::search;
 use super::textobj::{self, Selected, VisualIn};
@@ -120,8 +120,6 @@ pub(super) struct CmdLine {
     pub text: String,
     /// An operator or motion waiting for the search pattern.
     pub prefix: Option<Cmd>,
-    /// Opened from Visual mode: `'<,'>` was put in front.
-    pub from_visual: bool,
     /// Ctrl-R was typed: the next key names a register.
     pub ctrl_r: bool,
     /// Where `↑` / `↓` are in the history.
@@ -269,11 +267,16 @@ impl Vim {
 
     fn operator_pending(&self) -> bool {
         let mut i = 0;
-        while i < self.pending.len() && matches!(self.pending[i], Key::Char(c) if c.is_ascii_digit() || c == '"') {
+        while i < self.pending.len()
+            && matches!(self.pending[i], Key::Char(c) if c.is_ascii_digit() || c == '"')
+        {
             i += if self.pending[i] == Key::Char('"') { 2 } else { 1 };
         }
         matches!(self.pending.get(i), Some(Key::Char('d' | 'c' | 'y' | '>' | '<')))
-            || matches!((self.pending.get(i), self.pending.get(i + 1)), (Some(Key::Char('g')), Some(Key::Char('u' | 'U' | '~'))))
+            || matches!(
+                (self.pending.get(i), self.pending.get(i + 1)),
+                (Some(Key::Char('g')), Some(Key::Char('u' | 'U' | '~')))
+            )
     }
 
     /// The keys of a command still being typed (vim's 'showcmd').
@@ -358,7 +361,11 @@ impl Vim {
                 }
                 self.pending.push(key);
                 let visual = matches!(self.state, State::Visual(_));
-                let parsed = if visual { parse::parse_visual(&self.pending) } else { parse::parse_normal(&self.pending) };
+                let parsed = if visual {
+                    parse::parse_visual(&self.pending)
+                } else {
+                    parse::parse_normal(&self.pending)
+                };
                 match parsed {
                     Parse::More => {}
                     Parse::Invalid => {
@@ -573,7 +580,9 @@ impl Vim {
                 };
                 Some(if name == '<' { a } else { b })
             }
-            c if c.is_ascii_uppercase() => self.marks.get(&c.to_ascii_lowercase()).copied().or_else(|| self.marks.get(&c).copied()),
+            c if c.is_ascii_uppercase() => {
+                self.marks.get(&c.to_ascii_lowercase()).copied().or_else(|| self.marks.get(&c).copied())
+            }
             c => self.marks.get(&c).copied(),
         }?;
         Some(Pos::new(p.line.min(doc.last_line()), p.col))
@@ -696,7 +705,7 @@ impl Vim {
             }
             Action::ReplaceMode => {
                 self.start_dot(&cmd);
-                self.begin_replace(buf, cmd.count.unwrap_or(1));
+                self.begin_replace(cmd.count.unwrap_or(1));
             }
             Action::DeleteChar
             | Action::DeleteCharBack
@@ -765,7 +774,11 @@ impl Vim {
         }
         let visual = match self.state {
             State::Visual(mode) => {
-                let (a, b) = if self.anchor <= self.cursor { (self.anchor, self.cursor) } else { (self.cursor, self.anchor) };
+                let (a, b) = if self.anchor <= self.cursor {
+                    (self.anchor, self.cursor)
+                } else {
+                    (self.cursor, self.anchor)
+                };
                 let lines = b.line - a.line + 1;
                 let cols = match mode {
                     VisualMode::Block => a.col.max(b.col) - a.col.min(b.col) + 1,
@@ -911,7 +924,8 @@ impl Vim {
             let Some(step) = step else { break };
             done += 1;
             self.set_pcmark();
-            self.cursor = super::undo::cursor_after(buf.rope(), &step, undo, before, self.options.startofline);
+            self.cursor =
+                super::undo::cursor_after(buf.rope(), &step, undo, before, self.options.startofline);
             self.marks.insert('\'', before);
         }
         self.step_open = false;
@@ -928,20 +942,37 @@ impl Vim {
 
     /// Where a motion goes, or `None` when it fails. `op`: an operator is pending (changes how
     /// `w`, `l`, `j` … end).
-    pub(super) fn eval_motion(&mut self, doc: &Doc, m: &Motion, count: Option<usize>, op: bool) -> Option<MotionResult> {
+    pub(super) fn eval_motion(
+        &mut self,
+        doc: &Doc,
+        m: &Motion,
+        count: Option<usize>,
+        op: bool,
+    ) -> Option<MotionResult> {
         self.eval_motion_in(doc, m, count, op, false)
     }
 
-    pub(super) fn eval_motion_in(&mut self, doc: &Doc, m: &Motion, count: Option<usize>, op: bool, visual: bool) -> Option<MotionResult> {
+    pub(super) fn eval_motion_in(
+        &mut self,
+        doc: &Doc,
+        m: &Motion,
+        count: Option<usize>,
+        op: bool,
+        visual: bool,
+    ) -> Option<MotionResult> {
         let n = count.unwrap_or(1).max(1);
         let cur = self.cursor;
         let last = doc.last_line();
         let past_line = visual;
-        let r = |pos: Pos, kind: MotionKind| Some(MotionResult { pos, kind, curswant: Curswant::Col, no_adjust: false });
+        let r = |pos: Pos, kind: MotionKind| {
+            Some(MotionResult { pos, kind, curswant: Curswant::Col, no_adjust: false })
+        };
         match m {
             Motion::Left => {
                 if cur.col == 0 {
-                    if op { return r(cur, MotionKind::Exclusive) }
+                    if op {
+                        return r(cur, MotionKind::Exclusive);
+                    }
                     return None;
                 }
                 r(Pos::new(cur.line, cur.col.saturating_sub(n)), MotionKind::Exclusive)
@@ -951,7 +982,12 @@ impl Vim {
                 let max = if op || past_line { len } else { len.saturating_sub(1) };
                 if cur.col >= max {
                     if op && len > 0 {
-                        return Some(MotionResult { pos: Pos::new(cur.line, len - 1), kind: MotionKind::Inclusive, curswant: Curswant::Col, no_adjust: false });
+                        return Some(MotionResult {
+                            pos: Pos::new(cur.line, len - 1),
+                            kind: MotionKind::Inclusive,
+                            curswant: Curswant::Col,
+                            no_adjust: false,
+                        });
                     }
                     if op {
                         return r(cur, MotionKind::Exclusive);
@@ -961,7 +997,12 @@ impl Vim {
                 let target = (cur.col + n).min(max);
                 if op && cur.col + n > len {
                     // `5x` near the end: as far as there is, last char included.
-                    return Some(MotionResult { pos: Pos::new(cur.line, len - 1), kind: MotionKind::Inclusive, curswant: Curswant::Col, no_adjust: false });
+                    return Some(MotionResult {
+                        pos: Pos::new(cur.line, len - 1),
+                        kind: MotionKind::Inclusive,
+                        curswant: Curswant::Col,
+                        no_adjust: false,
+                    });
                 }
                 r(Pos::new(cur.line, target), MotionKind::Exclusive)
             }
@@ -1006,14 +1047,24 @@ impl Vim {
                     return None;
                 }
                 let line = cur.line.saturating_sub(n);
-                Some(MotionResult { pos: Pos::new(line, 0), kind: MotionKind::Linewise, curswant: Curswant::Keep, no_adjust: false })
+                Some(MotionResult {
+                    pos: Pos::new(line, 0),
+                    kind: MotionKind::Linewise,
+                    curswant: Curswant::Keep,
+                    no_adjust: false,
+                })
             }
             Motion::Down | Motion::DisplayDown => {
                 if cur.line >= last {
                     return None;
                 }
                 let line = (cur.line + n).min(last);
-                Some(MotionResult { pos: Pos::new(line, 0), kind: MotionKind::Linewise, curswant: Curswant::Keep, no_adjust: false })
+                Some(MotionResult {
+                    pos: Pos::new(line, 0),
+                    kind: MotionKind::Linewise,
+                    curswant: Curswant::Keep,
+                    no_adjust: false,
+                })
             }
             Motion::DownFirst | Motion::LineFirst | Motion::UpFirst => {
                 let line = match m {
@@ -1093,7 +1144,9 @@ impl Vim {
                 r(p, MotionKind::Inclusive)
             }
             Motion::LineStart => r(Pos::new(cur.line, 0), MotionKind::Exclusive),
-            Motion::FirstNonBlank => r(Pos::new(cur.line, doc.first_non_blank(cur.line)), MotionKind::Exclusive),
+            Motion::FirstNonBlank => {
+                r(Pos::new(cur.line, doc.first_non_blank(cur.line)), MotionKind::Exclusive)
+            }
             Motion::LineEnd => {
                 let line = cur.line + n - 1;
                 if line > last {
@@ -1101,7 +1154,12 @@ impl Vim {
                 }
                 let len = doc.len(line);
                 let col = if past_line { len } else { len.saturating_sub(1) };
-                Some(MotionResult { pos: Pos::new(line, col), kind: MotionKind::Inclusive, curswant: Curswant::End, no_adjust: false })
+                Some(MotionResult {
+                    pos: Pos::new(line, col),
+                    kind: MotionKind::Inclusive,
+                    curswant: Curswant::End,
+                    no_adjust: false,
+                })
             }
             Motion::LastNonBlank => {
                 let line = cur.line + n - 1;
@@ -1121,12 +1179,26 @@ impl Vim {
                     None if *first => 0,
                     None => last,
                 };
-                let col = if self.options.startofline { doc.first_non_blank(line) } else { self.curswant.min(doc.max_col(line)) };
-                Some(MotionResult { pos: Pos::new(line, col), kind: MotionKind::Linewise, curswant: if self.options.startofline { Curswant::Col } else { Curswant::Keep }, no_adjust: false })
+                let col = if self.options.startofline {
+                    doc.first_non_blank(line)
+                } else {
+                    self.curswant.min(doc.max_col(line))
+                };
+                Some(MotionResult {
+                    pos: Pos::new(line, col),
+                    kind: MotionKind::Linewise,
+                    curswant: if self.options.startofline { Curswant::Col } else { Curswant::Keep },
+                    no_adjust: false,
+                })
             }
             Motion::Column => {
                 let col = (n - 1).min(doc.max_col(cur.line));
-                Some(MotionResult { pos: Pos::new(cur.line, col), kind: MotionKind::Exclusive, curswant: Curswant::Set(n - 1), no_adjust: false })
+                Some(MotionResult {
+                    pos: Pos::new(cur.line, col),
+                    kind: MotionKind::Exclusive,
+                    curswant: Curswant::Set(n - 1),
+                    no_adjust: false,
+                })
             }
             Motion::Find { c, forward, till } => {
                 self.last_find = Some((*c, *forward, *till));
@@ -1198,7 +1270,10 @@ impl Vim {
             }
             Motion::Star { forward, whole } => {
                 let (word, start) = word_under(doc, cur)?;
-                let escaped: String = word.chars().map(|c| if "\\/.*$^~[]".contains(c) { format!("\\{c}") } else { c.to_string() }).collect();
+                let escaped: String = word
+                    .chars()
+                    .map(|c| if "\\/.*$^~[]".contains(c) { format!("\\{c}") } else { c.to_string() })
+                    .collect();
                 let keyword = word.chars().all(super::doc::is_word_char);
                 let pattern = if *whole && keyword { format!("\\<{escaped}\\>") } else { escaped };
                 self.regs.search = Some(pattern.clone());
@@ -1221,8 +1296,17 @@ impl Vim {
         }
     }
 
-    pub(super) fn search_from(&mut self, doc: &Doc, pattern: &str, from: Pos, forward: bool, count: usize, smart: bool) -> Option<Pos> {
-        let Some(pat) = search::compile(pattern, self.options.ignorecase, self.options.smartcase, smart) else {
+    pub(super) fn search_from(
+        &mut self,
+        doc: &Doc,
+        pattern: &str,
+        from: Pos,
+        forward: bool,
+        count: usize,
+        smart: bool,
+    ) -> Option<Pos> {
+        let Some(pat) = search::compile(pattern, self.options.ignorecase, self.options.smartcase, smart)
+        else {
             self.message(format!("E486: Pattern not found: {pattern}"));
             return None;
         };
@@ -1249,7 +1333,10 @@ impl Vim {
             Curswant::Col => {}
             Curswant::Set(c) => self.curswant = c,
         }
-        if r.kind == MotionKind::Linewise && r.curswant == Curswant::Col && matches!(m, Motion::Up | Motion::Down) {
+        if r.kind == MotionKind::Linewise
+            && r.curswant == Curswant::Col
+            && matches!(m, Motion::Up | Motion::Down)
+        {
             pos.col = coladvance(doc, pos.line, self.curswant, false);
         }
         self.cursor = pos;
@@ -1281,7 +1368,8 @@ impl Vim {
 
     pub(super) fn leave_visual(&mut self, buf: &dyn Buffer) {
         if let State::Visual(mode) = self.state {
-            self.last_visual = Some(LastVisual { anchor: self.anchor, cursor: self.cursor, mode, curswant: self.curswant });
+            self.last_visual =
+                Some(LastVisual { anchor: self.anchor, cursor: self.cursor, mode, curswant: self.curswant });
         }
         self.state = State::Normal;
         let doc = Doc::new(buf.rope());
@@ -1294,7 +1382,8 @@ impl Vim {
             return;
         };
         if let State::Visual(mode) = self.state {
-            self.last_visual = Some(LastVisual { anchor: self.anchor, cursor: self.cursor, mode, curswant: self.curswant });
+            self.last_visual =
+                Some(LastVisual { anchor: self.anchor, cursor: self.cursor, mode, curswant: self.curswant });
         }
         let doc = Doc::new(buf.rope());
         let clamp = |p: Pos| {
@@ -1331,7 +1420,11 @@ impl Vim {
         }
         pos.col = pos.col.min(doc.len(pos.line));
         // A cursor past the end only when the line has chars and selection may include its end.
-        if pos.col == doc.len(pos.line) && pos.col > 0 && !matches!(r.curswant, Curswant::End | Curswant::Keep) && !matches!(m, Motion::Right | Motion::RightWrap | Motion::LeftWrap) {
+        if pos.col == doc.len(pos.line)
+            && pos.col > 0
+            && !matches!(r.curswant, Curswant::End | Curswant::Keep)
+            && !matches!(m, Motion::Right | Motion::RightWrap | Motion::LeftWrap)
+        {
             pos.col -= 1;
         }
         self.cursor = pos;
@@ -1364,7 +1457,14 @@ impl Vim {
         }
     }
 
-    pub(super) fn object(&mut self, doc: &Doc, object: Object, include: bool, count: usize, visual: Option<VisualIn>) -> Option<Selected> {
+    pub(super) fn object(
+        &mut self,
+        doc: &Doc,
+        object: Object,
+        include: bool,
+        count: usize,
+        visual: Option<VisualIn>,
+    ) -> Option<Selected> {
         let cur = self.cursor;
         match object {
             Object::Word(big) => textobj::current_word(doc, cur, visual, count, include, big),
@@ -1428,7 +1528,7 @@ impl Vim {
                     self.fail();
                     return;
                 }
-                self.top = (self.top + half).min(last.saturating_sub(h - 1).max(0));
+                self.top = (self.top + half).min(last.saturating_sub(h - 1));
                 move_line(self, line + half);
             }
             Scroll::HalfUp => {
@@ -1559,13 +1659,6 @@ fn word_under(doc: &Doc, cur: Pos) -> Option<(String, Pos)> {
     Some((chars[start..end].iter().collect(), Pos::new(cur.line, start)))
 }
 
-pub(super) fn op_of(target: &Target) -> Option<&Motion> {
-    match target {
-        Target::Motion(m) => Some(m),
-        _ => None,
-    }
-}
-
 pub(super) fn is_reg_one_motion(m: &Motion) -> bool {
     matches!(
         m,
@@ -1579,4 +1672,3 @@ pub(super) fn is_reg_one_motion(m: &Motion) -> bool {
             | Motion::Mark { exact: true, .. }
     )
 }
-

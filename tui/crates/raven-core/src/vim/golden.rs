@@ -10,12 +10,14 @@ use super::*;
 const REGISTERS: &str = "\"0123456789abcdefghijklmnopqrstuvwxyz-/";
 
 fn cases() -> Vec<Value> {
-    let v: Value = serde_json::from_str(include_str!("../../../../golden/cases/vim.json")).expect("cases parse");
+    let v: Value =
+        serde_json::from_str(include_str!("../../../../golden/cases/vim.json")).expect("cases parse");
     v["cases"].as_array().expect("cases").clone()
 }
 
 fn expected() -> Vec<Value> {
-    let v: Value = serde_json::from_str(include_str!("../../../../golden/expected/vim.json")).expect("expected parses");
+    let v: Value =
+        serde_json::from_str(include_str!("../../../../golden/expected/vim.json")).expect("expected parses");
     v["cases"].as_array().expect("cases").clone()
 }
 
@@ -52,13 +54,18 @@ pub(super) fn run_case(text: &str, keys: &str) -> (String, Map<String, Value>) {
 fn engine_matches_real_vim() {
     let cases = cases();
     let expected = expected();
-    assert_eq!(cases.len(), expected.len(), "golden/expected/vim.json is stale: run `node tui/golden/run.mjs --write`");
+    assert_eq!(
+        cases.len(),
+        expected.len(),
+        "golden/expected/vim.json is stale: run `node tui/golden/run.mjs --write`"
+    );
     assert!(cases.len() >= 300, "the golden needs at least 300 cases, has {}", cases.len());
     let mut failures = Vec::new();
     for (case, want) in cases.iter().zip(&expected) {
         let name = case["name"].as_str().expect("name");
         assert_eq!(want["name"].as_str(), Some(name), "expected/vim.json is out of order");
-        let (text, regs) = run_case(case["text"].as_str().expect("text"), case["keys"].as_str().expect("keys"));
+        let (text, regs) =
+            run_case(case["text"].as_str().expect("text"), case["keys"].as_str().expect("keys"));
         let got = json!({ "text": text, "regs": regs });
         let want = if case.get("differs").is_some() {
             let ours = &case["ours"];
@@ -71,10 +78,19 @@ fn engine_matches_real_vim() {
             json!({ "text": want["text"], "regs": want["regs"] })
         };
         if got != want {
-            failures.push(format!("{name} [{}]\n   got: {got}\n  want: {want}", case["keys"].as_str().unwrap_or("")));
+            failures.push(format!(
+                "{name} [{}]\n   got: {got}\n  want: {want}",
+                case["keys"].as_str().unwrap_or("")
+            ));
         }
     }
-    assert!(failures.is_empty(), "{} of {} cases differ from vim:\n{}", failures.len(), cases.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} of {} cases differ from vim:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -82,7 +98,11 @@ fn every_difference_is_listed() {
     for case in cases() {
         if let Some(reason) = case.get("differs") {
             let key = reason.as_str().expect("reason");
-            assert!(DIFFERENCES.iter().any(|(k, _)| *k == key), "case {} differs for {key:?}, which DIFFERENCES does not list", case["name"]);
+            assert!(
+                DIFFERENCES.iter().any(|(k, _)| *k == key),
+                "case {} differs for {key:?}, which DIFFERENCES does not list",
+                case["name"]
+            );
         }
     }
 }

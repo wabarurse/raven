@@ -114,9 +114,42 @@ pub fn parse(line: &str) -> Result<ExCommand, ParseError> {
 /// Words starting with `s` that are commands of their own rather than `:s` plus flags.
 fn is_s_word(word: &str) -> bool {
     const WORDS: &[&str] = &[
-        "set", "setlocal", "setglobal", "se", "share", "settings", "sync", "suspend", "sus", "substitute", "su", "sub",
-        "subs", "subst", "substi", "substit", "substitu", "substitut", "sort", "sor", "split", "sp", "source", "so",
-        "silent", "sil", "stop", "st", "sleep", "sl", "startinsert", "star", "smagic", "snomagic", "sm", "sno",
+        "set",
+        "setlocal",
+        "setglobal",
+        "se",
+        "share",
+        "settings",
+        "sync",
+        "suspend",
+        "sus",
+        "substitute",
+        "su",
+        "sub",
+        "subs",
+        "subst",
+        "substi",
+        "substit",
+        "substitu",
+        "substitut",
+        "sort",
+        "sor",
+        "split",
+        "sp",
+        "source",
+        "so",
+        "silent",
+        "sil",
+        "stop",
+        "st",
+        "sleep",
+        "sl",
+        "startinsert",
+        "star",
+        "smagic",
+        "snomagic",
+        "sm",
+        "sno",
     ];
     WORDS.contains(&word) || (word.len() > 1 && !word.chars().skip(1).all(|c| "cegiInp#lr&".contains(c)))
 }
@@ -250,7 +283,7 @@ pub fn parse_substitute(args: &str) -> Substitute {
         && d != '&'
     {
         i = 1;
-        let mut part = |i: &mut usize| -> (String, bool) {
+        let part = |i: &mut usize| -> (String, bool) {
             let mut s = String::new();
             while let Some(&c) = chars.get(*i) {
                 if c == d {
@@ -326,7 +359,11 @@ mod tests {
         let c = parse("/foo/,$-1y").expect("parses");
         assert_eq!(
             c.range,
-            Range::Two(addr(Base::Search { pattern: "foo".into(), forward: true }, 0), addr(Base::Last, -1), false)
+            Range::Two(
+                addr(Base::Search { pattern: "foo".into(), forward: true }, 0),
+                addr(Base::Last, -1),
+                false
+            )
         );
         let c = parse("set nu").expect("parses");
         assert_eq!((c.name.as_str(), c.args.as_str()), ("set", "nu"));

@@ -101,6 +101,7 @@ impl Registers {
         }
     }
 
+    #[cfg(test)]
     pub fn clipboard_mut(&mut self) -> &mut dyn Clipboard {
         self.clipboard.as_mut()
     }

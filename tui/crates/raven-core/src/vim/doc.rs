@@ -87,11 +87,6 @@ impl<'a> Doc<'a> {
         Pos::new(line, offset - self.line_start(line))
     }
 
-    /// The offset just past the line's break (or the end of the text on the last line).
-    pub fn line_end_with_break(&self, line: usize) -> usize {
-        if line + 1 < self.lines() { self.line_start(line + 1) } else { self.rope.len_chars() }
-    }
-
     pub fn text(&self, from: usize, to: usize) -> String {
         self.rope.slice(from..to).to_string()
     }
@@ -164,7 +159,10 @@ impl<'a> Doc<'a> {
 
 /// Vim's default `iskeyword` (`@,48-57,_,192-255`).
 pub fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || (('\u{c0}'..='\u{ff}').contains(&c)) || (c as u32 >= 0x100 && char_class(c) >= 2)
+    c.is_ascii_alphanumeric()
+        || c == '_'
+        || (('\u{c0}'..='\u{ff}').contains(&c))
+        || (c as u32 >= 0x100 && char_class(c) >= 2)
 }
 
 pub fn is_blank(c: char) -> bool {

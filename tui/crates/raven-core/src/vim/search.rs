@@ -2,8 +2,8 @@
 //! `\<…\>`, `\s` …, `\v` and `\V` switch modes, `\c` / `\C` force the case) and run on Rust's
 //! `regex` after [`translate`]. Case follows 'ignorecase' + 'smartcase'.
 
-use regex::{Regex, RegexBuilder};
 use super::doc::{Doc, Pos};
+use regex::{Regex, RegexBuilder};
 
 /// A pattern ready to run.
 #[derive(Clone, Debug)]
@@ -14,8 +14,8 @@ pub struct Pattern {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Magic {
     Very,
-    Magic,
-    NoMagic,
+    Normal,
+    No,
 }
 
 /// Turns a vim pattern into Rust regex syntax. Returns the translated pattern and the case
@@ -24,21 +24,21 @@ pub fn translate(pattern: &str) -> (String, Option<bool>) {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut case = None;
-    let mut magic = Magic::Magic;
+    let mut magic = Magic::Normal;
     let mut i = 0;
     let n = chars.len();
     // Whether `c` (escaped or not, per the mode) is a special atom.
     let special = |c: char, escaped: bool, magic: Magic| -> bool {
         match magic {
             Magic::Very => !escaped && "()|+?={}@<>".contains(c) || (!escaped && ".*[~^$".contains(c)),
-            Magic::Magic => {
+            Magic::Normal => {
                 if ".*[~".contains(c) {
                     !escaped
                 } else {
                     escaped && "()|+?={}<>".contains(c)
                 }
             }
-            Magic::NoMagic => escaped && "()|+?={}<>.*[~".contains(c),
+            Magic::No => escaped && "()|+?={}<>.*[~".contains(c),
         }
     };
     while i < n {
@@ -64,12 +64,12 @@ pub fn translate(pattern: &str) -> (String, Option<bool>) {
                     continue;
                 }
                 'm' => {
-                    magic = Magic::Magic;
+                    magic = Magic::Normal;
                     i += 2;
                     continue;
                 }
                 'M' | 'V' => {
-                    magic = Magic::NoMagic;
+                    magic = Magic::No;
                     i += 2;
                     continue;
                 }
@@ -111,7 +111,32 @@ pub fn translate(pattern: &str) -> (String, Option<bool>) {
                 }
                 _ => {}
             }
-            if !matches!(atom, 's' | 'S' | 'd' | 'D' | 'w' | 'W' | 'a' | 'A' | 'l' | 'L' | 'u' | 'U' | 'x' | 'X' | 'h' | 'H' | 'k' | 'i' | 'f' | 'p' | 'n' | 't' | 'e' | 'r') {
+            if !matches!(
+                atom,
+                's' | 'S'
+                    | 'd'
+                    | 'D'
+                    | 'w'
+                    | 'W'
+                    | 'a'
+                    | 'A'
+                    | 'l'
+                    | 'L'
+                    | 'u'
+                    | 'U'
+                    | 'x'
+                    | 'X'
+                    | 'h'
+                    | 'H'
+                    | 'k'
+                    | 'i'
+                    | 'f'
+                    | 'p'
+                    | 'n'
+                    | 't'
+                    | 'e'
+                    | 'r'
+            ) {
                 // fall through to the generic handling below
             } else {
                 i += 2;
@@ -194,7 +219,9 @@ pub fn translate(pattern: &str) -> (String, Option<bool>) {
                         }
                         if d == '[' && chars.get(j + 1) == Some(&':') {
                             // [:alpha:] and friends pass through.
-                            if let Some(end) = (j + 2..n.saturating_sub(1)).find(|&k| chars[k] == ':' && chars[k + 1] == ']') {
+                            if let Some(end) =
+                                (j + 2..n.saturating_sub(1)).find(|&k| chars[k] == ':' && chars[k + 1] == ']')
+                            {
                                 body.extend(&chars[j..end + 2]);
                                 j = end + 2;
                                 continue;
@@ -224,7 +251,10 @@ pub fn translate(pattern: &str) -> (String, Option<bool>) {
         // Not special: anchors by position, everything else literal.
         if !escaped && atom == '^' && (out.is_empty() || out.ends_with('(') || out.ends_with('|')) {
             out.push('^');
-        } else if !escaped && atom == '$' && (i + 1 == n || matches!(chars.get(i + 1..i + 3), Some(['\\', '|']) | Some(['\\', ')']))) {
+        } else if !escaped
+            && atom == '$'
+            && (i + 1 == n || matches!(chars.get(i + 1..i + 3), Some(['\\', '|']) | Some(['\\', ')'])))
+        {
             out.push('$');
         } else {
             push_literal(&mut out, atom);
@@ -274,11 +304,21 @@ pub fn compile(pattern: &str, ignorecase: bool, smartcase: bool, smart: bool) ->
 /// Finds the next match from `from` (vim's `searchit`): forward, the first match starting after
 /// `from`; backward, the last one starting before it. Wraps around when `wrap`. Returns the
 /// match's start and end (char offsets) and whether it wrapped.
-pub fn find(doc: &Doc, pat: &Pattern, from: Pos, forward: bool, wrap: bool, count: usize) -> Option<(usize, usize)> {
+pub fn find(
+    doc: &Doc,
+    pat: &Pattern,
+    from: Pos,
+    forward: bool,
+    wrap: bool,
+    count: usize,
+) -> Option<(usize, usize)> {
     let rope = doc.rope();
     let text = rope.to_string();
-    let starts: Vec<(usize, usize)> =
-        pat.regex.find_iter(&text).map(|m| (rope.byte_to_char(m.start()), rope.byte_to_char(m.end()))).collect();
+    let starts: Vec<(usize, usize)> = pat
+        .regex
+        .find_iter(&text)
+        .map(|m| (rope.byte_to_char(m.start()), rope.byte_to_char(m.end())))
+        .collect();
     // Empty matches advance one char at a time in `find_iter`, which is what vim does too.
     if starts.is_empty() {
         return None;
@@ -314,7 +354,7 @@ pub fn expand_replacement(rep: &str, caps: &regex::Captures) -> String {
     let mut out = String::new();
     let mut one: Case = Case::None;
     let mut all: Case = Case::None;
-    let mut push = |out: &mut String, s: &str, one: &mut Case, all: Case| {
+    let push = |out: &mut String, s: &str, one: &mut Case, all: Case| {
         for ch in s.chars() {
             let c = match (*one, all) {
                 (Case::Upper, _) => {

@@ -22,7 +22,9 @@ impl Vim {
                 let col = if len == 0 { 0 } else { (cur.col + 1).min(len) };
                 self.begin_insert_at(Pos::new(cur.line, col), count, false);
             }
-            InsertCmd::LineStart => self.begin_insert_at(Pos::new(cur.line, doc.first_non_blank(cur.line)), count, false),
+            InsertCmd::LineStart => {
+                self.begin_insert_at(Pos::new(cur.line, doc.first_non_blank(cur.line)), count, false)
+            }
             InsertCmd::LineStartCol0 => self.begin_insert_at(Pos::new(cur.line, 0), count, false),
             InsertCmd::LineEnd => self.begin_insert_at(Pos::new(cur.line, len), count, false),
             InsertCmd::LastInsert => {
@@ -54,7 +56,7 @@ impl Vim {
         });
     }
 
-    pub(super) fn begin_replace(&mut self, buf: &mut dyn Buffer, count: usize) {
+    pub(super) fn begin_replace(&mut self, count: usize) {
         let at = self.cursor;
         self.begin_insert_at(at, count, false);
         self.state = State::Replace;
@@ -64,7 +66,11 @@ impl Vim {
     fn open_line(&mut self, buf: &mut dyn Buffer, above: bool) {
         let doc = Doc::new(buf.rope());
         let line = self.cursor.line;
-        let indent: String = if self.options.autoindent { doc.line_chars(line).into_iter().take_while(|c| is_blank(*c)).collect() } else { String::new() };
+        let indent: String = if self.options.autoindent {
+            doc.line_chars(line).into_iter().take_while(|c| is_blank(*c)).collect()
+        } else {
+            String::new()
+        };
         let n = indent.chars().count();
         if above {
             let at = doc.line_start(line);
@@ -169,7 +175,8 @@ impl Vim {
                 let text = if self.options.expandtab {
                     let ts = self.options.tabstop.max(1);
                     let doc = Doc::new(buf.rope());
-                    let w = super::ops::indent_width(&doc.line_chars(self.cursor.line)[..self.cursor.col], ts);
+                    let w =
+                        super::ops::indent_width(&doc.line_chars(self.cursor.line)[..self.cursor.col], ts);
                     " ".repeat(ts - w % ts)
                 } else {
                     "\t".to_string()
@@ -282,7 +289,8 @@ impl Vim {
             ins.open_line = false;
         }
         // `.` would now repeat an `i` of what comes next.
-        self.dot_building = Some(super::engine::Dot { reg: None, count: None, keys: vec![Key::Char('i')], visual: None });
+        self.dot_building =
+            Some(super::engine::Dot { reg: None, count: None, keys: vec![Key::Char('i')], visual: None });
     }
 
     fn shift_lines_keep(&mut self, buf: &mut dyn Buffer, line: usize, right: bool) {
@@ -297,7 +305,9 @@ impl Vim {
         let chars = doc.line_chars(cur.line);
         // Enter on a line holding only autoindent empties it first.
         // (the new line still gets the indent).
-        if self.insert.as_ref().and_then(|i| i.ai_line) == Some(cur.line) && chars.iter().all(|c| is_blank(*c)) {
+        if self.insert.as_ref().and_then(|i| i.ai_line) == Some(cur.line)
+            && chars.iter().all(|c| is_blank(*c))
+        {
             let (start, len) = (doc.line_start(cur.line), chars.len());
             let indent: String = chars.iter().collect();
             self.apply(buf, vec![Edit::new(start, len, format!("\n{indent}"))]);
@@ -307,10 +317,15 @@ impl Vim {
             }
             return;
         }
-        let indent: String = if self.options.autoindent { chars.iter().take_while(|c| is_blank(**c)).collect() } else { String::new() };
+        let indent: String = if self.options.autoindent {
+            chars.iter().take_while(|c| is_blank(**c)).collect()
+        } else {
+            String::new()
+        };
         // With autoindent the blanks after the cursor go (they would double the indent).
         let after: Vec<char> = chars[cur.col.min(chars.len())..].to_vec();
-        let skip = if self.options.autoindent { after.iter().take_while(|c| is_blank(**c)).count() } else { 0 };
+        let skip =
+            if self.options.autoindent { after.iter().take_while(|c| is_blank(**c)).count() } else { 0 };
         let at = doc.offset(cur);
         let n = indent.chars().count();
         self.apply(buf, vec![Edit::new(at, skip, format!("\n{indent}"))]);
@@ -360,7 +375,8 @@ impl Vim {
             self.cursor.col -= 1;
         }
         if let Some(ins) = &mut self.insert
-            && (self.cursor.line < ins.start.line || (self.cursor.line == ins.start.line && self.cursor.col < ins.start.col))
+            && (self.cursor.line < ins.start.line
+                || (self.cursor.line == ins.start.line && self.cursor.col < ins.start.col))
         {
             ins.start = self.cursor;
         }
@@ -410,7 +426,13 @@ impl Vim {
         }
         let start = self.insert.as_ref().map(|i| i.start).unwrap_or_default();
         let indent = doc.first_non_blank(cur.line);
-        let col = if start.line == cur.line && start.col < cur.col { start.col } else if cur.col > indent { indent } else { 0 };
+        let col = if start.line == cur.line && start.col < cur.col {
+            start.col
+        } else if cur.col > indent {
+            indent
+        } else {
+            0
+        };
         let at = doc.line_start(cur.line) + col;
         self.apply(buf, vec![Edit::new(at, cur.col - col, "")]);
         self.cursor.col = col;
@@ -452,8 +474,12 @@ impl Vim {
         }
         if let Some((from, to, col, append, _)) = ins.block {
             // Visual-block I / A / c: the text typed on the first line goes on every line.
-            let text: String = typed.iter().filter_map(|k| if let Key::Char(c) = k { Some(*c) } else { None }).collect();
-            if !text.is_empty() && !typed.iter().any(|k| matches!(k, Key::Enter | Key::Backspace)) && to >= from {
+            let text: String =
+                typed.iter().filter_map(|k| if let Key::Char(c) = k { Some(*c) } else { None }).collect();
+            if !text.is_empty()
+                && !typed.iter().any(|k| matches!(k, Key::Enter | Key::Backspace))
+                && to >= from
+            {
                 let doc = Doc::new(buf.rope());
                 let mut edits = Vec::new();
                 for l in (from..=to).rev() {
@@ -472,11 +498,14 @@ impl Vim {
         }
         self.drop_ai(buf);
         // The text inserted, for `".` and Ctrl-R .
-        let inserted: String = typed.iter().filter_map(|k| match k {
-            Key::Char(c) => Some(*c),
-            Key::Enter => Some('\n'),
-            _ => None,
-        }).collect();
+        let inserted: String = typed
+            .iter()
+            .filter_map(|k| match k {
+                Key::Char(c) => Some(*c),
+                Key::Enter => Some('\n'),
+                _ => None,
+            })
+            .collect();
         self.regs.inserted = Some(inserted);
         self.marks.insert('^', self.cursor);
         self.marks.insert('.', ins.start);
@@ -512,7 +541,6 @@ impl Vim {
             kind,
             text: if from_visual { "'<,'>".into() } else { String::new() },
             prefix,
-            from_visual,
             ctrl_r: false,
             history_at: None,
         });
@@ -804,7 +832,8 @@ impl Vim {
 
     fn move_copy(&mut self, buf: &mut dyn Buffer, l1: usize, l2: usize, target: Option<usize>, mv: bool) {
         let doc = Doc::new(buf.rope());
-        if mv && let Some(t) = target
+        if mv
+            && let Some(t) = target
             && t >= l1
             && t < l2
         {
@@ -828,7 +857,8 @@ impl Vim {
         };
         if mv {
             let after_removal = |t: Option<usize>| t.map(|t| if t > l2 { t - n } else { t });
-            let r = Region { start: Pos::new(l1, 0), end: Pos::new(l2, 0), shape: Shape::Line, visual: false };
+            let r =
+                Region { start: Pos::new(l1, 0), end: Pos::new(l2, 0), shape: Shape::Line, visual: false };
             let saved = self.regs.peek('"');
             let _ = saved;
             self.delete_lines_silent(buf, r);
@@ -838,13 +868,15 @@ impl Vim {
             self.apply(buf, vec![e]);
             let last = t.map_or(0, |t| t + 1) + n - 1;
             let doc = Doc::new(buf.rope());
-            self.cursor = Pos::new(last.min(doc.last_line()), first_non_blank_fix(&doc, last.min(doc.last_line())));
+            self.cursor =
+                Pos::new(last.min(doc.last_line()), first_non_blank_fix(&doc, last.min(doc.last_line())));
         } else {
             let e = insert_at(&doc, target, &text);
             self.apply(buf, vec![e]);
             let last = target.map_or(0, |t| t + 1) + n - 1;
             let doc = Doc::new(buf.rope());
-            self.cursor = Pos::new(last.min(doc.last_line()), first_non_blank_fix(&doc, last.min(doc.last_line())));
+            self.cursor =
+                Pos::new(last.min(doc.last_line()), first_non_blank_fix(&doc, last.min(doc.last_line())));
         }
         self.curswant = self.cursor.col;
     }
@@ -873,12 +905,24 @@ impl Vim {
                 Some(Base::Last) => last as i64,
                 Some(Base::Number(0)) => -1,
                 Some(Base::Number(n)) => *n as i64 - 1,
-                Some(Base::Mark(m)) => v.get_mark(doc, *m).ok_or_else(|| "E20: Mark not set".to_string())?.line as i64,
+                Some(Base::Mark(m)) => {
+                    v.get_mark(doc, *m).ok_or_else(|| "E20: Mark not set".to_string())?.line as i64
+                }
                 Some(Base::Search { pattern, forward }) => {
-                    let pattern = if pattern.is_empty() { v.regs.search.clone().ok_or("E35: No previous regular expression")? } else { pattern.clone() };
+                    let pattern = if pattern.is_empty() {
+                        v.regs.search.clone().ok_or("E35: No previous regular expression")?
+                    } else {
+                        pattern.clone()
+                    };
                     v.regs.search = Some(pattern.clone());
-                    let from = if *forward { Pos::new(base_line, doc.len(base_line)) } else { Pos::new(base_line, 0) };
-                    let p = v.search_from(doc, &pattern, from, *forward, 1, true).ok_or_else(|| format!("E486: Pattern not found: {pattern}"))?;
+                    let from = if *forward {
+                        Pos::new(base_line, doc.len(base_line))
+                    } else {
+                        Pos::new(base_line, 0)
+                    };
+                    let p = v
+                        .search_from(doc, &pattern, from, *forward, 1, true)
+                        .ok_or_else(|| format!("E486: Pattern not found: {pattern}"))?;
                     p.line as i64
                 }
             };
@@ -899,11 +943,7 @@ impl Vim {
             Range::Two(a, b, semi) => {
                 let x = one(self, a, cur)?;
                 let y = one(self, b, if *semi { x } else { cur })?;
-                if x > y {
-                    Some((y, x))
-                } else {
-                    Some((x, y))
-                }
+                if x > y { Some((y, x)) } else { Some((x, y)) }
             }
         })
     }
@@ -913,7 +953,11 @@ impl Vim {
         let sub = ex::parse_substitute(args);
         let (pattern, replacement, global) = match (&sub.pattern, &self.last_sub) {
             (Some(p), _) => {
-                let p = if p.is_empty() || last_pattern { self.regs.search.clone().unwrap_or_default() } else { p.clone() };
+                let p = if p.is_empty() || last_pattern {
+                    self.regs.search.clone().unwrap_or_default()
+                } else {
+                    p.clone()
+                };
                 let mut rep = sub.replacement.clone().unwrap_or_default();
                 if rep == "~" || rep.contains('~') {
                     let prev = self.last_sub.as_ref().map(|s| s.1.clone()).unwrap_or_default();
@@ -922,7 +966,11 @@ impl Vim {
                 (p, rep, sub.global)
             }
             (None, Some((p, r, g))) => {
-                let p = if last_pattern { self.regs.search.clone().unwrap_or_else(|| p.clone()) } else { p.clone() };
+                let p = if last_pattern {
+                    self.regs.search.clone().unwrap_or_else(|| p.clone())
+                } else {
+                    p.clone()
+                };
                 (p, r.clone(), if sub.keep_flags { *g ^ sub.global } else { sub.global })
             }
             (None, None) => {
@@ -944,7 +992,9 @@ impl Vim {
             None => (l1, l2),
         };
         let ignore = sub.ignore_case.unwrap_or(self.options.ignorecase);
-        let Some(pat) = search::compile(&pattern, ignore, self.options.smartcase && sub.ignore_case.is_none(), true) else {
+        let Some(pat) =
+            search::compile(&pattern, ignore, self.options.smartcase && sub.ignore_case.is_none(), true)
+        else {
             self.message(format!("E486: Pattern not found: {pattern}"));
             self.fail();
             return;

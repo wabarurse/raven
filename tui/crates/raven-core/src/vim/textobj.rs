@@ -54,7 +54,14 @@ fn back_in_line(doc: &Doc, p: &mut Pos, big: bool) {
     }
 }
 
-pub fn current_word(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, include: bool, big: bool) -> Option<Selected> {
+pub fn current_word(
+    doc: &Doc,
+    cur: Pos,
+    visual: Option<VisualIn>,
+    count: usize,
+    include: bool,
+    big: bool,
+) -> Option<Selected> {
     let mut cur = cur;
     let mut count = count as i64;
     let mut inclusive = true;
@@ -159,7 +166,13 @@ fn findsent_forward(doc: &Doc, cur: &mut Pos, count: usize, mut at_start_sent: b
     }
 }
 
-pub fn current_sent(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, include: bool) -> Option<Selected> {
+pub fn current_sent(
+    doc: &Doc,
+    cur: Pos,
+    visual: Option<VisualIn>,
+    count: usize,
+    include: bool,
+) -> Option<Selected> {
     let mut start_pos = cur;
     let mut pos = start_pos;
     let mut cur = findsent(doc, cur, true, 1).unwrap_or(cur);
@@ -269,7 +282,13 @@ pub fn current_sent(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize,
     Some(Selected { start: Some(start_pos), cursor: cur, inclusive, linewise: false })
 }
 
-pub fn current_par(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, include: bool) -> Option<Selected> {
+pub fn current_par(
+    doc: &Doc,
+    cur: Pos,
+    visual: Option<VisualIn>,
+    count: usize,
+    include: bool,
+) -> Option<Selected> {
     let last = doc.last_line();
     let mut start_lnum = cur.line;
     let white = |l: usize| doc.is_white(l);
@@ -297,7 +316,8 @@ pub fn current_par(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, 
                     }
                     let next = if backward { start_lnum - 1 } else { start_lnum + 1 };
                     if start_is_white != white(next)
-                        || (!start_is_white && start_ps(doc, if backward { start_lnum } else { start_lnum + 1 }, NUL, false))
+                        || (!start_is_white
+                            && start_ps(doc, if backward { start_lnum } else { start_lnum + 1 }, NUL, false))
                     {
                         break;
                     }
@@ -381,9 +401,19 @@ pub fn current_par(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, 
             return extend(start_lnum, v.anchor.line);
         }
         let anchor = if v.anchor.line != start_lnum { Pos::new(start_lnum, 0) } else { v.anchor };
-        return Some(Selected { start: Some(anchor), cursor: Pos::new(end_lnum, 0), inclusive: true, linewise: true });
+        return Some(Selected {
+            start: Some(anchor),
+            cursor: Pos::new(end_lnum, 0),
+            inclusive: true,
+            linewise: true,
+        });
     }
-    Some(Selected { start: Some(Pos::new(start_lnum, 0)), cursor: Pos::new(end_lnum, 0), inclusive: true, linewise: true })
+    Some(Selected {
+        start: Some(Pos::new(start_lnum, 0)),
+        cursor: Pos::new(end_lnum, 0),
+        inclusive: true,
+        linewise: true,
+    })
 }
 
 fn find_next_quote(line: &[char], mut col: usize, quote: char, escape: bool) -> Option<usize> {
@@ -419,7 +449,14 @@ fn find_prev_quote(line: &[char], mut col: usize, quote: char, escape: bool) -> 
     col
 }
 
-pub fn current_quote(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, include: bool, quote: char) -> Option<Selected> {
+pub fn current_quote(
+    doc: &Doc,
+    cur: Pos,
+    visual: Option<VisualIn>,
+    count: usize,
+    include: bool,
+    quote: char,
+) -> Option<Selected> {
     let line = doc.line_chars(cur.line);
     let at = |i: usize| line.get(i).copied().unwrap_or(NUL);
     let mut col_start = cur.col;
@@ -440,11 +477,13 @@ pub fn current_quote(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
         let a = vis_anchor.expect("visual");
         let mut i;
         if vis_bef_curs {
-            inside_quotes = a.col > 0 && at(a.col - 1) == quote && at(cur.col) != NUL && at(cur.col + 1) == quote;
+            inside_quotes =
+                a.col > 0 && at(a.col - 1) == quote && at(cur.col) != NUL && at(cur.col + 1) == quote;
             i = a.col;
             col_end = cur.col;
         } else {
-            inside_quotes = cur.col > 0 && at(cur.col - 1) == quote && at(a.col) != NUL && at(a.col + 1) == quote;
+            inside_quotes =
+                cur.col > 0 && at(cur.col - 1) == quote && at(a.col) != NUL && at(a.col + 1) == quote;
             i = cur.col;
             col_end = a.col;
         }
@@ -526,21 +565,18 @@ pub fn current_quote(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
     }
     let start = Pos::new(cur.line, col_start);
     let mut new_anchor = None;
-    if let Some(a) = vis_anchor {
-        if vis_empty
+    if let Some(a) = vis_anchor
+        && (vis_empty
             || (vis_bef_curs
                 && !selected_quote
-                && (inside_quotes || (at(a.col) != quote && (a.col == 0 || at(a.col - 1) != quote))))
-        {
-            new_anchor = Some(start);
-        }
+                && (inside_quotes || (at(a.col) != quote && (a.col == 0 || at(a.col - 1) != quote)))))
+    {
+        new_anchor = Some(start);
     }
     let mut end = Pos::new(cur.line, col_end);
     let mut inclusive = false;
-    if include || count > 1 || (!vis_empty && inside_quotes) {
-        if doc.inc(&mut end) == 2 {
-            inclusive = true;
-        }
+    if (include || count > 1 || (!vis_empty && inside_quotes)) && doc.inc(&mut end) == 2 {
+        inclusive = true;
     }
     if let Some(a) = vis_anchor {
         if vis_empty || vis_bef_curs {
@@ -548,7 +584,9 @@ pub fn current_quote(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
             return Some(Selected { start: new_anchor, cursor: end, inclusive: true, linewise: false });
         }
         let mut anchor = None;
-        if inside_quotes || (!selected_quote && at(a.col) != quote && (at(a.col) == NUL || at(a.col + 1) != quote)) {
+        if inside_quotes
+            || (!selected_quote && at(a.col) != quote && (at(a.col) == NUL || at(a.col + 1) != quote))
+        {
             doc.dec(&mut end);
             anchor = Some(end);
         }
@@ -557,7 +595,15 @@ pub fn current_quote(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
     Some(Selected { start: Some(start), cursor: end, inclusive, linewise: false })
 }
 
-pub fn current_block(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize, include: bool, what: char, other: char) -> Option<Selected> {
+pub fn current_block(
+    doc: &Doc,
+    cur: Pos,
+    visual: Option<VisualIn>,
+    count: usize,
+    include: bool,
+    what: char,
+    other: char,
+) -> Option<Selected> {
     let old_pos = cur;
     let mut cur = cur;
     let mut old_start = cur;
@@ -614,29 +660,32 @@ pub fn current_block(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
     };
     cur = end_pos;
     let mut sol = false;
-    while !include {
-        doc.incl(&mut start_pos);
-        sol = cur.col == 0;
-        doc.decl(&mut cur);
-        while inindent(doc, cur, 1) {
-            sol = true;
-            if doc.decl(&mut cur) != 0 {
+    // vim's `while (!include)`: runs until a `break`.
+    if !include {
+        loop {
+            doc.incl(&mut start_pos);
+            sol = cur.col == 0;
+            doc.decl(&mut cur);
+            while inindent(doc, cur, 1) {
+                sol = true;
+                if doc.decl(&mut cur) != 0 {
+                    break;
+                }
+            }
+            if start_pos == end_pos && vis_anchor.is_some() {
+                return None;
+            }
+            if vis_anchor.is_some() && start_pos >= old_start && old_end >= cur && start_pos != cur {
+                cur = old_start;
+                doc.decl(&mut cur);
+                let p = back(cur)?;
+                start_pos = p;
+                cur = p;
+                end_pos = fwd(cur)?;
+                cur = end_pos;
+            } else {
                 break;
             }
-        }
-        if start_pos == end_pos && vis_anchor.is_some() {
-            return None;
-        }
-        if vis_anchor.is_some() && start_pos >= old_start && old_end >= cur && start_pos != cur {
-            cur = old_start;
-            doc.decl(&mut cur);
-            let p = back(cur)?;
-            start_pos = p;
-            cur = p;
-            end_pos = fwd(cur)?;
-            cur = end_pos;
-        } else {
-            break;
         }
     }
     if vis_anchor.is_some() {
@@ -697,11 +746,16 @@ pub fn tag_block(doc: &Doc, cur: Pos, count: usize, include: bool) -> Option<Sel
         }
     }
     let mut around: Vec<_> = pairs.into_iter().filter(|&(os, _, _, ce)| os <= at && at < ce).collect();
-    around.sort_by(|a, b| b.0.cmp(&a.0));
+    around.sort_by_key(|p| std::cmp::Reverse(p.0));
     let &(os, oe, cs, ce) = around.get(count.max(1) - 1)?;
     let (a, b) = if include { (os, ce) } else { (oe, cs) };
     if b <= a {
-        return Some(Selected { start: Some(doc.pos(a)), cursor: doc.pos(a), inclusive: false, linewise: false });
+        return Some(Selected {
+            start: Some(doc.pos(a)),
+            cursor: doc.pos(a),
+            inclusive: false,
+            linewise: false,
+        });
     }
     Some(Selected { start: Some(doc.pos(a)), cursor: doc.pos(b - 1), inclusive: true, linewise: false })
 }
@@ -723,7 +777,9 @@ fn links(line: &[char]) -> Vec<Span> {
     let mut i = 0;
     while i < line.len() {
         if line[i] == '[' && line.get(i + 1) == Some(&'[') {
-            if let Some(close) = (i + 2..line.len().saturating_sub(1)).find(|&k| line[k] == ']' && line[k + 1] == ']') {
+            if let Some(close) =
+                (i + 2..line.len().saturating_sub(1)).find(|&k| line[k] == ']' && line[k + 1] == ']')
+            {
                 let bar = (i + 2..close).find(|&k| line[k] == '|');
                 let inner_from = bar.map_or(i + 2, |b| b + 1);
                 let from = if i > 0 && line[i - 1] == '!' { i - 1 } else { i };
@@ -755,12 +811,21 @@ fn emphasis(line: &[char]) -> Vec<Span> {
         let n = m.len();
         let mut i = 0;
         while i + n <= line.len() {
-            let single_ok = |at: usize| n > 1 || ((at == 0 || line[at - 1] != m[0]) && line.get(at + 1) != Some(&m[0]));
-            if line[i..i + n] == m[..] && single_ok(i) && line.get(i + n).is_some_and(|c| !c.is_whitespace() && *c != m[0]) {
+            let single_ok =
+                |at: usize| n > 1 || ((at == 0 || line[at - 1] != m[0]) && line.get(at + 1) != Some(&m[0]));
+            if line[i..i + n] == m[..]
+                && single_ok(i)
+                && line.get(i + n).is_some_and(|c| !c.is_whitespace() && *c != m[0])
+            {
                 let mut k = i + n;
                 let mut found = None;
                 while k + n <= line.len() {
-                    if line[k..k + n] == m[..] && single_ok(k) && k > i + n && !line[k - 1].is_whitespace() && line.get(k + n) != Some(&m[0]) {
+                    if line[k..k + n] == m[..]
+                        && single_ok(k)
+                        && k > i + n
+                        && !line[k - 1].is_whitespace()
+                        && line.get(k + n) != Some(&m[0])
+                    {
                         found = Some(k);
                         break;
                     }
@@ -823,9 +888,19 @@ fn char_span(cur: Pos, span: Span, include: bool) -> Option<Selected> {
     let (a, b) = if include { (from, to) } else { (inner_from, inner_to) };
     if b <= a {
         // An empty inner part: nothing to operate on, but the cursor goes inside.
-        return Some(Selected { start: Some(Pos::new(cur.line, a)), cursor: Pos::new(cur.line, a), inclusive: false, linewise: false });
+        return Some(Selected {
+            start: Some(Pos::new(cur.line, a)),
+            cursor: Pos::new(cur.line, a),
+            inclusive: false,
+            linewise: false,
+        });
     }
-    Some(Selected { start: Some(Pos::new(cur.line, a)), cursor: Pos::new(cur.line, b - 1), inclusive: true, linewise: false })
+    Some(Selected {
+        start: Some(Pos::new(cur.line, a)),
+        cursor: Pos::new(cur.line, b - 1),
+        inclusive: true,
+        linewise: false,
+    })
 }
 
 /// `il` / `al`: the link under the cursor (`[[…]]` or `[…](…)`).
@@ -837,7 +912,10 @@ pub fn md_link(doc: &Doc, cur: Pos, include: bool) -> Option<Selected> {
 /// `i*` / `a*`: the innermost emphasis (bold, italic, strike, highlight) around the cursor.
 pub fn md_emphasis(doc: &Doc, cur: Pos, include: bool) -> Option<Selected> {
     let line = doc.line_chars(cur.line);
-    let span = emphasis(&line).into_iter().filter(|&(f, t, _, _)| f <= cur.col && cur.col < t).min_by_key(|&(f, t, _, _)| t - f)?;
+    let span = emphasis(&line)
+        .into_iter()
+        .filter(|&(f, t, _, _)| f <= cur.col && cur.col < t)
+        .min_by_key(|&(f, t, _, _)| t - f)?;
     char_span(cur, span, include)
 }
 
@@ -867,7 +945,12 @@ pub fn md_code(doc: &Doc, cur: Pos, include: bool) -> Option<Selected> {
                         if to < from {
                             return None;
                         }
-                        return Some(Selected { start: Some(Pos::new(from, 0)), cursor: Pos::new(to, 0), inclusive: true, linewise: true });
+                        return Some(Selected {
+                            start: Some(Pos::new(from, 0)),
+                            cursor: Pos::new(to, 0),
+                            inclusive: true,
+                            linewise: true,
+                        });
                     }
                     open = None;
                 }
@@ -894,19 +977,40 @@ mod tests {
     #[test]
     fn markdown_links() {
         let t = "see [[Some note|alias]] and [text](http://x) end";
-        assert_eq!(sel(t, Pos::new(0, 8), |d, c| md_link(d, c, false)), Some((Pos::new(0, 16), Pos::new(0, 20), true)));
-        assert_eq!(sel(t, Pos::new(0, 8), |d, c| md_link(d, c, true)), Some((Pos::new(0, 4), Pos::new(0, 22), true)));
-        assert_eq!(sel(t, Pos::new(0, 30), |d, c| md_link(d, c, false)), Some((Pos::new(0, 29), Pos::new(0, 32), true)));
+        assert_eq!(
+            sel(t, Pos::new(0, 8), |d, c| md_link(d, c, false)),
+            Some((Pos::new(0, 16), Pos::new(0, 20), true))
+        );
+        assert_eq!(
+            sel(t, Pos::new(0, 8), |d, c| md_link(d, c, true)),
+            Some((Pos::new(0, 4), Pos::new(0, 22), true))
+        );
+        assert_eq!(
+            sel(t, Pos::new(0, 30), |d, c| md_link(d, c, false)),
+            Some((Pos::new(0, 29), Pos::new(0, 32), true))
+        );
         assert_eq!(sel(t, Pos::new(0, 1), |d, c| md_link(d, c, false)), None);
     }
 
     #[test]
     fn markdown_emphasis_and_code() {
         let t = "a **bold *it* x** `co de` b";
-        assert_eq!(sel(t, Pos::new(0, 11), |d, c| md_emphasis(d, c, false)), Some((Pos::new(0, 10), Pos::new(0, 11), true)));
-        assert_eq!(sel(t, Pos::new(0, 5), |d, c| md_emphasis(d, c, false)), Some((Pos::new(0, 4), Pos::new(0, 14), true)));
-        assert_eq!(sel(t, Pos::new(0, 20), |d, c| md_code(d, c, false)), Some((Pos::new(0, 19), Pos::new(0, 23), true)));
-        assert_eq!(sel(t, Pos::new(0, 20), |d, c| md_code(d, c, true)), Some((Pos::new(0, 18), Pos::new(0, 24), true)));
+        assert_eq!(
+            sel(t, Pos::new(0, 11), |d, c| md_emphasis(d, c, false)),
+            Some((Pos::new(0, 10), Pos::new(0, 11), true))
+        );
+        assert_eq!(
+            sel(t, Pos::new(0, 5), |d, c| md_emphasis(d, c, false)),
+            Some((Pos::new(0, 4), Pos::new(0, 14), true))
+        );
+        assert_eq!(
+            sel(t, Pos::new(0, 20), |d, c| md_code(d, c, false)),
+            Some((Pos::new(0, 19), Pos::new(0, 23), true))
+        );
+        assert_eq!(
+            sel(t, Pos::new(0, 20), |d, c| md_code(d, c, true)),
+            Some((Pos::new(0, 18), Pos::new(0, 24), true))
+        );
         let f = "x\n```rust\nlet a;\nlet b;\n```\ny";
         let rope = Rope::from_str(f);
         let doc = Doc::new(&rope);

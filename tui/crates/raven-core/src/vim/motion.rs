@@ -195,7 +195,14 @@ fn in_macro(opt: &str, s0: char, s1: char) -> bool {
 
 /// `findpar`: `{` / `}`. Returns the new cursor and whether the motion became inclusive (the
 /// last line of the buffer), or `None` when it could not move `count` paragraphs.
-pub fn findpar(doc: &Doc, cur: Pos, forward: bool, count: usize, what: char, both: bool) -> Option<(Pos, bool)> {
+pub fn findpar(
+    doc: &Doc,
+    cur: Pos,
+    forward: bool,
+    count: usize,
+    what: char,
+    both: bool,
+) -> Option<(Pos, bool)> {
     let mut curr = cur.line as i64;
     let last = doc.last_line() as i64;
     let dir: i64 = if forward { 1 } else { -1 };
@@ -338,13 +345,11 @@ pub fn findsent(doc: &Doc, start: Pos, forward: bool, count: usize) -> Option<Po
             }
         }
         // found:
-        while !noskip {
-            let c = doc.ch(pos);
-            if c != ' ' && c != '\t' {
-                break;
-            }
-            if doc.incl(&mut pos) == -1 {
-                break;
+        if !noskip {
+            while matches!(doc.ch(pos), ' ' | '\t') {
+                if doc.incl(&mut pos) == -1 {
+                    break;
+                }
             }
         }
         if prev_pos == pos {
@@ -362,7 +367,15 @@ pub fn findsent(doc: &Doc, start: Pos, forward: bool, count: usize) -> Option<Po
 
 /// `f`, `F`, `t`, `T` within the line. `till_skip`: `;` after `t` does not stick on the char it
 /// stopped before (vim's `cpo-;` is off, so a repeated `t` jumps past it).
-pub fn find_char(doc: &Doc, cur: Pos, c: char, forward: bool, till: bool, count: usize, repeat: bool) -> Option<Pos> {
+pub fn find_char(
+    doc: &Doc,
+    cur: Pos,
+    c: char,
+    forward: bool,
+    till: bool,
+    count: usize,
+    repeat: bool,
+) -> Option<Pos> {
     let line = doc.line_chars(cur.line);
     let mut col = cur.col as i64;
     let mut count = count;
@@ -429,12 +442,26 @@ pub fn match_pair(doc: &Doc, cur: Pos) -> Option<Pos> {
     let start = Pos::new(cur.line, col);
     let forward = on == open;
     let start_in_quotes = in_quotes(&line, col) == Some(true);
-    find_unmatched(doc, start, if forward { close } else { open }, if forward { open } else { close }, forward, !start_in_quotes)
+    find_unmatched(
+        doc,
+        start,
+        if forward { close } else { open },
+        if forward { open } else { close },
+        forward,
+        !start_in_quotes,
+    )
 }
 
 /// From `start` (exclusive), the first `find` not balanced by an `other` in between. With
 /// `skip_quoted`, brackets inside double quotes on a line with balanced quotes do not count.
-pub fn find_unmatched(doc: &Doc, start: Pos, find: char, other: char, forward: bool, skip_quoted: bool) -> Option<Pos> {
+pub fn find_unmatched(
+    doc: &Doc,
+    start: Pos,
+    find: char,
+    other: char,
+    forward: bool,
+    skip_quoted: bool,
+) -> Option<Pos> {
     let mut pos = start;
     let mut depth = 0usize;
     let mut line_cache: Option<(usize, Vec<char>)> = None;
@@ -495,11 +522,20 @@ mod tests {
     fn words() {
         assert_eq!(walk("foo bar", Pos::new(0, 0), |d, p| fwd_word(d, p, 1, false, false)).0, Pos::new(0, 4));
         assert_eq!(walk("foo.bar", Pos::new(0, 0), |d, p| fwd_word(d, p, 1, false, false)).0, Pos::new(0, 3));
-        assert_eq!(walk("foo.bar x", Pos::new(0, 0), |d, p| fwd_word(d, p, 1, true, false)).0, Pos::new(0, 8));
+        assert_eq!(
+            walk("foo.bar x", Pos::new(0, 0), |d, p| fwd_word(d, p, 1, true, false)).0,
+            Pos::new(0, 8)
+        );
         assert_eq!(walk("foo\nbar", Pos::new(0, 0), |d, p| fwd_word(d, p, 1, false, true)).0, Pos::new(0, 3));
         assert_eq!(walk("foo bar", Pos::new(0, 5), |d, p| bck_word(d, p, 1, false, false)).0, Pos::new(0, 4));
-        assert_eq!(walk("foo bar", Pos::new(0, 0), |d, p| end_word(d, p, 1, false, false, false)).0, Pos::new(0, 2));
-        assert_eq!(walk("foo bar", Pos::new(0, 5), |d, p| bckend_word(d, p, 1, false, false)).0, Pos::new(0, 2));
+        assert_eq!(
+            walk("foo bar", Pos::new(0, 0), |d, p| end_word(d, p, 1, false, false, false)).0,
+            Pos::new(0, 2)
+        );
+        assert_eq!(
+            walk("foo bar", Pos::new(0, 5), |d, p| bckend_word(d, p, 1, false, false)).0,
+            Pos::new(0, 2)
+        );
     }
 
     #[test]

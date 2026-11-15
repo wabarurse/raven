@@ -61,7 +61,11 @@ pub enum Motion {
     /// `G` (no count: last line), `gg` (no count: first line).
     GotoLine(bool),
     Column,
-    Find { c: char, forward: bool, till: bool },
+    Find {
+        c: char,
+        forward: bool,
+        till: bool,
+    },
     RepeatFind(bool),
     MatchPair,
     ParaFwd,
@@ -72,11 +76,20 @@ pub enum Motion {
     ScreenMiddle,
     ScreenBottom,
     /// `/pat` or `?pat`; the pattern comes from the command line.
-    Search { pattern: String, forward: bool },
+    Search {
+        pattern: String,
+        forward: bool,
+    },
     SearchNext(bool),
     /// `*`, `#`, `g*`, `g#`.
-    Star { forward: bool, whole: bool },
-    Mark { name: char, exact: bool },
+    Star {
+        forward: bool,
+        whole: bool,
+    },
+    Mark {
+        name: char,
+        exact: bool,
+    },
     DisplayDown,
     DisplayUp,
     /// `[(`, `[{`, `])`, `]}`.
@@ -121,7 +134,10 @@ pub enum Object {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Motion(Motion),
-    Object { object: Object, include: bool },
+    Object {
+        object: Object,
+        include: bool,
+    },
     /// The operator doubled: `dd`, `cc`, `yy`, `>>`, `guu`.
     Line,
 }
@@ -135,7 +151,11 @@ pub enum Force {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Move(Motion),
-    Operate { op: Op, force: Option<Force>, target: Target },
+    Operate {
+        op: Op,
+        force: Option<Force>,
+        target: Target,
+    },
     /// `x X D C Y s S`: shorthands kept apart because `.` and the registers treat them as
     /// the operator they stand for.
     DeleteChar,
@@ -145,7 +165,11 @@ pub enum Action {
     YankLine,
     SubstChar,
     SubstLine,
-    Put { before: bool, cursor_after: bool, indent: bool },
+    Put {
+        before: bool,
+        cursor_after: bool,
+        indent: bool,
+    },
     Join(bool),
     ToggleCase,
     Replace(char),
@@ -253,7 +277,10 @@ pub enum Parse {
     Done(Cmd),
     /// `/`, `?` or `:` after an operator (or as a motion): the engine opens the command line
     /// and finishes the command with the pattern.
-    NeedLine { prefix: Cmd, kind: char },
+    NeedLine {
+        prefix: Cmd,
+        kind: char,
+    },
 }
 
 struct Reader<'a> {
@@ -276,7 +303,9 @@ impl Reader<'_> {
             if !c.is_ascii_digit() || (c == '0' && n.is_none()) {
                 break;
             }
-            n = Some(n.unwrap_or(0).saturating_mul(10).saturating_add(c as usize - '0' as usize).min(99_999_999));
+            n = Some(
+                n.unwrap_or(0).saturating_mul(10).saturating_add(c as usize - '0' as usize).min(99_999_999),
+            );
             self.i += 1;
         }
         n
@@ -336,8 +365,12 @@ fn motion(r: &mut Reader) -> Step<Motion> {
         Key::Char(',') => Motion::RepeatFind(false),
         Key::Char(c @ ('f' | 'F' | 't' | 'T')) => match r.next() {
             None => return Step::More,
-            Some(Key::Char(ch)) => Motion::Find { c: ch, forward: c == 'f' || c == 't', till: c == 't' || c == 'T' },
-            Some(Key::Tab) => Motion::Find { c: '\t', forward: c == 'f' || c == 't', till: c == 't' || c == 'T' },
+            Some(Key::Char(ch)) => {
+                Motion::Find { c: ch, forward: c == 'f' || c == 't', till: c == 't' || c == 'T' }
+            }
+            Some(Key::Tab) => {
+                Motion::Find { c: '\t', forward: c == 'f' || c == 't', till: c == 't' || c == 'T' }
+            }
             Some(_) => return Step::Invalid,
         },
         Key::Char(c @ ('\'' | '`')) => match r.next() {
@@ -539,7 +572,12 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
         if doubled {
             r.next();
             cmd_keys.extend(op_keys.chars().skip(op_keys.len() - 1).map(Key::Char));
-            return Parse::Done(Cmd { reg, count: total, action: Action::Operate { op, force, target: Target::Line }, keys: cmd_keys });
+            return Parse::Done(Cmd {
+                reg,
+                count: total,
+                action: Action::Operate { op, force, target: Target::Line },
+                keys: cmd_keys,
+            });
         }
         if matches!(k, Key::Char('/') | Key::Char('?')) {
             r.next();
@@ -549,7 +587,14 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
                 prefix: Cmd {
                     reg,
                     count: total,
-                    action: Action::Operate { op, force, target: Target::Motion(Motion::Search { pattern: String::new(), forward: kind == '/' }) },
+                    action: Action::Operate {
+                        op,
+                        force,
+                        target: Target::Motion(Motion::Search {
+                            pattern: String::new(),
+                            forward: kind == '/',
+                        }),
+                    },
                     keys: cmd_keys,
                 },
                 kind,
@@ -562,7 +607,12 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
                 Step::Invalid => Parse::Invalid,
                 Step::Got((object, include)) => {
                     cmd_keys.extend_from_slice(&keys[target_start..r.i]);
-                    Parse::Done(Cmd { reg, count: total, action: Action::Operate { op, force, target: Target::Object { object, include } }, keys: cmd_keys })
+                    Parse::Done(Cmd {
+                        reg,
+                        count: total,
+                        action: Action::Operate { op, force, target: Target::Object { object, include } },
+                        keys: cmd_keys,
+                    })
                 }
             };
         }
@@ -571,7 +621,12 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
             Step::Invalid => Parse::Invalid,
             Step::Got(m) => {
                 cmd_keys.extend_from_slice(&keys[target_start..r.i]);
-                Parse::Done(Cmd { reg, count: total, action: Action::Operate { op, force, target: Target::Motion(m) }, keys: cmd_keys })
+                Parse::Done(Cmd {
+                    reg,
+                    count: total,
+                    action: Action::Operate { op, force, target: Target::Motion(m) },
+                    keys: cmd_keys,
+                })
             }
         };
     }
@@ -589,7 +644,12 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
         r.next();
         let kind = if first == Key::Char('/') { '/' } else { '?' };
         return Parse::NeedLine {
-            prefix: Cmd { reg, count, action: Action::Move(Motion::Search { pattern: String::new(), forward: kind == '/' }), keys: vec![first] },
+            prefix: Cmd {
+                reg,
+                count,
+                action: Action::Move(Motion::Search { pattern: String::new(), forward: kind == '/' }),
+                keys: vec![first],
+            },
             kind,
         };
     }
@@ -645,7 +705,9 @@ fn normal_action(r: &mut Reader) -> Option<Step<Action>> {
         },
         Key::Char('@') => match r.next() {
             None => return Some(Step::More),
-            Some(Key::Char(c)) if c.is_ascii_alphanumeric() || c == '@' || c == '"' || c == ':' => Action::Play(c),
+            Some(Key::Char(c)) if c.is_ascii_alphanumeric() || c == '@' || c == '"' || c == ':' => {
+                Action::Play(c)
+            }
             Some(_) => return Some(Step::Invalid),
         },
         Key::Char('m') => match r.next() {
@@ -687,12 +749,16 @@ fn normal_action(r: &mut Reader) -> Option<Step<Action>> {
             Some(Key::Char('.')) => Action::Scroll(Scroll::CursorMiddle(true)),
             Some(Key::Char('b')) => Action::Scroll(Scroll::CursorBottom(false)),
             Some(Key::Char('-')) => Action::Scroll(Scroll::CursorBottom(true)),
-            Some(Key::Char(c @ ('a' | 'o' | 'c' | 'A' | 'O' | 'C' | 'R' | 'M'))) => Action::App(AppKey::Fold(c)),
+            Some(Key::Char(c @ ('a' | 'o' | 'c' | 'A' | 'O' | 'C' | 'R' | 'M'))) => {
+                Action::App(AppKey::Fold(c))
+            }
             Some(_) => return Some(Step::Invalid),
         },
         Key::Char(']') | Key::Char('[') => match r.next() {
             None => return Some(Step::More),
-            Some(Key::Char('p')) => Action::Put { before: k == Key::Char('['), cursor_after: false, indent: true },
+            Some(Key::Char('p')) => {
+                Action::Put { before: k == Key::Char('['), cursor_after: false, indent: true }
+            }
             Some(Key::Char('P')) => Action::Put { before: true, cursor_after: false, indent: true },
             Some(_) => return None,
         },

@@ -12,10 +12,15 @@ use super::registers::{RegKind, Register};
 /// The text an operator works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
-    Char { inclusive: bool },
+    Char {
+        inclusive: bool,
+    },
     Line,
     /// Columns `left..=right` (`right` `usize::MAX`: to the end of each line).
-    Block { left: usize, right: usize },
+    Block {
+        left: usize,
+        right: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,7 +39,15 @@ impl Region {
 
 impl Vim {
     /// An operator with a motion, a text object or doubled.
-    pub(super) fn operator(&mut self, buf: &mut dyn Buffer, op: Op, force: Option<Force>, target: &Target, reg: Option<char>, count: Option<usize>) {
+    pub(super) fn operator(
+        &mut self,
+        buf: &mut dyn Buffer,
+        op: Op,
+        force: Option<Force>,
+        target: &Target,
+        reg: Option<char>,
+        count: Option<usize>,
+    ) {
         if op == Op::Yank {
             self.cancel_dot();
         }
@@ -51,7 +64,11 @@ impl Vim {
                 }
                 let end = (cur.line + n - 1).min(doc.last_line());
                 // `dd`, `cc`, `>>`, `gUU` … start from the first non-blank (`yy` stays put).
-                let start = if op == Op::Yank { cur } else { Pos::new(cur.line, first_non_blank_fix(&doc, cur.line)) };
+                let start = if op == Op::Yank {
+                    cur
+                } else {
+                    Pos::new(cur.line, first_non_blank_fix(&doc, cur.line))
+                };
                 (start, Pos::new(end, cur.col), Shape::Line, false)
             }
             Target::Object { object, include } => {
@@ -92,7 +109,12 @@ impl Vim {
                     let Motion::WordEnd(big) = m else { unreachable!() };
                     let mut p = cur;
                     motion::end_word(&doc, &mut p, n, big, true, false);
-                    Some(super::engine::MotionResult { pos: p, kind: MotionKind::Inclusive, curswant: super::engine::Curswant::Col, no_adjust: false })
+                    Some(super::engine::MotionResult {
+                        pos: p,
+                        kind: MotionKind::Inclusive,
+                        curswant: super::engine::Curswant::Col,
+                        no_adjust: false,
+                    })
                 } else {
                     self.eval_motion(&doc, &m, count, true)
                 };
@@ -168,7 +190,15 @@ impl Vim {
     }
 
     /// Runs `op` on a region (from an operator or a Visual selection).
-    pub(super) fn do_operator(&mut self, buf: &mut dyn Buffer, op: Op, reg: Option<char>, region: Region, count: usize, reg_one: bool) {
+    pub(super) fn do_operator(
+        &mut self,
+        buf: &mut dyn Buffer,
+        op: Op,
+        reg: Option<char>,
+        region: Region,
+        count: usize,
+        reg_one: bool,
+    ) {
         self.marks.insert('[', region.start);
         self.marks.insert(']', region.end);
         match op {
@@ -230,7 +260,8 @@ impl Vim {
                 for l in r.start.line..=r.end.line {
                     let chars = doc.line_chars(l);
                     let to = if right == usize::MAX { chars.len() } else { (right + 1).min(chars.len()) };
-                    let row: String = if left < to { chars[left..to].iter().collect() } else { String::new() };
+                    let row: String =
+                        if left < to { chars[left..to].iter().collect() } else { String::new() };
                     width = width.max(row.chars().count());
                     rows.push(row);
                 }
@@ -240,7 +271,14 @@ impl Vim {
         }
     }
 
-    pub(super) fn delete_region(&mut self, buf: &mut dyn Buffer, reg: Option<char>, r: Region, reg_one: bool, change: bool) {
+    pub(super) fn delete_region(
+        &mut self,
+        buf: &mut dyn Buffer,
+        reg: Option<char>,
+        r: Region,
+        reg_one: bool,
+        change: bool,
+    ) {
         let doc = Doc::new(buf.rope());
         if let Shape::Char { inclusive } = r.shape {
             // `D` on an empty line: nothing, and no register is written.
@@ -357,7 +395,14 @@ impl Vim {
         }
     }
 
-    pub(super) fn shift_lines(&mut self, buf: &mut dyn Buffer, l1: usize, l2: usize, right: bool, amount: usize) {
+    pub(super) fn shift_lines(
+        &mut self,
+        buf: &mut dyn Buffer,
+        l1: usize,
+        l2: usize,
+        right: bool,
+        amount: usize,
+    ) {
         let doc = Doc::new(buf.rope());
         let sw = self.options.shiftwidth.max(1);
         let mut edits = Vec::new();
@@ -441,7 +486,7 @@ impl Vim {
             }
         };
         let mut edits = Vec::new();
-        let mut push_span = |from: usize, to: usize, edits: &mut Vec<Edit>| {
+        let push_span = |from: usize, to: usize, edits: &mut Vec<Edit>| {
             if from >= to {
                 return;
             }
@@ -472,7 +517,7 @@ impl Vim {
             }
         }
         // Edits from the back so earlier offsets stay valid.
-        edits.sort_by(|a, b| b.at.cmp(&a.at));
+        edits.sort_by_key(|e| std::cmp::Reverse(e.at));
         self.cursor = match r.shape {
             Shape::Block { left, .. } => Pos::new(r.start.line, left),
             _ => r.start,
@@ -534,7 +579,13 @@ impl Vim {
     }
 
     /// `x X D C Y s S` in normal mode.
-    pub(super) fn shorthand(&mut self, buf: &mut dyn Buffer, action: &Action, reg: Option<char>, count: Option<usize>) {
+    pub(super) fn shorthand(
+        &mut self,
+        buf: &mut dyn Buffer,
+        action: &Action,
+        reg: Option<char>,
+        count: Option<usize>,
+    ) {
         let (op, target) = match action {
             Action::DeleteChar => (Op::Delete, Target::Motion(Motion::Right)),
             Action::DeleteCharBack => (Op::Delete, Target::Motion(Motion::Left)),
@@ -558,7 +609,8 @@ impl Vim {
             State::Visual(m) => m,
             _ => VisualMode::Char,
         };
-        let (a, b) = if self.anchor <= self.cursor { (self.anchor, self.cursor) } else { (self.cursor, self.anchor) };
+        let (a, b) =
+            if self.anchor <= self.cursor { (self.anchor, self.cursor) } else { (self.cursor, self.anchor) };
         match mode {
             VisualMode::Line => {
                 let start = if self.anchor <= self.cursor { Pos::new(a.line, 0) } else { a };
@@ -570,7 +622,12 @@ impl Vim {
                 if self.curswant == usize::MAX {
                     right = usize::MAX;
                 }
-                Region { start: Pos::new(a.line, left), end: Pos::new(b.line, right.min(usize::MAX)), shape: Shape::Block { left, right }, visual: true }
+                Region {
+                    start: Pos::new(a.line, left),
+                    end: Pos::new(b.line, right),
+                    shape: Shape::Block { left, right },
+                    visual: true,
+                }
             }
             VisualMode::Char => {
                 let mut end = b;
@@ -586,7 +643,13 @@ impl Vim {
         }
     }
 
-    pub(super) fn visual_operator(&mut self, buf: &mut dyn Buffer, op: Op, reg: Option<char>, count: Option<usize>) {
+    pub(super) fn visual_operator(
+        &mut self,
+        buf: &mut dyn Buffer,
+        op: Op,
+        reg: Option<char>,
+        count: Option<usize>,
+    ) {
         let doc = Doc::new(buf.rope());
         let on_lines = matches!(op, Op::ShiftLeft | Op::ShiftRight | Op::Join | Op::JoinNoSpace);
         let region = self.visual_region(&doc, on_lines);
@@ -599,7 +662,13 @@ impl Vim {
     }
 
     /// `X D C S Y R` in Visual mode: linewise (`D` / `X` in block mode: to the end of lines).
-    pub(super) fn visual_shorthand(&mut self, buf: &mut dyn Buffer, action: &Action, reg: Option<char>, count: Option<usize>) {
+    pub(super) fn visual_shorthand(
+        &mut self,
+        buf: &mut dyn Buffer,
+        action: &Action,
+        reg: Option<char>,
+        count: Option<usize>,
+    ) {
         let block = self.state == State::Visual(VisualMode::Block);
         if block && matches!(action, Action::DeleteToEnd | Action::ChangeToEnd) {
             self.curswant = usize::MAX;
@@ -633,7 +702,9 @@ impl Vim {
                 let (from, to) = char_span(&doc, r.start, r.end, inclusive);
                 replace(from, to);
             }
-            Shape::Line => replace(doc.line_start(r.start.line), doc.line_start(r.end.line) + doc.len(r.end.line)),
+            Shape::Line => {
+                replace(doc.line_start(r.start.line), doc.line_start(r.end.line) + doc.len(r.end.line))
+            }
             Shape::Block { left, right } => {
                 for l in (r.start.line..=r.end.line).rev() {
                     let len = doc.len(l);
@@ -644,7 +715,7 @@ impl Vim {
                 }
             }
         }
-        edits.sort_by(|a, b| b.at.cmp(&a.at));
+        edits.sort_by_key(|e| std::cmp::Reverse(e.at));
         self.cursor = match r.shape {
             Shape::Block { left, .. } => Pos::new(r.start.line, left),
             Shape::Line => Pos::new(r.start.line, 0),
@@ -669,7 +740,11 @@ impl Vim {
                 self.cursor = r.start;
                 self.begin_insert_at(r.start, 1, false);
             } else {
-                let end = if matches!(r.shape, Shape::Line) { Pos::new(r.end.line, doc.len(r.end.line)) } else { Pos::new(r.end.line, (r.end.col + 1).min(doc.len(r.end.line))) };
+                let end = if matches!(r.shape, Shape::Line) {
+                    Pos::new(r.end.line, doc.len(r.end.line))
+                } else {
+                    Pos::new(r.end.line, (r.end.col + 1).min(doc.len(r.end.line)))
+                };
                 self.begin_insert_at(end, 1, false);
             }
             return;
@@ -699,7 +774,15 @@ impl Vim {
 
     // ------------------------------------------------------------------ put
 
-    pub(super) fn put(&mut self, buf: &mut dyn Buffer, reg: Option<char>, count: usize, before: bool, cursor_after: bool, indent: bool) {
+    pub(super) fn put(
+        &mut self,
+        buf: &mut dyn Buffer,
+        reg: Option<char>,
+        count: usize,
+        before: bool,
+        cursor_after: bool,
+        indent: bool,
+    ) {
         let Some(r) = self.regs.get(reg) else {
             self.message("E353: Nothing in register");
             self.fail();
@@ -708,7 +791,15 @@ impl Vim {
         self.put_reg(buf, r, count, before, cursor_after, indent);
     }
 
-    pub(super) fn put_reg(&mut self, buf: &mut dyn Buffer, r: Register, count: usize, before: bool, cursor_after: bool, indent: bool) {
+    pub(super) fn put_reg(
+        &mut self,
+        buf: &mut dyn Buffer,
+        r: Register,
+        count: usize,
+        before: bool,
+        cursor_after: bool,
+        indent: bool,
+    ) {
         let doc = Doc::new(buf.rope());
         let cur = self.cursor;
         match r.kind {
@@ -741,7 +832,8 @@ impl Vim {
                 self.curswant = self.cursor.col;
             }
             RegKind::Line => {
-                let mut lines: Vec<String> = r.text.strip_suffix('\n').unwrap_or(&r.text).split('\n').map(str::to_string).collect();
+                let mut lines: Vec<String> =
+                    r.text.strip_suffix('\n').unwrap_or(&r.text).split('\n').map(str::to_string).collect();
                 if indent {
                     let target = doc.first_non_blank(cur.line);
                     let target_w = indent_width(&doc.line_chars(cur.line)[..target], self.options.tabstop);
@@ -782,7 +874,8 @@ impl Vim {
                 self.marks.insert(']', Pos::new(first_line + added - 1, 0));
                 if cursor_after {
                     let l = first_line + added;
-                    self.cursor = if l > doc.last_line() { Pos::new(doc.last_line(), 0) } else { Pos::new(l, 0) };
+                    self.cursor =
+                        if l > doc.last_line() { Pos::new(doc.last_line(), 0) } else { Pos::new(l, 0) };
                 } else {
                     self.cursor = Pos::new(first_line, first_non_blank_fix(&doc, first_line));
                 }
@@ -841,7 +934,13 @@ impl Vim {
 
     /// `p` / `P` in Visual mode (vim's `nv_put`): the selection is deleted (into the registers
     /// for `p`, the black hole for `P`), then the register as it was before is put in its place.
-    pub(super) fn visual_put(&mut self, buf: &mut dyn Buffer, reg: Option<char>, count: usize, keep_unnamed: bool) {
+    pub(super) fn visual_put(
+        &mut self,
+        buf: &mut dyn Buffer,
+        reg: Option<char>,
+        count: usize,
+        keep_unnamed: bool,
+    ) {
         let saved = self.regs.get(reg);
         let doc = Doc::new(buf.rope());
         let mode = match self.state {
@@ -896,11 +995,6 @@ impl Vim {
         }
     }
 
-    /// Puts a register's text (already read) without touching the registers.
-    fn put_text(&mut self, buf: &mut dyn Buffer, reg: Register, count: usize, before: bool) {
-        self.put_reg(buf, reg, count, before, false, false);
-    }
-
     // ------------------------------------------------------------------ small changes
 
     pub(super) fn tilde(&mut self, buf: &mut dyn Buffer, count: usize) {
@@ -913,7 +1007,12 @@ impl Vim {
             return;
         }
         let end = (cur.col + count).min(len);
-        let r = Region { start: cur, end: Pos::new(cur.line, end - 1), shape: Shape::Char { inclusive: true }, visual: false };
+        let r = Region {
+            start: cur,
+            end: Pos::new(cur.line, end - 1),
+            shape: Shape::Char { inclusive: true },
+            visual: false,
+        };
         self.case_region(buf, r, Op::Tilde);
         let doc = Doc::new(buf.rope());
         self.cursor = Pos::new(cur.line, end.min(doc.max_col(cur.line)));
@@ -932,9 +1031,14 @@ impl Vim {
         let at = doc.offset(cur);
         if c == '\n' {
             // r<CR>: the chars become one line break (autoindent applies).
-            let indent: String = if self.options.autoindent { doc.line_chars(cur.line).into_iter().take_while(|c| is_blank(*c)).collect() } else { String::new() };
+            let indent: String = if self.options.autoindent {
+                doc.line_chars(cur.line).into_iter().take_while(|c| is_blank(*c)).collect()
+            } else {
+                String::new()
+            };
             let rest: Vec<char> = doc.line_chars(cur.line)[cur.col + count..].to_vec();
-            let skip = if self.options.autoindent { rest.iter().take_while(|c| is_blank(**c)).count() } else { 0 };
+            let skip =
+                if self.options.autoindent { rest.iter().take_while(|c| is_blank(**c)).count() } else { 0 };
             self.apply(buf, vec![Edit::new(at, count + skip, format!("\n{indent}"))]);
             // Typed as Insert-mode Enter then Esc: the cursor steps back off the indent.
             self.cursor = Pos::new(cur.line + 1, indent.chars().count().saturating_sub(1));
@@ -1050,14 +1154,20 @@ fn find_number(chars: &[char], col: usize) -> Option<(usize, usize, String)> {
             return None;
         }
         // A literal starting after the cursor.
-        if chars[k] == '0' && matches!(chars.get(k + 1), Some('x' | 'X')) && chars.get(k + 2).is_some_and(|c| is_hex(*c)) {
+        if chars[k] == '0'
+            && matches!(chars.get(k + 1), Some('x' | 'X'))
+            && chars.get(k + 2).is_some_and(|c| is_hex(*c))
+        {
             let mut end = k + 2;
             while end < chars.len() && is_hex(chars[end]) {
                 end += 1;
             }
             return Some((k, end, chars[k..end].iter().collect()));
         }
-        if chars[k] == '0' && matches!(chars.get(k + 1), Some('b' | 'B')) && chars.get(k + 2).is_some_and(|c| *c == '0' || *c == '1') {
+        if chars[k] == '0'
+            && matches!(chars.get(k + 1), Some('b' | 'B'))
+            && chars.get(k + 2).is_some_and(|c| *c == '0' || *c == '1')
+        {
             let mut end = k + 2;
             while end < chars.len() && matches!(chars[end], '0' | '1') {
                 end += 1;
@@ -1078,7 +1188,8 @@ fn add_to_number(text: &str, delta: i64) -> String {
     if let Some(hex) = lower.strip_prefix("0x") {
         let width = hex.len();
         let v = u64::from_str_radix(hex, 16).unwrap_or(0).wrapping_add(delta as u64);
-        let upper = text[2..].chars().rev().find(|c| c.is_ascii_alphabetic()).is_some_and(|c| c.is_ascii_uppercase());
+        let upper =
+            text[2..].chars().rev().find(|c| c.is_ascii_alphabetic()).is_some_and(|c| c.is_ascii_uppercase());
         let digits = if upper { format!("{v:0width$X}") } else { format!("{v:0width$x}") };
         return format!("{}{digits}", &text[..2]);
     }
