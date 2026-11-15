@@ -69,6 +69,11 @@ fn zoom(harness: &Harness) -> String {
 fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor_and_reopening_and_previews_on_click()
  {
     let mut harness = Harness::new(120, 60);
+    // The desktop's picture is as tall as its width makes it; here that is past the default
+    // `inline_max_rows` (24), which `the_inline_cap_limits_a_picture_s_height` covers.
+    let display =
+        raven_store::settings::Display { inline_max_rows: 200, ..raven_store::Settings::default().display };
+    raven_tui::attach::apply_display(&mut harness.app, &display);
     harness.new_note();
     harness.type_text(&format!("{TOKEN} intro"));
     let src = data_uri(&green_png());
@@ -91,15 +96,26 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
     assert!(raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Image));
     let screen = harness.screen();
-    assert!(screen.contains("400×300 · 100%") && !screen.contains("![cat"), "{screen}");
-    assert!(green_rows(&mut harness) > 30, "the preview fills the terminal");
-    // One wheel notch is a gentle ~10% (WAB-198); a key press is the full 25% step.
-    harness.mouse(MouseEventKind::ScrollUp, column, row);
-    assert_eq!(zoom(&harness), "1.1052");
+    assert!(screen.contains("400×300 · fit") && !screen.contains("![cat"), "{screen}");
+    assert!(green_rows(&mut harness) > 30, "the preview fills the page");
+    // Ctrl + one wheel notch is a gentle ~10% (WAB-198); a key press is the full 25% step
+    // (v2 §1.5: the wheel alone scrolls).
+    let fit: f64 = zoom(&harness).parse().expect("a zoom");
+    harness.event(raven_tui::Event::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column,
+        row,
+        modifiers: KeyModifiers::CONTROL,
+    }));
+    assert_eq!(zoom(&harness), format!("{:.4}", fit * 1.105_170_918_075_647_7));
     harness.key(KeyCode::Char('+'));
-    assert_eq!(zoom(&harness), "1.3815");
-    assert!(harness.screen().contains("138%"), "{}", harness.screen());
-    harness.key(KeyCode::Esc);
+    assert_eq!(zoom(&harness), format!("{:.4}", fit * 1.105_170_918_075_647_7 * 1.25));
+    let percent = format!("{}%", (fit * 1.105_170_918_075_647_7 * 1.25 * 100.0).round());
+    assert!(harness.screen().contains(&percent), "{percent}: {}", harness.screen());
+    // `0` fits it again; `q` goes back as Esc does.
+    harness.key(KeyCode::Char('0'));
+    assert!(harness.screen().contains("400×300 · fit"), "{}", harness.screen());
+    harness.key(KeyCode::Char('q'));
     assert!(!raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.focus, NOTE);
     assert_eq!(picture_width(&mut harness), text_width);
@@ -156,17 +172,24 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
         "{text}"
     );
 
-    // The embed is the width of the text, with the label as its caption.
+    // The embed is its first page as a picture at half the text's width (v2 §3), as tall as
+    // the page makes it up to `inline_max_rows` (24), with its name and page beside it.
     harness.key(KeyCode::Up);
     harness.draw();
     let text_width = harness.text_area().width;
     let line = text.lines().find(|line| line.contains("![📄")).expect("the embed's line");
     let first = raven_core::attachments::embeds_in(line).remove(0);
     let block = harness.app.attach.sizer.block(&first, text_width);
-    assert_eq!((block.cols, block.rows), (text_width, embed::PDF_ROWS));
+    assert_eq!(block.cols, text_width / 2);
+    assert!(block.picture == block.rows && block.rows <= embed::INLINE_MAX_ROWS, "{block:?}");
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
     let screen = harness.screen();
-    assert!(screen.contains("▣ 📄 attachment.pdf") && screen.contains("page 1 of 2"), "{screen}");
+    assert!(
+        screen.contains("▣ 📄 attachment.pdf") && screen.contains("attachment.pdf · page 1 of 2"),
+        "{screen}"
+    );
+    assert!(screen.contains(embed::PDF_PICTURE_HINT), "{screen}");
+    assert!(harness.app.attach.pictures.keys().any(|key| key.page == 1), "page 1 was drawn");
 
     // A size written as `|WxH` is honoured: 600 px are 75 cells, 96 px are 6 rows.
     harness.ctrl('a');
@@ -190,7 +213,10 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     assert!(raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Pdf));
     let screen = harness.screen();
-    assert!(screen.contains("attachment.pdf · page 1 of 2") && !screen.contains("![📄"), "{screen}");
+    assert!(
+        screen.contains("attachment.pdf") && screen.contains("page 1 / 2") && !screen.contains("![📄"),
+        "{screen}"
+    );
     assert!(
         matches!(harness.app.attach.info.values().next(), Some(Ok(Info::Pdf(pdf))) if pdf.pages.len() == 2)
     );
@@ -303,7 +329,7 @@ fn images_switched_off_leave_a_card_with_the_picture_size() {
     harness.key(KeyCode::Up);
     harness.key(KeyCode::Up);
     harness.alt('o');
-    assert!(harness.screen().contains("images are switched off"), "{}", harness.screen());
+    assert!(harness.screen().contains(raven_tui::attach::viewer::IMAGES_OFF), "{}", harness.screen());
     harness.key(KeyCode::Esc);
     // The choice is kept for the next launch.
     harness.advance(800);

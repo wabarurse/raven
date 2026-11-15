@@ -133,13 +133,13 @@ fn tab_lists_the_hnotes_newest_first_and_enter_opens_their_pages() {
     assert_eq!(harness.app.focus, HNOTE);
     let pane = harness.app.layout().note;
     let title_row = harness.region(ratatui::layout::Rect { height: 1, ..pane });
-    assert!(title_row.contains("‹ notes") && title_row.contains("Whiteboard"), "{title_row}");
+    assert!(title_row.contains("‹ hnotes") && title_row.contains("Whiteboard"), "{title_row}");
+    assert!(title_row.contains("page 1 / 2"), "where in the column, on the right: {title_row}");
     assert!(!title_row.contains("link"), "hnotes are view only: {title_row}");
     // Page 1 is drawn and fills the page, as a page fills the desktop's column; the writing
     // shows in half-blocks.
     assert!(!harness.coloured(PAPER).is_empty(), "the preview is on screen");
     assert_writing(&mut harness, "the hnote page");
-    assert!(harness.screen().contains("2 pages"));
     // Further down the column, page 2 has no preview yet. Pages are in position order.
     harness.key(KeyCode::End);
     let screen = harness.screen();
@@ -159,8 +159,8 @@ fn tab_lists_the_hnotes_newest_first_and_enter_opens_their_pages() {
     open_hnote(&mut harness, "untitled");
     assert!(harness.screen().contains("no drawing yet"));
     assert!(harness.screen().contains("open this note on your ipad to add a drawing."));
-    // A click on `‹ notes` goes back too.
-    let (x, y) = harness.cell_in(harness.app.layout().note, "‹ notes");
+    // A click on `‹ hnotes` goes back too.
+    let (x, y) = harness.cell_in(harness.app.layout().note, "‹ hnotes");
     harness.click(x, y);
     assert_eq!(*shell::top(&harness.app), Page::List);
 

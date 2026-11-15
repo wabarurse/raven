@@ -562,12 +562,39 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `embed.rs` answers the editor's "how many rows under this line" (`Editor::set_embed_rows`,
   from what the files thread has reported — never from a file) and paints those rows;
   `dialog.rs` is the path prompts, rename, the reuse picker and a row's actions (one modal
-  screen, `Context::Dialog`); `viewer.rs` the full-screen viewer and PDF text reader;
+  screen, `Context::Dialog`); `viewer.rs` the attachment viewer page
   (the explorer's "attachments" section, `catalog.rs`, went with the explorer in v2 V3). The text helpers
   (`raven_core::attachments`: kinds, `|W` / `|WxH`, file links) are held to the TypeScript by
   `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
   a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
-  iTerm2 and a sixel terminal and reads the bytes — bytes, not pixels.
+  iTerm2 and a sixel terminal and reads the bytes.
+- **Images and PDF pages as pixels (v2 V6).** PDF pages are rendered by the `raven-pages` crate
+  (`PageRenderer` / `Document`: CoreGraphics on macOS through `objc2-core-graphics` — the
+  workspace's one `unsafe` call, `CGBitmapContextCreate` with a null buffer, which is why the
+  crate has its own `[lints]`; `pdftoppm` + `pdfinfo` where installed; `qlmanage -t` for page 1
+  as the last resort; none → the text layer). `RAVEN_TUI_PDF_RENDERER=coregraphics|pdftoppm|
+  qlmanage|none` keeps one (tests take the Linux path with it). The files thread caches rendered
+  pages (64 MB in memory by (file, page, px width); the slow renderers' pages also under
+  `blobs/files/{id}/pages/`) and renders the pages either side while idle (`Worker::idle`).
+  `encode.rs` builds every protocol itself — **never ratatui-image's `Picker` constructors for
+  kitty / iTerm2 / half-blocks**: they run `tmux set -p allow-passthrough on` inside tmux.
+  Inside tmux raven asks nothing; with `allow-passthrough` on (`tmux display -p
+  '#{allow-passthrough}'`, or `RAVEN_TUI_TMUX_PASSTHROUGH=1|0`) the outer terminal is read from
+  its environment (`GHOSTTY_RESOURCES_DIR`, `KITTY_WINDOW_ID`, `LC_TERMINAL`, `ITERM_SESSION_ID`,
+  `WEZTERM_EXECUTABLE`) and escapes are wrapped `ESC P tmux;…`; without it, half-blocks. The
+  viewer draws a **strip** (`worker::Strip`: the source at the zoom's width, as tall as that
+  makes it, cut to the page's columns, banded when very tall), so scrolling sends nothing new.
+  Keys are v2 §1.5 (`keymap/attach.rs`, `keymap/hnotes.rs`); the hnote page is the hnote
+  column (`hnotes/pane.rs`), each preview on its imported background when it is ink only
+  (`worker::on_background`, `|bg=` in the source name). **Quick Look**: `qlmanage -p` spawned
+  detached (no stdio), its pid kept; Space / Esc / q in raven, leaving the viewer, quitting and a
+  panic close it (`close_quick_look_now`). Tests never launch it: the opener `None` records
+  (`Worker::quick_looks`), `RAVEN_TUI_OPENER` gets the same arguments (`-p <files>`, `-R <file>`
+  for `F`). D7: Enter on an attachment (`attach::enter_line`, the seam the editor page calls) is
+  the viewer on pixels and Quick Look on half-blocks (macOS), `[display] enter_on_attachment`
+  overrides; `[display] inline_max_rows` caps an embed. `tests/pty/graphics.rs` decodes what the
+  real binary sends to Ghostty / kitty / iTerm2 / WezTerm / sixel / tmux-passthrough back into
+  pixels (`raven_testkit::graphics`) and compares them with the sources.
 - Links, embeds, tables, folding (phase 6), all inside the editor core: `links.rs` resolves a
   line's links against the index the app hands in (`Editor::set_index`, called for both panes
   after every event) and says what following one asks (`Follow`; the note pane runs it through

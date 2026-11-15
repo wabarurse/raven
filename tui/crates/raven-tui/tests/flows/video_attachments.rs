@@ -64,7 +64,8 @@ fn video_uses_the_image_import_resize_reuse_and_rename_flow_offline() {
     assert!(viewer_open(&harness.app));
     assert_eq!(harness.app.focus, ATTACH_VIEWER);
     let screen = harness.screen();
-    assert!(screen.contains("video.mp4 · video") && screen.contains(VIDEO_CARD), "{screen}");
+    assert!(screen.contains("video.mp4") && screen.contains(VIDEO_CARD), "{screen}");
+    assert!(screen.lines().next().is_some_and(|header| header.trim_end().ends_with("video")), "{screen}");
     harness.key(KeyCode::Char('o'));
     let opened = harness.files.opened.last().expect("the original was handed to the player");
     assert!(opened.ends_with(format!("files/{id}/original.mp4")), "{}", opened.display());

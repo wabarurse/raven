@@ -114,6 +114,7 @@ pub fn install_panic_hook() {
             return;
         }
         restore();
+        crate::attach::worker::close_quick_look_now();
         previous(info);
         if std::thread::current().name() != Some("main") {
             std::process::exit(101);

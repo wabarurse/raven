@@ -71,7 +71,7 @@ fn main() -> ExitCode {
             started,
             net: runtime::NetConfig::from_env(var),
             printer: raven_tui::export_worker::Printer::from_env(var),
-            graphics: raven_tui::attach::probe::Env::read(var),
+            graphics: raven_tui::attach::probe::Env::detect(var),
             images: var(raven_tui::attach::probe::MODE_ENV),
             notice,
         })

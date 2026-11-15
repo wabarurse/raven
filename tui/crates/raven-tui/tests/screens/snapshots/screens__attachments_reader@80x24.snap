@@ -2,66 +2,41 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  new note (1)
+ ‹ new note (1)  report.pdf                       page 2 / 2 · 2 lines selected
 ────────────────────────────────────────────────────────────────────────────────
+  TWOZERO / OBSIDIAN - ATTACHMENT AUDIT
 
-    new note (1)
+  Page 2 - Search target
+
+  A synthetic PDF for comparing note attachments.
+
+  Selectable text, two pages, an image, and an outline.
+
+  Search token: aurora-on-page-2.
+▸
+  Select this sentence and try copying a link to the selection.
+
+  Open Obsidian attachment documentation
+
+  Synthetic fixture - no personal content 2 / 2
 
 
-    ▣ quarters.png
-             ▄▄
-
-    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
 
-
-    ▣ 📄 report.pdf
-    page 1 of 2 · alt-pgdn / alt-pgup turn the page · alt-o opens the reader
-    │ TWOZERO / OBSIDIAN - ATTACHMENT AUDIT
-    │
-    │ Page 1 - Overview
-    │
-
-    afterv
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 7, col 7     0 backlinks  live preview  10 words  Esc back  Alt-x :
+ VISUAL                       j/k extend  y copy link  Y copy quote  Esc cancel
 
 --
-cursor: column 10, row 20
+cursor: hidden
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..22   #dadada on #1e1e1e bold
+  0    1..15   #a88bfa on #1e1e1e
+  0   17..27   #dadada on #1e1e1e bold
+  0   50..79   #999999 on #1e1e1e
   1    0..80   #303030 on #1e1e1e
-  3    4..76   #dadada on #1e1e1e bold
-  6    4..18   #a88bfa on #1e1e1e underline
-  7    4..13   #dc2828 on #dc2828
-  7   13..14   #c63a2d on #c53a2d
-  7   14..15   #3fa34b on #3ea34b
-  7   15..24   #28b450 on #28b450
-  8    4..13   #dc2828 on #dc2828
-  8   13..14   #c63a2d on #c63a2d
-  8   14..15   #3fa34b on #3fa34b
-  8   15..24   #28b450 on #28b450
-  9    4..13   #3f4bc6 on #c62d3f
-  9   13..14   #505ab2 on #b53e40
-  9   14..15   #bcb640 on #50a549
-  9   15..23   #cec62d on #40b74b
-  9   23..24   #cec52d on #40b64b
- 10    4..13   #2850dc on #2850dc
- 10   13..14   #405fc6 on #405fc6
- 10   14..15   #ceb93f on #ceb93f
- 10   15..24   #e6c828 on #e6c828
- 11    4..13   #2850dc on #2850dc
- 11   13..14   #405fc6 on #405fc6
- 11   14..15   #ceb93f on #ceb93f
- 11   15..24   #e6c828 on #e6c828
- 13    4..19   #a88bfa on #1e1e1e underline
- 14    4..76   #999999 on #1e1e1e
- 15    4..5    #303030 on #1e1e1e
- 16    4..5    #303030 on #1e1e1e
- 17    4..5    #303030 on #1e1e1e
- 18    4..5    #303030 on #1e1e1e
+ 10    2..78   #dadada on #473f60
+ 11    0..1    #a88bfa on #1e1e1e
+ 11    2..78   #dadada on #473f60
  21    0..80   #303030 on #1e1e1e
  22    0..1    #999999 on #1e1e1e
- 22    1..20   #dadada on #1e1e1e bold
- 22   20..80   #999999 on #1e1e1e
+ 22    1..7    #dadada on #1e1e1e bold
+ 22    7..80   #999999 on #1e1e1e

@@ -113,7 +113,7 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     // 2. `j`, Enter: Whiteboard's pages, page 1 in half-blocks. View only: no "link...".
     session.send("j");
     session.send(keys::ENTER);
-    let screen = session.wait_for("the page", |screen| screen.contains("2 pages") && screen.contains('▀'));
+    let screen = session.wait_for("the page", |screen| screen.contains("page 1 / 2") && screen.contains('▀'));
     assert!(!screen.contains("link..."), "{screen}");
     evidence.keep("pages", "Whiteboard: page 1 drawn with half-blocks (the fallback of phase 8)", &session);
 

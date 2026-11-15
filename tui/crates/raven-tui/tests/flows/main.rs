@@ -46,5 +46,6 @@ mod tables;
 mod task_checkbox;
 mod undo_redo;
 mod video_attachments;
+mod viewer_pages;
 mod wiki_link;
 mod wrapped_line_cursor;

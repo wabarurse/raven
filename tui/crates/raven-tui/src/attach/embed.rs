@@ -1,5 +1,13 @@
 //! An embed in the note (M5, M6): how many rows the editor keeps under its line, and what is
-//! painted on them — the picture, a video's thumbnail and card, a PDF page's text.
+//! painted on them — the picture, a video's thumbnail and card, a PDF's page.
+//!
+//! v2 V6: a PDF embed is its page as a picture (page 1, or the `#page=N` of its link, or the
+//! page alt-pgdn turned to) at half the text's width, with `name · page 1 of 12 · ⏎ open`
+//! beside it; where no renderer can draw pages (Linux without poppler) it is the page's text,
+//! as in v1. Every picture is at most `[display] inline_max_rows` rows tall.
+//!
+//! This file is the seam with the editor page (V5): it calls [`paint`] and [`press`], and the
+//! sizer callback `attach::after_update` installs; the editor knows nothing else of pictures.
 //!
 //! The editor asks for the rows while it lays a line out ([`Sizer::rows`]) and knows nothing
 //! else; the answer comes from what the files thread has reported so far, never from a file.
@@ -18,7 +26,7 @@ use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use raven_core::attachments::{Embed, Kind, MIN_EMBED_PX, embeds_in, parse_embed_alt};
 use raven_core::editor::{Mode, View};
 
-use super::worker::{FilesRequest, Graphics, Info, PictureKey, ZOOM_ONE, source_key};
+use super::worker::{FilesRequest, Graphics, Info, PictureKey, source_key};
 use super::{State, file_links, line_text};
 use crate::app::App;
 use crate::event::Command;
@@ -35,12 +43,16 @@ pub const LEAST_MAX_ROWS: u16 = 6;
 pub const PDF_ROWS: u16 = 10;
 pub const READING_PDF: &str = "reading the pdf…";
 pub const VIDEO_HINT: &str = "video · alt-o opens it in the system player";
+pub const PDF_PICTURE_HINT: &str = "⏎ open · alt-pgdn / alt-pgup turn the page";
 pub const PDF_HINT: &str = "alt-pgdn / alt-pgup turn the page · alt-o opens the reader";
+/// `[display] inline_max_rows`, until settings.toml says otherwise.
+pub const INLINE_MAX_ROWS: u16 = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Known {
     Image(u32, u32),
-    Pdf,
+    /// The size of its first page in points, when pages can be drawn.
+    Pdf(Option<(u32, u32)>),
     Video(Option<(u32, u32)>),
     Failed,
 }
@@ -64,6 +76,8 @@ pub struct Sizer {
     /// The most rows an embed takes: the pane's height less two, so a picture at the width of
     /// the text is never taller than what shows it.
     max_rows: Cell<u16>,
+    /// `[display] inline_max_rows`.
+    cap: Cell<u16>,
 }
 
 fn div_ceil(a: u64, b: u64) -> u64 {
@@ -77,6 +91,7 @@ impl Sizer {
             cell: Cell::new(cell),
             known: RefCell::default(),
             max_rows: Cell::new(MAX_ROWS),
+            cap: Cell::new(INLINE_MAX_ROWS),
         }
     }
 
@@ -84,6 +99,11 @@ impl Sizer {
     pub fn set_text_rows(&self, rows: u16) -> bool {
         let most = rows.saturating_sub(2).max(LEAST_MAX_ROWS);
         self.max_rows.replace(most) != most
+    }
+
+    /// `[display] inline_max_rows`. Returns whether it changed.
+    pub fn set_cap(&self, rows: u16) -> bool {
+        self.cap.replace(rows.max(1)) != rows.max(1)
     }
 
     pub fn set_graphics(&self, graphics: Graphics, cell: (u16, u16)) {
@@ -95,7 +115,7 @@ impl Sizer {
     pub fn learn(&self, src: &Arc<str>, info: &Result<Info, String>) {
         let known = match info {
             Ok(Info::Image { width, height }) => Known::Image(*width, *height),
-            Ok(Info::Pdf(_)) => Known::Pdf,
+            Ok(Info::Pdf(pdf)) => Known::Pdf(pdf.size(1)),
             Ok(Info::Video { thumbnail }) => Known::Video(*thumbnail),
             Err(_) => Known::Failed,
         };
@@ -118,7 +138,7 @@ impl Sizer {
         let (cell_w, cell_h) = self.cell.get();
         let (cell_w, cell_h) = (u64::from(cell_w), u64::from(cell_h));
         let alt = parse_embed_alt(&embed.alt);
-        let most = self.max_rows.get();
+        let most = self.max_rows.get().min(self.cap.get()).max(1);
         // `![alt|W](…)`: W pixels wide; without it, the width of the text.
         let cols =
             alt.width.map_or(width, |px| (div_ceil(u64::from(px), cell_w) as u16).clamp(4.min(width), width));
@@ -141,7 +161,19 @@ impl Sizer {
             }
             // Its size is not known yet: no rows, so nothing moves twice.
             (Kind::Image, _) => Block { cols, rows: 0, picture: 0 },
-            (Kind::Pdf, Some(Known::Pdf)) => {
+            // Its page as a picture at half the text's width (the caption goes beside it).
+            (Kind::Pdf, Some(Known::Pdf(Some((w, h))))) => {
+                let cols = if alt.width.is_some() { cols } else { (width / 2).max(4.min(width)) };
+                let rows = match alt.height {
+                    Some(px) => div_ceil(u64::from(px), cell_h),
+                    None => {
+                        div_ceil(u64::from(cols) * cell_w * u64::from(h.max(1)), u64::from(w.max(1)) * cell_h)
+                    }
+                };
+                let rows = (rows as u16).clamp(1, most);
+                Block { cols, rows, picture: rows }
+            }
+            (Kind::Pdf, Some(Known::Pdf(None))) => {
                 let rows = alt.height.map_or(PDF_ROWS, |px| div_ceil(u64::from(px), cell_h) as u16);
                 Block { cols, rows: rows.clamp(3, most), picture: 0 }
             }
@@ -238,6 +270,7 @@ fn paint_block(attach: &mut State, text: &str, first: u16, area: Rect, buffer: &
     let block = attach.sizer.block(&embed, area.width);
     let src = source_key(&embed.src);
     let info = attach.info_of(&src).cloned();
+    let whole = area;
     let area = Rect { width: block.cols.min(area.width), ..area };
     // Where row `index` of the block is on screen, if it is.
     let at = |index: u16| index.checked_sub(first).filter(|row| *row < area.height);
@@ -247,28 +280,45 @@ fn paint_block(attach: &mut State, text: &str, first: u16, area: Rect, buffer: &
         }
         return;
     }
+    let page = match &info {
+        Some(Ok(Info::Pdf(pdf))) => Some(shown_page(attach, &embed, &src, pdf.page_count())),
+        _ => None,
+    };
     if block.picture > first {
-        let key = PictureKey {
-            src: src.clone(),
-            cols: block.cols,
-            rows: block.picture,
-            zoom: ZOOM_ONE,
-            centre: (500, 500),
-            graphics: attach.graphics,
-            cell: attach.cell,
-        };
+        let mut key = attach.key(src.clone(), block.cols, block.picture);
+        key.page = page.unwrap_or(0);
         let shown = Rect { height: (block.picture - first).min(area.height), ..area };
         draw_picture(attach, &key, shown, first, buffer, quiet);
     }
     match (embed.kind(), info) {
+        // The page's picture, with what it is and how to open it beside it.
+        (Kind::Pdf, Some(Ok(Info::Pdf(pdf)))) if block.picture > 0 => {
+            let page = page.unwrap_or(1);
+            let name = super::embed_name(attach, &embed);
+            let beside = Rect {
+                x: whole.x + block.cols + 2,
+                width: whole.width.saturating_sub(block.cols + 2),
+                ..whole
+            };
+            let lines =
+                [format!("{name} · page {page} of {}", pdf.page_count()), PDF_PICTURE_HINT.to_owned()];
+            for (index, line) in lines.iter().enumerate() {
+                if let Some(row) = at(index as u16)
+                    && beside.width > 4
+                {
+                    let style = if index == 0 { Style::new().fg(theme.text).bg(theme.bg) } else { quiet };
+                    say(buffer, beside, row, line, style);
+                }
+            }
+        }
         (Kind::Video, _) => {
             if let Some(row) = at(block.picture) {
                 say(buffer, area, row, VIDEO_HINT, quiet);
             }
         }
         (Kind::Pdf, Some(Ok(Info::Pdf(pdf)))) => {
-            let pages = pdf.pages.len().max(1) as u32;
-            let page = attach.pdf_pages.get(&src).copied().unwrap_or(1).clamp(1, pages);
+            let pages = pdf.page_count();
+            let page = page.unwrap_or(1);
             if let Some(row) = at(0) {
                 say(buffer, area, row, &format!("page {page} of {pages} · {PDF_HINT}"), quiet);
             }
@@ -290,6 +340,12 @@ fn paint_block(attach: &mut State, text: &str, first: u16, area: Rect, buffer: &
         }
         (Kind::Image, _) => {}
     }
+}
+
+/// The page a PDF embed shows: the one alt-pgdn turned to, else its link's `#page=N`, else 1.
+pub fn shown_page(attach: &State, embed: &Embed, src: &Arc<str>, pages: u32) -> u32 {
+    let linked = raven_core::attachments::attachment_position(&embed.src).page.max(1);
+    attach.pdf_pages.get(src).copied().unwrap_or(linked).clamp(1, pages.max(1))
 }
 
 /// Paints the embeds of the rows on screen. The editor's own rows are painted already.
@@ -335,7 +391,7 @@ fn card(
     }
     let note = match info {
         Some(Ok(Info::Image { width, height })) => format!(" · {width}×{height}"),
-        Some(Ok(Info::Pdf(pdf))) => format!(" · pdf · {} pages", pdf.pages.len()),
+        Some(Ok(Info::Pdf(pdf))) => format!(" · pdf · {} pages", pdf.page_count()),
         Some(Ok(Info::Video { .. })) => " · video".to_owned(),
         Some(Err(why)) => format!(" · {why}"),
         None => return,
@@ -425,6 +481,16 @@ mod tests {
     #[test]
     fn a_pdf_a_video_and_a_failure_have_their_rows() {
         let pdf = sizer(Ok(Info::Pdf(Arc::default())));
+        // With a renderer the page is a picture at half the text's width: 300×400 points in
+        // 40 cells of 8 px is 320×427 px, 27 rows of 16 — capped at 20 (the pane), and at
+        // `inline_max_rows` when that is less.
+        let drawn = super::super::worker::PdfText { sizes: vec![(300, 400)], ..Default::default() };
+        let pictured = sizer(Ok(Info::Pdf(Arc::new(drawn))));
+        let embed = embeds_in(&line("📄 a.pdf", " \"open:x\""))[0].clone();
+        assert_eq!(pictured.block(&embed, 80), Block { cols: 40, rows: MAX_ROWS, picture: MAX_ROWS });
+        assert!(pictured.set_cap(12));
+        assert_eq!(pictured.block(&embed, 80), Block { cols: 40, rows: 12, picture: 12 });
+        assert_eq!(pictured.block(&embed, 20), Block { cols: 10, rows: 7, picture: 7 });
         assert_eq!(pdf.rows(&line("📄 a.pdf", " \"open:x\""), 80), PDF_ROWS);
         assert_eq!(pdf.rows(&line("📄 a.pdf|600x400", " \"open:x\""), 80), MAX_ROWS);
         assert_eq!(pdf.rows(&line("📄 a.pdf|600x96", " \"open:x\""), 80), 6);

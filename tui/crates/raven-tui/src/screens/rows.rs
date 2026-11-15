@@ -63,7 +63,11 @@ pub fn status_left(app: &App) -> String {
         };
     }
     let pending = app.shell.pending.shown();
-    let mut out = app.mode().label().to_owned();
+    let mut out = match top(app) {
+        // The attachment viewer and the hnote pages (V6): VIEW, or VISUAL with lines selected.
+        Page::Viewer | Page::Hnote(_) if app.mode() != crate::keymap::Mode::Visual => "VIEW".to_owned(),
+        _ => app.mode().label().to_owned(),
+    };
     match top(app) {
         Page::List => {
             let count = app.list.rows.len();
@@ -84,9 +88,8 @@ pub fn status_left(app: &App) -> String {
                 out.push_str(&format!("{GAP}ln {}, col {}", line + 1, column + 1));
             }
         }
-        Page::Hnote(id) => out.push_str(&format!("{GAP}{}", crate::hnotes::title(app, id))),
+        Page::Hnote(_) | Page::Viewer => {}
         Page::Graph => out = crate::graph::screen::status_left(app),
-        Page::Viewer => {}
     }
     if !pending.is_empty() {
         out.push_str(&format!("{GAP}{pending}"));
@@ -125,8 +128,8 @@ pub fn hints(app: &App) -> Vec<String> {
             out
         }
         Page::Graph => crate::graph::screen::hints(app),
-        Page::Hnote(_) => owned(&["j/k scroll", "⏎ preview", "o open", "q back"]),
-        Page::Viewer => owned(&["Esc back"]),
+        Page::Hnote(_) => crate::hnotes::pane::hints(app),
+        Page::Viewer => crate::attach::viewer::hints(app),
     }
 }
 

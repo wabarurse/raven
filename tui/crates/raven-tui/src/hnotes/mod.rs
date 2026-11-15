@@ -2,8 +2,8 @@
 //! writer, and this app reads the server's mirror through `/api/hnotes`.
 //!
 //! - the list page's hnotes mode (`screens::list`, v2 V3) lists them, newest first.
-//! - [`pane`]: the hnote viewer page (`HnotePane.svelte`, `PagePreview.svelte`): the title,
-//!   the page previews in position order, the status row. V6 replaces it.
+//! - [`pane`]: the hnote viewer page (`HnotePane.svelte`, `PagePreview.svelte`; v2 §1.5's hnote
+//!   column): the header, the page previews in position order, zoom, Quick Look of every page.
 //!
 //! The page previews are pictures on the API (`/api/hnotes/{id}/pages/{page}/blobs/preview?v=…`)
 //! that need the api token, so the remote thread fetches them (`fetchApiImage`) into the blob
@@ -33,6 +33,9 @@ use crate::shell::{self, Page, toast};
 
 /// The source name phase 8's picture path knows a cached page preview by.
 pub const PREVIEW_SOURCE: &str = "hnote:";
+/// What follows a page preview's cache path in its source name when its imported background is
+/// cached too: `hnote:<preview>|bg=<background>` (V6, the background check).
+pub const BACKGROUND_MARK: &str = "|bg=";
 /// `staleTime` of the list.
 pub const STALE_MS: u64 = 30_000;
 /// `refetchInterval` of the open note and its pages.
@@ -59,6 +62,8 @@ pub struct Pane {
     pub pages_loading: bool,
     /// What the last frame drew that a press can land on.
     pub hits: Vec<(ratatui::layout::Rect, pane::Hit)>,
+    /// How wide the column of pages is (`+ - 0 w`).
+    pub zoom: pane::Zoom,
 }
 
 #[derive(Default)]
@@ -79,6 +84,8 @@ pub struct State {
     /// Retries of a page's preview, by page id (`attempt` in `PagePreview.svelte`).
     pub attempts: HashMap<String, u32>,
     pub pane: Option<Pane>,
+    /// `Space` on an hnote whose pages are still on their way: Quick Look opens once they are.
+    pub quick_look: Option<String>,
 }
 
 impl State {
@@ -175,7 +182,14 @@ pub fn preview_stem(hnote: &str, page: &HnotePage, attempt: u32) -> Option<Strin
     Some(format!("hnotes/{}/{}-{:016x}-{attempt}", safe(hnote), safe(&page.id), fnv1a(url)))
 }
 
-/// Asks for the previews of the pages of `hnote` that have none yet.
+/// The cache stem of a page's imported background, fetched beside a preview that has one (V6:
+/// a preview that is only ink is drawn on it).
+fn background_stem(stem: &str) -> String {
+    format!("{stem}-bg")
+}
+
+/// Asks for the previews of the pages of `hnote` that have none yet (and the backgrounds of
+/// pages that have both).
 fn want_previews(app: &mut App, hnote: &str) -> Vec<Command> {
     let Some(Ok(pages)) = app.hnotes.pages.get(hnote) else { return Vec::new() };
     let mut commands = Vec::new();
@@ -184,6 +198,14 @@ fn want_previews(app: &mut App, hnote: &str) -> Vec<Command> {
         let (Some(stem), Some(url)) = (preview_stem(hnote, &page, attempt), page.shown_url()) else {
             continue;
         };
+        if let (Some(_), Some(background)) = (&page.preview_url, &page.background_url) {
+            let key = background_stem(&stem);
+            if !app.hnotes.previews.contains_key(&key) {
+                app.hnotes.previews.insert(key.clone(), Preview::Loading);
+                let url = request_url(background, attempt);
+                commands.push(Command::Remote(RemoteRequest::Preview { key, url }));
+            }
+        }
         if app.hnotes.previews.contains_key(&stem) {
             continue;
         }
@@ -191,6 +213,64 @@ fn want_previews(app: &mut App, hnote: &str) -> Vec<Command> {
         commands.push(Command::Remote(RemoteRequest::Preview { key: stem, url: request_url(url, attempt) }));
     }
     commands
+}
+
+/// What a page shows: `Ready` holds the picture's source name (`hnote:<preview>`, with
+/// `|bg=<background>` once its background is cached too); `None` when it has no picture.
+pub fn page_source(app: &App, hnote: &str, page: &HnotePage) -> Option<Preview> {
+    let attempt = app.hnotes.attempts.get(&page.id).copied().unwrap_or(0);
+    let stem = preview_stem(hnote, page, attempt)?;
+    Some(match app.hnotes.previews.get(&stem).cloned() {
+        None | Some(Preview::Loading) => Preview::Loading,
+        Some(Preview::Failed(why)) => Preview::Failed(why),
+        Some(Preview::Ready(rel)) => {
+            let background = match app.hnotes.previews.get(&background_stem(&stem)) {
+                Some(Preview::Ready(bg)) if page.preview_url.is_some() => format!("{BACKGROUND_MARK}{bg}"),
+                _ => String::new(),
+            };
+            Preview::Ready(format!("{PREVIEW_SOURCE}{rel}{background}"))
+        }
+    })
+}
+
+/// `Space` on an hnote (its page, or its row on the list): every page in one Quick Look
+/// window, or the window this app has open closed. Pages not fetched yet are asked for and
+/// Quick Look opens when they are here.
+pub fn quick_look(app: &mut App, id: &str) -> Vec<Command> {
+    if app.attach.quick_look_open {
+        app.hnotes.quick_look = None;
+        return crate::attach::close_quick_look(app);
+    }
+    app.hnotes.quick_look = Some(id.to_owned());
+    let mut commands = match app.hnotes.pages.get(id) {
+        Some(Ok(_)) => want_previews(app, id),
+        _ => vec![Command::Remote(RemoteRequest::Pages { id: id.to_owned() })],
+    };
+    commands.extend(try_quick_look(app));
+    commands
+}
+
+/// Opens the Quick Look asked for once every page's preview has come (or failed).
+fn try_quick_look(app: &mut App) -> Vec<Command> {
+    let Some(id) = app.hnotes.quick_look.clone() else { return Vec::new() };
+    let Some(Ok(pages)) = app.hnotes.pages.get(&id).cloned() else { return Vec::new() };
+    let mut srcs = Vec::new();
+    for page in &pages {
+        match page_source(app, &id, page) {
+            Some(Preview::Loading) => return Vec::new(),
+            Some(Preview::Ready(src)) => {
+                let preview = src.split_once(BACKGROUND_MARK).map_or(src.as_str(), |(preview, _)| preview);
+                srcs.push(preview.into());
+            }
+            _ => {}
+        }
+    }
+    app.hnotes.quick_look = None;
+    if srcs.is_empty() {
+        toast::info(app, "this hnote has no page pictures yet");
+        return Vec::new();
+    }
+    crate::attach::quick_look(app, srcs)
 }
 
 /// "retry page N": the preview is asked for again under a new stem.
@@ -299,7 +379,12 @@ pub fn on_event(app: &mut App, event: &RemoteEvent) -> Option<Vec<Command>> {
             if !keep {
                 app.hnotes.pages.insert(id.clone(), answer.clone());
             }
-            Some(want_previews(app, id))
+            let mut commands = want_previews(app, id);
+            if answer.is_err() && app.hnotes.quick_look.as_deref() == Some(id.as_str()) {
+                app.hnotes.quick_look = None;
+            }
+            commands.extend(try_quick_look(app));
+            Some(commands)
         }
         RemoteEvent::Preview { key, answer } => {
             let state = match answer {
@@ -307,7 +392,7 @@ pub fn on_event(app: &mut App, event: &RemoteEvent) -> Option<Vec<Command>> {
                 Err(error) => Preview::Failed(error.message.clone()),
             };
             app.hnotes.previews.insert(key.clone(), state);
-            Some(Vec::new())
+            Some(try_quick_look(app))
         }
         RemoteEvent::Bookmarked { answer, .. } => {
             if let Err(error) = answer {

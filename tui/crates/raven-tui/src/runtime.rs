@@ -400,14 +400,19 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         .or_else(|| settings.get_str(probe::MODE_KEY).and_then(ImagesMode::named))
         .unwrap_or_default();
     let graphics_cache = settings.get(probe::CACHE_KEY).cloned();
-    let known_graphics = probe::cached(graphics_cache.as_ref(), &config.graphics.id);
+    // Inside tmux with passthrough on, the terminal outside it (V6); else what this terminal
+    // answered in an earlier run.
+    let window_cell = probe::cell_from_window();
+    let known_graphics = config
+        .graphics
+        .through_tmux(window_cell.unwrap_or(probe::DEFAULT_CELL))
+        .or_else(|| probe::cached(graphics_cache.as_ref(), &config.graphics.id));
     let mut ask_terminal =
-        (images_mode == ImagesMode::Auto && known_graphics.is_none() && !config.graphics.tmux)
+        (images_mode == ImagesMode::Auto && known_graphics.is_none() && config.graphics.asks())
             .then(|| config.graphics.clone());
     let attach_setup = crate::attach::Setup {
         mode: images_mode,
-        probe: known_graphics
-            .or_else(|| probe::cell_from_window().map(|cell| probe::Probe { cell, ..Default::default() })),
+        probe: known_graphics.or_else(|| window_cell.map(|cell| probe::Probe { cell, ..Default::default() })),
         terminal: config.graphics.id.clone(),
         cache: graphics_cache,
         save_dir: export_dir.clone(),
@@ -435,6 +440,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
+    crate::attach::set_passthrough(&mut app, config.graphics.passthrough);
+    crate::attach::apply_display(&mut app, &settings_file.current().display);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
@@ -604,6 +611,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     }
 
     drop(guard);
+    // A Quick Look window this run opened is not left behind (V6).
+    files_worker::close_quick_look_now();
     // Closing the request channel lets the store finish every write it was sent, then end.
     drop(store_tx);
     let unsaved = store.join().unwrap_or_else(|_| Some("the store thread panicked".to_owned()));
