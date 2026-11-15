@@ -51,8 +51,6 @@ pub enum Context {
     Prompt,
     /// The graph page's canvas.
     Graph,
-    /// The graph's settings pane (V7 removes it).
-    GraphPane,
     /// The note's title field while it is being edited (E13).
     Title,
     /// The `[[` completion list while it is open over the editor (K2); the editor's rows apply
@@ -227,7 +225,7 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 15] = [
+    const CONTEXTS: [Context; 14] = [
         Context::Global,
         Context::List,
         Context::Editor,
@@ -237,7 +235,6 @@ mod tests {
         Context::Refine,
         Context::Prompt,
         Context::Graph,
-        Context::GraphPane,
         Context::Title,
         Context::Completion,
         Context::Dialog,

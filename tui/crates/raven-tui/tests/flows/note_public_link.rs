@@ -2,7 +2,8 @@
 //! published. The note menu went with the page shell; its switch is `:share` / `:unshare` and
 //! "copy link" is `:link` (owner question 3: kept as commands). "open in browser" hands
 //! `/share/note/{id}` to the system browser (recorded here, never opened) and explains instead
-//! while the note is private. The graph has its own link, to a page that hides every name.
+//! while the note is private. (v1 also linked the whole graph from its header; the v2 graph is
+//! view only and has no browser link, v2 §6.)
 
 use crossterm::event::KeyCode;
 use raven_core::share_links::{LINK_COPIED, NOTE_NOT_PUBLIC};
@@ -59,17 +60,6 @@ fn a_note_is_private_until_published_and_only_then_opens_in_the_browser() {
     assert_eq!(server.wire["isPublic"], true);
     assert!(harness.blocked().is_empty());
     assert_eq!(publish_requests(&harness), [true], "published once, by :share, and by nothing else");
-}
-
-#[test]
-fn the_graph_header_opens_the_anonymous_graph() {
-    let api = FakeApi::start();
-    let mut harness = Harness::with_notes(120, 40, &[("Shared subject", "body")]);
-    harness.connect(&Env::pinned(&api));
-    harness.show_graph();
-    // `o` is the graph header's "open in browser". One link for the whole graph — no note id.
-    harness.key(KeyCode::Char('o'));
-    assert_eq!(harness.opened, [format!("{}/share/graph", api.url())]);
 }
 
 #[test]

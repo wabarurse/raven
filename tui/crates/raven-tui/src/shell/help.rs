@@ -22,7 +22,7 @@ fn page_name(page: ScreenId) -> &'static str {
     match page {
         screens::LIST => "list",
         screens::NOTE => "editor",
-        screens::GRAPH | screens::GRAPH_PANE => "graph",
+        screens::GRAPH => "graph",
         screens::HNOTE => "hnote",
         _ => "viewer",
     }
@@ -104,9 +104,7 @@ fn sections(page: ScreenId) -> Vec<(Context, &'static str)> {
             (Context::Prompt, "export path"),
             (Context::Dialog, "attachment dialogs"),
         ],
-        screens::GRAPH | screens::GRAPH_PANE => {
-            vec![(Context::Graph, "graph"), (Context::GraphPane, "graph settings")]
-        }
+        screens::GRAPH => vec![(Context::Graph, "graph (view only)")],
         screens::HNOTE => vec![(Context::Hnote, "hnote pages")],
         _ => vec![(Context::Viewer, "attachment viewer")],
     };

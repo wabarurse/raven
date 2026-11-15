@@ -27,6 +27,8 @@ pub const MIN_ZOOM: f32 = 0.004;
 pub const MAX_ZOOM: f32 = 8.0;
 /// The widest a name is drawn.
 const LABEL_WIDTH: usize = 28;
+/// The glyph of the lit node (v2 §1.1).
+pub const MARK: &str = "◉";
 /// `DIM_OPACITY` in `ForceGraph.svelte`.
 const DIM: f32 = 0.2;
 
@@ -105,6 +107,10 @@ pub struct Look<'a> {
     pub settings: &'a GraphSettings,
     /// The hovered or focused node: it and its neighbours stay bright, the rest dims (G6).
     pub lit: Option<usize>,
+    /// `[graph] labels = 2`: nodes with one link or none are named too.
+    pub all_labels: bool,
+    /// Per node, whether it matches the `/` filter; what does not is dimmed. Empty: no filter.
+    pub matches: &'a [bool],
     pub theme: &'a Theme,
 }
 
@@ -289,13 +295,18 @@ impl Canvas {
         if area.width == 0 || area.height == 0 {
             return;
         }
-        let Look { model, xs, ys, view, settings, lit, theme } = look;
+        let Look { model, xs, ys, view, settings, lit, all_labels, matches, theme } = look;
         let nodes = &model.graph.nodes;
         let count = nodes.len().min(xs.len()).min(ys.len());
         let size = (area.width, area.height);
         let at = |node: usize| view.dot(size, xs[node], ys[node]);
         let neighbors: &[u32] = lit.and_then(|node| model.neighbors.get(node)).map_or(&[], Vec::as_slice);
-        let bright = |node: usize| lit.is_none_or(|lit| lit == node || neighbors.contains(&(node as u32)));
+        let matched = |node: usize| matches.is_empty() || matches.get(node).copied().unwrap_or(false);
+        let bright = |node: usize| {
+            matched(node) && lit.is_none_or(|lit| lit == node || neighbors.contains(&(node as u32)))
+        };
+        // Anything dims: a lit node, or a filter.
+        let dimming = lit.is_some() || !matches.is_empty();
 
         // Links first: everything else is drawn over them.
         for [source, target] in &model.ends {
@@ -303,10 +314,11 @@ impl Canvas {
             if source >= count || target >= count {
                 continue;
             }
-            let tone = match lit {
-                None => TONE_NORMAL,
-                Some(_) if bright(source) && bright(target) => TONE_LIT,
-                Some(_) => TONE_DIM,
+            let tone = match (dimming, lit) {
+                (false, _) => TONE_NORMAL,
+                (true, _) if !(bright(source) && bright(target)) => TONE_DIM,
+                (true, Some(_)) => TONE_LIT,
+                (true, None) => TONE_NORMAL,
             };
             self.line(at(source), at(target), tone);
         }
@@ -356,10 +368,11 @@ impl Canvas {
                     (false, _, true) => "▾",
                     (false, _, false) => "▴",
                 };
-                let tone = match lit {
-                    None => TONE_NORMAL,
-                    Some(_) if bright(source) && bright(target) => TONE_LIT,
-                    Some(_) => TONE_DIM,
+                let tone = match (dimming, lit) {
+                    (false, _) => TONE_NORMAL,
+                    (true, _) if !(bright(source) && bright(target)) => TONE_DIM,
+                    (true, Some(_)) => TONE_LIT,
+                    (true, None) => TONE_NORMAL,
                 };
                 let color = match tone {
                     TONE_LIT => theme.rgb(LIT_LINK),
@@ -384,7 +397,11 @@ impl Canvas {
             let marked = *lit == Some(node);
             let color = if marked { MARKED } else { node_color(record, settings) };
             let color = if bright(node) { color } else { mix(color, DIM) };
-            let (glyph, bold) = glyph(shape_of(record, settings), size_step(weight(record, settings)));
+            let (glyph, bold) = if marked {
+                (MARK, true)
+            } else {
+                glyph(shape_of(record, settings), size_step(weight(record, settings)))
+            };
             let mut style = Style::new().fg(theme.rgb(color)).bg(background);
             if bold || marked {
                 style = style.add_modifier(Modifier::BOLD);
@@ -404,7 +421,7 @@ impl Canvas {
         let first = lit.filter(|node| *node < count);
         let rest = model.order.iter().map(|node| *node as usize).filter(|node| Some(*node) != first);
         for node in first.into_iter().chain(rest) {
-            if node >= count || nodes[node].degree <= 1 {
+            if node >= count || (!all_labels && nodes[node].degree <= 1) {
                 continue;
             }
             let Some((column, row)) = self.cell_of(at(node)) else { continue };
@@ -580,8 +597,17 @@ mod tests {
         let theme = Theme::truecolor();
         let (xs, ys) = ([0.0, -40.0, 40.0], [0.0, 0.0, 10.0]);
         let view = Viewport { x: 0.0, y: 0.0, zoom: 0.5 };
-        let look =
-            Look { model: &model, xs: &xs, ys: &ys, view, settings: &settings, lit: None, theme: &theme };
+        let look = Look {
+            model: &model,
+            xs: &xs,
+            ys: &ys,
+            view,
+            settings: &settings,
+            lit: None,
+            all_labels: false,
+            matches: &[],
+            theme: &theme,
+        };
         let (canvas, text) = drawn(&look, (40, 9));
         assert_eq!(canvas.visible, 3);
         let row = text.lines().nth(4).expect("the middle row");
@@ -608,8 +634,17 @@ mod tests {
         let mut settings = GraphSettings::default();
         let view = Viewport { x: 0.0, y: 0.0, zoom: 0.5 };
         settings.labels = 0.0;
-        let look =
-            Look { model: &model, xs: &xs, ys: &ys, view, settings: &settings, lit: None, theme: &theme };
+        let look = Look {
+            model: &model,
+            xs: &xs,
+            ys: &ys,
+            view,
+            settings: &settings,
+            lit: None,
+            all_labels: false,
+            matches: &[],
+            theme: &theme,
+        };
         assert!(!drawn(&look, (40, 9)).1.contains("hub"));
         // Zoomed far out: `globalScale >= 0.25 / labels` no longer holds.
         settings.labels = 1.0;
@@ -621,6 +656,8 @@ mod tests {
             view: far,
             settings: &settings,
             lit: None,
+            all_labels: false,
+            matches: &[],
             theme: &theme,
         };
         assert!(!drawn(&look, (40, 9)).1.contains("hub"));
@@ -632,6 +669,8 @@ mod tests {
             view: far,
             settings: &settings,
             lit: None,
+            all_labels: false,
+            matches: &[],
             theme: &theme,
         };
         assert!(drawn(&look, (40, 9)).1.contains("hub"), "a higher setting names nodes from farther out");
@@ -653,8 +692,17 @@ mod tests {
         // Two nodes two cells apart on one row of a canvas with no room above or below.
         let (xs, ys) = ([0.0, 4.0, -30.0], [0.0, 0.0, 0.0]);
         let view = Viewport { x: 0.0, y: 0.0, zoom: 1.0 };
-        let look =
-            Look { model: &model, xs: &xs, ys: &ys, view, settings: &settings, lit: None, theme: &theme };
+        let look = Look {
+            model: &model,
+            xs: &xs,
+            ys: &ys,
+            view,
+            settings: &settings,
+            lit: None,
+            all_labels: false,
+            matches: &[],
+            theme: &theme,
+        };
         // Eighteen columns: the second name fits on neither side of its node.
         let (canvas, text) = drawn(&look, (18, 1));
         assert_eq!(canvas.labels.len(), 1, "{text}");
@@ -669,8 +717,17 @@ mod tests {
         let (xs, ys) = ([0.0, -40.0, 0.0], [0.0, 0.0, 30.0]);
         let settings = GraphSettings { arrows: true, ..GraphSettings::default() };
         let view = Viewport { x: 0.0, y: 0.0, zoom: 1.0 };
-        let look =
-            Look { model: &model, xs: &xs, ys: &ys, view, settings: &settings, lit: None, theme: &theme };
+        let look = Look {
+            model: &model,
+            xs: &xs,
+            ys: &ys,
+            view,
+            settings: &settings,
+            lit: None,
+            all_labels: false,
+            matches: &[],
+            theme: &theme,
+        };
         let (_, text) = drawn(&look, (100, 20));
         assert!(text.contains('◂'), "an arrow to the node on the left: {text}");
         assert!(text.contains('▾'), "an arrow to the node below: {text}");
@@ -720,8 +777,17 @@ mod tests {
         let area = Rect::new(0, 0, 60, 9);
         let mut buffer = Buffer::empty(area);
         let mut canvas = Canvas::default();
-        let look =
-            Look { model: &model, xs: &xs, ys: &ys, view, settings: &settings, lit: Some(1), theme: &theme };
+        let look = Look {
+            model: &model,
+            xs: &xs,
+            ys: &ys,
+            view,
+            settings: &settings,
+            lit: Some(1),
+            all_labels: false,
+            matches: &[],
+            theme: &theme,
+        };
         canvas.draw(&look, &mut buffer, area);
         let color = |node: usize| {
             let (column, row) = canvas.cell_of_node(node).expect("on screen");

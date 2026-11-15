@@ -520,7 +520,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `tests/pty/refine.rs` with `lsof`). A test that refines must start a `FakeOpenAi`. Pty sessions get `RAVEN_DESKTOP_BIN=none` and
   `RAVEN_TUI_OPENER=none`, so no test prints with the installed desktop app or starts a browser;
   only `npm run test:tui:pdf` runs a real desktop binary, and it must be named or built here.
-- The graph (`raven-tui/src/graph/`, phase 7). `sim.rs` is d3-force's tick over flat `f32`
+- The graph page (`raven-tui/src/graph/`, phase 7; view only since v2 V7). `sim.rs` is d3-force's tick over flat `f32`
   arrays — link springs, the repel on a Z-order quadtree (θ² = 0.81), the centring step,
   `raven_core::graph::apply_cohesion`, the velocity step — and is held to the real thing by
   `tui/golden/graphSim.ts`, which runs `d3-force-3d` from `desktop/node_modules` with
@@ -531,16 +531,20 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   layout rests; then it blocks on its channel, and it is paused while the tab is hidden. **Nothing
   in the graph may add a timer or a poll**: `graph::after_update` (the end of every `App::update`)
   sends a `Load` only when the index, the settings or the tab changed, and `tests/perf/graph.rs`
-  fails if the settled process uses CPU. `canvas.rs` draws braille links, glyph nodes and names
-  and resolves the pointer; `pane.rs` is the settings pane (one `Row` per option; add an option
-  by adding a row); `screen.rs` the header, footer and pointer; `mod.rs` the state, the stored
-  settings (`twozero.graph.settings`, `twozero.saved-graphs` — the desktop's blobs, through
-  `normalize_graph_settings` / `parse_graph_views`) and what a node does. Change settings only
-  through `graph::patch` (it marks the graph stale and keeps the saved view being edited in
-  step). Handwritten notes, stored files and authored links join the graph in
-  `worker::build`. A test drives the thread's state inline (`Harness::graph`: answer, then
-  settle); `Command::OpenUrl` is recorded in `Harness::opened`, and the binary writes addresses
-  to `RAVEN_TUI_OPEN_LOG` instead of opening them when that is set.
+  fails if the settled process uses CPU. `canvas.rs` draws braille links, glyph nodes (the lit one
+  `◉`) and names, dims what the `/` filter does not match, and resolves the pointer; `screen.rs`
+  the page (`‹ notes  graph`, the counts, the canvas), its status row text (`VIEW  ◉ node · n
+  links`, hints) and the pointer (drag pans, wheel zooms, hover lights, click focuses, double
+  click opens — no node drag); `mod.rs` the state and what a node does (Enter: note → editor
+  page, back returns to the graph; hnote → its pages; tag → the list filtered `tag:x`; a missing
+  target creates nothing). What it shows is `[graph]` of settings.toml (`graph::configure` at
+  launch and on every reload; tags, attachments, orphans, labels 0/1/2), nothing in state.json;
+  there is no settings pane, saved view, colour group, browser or subgraph link (v2 §6). Keys:
+  `keymap/graph.rs` (hjkl/arrows pan, HJKL faster, `+ = -` zoom, `0` recentre, Tab/`n`
+  Shift-Tab/`N` by degree, Shift-arrows the nearest node that way, `/` filter, Enter, `q`/Esc).
+  Handwritten notes, stored files and authored links join the graph in `worker::build`. A test
+  drives the thread's state inline (`Harness::graph`: answer, then settle); `[graph]` in a test
+  is `Harness::set_setting("graph.…")` then `:settings` or a relaunch.
 - Attachments and images (`raven-tui/src/attach/`, phase 8). `worker.rs` is the files thread:
   imports (`Store::create_file_from_bytes` into the blob cache), image decoding and scaling
   through `ratatui-image`, PDF text and outline (`pdf-extract`), save-as, the picture clipboard

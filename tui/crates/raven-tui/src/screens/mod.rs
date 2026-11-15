@@ -42,10 +42,8 @@ pub const POPUP: ScreenId = ScreenId("popup");
 /// The path prompt of "export pdf…": drawn by the note pane, a screen of its own for the focus
 /// and its keys.
 pub const EXPORT_PROMPT: ScreenId = ScreenId("export-prompt");
-/// The graph page (G17): the canvas, with its header and footer.
+/// The graph page (v2 §1.1): its header and the canvas.
 pub const GRAPH: ScreenId = ScreenId("graph");
-/// The graph's settings pane: drawn by the graph screen, a screen of its own for the focus.
-pub const GRAPH_PANE: ScreenId = ScreenId("graph-pane");
 /// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker.
 pub const ATTACH_DIALOG: ScreenId = ScreenId("attach-dialog");
 /// The attachment viewer page: it covers the whole terminal while it is open.
@@ -74,7 +72,6 @@ pub const SCREENS: &[ScreenSpec] = &[
     popup::SCREEN,
     strip::PROMPT,
     crate::graph::screen::SCREEN,
-    crate::graph::screen::PANE,
     title::SCREEN,
     crate::attach::dialog::SCREEN,
     crate::attach::viewer::SCREEN,

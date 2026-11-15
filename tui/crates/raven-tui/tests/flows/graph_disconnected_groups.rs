@@ -1,8 +1,7 @@
 //! `desktop/e2e/graph-disconnected-groups.spec.ts` (WAB-237): unlinked subgraphs settle beside
 //! the rest of the graph instead of being repelled out of view — a hub cluster plus six
-//! unlinked pairs, every edge a two-way reference, notes-only scope.
-
-use serde_json::json;
+//! unlinked pairs, every edge a two-way reference (v2: the "everything" scope; the spec's notes-only scope
+//! has no switch in `[graph]`).
 
 use crate::support::Harness;
 
@@ -26,19 +25,15 @@ fn unlinked_groups_settle_beside_the_rest_of_the_graph_instead_of_off_canvas() {
     let notes: Vec<(&str, &str)> =
         notes.iter().map(|(title, text)| (title.as_str(), text.as_str())).collect();
     let harness = Harness::with_notes(120, 40, &notes);
-    // `localStorage.setItem('twozero.graph.settings', { scope: 'notes', orphans: false })`
-    let mut saved = harness.saved_settings();
-    saved.set("twozero.graph.settings", json!({ "scope": "notes", "orphans": false }));
-    saved.save().expect("settings.json is written");
+    // The spec sets `orphans: false` (it has no orphans anyway); `[graph]` in settings.toml.
+    harness.set_setting("graph.orphans", "false");
     let mut harness = harness.relaunch();
 
     harness.show_graph();
-    // The settings pane starts closed, so the whole canvas is visible.
-    assert!(!harness.app.graph.pane.open);
     assert!(!harness.app.graph.settling, "the layout has settled");
     assert_eq!(harness.graph_nodes().len(), SPOKES + 1 + PAIRS * 2);
     let screen = harness.screen();
-    assert!(screen.contains("31 items · 48 links"), "{screen}");
+    assert!(screen.contains("31 notes · 48 links"), "{screen}");
 
     // Every node is inside the canvas.
     let canvas = harness.app.graph.canvas.area;

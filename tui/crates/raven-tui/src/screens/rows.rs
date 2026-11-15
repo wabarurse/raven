@@ -85,7 +85,8 @@ pub fn status_left(app: &App) -> String {
             }
         }
         Page::Hnote(id) => out.push_str(&format!("{GAP}{}", crate::hnotes::title(app, id))),
-        Page::Graph | Page::Viewer => {}
+        Page::Graph => out = crate::graph::screen::status_left(app),
+        Page::Viewer => {}
     }
     if !pending.is_empty() {
         out.push_str(&format!("{GAP}{pending}"));
@@ -123,7 +124,7 @@ pub fn hints(app: &App) -> Vec<String> {
             out.extend(owned(&["Esc back", "Alt-x :"]));
             out
         }
-        Page::Graph => owned(&["hjkl pan", "Tab node", "⏎ open", "q back", "? help"]),
+        Page::Graph => crate::graph::screen::hints(app),
         Page::Hnote(_) => owned(&["j/k scroll", "⏎ preview", "o open", "q back"]),
         Page::Viewer => owned(&["Esc back"]),
     }

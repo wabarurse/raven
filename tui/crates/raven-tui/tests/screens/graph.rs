@@ -1,11 +1,11 @@
-//! The graph tab (phase 7): a fixed-seed graph of 60 notes on the braille canvas, with a node
-//! lit, with the settings pane open, and a local graph.
+//! The graph page (v2 V7, view only): a fixed-seed graph of 60 notes on the braille canvas,
+//! with a node focused, and with the `/` filter dimming what does not match — at 120×40 and
+//! 80×24, the two sizes of v2 §1.1.
 //!
 //! The layout is the simulation's own — the same 300 steps from the same start every run — so
 //! these snapshots also pin it: a change to a force moves the nodes and shows here.
 
 use crossterm::event::KeyCode;
-use raven_tui::graph::pane::{Row, Toggle};
 
 use crate::snapshot_at_both_sizes;
 use crate::support::Harness;
@@ -70,7 +70,8 @@ fn snapshot(name: &str, arrange: impl Fn(&mut Harness)) {
 #[test]
 fn sixty_notes() {
     snapshot("graph_sixty", |harness| {
-        assert_eq!(harness.graph_nodes().len(), 61, "sixty notes and the one not written yet");
+        // Sixty notes, the one not written yet and the two tags (`[graph] tags = true`).
+        assert_eq!(harness.graph_nodes().len(), 63);
         assert!(!harness.app.graph.settling);
     });
 }
@@ -84,15 +85,10 @@ fn a_focused_node_lights_its_neighbours_and_dims_the_rest() {
 }
 
 #[test]
-fn the_settings_pane_with_tags_arrows_and_a_group() {
-    snapshot("graph_pane", |harness| {
-        harness.key(KeyCode::Char('s'));
-        harness.pane_go(Row::Toggle(Toggle::Tags));
-        harness.key(KeyCode::Enter);
-        harness.pane_go(Row::Toggle(Toggle::Arrows));
-        harness.key(KeyCode::Enter);
-        harness.pane_go(Row::AddGroup);
-        harness.key(KeyCode::Enter);
+fn the_filter_dims_what_does_not_match() {
+    snapshot("graph_filter", |harness| {
+        harness.key(KeyCode::Char('/'));
         harness.type_text("tag:project");
+        harness.key(KeyCode::Enter);
     });
 }

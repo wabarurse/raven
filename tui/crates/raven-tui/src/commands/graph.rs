@@ -1,9 +1,10 @@
-//! Commands of the graph page (phase 7, v2 V3): the canvas and its settings pane.
+//! The graph page's commands (v2 V7, view only): moving the view and the focus, opening a node,
+//! the `/` filter. Nothing here changes a note, a node or a link.
 
 use super::CommandSpec;
 use crate::app::App;
 use crate::event::Command;
-use crate::graph::{self, pane};
+use crate::graph::{self, FAST};
 
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "graph.open", title: "the graph", run: graph::open },
@@ -12,17 +13,21 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "graph.pan_right", title: "pan right", run: |app| pan(app, 1.0, 0.0) },
     CommandSpec { id: "graph.pan_up", title: "pan up", run: |app| pan(app, 0.0, -1.0) },
     CommandSpec { id: "graph.pan_down", title: "pan down", run: |app| pan(app, 0.0, 1.0) },
+    CommandSpec { id: "graph.pan_left_fast", title: "pan left, faster", run: |app| pan(app, -FAST, 0.0) },
+    CommandSpec { id: "graph.pan_right_fast", title: "pan right, faster", run: |app| pan(app, FAST, 0.0) },
+    CommandSpec { id: "graph.pan_up_fast", title: "pan up, faster", run: |app| pan(app, 0.0, -FAST) },
+    CommandSpec { id: "graph.pan_down_fast", title: "pan down, faster", run: |app| pan(app, 0.0, FAST) },
     CommandSpec { id: "graph.zoom_in", title: "zoom in", run: |app| only(app, |app| graph::zoom(app, 1)) },
     CommandSpec { id: "graph.zoom_out", title: "zoom out", run: |app| only(app, |app| graph::zoom(app, -1)) },
-    CommandSpec { id: "graph.recenter", title: "recenter", run: |app| only(app, graph::recenter) },
+    CommandSpec { id: "graph.recenter", title: "recentre", run: |app| only(app, graph::recenter) },
     CommandSpec {
         id: "graph.focus_next",
-        title: "next node",
+        title: "the next node (most links first)",
         run: |app| only(app, |app| graph::focus_step(app, 1)),
     },
     CommandSpec {
         id: "graph.focus_previous",
-        title: "previous node",
+        title: "the previous node",
         run: |app| only(app, |app| graph::focus_step(app, -1)),
     },
     CommandSpec { id: "graph.focus_left", title: "the node to the left", run: |app| toward(app, -1.0, 0.0) },
@@ -31,34 +36,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "graph.focus_down", title: "the node below", run: |app| toward(app, 0.0, 1.0) },
     CommandSpec { id: "graph.unfocus", title: "leave the node", run: |app| only(app, graph::unfocus) },
     CommandSpec { id: "graph.open_node", title: "open the node", run: graph::open_focused },
-    CommandSpec { id: "graph.copy_link", title: "copy link", run: graph::copy_link },
-    CommandSpec { id: "graph.open_in_browser", title: "open in browser", run: graph::open_in_browser },
-    CommandSpec { id: "graph.settings", title: "graph settings", run: |app| only(app, graph::toggle_pane) },
-    CommandSpec { id: "graph.search", title: "search graph", run: |app| only(app, graph::search) },
     CommandSpec {
-        id: "graph.pane_up",
-        title: "previous option",
-        run: |app| only(app, |app| pane::step(app, -1)),
+        id: "graph.filter",
+        title: "dim what does not match (a name, or tag:)",
+        run: |app| crate::shell::row::open(app, crate::shell::row::Kind::Search),
     },
-    CommandSpec {
-        id: "graph.pane_down",
-        title: "next option",
-        run: |app| only(app, |app| pane::step(app, 1)),
-    },
-    CommandSpec {
-        id: "graph.pane_left",
-        title: "lower, or the part to the left",
-        run: |app| only(app, |app| pane::side(app, -1)),
-    },
-    CommandSpec {
-        id: "graph.pane_right",
-        title: "raise, or the part to the right",
-        run: |app| only(app, |app| pane::side(app, 1)),
-    },
-    CommandSpec { id: "graph.pane_activate", title: "switch or press", run: pane::activate },
-    CommandSpec { id: "graph.pane_erase", title: "erase", run: |app| only(app, pane::erase) },
-    CommandSpec { id: "graph.pane_close", title: "close graph settings", run: |app| only(app, pane::close) },
-    CommandSpec { id: "graph.pane_leave", title: "back to the graph", run: |app| only(app, pane::leave) },
 ];
 
 /// A command that changes the app and asks for nothing outside it.

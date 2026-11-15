@@ -1,0 +1,189 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  graph                                    60 notes · 2 tags · 89 links
+────────────────────────────────────────────────────────────────────────────────
+                              island forest 1
+                      •              ●⡰•        ● forest forest 4
+                 station river 3 ●⠉⠉⠉⡜           ⠈● island garden 4
+    harbour library 2 ●   ⢀● bridge garden 1
+                     •⠘⡄⢀⢤⠎⢸     ●  ● station market
+           river river ●⣷●⢝●⠤⣀● forest orchard
+                 •⣀⣀●⡞⢩⠟⠁⠉⠑⢻⣄⣀⠈⢆ •⢠• ●  ⢀•
+     library forest 4 ●⡄   ⢸●⠒⠛⠶⠵●⣯⣔⣉⣈⣢●⠥⠔•
+    market mountain ●⠎⠑⢵  garden mountain     ⡠•
+      mountain island 2 ●⠫⢍⡉●   ⢰⡇ ⠣⣠⠊   ⢀⣀⣀● orchard station 1
+                     ⡇     ⠈⠙•⣄⡀⣸ ⣀●⠵⡒●⠉⠉⠁  ⡇     ⣀⠔•
+          meadow orchard 3 ●⣀⠬⢞⠟●⢛⠞⠤⠤⠼⣄⣀⣀   ⣇•⣠•⠒● library market 3
+     forest bridge 2 ●⢄    ⢸ ⡠⠋⢆⣧• ⣀⣀⣀⠬●⠬⠝⠛●⣟⡫•
+           river library 2 ●⠚•⡶⣾● library orchard
+         station forest 1 ●⡊⠉ •⠁⢱⢫⠑●⡀   ⣻● ⡰●  ● forest station 1
+                  meadow mountain ●⡘⡌●⢤⣎⡠● mountain forest 1
+             station garden 4 ●⣀⣀●⣒⣪●⠔⠋⠁⠉⠚●⠤⠤⠤● library bridge 2
+                                  #idea   ⢣
+                                          •
+────────────────────────────────────────────────────────────────────────────────
+ VIEW  /tag:project (7 match)                         hjkl  +/-  Tab  ⏎ open  q
+
+--
+cursor: hidden
+--
+  0    1..8    #a88bfa on #1e1e1e
+  0   10..15   #dadada on #1e1e1e bold
+  0   51..79   #999999 on #1e1e1e
+  1    0..80   #303030 on #1e1e1e
+  2   29..46   #4d4d4d on #1e1e1e
+  3   22..23   #2e3a4b on #1e1e1e
+  3   37..38   #2e3a4b on #1e1e1e
+  3   38..39   #383838 on #1e1e1e
+  3   39..40   #2e3a4b on #1e1e1e
+  3   48..49   #2e3a4b on #1e1e1e
+  3   49..66   #4d4d4d on #1e1e1e
+  4   16..33   #4d4d4d on #1e1e1e
+  4   33..34   #2e3a4b on #1e1e1e
+  4   34..38   #383838 on #1e1e1e
+  4   49..50   #383838 on #1e1e1e
+  4   50..51   #2e3a4b on #1e1e1e
+  4   51..68   #4d4d4d on #1e1e1e
+  5    3..22   #4d4d4d on #1e1e1e
+  5   22..23   #2e3a4b on #1e1e1e
+  5   26..27   #535353 on #1e1e1e
+  5   27..28   #6ea8fe on #1e1e1e
+  5   28..45   #bcbcbc on #1e1e1e
+  6   21..22   #2e3a4b on #1e1e1e
+  6   22..24   #383838 on #1e1e1e
+  6   24..27   #535353 on #1e1e1e
+  6   27..28   #383838 on #1e1e1e
+  6   33..34   #2e3a4b on #1e1e1e
+  6   36..37   #2e3a4b on #1e1e1e
+  6   37..53   #4d4d4d on #1e1e1e
+  7   10..23   #bcbcbc on #1e1e1e
+  7   23..24   #6ea8fe on #1e1e1e bold
+  7   24..25   #535353 on #1e1e1e
+  7   25..26   #9aa0a6 on #1e1e1e bold
+  7   26..27   #535353 on #1e1e1e
+  7   27..28   #2e3a4b on #1e1e1e
+  7   28..30   #535353 on #1e1e1e
+  7   30..31   #6ea8fe on #1e1e1e
+  7   31..47   #bcbcbc on #1e1e1e
+  8   17..18   #373839 on #1e1e1e
+  8   18..20   #383838 on #1e1e1e
+  8   20..21   #6ea8fe on #1e1e1e
+  8   21..25   #535353 on #1e1e1e
+  8   25..27   #383838 on #1e1e1e
+  8   27..29   #535353 on #1e1e1e
+  8   29..32   #383838 on #1e1e1e
+  8   33..34   #2e3a4b on #1e1e1e
+  8   34..35   #383838 on #1e1e1e
+  8   35..36   #2e3a4b on #1e1e1e
+  8   37..38   #2e3a4b on #1e1e1e
+  8   40..41   #383838 on #1e1e1e
+  8   41..42   #2e3a4b on #1e1e1e
+  9    4..22   #bcbcbc on #1e1e1e
+  9   22..23   #6ea8fe on #1e1e1e
+  9   23..24   #383838 on #1e1e1e
+  9   27..28   #383838 on #1e1e1e
+  9   28..29   #6ea8fe on #1e1e1e
+  9   29..33   #383838 on #1e1e1e
+  9   33..34   #2e3a4b on #1e1e1e bold
+  9   34..39   #383838 on #1e1e1e
+  9   39..40   #2e3a4b on #1e1e1e
+  9   40..42   #383838 on #1e1e1e
+  9   42..43   #2e3a4b on #1e1e1e
+ 10    3..20   #4d4d4d on #1e1e1e
+ 10   20..21   #2e3a4b on #1e1e1e
+ 10   21..24   #383838 on #1e1e1e
+ 10   25..42   #4d4d4d on #1e1e1e
+ 10   46..47   #383838 on #1e1e1e
+ 10   47..48   #2e3a4b on #1e1e1e
+ 11    5..24   #4d4d4d on #1e1e1e
+ 11   24..25   #2e3a4b on #1e1e1e
+ 11   25..28   #383838 on #1e1e1e
+ 11   28..29   #2e3a4b on #1e1e1e
+ 11   32..34   #383838 on #1e1e1e
+ 11   35..38   #383838 on #1e1e1e
+ 11   41..44   #383838 on #1e1e1e
+ 11   44..45   #2e3a4b on #1e1e1e
+ 11   45..64   #4d4d4d on #1e1e1e
+ 12   21..22   #383838 on #1e1e1e
+ 12   27..29   #383838 on #1e1e1e
+ 12   29..30   #2e3a4b on #1e1e1e
+ 12   30..33   #383838 on #1e1e1e
+ 12   34..35   #383838 on #1e1e1e
+ 12   35..36   #2e3a4b on #1e1e1e
+ 12   36..38   #383838 on #1e1e1e
+ 12   38..39   #2e3a4b on #1e1e1e
+ 12   39..42   #383838 on #1e1e1e
+ 12   44..45   #383838 on #1e1e1e
+ 12   50..52   #383838 on #1e1e1e
+ 12   52..53   #2e3a4b on #1e1e1e
+ 13    9..27   #4d4d4d on #1e1e1e
+ 13   27..28   #2e3a4b on #1e1e1e
+ 13   28..32   #383838 on #1e1e1e
+ 13   32..33   #2e3a4b on #1e1e1e bold
+ 13   33..41   #383838 on #1e1e1e
+ 13   44..45   #383838 on #1e1e1e
+ 13   45..46   #2e3a4b on #1e1e1e
+ 13   46..47   #383838 on #1e1e1e
+ 13   47..48   #2e3a4b on #1e1e1e
+ 13   48..49   #383838 on #1e1e1e
+ 13   49..50   #2e3a4b on #1e1e1e
+ 13   50..68   #4d4d4d on #1e1e1e
+ 14    4..21   #4d4d4d on #1e1e1e
+ 14   21..22   #2e3a4b on #1e1e1e
+ 14   22..23   #383838 on #1e1e1e
+ 14   27..28   #383838 on #1e1e1e
+ 14   29..33   #383838 on #1e1e1e
+ 14   33..34   #2e3a4b on #1e1e1e
+ 14   35..39   #383838 on #1e1e1e
+ 14   39..40   #2e3a4b on #1e1e1e
+ 14   40..43   #383838 on #1e1e1e
+ 14   43..44   #2e3a4b on #1e1e1e bold
+ 14   44..46   #383838 on #1e1e1e
+ 14   46..47   #2e3a4b on #1e1e1e
+ 15   10..27   #4d4d4d on #1e1e1e
+ 15   27..28   #2e3a4b on #1e1e1e
+ 15   28..29   #383838 on #1e1e1e
+ 15   29..30   #2e3a4b on #1e1e1e
+ 15   30..32   #383838 on #1e1e1e
+ 15   32..33   #2e3a4b on #1e1e1e bold
+ 15   33..50   #4d4d4d on #1e1e1e
+ 16    8..26   #4d4d4d on #1e1e1e
+ 16   26..27   #2e3a4b on #1e1e1e
+ 16   27..29   #383838 on #1e1e1e
+ 16   30..31   #2e3a4b on #1e1e1e
+ 16   31..35   #383838 on #1e1e1e
+ 16   35..36   #2e3a4b on #1e1e1e
+ 16   36..37   #383838 on #1e1e1e
+ 16   40..41   #383838 on #1e1e1e
+ 16   41..42   #2e3a4b on #1e1e1e
+ 16   43..44   #383838 on #1e1e1e
+ 16   44..45   #2e3a4b on #1e1e1e
+ 16   47..48   #2e3a4b on #1e1e1e
+ 16   48..66   #4d4d4d on #1e1e1e
+ 17   17..34   #4d4d4d on #1e1e1e
+ 17   34..35   #2e3a4b on #1e1e1e
+ 17   35..37   #383838 on #1e1e1e
+ 17   37..38   #2e3a4b on #1e1e1e
+ 17   38..41   #383838 on #1e1e1e
+ 17   41..42   #2e3a4b on #1e1e1e
+ 17   42..61   #4d4d4d on #1e1e1e
+ 18   12..30   #4d4d4d on #1e1e1e
+ 18   30..31   #2e3a4b on #1e1e1e
+ 18   31..33   #383838 on #1e1e1e
+ 18   33..34   #2e3a4b on #1e1e1e
+ 18   34..36   #383838 on #1e1e1e
+ 18   36..37   #373839 on #1e1e1e bold
+ 18   37..42   #383838 on #1e1e1e
+ 18   42..43   #2e3a4b on #1e1e1e
+ 18   43..46   #383838 on #1e1e1e
+ 18   46..47   #2e3a4b on #1e1e1e
+ 18   47..65   #4d4d4d on #1e1e1e
+ 19   33..40   #4d4d4d on #1e1e1e
+ 19   42..43   #383838 on #1e1e1e
+ 20   42..43   #2e3a4b on #1e1e1e
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..29   #dadada on #1e1e1e bold
+ 22   29..80   #999999 on #1e1e1e

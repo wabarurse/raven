@@ -13,7 +13,7 @@ const HISTORY: usize = 50;
 pub enum Kind {
     /// `:` — a command line.
     Command,
-    /// `/` — the list's search.
+    /// `/` — the list's search; on the graph, its filter.
     Search,
 }
 
@@ -52,9 +52,18 @@ pub fn open(app: &mut App, kind: Kind) -> Vec<Command> {
     app.shell.pending = Default::default();
     app.focus = COMMAND_ROW;
     if kind == Kind::Search {
-        crate::screens::list::set_filter(app, "");
+        return search(app, back, "");
     }
     Vec::new()
+}
+
+/// `/` as typed so far, to the page it was opened on: the list's rows, the graph's dimming.
+fn search(app: &mut App, page: ScreenId, text: &str) -> Vec<Command> {
+    if page == crate::screens::GRAPH {
+        crate::graph::set_filter(app, text)
+    } else {
+        crate::screens::list::set_filter(app, text)
+    }
 }
 
 /// Opens the `:` row with `text` typed already (a right click on a table cell: `table `).
@@ -79,9 +88,9 @@ fn close(app: &mut App) -> Option<Input> {
 /// What the row has typed in it changed.
 fn changed(app: &mut App) -> Vec<Command> {
     match &app.shell.row.input {
-        Some(Input { kind: Kind::Search, text, .. }) => {
-            let text = text.clone();
-            crate::screens::list::set_filter(app, &text)
+        Some(Input { kind: Kind::Search, text, back }) => {
+            let (text, back) = (text.clone(), *back);
+            search(app, back, &text)
         }
         _ => Vec::new(),
     }
@@ -113,7 +122,7 @@ pub fn clear(app: &mut App) -> Vec<Command> {
 /// Esc: nothing runs; a search typed so far is dropped.
 pub fn cancel(app: &mut App) -> Vec<Command> {
     match close(app) {
-        Some(Input { kind: Kind::Search, .. }) => crate::screens::list::set_filter(app, ""),
+        Some(Input { kind: Kind::Search, back, .. }) => search(app, back, ""),
         _ => Vec::new(),
     }
 }
@@ -123,7 +132,9 @@ pub fn accept(app: &mut App) -> Vec<Command> {
     let Some(input) = close(app) else { return Vec::new() };
     match input.kind {
         Kind::Search => {
-            crate::screens::list::commit_filter(app);
+            if input.back != crate::screens::GRAPH {
+                crate::screens::list::commit_filter(app);
+            }
             Vec::new()
         }
         Kind::Command => {

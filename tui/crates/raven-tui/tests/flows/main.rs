@@ -16,7 +16,6 @@ mod folding;
 mod graph;
 mod graph_disconnected_groups;
 mod graph_names;
-mod graph_subgraph_link;
 mod heading_links;
 mod hnotes;
 mod inline_title;

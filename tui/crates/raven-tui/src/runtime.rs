@@ -434,6 +434,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
+    crate::graph::configure(&mut app, &settings_file.current().graph);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
