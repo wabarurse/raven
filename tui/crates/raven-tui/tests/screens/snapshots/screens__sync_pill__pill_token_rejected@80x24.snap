@@ -1,21 +1,20 @@
 ---
-source: crates/raven-tui/tests/screens/settings.rs
+source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
-                      ⇅  +  ← →  new note (1) × │ +                           ⋯
+                      ⇅  +  ← →  +
 ▎≡  notes bookmarks trash
-    ▾ today        7 notes     new note (1)
- ✎ ▎ new note (1)
-     standup                   x
- ◈   reading list
-     groceries
- ⚙   standup
+    ▾ today        3 notes
+ ✎   standup
      reading list
-     groceries
+ ◈   groceries
+
+ ⚙
 
 
 
 
+                                              no file is open
 
 
 
@@ -25,9 +24,10 @@ expression: harness.snapshot()
 
 
     raven ⚙
-    ● waiting to sync       0 backlinks   live preview   1 words   1 characters
+    ! api token rejected ·
+      check settings
 --
-cursor: column 32, row 4
+cursor: hidden
 --
   0    0..3    #999999 on #262626
   0    3..22   #dadada on #262626
@@ -39,16 +39,9 @@ cursor: column 32, row 4
   0   28..29   #999999 on #262626 dim
   0   29..30   #999999 on #262626
   0   30..31   #999999 on #262626 dim
-  0   31..32   #999999 on #262626
-  0   32..46   #dadada on #1e1e1e bold
-  0   46..47   #999999 on #1e1e1e
-  0   47..48   #dadada on #1e1e1e bold
-  0   48..49   #303030 on #262626
-  0   49..50   #999999 on #262626
-  0   50..51   #a88bfa on #262626 bold
-  0   51..78   #999999 on #262626
-  0   78..79   #dadada on #262626
-  0   79..80   #999999 on #262626
+  0   31..33   #999999 on #262626
+  0   33..34   #a88bfa on #262626 bold
+  0   34..80   #999999 on #262626
   1    0..1    #a88bfa on #262626
   1    1..2    #dadada on #262626 bold
   1    2..3    #999999 on #262626
@@ -62,12 +55,8 @@ cursor: column 32, row 4
   2    0..6    #999999 on #262626
   2    6..11   #999999 on #262626 bold
   2   11..27   #999999 on #262626
-  2   31..76   #dadada on #1e1e1e bold
   3    0..3    #999999 on #262626
-  3    3..4    #a88bfa on #333333
-  3    4..5    #dadada on #333333
-  3    5..17   #dadada on #333333 bold
-  3   17..27   #dadada on #333333
+  3    3..27   #dadada on #333333
   4    0..3    #999999 on #262626
   4    3..27   #dadada on #262626
   5    0..3    #999999 on #262626
@@ -86,6 +75,7 @@ cursor: column 32, row 4
  11    3..27   #dadada on #262626
  12    0..3    #999999 on #262626
  12    3..27   #dadada on #262626
+ 12   27..80   #999999 on #1e1e1e
  13    0..3    #999999 on #262626
  13    3..27   #dadada on #262626
  14    0..3    #999999 on #262626
@@ -102,10 +92,9 @@ cursor: column 32, row 4
  19    3..27   #dadada on #262626
  20    0..3    #999999 on #262626
  20    3..27   #dadada on #262626
- 21    0..3    #999999 on #262626
- 21    3..27   #dadada on #262626
- 22    0..4    #999999 on #262626
- 22    4..9    #999999 on #262626 bold
- 22    9..27   #999999 on #262626
+ 21    0..4    #999999 on #262626
+ 21    4..9    #999999 on #262626 bold
+ 21    9..27   #999999 on #262626
+ 22    0..27   #999999 on #262626
  23    0..27   #999999 on #262626
  23   27..80   #999999 on #1e1e1e

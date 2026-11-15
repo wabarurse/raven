@@ -1,5 +1,5 @@
 ---
-source: crates/raven-tui/tests/screens/settings.rs
+source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
                          ⇅  +  ← →  +

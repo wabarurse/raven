@@ -2,7 +2,7 @@
 //! then going quiet, the braille canvas, the keys, the pointer as a terminal reports it (SGR
 //! mouse: motion, wheel, drag, right-click), the settings pane, "copy link", "open in
 //! browser" (recorded, never opened), the local graph — and saved views landing in the dev
-//! settings file under `IS_DEV=true`.
+//! state file (`dev/state.json`) under `IS_DEV=true`.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, every screen the test looks at is also written there as
 //! text and as an HTML page with its colours (plus the raw output of the session).
@@ -316,8 +316,9 @@ fn the_graph_works_in_a_real_terminal() {
     session.send(keys::CTRL_Q);
     assert_eq!(session.wait_exit(), 0);
 
-    // The settings and the view are in settings.json under the desktop's keys.
-    let settings = std::fs::read_to_string(data.path().join("settings.json")).expect("settings.json");
+    // The settings and the view are in state.json under the desktop's keys (until V7 moves the
+    // switches to `[graph]` in settings.toml).
+    let settings = std::fs::read_to_string(data.path().join("state.json")).expect("state.json");
     let settings: serde_json::Value = serde_json::from_str(&settings).expect("json");
     assert_eq!(settings["twozero.saved-graphs"][0]["name"], "untitled graph of people");
     assert_eq!(settings["twozero.graph.settings"]["scope"], "notes");
@@ -330,7 +331,7 @@ fn the_graph_works_in_a_real_terminal() {
 }
 
 #[test]
-fn a_dev_run_keeps_its_graph_settings_in_the_dev_settings_file() {
+fn a_dev_run_keeps_its_graph_settings_in_the_dev_state_file() {
     let data = TempData::new();
     let mut session = start_with(&data, 110, 34, &[("IS_DEV", "true")]);
     session.wait_for_text("no notes yet");
@@ -346,11 +347,8 @@ fn a_dev_run_keeps_its_graph_settings_in_the_dev_settings_file() {
     session.wait_for_text("untitled graph dev");
     session.send(keys::CTRL_Q);
     assert_eq!(session.wait_exit(), 0);
-    let dev = std::fs::read_to_string(data.path().join("settings-dev.json")).expect("settings-dev.json");
+    let dev = std::fs::read_to_string(data.path().join("dev/state.json")).expect("dev/state.json");
     let dev: serde_json::Value = serde_json::from_str(&dev).expect("json");
     assert_eq!(dev["twozero.saved-graphs"][0]["name"], "untitled graph dev");
-    assert!(
-        !data.path().join("settings.json").exists(),
-        "the real settings file is not touched by a dev run"
-    );
+    assert!(!data.path().join("state.json").exists(), "the real state file is not touched by a dev run");
 }

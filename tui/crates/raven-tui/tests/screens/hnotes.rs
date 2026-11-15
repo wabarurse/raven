@@ -2,7 +2,7 @@
 //! preview), the link picker over it, and settings with Google connected. The server's answers
 //! are handed to the app as the remote thread would, so no port number is on screen.
 
-use raven_net::remote::{Connection, Hnote, HnotePage, Link};
+use raven_net::remote::{Hnote, HnotePage, Link};
 use raven_store::BlobDir;
 use raven_tui::Event;
 use raven_tui::remote_worker::RemoteEvent;
@@ -90,27 +90,5 @@ fn the_link_picker() {
             answer,
         }));
         harness.draw();
-    });
-}
-
-#[test]
-fn settings_with_google_connected() {
-    snapshot_at_both_sizes("settings_google_connected", &[], |harness| {
-        harness.key(crossterm::event::KeyCode::F(2));
-        let google = Connection {
-            id: "c1".to_owned(),
-            application: "google".to_owned(),
-            scopes: vec!["calendar".to_owned(), "tasks".to_owned()],
-            display_name: Some("wab179@example.com".to_owned()),
-            token_expires_at: None,
-            workspace: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-        };
-        harness.event(Event::Remote(RemoteEvent::Connections(Ok(vec![google]))));
-        // Down to the connections section.
-        while harness.app.settings.focus != raven_tui::screens::settings::Item::Disconnect {
-            harness.key(crossterm::event::KeyCode::Tab);
-        }
     });
 }

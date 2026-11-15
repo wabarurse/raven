@@ -1,6 +1,7 @@
-//! Which server the app talks to — the order of `shared/ui/src/lib/apiUrl.ts`, with the saved
-//! setting in front: `twozero.server` → `RAVEN_API_URL` → the local backend when `IS_DEV=true`
-//! → production. The two constants are copies; the drift test below reads the TypeScript.
+//! Which server the app talks to (v2 plan §4): the environment wins for its run, then
+//! `server_url` in `~/.raven/settings.toml`, then the defaults of `shared/ui/src/lib/apiUrl.ts`:
+//! `RAVEN_API_URL` → `server_url` → the local backend when `IS_DEV=true` → production. The two
+//! constants are copies; the drift test below reads the TypeScript.
 //!
 //! A dev run (`IS_DEV=true`) holds dev and test notes: it never resolves to the production
 //! server, wherever the address came from, and its HTTP client refuses that host (`guard.rs`).
@@ -42,8 +43,9 @@ pub fn loopback_origin(requested: &str) -> String {
 }
 
 /// First match wins. `test_api_url` (`RAVEN_TEST_API_URL`) pins a headless or self-test run to
-/// loopback before anything else is considered. Under `is_dev` the production server is not a
-/// match: a dev run that was given it, saved or in `RAVEN_API_URL`, uses the local backend.
+/// loopback before anything else is considered; then `env_api_url` (`RAVEN_API_URL`), then
+/// `saved` (`server_url`). Under `is_dev` the production server is not a match: a dev run that
+/// was given it, in the environment or in settings.toml, uses the local backend.
 pub fn resolve_api_url(
     test_api_url: Option<&str>,
     saved: Option<&str>,
@@ -55,8 +57,8 @@ pub fn resolve_api_url(
     if let Some(pinned) = given(test_api_url) {
         return loopback_origin(&pinned);
     }
-    given(saved)
-        .or_else(|| given(env_api_url))
+    given(env_api_url)
+        .or_else(|| given(saved))
         .filter(|url| !(is_dev && is_production_url(url)))
         .unwrap_or_else(|| (if is_dev { LOCAL_API_URL } else { PROD_API_URL }).to_owned())
 }
@@ -110,8 +112,13 @@ mod tests {
         assert_eq!(resolve_api_url(None, None, None, false), PROD_API_URL);
         assert_eq!(resolve_api_url(None, None, None, true), LOCAL_API_URL);
         assert_eq!(resolve_api_url(None, None, Some("http://10.0.0.2:8080"), true), "http://10.0.0.2:8080");
+        // The environment wins for its run over settings.toml.
         assert_eq!(
             resolve_api_url(None, Some(" https://notes.example "), Some("http://10.0.0.2:8080"), false),
+            "http://10.0.0.2:8080"
+        );
+        assert_eq!(
+            resolve_api_url(None, Some(" https://notes.example "), None, false),
             "https://notes.example"
         );
         assert_eq!(resolve_api_url(None, Some("  "), None, false), PROD_API_URL);

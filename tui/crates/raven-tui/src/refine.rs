@@ -12,10 +12,9 @@ use std::collections::HashMap;
 
 use raven_core::editor::Mode;
 use raven_core::refine::{
-    ModelStatus, REFINE_MIN_SELECTION, RefineManager, RefineRange, RefineState, is_refine_busy, starts_block,
+    REFINE_MIN_SELECTION, RefineManager, RefineRange, RefineState, is_refine_busy, starts_block,
 };
 use raven_net::refine::{MODEL_NAME, Usage};
-use raven_store::Secret;
 
 use crate::app::App;
 use crate::event::Command;
@@ -248,11 +247,6 @@ pub fn revert_open(app: &mut App) -> Vec<Command> {
     }
 }
 
-/// Settings → refine, "save": the key goes to the key file, then it is checked.
-pub fn save_key(key: Secret) -> Vec<Command> {
-    if key.is_empty() { Vec::new() } else { vec![Command::Refine(RefineRequest::SaveKey(key))] }
-}
-
 /// News from the refine thread and the key file.
 pub fn on_event(app: &mut App, event: RefineEvent) -> Vec<Command> {
     let state = &mut app.refine;
@@ -272,24 +266,6 @@ pub fn on_event(app: &mut App, event: RefineEvent) -> Vec<Command> {
                 state.usage.insert(note, usage);
             }
             state.manager.finished(run, result);
-        }
-        // `saveRefineApiKey`: stored, then checked (the manager's install) so the status says
-        // whether it works.
-        RefineEvent::KeySaved(Ok(())) => {
-            if let Some(work) = state.manager.install() {
-                return vec![Command::Refine(RefineRequest::Run(work))];
-            }
-        }
-        RefineEvent::KeySaved(Err(error)) => {
-            toast::error(app, &format!("the anthropic api key was not stored: {error}"));
-        }
-        RefineEvent::KeyRemoved(Ok(())) => {
-            let cancelled = state.manager.remove();
-            state.usage.clear();
-            return cancelled.into_iter().map(|run| Command::Refine(RefineRequest::Cancel(run))).collect();
-        }
-        RefineEvent::KeyRemoved(Err(error)) => {
-            toast::error(app, &format!("the anthropic api key was not removed: {error}"));
         }
     }
     Vec::new()
@@ -412,16 +388,4 @@ pub const TAB_DONE: &str = "✧";
 pub fn tab_mark(app: &App, id: &str) -> Option<&'static str> {
     let job = app.refine.manager.job(id)?;
     Some(if is_refine_busy(Some(job)) { TAB_BUSY } else { TAB_DONE })
-}
-
-/// Settings → refine: the status line, and whether it is an error.
-pub fn status_line(app: &App) -> (String, bool) {
-    let name = app.refine.manager.name();
-    match app.refine.manager.model() {
-        ModelStatus::Checking => ("checking…".to_owned(), false),
-        ModelStatus::Missing => ("no api key yet".to_owned(), false),
-        ModelStatus::Installing { text, .. } => (text.clone(), false),
-        ModelStatus::Ready => (format!("ready · {name} through your api key"), false),
-        ModelStatus::Error { message } => (format!("could not use that key: {message}"), true),
-    }
 }

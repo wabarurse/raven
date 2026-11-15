@@ -10,7 +10,6 @@ use raven_store::Secret;
 
 use crate::app::App;
 use crate::event::{Command, StoreRequest, SyncEvent, SyncRequest};
-use crate::screens;
 
 /// A transient state (pending, pushing, pulling) shows only once it has lasted this long, so
 /// an autosave does not flip the pill through three labels. Idle and error show at once.
@@ -21,14 +20,14 @@ pub const TRANSIENT_MS: u64 = 500;
 pub struct Setup {
     /// The server in use.
     pub server: String,
-    /// The server without the saved setting: what "use default" goes back to.
+    /// The server without `server_url`: what an empty one means.
     pub default_server: String,
-    /// `RAVEN_TEST_API_URL` pins the server; it cannot be changed in settings.
+    /// `RAVEN_TEST_API_URL` pins the server; settings.toml cannot change it.
     pub pinned: bool,
     /// `IS_DEV=true`: the dev database is open, so the production server cannot be chosen.
     pub dev: bool,
     pub token: Secret,
-    /// `RAVEN_API_TOKEN` supplied the token; it is not stored and cannot be changed in settings.
+    /// `RAVEN_API_TOKEN` supplied the token; it is never written and settings.toml cannot change it.
     pub token_from_env: bool,
     /// Milliseconds since the Unix epoch at the app clock's zero.
     pub wall_base: u64,
@@ -49,8 +48,6 @@ pub struct SyncState {
     /// The token in use: the stored one, or the environment's.
     pub token: Secret,
     pub token_from_env: bool,
-    /// A token on its way to the token store.
-    pending_token: Option<Secret>,
     /// Something changed while a run was in flight (the server, the token): one more follows it.
     again: bool,
     wall_base: u64,
@@ -71,7 +68,6 @@ impl Default for SyncState {
             dev: false,
             token: Secret::default(),
             token_from_env: false,
-            pending_token: None,
             again: false,
             wall_base: 0,
         }
@@ -216,15 +212,6 @@ impl SyncState {
         commands.extend(self.sync_again());
         commands
     }
-
-    /// Stores `token` (an empty one clears it). The answer is [`SyncEvent::TokenSaved`].
-    pub fn save_token(&mut self, token: Secret) -> Vec<Command> {
-        if self.token_from_env {
-            return Vec::new();
-        }
-        self.pending_token = Some(token.clone());
-        vec![Command::SaveToken(token)]
-    }
 }
 
 /// Applies what the worker (or the token store) reported.
@@ -241,22 +228,6 @@ pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
         }
         SyncEvent::RemoteChanged => return vec![Command::Store(StoreRequest::Load)],
         SyncEvent::Finished => return app.sync.finished(),
-        SyncEvent::Tested { text, error } => screens::settings::tested(app, text, error),
-        SyncEvent::LinearTitle { note, link, issue, title } => {
-            screens::note::linear_title(app, &note, &link, &issue, &title);
-        }
-        SyncEvent::TokenSaved(result) => {
-            let token = app.sync.pending_token.take().unwrap_or_default();
-            let saved = result.is_ok();
-            if saved {
-                app.sync.token = token;
-            }
-            screens::settings::token_saved(app, result);
-            if saved {
-                // A sync that failed with "api token rejected" recovers on this run.
-                return app.sync.sync_again();
-            }
-        }
     }
     Vec::new()
 }

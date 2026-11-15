@@ -601,6 +601,14 @@ pub fn copy_embed(app: &mut App) -> Vec<Command> {
 /// "images: …": the next way of showing pictures, kept for this device.
 pub fn cycle_images(app: &mut App) -> Vec<Command> {
     let mode = app.attach.mode.next();
+    set_images(app, mode);
+    toast::info(app, &format!("images: {}", mode.name()));
+    vec![Command::SaveSetting { key: probe::MODE_KEY, value: Value::from(mode.name()) }]
+}
+
+/// Shows pictures `mode`'s way from the next frame (`[display] images` in settings.toml, or
+/// "images: …").
+pub fn set_images(app: &mut App, mode: ImagesMode) {
     app.attach.mode = mode;
     let probe = match mode {
         ImagesMode::Force(graphics) => Probe { graphics, cell: app.attach.cell },
@@ -610,8 +618,6 @@ pub fn cycle_images(app: &mut App) -> Vec<Command> {
     };
     app.attach.set_graphics(probe.graphics, probe.cell);
     relayout(app);
-    toast::info(app, &format!("images: {}", mode.name()));
-    vec![Command::SaveSetting { key: probe::MODE_KEY, value: Value::from(mode.name()) }]
 }
 
 /// "retry": a sync run fetches the blobs this device lacks; what failed is asked again after.

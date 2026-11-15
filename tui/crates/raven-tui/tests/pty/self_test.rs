@@ -37,7 +37,7 @@ fn the_self_test_passes_on_an_empty_data_dir_and_leaves_it_clean() {
         api.url()
     );
     assert!(stdout.contains(&pinned), "{stdout}");
-    assert!(stdout.contains("api token      none stored"), "{stdout}");
+    assert!(stdout.contains("api token      none in settings.toml"), "{stdout}");
     // The pinned server was asked for its health and for "changes since now", nothing else.
     let asked: Vec<String> = api.calls().iter().map(|call| call.path().to_owned()).collect();
     assert_eq!(asked, ["/health", "/api/sync/pull"]);
@@ -60,22 +60,20 @@ fn the_self_test_passes_on_an_empty_data_dir_and_leaves_it_clean() {
 fn the_self_test_names_the_server_it_would_use_without_contacting_it() {
     // No pinned server: the run resolves to a saved, non-loopback address and only prints it.
     let data = TempData::new();
-    std::fs::write(
-        data.path().join("settings.json"),
-        r#"{"twozero.server":"https://notes.example.invalid"}"#,
-    )
-    .expect("settings are written");
+    std::fs::write(data.path().join("settings.toml"), "server_url = \"https://notes.example.invalid\"\n")
+        .expect("settings are written");
     let output = self_test(data.path(), &[("RAVEN_API_TOKEN", "sekret-from-env")]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stdout}\n{stderr}");
     assert!(stdout.contains("https://notes.example.invalid · not contacted"), "{stdout}");
-    assert!(stdout.contains("from RAVEN_API_TOKEN, not stored"), "{stdout}");
+    assert!(stdout.contains("from RAVEN_API_TOKEN, never written"), "{stdout}");
     assert!(
         !stdout.contains("sekret-from-env") && !stderr.contains("sekret-from-env"),
         "the token is never printed"
     );
-    assert!(!data.path().join("api-token").exists(), "an environment token is never written");
+    let toml = std::fs::read_to_string(data.path().join("settings.toml")).expect("settings.toml");
+    assert!(!toml.contains("sekret-from-env"), "an environment token is never written");
 }
 
 #[test]
@@ -109,9 +107,12 @@ fn a_dev_run_names_its_own_settings_and_token_and_never_the_production_server() 
     use raven_net::{LOCAL_API_URL, PROD_API_URL};
 
     let data = TempData::new();
-    let write = |name: &str, text: &str| std::fs::write(data.path().join(name), text).expect("written");
-    write("settings.json", &format!(r#"{{"twozero.server":"{PROD_API_URL}"}}"#));
-    write("api-token", "the-real-token\n");
+    let write = |name: &str, text: &str| {
+        let path = data.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("the dir");
+        std::fs::write(path, text).expect("written")
+    };
+    write("settings.toml", &format!("server_url = \"{PROD_API_URL}\"\napi_token = \"the-real-token\"\n"));
     let run = |env: &[(&str, &str)]| {
         let output = self_test(data.path(), env);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -120,33 +121,34 @@ fn a_dev_run_names_its_own_settings_and_token_and_never_the_production_server() 
         stdout
     };
 
-    // A normal run: the saved server and the stored token.
+    // A normal run: its server and token from settings.toml.
     let normal = run(&[]);
     assert!(normal.contains(&format!("{PROD_API_URL} · not contacted")), "{normal}");
-    assert!(normal.contains("api-token\n") && normal.contains("settings.json\n"), "{normal}");
+    assert!(normal.contains("api_token in settings.toml"), "{normal}");
 
-    // A dev run on the same data dir: neither, and the local backend.
+    // A dev run on the same data dir: dev/, neither of those, and the local backend.
     let dev = run(&[("IS_DEV", "true")]);
     assert!(dev.contains(&format!("{LOCAL_API_URL} · not contacted")), "{dev}");
-    assert!(dev.contains("none stored") && dev.contains("settings-dev.json\n"), "{dev}");
-    assert!(dev.contains("twozero-dev.db") && dev.contains("blobs-dev"), "{dev}");
+    assert!(dev.contains("none in settings.toml") && dev.contains("/dev/settings.toml"), "{dev}");
+    assert!(dev.contains("/dev/raven.db") && dev.contains("/dev/blobs"), "{dev}");
     assert!(!dev.contains(PROD_API_URL), "{dev}");
 
-    // Given the production server by name, in RAVEN_API_URL or its own settings: still not.
-    write("settings-dev.json", &format!(r#"{{"twozero.server":"{PROD_API_URL}/"}}"#));
+    // Given the production server by name, in RAVEN_API_URL or its own settings.toml: still not.
+    write("dev/settings.toml", &format!("server_url = \"{PROD_API_URL}/\"\n"));
     for env in [&[("IS_DEV", "true")][..], &[("IS_DEV", "true"), ("RAVEN_API_URL", PROD_API_URL)]] {
         let dev = run(env);
         assert!(dev.contains(&format!("{LOCAL_API_URL} · not contacted")), "{dev}");
         assert!(!dev.contains(&format!("{PROD_API_URL} ·")), "{dev}");
     }
-    // Another server saved by a dev run is the dev run's only.
-    write("settings-dev.json", r#"{"twozero.server":"https://dev.example.invalid"}"#);
-    write("api-token-dev", "the-dev-token\n");
+    // Another server set for dev runs is the dev run's only.
+    write(
+        "dev/settings.toml",
+        "server_url = \"https://dev.example.invalid\"\napi_token = \"the-dev-token\"\n",
+    );
     let dev = run(&[("IS_DEV", "true")]);
     assert!(dev.contains("https://dev.example.invalid · not contacted"), "{dev}");
-    assert!(dev.contains("api-token-dev\n") && !dev.contains("the-dev-token"), "{dev}");
+    assert!(dev.contains("api_token in settings.toml") && !dev.contains("the-dev-token"), "{dev}");
     let normal = run(&[]);
     assert!(normal.contains(&format!("{PROD_API_URL} · not contacted")), "{normal}");
-    assert!(!normal.contains("dev.example.invalid") && !normal.contains("twozero-dev.db"), "{normal}");
-    assert!(!normal.contains("settings-dev.json") && !normal.contains("api-token-dev"), "{normal}");
+    assert!(!normal.contains("dev.example.invalid") && !normal.contains("/dev/"), "{normal}");
 }

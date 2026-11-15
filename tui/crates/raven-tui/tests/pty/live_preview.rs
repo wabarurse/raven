@@ -279,7 +279,6 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
         .replace("- [ ] buy tickets", "- [ ] buy **tickets**");
     assert_eq!(notes[0].content, expected);
     // And the mode of the note was kept for the next launch (live preview: nothing stored).
-    let settings =
-        std::fs::read_to_string(data.path().join("settings.json")).expect("settings.json was written");
+    let settings = std::fs::read_to_string(data.path().join("state.json")).expect("state.json was written");
     assert!(settings.contains("twozero.notes.modes"), "{settings}");
 }

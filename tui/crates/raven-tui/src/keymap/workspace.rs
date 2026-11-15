@@ -18,7 +18,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Global, Chord::char('1').alt(), Command("view.notes")),
     Binding::new(Global, Chord::char('2').alt(), Command("view.handwritten")),
     Binding::new(Global, Chord::char('3').alt(), Command("view.graph")),
-    Binding::new(Global, Chord::char('4').alt(), Command("settings.open")),
+    Binding::new(Global, Chord::char('4').alt(), Command("settings.edit")),
     // S4: inside the editor Ctrl-K stays "link", as ⌘K does on the desktop.
     Binding::new(Global, Chord::ctrl('k'), Command("spotlight.toggle")).desktop("⌘K"),
     Binding::new(Global, Chord::char(' ').alt(), Command("spotlight.toggle")).desktop("⌥Space"),

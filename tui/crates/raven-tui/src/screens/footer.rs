@@ -123,11 +123,11 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect, gear: bool) {
     }
 }
 
-/// A press on the footer: the settings button opens settings, the pill starts a sync.
+/// A press on the footer: the settings button opens settings.toml, the pill starts a sync.
 pub fn click(app: &mut App, at: Position, area: Rect, gear: bool) -> Vec<Command> {
     let column = at.x - area.x;
     if gear && at.y == area.y && column.abs_diff(SETTINGS_COLUMN) <= 1 {
-        return app.run_command("settings.open");
+        return app.run_command("settings.edit");
     }
     let on_pill = match pill(app, area.width) {
         Pill::None => false,

@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use raven_core::editor::Mode;
-use raven_tui::screens::{EXPLORER, NOTE, POPUP, SETTINGS};
+use raven_tui::screens::{EXPLORER, NOTE, POPUP};
 use raven_tui::shell::{Popup, View, current_view};
 use raven_tui::{Event, StoreEvent};
 
@@ -49,11 +49,13 @@ fn the_ribbon_switches_views_and_marks_the_current_one() {
     harness.ctrl('w');
     assert_eq!(harness.tabs(), ["one"]);
 
-    // Settings is the fourth view; the pointer works on the rail too.
+    // The fourth button opens settings.toml in the editor (there is no settings screen, v2
+    // V1); the view stays. The pointer works on the rail too.
+    let view = current_view(&harness.app);
     harness.alt('4');
-    assert_eq!(harness.app.full_screen, Some(SETTINGS));
-    assert_eq!(current_view(&harness.app), View::Settings);
-    harness.key(KeyCode::Esc);
+    assert_eq!(harness.edits, 1);
+    assert_eq!(harness.app.full_screen, None);
+    assert_eq!(current_view(&harness.app), view);
     let (x, y) = harness.cell_of("✎");
     harness.click(x, y);
     assert_eq!(current_view(&harness.app), View::Hnotes);

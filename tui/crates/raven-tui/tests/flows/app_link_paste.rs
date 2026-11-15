@@ -74,14 +74,14 @@ fn pasting_one_url_per_app_writes_a_labelled_link_and_renders_the_apps_tag() {
     harness.click(x + 9, y);
     assert_eq!(harness.opened.last().map(String::as_str), Some("https://example.com/x"));
     assert_eq!(harness.opened.len(), APPS.len() + 1);
-    // Only the Linear address was asked about, with its workspace.
+    // Nothing was asked about: the Linear title lookup went with the connections (v2 V1).
     let lookups: Vec<String> = api
         .api_calls()
         .into_iter()
         .filter(|call| call.path().contains("/linear/"))
         .map(|call| call.url)
         .collect();
-    assert_eq!(lookups, ["/api/connections/linear/issues/WAB-231?workspace=wabarurse"]);
+    assert!(lookups.is_empty(), "{lookups:?}");
 
     // An explicit [text](url) keeps its text and gets the tag too; a bare address typed (or
     // synced from the phone) reads as its label.
@@ -128,10 +128,5 @@ fn an_address_pasted_into_code_or_a_link_being_written_stays_an_address() {
     let text = harness.text();
     assert!(text.starts_with(&format!("[the PR]({url})\n```\n{url}")), "{text}");
     // No sync is connected and nothing was asked of it.
-    assert!(
-        harness
-            .sync_sent
-            .iter()
-            .all(|request| !matches!(request, raven_tui::SyncRequest::LinearTitle { .. }))
-    );
+    assert!(harness.sync_sent.is_empty(), "{:?}", harness.sync_sent);
 }

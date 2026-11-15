@@ -1,7 +1,6 @@
 //! The server-held data the desktop reads through `apiFetch` (phase 9): handwritten notes
 //! (`/api/hnotes`, view-only — the iPad is the single writer), the links of the link picker
-//! (`/api/links`), and the connected apps of settings (`/api/connections`). Ports of the
-//! queries and mutations of `shared/ui/src/lib/data.svelte.ts`.
+//! (`/api/links`). Ports of the queries and mutations of `shared/ui/src/lib/data.svelte.ts`.
 //!
 //! Every call is an [`ApiClient`] call: the guarded client, the bearer token on our own origin
 //! only, a 401 as [`ApiError::TokenRejected`]. Nothing here opens a socket of its own.
@@ -9,7 +8,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::api::{ApiClient, ApiError, encode_uri_component};
-use crate::guard::NetError;
 use reqwest::Method;
 
 /// `HnoteLayout`: a stack of US-Letter pages, or one canvas that grows as you write.
@@ -106,60 +104,8 @@ pub struct LinkBody {
     pub entity_b_id: String,
 }
 
-/// A connected app (`Connection`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Connection {
-    pub id: String,
-    pub application: String,
-    #[serde(default)]
-    pub scopes: Vec<String>,
-    #[serde(default)]
-    pub display_name: Option<String>,
-    #[serde(default)]
-    pub token_expires_at: Option<String>,
-    #[serde(default)]
-    pub workspace: Option<String>,
-    #[serde(default)]
-    pub created_at: String,
-    #[serde(default)]
-    pub updated_at: String,
-}
-
 #[derive(Deserialize)]
 struct Deleted {}
-
-#[derive(Deserialize)]
-struct ConsentUrl {
-    url: String,
-}
-
-/// `connectionsPollInterval` and its constants (WAB-179): after "connect" the list is asked
-/// for every 2 s until the application's row is there, for at most the OAuth state's 5 minutes.
-pub const CONNECT_POLL_INTERVAL_MS: u64 = 2_000;
-pub const CONNECT_POLL_TIMEOUT_MS: u64 = 5 * 60_000;
-
-/// `hasConnection`.
-pub fn has_connection(rows: Option<&[Connection]>, application: &str) -> bool {
-    rows.is_some_and(|rows| rows.iter().any(|row| row.application == application))
-}
-
-/// `connectionsPollInterval(wait, rows, now)`: the next poll's delay, or `None` to stop.
-/// `wait` is the application waited for and when the wait began.
-pub fn connections_poll_interval(
-    wait: Option<(&str, u64)>,
-    rows: Option<&[Connection]>,
-    now: u64,
-) -> Option<u64> {
-    let (application, started_at) = wait?;
-    if has_connection(rows, application) {
-        return None;
-    }
-    if now.saturating_sub(started_at) >= CONNECT_POLL_TIMEOUT_MS {
-        return None;
-    }
-    Some(CONNECT_POLL_INTERVAL_MS)
-}
 
 impl ApiClient {
     /// `GET /api/hnotes` (`useHnotes`).
@@ -222,60 +168,11 @@ impl ApiClient {
         let path = format!("/api/links/{}", encode_uri_component(id));
         self.fetch::<Deleted>(Method::DELETE, &path, None).await.map(|_| ())
     }
-
-    /// `GET /api/connections` (`useConnections`).
-    pub async fn list_connections(&self) -> Result<Vec<Connection>, ApiError> {
-        self.fetch(Method::GET, "/api/connections", None).await
-    }
-
-    /// `DELETE /api/connections/{id}` (`deleteConnection`).
-    pub async fn delete_connection(&self, id: &str) -> Result<(), ApiError> {
-        let path = format!("/api/connections/{}", encode_uri_component(id));
-        self.fetch::<Deleted>(Method::DELETE, &path, None).await.map(|_| ())
-    }
-
-    /// `GET /api/connections/google/start` asking for JSON (`connectGoogle`): the consent
-    /// address, minted with the api token attached. The caller opens it in the browser; this
-    /// never fetches it.
-    pub async fn google_start(&self) -> Result<String, ApiError> {
-        let consent: ConsentUrl = self
-            .fetch_with(Method::GET, "/api/connections/google/start", None, Some("application/json"))
-            .await?;
-        // Only a web address is ever handed to a browser.
-        if !(consent.url.starts_with("https://") || consent.url.starts_with("http://")) {
-            return Err(ApiError::Guard(NetError::BadUrl(consent.url)));
-        }
-        Ok(consent.url)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn row(application: &str) -> Connection {
-        Connection {
-            id: "c".into(),
-            application: application.into(),
-            scopes: Vec::new(),
-            display_name: None,
-            token_expires_at: None,
-            workspace: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
-
-    /// The cases of `connectionsPollInterval` in `data.svelte.ts`.
-    #[test]
-    fn polling_runs_only_while_waiting_and_not_yet_connected() {
-        assert_eq!(connections_poll_interval(None, None, 0), None);
-        assert_eq!(connections_poll_interval(Some(("google", 0)), None, 1), Some(2_000));
-        assert_eq!(connections_poll_interval(Some(("google", 0)), Some(&[row("linear")]), 1), Some(2_000));
-        assert_eq!(connections_poll_interval(Some(("google", 0)), Some(&[row("google")]), 1), None);
-        assert_eq!(connections_poll_interval(Some(("google", 10)), Some(&[]), 10 + 299_999), Some(2_000));
-        assert_eq!(connections_poll_interval(Some(("google", 10)), Some(&[]), 10 + 300_000), None);
-    }
 
     #[test]
     fn a_link_names_its_other_end() {

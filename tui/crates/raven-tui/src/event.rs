@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use raven_core::Note;
-use raven_core::app_links::LinearIssueRef;
 use raven_net::{ErrorKind, Progress, Status};
 use raven_store::Secret;
 
@@ -63,7 +62,7 @@ pub enum Command {
     /// Put text on the system clipboard.
     Copy(String),
     ReadClipboard,
-    /// Keep a per-device setting (`settings.json`, under the desktop's `twozero.*` key).
+    /// Keep something raven remembers by itself (`state.json`, under the desktop's `twozero.*` key).
     SaveSetting {
         key: &'static str,
         value: serde_json::Value,
@@ -72,9 +71,9 @@ pub enum Command {
     RemoveSetting {
         key: &'static str,
     },
-    /// Keep the API token of this device (an empty one removes it) and hand it to the sync
-    /// worker. Answered by [`SyncEvent::TokenSaved`].
-    SaveToken(Secret),
+    /// Open `~/.raven/settings.toml` in the editor and apply it when it is saved (`:settings`;
+    /// the runtime leaves the alternate screen meanwhile).
+    EditSettings,
     Sync(SyncRequest),
     /// ✦ refine (phase 10): a run for the refine thread, a cancellation, or the Anthropic key to
     /// keep or forget. Answered by [`Event::Refine`].
@@ -100,11 +99,6 @@ pub enum SyncRequest {
     SetServer(String),
     /// Send this token from the next request on.
     SetToken(Secret),
-    /// The settings screen's "test connection": `/health`, then the sync API with `token`.
-    Test { server: String, token: Secret },
-    /// K7: ask the server for the title of the Linear issue just pasted into `note` as `link`.
-    /// Answered with [`SyncEvent::LinearTitle`] when it has one.
-    LinearTitle { note: String, link: String, issue: LinearIssueRef },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,20 +111,6 @@ pub enum SyncEvent {
     RemoteChanged,
     /// The run that was asked for has ended, either way.
     Finished,
-    /// What "test connection" found: the sentence to show, and whether it is an error.
-    Tested {
-        text: String,
-        error: bool,
-    },
-    /// The token was stored (or removed); `Err` says why it could not be.
-    TokenSaved(Result<(), String>),
-    /// The title of a pasted Linear issue (K7), with the request's `note`, `link` and `issue`.
-    LinearTitle {
-        note: String,
-        link: String,
-        issue: LinearIssueRef,
-        title: String,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

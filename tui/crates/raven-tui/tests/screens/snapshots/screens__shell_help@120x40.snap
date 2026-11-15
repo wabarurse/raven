@@ -10,7 +10,7 @@ expression: harness.snapshot()
  ◈   groceries        │ ctrl-\, ctrl-j†                 toggle the explorer                      │
                       │ f6                              focus the next pane                      │
  ⚙                    │ ctrl-e                          toggle reading view                      │
-                      │ f2, alt-4                       settings                                 │
+                      │ f2, alt-4                       edit settings.toml                       │
                       │ f5                              sync now                                 │
                       │ alt-1                           notes                                    │
                       │ alt-2                           handwritten                              │

@@ -14,20 +14,20 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use crossterm::event::{KeyCode, KeyEventKind};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use raven_net::{Policy, resolve_api_url};
-use raven_store::settings::keys;
-use raven_store::token::{self, FileTokenStore, TokenStore as _};
-use raven_store::{DataDir, Secret, Settings};
+use raven_net::Policy;
+use raven_store::state::keys;
+use raven_store::token::{self, FileTokenStore};
+use raven_store::{DataDir, Secret, SettingsFile, State};
 
 use crate::app::App;
 use crate::attach::probe::{self, ImagesMode};
 use crate::attach::worker::{self as files_worker, FilesEvent, FilesRequest};
 use crate::clipboard;
-use crate::event::{Command, Event, StoreRequest, SyncEvent, SyncRequest};
+use crate::event::{Command, Event, StoreRequest, SyncRequest};
 use crate::export_worker::{self, Printer};
 use crate::graph::worker::{self as graph_worker, GraphRequest};
 use crate::index_worker::{self, IndexRequest};
-use crate::refine_worker::{self, RefineEvent, RefineRequest};
+use crate::refine_worker::{self, RefineRequest};
 use crate::screens::explorer::Sort;
 use crate::store_worker;
 use crate::sync::Setup;
@@ -53,6 +53,8 @@ pub struct Config {
     pub graphics: probe::Env,
     /// `RAVEN_TUI_IMAGES`: `auto`, or one way of showing pictures whatever the terminal says.
     pub images: Option<String>,
+    /// What the start already has to say (the move from the v1 folder), for the status row.
+    pub notice: Option<String>,
 }
 
 /// Where the server and the token come from, before the saved settings are read.
@@ -108,6 +110,8 @@ pub struct Stats {
     pub first_listed_frame_ms: Option<f64>,
     pub draw_total_ms: f64,
     pub draw_max_ms: f64,
+    /// The last `:settings` reload: reading, parsing and applying settings.toml.
+    pub reload_ms: Option<f64>,
 }
 
 impl Stats {
@@ -118,15 +122,103 @@ impl Stats {
             "firstListedFrameMs": self.first_listed_frame_ms,
             "drawTotalMs": self.draw_total_ms,
             "drawMaxMs": self.draw_max_ms,
+            "reloadMs": self.reload_ms,
         })
         .to_string()
+    }
+}
+
+/// Lets the UI thread take the terminal's input away from the input thread while another
+/// program (the editor of `:settings`) reads it, and give it back after. Without it the thread,
+/// blocked reading the terminal, would race the editor for every key.
+#[derive(Clone)]
+struct InputControl {
+    shared: std::sync::Arc<(std::sync::Mutex<InputState>, std::sync::Condvar)>,
+    /// One byte here wakes the thread from its wait on the terminal.
+    wake: std::sync::Arc<std::os::unix::net::UnixStream>,
+    waker: std::sync::Arc<std::os::unix::net::UnixStream>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputState {
+    Run,
+    /// Asked to stop reading.
+    Pause,
+    /// Not reading until told to run.
+    Paused,
+}
+
+impl InputControl {
+    fn new() -> io::Result<Self> {
+        let (wake, waker) = std::os::unix::net::UnixStream::pair()?;
+        // A resize reaches crossterm as a signal, not as input on the terminal: it wakes the
+        // wait too, and the loop hands crossterm its turn.
+        signal_hook::low_level::pipe::register(signal_hook::consts::SIGWINCH, waker.try_clone()?)?;
+        Ok(Self {
+            shared: std::sync::Arc::new((std::sync::Mutex::new(InputState::Run), std::sync::Condvar::new())),
+            wake: std::sync::Arc::new(wake),
+            waker: std::sync::Arc::new(waker),
+        })
+    }
+
+    fn set(&self, state: InputState) {
+        let (lock, changed) = &*self.shared;
+        *lock.lock().expect("input state lock") = state;
+        changed.notify_all();
+    }
+
+    /// Stops the thread reading and waits (at most a second) until it has.
+    fn pause(&self) {
+        self.set(InputState::Pause);
+        let _ = (&*self.waker).write_all(&[1]);
+        let (lock, changed) = &*self.shared;
+        let guard = lock.lock().expect("input state lock");
+        let _ = changed
+            .wait_timeout_while(guard, Duration::from_secs(1), |state| *state != InputState::Paused)
+            .expect("input state lock");
+    }
+
+    fn resume(&self) {
+        self.set(InputState::Run);
+    }
+
+    /// On the input thread: blocks until the terminal has input (true), or a resize or a pause
+    /// that has ended woke it (false).
+    fn wait_for_input(&self) -> bool {
+        use rustix::event::{PollFd, PollFlags, poll};
+        use std::io::Read as _;
+        let stdin = rustix::stdio::stdin();
+        loop {
+            let mut fds = [PollFd::new(&stdin, PollFlags::IN), PollFd::new(&*self.wake, PollFlags::IN)];
+            match poll(&mut fds, None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                // Polling failed: fall back to a blocking read, as before.
+                Err(_) => return true,
+            }
+            let woken = !fds[1].revents().is_empty();
+            let input = !fds[0].revents().is_empty();
+            if !woken {
+                return input;
+            }
+            let _ = (&*self.wake).read(&mut [0u8; 16]);
+            let (lock, changed) = &*self.shared;
+            let mut state = lock.lock().expect("input state lock");
+            if *state == InputState::Pause {
+                *state = InputState::Paused;
+                changed.notify_all();
+                drop(changed.wait_while(state, |state| *state != InputState::Run).expect("input state lock"));
+            }
+            // Woken by a resize (or a pause that has ended): crossterm looks for what it has.
+            return false;
+        }
     }
 }
 
 /// Starts the input thread. With `ask` it first reads what the terminal answers about its
 /// graphics (`attach::probe`, at most 150 ms, after the first frame) and reports that; keys
 /// typed meanwhile are handed on as keys.
-fn input_thread(events: Sender<Event>, ask: Option<probe::Env>) {
+fn input_thread(events: Sender<Event>, ask: Option<probe::Env>, control: InputControl) {
     use crossterm::event::Event as Input;
     std::thread::Builder::new()
         .name("input".to_owned())
@@ -151,6 +243,12 @@ fn input_thread(events: Sender<Event>, ask: Option<probe::Env>) {
                 }
             }
             loop {
+                // Waiting on the terminal and the control's wake-up at once: `:settings` can
+                // take the input away without a key being lost to this thread. Anything
+                // crossterm has already buffered is read before waiting again.
+                if !crossterm::event::poll(Duration::ZERO).unwrap_or(false) && !control.wait_for_input() {
+                    continue;
+                }
                 let event = match crossterm::event::read() {
                     Ok(Input::Key(key)) => Event::Key(key),
                     Ok(Input::Mouse(mouse)) => Event::Mouse(mouse),
@@ -195,32 +293,41 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
     // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
     let _instance = config.data.lock()?;
-    // A settings file that cannot be read must not keep the notes out of reach.
-    let settings_path = config.data.settings_path();
-    let (mut settings, settings_error) = match Settings::load(&settings_path) {
-        Ok(settings) => (settings, None),
-        Err(error) => (Settings::in_memory(), Some(format!("settings.json was not read: {error}"))),
+    // SQLite gives the database the umask's mode, and its -wal / -shm the database's: an empty
+    // owner-only file first makes all three 0600 (v2 plan §4).
+    raven_store::fsx::create_owner_only(&config.data.db_path(), b"")?;
+    config.data.secure_db_files().context("could not narrow the database to its owner")?;
+    // What raven remembers by itself. A file that cannot be read must not keep the notes out
+    // of reach.
+    let (mut settings, state_error) = match State::load(&config.data.state_path()) {
+        Ok(state) => (state, None),
+        Err(error) => (State::in_memory(), Some(format!("state.json was not read: {error}"))),
     };
     let sort = Sort::from_setting(settings.get_str(keys::NOTES_SORT));
 
-    // The server and the token of this device (plan §3).
+    // What the owner set (settings.toml), with the environment applied (plan §4).
     let net = &config.net;
-    let resolve = |saved: Option<&str>| {
-        resolve_api_url(net.test_api_url.as_deref(), saved, net.env_api_url.as_deref(), config.data.is_dev())
+    let settings_env = crate::settings::SettingsEnv {
+        test_api_url: net.test_api_url.clone(),
+        env_api_url: net.env_api_url.clone(),
+        env_token: net.env_token.clone(),
+        dev: config.data.is_dev(),
     };
-    let tokens = FileTokenStore::new(config.data.api_token_path());
-    let env_token = net.env_token.as_ref().map(Secret::expose);
-    let (api_token, token_error) = match token::resolve(env_token, &tokens) {
-        Ok(found) => (found, None),
-        Err(error) => (token::ApiToken::default(), Some(format!("the api token was not read: {error}"))),
+    let (mut settings_file, settings_notices) = match SettingsFile::open(&config.data.settings_path()) {
+        Ok((file, loaded)) => (file, loaded.notices),
+        Err(error) => (
+            SettingsFile::in_memory(raven_store::Settings::default()),
+            vec![crate::settings::read_failed(&error)],
+        ),
     };
+    let effective = settings_env.effective(settings_file.current());
     let setup = Setup {
-        server: resolve(settings.get_str(keys::SERVER)),
-        default_server: resolve(None),
+        server: effective.server.clone(),
+        default_server: effective.default_server.clone(),
         pinned: net.test_api_url.is_some(),
         dev: config.data.is_dev(),
-        token: api_token.value.clone(),
-        token_from_env: api_token.from_env,
+        token: effective.token.clone(),
+        token_from_env: effective.token_from_env,
         wall_base: wall_millis().saturating_sub(config.started.elapsed().as_millis() as u64),
     };
 
@@ -249,7 +356,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             blobs_dir: config.data.blobs_dir(),
             policy: net.policy.for_dev(config.data.is_dev()),
             server: setup.server.clone(),
-            token: api_token.value,
+            token: effective.token.clone(),
         },
         sync_rx,
         events_tx.clone(),
@@ -294,10 +401,12 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         files_rx,
         events_tx.clone(),
     );
+    // RAVEN_TUI_IMAGES, then `[display] images`, then the choice "images: …" kept in state.json.
     let images_mode = config
         .images
         .as_deref()
         .and_then(ImagesMode::named)
+        .or(effective.images)
         .or_else(|| settings.get_str(probe::MODE_KEY).and_then(ImagesMode::named))
         .unwrap_or_default();
     let graphics_cache = settings.get(probe::CACHE_KEY).cloned();
@@ -330,7 +439,15 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), sort, size);
-    app.notice = settings_error.or(token_error).or(key_error);
+    let notices: Vec<String> = config
+        .notice
+        .clone()
+        .into_iter()
+        .chain(settings_notices)
+        .chain(state_error)
+        .chain(key_error)
+        .collect();
+    app.notice = crate::settings::notice(&notices);
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
@@ -340,8 +457,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     app.shell.clock = crate::shell::Clock::system(setup.wall_base as i64);
     let mut screen = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     signal_thread(events_tx.clone())?;
+    let input_control = InputControl::new().context("could not set up the input thread")?;
     if ask_terminal.is_none() {
-        input_thread(events_tx.clone(), None);
+        input_thread(events_tx.clone(), None, input_control.clone());
     }
     clipboard::spawn(clipboard_rx, events_tx.clone());
     // The code-block grammars are read while the first screens are drawn, not on the frame
@@ -353,6 +471,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     pending.extend(app.start_sync(setup));
     let mut attached = true;
     let mut shown_title: Option<String> = None;
+    // Commands that carrying out a command produced (a reload after `:settings`).
+    let mut pending_after: Vec<Command> = Vec::new();
     'run: loop {
         for command in pending.drain(..) {
             match command {
@@ -390,23 +510,42 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     if settings.set(key, value)
                         && let Err(error) = settings.save()
                     {
-                        app.notice = Some(format!("settings.json was not saved: {error}"));
+                        app.notice = Some(format!("state.json was not saved: {error}"));
                     }
                 }
                 Command::RemoveSetting { key } => {
                     if settings.remove(key)
                         && let Err(error) = settings.save()
                     {
-                        app.notice = Some(format!("settings.json was not saved: {error}"));
+                        app.notice = Some(format!("state.json was not saved: {error}"));
                     }
                 }
-                Command::SaveToken(token) => {
-                    let saved = tokens.save(&token).map_err(|error| error.to_string());
-                    if saved.is_ok() {
-                        remote.send(crate::remote_worker::RemoteRequest::SetToken(token.clone()));
-                        let _ = sync_tx.send(SyncRequest::SetToken(token));
+                // `:settings`: the shell's screen back for the editor, then ours again, and the
+                // file read and applied (a new server or token restarts sync).
+                Command::EditSettings => {
+                    let editor = crate::settings::editor_command(|name| {
+                        std::env::var(name).ok().filter(|value| !value.is_empty())
+                    });
+                    let path = settings_file.path().to_path_buf();
+                    input_control.pause();
+                    let ran = terminal::suspended(config.enhanced_keys, || {
+                        crate::settings::run_editor(&editor, &path)
+                    });
+                    input_control.resume();
+                    let _ = screen.clear();
+                    match ran {
+                        Ok(Ok(_)) => {
+                            let began = Instant::now();
+                            let applied =
+                                crate::settings::reload(&mut app, &mut settings_file, &settings_env);
+                            stats.reload_ms = Some(began.elapsed().as_secs_f64() * 1000.0);
+                            pending_after.extend(applied);
+                        }
+                        Ok(Err(error)) | Err(error) => {
+                            app.notice = Some(format!("{} did not start: {error}", editor.join(" ")));
+                        }
                     }
-                    let _ = events_tx.send(Event::Sync(SyncEvent::TokenSaved(saved)));
+                    app.request_draw();
                 }
                 // A sync thread that is gone leaves the notes local; nothing to do about it here.
                 Command::Sync(request) => {
@@ -420,26 +559,16 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                 Command::Refine(request) => match request {
                     RefineRequest::Run(work) => refiner.run(work),
                     RefineRequest::Cancel(run) => refiner.cancel(run),
-                    RefineRequest::SaveKey(key) => {
-                        let saved = refine_keys.save(&key).map_err(|error| error.to_string());
-                        if saved.is_ok() {
-                            refiner.set_key(key);
-                        }
-                        let _ = events_tx.send(Event::Refine(RefineEvent::KeySaved(saved)));
-                    }
-                    RefineRequest::RemoveKey => {
-                        let removed = refine_keys.save(&Secret::default()).map_err(|error| error.to_string());
-                        if removed.is_ok() {
-                            refiner.set_key(Secret::default());
-                        }
-                        let _ = events_tx.send(Event::Refine(RefineEvent::KeyRemoved(removed)));
-                    }
                 },
                 Command::Export(request) => drop(export_tx.send(request)),
                 // Derived data again: without the thread the notes still work.
                 Command::Files(request) => drop(files_tx.send(request)),
                 Command::Quit => break 'run,
             }
+        }
+        if !pending_after.is_empty() {
+            pending = std::mem::take(&mut pending_after);
+            continue;
         }
 
         if attached && app.needs_draw() {
@@ -465,7 +594,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             if let Some(env) = ask_terminal.take() {
                 let mut out = io::stdout();
                 let _ = out.write_all(probe::query(&env).as_bytes()).and_then(|()| out.flush());
-                input_thread(events_tx.clone(), Some(env));
+                input_thread(events_tx.clone(), Some(env), input_control.clone());
             }
             if app.loaded {
                 stats.first_listed_frame_ms.get_or_insert(since_launch);

@@ -1,5 +1,5 @@
 ---
-source: crates/raven-tui/tests/screens/settings.rs
+source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
                          ⇅  +  ← →  +
@@ -39,9 +39,9 @@ expression: harness.snapshot()
 
 
 
-
     raven ⚙
-    ● synced · just now
+    ! saved locally · retry
+      sync
 --
 cursor: hidden
 --
@@ -140,10 +140,9 @@ cursor: hidden
  35    3..30   #dadada on #262626
  36    0..3    #999999 on #262626
  36    3..30   #dadada on #262626
- 37    0..3    #999999 on #262626
- 37    3..30   #dadada on #262626
- 38    0..4    #999999 on #262626
- 38    4..9    #999999 on #262626 bold
- 38    9..30   #999999 on #262626
+ 37    0..4    #999999 on #262626
+ 37    4..9    #999999 on #262626 bold
+ 37    9..30   #999999 on #262626
+ 38    0..30   #999999 on #262626
  39    0..30   #999999 on #262626
  39   30..120  #999999 on #1e1e1e

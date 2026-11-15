@@ -5,14 +5,11 @@
 use crate::app::App;
 use crate::event::Command;
 use crate::remote_worker::RemoteEvent;
-use crate::{connections, hnotes, links, share};
+use crate::{hnotes, links, share};
 
 /// An answer from the remote thread.
 pub fn on_event(app: &mut App, event: RemoteEvent) -> Vec<Command> {
-    hnotes::on_event(app, &event)
-        .or_else(|| links::on_event(app, &event))
-        .or_else(|| connections::on_event(app, &event))
-        .unwrap_or_default()
+    hnotes::on_event(app, &event).or_else(|| links::on_event(app, &event)).unwrap_or_default()
 }
 
 /// The terminal window got the focus back.
@@ -40,12 +37,11 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
         crate::graph::files_changed(app);
     }
     hnotes::after_update(app, commands);
-    connections::after_update(app, commands);
     links::after_update(app);
     share::after_update(app);
 }
 
 /// The next poll that is due, if any is planned.
 pub fn next_deadline(app: &App) -> Option<u64> {
-    [hnotes::next_deadline(app), connections::next_deadline(app)].into_iter().flatten().min()
+    hnotes::next_deadline(app)
 }

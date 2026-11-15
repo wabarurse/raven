@@ -37,8 +37,6 @@ pub enum Context {
     Editor,
     /// The find bar of the note pane.
     Find,
-    /// The settings screen.
-    Settings,
     /// A popup: the quick switcher, the spotlight, a menu, the key overlay.
     Popup,
     /// The refine bar of the note with the keyboard: its rows come before the editor's.
@@ -151,12 +149,11 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 17] = [
+    const CONTEXTS: [Context; 16] = [
         Context::Global,
         Context::Explorer,
         Context::Editor,
         Context::Find,
-        Context::Settings,
         Context::Popup,
         Context::Refine,
         Context::Prompt,

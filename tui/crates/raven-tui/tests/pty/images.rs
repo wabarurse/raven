@@ -12,7 +12,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use raven_store::{BlobDir, NoteWrite, Settings, Store};
+use raven_store::{BlobDir, NoteWrite, State, Store};
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
 
@@ -76,9 +76,9 @@ fn quit(mut session: Session) {
     assert_eq!(session.wait_exit(), 0);
 }
 
-/// What `settings.json` kept about the terminal named `id`.
+/// What `state.json` kept about the terminal named `id`.
 fn kept(data: &TempData, id: &str) -> serde_json::Value {
-    let settings = Settings::load(&data.path().join("settings.json")).expect("settings.json is read");
+    let settings = State::load(&data.path().join("state.json")).expect("state.json is read");
     settings.get("twozero.tui.graphics").and_then(|cache| cache.get(id)).cloned().unwrap_or_default()
 }
 

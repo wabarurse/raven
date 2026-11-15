@@ -57,6 +57,15 @@ pub fn enter(enhanced_keys: bool) -> io::Result<Guard> {
     Ok(guard)
 }
 
+/// Gives the terminal back to the shell for `run` (an editor), then takes it again as
+/// [`enter`] did. The guard of the first [`enter`] still restores it at the end.
+pub fn suspended<T>(enhanced_keys: bool, run: impl FnOnce() -> T) -> io::Result<T> {
+    restore();
+    let result = run();
+    std::mem::forget(enter(enhanced_keys)?);
+    Ok(result)
+}
+
 /// Gives the terminal back. Best effort: the terminal may already be gone (SIGHUP).
 pub fn restore() {
     if !ACTIVE.swap(false, Ordering::SeqCst) {

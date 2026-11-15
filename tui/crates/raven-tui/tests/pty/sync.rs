@@ -1,6 +1,6 @@
 //! Phase 3's acceptance, on the real binary against the fake API: `sync-conflict.spec.ts`
-//! (typing while an upload is in flight), a rejected token fixed in settings with the pill
-//! following, and the proof that a run reaches this machine only — the process's sockets are
+//! (typing while an upload is in flight), a rejected token fixed through `:settings` (F2 and an
+//! `$EDITOR` script) with the pill following, a dev run kept to `~/.raven/dev/`, and the proof that a run reaches this machine only — the process's sockets are
 //! read from the OS, not from the app.
 
 use std::time::{Duration, Instant};
@@ -40,16 +40,6 @@ pub(crate) fn until(what: &str, ready: impl Fn() -> bool) {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-/// The 0-based cell where `needle` starts on screen.
-pub(crate) fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
-    for (row, line) in screen.lines().enumerate() {
-        if let Some(at) = line.find(needle) {
-            return (line[..at].chars().count() as u16, row as u16);
-        }
-    }
-    panic!("{needle:?} is not on screen:\n{screen}");
 }
 
 /// The ribbon and the explorer pane of a 100-column terminal end here (`App::layout`: 3 + 24
@@ -148,57 +138,59 @@ fn typing_while_an_upload_is_in_flight_does_not_create_a_conflict_copy() {
     quit(session);
 }
 
+/// An `$EDITOR` for `:settings` (F2): a script that sets `key` to `value` in the file it is
+/// given, writing it in place (as an editor saving keeps the file's mode).
+#[cfg(unix)]
+pub(crate) fn editor_script(data: &TempData, name: &str, key: &str, value: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = data.path().join(format!("{name}.sh"));
+    let script = format!(
+        "#!/bin/sh\nawk '{{ if ($0 ~ /^{key} = /) print \"{key} = \\\"{value}\\\"\"; else print }}' \"$1\" > \"$1.new\" && cat \"$1.new\" > \"$1\" && rm \"$1.new\"\n"
+    );
+    std::fs::write(&path, script).expect("the editor script is written");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path.to_string_lossy().into_owned()
+}
+
+/// The plan's real-pty check for `:settings`: `EDITOR=<script>` is run on settings.toml (F2
+/// until V3's command row), the app takes the terminal back, reloads, and the next sync
+/// carries the token the script wrote.
 #[cfg(unix)]
 #[test]
-fn a_rejected_token_is_fixed_in_settings_and_the_pill_follows() {
-    use std::os::unix::fs::PermissionsExt as _;
-
+fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
     let api = FakeApi::start();
     api.require_token(Some(TOKEN));
     let data = TempData::new();
-    let mut session = start_with(&data, 100, 30, &[("RAVEN_TEST_API_URL", &api.url())]);
+    let editor = editor_script(&data, "editor", "api_token", TOKEN);
+    let mut session = start_with(
+        &data,
+        100,
+        30,
+        &[("RAVEN_TEST_API_URL", &api.url()), ("EDITOR", &editor), ("VISUAL", "")],
+    );
     wait_for_pill(&session, "api token rejected · check settings");
 
-    // Settings: the address in use, and the pill still in view.
+    // F2: the editor runs on settings.toml (the app gives it the terminal, then takes it back).
     session.send(keys::F2);
-    let screen = session.wait_for_text("raven server");
-    assert!(screen.contains(&format!("now using {}", api.url())), "{screen}");
-    assert!(screen.contains("this run is pinned to it"), "{screen}");
-    assert!(screen.contains("no token stored on this device"), "{screen}");
-    assert_eq!(pill(&screen), "api token rejected · check settings");
-
-    // "test connection" without a token says what is missing.
-    let (column, row) = cell_of(&screen, "test connection");
-    session.send(&keys::click(column, row));
-    session.wait_for_text("this server requires an api token.");
-
-    // The token is typed into its field and shows as bullets.
-    let (column, row) = cell_of(&session.screen(), "no token ");
-    session.send(&keys::click(column, row));
-    session.send(TOKEN);
-    let screen = session.wait_for_text(&"•".repeat(TOKEN.chars().count()));
-    assert!(!screen.contains(TOKEN), "{screen}");
-    session.send(keys::ENTER);
-    let screen = session.wait_for_text("a token is stored on this device");
-    assert!(screen.contains("api token saved"), "{screen}");
     // Saving it is enough: no restart, the next run carries it.
     wait_for_pill(&session, "synced");
+    assert!(session.modes().alternate_screen, "the app has the terminal back");
 
-    // It is in a file only its owner can read, and in no other file of the data dir.
-    let path = data.path().join("api-token");
-    assert_eq!(std::fs::read_to_string(&path).expect("the token file").trim(), TOKEN);
-    assert_eq!(std::fs::metadata(&path).expect("the token file").permissions().mode() & 0o777, 0o600);
+    // It is in settings.toml, owner-only, and in no other file of the data dir.
+    let path = data.path().join("settings.toml");
+    let toml = std::fs::read_to_string(&path).expect("settings.toml");
+    assert!(toml.contains(&format!("api_token = \"{TOKEN}\"")), "{toml}");
+    assert!(toml.contains("# refine (Shift+R)"), "the rest of the file is as it was");
+    assert_eq!(raven_store::fsx::mode(&path), Some(0o600));
     let mut files: Vec<String> = std::fs::read_dir(data.path())
         .expect("the data dir can be listed")
         .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
-        .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm"))
+        .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm") && !name.ends_with(".sh"))
         .collect();
     files.sort();
-    assert_eq!(files, ["api-token", "blobs", "lock", "twozero.db"]);
+    assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml"]);
 
     // A note written now reaches the server, with the token on the request.
-    session.send(keys::ESC);
-    session.wait_for_text("no file is open");
     session.send("+");
     session.wait_for_text("new note (1)");
     session.send("from the terminal");
@@ -213,7 +205,7 @@ fn a_rejected_token_is_fixed_in_settings_and_the_pill_follows() {
     let sockets = internet_sockets(session.pid());
     assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
 
-    // The token went to the terminal as bullets only: it is nowhere in what the app wrote.
+    // The token never went to the terminal.
     let written = String::from_utf8_lossy(&session.raw()).into_owned();
     assert!(!written.contains(TOKEN), "the token was written to the terminal");
     quit(session);
@@ -251,13 +243,6 @@ fn without_a_pinned_server_a_guarded_run_sends_nothing_at_all() {
     let data = TempData::new();
     let mut session = start(&data, 100, 30);
     wait_for_pill(&session, "saved locally · retry sync");
-    session.send(keys::F2);
-    let screen = session.wait_for_text("raven server");
-    assert!(screen.contains(&format!("now using {}", raven_net::PROD_API_URL)), "{screen}");
-    let (column, row) = cell_of(&screen, "test connection");
-    session.send(&keys::click(column, row));
-    session.wait_for_text("could not reach that server.");
-    session.send(keys::ESC);
     session.send(keys::F5);
     session.wait_for_text("no file is open");
     wait_for_pill(&session, "saved locally · retry sync");
@@ -265,27 +250,26 @@ fn without_a_pinned_server_a_guarded_run_sends_nothing_at_all() {
     quit(session);
 }
 
-/// `make tui` sets `IS_DEV=true`. A server and a token saved by a normal run are the owner's
-/// real ones: a dev run on the same data dir must not use them, nor leave its own for the next
-/// normal run. (Here both servers are fakes on this machine.)
+/// `make tui` sets `IS_DEV=true`. A server and a token in `~/.raven/settings.toml` are the
+/// owner's real ones: a dev run uses `~/.raven/dev/` and must not use them, nor leave its own for
+/// the next normal run. (Here both servers are fakes on this machine.)
+#[cfg(unix)]
 #[test]
 fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run_reads() {
-    use raven_store::token::{FileTokenStore, TokenStore as _};
-    use raven_store::{Secret, Settings};
-
     let real = FakeApi::start();
     real.require_token(Some(TOKEN));
     let dev = FakeApi::start();
     let data = TempData::new();
-    let mut settings = Settings::load(&data.path().join("settings.json")).expect("no settings yet");
-    settings.set("twozero.server", real.url().into());
-    settings.save().expect("the normal run's settings are written");
-    FileTokenStore::new(data.path().join("api-token"))
-        .save(&Secret::new(TOKEN))
-        .expect("the normal run's token is stored");
+    let normal_settings = data.path().join("settings.toml");
+    raven_store::settings::set(&normal_settings, "server_url", &real.url()).expect("the normal run's server");
+    raven_store::settings::set(&normal_settings, "api_token", TOKEN).expect("the normal run's token");
+    std::fs::create_dir_all(data.path().join("dev")).expect("dev/");
+    raven_store::settings::set(&data.path().join("dev/settings.toml"), "server_url", &dev.url())
+        .expect("the dev run's server");
 
-    let dev_url = dev.url();
-    let mut session = start_with(&data, 100, 30, &[("IS_DEV", "true"), ("RAVEN_API_URL", &dev_url)]);
+    let other = FakeApi::start();
+    let editor = editor_script(&data, "editor", "server_url", &other.url());
+    let mut session = start_with(&data, 100, 30, &[("IS_DEV", "true"), ("EDITOR", &editor)]);
     wait_for_pill(&session, "synced");
     session.send("+");
     session.wait_for_text("new note (1)");
@@ -293,31 +277,26 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
     dev.wait_for("the dev note on the dev server", |api| {
         api.notes().iter().any(|note| note.content() == "a dev note")
     });
-    // The saved server heard nothing, and the saved token went nowhere.
+    // The normal run's server heard nothing, and its token went nowhere.
     assert_eq!(real.calls().len(), 0, "{:?}", real.calls());
     assert!(dev.calls().iter().all(|call| call.authorization.is_none()), "{:?}", dev.calls());
 
-    // Settings shows the dev run's own: the dev server, no token.
+    // `:settings` in a dev run edits the dev run's file, and sync follows it at once.
     session.send(keys::F2);
-    let screen = session.wait_for_text("raven server");
-    assert!(screen.contains(&format!("now using {}", dev.url())), "{screen}");
-    assert!(screen.contains("no token stored on this device"), "{screen}");
-    // A server saved here is the dev run's.
-    let other = FakeApi::start();
-    session.send(&keys::paste(&other.url()));
-    session.send(keys::ENTER);
-    session.wait_for_text(&format!("now using {}", other.url()));
+    other.wait_for("a sync with the server the dev settings now name", |api| {
+        api.api_calls().iter().any(|call| call.path() == "/api/sync/pull")
+    });
     quit(session);
-    let saved = |name: &str| {
-        let settings = Settings::load(&data.path().join(name)).expect("the settings are read");
-        settings.get_str("twozero.server").map(str::to_owned)
+    let server = |path: &str| {
+        let text = std::fs::read_to_string(data.path().join(path)).expect("settings.toml");
+        raven_store::settings::parse(&text).expect("parses").settings.server_url
     };
-    assert_eq!(saved("settings-dev.json"), Some(other.url()));
-    assert_eq!(saved("settings.json"), Some(real.url()));
+    assert_eq!(server("dev/settings.toml"), other.url());
+    assert_eq!(server("settings.toml"), real.url());
     assert_eq!(real.calls().len(), 0, "{:?}", real.calls());
 
     // The normal run that follows: its own server, with its token, and none of the dev notes.
-    let session = start_with(&data, 100, 30, &[("RAVEN_API_URL", &dev_url)]);
+    let session = start_with(&data, 100, 30, &[]);
     wait_for_pill(&session, "synced");
     let screen = session.wait_for_text("no notes yet");
     assert!(!screen.contains("new note (1)"), "{screen}");
@@ -328,22 +307,15 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
     let sockets = internet_sockets(session.pid());
     assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
     quit(session);
-    let mut files: Vec<String> = std::fs::read_dir(data.path())
-        .expect("the data dir can be listed")
-        .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
-        .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm"))
-        .collect();
-    files.sort();
-    let expected = [
-        "api-token",
-        "blobs",
-        "blobs-dev",
-        "lock",
-        "lock-dev",
-        "settings-dev.json",
-        "settings.json",
-        "twozero-dev.db",
-        "twozero.db",
-    ];
-    assert_eq!(files, expected);
+    let list = |dir: &std::path::Path| {
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .expect("the data dir can be listed")
+            .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm") && !name.ends_with(".sh"))
+            .collect();
+        files.sort();
+        files
+    };
+    assert_eq!(list(data.path()), ["blobs", "dev", "lock", "raven.db", "settings.toml"]);
+    assert_eq!(list(&data.path().join("dev")), ["blobs", "lock", "raven.db", "settings.toml", "state.json"]);
 }
