@@ -631,8 +631,11 @@ pub fn current_block(
 
     let mut start_pos = None;
     let back = |p: Pos| find_unmatched(doc, p, what, other, false, false);
-    if back(cur).is_some() {
-        for _ in 0..count {
+    if let Some(first) = back(cur) {
+        // The first enclosing block is already found; look further out for a count.
+        cur = first;
+        start_pos = Some(first);
+        for _ in 1..count {
             match back(cur) {
                 Some(p) => {
                     cur = p;

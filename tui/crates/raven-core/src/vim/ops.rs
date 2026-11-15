@@ -199,8 +199,6 @@ impl Vim {
         count: usize,
         reg_one: bool,
     ) {
-        self.marks.insert('[', region.start);
-        self.marks.insert(']', region.end);
         match op {
             Op::Delete => {
                 self.delete_region(buf, reg, region, reg_one, false);
@@ -237,6 +235,12 @@ impl Vim {
         if !matches!(self.state, State::Insert | State::Replace) {
             self.curswant = self.cursor.col;
         }
+        // '[ and '] around what was operated on (a delete leaves both where the text was).
+        let doc = Doc::new(buf.rope());
+        let clamp = |p: Pos| Pos::new(p.line.min(doc.last_line()), p.col);
+        let end = if matches!(op, Op::Delete | Op::Change) { region.start } else { region.end };
+        self.marks.insert('[', clamp(region.start));
+        self.marks.insert(']', clamp(end));
     }
 
     /// The text of a region and the register kind it is yanked as.
@@ -1122,6 +1126,9 @@ pub(super) fn indent_width(ws: &[char], tabstop: usize) -> usize {
 
 /// The number Ctrl-A works on: `(from, to, text)` in columns.
 fn find_number(chars: &[char], col: usize) -> Option<(usize, usize, String)> {
+    if chars.is_empty() {
+        return None;
+    }
     let is_hex = |c: char| c.is_ascii_hexdigit();
     // A hex or binary literal covering the cursor.
     for start in (0..=col.min(chars.len().saturating_sub(1))).rev() {

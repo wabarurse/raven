@@ -454,6 +454,8 @@ pub fn match_pair(doc: &Doc, cur: Pos) -> Option<Pos> {
 
 /// From `start` (exclusive), the first `find` not balanced by an `other` in between. With
 /// `skip_quoted`, brackets inside double quotes on a line with balanced quotes do not count.
+/// Walks a line's chars at a time (a long note is scanned in one pass, not char by char through
+/// the rope).
 pub fn find_unmatched(
     doc: &Doc,
     start: Pos,
@@ -462,47 +464,127 @@ pub fn find_unmatched(
     forward: bool,
     skip_quoted: bool,
 ) -> Option<Pos> {
-    let mut pos = start;
+    if !skip_quoted {
+        return find_unmatched_fast(doc, start, find, other, forward);
+    }
+    let mut line = start.line;
+    let mut chars = doc.line_chars(line);
+    let mut col = start.col as i64;
     let mut depth = 0usize;
-    let mut line_cache: Option<(usize, Vec<char>)> = None;
+    let last = doc.last_line();
     loop {
-        let r = if forward { doc.inc(&mut pos) } else { doc.dec(&mut pos) };
-        if r == -1 {
-            return None;
+        if forward {
+            col += 1;
+            while col >= chars.len() as i64 {
+                if line == last {
+                    return None;
+                }
+                line += 1;
+                chars = doc.line_chars(line);
+                col = 0;
+                if !chars.is_empty() {
+                    break;
+                }
+            }
+        } else {
+            col -= 1;
+            while col < 0 {
+                if line == 0 {
+                    return None;
+                }
+                line -= 1;
+                chars = doc.line_chars(line);
+                col = chars.len() as i64 - 1;
+            }
         }
-        let c = doc.ch(pos);
+        let k = col as usize;
+        let c = chars[k];
         if c != find && c != other {
             continue;
         }
-        if skip_quoted {
-            if line_cache.as_ref().is_none_or(|(l, _)| *l != pos.line) {
-                line_cache = Some((pos.line, doc.line_chars(pos.line)));
-            }
-            let (_, chars) = line_cache.as_ref().expect("cached");
-            if in_quotes(chars, pos.col) == Some(true) {
-                continue;
-            }
+        if skip_quoted && in_quotes(&chars, k) == Some(true) {
+            continue;
         }
         // An escaped bracket does not count.
-        if pos.col > 0 && doc.ch(Pos::new(pos.line, pos.col - 1)) == '\\' {
-            let mut n = 0;
-            let mut k = pos.col;
-            while k > 0 && doc.ch(Pos::new(pos.line, k - 1)) == '\\' {
-                n += 1;
-                k -= 1;
-            }
-            if n % 2 == 1 {
-                continue;
-            }
+        let backslashes = chars[..k].iter().rev().take_while(|c| **c == '\\').count();
+        if backslashes % 2 == 1 {
+            continue;
         }
         if c == other {
             depth += 1;
         } else if depth == 0 {
-            return Some(pos);
+            return Some(Pos::new(line, k));
         } else {
             depth -= 1;
         }
     }
+}
+
+/// `find_unmatched` without quote rules, scanning the rope's chunks as bytes (the brackets are
+/// ASCII): a text object with the cursor in no block scans the whole note, as vim's does.
+fn find_unmatched_fast(doc: &Doc, start: Pos, find: char, other: char, forward: bool) -> Option<Pos> {
+    let rope = doc.rope();
+    let (fb, ob) = (find as u8, other as u8);
+    let at = doc.offset(start);
+    let escaped = |byte: usize| {
+        let o = rope.byte_to_char(byte);
+        rope.chars_at(o).reversed().take_while(|c| *c == '\\').count() % 2 == 1
+    };
+    let mut depth = 0usize;
+    let mut hit = |byte: usize, b: u8| -> bool {
+        if (b != fb && b != ob) || escaped(byte) {
+            return false;
+        }
+        if b == ob {
+            depth += 1;
+            false
+        } else if depth == 0 {
+            true
+        } else {
+            depth -= 1;
+            false
+        }
+    };
+    if forward {
+        let from = rope.char_to_byte((at + 1).min(rope.len_chars()));
+        if from >= rope.len_bytes() {
+            return None;
+        }
+        let (chunks, mut base, _, _) = rope.chunks_at_byte(from);
+        let mut skip = from - base;
+        for chunk in chunks {
+            for (k, &b) in chunk.as_bytes().iter().enumerate().skip(skip) {
+                if hit(base + k, b) {
+                    return Some(doc.pos(rope.byte_to_char(base + k)));
+                }
+            }
+            base += chunk.len();
+            skip = 0;
+        }
+    } else {
+        let to = rope.char_to_byte(at.min(rope.len_chars()));
+        if to == 0 {
+            return None;
+        }
+        // The chunk holding the byte before `to`, then every chunk before it.
+        let (chunk, base, _, _) = rope.chunk_at_byte(to - 1);
+        for k in (0..to - base).rev() {
+            if hit(base + k, chunk.as_bytes()[k]) {
+                return Some(doc.pos(rope.byte_to_char(base + k)));
+            }
+        }
+        let mut end = base;
+        for chunk in rope.chunks_at_byte(base).0.reversed() {
+            let start = end - chunk.len();
+            for (k, &b) in chunk.as_bytes().iter().enumerate().rev() {
+                if hit(start + k, b) {
+                    return Some(doc.pos(rope.byte_to_char(start + k)));
+                }
+            }
+            end = start;
+        }
+    }
+    None
 }
 
 #[cfg(test)]

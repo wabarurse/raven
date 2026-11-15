@@ -189,6 +189,7 @@ pub struct Vim {
     pub(super) in_dot: bool,
     /// A motion moved part of the way and failed (vim beeps after `3w` at the end).
     pub(super) bell_after: bool,
+    pub(super) pattern_cache: Option<((String, bool, bool, bool), search::Pattern)>,
 }
 
 impl Default for Vim {
@@ -230,6 +231,7 @@ impl Vim {
             redo_visual: None,
             in_dot: false,
             bell_after: false,
+            pattern_cache: None,
         }
     }
 
@@ -463,7 +465,11 @@ impl Vim {
                 let removed = rope.slice(e.at..(e.at + e.remove).min(rope.len_chars())).to_string();
                 let gone = removed.matches('\n').count();
                 let added = e.insert.matches('\n').count();
-                shifts.push((line, gone, added));
+                // Whole lines out (`dd`): the first line counted is the edit's own.
+                let whole = d.pos(e.at).col == 0
+                    && removed.ends_with('\n')
+                    && (e.insert.is_empty() || e.insert.ends_with('\n'));
+                shifts.push((line as i64 - i64::from(whole), gone, added));
                 rope.remove(e.at..(e.at + e.remove).min(rope.len_chars()));
                 rope.insert(e.at, &e.insert);
             }
@@ -492,31 +498,35 @@ impl Vim {
     }
 
     /// Vim's `mark_adjust`: lines below a change move with it; marks on deleted lines go.
-    fn adjust_marks(&mut self, line: usize, gone: usize, added: usize) {
+    /// `line` is the last line kept above the change (-1: none).
+    fn adjust_marks(&mut self, line: i64, gone: usize, added: usize) {
         if gone == added {
             return;
         }
+        let (gone, added) = (gone as i64, added as i64);
+        let moved = |l: usize| -> Option<usize> {
+            let l = l as i64;
+            if l > line + gone {
+                Some((l + added - gone) as usize)
+            } else if l > line && gone > added && l > line + added {
+                None
+            } else {
+                Some(l as usize)
+            }
+        };
         let mut drop = Vec::new();
         for (name, p) in self.marks.iter_mut() {
-            if p.line > line + gone {
-                p.line = p.line + added - gone;
-            } else if p.line > line && p.line <= line + gone && gone > added {
-                if name.is_ascii_lowercase() {
-                    drop.push(*name);
-                } else {
-                    p.line = line;
-                }
+            match moved(p.line) {
+                Some(l) => p.line = l,
+                None if name.is_ascii_lowercase() => drop.push(*name),
+                None => p.line = line.max(0) as usize,
             }
         }
         for name in drop {
             self.marks.remove(&name);
         }
         for p in &mut self.jumps {
-            if p.line > line + gone {
-                p.line = p.line + added - gone;
-            } else if p.line > line + added && p.line <= line + gone {
-                p.line = line;
-            }
+            p.line = moved(p.line).unwrap_or(line.max(0) as usize);
         }
     }
 
@@ -1305,10 +1315,20 @@ impl Vim {
         count: usize,
         smart: bool,
     ) -> Option<Pos> {
-        let Some(pat) = search::compile(pattern, self.options.ignorecase, self.options.smartcase, smart)
-        else {
-            self.message(format!("E486: Pattern not found: {pattern}"));
-            return None;
+        // Compiling is most of a search's cost; `n` reuses the last pattern.
+        let key = (pattern.to_string(), smart, self.options.ignorecase, self.options.smartcase);
+        let pat = match &self.pattern_cache {
+            Some((k, p)) if *k == key => p.clone(),
+            _ => {
+                let Some(p) =
+                    search::compile(pattern, self.options.ignorecase, self.options.smartcase, smart)
+                else {
+                    self.message(format!("E486: Pattern not found: {pattern}"));
+                    return None;
+                };
+                self.pattern_cache = Some((key, p.clone()));
+                p
+            }
         };
         match search::find(doc, &pat, from, forward, self.options.wrapscan, count) {
             Some((start, _)) => Some(doc.pos(start)),

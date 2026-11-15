@@ -16,7 +16,7 @@
 //
 // usage: node vim.mjs <cases dir> <out dir>
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir, cpus } from 'node:os'
 import { join } from 'node:path'
 
@@ -36,6 +36,10 @@ const REGISTERS = '"0123456789abcdefghijklmnopqrstuvwxyz-/'
 const [casesDir, outDir] = process.argv.slice(2)
 if (!casesDir || !outDir) throw new Error('usage: vim.mjs <cases dir> <out dir>')
 
+if (!existsSync(VIM)) {
+  console.error(`golden: ${VIM} not found — the vim golden needs the system vim (macOS ships vim 9.1)`)
+  process.exit(1)
+}
 const cases = JSON.parse(readFileSync(join(casesDir, 'vim.json'), 'utf8'))
 const work = mkdtempSync(join(tmpdir(), 'raven-vim-golden-'))
 

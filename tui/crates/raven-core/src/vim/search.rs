@@ -302,8 +302,9 @@ pub fn compile(pattern: &str, ignorecase: bool, smartcase: bool, smart: bool) ->
 }
 
 /// Finds the next match from `from` (vim's `searchit`): forward, the first match starting after
-/// `from`; backward, the last one starting before it. Wraps around when `wrap`. Returns the
-/// match's start and end (char offsets) and whether it wrapped.
+/// `from`; backward, the last one starting before it; wrapping around when `wrap`. Returns the
+/// match's start and end as char offsets. Patterns without a line break are run line by line from
+/// the cursor outwards, so a search near the cursor in a long note costs a few lines.
 pub fn find(
     doc: &Doc,
     pat: &Pattern,
@@ -312,34 +313,83 @@ pub fn find(
     wrap: bool,
     count: usize,
 ) -> Option<(usize, usize)> {
+    let mut at = from;
+    at.col = at.col.min(doc.len(at.line));
+    let mut found = None;
+    for _ in 0..count.max(1) {
+        let m = if pat.regex.as_str().contains("\\n") {
+            find_whole(doc, pat, at, forward, wrap)
+        } else {
+            find_lines(doc, pat, at, forward, wrap)
+        }?;
+        at = doc.pos(m.0);
+        found = Some(m);
+    }
+    found
+}
+
+/// Matches on one line as char columns.
+fn line_matches(pat: &Pattern, line: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut chars = 0;
+    let mut last_byte = 0;
+    for m in pat.regex.find_iter(line) {
+        chars += line[last_byte..m.start()].chars().count();
+        let len = m.as_str().chars().count();
+        out.push((chars, chars + len));
+        chars += len;
+        last_byte = m.end();
+    }
+    out
+}
+
+fn find_lines(doc: &Doc, pat: &Pattern, at: Pos, forward: bool, wrap: bool) -> Option<(usize, usize)> {
+    let lines = doc.lines();
+    let to_offsets =
+        |line: usize, m: (usize, usize)| (doc.line_start(line) + m.0, doc.line_start(line) + m.1);
+    for step in 0..=lines {
+        let line = if forward { (at.line + step) % lines } else { (at.line + lines - step % lines) % lines };
+        if step > 0 && !wrap && ((forward && line <= at.line) || (!forward && line >= at.line)) {
+            return None;
+        }
+        let ms = line_matches(pat, &doc.line(line));
+        let hit = if forward {
+            if step == 0 {
+                ms.into_iter().find(|m| m.0 > at.col)
+            } else if step == lines {
+                ms.into_iter().find(|m| m.0 <= at.col)
+            } else {
+                ms.into_iter().next()
+            }
+        } else if step == 0 {
+            ms.into_iter().rev().find(|m| m.0 < at.col)
+        } else if step == lines {
+            ms.into_iter().rev().find(|m| m.0 >= at.col)
+        } else {
+            ms.into_iter().next_back()
+        };
+        if let Some(m) = hit {
+            return Some(to_offsets(line, m));
+        }
+    }
+    None
+}
+
+fn find_whole(doc: &Doc, pat: &Pattern, at: Pos, forward: bool, wrap: bool) -> Option<(usize, usize)> {
     let rope = doc.rope();
     let text = rope.to_string();
+    let at = doc.offset(at);
     let starts: Vec<(usize, usize)> = pat
         .regex
         .find_iter(&text)
         .map(|m| (rope.byte_to_char(m.start()), rope.byte_to_char(m.end())))
         .collect();
-    // Empty matches advance one char at a time in `find_iter`, which is what vim does too.
-    if starts.is_empty() {
-        return None;
-    }
-    let mut at = doc.offset(from);
-    // A cursor past the end of a line (an empty line) counts as its first column.
-    if from.col > doc.len(from.line) {
-        at = doc.line_start(from.line) + doc.len(from.line);
-    }
-    let mut found = None;
-    for _ in 0..count.max(1) {
-        let next = if forward {
-            starts.iter().find(|m| m.0 > at).or(if wrap { starts.first() } else { None })
-        } else {
-            starts.iter().rev().find(|m| m.0 < at).or(if wrap { starts.last() } else { None })
-        };
-        let m = *next?;
-        at = m.0;
-        found = Some(m);
-    }
-    found
+    let next = if forward {
+        starts.iter().find(|m| m.0 > at).or(if wrap { starts.first() } else { None })
+    } else {
+        starts.iter().rev().find(|m| m.0 < at).or(if wrap { starts.last() } else { None })
+    };
+    next.copied()
 }
 
 /// Vim's replacement string for `:s`: `&` and `\0` the match, `\1`–`\9` groups, `\r` / `\n` a

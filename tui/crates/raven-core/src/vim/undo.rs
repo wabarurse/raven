@@ -121,5 +121,5 @@ pub fn cursor_after(rope: &Rope, undone: &Undone, undo: bool, before: Pos, start
     } else {
         cur.1
     };
-    Pos::new(line, col.min(doc.max_col(line)))
+    Pos::new(line, col.min(doc.len(line)))
 }
