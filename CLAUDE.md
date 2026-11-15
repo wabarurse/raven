@@ -355,7 +355,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   so). `RAVEN_USER_DATA_DIR` replaces `~/.raven` (every test sets it). A settings.toml that does not
   parse keeps the last good values and the status row says `settings.toml:<line>: …`; unknown keys
   warn once. The environment wins for its run and is never written (`RAVEN_API_URL`,
-  `RAVEN_API_TOKEN`, `OPENAI_API_KEY`). `raven-tui settings` (edit in `$VISUAL`/`$EDITOR`/`vi`),
+  `RAVEN_API_TOKEN`, `OPENAI_API_KEY`; `RAVEN_TEST_OPENAI_URL` pins refine to a loopback fake). `raven-tui settings` (edit in `$VISUAL`/`$EDITOR`/`vi`),
   `settings path`, `settings set <key> <value|->` (stdin; comments kept, `toml_edit`), `settings
   check`; in the app F2 / Alt-4 / the ribbon's gear run `settings.edit` (`:settings` once V3's command
   row lands): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
@@ -472,12 +472,20 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - ✦ Refine and "export pdf…" (phase 10). `raven-core::refine` is the port of
   `shared/notesEngine/src/refine.ts` (manager, chunking, tidying, report; `golden/refine.ts`) and
   `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (`golden/exportHtml.ts`, byte for byte;
-  math stays LaTeX in a `<code>`). `raven-net/src/refine/wire.rs` is a **copy** of
-  `desktop/src-tauri/src/refine.rs` (constants, SSE decoder, error sentences, usage line) held by
-  tests that fail when the desktop file changes: change `refine.rs` or `claudeRefine.ts` and copy
-  again. The app side: `raven-tui/src/refine.rs` (start, apply as one edit through
+  math stays LaTeX in a `<code>`). **Refine runs on OpenAI** (v2 V2; desktop, iOS and server keep
+  Claude, D2): `raven-net/src/refine/` is the Responses API client — `POST /v1/responses` with
+  `stream: true` and the body `{model, instructions, input, reasoning: {effort}, max_output_tokens:
+  16000, store: false, stream}` (`request_body`; the refine rules are `instructions`), the key as
+  `Authorization: Bearer` only, a free key check once a session (`GET /v1/models/{model}`), the
+  SSE decoder (`response.output_text.delta`, `response.completed` usage; `response.incomplete` /
+  `failed` / `error` / a refusal and a stream ending without `completed` are errors), the error
+  sentences (401 key, 404 model, 429 quota vs rate limit, 5xx, no network, no key) and the usage
+  line with the `gpt-6-luna` list price (`wire.rs`; other models show no price). There is no
+  Anthropic client or desktop drift test any more. The app side: `raven-tui/src/refine.rs` (start,
+  `configure` on a settings.toml reload, apply as one edit through
   `Editor::replace_range`, revert, off-screen toasts — called at the end of every `App::update`)
-  and `refine_worker.rs` (the thread that talks to Anthropic; one run at a time, a cancel flag);
+  and `refine_worker.rs` (the thread that talks to OpenAI; one run at a time, a cancel flag;
+  `RefineRequest::Configure` carries a new key / model / effort);
   `export.rs` (the path prompt that stands in for the save dialog) and `export_worker.rs` (HTML,
   then `raven-desktop --print-pdf in.html out.pdf` on a scratch `RAVEN_USER_DATA_DIR`, which pins
   that binary to loopback; no desktop binary → the `.html` is saved and opened in the browser).
@@ -485,18 +493,22 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   and the shimmer (10 Hz, only while a pane shows a note being refined — the one timer this adds).
   Keys: Alt-r refine (again: cancel / refine again), Alt-u revert, Esc cancel or close the bar,
   Alt-p export; both are also the note menu's entries (`note.refine`, `note.export_pdf`).
-- The Anthropic key (until v2 V2 moves refine to OpenAI and `openai_api_key`): `ANTHROPIC_API_KEY`
-  wins for a run and is never written; otherwise the `anthropic-api-key` file in `~/.raven` (or
-  `dev/`), mode 0600, behind `raven-store`'s `TokenStore` — the desktop's key file is never read,
-  and the v1 migration does not carry the old one over; with the settings screen gone nothing in
-  the app writes it. It is a `Secret`: never in a log, a `Debug` or the terminal's output
-  (`tests/pty/refine.rs` greps the session's bytes).
-- **No test reaches Anthropic.** `raven-testkit`'s `FakeAnthropic` answers `/v1/messages/count_tokens`
-  and streams `/v1/messages` on loopback; a run finds it through `RAVEN_TEST_ANTHROPIC_URL` (loopback
-  only — anything else is ignored), and naming it, like `RAVEN_TEST_API_URL`, turns the loopback
-  guard on. Under the guard `api.anthropic.com` is refused before a socket opens
-  (`refine_worker` unit test, `tests/flows/note_refine.rs`, `tests/pty/refine.rs` with `lsof`).
-  A test that refines must start a `FakeAnthropic`. Pty sessions get `RAVEN_DESKTOP_BIN=none` and
+- The OpenAI key: `OPENAI_API_KEY` wins for a run and is never written; otherwise
+  `openai_api_key` in settings.toml (0600), set with `raven-tui settings set openai_api_key -`
+  (stdin) or by editing the file; `[refine] model` (default `gpt-6-luna`) and `effort` (default
+  `low`) sit beside it. A save is applied without a restart (`settings::reload` →
+  `refine::configure`); a new key or model is checked again. `raven-tui settings check` probes
+  the key with the same free request. No key file exists any more (`TokenStore` is gone; the v1
+  migration leaves the old Anthropic key behind). The key is a `Secret`: never in a log, a
+  `Debug` or the terminal's output (`tests/pty/refine.rs` greps the session's bytes).
+- **No test reaches OpenAI (or Anthropic).** `raven-testkit`'s `FakeOpenAi` answers
+  `GET /v1/models/{id}` and streams `POST /v1/responses` on loopback, with scripted replies,
+  refused keys, unknown models, HTTP failures and stream endings, and records every call; a run
+  finds it through `RAVEN_TEST_OPENAI_URL` (loopback only — anything else is ignored), and naming
+  it, like `RAVEN_TEST_API_URL`, turns the loopback guard on. Under the guard (always on in
+  `raven-net`'s unit tests and in every pty session) `api.openai.com` is refused before a socket
+  opens (`raven-net` refine unit test, `refine_worker` unit test, `tests/flows/note_refine.rs`,
+  `tests/pty/refine.rs` with `lsof`). A test that refines must start a `FakeOpenAi`. Pty sessions get `RAVEN_DESKTOP_BIN=none` and
   `RAVEN_TUI_OPENER=none`, so no test prints with the installed desktop app or starts a browser;
   only `npm run test:tui:pdf` runs a real desktop binary, and it must be named or built here.
 - The graph (`raven-tui/src/graph/`, phase 7). `sim.rs` is d3-force's tick over flat `f32`

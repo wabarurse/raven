@@ -1,8 +1,10 @@
-//! ✦ refine on the real binary (R1–R3), against a fake Anthropic API on this machine
-//! (`RAVEN_TEST_ANTHROPIC_URL`): the key is read from its owner-only file and never shown, a note is refined
-//! and reverted, and the process's sockets — read from the OS, not from the app — stay on
-//! loopback. A second run has no fake to talk to: the guard every test run carries keeps it off
-//! `api.anthropic.com`.
+//! ✦ refine on the real binary (R1–R3, v2 V2), against a fake OpenAI API on this machine
+//! (`RAVEN_TEST_OPENAI_URL`): without a key the bar says where to add one; the key goes into
+//! settings.toml the way the owner puts it there (`raven-tui settings set openai_api_key -`,
+//! from stdin) and is never shown; a note is refined and reverted; `raven-tui settings check`
+//! proves the key against the fake; and the process's sockets — read from the OS, not from the
+//! app — stay on loopback. More runs have no fake to talk to: the guard every test run carries
+//! keeps them off `api.openai.com`.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, every screen the tests look at is also written there
 //! (`refine/…`, `refine-guard/…`), as evidence.
@@ -11,18 +13,20 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use raven_testkit::pty::Session;
-use raven_testkit::{FakeAnthropic, TempData};
+use raven_testkit::{FakeOpenAi, TempData};
 
+use crate::settings_toml::cli;
 use crate::sync::{internet_sockets, is_loopback_socket};
 use crate::{keys, start_with};
 
 pub(crate) const ALT_R: &str = "\x1br";
 pub(crate) const ALT_U: &str = "\x1bu";
 pub(crate) const ALT_P: &str = "\x1bp";
-const KEY: &str = "sk-ant-pty-secret-0123456789";
+const KEY: &str = "sk-proj-pty-secret-0123456789";
 const ROUGH_1: &str = "met w/ sam abt the roadmap - need too ship sync first";
 const ROUGH_2: &str = "todo ask jess abt settings";
 const REFINED: &str = "## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n";
+const NO_KEY: &str = "add openai_api_key to ~/.raven/settings.toml (:settings).";
 
 /// Screens a test has asserted on, kept when `RAVEN_TUI_EVIDENCE_DIR` is set.
 pub(crate) struct Evidence {
@@ -86,32 +90,61 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 #[test]
-fn a_key_in_the_key_file_refines_a_note_and_revert_puts_it_back() {
-    let anthropic = FakeAnthropic::start();
-    anthropic.reply(REFINED);
-    let url = anthropic.url();
+fn a_key_set_from_stdin_refines_a_note_and_revert_puts_it_back() {
+    let openai = FakeOpenAi::start();
+    openai.reply(REFINED);
+    let url = openai.url();
     let data = TempData::new();
+    let dir = data.path().to_string_lossy().into_owned();
     let mut evidence = Evidence::new("refine");
-    let mut session = start_with_note(&data, &[("RAVEN_TEST_ANTHROPIC_URL", &url)], [ROUGH_1, ROUGH_2]);
+    let mut session = start_with_note(&data, &[("RAVEN_TEST_OPENAI_URL", &url)], [ROUGH_1, ROUGH_2]);
 
-    // Without a key the bar says where to add one.
+    // Without a key the bar says where to add one, and nothing is sent.
     session.send(ALT_R);
-    let screen = session.wait_for_text("add your anthropic api key in settings → refine.");
+    let screen = session.wait_for_text(NO_KEY);
     evidence.keep("no-key", "alt-r without a key: the bar says where to add one", &screen);
     session.send(keys::ESC);
-    session.wait_for("the bar to close", |screen| !screen.contains("add your anthropic api key"));
-
-    // The key in its owner-only file (v2 V1 removed the settings screen it was typed into; V2
-    // moves refine to OpenAI and its key to settings.toml), then a relaunch reads it.
+    session.wait_for("the bar to close", |screen| !screen.contains(NO_KEY));
     quit(session);
-    let file = data.path().join("anthropic-api-key");
-    std::fs::write(&file, format!("{KEY}\n")).expect("the key file is written");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("chmod");
-    }
-    let mut session = start_with(&data, 110, 32, &[("RAVEN_TEST_ANTHROPIC_URL", &url)]);
+    assert!(openai.calls().is_empty(), "nothing was sent without a key");
+
+    // The key, the way the owner sets it: from stdin, so it is in no shell history.
+    let output = cli(
+        data.path(),
+        &["settings", "set", "openai_api_key", "-"],
+        &[("RAVEN_USER_DATA_DIR", &dir)],
+        Some(&format!("{KEY}\n")),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(!stdout.contains(KEY), "the key is never echoed: {stdout}");
+    let settings = data.path().join("settings.toml");
+    assert_eq!(raven_store::fsx::mode(&settings), Some(0o600));
+    assert!(
+        std::fs::read_to_string(&settings)
+            .expect("settings.toml")
+            .contains(&format!("openai_api_key = \"{KEY}\""))
+    );
+
+    // `settings check` proves it against the fake: `GET /v1/models/gpt-6-luna`.
+    let output = cli(
+        data.path(),
+        &["settings", "check"],
+        &[
+            ("RAVEN_USER_DATA_DIR", &dir),
+            ("RAVEN_TEST_OPENAI_URL", &url),
+            ("RAVEN_TEST_API_URL", "http://127.0.0.1:9"),
+        ],
+        None,
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ok    openai    gpt-6-luna · the key works"), "{stdout}");
+    assert!(!stdout.contains(KEY), "{stdout}");
+    let checks = openai.checks();
+    assert_eq!(checks.len(), 1);
+    assert_eq!((checks[0].path.as_str(), checks[0].api_key()), ("/v1/models/gpt-6-luna", Some(KEY)));
+
+    let mut session = start_with(&data, 110, 32, &[("RAVEN_TEST_OPENAI_URL", &url)]);
     session.wait_for_text("new note (1)");
     session.send(keys::ENTER);
 
@@ -126,21 +159,21 @@ fn a_key_in_the_key_file_refines_a_note_and_revert_puts_it_back() {
         "{screen}"
     );
     assert!(!screen.contains("need too ship"), "{screen}");
-    assert!(screen.contains("≈ $0.0009"), "what it cost is on the bar:\n{screen}");
+    assert!(screen.contains("$0.0009"), "what it cost is on the bar:\n{screen}");
     evidence.keep(
         "refined",
         "alt-r: the refined text is in the note, with the bar and what it cost",
         &screen,
     );
-    let completions = anthropic.completions();
+    let completions = openai.completions();
     assert_eq!(completions.len(), 1);
-    assert_eq!(completions[0].api_key.as_deref(), Some(KEY));
-    assert!(
-        completions[0].prompt().ends_with(&format!("{ROUGH_1}\n{ROUGH_2}")),
-        "{}",
-        completions[0].prompt()
-    );
-    // While the run was talking to "Anthropic", every socket it held was on this machine.
+    let call = &completions[0];
+    assert_eq!(call.api_key(), Some(KEY));
+    assert_eq!(call.body["model"], "gpt-6-luna");
+    assert_eq!(call.body["store"], false);
+    assert_eq!(call.body["reasoning"]["effort"], "low");
+    assert!(call.prompt().ends_with(&format!("{ROUGH_1}\n{ROUGH_2}")), "{}", call.prompt());
+    // While the run was talking to "OpenAI", every socket it held was on this machine.
     let sockets = internet_sockets(session.pid());
     assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
 
@@ -155,39 +188,86 @@ fn a_key_in_the_key_file_refines_a_note_and_revert_puts_it_back() {
     evidence.finish(
         &session,
         &format!(
-            "facts: fake anthropic at {url}; requests it got: {:?}; sockets during the run: {sockets:?}; \
-             key file mode 0600; the key is nowhere in the session's output",
-            anthropic.calls().iter().map(|call| call.path.clone()).collect::<Vec<_>>()
+            "facts: fake openai at {url}; requests it got: {:?}; sockets during the run: {sockets:?}; \
+             settings.toml mode 0600; the key is nowhere in the session's output",
+            openai.calls().iter().map(|call| format!("{} {}", call.method, call.path)).collect::<Vec<_>>()
         ),
     );
     quit(session);
 }
 
-/// The proof that a test run — and any binary a test starts — cannot reach Anthropic: with the
+/// A key OpenAI does not accept reads as such, on the bar and in `settings check`.
+#[test]
+fn a_rejected_key_says_so() {
+    let openai = FakeOpenAi::start();
+    openai.refuse_key(KEY);
+    let url = openai.url();
+    let data = TempData::new();
+    let mut evidence = Evidence::new("refine-rejected");
+    let mut session = start_with_note(
+        &data,
+        &[("RAVEN_TEST_OPENAI_URL", &url), ("OPENAI_API_KEY", KEY)],
+        [ROUGH_1, ROUGH_2],
+    );
+    session.send(ALT_R);
+    let screen = session.wait_for_text("openai did not accept that api key.");
+    assert!(screen.contains(ROUGH_1), "the note is untouched:\n{screen}");
+    evidence.keep("rejected", "alt-r with a key openai refuses", &screen);
+    assert!(!contains(&session.raw(), KEY.as_bytes()));
+    evidence.finish(&session, "facts: 401 from the fake; the key is nowhere in the output");
+    quit(session);
+
+    let output = cli(
+        data.path(),
+        &["settings", "check"],
+        &[
+            ("RAVEN_USER_DATA_DIR", &data.path().to_string_lossy()),
+            ("RAVEN_TEST_OPENAI_URL", &url),
+            ("RAVEN_TEST_API_URL", "http://127.0.0.1:9"),
+            ("OPENAI_API_KEY", KEY),
+        ],
+        None,
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!output.status.success());
+    assert!(
+        stdout.contains(
+            "FAIL  openai    gpt-6-luna · openai did not accept that api key. (key from OPENAI_API_KEY)"
+        ),
+        "{stdout}"
+    );
+    // The environment's key was used and never written.
+    let toml = std::fs::read_to_string(data.path().join("settings.toml")).expect("settings.toml");
+    assert!(toml.contains("openai_api_key = \"\""), "{toml}");
+}
+
+/// The proof that a test run — and any binary a test starts — cannot reach OpenAI: with the
 /// loopback guard on (every pty session has it) and no fake named, or one that is not on this
 /// machine, the request is refused before a socket is opened.
 #[test]
-fn a_guarded_run_cannot_reach_api_anthropic_com() {
+fn a_guarded_run_cannot_reach_api_openai_com() {
     let mut evidence = Evidence::new("refine-guard");
     for (case, env) in [
-        ("no RAVEN_TEST_ANTHROPIC_URL", vec![("ANTHROPIC_API_KEY", KEY)]),
+        ("no RAVEN_TEST_OPENAI_URL", vec![("OPENAI_API_KEY", KEY)]),
         (
             "a test url that is not loopback",
-            vec![("ANTHROPIC_API_KEY", KEY), ("RAVEN_TEST_ANTHROPIC_URL", "https://example.com")],
+            vec![("OPENAI_API_KEY", KEY), ("RAVEN_TEST_OPENAI_URL", "https://api.openai.com")],
         ),
     ] {
         let data = TempData::new();
         let mut session = start_with_note(&data, &env, [ROUGH_1, ROUGH_2]);
         session.send(ALT_R);
-        let screen = session.wait_for_text("could not reach anthropic: blocked a request to");
+        let screen = session.wait_for_text("could not reach openai: blocked a request to");
         assert!(screen.contains(ROUGH_1), "the note is untouched:\n{screen}");
         evidence.keep("blocked", &format!("{case}: alt-r is refused by the loopback guard"), &screen);
         assert_eq!(internet_sockets(session.pid()), [] as [&str; 0], "the app holds no internet socket");
 
         // The key came from the environment: it is used for the run and never stored or shown.
-        assert!(!data.path().join("anthropic-api-key").exists());
+        let toml = std::fs::read_to_string(data.path().join("settings.toml")).unwrap_or_default();
+        assert!(!toml.contains(KEY));
+        assert!(!data.path().join("anthropic-api-key").exists(), "no key file of any kind");
         assert!(!contains(&session.raw(), KEY.as_bytes()));
-        evidence.finish(&session, "facts: no internet socket was opened; no key file was written");
+        evidence.finish(&session, "facts: no internet socket was opened; no key was written");
         quit(session);
     }
 }

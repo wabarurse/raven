@@ -5,9 +5,7 @@
 //! and the split pane all leave a note's history where it was.
 
 use crossterm::event::{KeyCode, KeyModifiers};
-use raven_store::Secret;
-use raven_store::token::TokenStore as _;
-use raven_testkit::FakeAnthropic;
+use raven_testkit::FakeOpenAi;
 use raven_tui::app::AUTOSAVE_MS;
 use raven_tui::screens::strip;
 use raven_tui::screens::title::TITLE;
@@ -196,11 +194,11 @@ fn the_title_field_has_its_own_undo() {
 
 #[test]
 fn a_refine_is_one_undoable_edit() {
-    let anthropic = FakeAnthropic::start();
-    anthropic.reply("## Market\n\n- Apples.");
+    let openai = FakeOpenAi::start();
+    openai.reply("## Market\n\n- Apples.");
     let mut harness = Harness::with_notes(120, 40, &[("Saturday", "went to the market and bought apples")]);
-    harness.refine_key_store().save(&Secret::new("sk-ant-scripted")).expect("the key is stored");
-    harness.connect_refine(Some(&anthropic), None);
+    harness.set_openai_key("sk-proj-scripted");
+    harness.connect_refine(Some(&openai), None);
     harness.open("Saturday");
     harness.alt('r');
     harness.refine_until("the refine to land", |harness| {

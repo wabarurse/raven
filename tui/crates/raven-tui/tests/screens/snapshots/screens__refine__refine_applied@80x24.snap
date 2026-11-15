@@ -24,7 +24,7 @@ expression: harness.snapshot()
 
 
     raven ⚙
-    ! saved locally ·       ✦ refined   revert alt-u   close esc   ≈ $0.0009
+    ! saved locally ·       ✦ refined   revert alt-u   close esc   $0.0009
       retry sync             0 backlinks  live preview  12 words  64 characters
 --
 cursor: column 31, row 4
@@ -120,7 +120,7 @@ cursor: column 31, row 4
  22   53..54   #dadada on #262626
  22   54..65   #dadada on #333333
  22   65..67   #dadada on #262626
- 22   67..76   #999999 on #262626
- 22   76..80   #dadada on #262626
+ 22   67..74   #999999 on #262626
+ 22   74..80   #dadada on #262626
  23    0..27   #999999 on #262626
  23   27..80   #999999 on #1e1e1e

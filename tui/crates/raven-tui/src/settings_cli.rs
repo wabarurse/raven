@@ -56,6 +56,7 @@ fn settings_env(var: &dyn Fn(&str) -> Option<String>, dev: bool) -> SettingsEnv 
         env_api_url: var("RAVEN_API_URL"),
         env_token: var("RAVEN_API_TOKEN").map(Secret::new).filter(|token| !token.is_empty()),
         dev,
+        env_openai_key: var(raven_net::refine::KEY_ENV).map(Secret::new).filter(|key| !key.is_empty()),
     }
 }
 
@@ -111,7 +112,7 @@ pub fn run(
 }
 
 /// `settings check`: one line each — the file, the server's /health and an authenticated sync
-/// request, the OpenAI key (checked against OpenAI from V2 on).
+/// request, the OpenAI key (`GET /v1/models/{model}`, which costs nothing).
 fn check(data: &DataDir, var: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<u8> {
     let path = data.settings_path();
     let (file, loaded) = SettingsFile::open(&path)?;
@@ -128,7 +129,9 @@ fn check(data: &DataDir, var: &dyn Fn(&str) -> Option<String>) -> anyhow::Result
     }
     let env = settings_env(var, data.is_dev());
     let effective = env.effective(file.current());
-    let policy = if env.test_api_url.is_some() { Policy::LoopbackOnly } else { Policy::from_env() };
+    let test_openai_url = var(raven_net::refine::TEST_URL_ENV);
+    let pinned = env.test_api_url.is_some() || test_openai_url.is_some();
+    let policy = if pinned { Policy::LoopbackOnly } else { Policy::from_env() };
     let http = HttpClient::new(policy.for_dev(data.is_dev()))?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let (answer, error) =
@@ -140,11 +143,24 @@ fn check(data: &DataDir, var: &dyn Fn(&str) -> Option<String>) -> anyhow::Result
         effective.server
     );
     failed |= error;
-    let key_set = var("OPENAI_API_KEY").is_some_and(|key| !key.trim().is_empty())
-        || !file.current().openai_api_key.is_empty();
-    println!(
-        "      openai    {} · checked against openai once refine moves to it (v2 V2)",
-        if key_set { "openai_api_key is set" } else { "no openai_api_key yet" }
-    );
+    let refine = &effective.refine;
+    if refine.key.is_empty() {
+        // Not a failure: everything but refine works without it.
+        println!("      openai    no openai_api_key yet · refine needs one ({})", raven_net::refine::NO_KEY);
+    } else {
+        let openai = raven_net::refine::OpenAi::new(
+            http.clone(),
+            &raven_net::refine::api_base(test_openai_url.as_deref()),
+        );
+        let checked = runtime.block_on(openai.check_key(&refine.key, &refine.model));
+        let key_from = if effective.refine_key_from_env { " (key from OPENAI_API_KEY)" } else { "" };
+        match checked {
+            Ok(()) => println!("ok    openai    {} · the key works{key_from}", refine.model),
+            Err(message) => {
+                println!("FAIL  openai    {} · {message}{key_from}", refine.model);
+                failed = true;
+            }
+        }
+    }
     Ok(u8::from(failed))
 }

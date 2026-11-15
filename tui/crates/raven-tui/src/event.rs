@@ -75,8 +75,8 @@ pub enum Command {
     /// the runtime leaves the alternate screen meanwhile).
     EditSettings,
     Sync(SyncRequest),
-    /// ✦ refine (phase 10): a run for the refine thread, a cancellation, or the Anthropic key to
-    /// keep or forget. Answered by [`Event::Refine`].
+    /// ✦ refine (phase 10): a run for the refine thread, a cancellation, or the OpenAI key,
+    /// model and effort settings.toml now says (v2 V2). Answered by [`Event::Refine`].
     Refine(RefineRequest),
     /// Export a note as PDF (phase 10): the export thread builds the HTML and prints it.
     /// Answered by [`Event::Export`].

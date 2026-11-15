@@ -10,14 +10,15 @@
 //! - [`legacy`]: a v1 data dir (database with an unflushed `-wal`, blobs, settings, token,
 //!   dev files) for the move into `~/.raven`.
 //! - [`pages`]: handwritten page pictures with real strokes (thin ink on ruled paper).
-//! - [`fake_anthropic`]: a loopback HTTP server that answers like Anthropic's Messages API (key
-//!   check, streamed completions, recorded calls) — what every test that refines talks to.
+//! - [`fake_openai`]: a loopback HTTP server that answers like OpenAI's Responses API (model
+//!   check, streamed completions, scripted failures, recorded calls) — what every test that
+//!   refines talks to.
 //! - [`dev_stack`]: the real API on loopback and a second device on the TypeScript engine,
 //!   for `npm run test:tui:sync` only.
 
 pub mod dev_stack;
-pub mod fake_anthropic;
 pub mod fake_api;
+pub mod fake_openai;
 pub mod fake_remote;
 pub mod legacy;
 pub mod pages;
@@ -26,8 +27,8 @@ pub mod screen;
 
 use std::path::{Path, PathBuf};
 
-pub use fake_anthropic::FakeAnthropic;
 pub use fake_api::FakeApi;
+pub use fake_openai::FakeOpenAi;
 
 /// A fresh, empty data dir that is removed when dropped.
 pub struct TempData {

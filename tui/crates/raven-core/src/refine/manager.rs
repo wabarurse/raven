@@ -118,7 +118,7 @@ pub struct RefineManager {
 }
 
 impl RefineManager {
-    /// `name` is the model's, for the status strip and settings ("claude haiku 5.5").
+    /// `name` is the model's, for the status strip and settings ("gpt-6-luna" in the terminal app).
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_owned(),
@@ -135,6 +135,14 @@ impl RefineManager {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Another model from now on (`[refine] model` changed in settings.toml).
+    pub fn set_name(&mut self, name: &str) {
+        if self.name != name {
+            name.clone_into(&mut self.name);
+            self.changed();
+        }
     }
 
     pub fn model(&self) -> &ModelStatus {

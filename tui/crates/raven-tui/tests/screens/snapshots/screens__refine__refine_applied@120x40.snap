@@ -40,7 +40,7 @@ expression: harness.snapshot()
 
 
     raven ⚙
-    ! saved locally · retry    ✦ refined   revert alt-u   close esc   1712 input + 1540 output tokens ≈ $0.0009
+    ! saved locally · retry    ✦ refined   revert alt-u   close esc   gpt-6-luna · 1 712 in · 1 540 out · $0.0009
       sync                                                        0 backlinks   live preview   12 words   64 characters
 --
 cursor: column 34, row 4
@@ -168,7 +168,7 @@ cursor: column 34, row 4
  38   56..57   #dadada on #262626
  38   57..68   #dadada on #333333
  38   68..70   #dadada on #262626
- 38   70..111  #999999 on #262626
- 38  111..120  #dadada on #262626
+ 38   70..113  #999999 on #262626
+ 38  113..120  #dadada on #262626
  39    0..30   #999999 on #262626
  39   30..120  #999999 on #1e1e1e

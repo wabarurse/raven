@@ -14,9 +14,8 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
 use raven_net::{ApiClient, Engine, HttpClient, Policy};
 use raven_store::state::keys as setting_keys;
-use raven_store::token::{self, FileTokenStore, TokenStore as _};
 use raven_store::{BlobDir, NoteWrite, Secret, SettingsFile, State, Store};
-use raven_testkit::{FakeAnthropic, FakeApi, TempData, screen};
+use raven_testkit::{FakeApi, FakeOpenAi, TempData, screen};
 use raven_tui::attach::worker::{self as files_worker, FilesRequest, Pictures};
 use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
 use raven_tui::graph::worker::{self as graph_worker, GraphRequest};
@@ -26,6 +25,16 @@ use raven_tui::screens::explorer::Sort;
 use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
 use raven_tui::{App, Command, Event, StoreRequest, SyncRequest, store_worker, sync_worker};
+
+/// ✦ refine as the runtime sets it up: settings.toml (when there is one) with `env_key`
+/// (`OPENAI_API_KEY`) winning.
+fn refine_setup(settings: &std::path::Path, env_key: Option<Secret>) -> raven_tui::refine::Setup {
+    let text = std::fs::read_to_string(settings).unwrap_or_default();
+    let saved = raven_store::settings::parse(&text).map(|parsed| parsed.settings).unwrap_or_default();
+    let env = raven_tui::settings::SettingsEnv { env_openai_key: env_key, ..Default::default() };
+    let effective = env.effective(&saved);
+    raven_tui::refine::Setup { config: effective.refine, from_env: effective.refine_key_from_env }
+}
 
 /// A scripted `$EDITOR`: what it does to the file it is given.
 pub type Editor = Box<dyn FnMut(&std::path::Path)>;
@@ -231,11 +240,9 @@ impl Harness {
                 save_dir: printer.default_dir(),
             },
         );
-        // `checkModel` at launch: whether this data dir holds an Anthropic key.
-        let has_key = FileTokenStore::new(data.path().join("anthropic-api-key"))
-            .load()
-            .is_ok_and(|key| !key.is_empty());
-        raven_tui::refine::start(&mut app, raven_tui::refine::Setup { has_key, from_env: false });
+        // At launch: the model, and whether settings.toml holds an OpenAI key.
+        let setup = refine_setup(&data.path().join("settings.toml"), None);
+        raven_tui::refine::start(&mut app, setup);
         let mut harness = Self {
             app,
             store,
@@ -354,17 +361,8 @@ impl Harness {
                 }
                 Command::Refine(request) => {
                     self.refine_sent.push(request.clone());
-                    match request {
-                        RefineRequest::Run(work) => {
-                            if let Some(refiner) = &mut self.refiner {
-                                refiner.run(work);
-                            }
-                        }
-                        RefineRequest::Cancel(run) => {
-                            if let Some(refiner) = &self.refiner {
-                                refiner.cancel(run);
-                            }
-                        }
+                    if let Some(refiner) = &mut self.refiner {
+                        refiner.handle(request);
                     }
                 }
                 Command::Export(request) => {
@@ -396,26 +394,43 @@ impl Harness {
         }
     }
 
-    /// The Anthropic key file of this data dir.
-    pub fn refine_key_store(&self) -> FileTokenStore {
-        FileTokenStore::new(self.data.path().join("anthropic-api-key"))
+    /// Sets `openai_api_key` in settings.toml, as `raven-tui settings set openai_api_key -` does.
+    pub fn set_openai_key(&self, key: &str) {
+        self.set_setting("openai_api_key", key);
     }
 
     /// Starts ✦ refine the way the runtime does at launch: the key comes from `env_key`
-    /// (`ANTHROPIC_API_KEY`) or the key file, and the real refine thread is started with the
-    /// loopback guard on. `anthropic` is what `RAVEN_TEST_ANTHROPIC_URL` names; without one the
-    /// thread is left pointing at the real API, which the guard refuses.
-    pub fn connect_refine(&mut self, anthropic: Option<&FakeAnthropic>, env_key: Option<&str>) {
-        let found = token::resolve(env_key, &self.refine_key_store()).expect("the key file is read");
-        let setup = raven_tui::refine::Setup { has_key: !found.value.is_empty(), from_env: found.from_env };
-        let url = anthropic.map(FakeAnthropic::url);
+    /// (`OPENAI_API_KEY`) or settings.toml, the model and effort from settings.toml, and the
+    /// real refine thread is started with the loopback guard on. `openai` is what
+    /// `RAVEN_TEST_OPENAI_URL` names; without one the thread is left pointing at the real API,
+    /// which the guard refuses. A later `:settings` reload keeps `env_key` winning.
+    pub fn connect_refine(&mut self, openai: Option<&FakeOpenAi>, env_key: Option<&str>) {
+        let url = openai.map(FakeOpenAi::url);
+        self.connect_refine_to(url, env_key);
+    }
+
+    /// [`Harness::connect_refine`] with `RAVEN_TEST_OPENAI_URL` set to `url` (a loopback
+    /// address nothing may answer on).
+    pub fn connect_refine_at(&mut self, url: &str, env_key: Option<&str>) {
+        self.connect_refine_to(Some(url.to_owned()), env_key);
+    }
+
+    fn connect_refine_to(&mut self, url: Option<String>, env_key: Option<&str>) {
+        let env_key = env_key.map(Secret::new).filter(|key| !key.is_empty());
+        let setup = refine_setup(&self.settings_path(), env_key.clone());
         let launch = refine_worker::Launch {
             policy: Policy::LoopbackOnly,
             api_base: raven_net::refine::api_base(url.as_deref()),
-            key: found.value,
+            config: setup.config.clone(),
         };
         self.refiner = Some(refine_worker::spawn(launch, self.refine_events.0.clone()));
         raven_tui::refine::start(&mut self.app, setup);
+        let path = self.settings_path();
+        let (_, env) = self.settings_file.get_or_insert_with(|| {
+            let (file, _) = SettingsFile::open(&path).expect("settings.toml opens");
+            (file, raven_tui::settings::SettingsEnv::default())
+        });
+        env.env_openai_key = env_key;
     }
 
     /// Takes what the refine thread has reported so far, without waiting.
@@ -465,6 +480,8 @@ impl Harness {
             env_api_url: env.api_url.clone(),
             env_token: env.api_token.as_deref().map(Secret::new).filter(|token| !token.is_empty()),
             dev: env.is_dev,
+            // What `connect_refine` was given, if it came first.
+            env_openai_key: self.settings_file.as_ref().and_then(|(_, env)| env.env_openai_key.clone()),
         };
         let effective = settings_env.effective(file.current());
         self.settings_file = Some((file, settings_env));

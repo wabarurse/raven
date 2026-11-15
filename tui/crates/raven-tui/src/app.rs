@@ -90,7 +90,7 @@ pub struct App {
     pending_sync: Option<Setup>,
     /// The workspace shell (phase 5): tabs, the split pane, popups, toasts, pane sizes.
     pub shell: shell::State,
-    /// ✦ refine (phase 10): the queue of refines and whether the Anthropic key is set up.
+    /// ✦ refine (phase 10): the queue of refines and whether the OpenAI key is set up.
     pub refine: refine::State,
     /// "export pdf…" (phase 10): the path prompt and the export under way.
     pub export: export::State,
