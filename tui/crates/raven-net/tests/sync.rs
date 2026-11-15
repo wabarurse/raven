@@ -515,10 +515,7 @@ fn the_echo_of_a_pushed_file_keeps_its_extension_and_its_cached_blob() {
     a.add_file("doc", "pages.pdf", "pdf", "application/pdf", &bytes);
     a.sync_now().expect("a pushes");
     a.sync_now().expect("a pulls its own file back");
-    assert!(
-        api.api_calls().iter().any(|call| is_pull(call)),
-        "the file came back through a pull"
-    );
+    assert!(api.api_calls().iter().any(|call| is_pull(call)), "the file came back through a pull");
     assert_eq!(a.text("SELECT ext FROM files WHERE id = ?1", "doc").as_deref(), Some("pdf"));
     assert_eq!(a.blobs().read(&original_rel("doc", "pdf")), Some(bytes));
     assert!(
