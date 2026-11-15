@@ -2,7 +2,8 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- report.pdf · page 2 of 2 · 2 lines selected
+ ‹ new note (1)  report.pdf                       page 2 / 2 · 2 lines selected
+────────────────────────────────────────────────────────────────────────────────
   TWOZERO / OBSIDIAN - ATTACHMENT AUDIT
 
   Page 2 - Search target
@@ -22,17 +23,20 @@ expression: harness.snapshot()
 
 
 
+────────────────────────────────────────────────────────────────────────────────
+ VISUAL                       j/k extend  y copy link  Y copy quote  Esc cancel
 
-
-
- ←/→ page · ↑/↓ line · v select · y copy link · q copy quote · / find · t outl…
 --
 cursor: hidden
 --
-  0    0..1    #dadada on #262626
-  0    1..44   #dadada on #262626 bold
-  0   44..80   #dadada on #262626
-  9    2..78   #dadada on #473f60
- 10    0..1    #a88bfa on #1e1e1e
+  0    1..15   #a88bfa on #1e1e1e
+  0   17..27   #dadada on #1e1e1e bold
+  0   50..79   #999999 on #1e1e1e
+  1    0..80   #303030 on #1e1e1e
  10    2..78   #dadada on #473f60
- 23    0..80   #999999 on #262626
+ 11    0..1    #a88bfa on #1e1e1e
+ 11    2..78   #dadada on #473f60
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..7    #dadada on #1e1e1e bold
+ 22    7..80   #999999 on #1e1e1e

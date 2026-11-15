@@ -145,10 +145,11 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
 
     // A page link copied before still resolves by id (the catalog's rename went with the list's
     // attachments section, v2 V3).
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.append();
     harness.type_text("\n\n");
     harness.paste(&link);
     harness.type_text("\n");
+    harness.vim("<Esc>");
     harness.run_command("note.mode_reading");
     assert_eq!(harness.app.note.as_ref().map(|open| open.editor.mode()), Some(Mode::Reading));
     let (column, row) = harness.find("attachment.pdf, page 2").expect("the link is on screen");
