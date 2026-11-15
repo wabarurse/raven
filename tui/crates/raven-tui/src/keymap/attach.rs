@@ -1,10 +1,10 @@
 //! Keys of phase 8: attachments and images. On the desktop these are menu items, clicks, a
-//! drag handle and native dialogs; a terminal needs keys. The note menu (Alt-m) lists
-//! "attach files…" and "reuse attachment…" too.
+//! drag handle and native dialogs; a terminal needs keys. (The attachments section of the list
+//! went with the explorer, v2 V3; attachments live in their notes.)
 
 use crossterm::event::KeyCode::{Backspace, Down, Enter, Esc, Left, PageDown, PageUp, Right, Tab, Up};
 
-use super::Context::{Catalog, Dialog, Editor, Explorer, Viewer};
+use super::Context::{Dialog, Editor, Viewer};
 use super::Target::Command;
 use super::{Binding, Chord};
 
@@ -24,17 +24,6 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Editor, Chord::char('-').alt(), Command("attachment.narrower")),
     Binding::new(Editor, key(PageDown).alt(), Command("attachment.next_page")),
     Binding::new(Editor, key(PageUp).alt(), Command("attachment.previous_page")),
-    // The catalog (M4).
-    Binding::new(Explorer, Chord::char('a'), Command("catalog.focus")),
-    Binding::new(Catalog, key(Up), Command("catalog.up")),
-    Binding::new(Catalog, key(Down), Command("catalog.down")),
-    Binding::new(Catalog, key(Enter), Command("catalog.open")),
-    Binding::new(Catalog, key(Esc), Command("catalog.leave")),
-    Binding::new(Catalog, Chord::char('a'), Command("catalog.leave")),
-    Binding::new(Catalog, Chord::char(' '), Command("catalog.toggle")),
-    Binding::new(Catalog, Chord::char('m'), Command("catalog.actions")),
-    Binding::new(Catalog, Chord::char('r'), Command("catalog.rename")),
-    Binding::new(Catalog, Chord::char('s'), Command("catalog.save")),
     // The dialogs: path prompts, rename, the reuse picker, a row's actions, find in pdf.
     Binding::new(Dialog, key(Enter), Command("dialog.accept")),
     Binding::new(Dialog, key(Esc), Command("dialog.cancel")),
@@ -44,6 +33,8 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Dialog, key(Tab), Command("dialog.complete")),
     // The viewer (M7, M8, M9).
     Binding::new(Viewer, key(Esc), Command("viewer.close")).desktop("Esc"),
+    // The command row (`:q` goes back, `:qa` quits), as on every page.
+    Binding::new(Viewer, Chord::char(':'), Command("row.command")),
     Binding::new(Viewer, key(Left), Command("viewer.left")),
     Binding::new(Viewer, key(Right), Command("viewer.right")),
     Binding::new(Viewer, key(Up), Command("viewer.up")),

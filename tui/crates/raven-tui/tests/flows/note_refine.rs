@@ -17,7 +17,7 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use raven_core::editor::Mode;
 use raven_core::refine::{REFINE_SYSTEM_PROMPT, RefineState};
 use raven_testkit::FakeOpenAi;
-use raven_tui::refine::{HIGHLIGHT_MORE, TAB_BUSY, TAB_DONE, WRITE_FIRST};
+use raven_tui::refine::{HIGHLIGHT_MORE, WRITE_FIRST};
 use raven_tui::refine_worker::RefineRequest;
 use raven_tui::screens::strip;
 use serde_json::json;
@@ -161,13 +161,11 @@ fn a_refine_keeps_running_in_the_background_while_you_work_on_another_note() {
     assert!(bar(&harness).is_none());
     assert!(!harness.screen().contains(CHECKING));
     assert!(shimmering(&mut harness).is_empty());
-    assert!(harness.screen().contains(&format!("{TAB_BUSY}Roadmap")), "{}", harness.screen());
     assert_eq!(harness.app.next_deadline(), None, "nothing shimmers: no timer runs");
     openai.release();
     harness.refine_until("the toast", |harness| {
         harness.screen().contains("refined “Roadmap” — it’s in the note")
     });
-    assert!(harness.screen().contains(&format!("{TAB_DONE}Roadmap")), "{}", harness.screen());
     assert_eq!(stored(&harness, "Roadmap"), ROUGH);
 
     // Back on the note: the result is in it (editable), with a small "refined · revert" bar.
@@ -494,7 +492,7 @@ fn an_empty_note_and_a_few_highlighted_words_are_refused_and_a_note_being_read_g
     // A note being read switches to live preview: the result is an edit.
     harness.key(KeyCode::Right);
     assert_eq!(harness.selected(), None);
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
     openai.reply(REFINED);
     harness.alt('r');
@@ -624,39 +622,6 @@ fn under_the_loopback_guard_the_real_openai_api_is_out_of_reach() {
     );
     assert_eq!(harness.text(), ROUGH);
 }
-
-#[test]
-fn a_refine_lands_in_the_pane_without_the_keyboard_and_is_saved_at_once() {
-    let openai = FakeOpenAi::start();
-    openai.reply(REFINED);
-    openai.hold();
-    let mut harness = with_key(&[("Roadmap", ROUGH), ("Groceries", "milk eggs")], &openai);
-    harness.open("Groceries");
-    harness.open("Roadmap");
-    harness.alt('r');
-    harness.refine_until("the refine to start", |harness| bar_text(harness) == CHECKING);
-
-    // Split right, and work in the other pane: Roadmap keeps shimmering next to it.
-    harness.run(vec![]);
-    let commands = harness.app.run_command("split.toggle");
-    harness.run(commands);
-    let split = harness.split_note().expect("a split pane");
-    assert_ne!(split, "Roadmap");
-    let commands = raven_tui::shell::focus_pane(&mut harness.app, true);
-    harness.run(commands);
-    assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some(split.as_str()));
-    assert!(harness.screen().contains(CHECKING), "the other pane still shows its bar:\n{}", harness.screen());
-
-    openai.release();
-    harness.refine_until("the refine to land", |harness| {
-        harness.app.shell.other.as_ref().is_some_and(|open| open.editor.text() == KEPT)
-    });
-    // No autosave timer runs for that pane: the text went to the store with the edit.
-    assert_eq!(stored(&harness, "Roadmap"), KEPT);
-    let screen = harness.screen();
-    assert!(screen.contains("refined") && screen.contains("revert"), "{screen}");
-}
-
 /// Refine and export as HTML pages, colours included, written to `RAVEN_TUI_EVIDENCE_DIR`, for
 /// a person to look at.
 #[test]
@@ -689,9 +654,7 @@ fn refine_screens_for_a_person() {
     openai.reply(REFINED);
     openai.hold();
     harness.open("Roadmap");
-    harness.alt('m');
-    keep(&mut harness, "note-menu-refine-and-export");
-    harness.choose("refine note or selection");
+    harness.ex("refine");
     harness.refine_until("the completion to be asked for", |harness| {
         openai.waiting() == 1 && bar_text(harness) == WORKING
     });

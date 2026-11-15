@@ -18,7 +18,7 @@ fn bullet(harness: &mut Harness, token: &str) -> char {
 #[test]
 fn bullets_alternate_solid_and_hollow_with_each_level_of_nesting() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     // Enter continues the list at the same indentation, so each Tab nests one level deeper.
     for depth in 0..4 {
         if depth > 0 {

@@ -53,7 +53,7 @@ fn a_note_with_pictures_and_a_pdf() {
     text.push_str(&format!(
         "![📄 report.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n\nend\n"
     ));
-    harness.ctrl('n');
+    harness.new_note();
     harness.paste(&text);
     harness.run(vec![Command::Files(FilesRequest::List)]);
     harness.chord(KeyCode::Home, KeyModifiers::CONTROL);

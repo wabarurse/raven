@@ -19,7 +19,7 @@ use super::{kind_of, viewer};
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
-use crate::screens::{ATTACH_DIALOG, ATTACH_VIEWER, EXPLORER, ScreenSpec, fit, no_mouse};
+use crate::screens::{ATTACH_DIALOG, ATTACH_VIEWER, ScreenSpec, fit, no_mouse};
 
 pub const SCREEN: ScreenSpec = ScreenSpec {
     id: ATTACH_DIALOG,
@@ -137,14 +137,11 @@ pub fn close(app: &mut App) {
         return;
     }
     let back = app.attach.dialog_return;
-    if back == ATTACH_VIEWER && app.full_screen == Some(ATTACH_VIEWER) {
+    if back == ATTACH_VIEWER && crate::shell::viewer_open(app) {
         app.focus = back;
     } else {
-        app.focus = EXPLORER;
+        app.focus = crate::shell::top(app).screen();
         app.set_focus(back);
-        if app.focus == EXPLORER && app.layout().explorer.is_none() {
-            app.set_focus(crate::screens::NOTE);
-        }
     }
 }
 

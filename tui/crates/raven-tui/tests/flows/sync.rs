@@ -29,7 +29,7 @@ fn a_note_written_here_reaches_the_server_after_the_debounce() {
     assert_eq!(harness.pill(), "synced · just now");
     assert_eq!(api.pushes().len(), 0);
 
-    harness.key(KeyCode::Char('+'));
+    harness.new_note();
     harness.type_text("buy oat milk");
     harness.advance(800);
     assert_eq!(harness.stored("new note (1)").as_deref(), Some("buy oat milk"));
@@ -65,7 +65,7 @@ fn a_note_from_another_device_arrives_with_the_periodic_pull_or_on_sync_now() {
     assert!(harness.screen().contains("from the phone"));
 
     api.seed(remote("remote-2", "from the laptop", "hi", "2026-09-14T10:00:00.000Z"));
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert!(harness.screen().contains("from the laptop"));
 
     // A press on the pill is "sync now" too.
@@ -83,7 +83,7 @@ fn a_server_that_cannot_be_reached_keeps_the_note_here_and_a_later_run_uploads_i
     harness.connect(&Env::pinned(&api));
     api.set_down(true);
 
-    harness.key(KeyCode::Char('+'));
+    harness.new_note();
     harness.type_text("written offline");
     harness.advance(800 + 1500);
     assert_eq!(harness.pill(), "saved locally · retry sync");
@@ -98,7 +98,7 @@ fn a_server_that_cannot_be_reached_keeps_the_note_here_and_a_later_run_uploads_i
     assert_eq!(dirty(&harness), 1);
 
     api.set_down(false);
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert_eq!(harness.pill(), "synced · just now");
     assert_eq!(server_titles(&api), ["new note (1)"]);
     assert_eq!(dirty(&harness), 0);
@@ -144,9 +144,10 @@ fn text_edited_on_two_devices_is_kept_twice_and_the_copy_shows_in_the_list() {
     assert!(copy.starts_with("plan (conflict copy "), "{copy}");
     assert_eq!(harness.stored("plan").as_deref(), Some("their rewrite"));
     assert_eq!(harness.stored(copy).as_deref(), Some("my edit draft"));
-    assert!(harness.screen().contains("plan (conflict copy"));
-    // The open note shows the text that won.
+    // The open note shows the text that won; back on the list, the copy is listed.
     assert_eq!(harness.text(), "their rewrite");
+    harness.key(crossterm::event::KeyCode::Esc);
+    assert!(harness.screen().contains("plan (conflict copy"));
     assert_eq!(api.note(&id).map(|note| note.content().to_owned()).as_deref(), Some("their rewrite"));
 
     // The copy is an ordinary note waiting for the next run, which uploads it.
@@ -168,7 +169,7 @@ fn a_note_deleted_on_another_device_leaves_the_list() {
     tombstone["isDeleted"] = json!(true);
     api.seed(tombstone);
 
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert_eq!(harness.titles(), ["keep"]);
     assert!(!harness.screen().contains("drop"));
     assert_eq!(dirty(&harness), 0);
@@ -220,7 +221,8 @@ fn text_typed_into_a_note_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
     assert_eq!(harness.titles().len(), 2, "one copy, not one per snapshot");
 }
 
-/// A note that is open with nothing unsaved in it closes as before, and leaves no copy.
+/// A note that is open with nothing unsaved in it closes (its editor page goes), and leaves no
+/// copy.
 #[test]
 fn an_open_note_with_nothing_unsaved_closes_without_a_copy_when_it_is_deleted_elsewhere() {
     let api = FakeApi::start();
@@ -232,9 +234,9 @@ fn an_open_note_with_nothing_unsaved_closes_without_a_copy_when_it_is_deleted_el
     tombstone["isDeleted"] = json!(true);
     api.seed(tombstone);
 
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert_eq!(harness.titles(), ["keep"]);
-    assert!(harness.screen().contains("no file is open"), "{}", harness.screen());
+    assert_eq!(harness.pages(), ["list"], "the editor page went with its note");
     assert_eq!(dirty(&harness), 0);
     assert_eq!(server_titles(&api), ["keep"]);
 }
@@ -242,36 +244,27 @@ fn an_open_note_with_nothing_unsaved_closes_without_a_copy_when_it_is_deleted_el
 #[test]
 fn nothing_is_sent_and_no_pill_is_drawn_until_sync_is_started() {
     let mut harness = Harness::with_notes(100, 30, &[("mine", "local")]);
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     harness.advance(60_000);
     assert_eq!(harness.sync_sent, []);
     assert_eq!(harness.pill(), "");
 }
 
-/// P11 (P5 left it open): the pane WITHOUT the keyboard. Leaving the split pane saves its
-/// note; if that note's deletion is pulled while the save is still on its way to the store,
-/// the text typed there is kept as a conflict copy too, and the split pane shows the copy.
+/// P11 on the v2 pages: going back from the editor saves its note; if that note's deletion is
+/// pulled while the save is still on its way to the store, the text typed there is kept as a
+/// conflict copy, listed (not opened over the list).
 #[test]
-fn text_saved_from_the_split_pane_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
+fn text_saved_on_leaving_the_editor_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
     let api = FakeApi::start();
     let mut harness = Harness::with_notes(140, 30, &[("keep", "a"), ("plan", "milk")]);
     harness.connect(&Env::pinned(&api));
     let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
-    harness.open("keep");
-    harness.alt('m');
-    harness.choose("split right");
-    assert_eq!(harness.split_note().as_deref(), Some("plan"));
-
-    // Typing in the split pane, then the keyboard goes back to the main pane: the split's text
-    // is sent to the store, and the store has not answered yet.
-    harness.key(KeyCode::F(6));
-    assert!(harness.app.shell.in_split);
+    harness.open("plan");
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
     harness.type_text(" and eggs");
     harness.hold_saves();
-    harness.key(KeyCode::F(6));
-    harness.key(KeyCode::F(6));
-    assert!(!harness.app.shell.in_split, "the keyboard is in the main pane");
+    harness.key(KeyCode::Esc);
+    assert_eq!(harness.pages(), ["list"]);
     assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the save is on its way");
 
     // Another device deletes the note; the pull lands before the save.
@@ -284,51 +277,18 @@ fn text_saved_from_the_split_pane_as_its_deletion_arrives_is_kept_as_a_conflict_
     let titles = harness.titles();
     assert!(!titles.contains(&"plan".to_owned()), "{titles:?}");
     let copy = titles.iter().find(|title| title.starts_with("plan (conflict copy ")).cloned();
-    let copy = copy.unwrap_or_else(|| panic!("the text typed in the split pane was dropped: {titles:?}"));
+    let copy = copy.unwrap_or_else(|| panic!("the text typed in the editor was dropped: {titles:?}"));
     assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs"));
-    // The split pane shows the copy; the main pane and its keyboard stay where they were.
-    assert_eq!(harness.split_note().as_deref(), Some(copy.as_str()));
-    assert!(!harness.app.shell.in_split);
-    assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("keep"));
-    let other = harness.app.shell.other.as_ref().expect("the split pane's editor");
-    assert_eq!(other.editor.text(), "milk and eggs");
+    // The list stays the page, the copy selected, and the command row says why.
+    assert_eq!(harness.pages(), ["list"]);
+    assert_eq!(
+        harness.app.listed(harness.app.list.selected).map(|note| note.title.clone()),
+        Some(copy.clone())
+    );
 
     // The copy is uploaded as a new note; the deletion stands.
     harness.advance(30_000);
     assert!(server_titles(&api).contains(&copy), "{:?}", server_titles(&api));
     assert!(api.note(plan.id()).expect("still held").is_deleted());
-    assert_eq!(harness.titles().iter().filter(|title| title.contains("conflict copy")).count(), 1);
-}
-
-/// The same with the keyboard in the split pane and the main pane's note deleted: the copy
-/// opens as a tab in the main pane, the way the focused pane's copy does.
-#[test]
-fn text_saved_from_the_main_pane_while_the_split_has_the_keyboard_is_kept_too() {
-    let api = FakeApi::start();
-    let mut harness = Harness::with_notes(140, 30, &[("keep", "a"), ("plan", "milk")]);
-    harness.connect(&Env::pinned(&api));
-    let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
-    harness.open("plan");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text(" and eggs");
-    harness.alt('m');
-    harness.choose("split right");
-    assert_eq!(harness.split_note().as_deref(), Some("keep"));
-    harness.hold_saves();
-    harness.key(KeyCode::F(6));
-    assert!(harness.app.shell.in_split, "the keyboard is in the split pane");
-    assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the save is on its way");
-
-    let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
-    tombstone["isDeleted"] = json!(true);
-    api.seed(tombstone);
-    harness.advance(30_000);
-    harness.answer_saves();
-
-    let titles = harness.titles();
-    let copy = titles.iter().find(|title| title.starts_with("plan (conflict copy ")).cloned();
-    let copy = copy.unwrap_or_else(|| panic!("the text typed in the main pane was dropped: {titles:?}"));
-    assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs"));
-    assert_eq!(harness.active_tab().as_deref(), Some(copy.as_str()), "the copy is the main pane's tab");
     assert_eq!(harness.titles().iter().filter(|title| title.contains("conflict copy")).count(), 1);
 }

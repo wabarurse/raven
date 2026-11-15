@@ -55,10 +55,10 @@ fn rename(harness: &mut Harness, title: &str) {
 fn double_brackets_save_readable_local_references_and_navigate() {
     let token = "wiki-1763000000000";
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text(token);
     rename(&mut harness, token);
-    harness.ctrl('n');
+    harness.new_note();
     rename(&mut harness, "Source note");
 
     harness.type_text("Source [[");
@@ -147,7 +147,7 @@ fn the_list_is_driven_from_the_keyboard_and_escape_closes_it() {
 fn creates_a_local_note_from_the_list_and_inserts_a_navigable_link() {
     let title = "New project 1763000000000";
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("Source [[");
     // The note being written is a note like any other: the desktop lists it too.
     assert_eq!(popup(&harness), ["new note (1)", "create new note"]);
@@ -182,7 +182,7 @@ fn creates_a_local_note_from_the_list_and_inserts_a_navigable_link() {
 #[test]
 fn a_note_created_from_the_list_is_not_linked_when_the_text_moved_on() {
     let mut harness = Harness::new(100, 30);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("see [[Plan");
     let before = harness.text();
     // The store answers late: by then more was typed.

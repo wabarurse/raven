@@ -1,0 +1,49 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                                          4 of 12 notes
+────────────────────────────────────────────────────────────────────────────────
+  reading list                                                        yesterday
+▌ physics: waves recap                                                      sat
+  recipes                                                                 nov 2
+  books 2026                                                             oct 30
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  2/4  /re         / search  ⏎ open  A new  M graph  Tab hnotes  ⌥␣ find
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on #1e1e1e bold
+  0    9..16   #a88bfa on #1e1e1e bold
+  0   18..24   #999999 on #1e1e1e
+  0   66..79   #999999 on #1e1e1e
+  1    0..80   #303030 on #1e1e1e
+  2   70..79   #999999 on #1e1e1e
+  3    0..1    #a88bfa on #333333
+  3    1..2    #dadada on #333333
+  3    2..22   #dadada on #333333 bold
+  3   22..76   #dadada on #333333
+  3   76..79   #999999 on #333333
+  3   79..80   #dadada on #333333
+  4   74..79   #999999 on #1e1e1e
+  5   73..79   #999999 on #1e1e1e
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..17   #dadada on #1e1e1e bold
+ 22   17..80   #999999 on #1e1e1e

@@ -24,7 +24,6 @@ use ratatui::layout::Rect;
 use raven_core::graph::{GraphSettings, SavedGraph, Scope, normalize_graph_settings, parse_graph_views};
 use raven_core::knowledge::NoteIndex;
 use raven_core::share_links::{self, ToastKind as LinkToast};
-use raven_core::workspace::{self, TabKind};
 use raven_store::State as Saved;
 use raven_store::state::keys;
 use serde_json::{Value, json};
@@ -33,8 +32,8 @@ use self::canvas::{Canvas, DOTS_X, DOTS_Y, Viewport};
 use self::worker::{GraphEvent, GraphRequest, Model};
 use crate::app::App;
 use crate::event::{Command, StoreRequest};
-use crate::screens::{EXPLORER, GRAPH, GRAPH_PANE, NOTE, POPUP};
-use crate::shell::{self, View, toast};
+use crate::screens::{GRAPH, GRAPH_PANE};
+use crate::shell::{self, Page, toast};
 
 /// `GraphPane.svelte`'s empty states.
 pub const NO_MATCH: &str = "no notes match these graph filters.";
@@ -170,13 +169,23 @@ pub fn restore(app: &mut App, settings: &Saved) {
     app.graph.stored_views = app.graph.views.clone();
 }
 
-/// The graph tab is the active tab.
+/// The graph page is on top.
 pub fn is_shown(app: &App) -> bool {
-    app.shell
-        .workspace
-        .active
-        .as_deref()
-        .is_some_and(|id| !id.is_empty() && workspace::tab_kind(id) == TabKind::Graph)
+    *shell::top(app) == Page::Graph
+}
+
+/// `M` on the list: the graph page.
+pub fn open(app: &mut App) -> Vec<Command> {
+    shell::push(app, Page::Graph);
+    Vec::new()
+}
+
+/// Esc on the graph: lets go of a focused node, else back to the list.
+pub fn escape(app: &mut App) -> Vec<Command> {
+    if app.graph.focused.take().is_some() {
+        return Vec::new();
+    }
+    shell::back(app)
 }
 
 /// The end of every `App::update`: the graph thread hears what changed while the tab is
@@ -187,18 +196,9 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
     let shown = is_shown(app) && !app.quitting;
     if shown != app.graph.shown {
         app.graph.shown = shown;
-        if shown {
-            if app.focus != POPUP && app.full_screen.is_none() {
-                extra.extend(shell::focus_pane(app, false));
-                app.set_focus(GRAPH);
-            }
-        } else {
+        if !shown {
             app.graph.drag = None;
             app.graph.hovered = None;
-            if app.focus == GRAPH || app.focus == GRAPH_PANE {
-                app.focus =
-                    if app.note.is_some() || app.layout().explorer.is_none() { NOTE } else { EXPLORER };
-            }
         }
     }
     if shown {
@@ -317,22 +317,6 @@ pub fn recenter(app: &mut App) {
     state.fit_pending = true;
     state.follow = true;
     fit(app);
-}
-
-/// The note menu's "local graph": the graph around the open note (`openGraph` in
-/// `NoteScreen.svelte`).
-pub fn local(app: &mut App) -> Vec<Command> {
-    let Some(id) = app.note.as_ref().map(|open| open.id.clone()) else { return Vec::new() };
-    patch(app, |settings| {
-        settings.scope = Scope::Notes;
-        settings.focus = format!("note:{id}");
-        settings.orphans = true;
-        settings.query.clear();
-    });
-    app.graph.reset = true;
-    app.graph.fit_pending = true;
-    app.graph.focused = Some(format!("note:{id}"));
-    shell::set_view(app, View::Graph)
 }
 
 /// A saved view's id. The desktop uses `crypto.randomUUID()`; this is shaped like one and made
@@ -550,32 +534,6 @@ pub fn unfocus(app: &mut App) {
     app.graph.focused = None;
 }
 
-/// F6: the explorer, the graph, its settings pane or the split pane's note, and round again.
-/// `None` when the graph is not on screen.
-pub fn focus_next(app: &mut App) -> Option<Vec<Command>> {
-    if !is_shown(app) || app.full_screen.is_some() {
-        return None;
-    }
-    let has_split = app.shell.split.is_some() && app.layout().other.is_some();
-    let has_explorer = app.layout().explorer.is_some();
-    let mut commands = Vec::new();
-    if app.focus == EXPLORER || app.focus == NOTE && app.shell.in_split && !has_explorer {
-        commands.extend(shell::focus_pane(app, false));
-        app.set_focus(GRAPH);
-    } else if app.focus == GRAPH && app.graph.pane.open {
-        app.set_focus(GRAPH_PANE);
-    } else if (app.focus == GRAPH || app.focus == GRAPH_PANE) && has_split {
-        commands.extend(shell::focus_pane(app, true));
-        app.set_focus(NOTE);
-    } else if has_explorer {
-        app.set_focus(EXPLORER);
-    } else {
-        commands.extend(shell::focus_pane(app, false));
-        app.set_focus(GRAPH);
-    }
-    Some(commands)
-}
-
 // --- nodes -------------------------------------------------------------------------------------
 
 /// A click or Enter on a node (`open` in `GraphPane.svelte`): a tag filters by it, a target
@@ -647,26 +605,6 @@ pub fn copy_link(app: &mut App) -> Vec<Command> {
     });
     say(app, said);
     copied.map(Command::Copy).into_iter().collect()
-}
-
-/// A right-click or `m` on a node (`nodeMenu`): a note gets a menu with "copy link"; a tag,
-/// an attachment or an unresolved target gets none.
-pub fn node_menu(app: &mut App, node: usize, at: (u16, u16)) {
-    let Some(id) = app.graph.model.graph.nodes.get(node).map(|node| node.id.clone()) else { return };
-    if note_of(app, &id).is_none() {
-        return;
-    }
-    // The menu acts on the focused node, whatever the pointer passes over meanwhile.
-    app.graph.focused = Some(id);
-    app.graph.hovered = None;
-    shell::menu::open(app, shell::menu::MenuKind::GraphNode, at);
-}
-
-/// `m`: the menu of the focused node, hung from where it is drawn.
-pub fn focused_menu(app: &mut App) {
-    let Some(node) = app.graph.lit() else { return };
-    let at = app.graph.canvas.cell_of_node(node).map_or((0, 0), |(column, row)| (column + 1, row + 1));
-    node_menu(app, node, at);
 }
 
 /// "open in browser" (G16): the read-only web graph, where every note name is hidden.

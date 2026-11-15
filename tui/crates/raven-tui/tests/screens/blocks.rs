@@ -33,7 +33,12 @@ fn a_folded_section_and_a_cell_being_edited() {
     snapshot_at_both_sizes("blocks_folded", BLOCKS, |harness| {
         harness.open("Trip");
         harness.app.set_focus(NOTE);
-        // Fold "## Packing" from the gutter, then put the caret in the cell `socks`.
+        // Fold "## Packing" from the gutter, then put the caret in the cell `socks`. At 80×24
+        // the page's header and two rows leave too little room: the wheel brings it up.
+        if harness.find("Packing").is_none() {
+            let area = harness.text_area();
+            harness.mouse(crossterm::event::MouseEventKind::ScrollDown, area.x + 2, area.y + 2);
+        }
         let (_, y) = harness.cell_of("Packing");
         let gutter = harness.text_area().x - 2;
         harness.click(gutter, y);

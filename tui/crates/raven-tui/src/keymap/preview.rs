@@ -2,11 +2,11 @@
 //! and the view modes (W6) — the rows of the plan's key map (§4) that belong to the editor.
 
 use crossterm::event::KeyCode::{Backspace, Down, Enter, Esc, Up};
-use raven_core::editor::Action::{ExitCodeBlock, Format, ToggleTask};
+use raven_core::editor::Action::{Format, ToggleTask};
 use raven_core::editor::Format::{Bold, Comment, Highlight, Italic, Link};
 
 use super::Target::{Command, Edit};
-use super::{Binding, Chord, Context::Editor, Context::Find, Context::Global, Legacy};
+use super::{Binding, Chord, Context::Editor, Context::Find, Legacy};
 
 pub const BINDINGS: &[Binding] = &[
     // `formattingKeymap` of `editorExtensions.ts`.
@@ -23,16 +23,15 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Editor, Chord::ctrl('/'), Edit(Format(Comment))).desktop("⌘/"),
     // Claimed in AGENTS.md: Mod-l is the task box.
     Binding::new(Editor, Chord::ctrl('l'), Edit(ToggleTask)).desktop("⌘L"),
-    // Esc always leaves a code block; Ctrl-Enter is Enter to a legacy terminal.
-    Binding::new(Editor, Chord::key(Esc), Edit(ExitCodeBlock)).desktop("Esc"),
-    Binding::new(Editor, Chord::key(Enter).with_ctrl(), Edit(ExitCodeBlock))
+    // Esc leaves a code block (`editor.escape`, `keymap/global.rs`); Ctrl-Enter is Enter to a
+    // legacy terminal.
+    Binding::new(Editor, Chord::key(Enter).with_ctrl(), Command("editor.escape"))
         .legacy(Legacy::Unreachable)
         .desktop("⌘Enter"),
     Binding::new(Editor, Chord::ctrl('f'), Command("editor.find")).desktop("⌘F"),
-    // The desktop keeps these two in the note menu (phase 5); a terminal needs a key until then.
+    // Live preview / source / reading until V5's `:set raw` (the toolbar and Ctrl-E went with
+    // the page shell, v2 V3).
     Binding::new(Editor, Chord::char('e').alt(), Command("note.cycle_mode")),
-    Binding::new(Editor, Chord::char('t').alt(), Command("editor.toggle_toolbar")),
-    Binding::new(Global, Chord::ctrl('e'), Command("note.toggle_reading")).desktop("⌘E"),
     // The find bar, as `simpleSearchPanel.ts`: Enter next, Shift-Enter previous, Esc closes.
     Binding::new(Find, Chord::key(Enter), Command("find.next")).desktop("Enter"),
     Binding::new(Find, Chord::key(Enter).shift(), Command("find.previous"))

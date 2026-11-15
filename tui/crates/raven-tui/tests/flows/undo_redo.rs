@@ -48,7 +48,7 @@ fn typing_survives_autosave_and_undo_redo_walk_it() {
 #[test]
 fn paste_formatting_and_list_toggles_are_one_step_each() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("item");
     harness.advance(2000);
     // Bracketed paste.
@@ -114,7 +114,7 @@ fn table_cell_edits_undo_from_inside_the_table() {
 }
 
 #[test]
-fn a_tab_switched_away_from_and_back_keeps_its_undo() {
+fn a_note_left_and_opened_again_keeps_its_undo() {
     let mut harness = Harness::with_notes(120, 40, &[("Alpha", "a"), ("Beta", "b")]);
     harness.open("Alpha");
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
@@ -125,10 +125,10 @@ fn a_tab_switched_away_from_and_back_keeps_its_undo() {
     harness.type_text(" beta");
     harness.advance(AUTOSAVE_MS * 3);
     harness.open("Alpha");
-    assert_eq!(harness.tabs(), ["Alpha", "Beta"]);
+    assert_eq!(harness.pages(), ["list", "Alpha"]);
     assert_eq!(harness.text(), "a more");
     harness.ctrl('z');
-    assert_eq!(harness.text(), "a", "Alpha's own history came back with its tab");
+    assert_eq!(harness.text(), "a", "Alpha's own history came back with its note");
     redo(&mut harness);
     assert_eq!(harness.text(), "a more");
     // Beta's history is its own: one undo there takes back Beta's typing, not Alpha's.
@@ -137,39 +137,10 @@ fn a_tab_switched_away_from_and_back_keeps_its_undo() {
     assert_eq!(harness.text(), "b");
     harness.ctrl('z');
     assert_eq!(harness.text(), "b");
-    // A closed tab's history goes with it.
-    harness.ctrl('w');
-    assert!(!harness.app.shell.histories.contains_key(&id_of(&harness, "Beta")));
+    // Back on the list, Beta's history waits for it (this run only; V5 adds undo files).
+    harness.key(KeyCode::Esc);
+    assert!(harness.app.shell.histories.contains_key(&id_of(&harness, "Beta")));
 }
-
-#[test]
-fn the_split_pane_keeps_each_notes_history() {
-    let mut harness = Harness::with_notes(140, 40, &[("Alpha", "a"), ("Beta", "b")]);
-    harness.open("Alpha");
-    harness.open("Beta");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text("2");
-    harness.alt('m');
-    harness.choose("split right");
-    assert_eq!(harness.split_note().as_deref(), Some("Alpha"));
-    // The keyboard to the split pane (Alpha), type, and back: each pane undoes its own note.
-    harness.key(KeyCode::F(6));
-    assert!(harness.app.shell.in_split);
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text("1");
-    assert_eq!(harness.text(), "a1");
-    let main = harness.app.layout().other.expect("the main pane is the other one now");
-    harness.click(main.x + 10, main.y + 5);
-    assert!(!harness.app.shell.in_split);
-    assert_eq!(harness.text(), "b2");
-    harness.ctrl('z');
-    assert_eq!(harness.text(), "b");
-    harness.key(KeyCode::F(6));
-    assert!(harness.app.shell.in_split);
-    harness.ctrl('z');
-    assert_eq!(harness.text(), "a");
-}
-
 #[test]
 fn the_title_field_has_its_own_undo() {
     let mut harness = Harness::with_notes(120, 40, &[("Alpha", "body")]);

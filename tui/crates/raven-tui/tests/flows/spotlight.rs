@@ -1,8 +1,9 @@
-//! `desktop/e2e/spotlight.spec.ts` (S4): ⌘K / ⌥Space open the spotlight; arrows and Enter open
-//! a note or a handwritten note (phase 9).
+//! `desktop/e2e/spotlight.spec.ts` (S4) on the v2 pages: ⌥Space opens the search popup on every
+//! page (⌘K is gone with the desktop key map, v2 §6); arrows / Ctrl-N/P and Enter open a note
+//! or a handwritten note, replacing the page on top (the list stays under it).
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
-use raven_tui::screens::{EXPLORER, NOTE, POPUP};
+use raven_tui::screens::{LIST, NOTE, POPUP};
 use raven_tui::shell::Popup;
 
 use crate::support::Harness;
@@ -17,14 +18,14 @@ fn results(harness: &Harness) -> Vec<String> {
 }
 
 #[test]
-fn ctrl_k_opens_the_spotlight_and_arrows_and_enter_open_a_note() {
+fn option_space_opens_the_search_and_arrows_and_enter_open_a_note() {
     let mut harness = Harness::with_notes(120, 40, NOTES);
-    assert_eq!(harness.app.focus, EXPLORER);
-    harness.ctrl('k');
+    assert_eq!(harness.app.focus, LIST);
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
     assert_eq!(harness.app.focus, POPUP);
     let screen = harness.screen();
     assert!(screen.contains("search notes and handwritten notes..."), "{screen}");
-    assert!(screen.contains("↑↓ to navigate") && screen.contains("esc to close"), "{screen}");
+    assert!(screen.contains("↑↓ to move") && screen.contains("esc to close"), "{screen}");
     assert_eq!(results(&harness).len(), 3);
 
     harness.type_text("spot");
@@ -36,16 +37,18 @@ fn ctrl_k_opens_the_spotlight_and_arrows_and_enter_open_a_note() {
     assert!(harness.app.shell.popup.is_none());
     assert_eq!(harness.app.note.as_ref().map(|open| open.title.clone()), Some(found[1].clone()));
     assert_eq!(harness.app.focus, NOTE);
-    assert_eq!(harness.tabs(), [found[1].clone()]);
+    assert_eq!(harness.pages(), ["list".to_owned(), found[1].clone()]);
 }
 
 #[test]
 fn the_same_key_closes_it_and_inside_the_editor_ctrl_k_stays_link() {
     let mut harness = Harness::with_notes(120, 40, NOTES);
-    harness.ctrl('k');
-    harness.ctrl('k');
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
     assert!(harness.app.shell.popup.is_none());
-    assert_eq!(harness.app.focus, EXPLORER);
+    assert_eq!(harness.app.focus, LIST);
+    harness.ctrl('k');
+    assert!(harness.app.shell.popup.is_none(), "Ctrl-K is not search any more");
 
     harness.open("Other");
     harness.ctrl('k');
@@ -61,7 +64,7 @@ fn the_same_key_closes_it_and_inside_the_editor_ctrl_k_stays_link() {
 #[test]
 fn no_matches_says_so_and_enter_then_does_nothing() {
     let mut harness = Harness::with_notes(120, 40, NOTES);
-    harness.ctrl('k');
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
     harness.type_text("zzz");
     assert!(harness.screen().contains("no matches"));
     harness.key(KeyCode::Enter);
@@ -75,10 +78,11 @@ fn no_matches_says_so_and_enter_then_does_nothing() {
 #[test]
 fn the_pointer_opens_a_result_and_a_press_outside_closes_the_popup() {
     let mut harness = Harness::with_notes(120, 40, NOTES);
-    harness.ctrl('k');
-    // The list has the title too; the popup's row is the one drawn over the note pane.
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
+    // The list has the title too; the popup's row is the one drawn over it, further right.
     let pane = harness.app.layout().note;
-    let (x, y) = harness.cell_in(pane, "Spot beta");
+    let popup = raven_tui::shell::palette::area(pane).0;
+    let (x, y) = harness.cell_in(popup, "Spot beta");
     harness.click(x, y);
     assert_eq!(harness.app.note.as_ref().map(|open| open.title.as_str()), Some("Spot beta"));
 
@@ -93,7 +97,6 @@ fn the_pointer_opens_a_result_and_a_press_outside_closes_the_popup() {
 fn alt_space_opens_the_spotlight_and_jumps_to_a_handwritten_note() {
     use raven_testkit::FakeApi;
     use raven_tui::screens::HNOTE;
-    use raven_tui::shell::View;
     let api = FakeApi::start();
     api.remote(|remote| {
         remote.set_hnotes(vec![
@@ -112,14 +115,14 @@ fn alt_space_opens_the_spotlight_and_jumps_to_a_handwritten_note() {
     assert_eq!(results(&harness), ["Sketch spot"]);
     let pane = harness.app.layout().note;
     let row = harness.region(pane);
-    assert!(row.contains("Sketch spot") && row.contains("handwritten"), "{row}");
+    assert!(row.contains("Sketch spot") && row.contains("hnote"), "{row}");
     harness.key(KeyCode::Enter);
-    assert_eq!(raven_tui::shell::current_view(&harness.app), View::Hnotes);
+    assert_eq!(harness.pages(), ["list", "hnote"]);
     assert_eq!(harness.app.focus, HNOTE);
     let title = harness.region(ratatui::layout::Rect { height: 1, ..harness.app.layout().note });
     assert!(title.contains("Sketch spot"), "{title}");
     // No matches.
-    harness.ctrl('k');
+    harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
     harness.type_text("zzz-nothing");
     assert!(harness.screen().contains("no matches"));
     harness.key(KeyCode::Esc);

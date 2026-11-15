@@ -37,7 +37,7 @@ fn the_index_follows_the_notes_as_they_are_saved() {
     assert!(Arc::ptr_eq(harness.app.index.snapshot(), &harness.app.notes));
 
     // A new note joins the index too.
-    harness.ctrl('n');
+    harness.new_note();
     assert_eq!(harness.app.index.len(), 4);
 }
 

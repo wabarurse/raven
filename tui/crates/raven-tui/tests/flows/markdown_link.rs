@@ -9,7 +9,7 @@ use crate::support::Harness;
 #[test]
 fn a_text_url_link_renders_as_its_text_and_opens_the_url_when_clicked() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     let url = "https://app.phoebe-staging.dev/outreaches/wab193-token";
     let raw = format!("see [here]({url}) now");
     harness.type_text(&raw);

@@ -2,214 +2,109 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
-                         ⇅  +  ← →  markup × │ +                                                                      ⋯
-▎≡  notes  bookmarks  trash
-    ▾ today            1 note     markup
- ✎ ▎ markup
-                                  # First heading
- ◈                                ## Second heading
-                                  ### Third
- ⚙
-                                  Plain text with **bold**, *italic*, ~~struck~~, `inline code`, ==highlight==, %%a
-                                  comment%% and a [web link](https://example.com), plus [[Wiki Link|an alias]] and
-                                  日本語 to wrap the line.
+ ‹ notes  markup
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-                                  - bullet one
-                                      - nested bullet that is long enough to wrap around the right edge of a narrow
-                                        pane, to show its hanging indent
-                                          - third level
-                                  1. numbered
-                                  - [ ] open task
-                                  - [x] done task
+                markup
 
-                                  > a quote that says something worth quoting
+                # First heading
+                ## Second heading
+                ### Third
 
-                                  ---
+                Plain text with **bold**, *italic*, ~~struck~~, `inline code`, ==highlight==, %%a
+                comment%% and a [web link](https://example.com), plus [[Wiki Link|an alias]] and 日本語
+                to wrap the line.
 
-                                  ```rust
-                                  fn main() {
-                                      println!("hi"); // comment
-                                  }
-                                  ```
+                - bullet one
+                    - nested bullet that is long enough to wrap around the right edge of a narrow pane,
+                      to show its hanging indent
+                        - third level
+                1. numbered
+                - [ ] open task
+                - [x] done task
 
-                                  last line
+                > a quote that says something worth quoting
 
+                ---
 
+                ```rust
+                fn main() {
+                    println!("hi"); // comment
+                }
+                ```
 
+                last line
 
 
 
 
 
-    raven ⚙                                                       0 backlinks   source mode   92 words   544 characters
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ INSERT  ln 1, col 1                                              0 backlinks  source mode  92 words  Esc back  Alt-x :
+
 --
-cursor: column 34, row 4
+cursor: column 16, row 5
 --
-  0    0..3    #999999 on #262626
-  0    3..25   #dadada on #262626
-  0   25..26   #999999 on #262626
-  0   26..28   #dadada on #262626
-  0   28..29   #a88bfa on #262626 bold
-  0   29..30   #dadada on #262626
-  0   30..31   #999999 on #262626
-  0   31..32   #999999 on #262626 dim
-  0   32..33   #999999 on #262626
-  0   33..34   #999999 on #262626 dim
-  0   34..35   #999999 on #262626
-  0   35..43   #dadada on #1e1e1e bold
-  0   43..44   #999999 on #1e1e1e
-  0   44..45   #dadada on #1e1e1e bold
-  0   45..46   #303030 on #262626
-  0   46..47   #999999 on #262626
-  0   47..48   #a88bfa on #262626 bold
-  0   48..118  #999999 on #262626
-  0  118..119  #dadada on #262626
-  0  119..120  #999999 on #262626
-  1    0..1    #a88bfa on #262626
-  1    1..2    #dadada on #262626 bold
-  1    2..3    #999999 on #262626
-  1    3..4    #dadada on #262626
-  1    4..9    #dadada on #262626 bold underline
-  1    9..11   #dadada on #262626
-  1   11..20   #999999 on #262626
-  1   20..22   #dadada on #262626
-  1   22..27   #999999 on #262626
-  1   27..30   #dadada on #262626
-  2    0..6    #999999 on #262626
-  2    6..11   #999999 on #262626 bold
-  2   11..30   #999999 on #262626
-  2   34..116  #dadada on #1e1e1e bold
-  3    0..3    #999999 on #262626
-  3    3..4    #a88bfa on #333333
-  3    4..5    #dadada on #333333
-  3    5..11   #dadada on #333333 bold
-  3   11..30   #dadada on #333333
-  4    0..3    #999999 on #262626
-  4    3..30   #dadada on #262626
-  4   34..36   #999999 on #1e1e1e bold
-  4   36..49   #dadada on #1e1e1e bold
-  5    0..3    #999999 on #262626
-  5    3..30   #dadada on #262626
-  5   34..37   #999999 on #1e1e1e bold
-  5   37..51   #a88bfa on #1e1e1e bold
-  6    0..3    #999999 on #262626
-  6    3..30   #dadada on #262626
-  6   34..38   #999999 on #1e1e1e bold
-  6   38..43   #dadada on #1e1e1e bold
-  7    0..3    #999999 on #262626
-  7    3..30   #dadada on #262626
-  8    0..3    #999999 on #262626
-  8    3..30   #dadada on #262626
-  8   50..52   #999999 on #1e1e1e bold
-  8   52..56   #dadada on #1e1e1e bold
-  8   56..58   #999999 on #1e1e1e bold
-  8   60..61   #999999 on #1e1e1e italic
-  8   61..67   #dadada on #1e1e1e italic
-  8   67..68   #999999 on #1e1e1e italic
-  8   70..72   #999999 on #1e1e1e
-  8   72..78   #dadada on #1e1e1e strike
-  8   78..80   #999999 on #1e1e1e
-  8   82..83   #999999 on #262626
-  8   83..94   #cccccc on #262626
-  8   94..95   #999999 on #262626
-  8   97..99   #999999 on #4a401f
-  8   99..108  #dadada on #4a401f
-  8  108..110  #999999 on #4a401f
-  8  112..116  #999999 on #1e1e1e italic
-  9    0..3    #999999 on #262626
-  9    3..30   #dadada on #262626
-  9   34..43   #999999 on #1e1e1e italic
-  9   50..51   #999999 on #1e1e1e
-  9   51..59   #a88bfa on #1e1e1e underline
-  9   59..81   #999999 on #1e1e1e
-  9   88..100  #999999 on #1e1e1e
-  9  100..108  #a88bfa on #1e1e1e underline
-  9  108..110  #999999 on #1e1e1e
- 10    0..3    #999999 on #262626
- 10    3..30   #dadada on #262626
- 11    0..3    #999999 on #262626
- 11    3..30   #dadada on #262626
- 12    0..3    #999999 on #262626
- 12    3..30   #dadada on #262626
- 12   34..35   #999999 on #1e1e1e
- 13    0..3    #999999 on #262626
- 13    3..30   #dadada on #262626
- 13   38..39   #999999 on #1e1e1e
- 14    0..3    #999999 on #262626
- 14    3..30   #dadada on #262626
- 14   34..40   #999999 on #1e1e1e
- 15    0..3    #999999 on #262626
- 15    3..30   #dadada on #262626
- 15   42..43   #999999 on #1e1e1e
- 16    0..3    #999999 on #262626
- 16    3..30   #dadada on #262626
- 16   34..36   #999999 on #1e1e1e
- 17    0..3    #999999 on #262626
- 17    3..30   #dadada on #262626
- 17   34..39   #999999 on #1e1e1e
- 18    0..3    #999999 on #262626
- 18    3..30   #dadada on #262626
- 18   34..39   #999999 on #1e1e1e
- 18   39..49   #999999 on #1e1e1e strike
- 19    0..3    #999999 on #262626
- 19    3..30   #dadada on #262626
- 20    0..3    #999999 on #262626
- 20    3..30   #dadada on #262626
- 20   34..77   #999999 on #1e1e1e
- 21    0..3    #999999 on #262626
- 21    3..30   #dadada on #262626
- 22    0..3    #999999 on #262626
- 22    3..30   #dadada on #262626
- 22   34..37   #999999 on #1e1e1e
- 23    0..3    #999999 on #262626
- 23    3..30   #dadada on #262626
- 24    0..3    #999999 on #262626
- 24    3..30   #dadada on #262626
- 24   34..41   #999999 on #262626
- 24   41..116  #cccccc on #262626
- 25    0..3    #999999 on #262626
- 25    3..30   #dadada on #262626
- 25   34..36   #c678dd on #262626
- 25   36..37   #dcdfe4 on #262626
- 25   37..41   #61afef on #262626
- 25   41..45   #dcdfe4 on #262626
- 25   45..116  #cccccc on #262626
- 26    0..3    #999999 on #262626
- 26    3..30   #dadada on #262626
- 26   34..47   #dcdfe4 on #262626
- 26   47..51   #98c379 on #262626
- 26   51..54   #dcdfe4 on #262626
- 26   54..64   #5c6370 on #262626
- 26   64..116  #cccccc on #262626
- 27    0..3    #999999 on #262626
- 27    3..30   #dadada on #262626
- 27   34..35   #dcdfe4 on #262626
- 27   35..116  #cccccc on #262626
- 28    0..3    #999999 on #262626
- 28    3..30   #dadada on #262626
- 28   34..37   #999999 on #262626
- 28   37..116  #cccccc on #262626
- 29    0..3    #999999 on #262626
- 29    3..30   #dadada on #262626
- 30    0..3    #999999 on #262626
- 30    3..30   #dadada on #262626
- 31    0..3    #999999 on #262626
- 31    3..30   #dadada on #262626
- 32    0..3    #999999 on #262626
- 32    3..30   #dadada on #262626
- 33    0..3    #999999 on #262626
- 33    3..30   #dadada on #262626
- 34    0..3    #999999 on #262626
- 34    3..30   #dadada on #262626
- 35    0..3    #999999 on #262626
- 35    3..30   #dadada on #262626
- 36    0..3    #999999 on #262626
- 36    3..30   #dadada on #262626
- 37    0..3    #999999 on #262626
- 37    3..30   #dadada on #262626
- 38    0..3    #999999 on #262626
- 38    3..30   #dadada on #262626
- 39    0..4    #999999 on #262626
- 39    4..9    #999999 on #262626 bold
- 39    9..30   #999999 on #262626
- 39   30..120  #999999 on #1e1e1e
+  0    1..8    #a88bfa on #1e1e1e
+  0   10..16   #dadada on #1e1e1e bold
+  1    0..120  #303030 on #1e1e1e
+  3   16..104  #dadada on #1e1e1e bold
+  5   16..18   #999999 on #1e1e1e bold
+  5   18..31   #dadada on #1e1e1e bold
+  6   16..19   #999999 on #1e1e1e bold
+  6   19..33   #a88bfa on #1e1e1e bold
+  7   16..20   #999999 on #1e1e1e bold
+  7   20..25   #dadada on #1e1e1e bold
+  9   32..34   #999999 on #1e1e1e bold
+  9   34..38   #dadada on #1e1e1e bold
+  9   38..40   #999999 on #1e1e1e bold
+  9   42..43   #999999 on #1e1e1e italic
+  9   43..49   #dadada on #1e1e1e italic
+  9   49..50   #999999 on #1e1e1e italic
+  9   52..54   #999999 on #1e1e1e
+  9   54..60   #dadada on #1e1e1e strike
+  9   60..62   #999999 on #1e1e1e
+  9   64..65   #999999 on #262626
+  9   65..76   #cccccc on #262626
+  9   76..77   #999999 on #262626
+  9   79..81   #999999 on #4a401f
+  9   81..90   #dadada on #4a401f
+  9   90..92   #999999 on #4a401f
+  9   94..98   #999999 on #1e1e1e italic
+ 10   16..25   #999999 on #1e1e1e italic
+ 10   32..33   #999999 on #1e1e1e
+ 10   33..41   #a88bfa on #1e1e1e underline
+ 10   41..63   #999999 on #1e1e1e
+ 10   70..82   #999999 on #1e1e1e
+ 10   82..90   #a88bfa on #1e1e1e underline
+ 10   90..92   #999999 on #1e1e1e
+ 13   16..17   #999999 on #1e1e1e
+ 14   20..21   #999999 on #1e1e1e
+ 15   16..22   #999999 on #1e1e1e
+ 16   24..25   #999999 on #1e1e1e
+ 17   16..18   #999999 on #1e1e1e
+ 18   16..21   #999999 on #1e1e1e
+ 19   16..21   #999999 on #1e1e1e
+ 19   21..31   #999999 on #1e1e1e strike
+ 21   16..59   #999999 on #1e1e1e
+ 23   16..19   #999999 on #1e1e1e
+ 25   16..23   #999999 on #262626
+ 25   23..104  #cccccc on #262626
+ 26   16..18   #c678dd on #262626
+ 26   18..19   #dcdfe4 on #262626
+ 26   19..23   #61afef on #262626
+ 26   23..27   #dcdfe4 on #262626
+ 26   27..104  #cccccc on #262626
+ 27   16..29   #dcdfe4 on #262626
+ 27   29..33   #98c379 on #262626
+ 27   33..36   #dcdfe4 on #262626
+ 27   36..46   #5c6370 on #262626
+ 27   46..104  #cccccc on #262626
+ 28   16..17   #dcdfe4 on #262626
+ 28   17..104  #cccccc on #262626
+ 29   16..19   #999999 on #262626
+ 29   19..104  #cccccc on #262626
+ 37    0..120  #303030 on #1e1e1e
+ 38    0..1    #999999 on #1e1e1e
+ 38    1..20   #dadada on #1e1e1e bold
+ 38   20..120  #999999 on #1e1e1e

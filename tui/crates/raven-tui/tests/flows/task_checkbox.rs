@@ -8,7 +8,7 @@ use crate::support::Harness;
 #[test]
 fn ctrl_l_creates_a_checkbox_that_toggles_on_click() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     harness.type_text("buy milk");
     harness.ctrl('l');
 
@@ -56,7 +56,7 @@ fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
     assert_eq!(harness.text(), "- [ ] one\n- [ ] two\n    - [x] three\ntail");
 
     // Reading view: nothing can be typed, but a box can still be ticked (as on the desktop).
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
     harness.type_text("ignored");
     let (x, y) = harness.cell_of("☐ one");
@@ -64,7 +64,7 @@ fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
     assert_eq!(harness.text(), "- [x] one\n- [ ] two\n    - [x] three\ntail");
 
     // Source mode has brackets, not boxes.
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     harness.alt('e');
     assert_eq!(harness.count("☐") + harness.count("☑"), 0);
     assert!(harness.screen().contains("- [x] one"));
@@ -73,7 +73,7 @@ fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
 #[test]
 fn the_shortcut_on_several_lines_adds_boxes_then_checks_them_all() {
     let mut harness = Harness::new(100, 30);
-    harness.type_text("+");
+    harness.new_note();
     // (Enter continues the list, so the third line's `- ` is already there.)
     harness.type_text("one\n- two\n[ ] three");
     harness.ctrl('a');

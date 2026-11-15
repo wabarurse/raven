@@ -14,7 +14,7 @@ use crate::support::Harness;
 #[test]
 fn created_graph_names_persist_when_the_app_relaunches() {
     let mut harness = Harness::with_notes(120, 40, &[("one", "[[two]]"), ("two", "[[one]]")]);
-    harness.alt('3');
+    harness.show_graph();
     assert_eq!(harness.app.focus, GRAPH);
     // "graph settings", then "new graph".
     harness.key(KeyCode::Char('s'));
@@ -33,7 +33,7 @@ fn created_graph_names_persist_when_the_app_relaunches() {
     assert_eq!(harness.app.graph.views[0].name, "saved-graph-m3x7k");
 
     let mut harness = harness.relaunch();
-    harness.alt('3');
+    harness.show_graph();
     harness.key(KeyCode::Char('s'));
     assert_eq!(harness.app.graph.views.len(), 1);
     assert_eq!(harness.app.graph.views[0].name, "saved-graph-m3x7k");
@@ -75,7 +75,7 @@ fn link_to(harness: &mut Harness, from: &str, to: &str) {
 
 /// Opens the graph and says which names it painted.
 fn open_graph(harness: &mut Harness) -> Vec<String> {
-    harness.alt('3');
+    harness.show_graph();
     harness.graph_labels()
 }
 
@@ -85,7 +85,7 @@ fn the_graph_paints_names_only_for_linked_nodes_and_hides_them_after_unlinking()
     let mut harness = Harness::with_notes(120, 40, &[(isolated, isolated), (name, name), (source, source)]);
 
     // Nothing is linked: no canvas, the invitation instead.
-    harness.alt('3');
+    harness.show_graph();
     assert!(harness.graph_nodes().is_empty());
     assert!(harness.screen().contains(NO_LINKS));
     assert!(harness.screen().contains("0 items · 0 links"));

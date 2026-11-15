@@ -1,6 +1,6 @@
-//! Commands of settings and of sync. `settings.edit` is `:settings` until V3's command row
-//! names it: the runtime leaves the alternate screen, runs the editor on settings.toml, comes
-//! back and reloads (`crate::settings::reload`).
+//! Commands of settings and of sync, behind `:settings` and `:sync` (`commands::ex`): the
+//! runtime leaves the alternate screen, runs the editor on settings.toml, comes back and
+//! reloads (`crate::settings::reload`).
 
 use super::CommandSpec;
 use crate::app::App;

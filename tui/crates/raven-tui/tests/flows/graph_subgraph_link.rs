@@ -1,10 +1,11 @@
-//! `desktop/e2e/graph-subgraph-link.spec.ts` (WAB-251): right-click a note's node on the graph
-//! for "copy link" — the link to that note's local graph on the web (`/share/graph/{id}`).
+//! `desktop/e2e/graph-subgraph-link.spec.ts` (WAB-251): a note's node on the graph, lit by the
+//! pointer or the keyboard, and `y` for "copy link" — the link to that note's local graph on
+//! the web (`/share/graph/{id}`). (The right-click menu went with the menus, v2 V3.)
 //! The page exists only for a published note, so a private one gets an explanation instead of
 //! a dead link. A node is named only once it has more than one link, so each note that is
 //! right-clicked has two.
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, MouseEventKind};
 use raven_core::share_links::{LINK_COPIED, SUBGRAPH_NOT_PUBLIC};
 use raven_testkit::FakeApi;
 use raven_tui::shell::toast::ToastKind;
@@ -34,10 +35,10 @@ fn launch(api: &FakeApi) -> (Harness, String) {
 }
 
 #[test]
-fn right_click_a_graph_node_to_copy_the_link_to_its_subgraph_page() {
+fn y_on_a_lit_graph_node_copies_the_link_to_its_subgraph_page() {
     let api = FakeApi::start();
     let (mut harness, shared_id) = launch(&api);
-    harness.alt('3');
+    harness.show_graph();
     assert!(!harness.app.graph.settling);
     let labels = harness.graph_labels();
     assert!(
@@ -45,22 +46,20 @@ fn right_click_a_graph_node_to_copy_the_link_to_its_subgraph_page() {
         "{labels:?}"
     );
 
-    // A public note: the menu offers "copy link", and it copies the subgraph address.
+    // A public note under the pointer: `y` copies the subgraph address.
     let (column, row) = harness.graph_cell("Shared hub");
-    harness.right_click(column, row);
-    assert_eq!(harness.menu(), ["copy link"]);
-    harness.choose("copy link");
+    harness.mouse(MouseEventKind::Moved, column, row);
+    harness.key(KeyCode::Char('y'));
     let link = format!("{}/share/graph/{shared_id}", api.url());
     assert_eq!(harness.copied, std::slice::from_ref(&link));
     let toast = harness.app.shell.toasts.last().expect("a toast");
     assert_eq!((toast.kind, toast.text.as_str()), (ToastKind::Success, LINK_COPIED));
     assert!(harness.screen().contains("link copied"));
 
-    // A private note: the menu appears, but choosing it explains instead of copying.
+    // A private note: `y` explains instead of copying.
     let (column, row) = harness.graph_cell("Hidden hub");
-    harness.right_click(column, row);
-    assert_eq!(harness.menu(), ["copy link"]);
-    harness.choose("copy link");
+    harness.mouse(MouseEventKind::Moved, column, row);
+    harness.key(KeyCode::Char('y'));
     let toast = harness.app.shell.toasts.last().expect("a toast");
     assert_eq!((toast.kind, toast.text.as_str()), (ToastKind::Error, SUBGRAPH_NOT_PUBLIC));
     assert!(toast.text.contains("private") && toast.text.contains("make it public"));
@@ -69,7 +68,7 @@ fn right_click_a_graph_node_to_copy_the_link_to_its_subgraph_page() {
 }
 
 #[test]
-fn y_copies_the_focused_nodes_link_and_only_a_note_has_a_menu() {
+fn y_copies_the_focused_nodes_link_and_only_a_notes() {
     let api = FakeApi::start();
     let mut harness = Harness::with_notes(
         120,
@@ -84,7 +83,7 @@ fn y_copies_the_focused_nodes_link_and_only_a_note_has_a_menu() {
         .unwrap();
     harness.reload();
     let shared_id = harness.app.notes.iter().find(|note| note.title == "Shared hub").unwrap().id.clone();
-    harness.alt('3');
+    harness.show_graph();
 
     // The keyboard: Tab puts the focus on the most linked node, `y` copies its link.
     harness.key(KeyCode::Tab);
@@ -92,15 +91,7 @@ fn y_copies_the_focused_nodes_link_and_only_a_note_has_a_menu() {
     harness.key(KeyCode::Char('y'));
     assert_eq!(harness.copied, [format!("{}/share/graph/{shared_id}", api.url())]);
     assert_eq!(harness.last_toast().as_deref(), Some(LINK_COPIED));
-    // `m` is the menu from the keyboard.
-    harness.key(KeyCode::Char('m'));
-    assert_eq!(harness.menu(), ["copy link"]);
-    harness.key(KeyCode::Esc);
-
-    // A target that does not exist yet is no note: no menu, and `y` copies nothing.
-    let (column, row) = harness.graph_cell("Nowhere");
-    harness.right_click(column, row);
-    assert!(harness.app.shell.popup.is_none(), "an unresolved target has no menu");
+    // A target that does not exist yet is no note: `y` copies nothing.
     harness.app.graph.focused = Some("missing:Nowhere".to_owned());
     harness.key(KeyCode::Char('y'));
     assert_eq!(harness.copied.len(), 1);

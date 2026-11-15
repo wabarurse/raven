@@ -24,16 +24,7 @@ fn a_selection_across_wide_characters() {
         harness.chord(KeyCode::Up, KeyModifiers::SHIFT);
     });
 }
-
-#[test]
-fn the_note_alone_when_the_explorer_is_hidden() {
-    snapshot_at_both_sizes("note_explorer_hidden", NOTES, |harness| {
-        harness.open("standup");
-        harness.ctrl('\\');
-    });
-}
-
 #[test]
 fn a_new_note() {
-    snapshot_at_both_sizes("note_new", NOTES, |harness| harness.ctrl('n'));
+    snapshot_at_both_sizes("note_new", NOTES, |harness| harness.new_note());
 }

@@ -1,8 +1,8 @@
-//! Phase 9: the handwritten list with a note open (a page in half-blocks, a page without a
-//! preview), the link picker over it, and settings with Google connected. The server's answers
+//! Phase 9 on the v2 pages: the hnote viewer page (a page in half-blocks, a page without a
+//! preview) and the list page showing hnotes. The server's answers
 //! are handed to the app as the remote thread would, so no port number is on screen.
 
-use raven_net::remote::{Hnote, HnotePage, Link};
+use raven_net::remote::{Hnote, HnotePage};
 use raven_store::BlobDir;
 use raven_tui::Event;
 use raven_tui::remote_worker::RemoteEvent;
@@ -50,7 +50,7 @@ fn whiteboard(harness: &mut Harness) {
         hnote("hn-c", Some("Sketches"), false),
     ];
     harness.event(Event::Remote(RemoteEvent::Hnotes(Ok(list))));
-    harness.alt('2');
+    harness.key(crossterm::event::KeyCode::Tab);
     let commands = raven_tui::hnotes::open(&mut harness.app, "hn-a");
     harness.run(commands);
     let url = "http://127.0.0.1:9/api/hnotes/hn-a/pages/p1/blobs/preview?v=1";
@@ -69,26 +69,19 @@ fn a_handwritten_note_with_its_pages() {
 }
 
 #[test]
-fn the_link_picker() {
-    snapshot_at_both_sizes("hnotes_link_picker", &[("Linked note", ""), ("Groceries", "")], |harness| {
-        whiteboard(harness);
-        let note =
-            harness.app.notes.iter().find(|note| note.title == "Linked note").expect("seeded").id.clone();
-        harness.key(crossterm::event::KeyCode::Char('l'));
-        let link = Link {
-            id: "l1".to_owned(),
-            entity_a_type: "hnote".to_owned(),
-            entity_a_id: "hn-a".to_owned(),
-            entity_b_type: "note".to_owned(),
-            entity_b_id: note,
-            created_at: String::new(),
-        };
-        let answer = Ok(vec![link]);
-        harness.event(Event::Remote(RemoteEvent::LinksFor {
-            kind: "hnote".into(),
-            id: "hn-a".into(),
-            answer,
-        }));
-        harness.draw();
+fn the_list_of_hnotes() {
+    snapshot_at_both_sizes("list_hnotes", &[("A note", "")], |harness| {
+        let list = vec![
+            hnote("hn-a", Some("Whiteboard"), true),
+            hnote("hn-b", None, false),
+            hnote("hn-c", Some("Sketches"), false),
+        ];
+        harness.event(Event::Remote(RemoteEvent::Hnotes(Ok(list))));
+        harness.key(crossterm::event::KeyCode::Tab);
+        // Whiteboard's pages are known: its row says how many.
+        let url = "http://127.0.0.1:9/p1";
+        let pages = vec![page("p1", 0, Some(url)), page("p2", 1, None)];
+        harness.event(Event::Remote(RemoteEvent::Pages { id: "hn-a".to_owned(), answer: Ok(pages) }));
+        harness.key(crossterm::event::KeyCode::Char('j'));
     });
 }

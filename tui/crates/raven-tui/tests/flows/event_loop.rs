@@ -59,7 +59,7 @@ fn the_terminal_can_be_any_size() {
 #[test]
 fn a_signal_saves_and_then_leaves() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("unsaved");
     let commands = harness.app.update(Event::Terminate, 5);
     // The text is saved, then where the note was left (W10, phase 5), and leaving comes last.
@@ -77,13 +77,9 @@ fn a_signal_saves_and_then_leaves() {
 fn update_does_no_io() {
     // The app is given no store, clipboard or terminal: everything it wants done comes back as
     // a command, and it gets on with nothing but the events it is handed.
-    let mut app = raven_tui::App::new(
-        raven_tui::theme::Theme::truecolor(),
-        raven_tui::screens::explorer::Sort::default(),
-        (80, 24),
-    );
+    let mut app = raven_tui::App::new(raven_tui::theme::Theme::truecolor(), (80, 24));
     assert_eq!(app.init(), [Command::Store(StoreRequest::Load)]);
-    let commands = app.update(Event::Key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL)), 1);
+    let commands = app.update(Event::Key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)), 1);
     assert_eq!(commands, [Command::Store(StoreRequest::Create)]);
     assert!(app.note.is_none(), "the note opens when the store says it exists");
 }

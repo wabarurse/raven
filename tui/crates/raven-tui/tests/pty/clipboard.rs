@@ -6,6 +6,7 @@
 use base64::Engine as _;
 use raven_testkit::TempData;
 
+use crate::Keys as _;
 use crate::{keys, start_and_write};
 
 const CTRL_C: &str = "\x03";
@@ -36,6 +37,6 @@ fn ctrl_v_over_osc_52_pastes_what_this_run_copied() {
     // The terminal's own paste still arrives as a bracketed paste.
     session.send(&keys::paste(" pasted"));
     session.wait_for_text("copy mecopy me pasted");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

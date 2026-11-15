@@ -5,6 +5,7 @@ use raven_core::ident::APP_NAME;
 use raven_testkit::TempData;
 use raven_testkit::pty::Modes;
 
+use crate::Keys as _;
 use crate::{BIN, keys, start};
 
 #[test]
@@ -19,14 +20,14 @@ fn it_takes_the_terminal_over_and_gives_it_back() {
     let data = TempData::new();
     let mut session = start(&data, 120, 40);
     let screen = session.wait_for_text("no notes yet");
-    assert!(screen.contains("notes") && screen.contains("no file is open"), "{screen}");
+    assert!(screen.starts_with(" raven   [notes]  hnotes") && screen.contains("NORMAL"), "{screen}");
     assert_eq!(
         session.modes(),
         Modes { alternate_screen: true, mouse_capture: true, bracketed_paste: true, cursor_hidden: true },
         "nothing is focused that has a cursor, so it is hidden"
     );
 
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     assert_eq!(session.modes(), Modes::RESTORED);
     assert_eq!(session.screen().trim(), "", "the main screen is left as it was found");
@@ -43,9 +44,9 @@ fn nothing_is_written_while_idle() {
     assert_eq!(session.raw().len(), written, "an idle app draws no frames");
 
     // Still alive and listening.
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -82,11 +83,11 @@ fn a_second_app_on_the_same_data_dir_is_refused() {
     assert!(said.contains("already running on"), "{said}");
     assert_eq!(second.modes(), Modes::RESTORED, "the terminal was never taken");
 
-    first.send(keys::CTRL_Q);
+    first.quit();
     assert_eq!(first.wait_exit(), 0);
     let mut third = start(&data, 100, 30);
     third.wait_for_text("no notes yet");
-    third.send(keys::CTRL_Q);
+    third.quit();
     assert_eq!(third.wait_exit(), 0);
 }
 
@@ -100,10 +101,10 @@ fn the_terminal_title_follows_the_active_note_and_is_given_back() {
     session.wait_for_text("no notes yet");
     session.wait_for("the app's title", |_| has(&session.raw(), "\x1b]2;raven\x07"));
     assert!(has(&session.raw(), "\x1b[22;0t"), "the terminal's own title is kept first");
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.wait_for("the note's title", |_| has(&session.raw(), "\x1b]2;new note (1) — raven\x07"));
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     let raw = session.raw();
     let popped = raw.windows(7).rposition(|window| window == b"\x1b[23;0t").expect("the title is given back");

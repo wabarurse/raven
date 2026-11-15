@@ -1,14 +1,13 @@
-//! A handwritten note in the main pane (H2) — `HnotePane.svelte` and `PagePreview.svelte`:
-//! the title row with "link…", the page previews in position order (one canvas for an
-//! infinite note), and the status row ("2 pages", "3 handwritten notes"). With no handwritten
-//! tab open the handwritten view shows "select a handwritten note".
+//! The hnote viewer page (H2, v2 V3) — `HnotePane.svelte` and `PagePreview.svelte`: the title
+//! row, the page previews in position order (one canvas for an infinite note), and the status
+//! row ("2 pages"). View only: the link picker (H3) went with the v2 redesign. V6 replaces this
+//! page with the attachment viewer's hnote column.
 //!
 //! A preview is a picture of phase 8's: real pixels on kitty, iTerm2 and sixel terminals, half
 //! blocks elsewhere (shrunk keeping the ink, `attach/ink.rs`, so writing stays visible, if
 //! coarse), a card when images are off. Enter or `p` previews the page full-screen in the
 //! attachment viewer (zoom and pan, phase 8), `o` opens a .png copy of it in the system's
-//! image viewer, `r` fetches it again ("retry page N"), `l` is "link…"; the note menu (Alt-M,
-//! ⋯) has the same.
+//! image viewer, `r` fetches it again ("retry page N"), `q` / `Esc` go back to the list.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
@@ -19,33 +18,22 @@ use raven_core::attachments::Kind;
 use raven_net::remote::HnotePage;
 use unicode_width::UnicodeWidthStr;
 
-use super::{PREVIEW_SOURCE, Preview, Section, preview_stem};
+use super::{PREVIEW_SOURCE, Preview, preview_stem};
 use crate::app::App;
 use crate::attach::embed::draw_picture;
 use crate::attach::worker::{FilesRequest, Info, PictureKey, ZOOM_ONE};
 use crate::event::Command;
 use crate::keymap::Context;
-use crate::screens::{EXPLORER, HNOTE, HNOTE_SEARCH, ScreenSpec, fit, no_mouse, no_text};
-use crate::shell::View;
+use crate::screens::{HNOTE, ScreenSpec, fit, no_text};
 
 pub const SCREEN: ScreenSpec =
     ScreenSpec { id: HNOTE, context: Some(Context::Hnote), render, mouse, text: no_text };
-/// The list's search field: drawn by the list, a screen of its own for the keyboard.
-pub const SEARCH: ScreenSpec = ScreenSpec {
-    id: HNOTE_SEARCH,
-    context: Some(Context::HnoteSearch),
-    render: |_, _, _| {},
-    mouse: no_mouse,
-    text: super::list::type_text,
-};
-
 pub const SELECT: &str = "select a handwritten note";
 pub const SELECT_HINT: &str = "handwritten notes are written on your ipad and shown here.";
 pub const NO_DRAWING: &str = "no drawing yet";
 pub const NO_DRAWING_HINT: &str = "open this note on your ipad to add a drawing.";
 pub const LOADING_PAGES: &str = "loading pages…";
 pub const PAGES_FAILED: &str = "could not load pages.";
-pub const LINK: &str = "link...";
 pub const INFINITE: &str = "infinite canvas";
 /// The status row's hint where a page has a picture.
 pub const PREVIEW_HINT: &str = "p preview · o open externally";
@@ -58,7 +46,6 @@ const SCROLL_ROWS: u16 = 2;
 /// Something a press can land on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hit {
-    Link,
     TryAgain,
     Retry(String),
 }
@@ -83,16 +70,9 @@ enum Shown {
     Picture { src: std::sync::Arc<str>, cols: u16 },
 }
 
-/// The handwritten pane is what the main pane shows: a handwritten tab is active, or the
-/// handwritten view has no tab of its own to show.
+/// The hnote page is the page on top.
 pub fn is_drawn(app: &App) -> bool {
     app.layout().content == HNOTE
-}
-
-/// Whether the main pane shows the handwritten pane (the layout asks).
-pub fn wanted(app: &App) -> bool {
-    super::shown_id(app).is_some()
-        || (app.shell.view == View::Hnotes && app.note.is_none() && !crate::graph::is_shown(app))
 }
 
 fn page_label(app: &App, id: &str, page: &HnotePage) -> String {
@@ -197,17 +177,16 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     };
     let focused = app.focus == HNOTE;
     let mut hits: Vec<(Rect, Hit)> = Vec::new();
-    // The title row: the note's name, and "link…" at the right.
+    // The title row: the way back, then the note's name.
     let title = super::title(app, &id);
-    let link = format!(" {LINK} ");
-    let link_x = area.right().saturating_sub(link.width() as u16 + 1);
     {
         let buffer = frame.buffer_mut();
-        let room = usize::from(link_x.saturating_sub(area.x + 2));
-        buffer.set_stringn(area.x + 1, area.y, fit(&title, room), room, base.add_modifier(Modifier::BOLD));
-        buffer.set_string(link_x, area.y, &link, base.fg(theme.accent).bg(theme.hover));
+        let back = crate::screens::rows::BACK;
+        buffer.set_string(area.x + 1, area.y, back, base.fg(theme.accent));
+        let x = area.x + 3 + back.width() as u16;
+        let room = usize::from(area.right().saturating_sub(x + 1));
+        buffer.set_stringn(x, area.y, fit(&title, room), room, base.add_modifier(Modifier::BOLD));
     }
-    hits.push((Rect { x: link_x, y: area.y, width: link.width() as u16, height: 1 }, Hit::Link));
 
     let body = body_area(area);
     let status = Rect { y: area.bottom() - 1, height: 1, ..area };
@@ -230,7 +209,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 usize::from(body.width - 2),
                 base.fg(theme.danger),
             );
-            let again = format!("[ {} ]", crate::screens::explorer::TRY_AGAIN);
+            let again = format!("[ {} ]", "try again");
             buffer.set_string(body.x + 1, body.y + 3, &again, base.bg(theme.hover));
             hits.push((
                 Rect { x: body.x + 1, y: body.y + 3, width: again.width() as u16, height: 1 },
@@ -415,14 +394,6 @@ pub fn end(app: &mut App) -> Vec<Command> {
     scroll(app, i32::from(i16::MAX))
 }
 
-/// "link…": the link picker on this handwritten note.
-pub fn link(app: &mut App) -> Vec<Command> {
-    match super::shown_id(app) {
-        Some(id) => crate::links::open(app, "hnote", &id),
-        None => Vec::new(),
-    }
-}
-
 /// `r`: the page at the top is fetched again, whatever became of it.
 pub fn retry(app: &mut App) -> Vec<Command> {
     let (Some(id), Some(block)) = (super::shown_id(app), focused_block(app)) else { return Vec::new() };
@@ -447,18 +418,6 @@ pub fn open_externally(app: &mut App) -> Vec<Command> {
     }
 }
 
-/// Esc: the keyboard goes back to the list.
-pub fn leave(app: &mut App) -> Vec<Command> {
-    if app.layout().explorer.is_some() {
-        if app.shell.view == View::Hnotes && app.hnotes.section == Section::Search {
-            app.set_focus(HNOTE_SEARCH);
-        } else {
-            app.set_focus(EXPLORER);
-        }
-    }
-    Vec::new()
-}
-
 fn mouse(app: &mut App, event: MouseEvent, _area: Rect) -> Vec<Command> {
     let at = Position::new(event.column, event.row);
     match event.kind {
@@ -468,11 +427,14 @@ fn mouse(app: &mut App, event: MouseEvent, _area: Rect) -> Vec<Command> {
             if super::shown_id(app).is_some() {
                 app.set_focus(HNOTE);
             }
+            // `‹ notes` on the title row goes back.
+            if event.row == app.layout().note.y && event.column <= 8 {
+                return crate::shell::back(app);
+            }
             let hit = app.hnotes.pane.as_ref().and_then(|pane| {
                 pane.hits.iter().find(|(rect, _)| rect.contains(at)).map(|(_, hit)| hit.clone())
             });
             match hit {
-                Some(Hit::Link) => link(app),
                 Some(Hit::TryAgain) => match app.hnotes.pane.as_mut() {
                     Some(pane) => {
                         pane.next_refresh = Some(0);

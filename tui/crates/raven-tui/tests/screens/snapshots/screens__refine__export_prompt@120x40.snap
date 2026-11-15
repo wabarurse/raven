@@ -2,22 +2,20 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
-                         ⇅  +  ← →  reading list × │ +                                                                ⋯
-▎≡  notes  bookmarks  trash
-    ▾ today           3 notes     reading list
- ✎   standup
-   ▎ reading list                 # reading list
- ◈   groceries                    ──────────────────────────────────────────────────────────────────────────────────
+ ‹ notes  reading list                                                                       saved locally · retry sync
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
- ⚙                                A long line that has to wrap somewhere before the right edge of the pane, because
-                                  a note is prose and prose does not stop at eighty columns; it goes on, clause
-                                  after clause, until the sentence is done.
+                reading list
 
-                                                                                                               rust
-                                  fn main() {}
+                # reading list
+                ────────────────────────────────────────────────────────────────────────────────────────
 
+                A long line that has to wrap somewhere before the right edge of the pane, because a
+                note is prose and prose does not stop at eighty columns; it goes on, clause after
+                clause, until the sentence is done.
 
-
+                                                                                                   rust
+                fn main() {}
 
 
 
@@ -39,138 +37,38 @@ expression: harness.snapshot()
 
 
 
-    raven ⚙
-    ! saved locally · retry    export pdf to: ~/reading list.pdf                               enter save · esc cancel
-      sync                                                       0 backlinks   live preview   47 words   244 characters
+
+ export pdf to: ~/reading list.pdf                                                             enter save · esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ INSERT  ln 1, col 1                                             0 backlinks  live preview  47 words  Esc back  Alt-x :
+
 --
-cursor: column 64, row 38
+cursor: column 34, row 36
 --
-  0    0..3    #999999 on #262626
-  0    3..25   #dadada on #262626
-  0   25..26   #999999 on #262626
-  0   26..28   #dadada on #262626
-  0   28..29   #a88bfa on #262626 bold
-  0   29..30   #dadada on #262626
-  0   30..31   #999999 on #262626
-  0   31..32   #999999 on #262626 dim
-  0   32..33   #999999 on #262626
-  0   33..34   #999999 on #262626 dim
-  0   34..35   #999999 on #262626
-  0   35..49   #dadada on #1e1e1e bold
-  0   49..50   #999999 on #1e1e1e
-  0   50..51   #dadada on #1e1e1e bold
-  0   51..52   #303030 on #262626
-  0   52..53   #999999 on #262626
-  0   53..54   #a88bfa on #262626 bold
-  0   54..118  #999999 on #262626
-  0  118..119  #dadada on #262626
-  0  119..120  #999999 on #262626
-  1    0..1    #a88bfa on #262626
-  1    1..2    #dadada on #262626 bold
-  1    2..3    #999999 on #262626
-  1    3..4    #dadada on #262626
-  1    4..9    #dadada on #262626 bold underline
-  1    9..11   #dadada on #262626
-  1   11..20   #999999 on #262626
-  1   20..22   #dadada on #262626
-  1   22..27   #999999 on #262626
-  1   27..30   #dadada on #262626
-  2    0..6    #999999 on #262626
-  2    6..11   #999999 on #262626 bold
-  2   11..30   #999999 on #262626
-  2   34..116  #dadada on #1e1e1e bold
-  3    0..3    #999999 on #262626
-  3    3..30   #dadada on #262626
-  4    0..3    #999999 on #262626
-  4    3..4    #a88bfa on #333333
-  4    4..5    #dadada on #333333
-  4    5..17   #dadada on #333333 bold
-  4   17..30   #dadada on #333333
-  4   34..36   #999999 on #1e1e1e bold
-  4   36..48   #dadada on #1e1e1e bold
-  5    0..3    #999999 on #262626
-  5    3..30   #dadada on #262626
-  5   34..116  #303030 on #1e1e1e
-  6    0..3    #999999 on #262626
-  6    3..30   #dadada on #262626
-  7    0..3    #999999 on #262626
-  7    3..30   #dadada on #262626
-  8    0..3    #999999 on #262626
-  8    3..30   #dadada on #262626
-  9    0..3    #999999 on #262626
-  9    3..30   #dadada on #262626
- 10    0..3    #999999 on #262626
- 10    3..30   #dadada on #262626
- 11    0..3    #999999 on #262626
- 11    3..30   #dadada on #262626
- 11   34..111  #cccccc on #262626
- 11  111..115  #999999 on #262626
- 11  115..116  #cccccc on #262626
- 12    0..3    #999999 on #262626
- 12    3..30   #dadada on #262626
- 12   34..36   #c678dd on #262626
- 12   36..37   #dcdfe4 on #262626
- 12   37..41   #61afef on #262626
- 12   41..46   #dcdfe4 on #262626
- 12   46..116  #cccccc on #262626
- 13    0..3    #999999 on #262626
- 13    3..30   #dadada on #262626
- 13   34..116  #cccccc on #262626
- 14    0..3    #999999 on #262626
- 14    3..30   #dadada on #262626
- 15    0..3    #999999 on #262626
- 15    3..30   #dadada on #262626
- 16    0..3    #999999 on #262626
- 16    3..30   #dadada on #262626
- 17    0..3    #999999 on #262626
- 17    3..30   #dadada on #262626
- 18    0..3    #999999 on #262626
- 18    3..30   #dadada on #262626
- 19    0..3    #999999 on #262626
- 19    3..30   #dadada on #262626
- 20    0..3    #999999 on #262626
- 20    3..30   #dadada on #262626
- 21    0..3    #999999 on #262626
- 21    3..30   #dadada on #262626
- 22    0..3    #999999 on #262626
- 22    3..30   #dadada on #262626
- 23    0..3    #999999 on #262626
- 23    3..30   #dadada on #262626
- 24    0..3    #999999 on #262626
- 24    3..30   #dadada on #262626
- 25    0..3    #999999 on #262626
- 25    3..30   #dadada on #262626
- 26    0..3    #999999 on #262626
- 26    3..30   #dadada on #262626
- 27    0..3    #999999 on #262626
- 27    3..30   #dadada on #262626
- 28    0..3    #999999 on #262626
- 28    3..30   #dadada on #262626
- 29    0..3    #999999 on #262626
- 29    3..30   #dadada on #262626
- 30    0..3    #999999 on #262626
- 30    3..30   #dadada on #262626
- 31    0..3    #999999 on #262626
- 31    3..30   #dadada on #262626
- 32    0..3    #999999 on #262626
- 32    3..30   #dadada on #262626
- 33    0..3    #999999 on #262626
- 33    3..30   #dadada on #262626
- 34    0..3    #999999 on #262626
- 34    3..30   #dadada on #262626
- 35    0..3    #999999 on #262626
- 35    3..30   #dadada on #262626
- 36    0..3    #999999 on #262626
- 36    3..30   #dadada on #262626
- 37    0..4    #999999 on #262626
- 37    4..9    #999999 on #262626 bold
- 37    9..30   #999999 on #262626
- 38    0..30   #999999 on #262626
- 38   30..31   #dadada on #262626
- 38   31..46   #999999 on #262626
- 38   46..64   #dadada on #473f60
- 38   64..95   #dadada on #262626
- 38   95..118  #999999 on #262626
- 38  118..120  #dadada on #262626
- 39    0..30   #999999 on #262626
- 39   30..120  #999999 on #1e1e1e
+  0    1..8    #a88bfa on #1e1e1e
+  0   10..22   #dadada on #1e1e1e bold
+  0   93..119  #dc2626 on #1e1e1e
+  1    0..120  #303030 on #1e1e1e
+  3   16..104  #dadada on #1e1e1e bold
+  5   16..18   #999999 on #1e1e1e bold
+  5   18..30   #dadada on #1e1e1e bold
+  6   16..104  #303030 on #1e1e1e
+ 12   16..99   #cccccc on #262626
+ 12   99..103  #999999 on #262626
+ 12  103..104  #cccccc on #262626
+ 13   16..18   #c678dd on #262626
+ 13   18..19   #dcdfe4 on #262626
+ 13   19..23   #61afef on #262626
+ 13   23..28   #dcdfe4 on #262626
+ 13   28..104  #cccccc on #262626
+ 14   16..104  #cccccc on #262626
+ 36    0..1    #dadada on #262626
+ 36    1..16   #999999 on #262626
+ 36   16..34   #dadada on #473f60
+ 36   34..95   #dadada on #262626
+ 36   95..118  #999999 on #262626
+ 36  118..120  #dadada on #262626
+ 37    0..120  #303030 on #1e1e1e
+ 38    0..1    #999999 on #1e1e1e
+ 38    1..20   #dadada on #1e1e1e bold
+ 38   20..120  #999999 on #1e1e1e

@@ -32,7 +32,7 @@ fn pasting_one_url_per_app_writes_a_labelled_link_and_renders_the_apps_tag() {
     });
     let mut harness = Harness::new(120, 40);
     harness.connect(&Env::pinned(&api));
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("wab231");
     harness.key(KeyCode::Enter);
 
@@ -116,7 +116,7 @@ fn pasting_one_url_per_app_writes_a_labelled_link_and_renders_the_apps_tag() {
 #[test]
 fn an_address_pasted_into_code_or_a_link_being_written_stays_an_address() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     let url = APPS[3].2;
     harness.type_text("[the PR](");
     harness.paste(url);

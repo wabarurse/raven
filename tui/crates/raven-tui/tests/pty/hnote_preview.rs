@@ -1,7 +1,7 @@
 //! A handwritten page with real strokes, on the real binary in an Apple Terminal-like pty (no
 //! graphics protocol: half-blocks, truecolour): the writing is visible in the pane, `p`
 //! previews the page full-screen, `o` writes a temp .png and hands it to the system viewer
-//! (here a recording script, never `open` / `xdg-open`), and the note menu (Alt-M) has both.
+//! (here a recording script, never `open` / `xdg-open`), and `q` goes back to the list.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, the screens are written there as text and HTML.
 
@@ -12,10 +12,9 @@ use raven_testkit::pty::Session;
 use raven_testkit::{FakeApi, TempData};
 use serde_json::json;
 
+use crate::Keys as _;
 use crate::{keys, start_with};
 
-const ALT_2: &str = "\x1b2";
-const ALT_M: &str = "\x1bm";
 const TOKEN: &str = "pty-preview-token";
 const PREVIEW: &str = "/api/hnotes/hn-a/pages/p1/blobs/preview";
 
@@ -82,11 +81,13 @@ fn a_written_page_shows_its_strokes_previews_full_screen_and_opens_externally() 
     let mut session = start_with(&data, 120, 40, &env);
     session.wait_for_text("no notes yet");
 
-    session.send(ALT_2);
+    // Tab: the hnotes; a click selects Whiteboard's row, a second opens its pages.
+    session.send("\t");
     let screen = session.wait_for_text("Whiteboard");
     let (row, line) =
         screen.lines().enumerate().find(|(_, line)| line.contains("Whiteboard")).expect("the row");
     let column = line[..line.find("Whiteboard").expect("on the row")].chars().count() as u16;
+    session.send(&keys::click(column, row as u16));
     session.send(&keys::click(column, row as u16));
     session.wait_for("the page", |screen| screen.contains("1 page") && screen.contains('▀'));
     // Give the picture its frame, then look at it.
@@ -120,14 +121,9 @@ fn a_written_page_shows_its_strokes_previews_full_screen_and_opens_externally() 
     assert!(opened.extension().is_some_and(|ext| ext == "png"), "{opened:?}");
     assert_eq!(std::fs::read(&opened).ok(), Some(written_page_png(1224, 1584)), "the copy is the page");
 
-    // Alt-M: the handwritten tab's menu.
-    session.send(ALT_M);
-    let screen = session.wait_for_text("open page externally");
-    assert!(screen.contains("preview page"), "{screen}");
-    keep("03-menu", "Alt-M on a handwritten tab: preview page, open page externally", &session);
-    session.send(keys::ESC);
-    // A legacy terminal reads Esc then Ctrl-Q sent together as Alt-Ctrl-Q: wait between.
-    session.wait_for("the menu closed", |screen| !screen.contains("open page externally"));
-    session.send(keys::CTRL_Q);
+    // `q`: back to the list, still on the hnotes.
+    session.send("q");
+    session.wait_for("the list", |screen| screen.starts_with(" raven   notes  [hnotes]"));
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

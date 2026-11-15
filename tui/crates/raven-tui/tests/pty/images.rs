@@ -16,6 +16,7 @@ use raven_store::{BlobDir, NoteWrite, State, Store};
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
 
+use crate::Keys as _;
 use crate::{keys, start_with};
 
 const TITLE: &str = "pictures";
@@ -72,7 +73,7 @@ fn keep(name: &str, raw: &[u8]) {
 }
 
 fn quit(mut session: Session) {
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 

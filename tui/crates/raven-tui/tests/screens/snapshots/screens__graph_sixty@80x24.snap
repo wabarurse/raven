@@ -2,235 +2,168 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
-                      ⇅  +  ← →  graph × │ +
- ≡  notes bookmarks trash   graph view       ⌖ recenter  ↗ browser  ≡ settings
-    ▾ today       60 notes
- ✎   island garden 4                              •
-     forest forest 4               •            ⣀⡠●    ⢠•
-▎◈   market station 4              ●     ●⠤⠔⠒⠒●⠉  ⡇    ●        ⡠•
-     bridge harbour 4             bridge garden 1 ●⡠⠴⠊⠉⠘⡄     ● library market 3
- ⚙   station garden 4              •⢪ meadow orchard 3  ⠈⢆•⣰••
-     orchard forest 4            ●⢖⠒⠒●⢄  ● •  ●⣷⠁ ⡇  ⣀⣀⣠⠤⢬●⡷⣉•
-     meadow station 4             ⠈●⣎  ⠑⢄⠸⡀⠈⣑●⠟●⠳⣲● harbour river
-     harbour harbour 4            ⣠⠊ ⠉•⣒⣤●⣧⠞•⠁⡇⢸ ●⡀   ⡰⠁      ●⠑●
-     mountain garden 4          ⣀● garden harbour 1 •⣊• forest station 1
-     library forest 4         •⠉ ⢸ ⠉⢑⡢●⠝⠒⠊⠉●⠉⠙⢍⣿⠋•⠿●⡣⢤•       ●  ⠱⡀
-     garden station 4             ●⠊⠁      ●⠤⠤⢤●⡪⠤⣀⣈•  ⠉⠑⠒●⣀⠔⠊  ⢀⠔●
-     river harbour 4                         •⢃⠏•⡀  ⢹⠉⠒⠒⠤●⣔⣉⣑⣢⣤● island market
-     island river 3                           • ⢱⠑⡄ ⢨●         ⠈⠣•
-     forest market 3                            ⠈● bridge river
-     market orchard 3                              ● library station 1
-     bridge mountain 3                              •⠑•
-     station river 3
-     orchard market 3                   ● island garden 4
-     meadow orchard 3                      ● forest forest 4
-     harbour mountain 3     61 items · 77 links
-    raven ⚙
+ graph view                                  ⌖ recenter  ↗ browser  ≡ settings
+
+                                    ⢠•
+                      •          ⢀⣀⡠●    ⢠•
+     harbour library 2 ●   ●⡤⠒⠒⠊●⡁  ⢸   ⣀●       ⢀•
+                       •⡀ ⡠⠃⡇    ⡇  ●⠤⠒⠋ ⠈⢆ •• ⡠● library market 3
+          bridge mountain 3 ●    ●⢠⠔⢹     ⠈⠦⣇⣮⣊•
+    market mountain ●⠹⡉⢉●⠢⡀ ⢣ •⣀⢰⠝●⣀●⣀⠤⠤⠤⠒⠒⡖●⢷•
+      forest bridge 2 ●⠮⠤⣀⡈⠢⡸⣀⣠⣴●⠉⡏⢢●    ⡠⠊   ⠙● garden station 4
+                     ⡔⠁  •⠜⠛●⢷⡥•⡈⡆⡇⡜⢱ ⢀•⠊      ⢸ ● forest station 1
+                  •⠔●⡖⠢⢄⣀⢀⣤⣊⠤●⠬⠦⡬⢯⣷⠷⢤●⣾⡓•      ⢸  ⠱⡀
+    library forest 4 ●⡤⠒⠊●   ⠘⡄ ⢈⣺●⡖•⠈⣧••⠢⠤⣀● ⢠●  ⢀● library bridge 2
+           harbour mountain 3 ●⠉⡡⢺⢷ orchard orchard
+                               • •⠸•⡄  ●   ●⠉⠉⠉⠉● island market
+                                   ● bridge river •
+                                    ⠈⠚● library station 1
+                                      ⡇⠉•
+                                      •
+                           ● island garden 4
+                             ● forest forest 4
+ 61 items · 77 links
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL                              hjkl pan  Tab node  ⏎ open  q back  ? help
+
 --
 cursor: hidden
 --
-  0    0..3    #999999 on #262626
-  0    3..22   #dadada on #262626
-  0   22..23   #999999 on #262626
-  0   23..25   #dadada on #262626
-  0   25..26   #a88bfa on #262626 bold
-  0   26..27   #dadada on #262626
-  0   27..28   #999999 on #262626
-  0   28..29   #999999 on #262626 dim
-  0   29..30   #999999 on #262626
-  0   30..31   #999999 on #262626 dim
-  0   31..32   #999999 on #262626
-  0   32..39   #dadada on #1e1e1e bold
-  0   39..40   #999999 on #1e1e1e
-  0   40..41   #dadada on #1e1e1e bold
-  0   41..42   #303030 on #262626
-  0   42..43   #999999 on #262626
-  0   43..44   #a88bfa on #262626 bold
-  0   44..80   #999999 on #262626
-  1    0..3    #999999 on #262626
-  1    3..4    #dadada on #262626
-  1    4..9    #dadada on #262626 bold underline
-  1    9..10   #dadada on #262626
-  1   10..19   #999999 on #262626
-  1   19..20   #dadada on #262626
-  1   20..25   #999999 on #262626
-  1   25..27   #dadada on #262626
-  1   28..38   #dadada on #1e1e1e bold
-  1   45..55   #999999 on #1e1e1e
-  1   57..66   #999999 on #1e1e1e
-  1   68..78   #999999 on #1e1e1e
-  2    0..6    #999999 on #262626
-  2    6..11   #999999 on #262626 bold
-  2   11..27   #999999 on #262626
-  3    0..3    #999999 on #262626
-  3    3..27   #dadada on #262626
-  3   50..51   #6ea8fe on #1e1e1e
-  4    0..3    #999999 on #262626
-  4    3..27   #dadada on #262626
-  4   35..36   #6ea8fe on #1e1e1e
-  4   48..50   #535353 on #1e1e1e
+  0    1..11   #dadada on #1e1e1e bold
+  0   45..55   #999999 on #1e1e1e
+  0   57..66   #999999 on #1e1e1e
+  0   68..78   #999999 on #1e1e1e
+  2   36..37   #535353 on #1e1e1e
+  2   37..38   #6ea8fe on #1e1e1e
+  3   22..23   #6ea8fe on #1e1e1e
+  3   33..36   #535353 on #1e1e1e
+  3   36..37   #6ea8fe on #1e1e1e
+  3   41..42   #535353 on #1e1e1e
+  3   42..43   #6ea8fe on #1e1e1e
+  4    4..23   #bcbcbc on #1e1e1e
+  4   23..24   #6ea8fe on #1e1e1e
+  4   27..28   #6ea8fe on #1e1e1e
+  4   28..32   #535353 on #1e1e1e
+  4   32..33   #6ea8fe on #1e1e1e
+  4   33..34   #535353 on #1e1e1e
+  4   36..37   #535353 on #1e1e1e
+  4   40..41   #535353 on #1e1e1e
+  4   41..42   #6ea8fe on #1e1e1e
+  4   49..50   #535353 on #1e1e1e
   4   50..51   #6ea8fe on #1e1e1e
-  4   55..56   #535353 on #1e1e1e
-  4   56..57   #6ea8fe on #1e1e1e
-  5    0..1    #a88bfa on #262626
-  5    1..2    #dadada on #262626 bold
-  5    2..3    #999999 on #262626
-  5    3..27   #dadada on #262626
-  5   35..36   #6ea8fe on #1e1e1e
-  5   41..42   #6ea8fe on #1e1e1e
-  5   42..46   #535353 on #1e1e1e
-  5   46..47   #6ea8fe on #1e1e1e
+  5   23..24   #6ea8fe on #1e1e1e
+  5   24..25   #535353 on #1e1e1e
+  5   26..29   #535353 on #1e1e1e
+  5   33..34   #535353 on #1e1e1e
+  5   36..37   #6ea8fe on #1e1e1e
+  5   37..40   #535353 on #1e1e1e
+  5   41..43   #535353 on #1e1e1e
+  5   44..46   #6ea8fe on #1e1e1e
   5   47..48   #535353 on #1e1e1e
-  5   50..51   #535353 on #1e1e1e
-  5   55..56   #6ea8fe on #1e1e1e
-  5   64..65   #535353 on #1e1e1e
-  5   65..66   #6ea8fe on #1e1e1e
-  6    0..3    #999999 on #262626
-  6    3..27   #dadada on #262626
-  6   33..50   #bcbcbc on #1e1e1e
-  6   50..51   #6ea8fe on #1e1e1e
-  6   51..57   #535353 on #1e1e1e
-  6   62..63   #6ea8fe on #1e1e1e
-  6   63..80   #bcbcbc on #1e1e1e
-  7    0..3    #999999 on #262626
-  7    3..27   #dadada on #262626
-  7   35..36   #6ea8fe on #1e1e1e
-  7   36..37   #535353 on #1e1e1e
-  7   37..55   #bcbcbc on #1e1e1e
-  7   56..58   #535353 on #1e1e1e
-  7   58..59   #6ea8fe on #1e1e1e
-  7   59..60   #535353 on #1e1e1e
-  7   60..62   #6ea8fe on #1e1e1e
-  8    0..3    #999999 on #262626
-  8    3..27   #dadada on #262626
-  8   33..34   #6ea8fe on #1e1e1e
-  8   34..37   #535353 on #1e1e1e
-  8   37..38   #6ea8fe on #1e1e1e bold
-  8   38..39   #535353 on #1e1e1e
-  8   41..42   #6ea8fe on #1e1e1e
-  8   43..44   #6ea8fe on #1e1e1e
-  8   46..47   #6ea8fe on #1e1e1e
-  8   47..49   #535353 on #1e1e1e
-  8   50..51   #535353 on #1e1e1e
-  8   53..58   #535353 on #1e1e1e
-  8   58..59   #6ea8fe on #1e1e1e bold
-  8   59..61   #535353 on #1e1e1e
-  8   61..62   #6ea8fe on #1e1e1e
-  9    0..3    #999999 on #262626
-  9    3..27   #dadada on #262626
-  9   34..35   #535353 on #1e1e1e
-  9   35..36   #6ea8fe on #1e1e1e
-  9   36..37   #535353 on #1e1e1e
-  9   39..45   #535353 on #1e1e1e
-  9   45..46   #6ea8fe on #1e1e1e bold
-  9   46..47   #535353 on #1e1e1e
-  9   47..48   #6ea8fe on #1e1e1e
-  9   48..50   #535353 on #1e1e1e
-  9   50..51   #6ea8fe on #1e1e1e
-  9   51..66   #bcbcbc on #1e1e1e
- 10    0..3    #999999 on #262626
- 10    3..27   #dadada on #262626
- 10   34..36   #535353 on #1e1e1e
- 10   37..38   #535353 on #1e1e1e
- 10   38..39   #6ea8fe on #1e1e1e
- 10   39..41   #535353 on #1e1e1e
- 10   41..42   #6ea8fe on #1e1e1e
- 10   42..44   #535353 on #1e1e1e
- 10   44..45   #6ea8fe on #1e1e1e
- 10   45..48   #535353 on #1e1e1e
- 10   49..50   #6ea8fe on #1e1e1e
- 10   50..51   #535353 on #1e1e1e
- 10   54..56   #535353 on #1e1e1e
- 10   62..63   #6ea8fe on #1e1e1e
- 10   63..64   #535353 on #1e1e1e
- 10   64..65   #6ea8fe on #1e1e1e
- 11    0..3    #999999 on #262626
- 11    3..27   #dadada on #262626
- 11   32..33   #535353 on #1e1e1e
- 11   33..34   #6ea8fe on #1e1e1e
- 11   34..52   #bcbcbc on #1e1e1e
- 11   52..53   #6ea8fe on #1e1e1e
- 11   53..54   #535353 on #1e1e1e
- 11   54..55   #6ea8fe on #1e1e1e
- 11   55..73   #bcbcbc on #1e1e1e
- 12    0..3    #999999 on #262626
- 12    3..27   #dadada on #262626
- 12   30..31   #9aa0a6 on #1e1e1e
- 12   31..32   #535353 on #1e1e1e
- 12   33..34   #535353 on #1e1e1e
- 12   35..38   #535353 on #1e1e1e
- 12   38..39   #6ea8fe on #1e1e1e
- 12   39..43   #535353 on #1e1e1e
- 12   43..44   #6ea8fe on #1e1e1e
- 12   44..49   #535353 on #1e1e1e
- 12   49..50   #6ea8fe on #1e1e1e
- 12   50..51   #535353 on #1e1e1e
- 12   51..52   #6ea8fe on #1e1e1e bold
- 12   52..54   #535353 on #1e1e1e
- 12   54..55   #6ea8fe on #1e1e1e
- 12   62..63   #6ea8fe on #1e1e1e
- 12   65..67   #535353 on #1e1e1e
- 13    0..3    #999999 on #262626
- 13    3..27   #dadada on #262626
- 13   34..35   #6ea8fe on #1e1e1e
- 13   35..37   #535353 on #1e1e1e
+  5   48..49   #6ea8fe on #1e1e1e
+  5   49..67   #bcbcbc on #1e1e1e
+  6    9..28   #bcbcbc on #1e1e1e
+  6   28..29   #6ea8fe on #1e1e1e
+  6   33..34   #6ea8fe on #1e1e1e
+  6   34..37   #535353 on #1e1e1e
+  6   42..47   #535353 on #1e1e1e
+  6   47..48   #6ea8fe on #1e1e1e
+  7    3..20   #bcbcbc on #1e1e1e
+  7   20..21   #6ea8fe on #1e1e1e
+  7   21..24   #535353 on #1e1e1e
+  7   24..25   #6ea8fe on #1e1e1e bold
+  7   25..27   #535353 on #1e1e1e
+  7   28..29   #535353 on #1e1e1e
+  7   30..31   #6ea8fe on #1e1e1e
+  7   31..34   #535353 on #1e1e1e
+  7   34..35   #6ea8fe on #1e1e1e
+  7   35..36   #535353 on #1e1e1e
+  7   36..37   #6ea8fe on #1e1e1e
+  7   37..44   #535353 on #1e1e1e
+  7   44..45   #6ea8fe on #1e1e1e bold
+  7   45..46   #535353 on #1e1e1e
+  7   46..47   #6ea8fe on #1e1e1e
+  8    5..22   #bcbcbc on #1e1e1e
+  8   22..23   #6ea8fe on #1e1e1e
+  8   23..32   #535353 on #1e1e1e
+  8   32..33   #6ea8fe on #1e1e1e bold
+  8   33..36   #535353 on #1e1e1e
+  8   36..37   #6ea8fe on #1e1e1e
+  8   41..43   #535353 on #1e1e1e
+  8   46..47   #535353 on #1e1e1e
+  8   47..48   #6ea8fe on #1e1e1e
+  8   48..66   #bcbcbc on #1e1e1e
+  9   21..23   #535353 on #1e1e1e
+  9   25..26   #6ea8fe on #1e1e1e
+  9   26..28   #535353 on #1e1e1e
+  9   28..29   #6ea8fe on #1e1e1e
+  9   29..31   #535353 on #1e1e1e
+  9   31..32   #6ea8fe on #1e1e1e
+  9   32..37   #535353 on #1e1e1e
+  9   38..39   #535353 on #1e1e1e
+  9   39..40   #6ea8fe on #1e1e1e
+  9   40..41   #535353 on #1e1e1e
+  9   47..48   #535353 on #1e1e1e
+  9   49..50   #6ea8fe on #1e1e1e
+  9   50..68   #bcbcbc on #1e1e1e
+ 10   18..19   #9aa0a6 on #1e1e1e
+ 10   19..20   #535353 on #1e1e1e
+ 10   20..21   #6ea8fe on #1e1e1e
+ 10   21..29   #535353 on #1e1e1e
+ 10   29..30   #6ea8fe on #1e1e1e
+ 10   30..37   #535353 on #1e1e1e
+ 10   37..38   #6ea8fe on #1e1e1e bold
+ 10   38..40   #535353 on #1e1e1e
+ 10   40..41   #6ea8fe on #1e1e1e
+ 10   47..48   #535353 on #1e1e1e
+ 10   50..52   #535353 on #1e1e1e
+ 11    3..21   #bcbcbc on #1e1e1e
+ 11   21..22   #6ea8fe on #1e1e1e
+ 11   22..25   #535353 on #1e1e1e
+ 11   25..26   #6ea8fe on #1e1e1e
+ 11   29..31   #535353 on #1e1e1e
+ 11   32..34   #535353 on #1e1e1e
+ 11   34..35   #6ea8fe on #1e1e1e bold
+ 11   35..36   #535353 on #1e1e1e
+ 11   36..37   #6ea8fe on #1e1e1e
+ 11   37..39   #535353 on #1e1e1e
+ 11   39..41   #6ea8fe on #1e1e1e
+ 11   41..44   #535353 on #1e1e1e
+ 11   44..45   #6ea8fe on #1e1e1e
+ 11   46..47   #535353 on #1e1e1e
+ 11   47..48   #6ea8fe on #1e1e1e
+ 11   50..51   #535353 on #1e1e1e
+ 11   51..52   #6ea8fe on #1e1e1e
+ 11   52..70   #bcbcbc on #1e1e1e
+ 12   10..30   #bcbcbc on #1e1e1e
+ 12   30..31   #6ea8fe on #1e1e1e
+ 12   31..35   #535353 on #1e1e1e
+ 12   35..52   #bcbcbc on #1e1e1e
+ 13   31..32   #6ea8fe on #1e1e1e
+ 13   33..34   #6ea8fe on #1e1e1e
+ 13   34..35   #535353 on #1e1e1e
+ 13   35..36   #6ea8fe on #1e1e1e
+ 13   36..37   #535353 on #1e1e1e
+ 13   39..40   #6ea8fe on #1e1e1e
  13   43..44   #6ea8fe on #1e1e1e
- 13   44..47   #535353 on #1e1e1e
- 13   47..48   #6ea8fe on #1e1e1e bold
- 13   48..52   #535353 on #1e1e1e
- 13   52..53   #6ea8fe on #1e1e1e
- 13   55..58   #535353 on #1e1e1e
- 13   58..59   #6ea8fe on #1e1e1e
- 13   59..62   #535353 on #1e1e1e
- 13   64..66   #535353 on #1e1e1e
- 13   66..67   #6ea8fe on #1e1e1e
- 14    0..3    #999999 on #262626
- 14    3..27   #dadada on #262626
- 14   45..46   #6ea8fe on #1e1e1e
- 14   46..48   #535353 on #1e1e1e
- 14   48..49   #6ea8fe on #1e1e1e
- 14   49..50   #535353 on #1e1e1e
- 14   52..57   #535353 on #1e1e1e
- 14   57..58   #6ea8fe on #1e1e1e
- 14   58..63   #535353 on #1e1e1e
- 14   63..64   #6ea8fe on #1e1e1e
- 14   64..79   #bcbcbc on #1e1e1e
- 15    0..3    #999999 on #262626
- 15    3..27   #dadada on #262626
- 15   46..47   #6ea8fe on #1e1e1e
- 15   48..51   #535353 on #1e1e1e
- 15   52..53   #535353 on #1e1e1e
- 15   53..54   #6ea8fe on #1e1e1e
- 15   63..65   #535353 on #1e1e1e
- 15   65..66   #6ea8fe on #1e1e1e
- 16    0..3    #999999 on #262626
- 16    3..27   #dadada on #262626
- 16   48..49   #535353 on #1e1e1e
- 16   49..50   #6ea8fe on #1e1e1e
- 16   50..64   #bcbcbc on #1e1e1e
- 17    0..3    #999999 on #262626
- 17    3..27   #dadada on #262626
- 17   51..52   #6ea8fe on #1e1e1e
- 17   52..71   #bcbcbc on #1e1e1e
- 18    0..3    #999999 on #262626
- 18    3..27   #dadada on #262626
- 18   52..53   #6ea8fe on #1e1e1e
- 18   53..54   #535353 on #1e1e1e
- 18   54..55   #6ea8fe on #1e1e1e
- 19    0..3    #999999 on #262626
- 19    3..27   #dadada on #262626
- 20    0..3    #999999 on #262626
- 20    3..27   #dadada on #262626
- 20   40..41   #6ea8fe on #1e1e1e
- 20   41..58   #bcbcbc on #1e1e1e
- 21    0..3    #999999 on #262626
- 21    3..27   #dadada on #262626
- 21   43..44   #6ea8fe on #1e1e1e
- 21   44..61   #bcbcbc on #1e1e1e
- 22    0..3    #999999 on #262626
- 22    3..27   #dadada on #262626
- 22   28..47   #999999 on #1e1e1e
- 23    0..4    #999999 on #262626
- 23    4..9    #999999 on #262626 bold
- 23    9..27   #999999 on #262626
- 23   27..80   #999999 on #1e1e1e
+ 13   44..48   #535353 on #1e1e1e
+ 13   48..49   #6ea8fe on #1e1e1e
+ 13   49..64   #bcbcbc on #1e1e1e
+ 14   35..36   #6ea8fe on #1e1e1e
+ 14   36..50   #bcbcbc on #1e1e1e
+ 14   50..51   #6ea8fe on #1e1e1e
+ 15   36..38   #535353 on #1e1e1e
+ 15   38..39   #6ea8fe on #1e1e1e
+ 15   39..58   #bcbcbc on #1e1e1e
+ 16   38..40   #535353 on #1e1e1e
+ 16   40..41   #6ea8fe on #1e1e1e
+ 17   38..39   #6ea8fe on #1e1e1e
+ 18   27..28   #6ea8fe on #1e1e1e
+ 18   28..45   #bcbcbc on #1e1e1e
+ 19   29..30   #6ea8fe on #1e1e1e
+ 19   30..47   #bcbcbc on #1e1e1e
+ 20    1..20   #999999 on #1e1e1e
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..7    #dadada on #1e1e1e bold
+ 22    7..80   #999999 on #1e1e1e

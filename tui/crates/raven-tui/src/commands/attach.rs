@@ -3,7 +3,7 @@
 
 use super::CommandSpec;
 use crate::attach::viewer::{KEY_ZOOM, close as close_viewer};
-use crate::attach::{self, catalog, dialog, viewer};
+use crate::attach::{self, dialog, viewer};
 
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "note.attach", title: "attach files…", run: attach::attach },
@@ -73,14 +73,4 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "viewer.save", title: "save as…", run: viewer::save },
     CommandSpec { id: "viewer.copy_image", title: "copy image", run: viewer::copy_image },
     CommandSpec { id: "viewer.retry", title: "retry when connected", run: attach::retry },
-    // The catalog at the bottom of the explorer.
-    CommandSpec { id: "catalog.focus", title: "attachments", run: catalog::focus },
-    CommandSpec { id: "catalog.toggle", title: "collapse or expand attachments", run: catalog::toggle },
-    CommandSpec { id: "catalog.leave", title: "back to the notes", run: catalog::leave },
-    CommandSpec { id: "catalog.up", title: "previous attachment", run: |app| catalog::step(app, -1) },
-    CommandSpec { id: "catalog.down", title: "next attachment", run: |app| catalog::step(app, 1) },
-    CommandSpec { id: "catalog.open", title: "open attachment", run: catalog::open },
-    CommandSpec { id: "catalog.actions", title: "actions for the attachment", run: catalog::actions },
-    CommandSpec { id: "catalog.rename", title: "rename attachment", run: catalog::rename },
-    CommandSpec { id: "catalog.save", title: "save original", run: catalog::save },
 ];

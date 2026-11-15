@@ -1,4 +1,4 @@
-//! Commands of the graph tab (phase 7): the canvas and its settings pane.
+//! Commands of the graph page (phase 7, v2 V3): the canvas and its settings pane.
 
 use super::CommandSpec;
 use crate::app::App;
@@ -6,7 +6,8 @@ use crate::event::Command;
 use crate::graph::{self, pane};
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "graph.local", title: "local graph", run: graph::local },
+    CommandSpec { id: "graph.open", title: "the graph", run: graph::open },
+    CommandSpec { id: "graph.escape", title: "leave the node, else back", run: graph::escape },
     CommandSpec { id: "graph.pan_left", title: "pan left", run: |app| pan(app, -1.0, 0.0) },
     CommandSpec { id: "graph.pan_right", title: "pan right", run: |app| pan(app, 1.0, 0.0) },
     CommandSpec { id: "graph.pan_up", title: "pan up", run: |app| pan(app, 0.0, -1.0) },
@@ -31,11 +32,6 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "graph.unfocus", title: "leave the node", run: |app| only(app, graph::unfocus) },
     CommandSpec { id: "graph.open_node", title: "open the node", run: graph::open_focused },
     CommandSpec { id: "graph.copy_link", title: "copy link", run: graph::copy_link },
-    CommandSpec {
-        id: "graph.node_menu",
-        title: "actions for the node",
-        run: |app| only(app, graph::focused_menu),
-    },
     CommandSpec { id: "graph.open_in_browser", title: "open in browser", run: graph::open_in_browser },
     CommandSpec { id: "graph.settings", title: "graph settings", run: |app| only(app, graph::toggle_pane) },
     CommandSpec { id: "graph.search", title: "search graph", run: |app| only(app, graph::search) },

@@ -7,7 +7,6 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use raven_store::BlobDir;
 use raven_tui::Command;
 use raven_tui::attach::worker::FilesRequest;
-use raven_tui::screens::EXPLORER;
 
 use crate::snapshot_at_both_sizes;
 use crate::support::Harness;
@@ -42,7 +41,7 @@ pub(crate) fn with_attachments(harness: &mut Harness) {
         .store
         .create_file_from_bytes(&blobs, "report.pdf", "application/pdf", &pdf())
         .expect("the pdf is cached");
-    harness.ctrl('n');
+    harness.new_note();
     harness.paste(&format!(
         "A picture, then a report.\n\n![quarters.png|160](/api/files/{picture}/content)\n\n\
          ![📄 report.pdf|600x80](/api/files/{report}/content \"open:/api/files/{report}/content\")\n\nafter"
@@ -52,11 +51,9 @@ pub(crate) fn with_attachments(harness: &mut Harness) {
 }
 
 #[test]
-fn a_picture_in_half_blocks_with_the_catalog_open() {
+fn a_picture_in_half_blocks_in_the_editor() {
     snapshot_at_both_sizes("attachments_halfblocks", &[], |harness| {
         with_attachments(harness);
-        harness.app.set_focus(EXPLORER);
-        harness.key(KeyCode::Char('a'));
     });
 }
 
@@ -64,8 +61,7 @@ fn a_picture_in_half_blocks_with_the_catalog_open() {
 fn the_reuse_picker() {
     snapshot_at_both_sizes("attachments_picker", &[], |harness| {
         with_attachments(harness);
-        harness.alt('m');
-        harness.choose("reuse attachment…");
+        harness.ex("reuse");
         harness.type_text("r");
     });
 }

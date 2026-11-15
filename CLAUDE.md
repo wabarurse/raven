@@ -357,8 +357,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   warn once. The environment wins for its run and is never written (`RAVEN_API_URL`,
   `RAVEN_API_TOKEN`, `OPENAI_API_KEY`; `RAVEN_TEST_OPENAI_URL` pins refine to a loopback fake). `raven-tui settings` (edit in `$VISUAL`/`$EDITOR`/`vi`),
   `settings path`, `settings set <key> <value|->` (stdin; comments kept, `toml_edit`), `settings
-  check`; in the app F2 / Alt-4 / the ribbon's gear run `settings.edit` (`:settings` once V3's command
-  row lands): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
+  check`; in the app `:settings` runs `settings.edit` (`:settings check` says what is in use and
+  syncs once): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
   runs the editor, comes back and `settings::reload` applies a changed server / token (sync restarts)
   or images mode. There is no settings screen and no connections (Google connect, the Linear title
   lookup) any more.
@@ -411,8 +411,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (`server.rs`; its constants are checked against `apiUrl.ts`). Token: `RAVEN_API_TOKEN` wins and
   is never written; otherwise `api_token` in settings.toml (`raven-tui/src/settings.rs` applies the
   environment). It is a `Secret` (its `Debug` prints no value and it has no `Display`), sent as a
-  bearer by `ApiClient` on API URLs only and never drawn. F2 opens settings.toml, F5 syncs now; the pill is in the explorer
-  footer and a 401 reads "api token rejected · check settings". HTTPS is rustls (ring provider)
+  bearer by `ApiClient` on API URLs only and never drawn. `:settings` opens settings.toml, `:sync`
+  syncs now; the sync status is at the right of the page header (a click syncs) and a 401 reads "api token rejected · check settings". HTTPS is rustls (ring provider)
   verifying against the operating system's trust store; no OpenSSL.
 - Sync tests never leave this machine: `raven-testkit`'s `FakeApi` models
   `backend/internal/sync/service.go` on a loopback port (`raven-net/tests/sync.rs` is
@@ -448,27 +448,36 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   - **The open note vanishing with unsaved text** becomes a "(conflict copy …)"
     (`StoreRequest::KeepCopy`, `App::set_notes`). A command that deletes the open note must
     close it first, or its text is kept as a copy too.
-- The workspace shell (`raven-tui/src/shell/`, phase 5) is everything around the note: tabs,
-  history and the split pane on `raven_core::workspace` (`shell::open`, `close_tab`, `travel`,
-  `cycle`, `move_tab`, `split_tab`, `set_split`), the ribbon's view, popups, toasts, pane sizes
-  and where each note was left. `App::note` is always the note of the pane that has the keyboard;
-  the other pane's editor waits in `App.shell.other` and `shell::focus_pane` swaps them — so an
-  editor command never needs to know about panes, and `Layout.note` is that pane's area. Open a
-  note with `App::open_note` (it becomes a tab). `app.rs` calls the shell at fixed points only
-  (`layout`, `after_update`, `notes_changed`, `store_event`, `overlay::mouse`); stored state
-  (`twozero.notes.workspace`, `.positions`, `.filesWidth`) is written by `after_update` when it
-  changed. The explorer's rows (`screens/explorer.rs`: sections, sort, date groups, the held
-  order) are rebuilt when a note list arrives, never while drawing.
-- A popup is `shell::Popup` (quick switcher, spotlight, menu, key overlay) with the keyboard on
-  `screens::POPUP` (`Context::Popup`); `shell::open_popup` / `close_popup` keep the focus to go
-  back to. A menu item names a command id (`shell::menu::Item::command`) and is disabled until
-  that id is registered — the note menu already lists `note.attach`, `note.reuse_attachment`,
-  `note.refine`, `note.toggle_public`, `note.open_in_browser`, `note.export_pdf` and
-  `graph.local`: registering the command is all a later phase does to switch its item on. Tell
-  the user something with `shell::toast::{success, error, info}` (4 s; errors 6 s). The key
-  overlay (`?` / F1) is generated from the key map, so a new row shows up in it by itself.
-  A tab that is not a note fills the main pane with `Layout.content` (`screens::GRAPH` for the
-  graph tab; `screens::PLACEHOLDER` until the handwritten viewer brings its screen).
+- **Pages** (v2 V3, `raven-tui/src/shell/`): one page has the screen, on a back stack instead of
+  tabs (`shell::State::stack`, `Page::{List, Editor, Graph, Hnote, Viewer}`; `shell::push` /
+  `back` / `replace_top`). The list is the root; Enter pushes the editor (or an hnote's pages),
+  `M` the graph, an embed the attachment viewer; ⌥Space search's choice replaces the page on top.
+  `App::note` exists only while the editor is on the stack: going back saves it, remembers where
+  it was left (W10) and parks its undo (`shell::park` / `make_open`); a left note whose save is
+  still on its way is kept in `shell.leaving` and becomes a conflict copy if a pull deletes it
+  first (listed, not opened: `shell.quiet_copies`). Every page has the same two bottom rows
+  (`screens/rows.rs`): the **status row** (mode, position, count / `g` being typed, hints that fit)
+  and the **command row** (`:` / `/` while typed, a `y/n` question, else the newest message —
+  `shell::toast::{success, error, info}` are its messages, cleared by the next key — else
+  `App::notice`). `Layout` is `page` / `header` (the editor's `‹ notes` row until V5) / `note` /
+  `status_row` / `command_row`. The editor stays the v1 modeless editor until V5: `Esc` (outside
+  a code block or table cell) goes back, `Alt-x` opens the command row.
+- **The list page** (`screens/list.rs`, `commands/list.rs`, `keymap/list.rs`): notes / hnotes
+  (`Tab`) / `:trash`, newest `updated_at` first, no sort menu or date groups; the row the editor
+  came back from stays put (held order) until the list is opened fresh (`Tab`, `/`, `:trash`).
+  `/` filters as you type (notes through the index thread's `searchNotes`, hnotes and trash on
+  titles); `dd` trashes and `u` restores, `yy` copies `[[title]]`, `q` / `ZZ` quit. Rows are
+  rebuilt when a list arrives (read the selected id first: rows are positions in the source),
+  never while drawing; times are `list::when` (`14:02`, `yesterday`, `mon`, `nov 9`).
+- **Keys**: a row has a `Context` and a `Mode` (`Binding::normal` for vim's normal mode; `Any`
+  for the modeless editor and popups) and, for `gg` / `dd` / `yy` / `zz` / `ZZ`, the key before
+  it (`Binding::after`; `keymap::resolve_in` answers `Pending` for a first key). `App::on_key`
+  reads counts on the list (`App::take_count`). `?` / `:help` show the page's keys from the table
+  (`shell::help::lines(page)`). ⌥Space is two rows: Alt-Space (ESC SP, kitty) and U+00A0 (Apple
+  Terminal with "Use Option as Meta key" off). **`:` commands** are their own registry
+  (`commands/ex.rs`: name, shortest prefix, `run(app, args, bang)`; add a table to `TABLES`):
+  `:q :qa :wq :x :w :sync :settings [check] :trash :help :refine :export :share :unshare :link
+  :open :rename :table :attach :reuse :{n}`.
 - ✦ Refine and "export pdf…" (phase 10). `raven-core::refine` is the port of
   `shared/notesEngine/src/refine.ts` (manager, chunking, tidying, report; `golden/refine.ts`) and
   `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (`golden/exportHtml.ts`, byte for byte;
@@ -550,7 +559,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   from what the files thread has reported — never from a file) and paints those rows;
   `dialog.rs` is the path prompts, rename, the reuse picker and a row's actions (one modal
   screen, `Context::Dialog`); `viewer.rs` the full-screen viewer and PDF text reader;
-  `catalog.rs` the "attachments" section the explorer draws above its footer. The text helpers
+  (the explorer's "attachments" section, `catalog.rs`, went with the explorer in v2 V3). The text helpers
   (`raven_core::attachments`: kinds, `|W` / `|WxH`, file links) are held to the TypeScript by
   `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
   a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
@@ -577,23 +586,21 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   on `lock` / `lock-dev`, taken in `runtime::run` before the terminal) — so a test must not start
   two apps on one temp dir; **no RGB on a 256-colour terminal** (`Theme::fit` runs last in
   `App::view`; draw colours through the theme, `theme.rgb` for any other); the **terminal title**
-  follows the active tab (`App::window_title`, OSC 2, pushed / popped with XTWINOPS 22 / 23);
-  **Ctrl-V over OSC 52** pastes the run's own last copy (`clipboard::Osc52`); the pane without the
-  keyboard keeps its text as a conflict copy too (`App::set_notes`, `orphan_other`). The harness
+  follows the page (`App::window_title`, OSC 2, pushed / popped with XTWINOPS 22 / 23);
+  **Ctrl-V over OSC 52** pastes the run's own last copy (`clipboard::Osc52`). The harness
   can hold saves on their way to the store (`Harness::hold_saves` / `answer_saves`) to reproduce
   races with the store thread. `npm run test:tui:perf` also measures memory at 5 000 notes
   (macOS physical footprint), the whole app's idle CPU and a never-run binary's first launch.
-- Undo and handwritten previews (fix 2026-11-14). **Undo is per note**: a note leaving a pane
+- Undo and handwritten previews (fix 2026-11-14). **Undo is per note**: a note leaving the editor
   parks its history (`shell::park` → `shell.histories`, `Editor::take_history`), and the next
-  editor on the same text adopts it (`make_open`, `Editor::adopt_history`); closing the tab drops
-  it. Redo is **Ctrl-Y** in every terminal — Apple Terminal sends Ctrl-Shift-Z as Ctrl-Z and keeps
+  editor on the same text adopts it (`make_open`, `Editor::adopt_history`) — for the run (V5 adds
+  undo files). Redo is **Ctrl-Y** in every terminal — Apple Terminal sends Ctrl-Shift-Z as Ctrl-Z and keeps
   ⌘ for itself; with the kitty protocol Ctrl-Shift-Z works and Super (⌘) reads as Ctrl
   (`Chord::from_event`). The key overlay marks kitty-only chords with † (explained under
   "terminal keys"). The title field has its own undo (`screens/title.rs`). **Handwritten pages in
   half-blocks** are shrunk by `attach/ink.rs` (a block with ink becomes the ink, else the paper),
   never by ratatui-image's averaging, which washes strokes out; `p` / Enter preview a page
-  full-screen, `o` opens a temp .png copy with the system viewer, Alt-M on a handwritten tab has
-  both. Page fixtures must have strokes (`raven_testkit::pages`), never flat bands.
+  full-screen, `o` opens a temp .png copy with the system viewer. Page fixtures must have strokes (`raven_testkit::pages`), never flat bands.
 
 ## How to write a test here
 - **Unit / integration**: `*.test.ts` next to the code under `desktop/src`, `shared/ui/src`,

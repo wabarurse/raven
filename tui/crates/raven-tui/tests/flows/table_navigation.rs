@@ -251,9 +251,9 @@ fn clicks_and_arrows_work_through_text_tables_and_text() {
             assert!(screen.contains("![pixel|80](") && screen.contains("▣ pixel"), "{screen}");
             harness.app.set_focus(raven_tui::screens::NOTE);
             harness.alt('o');
-            assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+            assert!(raven_tui::shell::viewer_open(&harness.app));
             harness.key(KeyCode::Esc);
-            assert_eq!(harness.app.full_screen, None);
+            assert!(!raven_tui::shell::viewer_open(&harness.app));
         }
         for text in ["after", "before", "last"] {
             click_line(&mut harness, text);

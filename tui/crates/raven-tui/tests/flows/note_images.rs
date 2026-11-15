@@ -16,7 +16,7 @@ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use raven_core::attachments::Kind;
 use raven_tui::attach::worker::{FilesRequest, Info};
 use raven_tui::attach::{IMAGE_COPIED, embed};
-use raven_tui::screens::{ATTACH_VIEWER, NOTE};
+use raven_tui::screens::NOTE;
 
 use super::attachments::fixture;
 use crate::support::Harness;
@@ -69,7 +69,7 @@ fn zoom(harness: &Harness) -> String {
 fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor_and_reopening_and_previews_on_click()
  {
     let mut harness = Harness::new(120, 60);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text(&format!("{TOKEN} intro"));
     let src = data_uri(&green_png());
     harness.paste(&format!("\n\n![cat]({src})\n\nafter"));
@@ -88,7 +88,7 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
     // 2. Clicking the image opens a zoomable preview; the markdown stays hidden.
     let (column, row) = on_the_picture(&mut harness);
     harness.click(column, row);
-    assert_eq!(harness.app.full_screen, Some(ATTACH_VIEWER));
+    assert!(raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Image));
     let screen = harness.screen();
     assert!(screen.contains("400×300 · 100%") && !screen.contains("![cat"), "{screen}");
@@ -100,7 +100,7 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
     assert_eq!(zoom(&harness), "1.3815");
     assert!(harness.screen().contains("138%"), "{}", harness.screen());
     harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.full_screen, None);
+    assert!(!raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.focus, NOTE);
     assert_eq!(picture_width(&mut harness), text_width);
 
@@ -124,7 +124,7 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
     assert_eq!(picture_width(&mut harness), expected / 8);
 
     // 5. Reopening the note (switch away, come back) restores the saved size.
-    harness.ctrl('n');
+    harness.new_note();
     assert_eq!(green_rows(&mut harness), 0, "the new note has no picture");
     harness.open("new note (1)");
     assert_eq!(picture_width(&mut harness), expected / 8);
@@ -144,7 +144,7 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
 #[test]
 fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     let mut harness = Harness::new(120, 60);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text(&format!("{TOKEN} pdf\n\n"));
     harness.paste(&fixture("pdf"));
     let text = harness.text();
@@ -187,7 +187,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
 
     // "open preview": the reader, with the source hidden; Esc closes it.
     harness.alt('o');
-    assert_eq!(harness.app.full_screen, Some(ATTACH_VIEWER));
+    assert!(raven_tui::shell::viewer_open(&harness.app));
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Pdf));
     let screen = harness.screen();
     assert!(screen.contains("attachment.pdf · page 1 of 2") && !screen.contains("![📄"), "{screen}");
@@ -195,7 +195,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
         matches!(harness.app.attach.info.values().next(), Some(Ok(Info::Pdf(pdf))) if pdf.pages.len() == 2)
     );
     harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.full_screen, None);
+    assert!(!raven_tui::shell::viewer_open(&harness.app));
 }
 
 /// "Copy Image copies full image pixels from a {data, cached} note embed and its preview".
@@ -212,7 +212,7 @@ fn copy_image(cached: bool) {
     } else {
         data_uri(&png)
     };
-    harness.ctrl('n');
+    harness.new_note();
     let source = if cached { "cached" } else { "data" };
     harness.paste(&format!("{TOKEN} copy {source}\n\n![green|120]({src})\n\nafter"));
     // `|120`: 15 cells wide.
@@ -224,7 +224,7 @@ fn copy_image(cached: bool) {
         let (column, row) = on_the_picture(&mut harness);
         if preview {
             harness.click(column, row);
-            assert_eq!(harness.app.full_screen, Some(ATTACH_VIEWER));
+            assert!(raven_tui::shell::viewer_open(&harness.app));
         }
         let (column, row) = on_the_picture(&mut harness);
         let had = copied(&harness).len();
@@ -246,7 +246,7 @@ fn copy_image(cached: bool) {
             assert_eq!(copied(&harness).len(), had + 2);
             harness.key(KeyCode::Esc);
         }
-        assert_eq!(harness.app.full_screen, None);
+        assert!(!raven_tui::shell::viewer_open(&harness.app));
     }
     // The key in the note, with the caret on the embed's line.
     harness.key(KeyCode::Up);
@@ -271,7 +271,7 @@ fn copy_image_copies_full_image_pixels_from_a_cached_note_embed_and_its_preview(
 #[test]
 fn the_image_on_the_clipboard_is_pasted_as_an_attachment() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     // Nothing on the clipboard: said, and nothing is made.
     harness.alt('v');
     assert!(harness.flat().contains("there is no image on the clipboard"), "{}", harness.flat());
@@ -290,7 +290,7 @@ fn the_image_on_the_clipboard_is_pasted_as_an_attachment() {
 #[test]
 fn images_switched_off_leave_a_card_with_the_picture_size() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.paste(&format!("intro\n\n![cat]({})\n\nafter", data_uri(&green_png())));
     assert!(green_rows(&mut harness) > 0);
     // "images: …" in the command list: auto → off.

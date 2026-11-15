@@ -6,8 +6,6 @@
 
 mod graph;
 
-use std::sync::atomic::{AtomicI64, Ordering};
-
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -21,7 +19,6 @@ use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
 use raven_tui::graph::worker::{self as graph_worker, GraphRequest};
 use raven_tui::index_worker::{self, IndexRequest};
 use raven_tui::refine_worker::{self, RefineRequest};
-use raven_tui::screens::explorer::Sort;
 use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
 use raven_tui::{App, Command, Event, StoreRequest, SyncRequest, store_worker, sync_worker};
@@ -75,9 +72,19 @@ struct Net {
 }
 
 /// A store clock that moves one second per call, so every write gets its own timestamp.
+/// The store's clock: one second per write from the wall clock's base, counted per test (each
+/// test runs on a thread of its own), so the times the list shows are the same in every run
+/// whatever the other tests do.
 fn store_clock() -> i64 {
-    static NOW: AtomicI64 = AtomicI64::new(1_763_000_000_000);
-    NOW.fetch_add(1000, Ordering::Relaxed)
+    STORE_NOW.with(|now| {
+        let at = now.get();
+        now.set(at + 1000);
+        at
+    })
+}
+
+thread_local! {
+    static STORE_NOW: std::cell::Cell<i64> = const { std::cell::Cell::new(WALL_BASE as i64) };
 }
 
 /// A picture as the clipboard holds it: width, height, RGBA.
@@ -177,6 +184,8 @@ impl Harness {
     /// The app at launch on a data dir that already holds these `(title, text)` notes.
     pub fn with_notes(width: u16, height: u16, notes: &[(&str, &str)]) -> Self {
         let data = TempData::new();
+        // A fresh data dir starts the store's clock again (`relaunch` carries on with it).
+        STORE_NOW.with(|now| now.set(WALL_BASE as i64));
         let mut store = Store::open(&data.db_path()).expect("the store opens");
         store.set_clock(store_clock);
         for (title, text) in notes {
@@ -197,11 +206,10 @@ impl Harness {
     }
 
     fn launch(data: TempData, store: Store, width: u16, height: u16) -> Self {
-        let mut app = App::new(Theme::truecolor(), Sort::default(), (width, height));
-        // What the runtime reads at launch for the shell: tabs, pane sizes, note positions.
+        let mut app = App::new(Theme::truecolor(), (width, height));
+        // What the runtime reads at launch for the shell: where notes were left, view modes.
         if let Ok(saved) = State::load(&data.path().join("state.json")) {
             raven_tui::shell::restore(&mut app, &saved);
-            app.sort = Sort::from_setting(saved.get_str(setting_keys::NOTES_SORT));
             app.modes = raven_tui::screens::note::modes_from_setting(saved.get(setting_keys::NOTES_MODES));
         }
         // The wall clock stands still at the store clock's start, in UTC.
@@ -236,7 +244,6 @@ impl Harness {
                 probe: None,
                 terminal: "test".to_owned(),
                 cache: None,
-                collapsed: saved_str(raven_tui::attach::COLLAPSED_KEY),
                 save_dir: printer.default_dir(),
             },
         );
@@ -678,32 +685,14 @@ impl Harness {
         screen::text(self.terminal.backend().buffer())
     }
 
-    /// The sync pill as the explorer's footer (or the settings pane's) draws it: its label,
-    /// read back whole when it wraps onto rows of its own.
+    /// The sync status as the page header shows it (the list's, the editor's): the label the
+    /// app has, when the screen shows it whole; empty otherwise.
     pub fn pill(&mut self) -> String {
-        // The settings screen covers the ribbon: its list starts at the left edge and ends
-        // where the explorer does.
-        let covered = self.app.full_screen.is_some();
-        let (left, width) = self.app.layout().explorer.map_or((0, self.app.size.0), |pane| {
-            if covered { (0, pane.right()) } else { (pane.x, pane.width) }
-        });
-        let screen = self.screen();
-        let rows: Vec<String> = screen
-            .lines()
-            .map(|line| line.chars().skip(usize::from(left)).take(usize::from(width)).collect())
-            .collect();
-        let Some((at, column)) = rows.iter().enumerate().rev().find_map(|(at, row)| {
-            let column = row.find(['●', '!', '↻'])?;
-            Some((at, column))
-        }) else {
+        if !self.app.sync.enabled {
             return String::new();
-        };
-        let first = rows[at][column..].chars().skip(1).collect::<String>();
-        let mut words: Vec<&str> = first.split_whitespace().collect();
-        for row in &rows[at + 1..] {
-            words.extend(row.split_whitespace());
         }
-        words.join(" ")
+        let label = self.app.sync.label(self.app.now);
+        if self.screen().contains(&label) { label } else { String::new() }
     }
 
     /// The screen with every run of blanks and line breaks as one space, for sentences that wrap.
@@ -729,15 +718,68 @@ impl Harness {
         shown.then(|| self.terminal.backend().cursor_position())
     }
 
-    /// Opens the note titled `title` from the list with the keyboard.
+    /// Back to the list page, as `Esc` / `q` would from each page.
+    pub fn back_to_list(&mut self) {
+        use raven_tui::shell::Page;
+        for _ in 0..8 {
+            if *raven_tui::shell::top(&self.app) == Page::List {
+                break;
+            }
+            self.run_command("page.back");
+        }
+        self.app.shell.popup = None;
+        self.app.set_focus(raven_tui::screens::LIST);
+    }
+
+    /// Opens the note titled `title` from the list with the keyboard (going back to the list
+    /// first, as a user would).
     pub fn open(&mut self, title: &str) {
+        self.back_to_list();
         let row = (0..self.app.list_len())
             .find(|&row| self.app.listed(row).is_some_and(|note| note.title == title))
-            .unwrap_or_else(|| panic!("{title:?} is not in the list"));
-        self.app.set_focus(raven_tui::screens::EXPLORER);
+            .unwrap_or_else(|| panic!("{title:?} is not in the list: {:?}", self.titles()));
         self.key(KeyCode::Home);
         for _ in 0..row {
             self.key(KeyCode::Down);
+        }
+        self.key(KeyCode::Enter);
+    }
+
+    /// `M` on the list: the graph page (from any page: back to the list first).
+    pub fn show_graph(&mut self) {
+        self.back_to_list();
+        self.chord(KeyCode::Char('M'), KeyModifiers::SHIFT);
+    }
+
+    /// The page stack, root first: `list`, `graph`, `hnote`, `viewer`, and the editor as its
+    /// note's title.
+    pub fn pages(&self) -> Vec<String> {
+        use raven_tui::shell::Page;
+        self.app
+            .shell
+            .stack
+            .iter()
+            .map(|page| match page {
+                Page::Editor => {
+                    self.app.note.as_ref().map_or("untitled".to_owned(), |open| open.title.clone())
+                }
+                Page::List => "list".to_owned(),
+                other => other.name().to_owned(),
+            })
+            .collect()
+    }
+
+    /// `A` on the list: a new note, opened in the editor (from any page: back to the list first).
+    pub fn new_note(&mut self) {
+        self.back_to_list();
+        self.chord(KeyCode::Char('A'), KeyModifiers::SHIFT);
+    }
+
+    /// A `:` command typed on the command row (`Alt-x` opens it from the modeless editor).
+    pub fn ex(&mut self, line: &str) {
+        self.run_command("row.command");
+        for c in line.chars() {
+            self.key(KeyCode::Char(c));
         }
         self.key(KeyCode::Enter);
     }
@@ -832,9 +874,9 @@ impl Harness {
         self.region(area).split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
-    /// The explorer's text, for sentences that wrap in it.
+    /// The list page's text, for sentences that wrap in it.
     pub fn explorer_text(&mut self) -> String {
-        let area = self.app.layout().explorer.expect("the explorer is shown");
+        let area = self.app.layout().page;
         self.region_flat(area)
     }
 
@@ -928,94 +970,12 @@ impl Harness {
         out
     }
 
-    // --- phase 5: the workspace shell -----------------------------------------------------------
-
-    /// The titles on the tab strip, left to right.
-    pub fn tabs(&self) -> Vec<String> {
-        let tabs = &self.app.shell.workspace.tabs;
-        tabs.iter().map(|id| raven_tui::shell::tab_title(&self.app, id)).collect()
-    }
-
-    /// The active tab's title.
-    pub fn active_tab(&self) -> Option<String> {
-        let id = self.app.shell.workspace.active.as_deref()?;
-        Some(raven_tui::shell::tab_title(&self.app, id))
-    }
-
-    /// The title of the note in the split pane, when the split is open.
-    pub fn split_note(&self) -> Option<String> {
-        let id = self.app.shell.split.as_deref()?;
-        Some(raven_tui::shell::tab_title(&self.app, id))
-    }
-
-    /// The open menu's items, top to bottom: a `✓ ` before one that is on, section labels and
-    /// separators left out (the desktop specs' `getByRole('menuitem')`).
-    pub fn menu(&self) -> Vec<String> {
-        use raven_tui::shell::{Popup, menu::ItemKind};
-        let Some(Popup::Menu(menu)) = &self.app.shell.popup else { return Vec::new() };
-        menu.items
-            .iter()
-            .filter(|item| item.kind == ItemKind::Action)
-            .map(
-                |item| {
-                    if item.check == Some(true) { format!("✓ {}", item.label) } else { item.label.clone() }
-                },
-            )
-            .collect()
-    }
-
-    /// Walks the open menu down to the item labelled `label` and chooses it with Enter.
-    pub fn choose(&mut self, label: &str) {
-        use raven_tui::shell::Popup;
-        let selected = |app: &App| match &app.shell.popup {
-            Some(Popup::Menu(menu)) => menu.items.get(menu.selected).map(|item| item.label.clone()),
-            _ => None,
-        };
-        for _ in 0..64 {
-            if selected(&self.app).as_deref() == Some(label) {
-                self.key(KeyCode::Enter);
-                return;
-            }
-            self.key(KeyCode::Down);
-        }
-        panic!("the menu has no item {label:?} that can be chosen: {:?}", self.menu());
-    }
-
-    /// The list's date headings with their counts, top to bottom: `today 2 notes`.
-    pub fn groups(&self) -> Vec<String> {
-        use raven_core::date_groups::plural;
-        use raven_tui::screens::explorer::Row;
-        let rows = self.app.explorer.rows.iter();
-        rows.filter_map(|row| match row {
-            Row::Group { label, count, .. } => Some(format!("{label} {}", plural(*count, "note"))),
-            Row::Note(_) => None,
-        })
-        .collect()
-    }
-
-    /// The titles listed under the date heading `label`.
-    pub fn rows_under(&self, label: &str) -> Vec<String> {
-        use raven_tui::screens::explorer::Row;
-        let mut inside = false;
-        let mut titles = Vec::new();
-        for (index, row) in self.app.explorer.rows.iter().enumerate() {
-            match row {
-                Row::Group { label: heading, .. } => inside = heading == label,
-                Row::Note(_) if inside => {
-                    titles.extend(self.app.listed(index).map(|note| note.title.clone()))
-                }
-                Row::Note(_) => {}
-            }
-        }
-        titles
-    }
-
     /// Puts the list's keyboard on the row of the note titled `title`.
     pub fn select_row(&mut self, title: &str) {
         let row = (0..self.app.list_len())
             .find(|&row| self.app.listed(row).is_some_and(|note| note.title == title))
             .unwrap_or_else(|| panic!("{title:?} is not in the list: {:?}", self.titles()));
-        self.app.set_focus(raven_tui::screens::EXPLORER);
+        self.back_to_list();
         self.key(KeyCode::Home);
         for _ in 0..row {
             self.key(KeyCode::Down);

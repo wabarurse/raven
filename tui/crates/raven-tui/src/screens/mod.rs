@@ -1,23 +1,17 @@
-//! The screen registry: the regions of the app shell (S1).
+//! The screen registry: the pages of the shell (v2 V3) and the parts drawn around and over them.
 //!
 //! A screen is a file here with a `SCREEN` entry: how it draws, what the pointer does in it and
 //! which key-map context applies while it has the focus. The shell (`app.rs`) only knows the
-//! registry — a phase that adds a pane, a popup or a tab kind adds a file and lists it in
-//! [`SCREENS`].
+//! registry — a phase that adds a page or a field adds a file and lists it in [`SCREENS`].
 
 pub mod complete;
-pub mod explorer;
 pub mod find_bar;
-pub mod footer;
+pub mod list;
 pub mod note;
-pub mod panes;
 pub mod popup;
-pub mod ribbon;
-pub mod status_bar;
+pub mod rows;
 pub mod strip;
-pub mod tabs;
 pub mod title;
-pub mod toolbar;
 
 use crossterm::event::MouseEvent;
 use ratatui::Frame;
@@ -31,42 +25,33 @@ use crate::keymap::Context;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ScreenId(pub &'static str);
 
-pub const EXPLORER: ScreenId = ScreenId("explorer");
+/// The list page (v2 §1.2).
+pub const LIST: ScreenId = ScreenId("list");
+/// The editor page's note.
 pub const NOTE: ScreenId = ScreenId("note");
+/// The editor page's header row: `‹ notes`, the title, sync.
+pub const PAGE_HEADER: ScreenId = ScreenId("page-header");
 /// The find bar: drawn by the note pane, a screen of its own for the focus and its keys.
 pub const FIND: ScreenId = ScreenId("find");
-pub const STATUS_BAR: ScreenId = ScreenId("status-bar");
-/// The ribbon down the left edge (S2).
-pub const RIBBON: ScreenId = ScreenId("ribbon");
-/// The tab strip above the panes (W1).
-pub const TABS: ScreenId = ScreenId("tabs");
-/// The pane that does not have the keyboard, while the split is open (W5).
-pub const OTHER_PANE: ScreenId = ScreenId("other-pane");
-/// The split pane's header: its note, its options, its close button.
-pub const SPLIT_BAR: ScreenId = ScreenId("split-bar");
-/// The border between the two panes.
-pub const DIVIDER: ScreenId = ScreenId("divider");
-/// What the main pane shows for a tab that is not a note, until its phase brings the screen.
-pub const PLACEHOLDER: ScreenId = ScreenId("placeholder");
-/// Whatever popup is open: the quick switcher, the spotlight, a menu, the key overlay.
+/// The status row at the bottom of every page.
+pub const STATUS_ROW: ScreenId = ScreenId("status-row");
+/// The command row under it: `:` and `/`, messages, questions.
+pub const COMMAND_ROW: ScreenId = ScreenId("command-row");
+/// Whatever popup is open over the page: ⌥Space search, the page's keys.
 pub const POPUP: ScreenId = ScreenId("popup");
 /// The path prompt of "export pdf…": drawn by the note pane, a screen of its own for the focus
 /// and its keys.
 pub const EXPORT_PROMPT: ScreenId = ScreenId("export-prompt");
-/// The graph tab (G17): the canvas, with its header and footer.
+/// The graph page (G17): the canvas, with its header and footer.
 pub const GRAPH: ScreenId = ScreenId("graph");
 /// The graph's settings pane: drawn by the graph screen, a screen of its own for the focus.
 pub const GRAPH_PANE: ScreenId = ScreenId("graph-pane");
-/// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker, a row's actions.
+/// A dialog of attachments (phase 8): a path prompt, rename, the reuse picker.
 pub const ATTACH_DIALOG: ScreenId = ScreenId("attach-dialog");
-/// The attachment viewer: it covers the whole terminal while it is open.
+/// The attachment viewer page: it covers the whole terminal while it is open.
 pub const ATTACH_VIEWER: ScreenId = ScreenId("attach-viewer");
-/// The "attachments" section: drawn by the explorer, a screen of its own for the focus.
-pub const CATALOG: ScreenId = ScreenId("catalog");
-/// A handwritten note in the main pane (phase 9), or "select a handwritten note".
+/// The hnote viewer page: the pages of a handwritten note.
 pub const HNOTE: ScreenId = ScreenId("hnote");
-/// The handwritten list's search field: drawn by the explorer, a screen of its own for the keys.
-pub const HNOTE_SEARCH: ScreenId = ScreenId("hnote-search");
 
 pub struct ScreenSpec {
     pub id: ScreenId,
@@ -80,16 +65,12 @@ pub struct ScreenSpec {
 }
 
 pub const SCREENS: &[ScreenSpec] = &[
-    explorer::SCREEN,
+    list::SCREEN,
     note::SCREEN,
-    status_bar::SCREEN,
+    rows::HEADER,
+    rows::STATUS,
+    rows::COMMAND,
     find_bar::SCREEN,
-    ribbon::SCREEN,
-    tabs::SCREEN,
-    panes::OTHER,
-    panes::BAR,
-    panes::EDGE,
-    panes::STAND_IN,
     popup::SCREEN,
     strip::PROMPT,
     crate::graph::screen::SCREEN,
@@ -97,9 +78,7 @@ pub const SCREENS: &[ScreenSpec] = &[
     title::SCREEN,
     crate::attach::dialog::SCREEN,
     crate::attach::viewer::SCREEN,
-    crate::attach::catalog::SCREEN,
     crate::hnotes::pane::SCREEN,
-    crate::hnotes::pane::SEARCH,
 ];
 
 pub fn find(id: ScreenId) -> &'static ScreenSpec {

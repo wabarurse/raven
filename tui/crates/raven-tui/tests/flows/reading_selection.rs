@@ -12,7 +12,7 @@ fn dragging_across_text_in_reading_view_shows_the_selection() {
     let text = format!("{sentence}\n\nSecond paragraph.");
     let mut harness = Harness::with_notes(120, 40, &[("TZ Read Select", &text)]);
     harness.open("TZ Read Select");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
     assert!(harness.screen().contains("reading"));
     // Not editable: typing changes nothing and there is no caret.
@@ -43,7 +43,7 @@ fn a_selection_made_while_reading_covers_rendered_text_and_copies_its_markdown()
     let text = "# Heading\n\nSome **bold** words and a [link](https://x.y).\n\n- [x] done";
     let mut harness = Harness::with_notes(120, 40, &[("styled", text)]);
     harness.open("styled");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert!(harness.editor_rows().contains(&"Some bold words and a link.".to_owned()));
     let (x, y) = harness.cell_of("bold");
     harness.drag((x, y), (x + 10, y));
@@ -57,7 +57,7 @@ fn a_selection_made_while_reading_covers_rendered_text_and_copies_its_markdown()
     // Ctrl-A selects the note here too, and Ctrl-E returns to live preview with the text intact.
     harness.ctrl('a');
     assert_eq!(harness.selected().as_deref(), Some(text));
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Live);
     assert_eq!(harness.text(), text);
 }

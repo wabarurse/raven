@@ -18,7 +18,7 @@ fn open_title(harness: &Harness) -> String {
 fn reading_view_shows_the_embedded_section_and_source_mode_its_text() {
     let mut harness = Harness::with_notes(120, 40, &[("TZ Reference", REFERENCE), ("TZ Target", TARGET)]);
     harness.open("TZ Reference");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     let screen = harness.screen();
     assert!(screen.contains("reading"), "{screen}");
     assert!(screen.contains("│ TZ Target"), "the block's title:\n{screen}");
@@ -41,7 +41,7 @@ fn reading_view_shows_the_embedded_section_and_source_mode_its_text() {
 fn the_title_opens_the_note_and_a_rename_shows_in_the_embed() {
     let mut harness = Harness::with_notes(120, 40, &[("TZ Reference", REFERENCE), ("TZ Target", TARGET)]);
     harness.open("TZ Reference");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     let (x, y) = harness.cell_of("│ TZ Target");
     harness.click(x + 3, y);
     assert_eq!(open_title(&harness), "TZ Target");

@@ -47,7 +47,7 @@ fn every_markup_in_live_preview_with_the_caret_on_the_paragraph() {
 fn every_markup_in_reading_view() {
     snapshot_at_both_sizes("preview_reading", MARKUP, |harness| {
         harness.open("markup");
-        harness.ctrl('e');
+        harness.run_command("note.toggle_reading");
     });
 }
 
@@ -84,10 +84,9 @@ fn a_selection_across_rendered_lines_shows_their_source() {
 }
 
 #[test]
-fn the_toolbar_and_the_find_bar() {
-    snapshot_at_both_sizes("preview_toolbar_find", MARKUP, |harness| {
+fn the_find_bar() {
+    snapshot_at_both_sizes("preview_find", MARKUP, |harness| {
         harness.open("markup");
-        harness.alt('t');
         harness.ctrl('f');
         harness.type_text("bullet");
         harness.key(KeyCode::Enter);

@@ -8,6 +8,7 @@
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
 
+use crate::Keys as _;
 use crate::{keys, start_and_write, start_with};
 
 const CTRL_Z: &str = "\x1a";
@@ -15,12 +16,12 @@ const CTRL_Y: &str = "\x19";
 /// What Apple Terminal sends for Ctrl-Shift-Z: the same byte as Ctrl-Z.
 const CTRL_SHIFT_Z_LEGACY: &str = "\x1a";
 
-/// The note pane's columns start right of the explorer (27 columns at 100 wide, plus the gap).
-const PANE_X: usize = 28;
+/// The editor page's text column at 100 wide: centred, 6 columns in.
+const PANE_X: usize = 6;
 
-/// The note's first text row (under the title row), trimmed.
+/// The note's first text row (under the page header and the title row), trimmed.
 fn row_text(screen: &str) -> String {
-    let line = screen.lines().nth(4).unwrap_or("");
+    let line = screen.lines().nth(5).unwrap_or("");
     line.chars().skip(PANE_X).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -32,21 +33,13 @@ fn wait_body(session: &Session, want: &str) {
     session.wait_for(&format!("the note to read {want:?}"), |screen| row_text(screen) == want);
 }
 
-/// A click on the tab titled `title` (the first row is the tab strip).
-fn click_tab(session: &mut Session, title: &str) {
-    let screen = session.screen();
-    let strip = screen.lines().next().unwrap_or("");
-    let at = strip.find(title).unwrap_or_else(|| panic!("no tab {title:?}: {strip}"));
-    session.send(&keys::click(strip[..at].chars().count() as u16 + 1, 0));
-}
-
 fn nap(ms: u64) {
     std::thread::sleep(std::time::Duration::from_millis(ms));
 }
 
 #[cfg(unix)]
 #[test]
-fn apple_terminal_bytes_undo_and_redo_across_autosave_and_tabs() {
+fn apple_terminal_bytes_undo_and_redo_across_autosave_and_pages() {
     let data = TempData::new();
     let mut session = start_and_write(&data, "hello", &[]);
     // A pause longer than the undo grouping and the autosave: two steps, saved in between.
@@ -69,25 +62,32 @@ fn apple_terminal_bytes_undo_and_redo_across_autosave_and_tabs() {
     session.send(CTRL_Y);
     wait_body(&session, "hello world");
 
-    // A second note in a new tab, then back: the first note's undo is still there.
-    session.send(keys::CTRL_N);
+    // Back to the list (Esc), a second note (`A`), back, and the first one again (`j`, Enter):
+    // its undo is still there.
+    session.send(keys::ESC);
+    session.wait_for_text("NORMAL");
+    session.send(keys::NEW);
     session.wait_for_text("new note (2)");
     session.send("second");
     wait_body(&session, "second");
     nap(1200);
-    click_tab(&mut session, "new note (1)");
+    session.send(keys::ESC);
+    session.wait_for_text("NORMAL");
+    session.send("j\r");
     wait_body(&session, "hello world");
     session.send(CTRL_Z);
     wait_body(&session, "hello");
-    click_tab(&mut session, "new note (2)");
+    session.send(keys::ESC);
+    session.wait_for_text("NORMAL");
+    session.send("k\r");
     wait_body(&session, "second");
     session.send(CTRL_Z);
     wait_body(&session, "");
     session.send(CTRL_Y);
     wait_body(&session, "second");
-    // The help overlay names the redo that works here.
-    session.send(keys::F1);
-    session.wait_for_text(" keys ");
+    // The editor's keys (`:help` from the command row) name the redo that works here.
+    session.editor_ex("help");
+    session.wait_for_text(" keys · editor ");
     let mut redo_row = false;
     for _ in 0..150 {
         let screen = session.screen();
@@ -103,14 +103,14 @@ fn apple_terminal_bytes_undo_and_redo_across_autosave_and_tabs() {
     assert!(redo_row, "the overlay's redo row reads ctrl-y, ctrl-shift-z†");
     session.send(keys::ESC);
     nap(1200);
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     // What was saved is what was on screen when the app quit: the first note reads "hello".
     let mut session = crate::start(&data, 100, 30);
     session.wait_for_text("new note (1)");
-    session.send(&keys::click(10, 4)); // its row in the list (the newer note is above it)
+    session.send("j\r"); // its row in the list (the newer note is above it)
     wait_body(&session, "hello");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -125,7 +125,7 @@ fn kitty_protocol_bytes_redo_with_ctrl_shift_z_and_command_z_undoes() {
         session.raw().windows(5).any(|bytes| bytes == b"\x1b[>1u"),
         "the kitty keyboard protocol is asked for"
     );
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("abc");
     wait_body(&session, "abc");
@@ -138,6 +138,6 @@ fn kitty_protocol_bytes_redo_with_ctrl_shift_z_and_command_z_undoes() {
     session.send("\x1b[122;10u"); // ⌘⇧Z
     wait_body(&session, "abc");
     assert_eq!(body(&session), "abc");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

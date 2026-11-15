@@ -34,11 +34,13 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Graph, key(Down).shift(), Command("graph.focus_down")),
     Binding::new(Graph, key(Enter), Command("graph.open_node")),
     Binding::new(Graph, Chord::char('y'), Command("graph.copy_link")),
-    Binding::new(Graph, Chord::char('m'), Command("graph.node_menu")),
     Binding::new(Graph, Chord::char('o'), Command("graph.open_in_browser")),
     Binding::new(Graph, Chord::char('s'), Command("graph.settings")),
     Binding::new(Graph, Chord::char('/'), Command("graph.search")),
-    Binding::new(Graph, key(Esc), Command("graph.unfocus")),
+    // Esc lets go of a focused node, then goes back to the list (v2 §1.4); `q` goes back.
+    Binding::new(Graph, key(Esc), Command("graph.escape")),
+    Binding::new(Graph, Chord::char('q'), Command("page.back")),
+    Binding::new(Graph, Chord::char(':'), Command("row.command")),
     Binding::new(Graph, Chord::char('?'), Command("help.open")),
     // The settings pane: letters are text there, so only named keys.
     Binding::new(GraphPane, key(Up), Command("graph.pane_up")),

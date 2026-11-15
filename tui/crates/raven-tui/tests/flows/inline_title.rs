@@ -30,7 +30,7 @@ fn sorted_titles(harness: &Harness) -> Vec<String> {
 #[test]
 fn the_title_is_edited_above_the_text_and_enter_renames_the_note() {
     let mut harness = Harness::new(100, 30);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("body");
     // Alt-R selects the whole title: typing replaces it.
     harness.alt('n');

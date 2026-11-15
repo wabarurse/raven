@@ -1,6 +1,6 @@
 //! The note pane: one note on the editor core, in live preview, source or reading mode (W6,
 //! E1–E3). The core decides what each row holds (`raven_core::editor::layout`); this file turns
-//! faces into colours and paints rows, the formatting toolbar (W8) and the find bar (E11).
+//! faces into colours and paints rows and the find bar (E11).
 //! The title is shown above the text; renaming and tabs come in later phases.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -13,7 +13,7 @@ use raven_core::Note;
 use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, TableMenu, ViewRow};
 use serde_json::Value;
 
-use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
+use super::{NOTE, ScreenSpec, find_bar, fit, strip};
 use crate::app::App;
 use crate::event::{Command, StoreRequest};
 use crate::keymap::Context;
@@ -47,6 +47,9 @@ pub struct Open {
     pub completion: Option<super::complete::Popup>,
     /// The editor has been told how to ask for an embed's rows (`attach::after_update`).
     pub embeds: bool,
+    /// The cell a right click was on (E14): `:table {action}` acts on it (the menu went with
+    /// the page shell, v2 V3).
+    pub table_menu: Option<TableMenu>,
     last_click: Option<(u64, u16, u16, u8)>,
 }
 
@@ -62,6 +65,7 @@ impl Open {
             find_selected: false,
             completion: None,
             embeds: false,
+            table_menu: None,
             last_click: None,
         }
     }
@@ -115,8 +119,6 @@ pub fn modes_to_setting(modes: &std::collections::HashMap<String, Mode>) -> Valu
 /// What else the pane shows besides the title and the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Chrome {
-    /// The formatting toolbar (W8): on when asked for, never while reading.
-    pub toolbar: bool,
     /// The find bar (E11), on the pane's last row.
     pub find: bool,
     /// The refine bar or the export prompt (phase 10), on the last row above the find bar.
@@ -125,16 +127,11 @@ pub struct Chrome {
 
 pub fn chrome(app: &App) -> Chrome {
     let Some(open) = &app.note else { return Chrome::default() };
-    Chrome {
-        toolbar: app.toolbar && open.editor.mode() != Mode::Reading,
-        find: open.editor.find_query().is_some(),
-        strip: strip::wanted(app, open),
-    }
+    Chrome { find: open.editor.find_query().is_some(), strip: strip::wanted(app, open) }
 }
 
 /// Where the parts of the pane go.
 pub struct Areas {
-    pub toolbar: Option<Rect>,
     pub title: Rect,
     pub text: Rect,
     pub find: Option<Rect>,
@@ -149,8 +146,7 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
     } else {
         1.min(area.width / 2)
     };
-    // The toolbar takes the pane's first row and the find bar its last, when there is room.
-    let toolbar = (chrome.toolbar && area.height >= 6).then_some(Rect { height: 1, ..area });
+    // The find bar takes the pane's last row, when there is room.
     let find = (chrome.find && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
     let below = u16::from(find.is_some());
     let strip = (chrome.strip && area.height >= 4 + below).then(|| Rect {
@@ -158,7 +154,7 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
         height: 1,
         ..area
     });
-    let top = u16::from(toolbar.is_some());
+    let top = 0;
     let bottom = below + u16::from(strip.is_some());
     let area = Rect { y: area.y + top, height: area.height - top - bottom, ..area };
     let column = Rect { x: area.x + padding, width: area.width - 2 * padding, ..area };
@@ -166,7 +162,6 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
     let (title_row, text_row) = if area.height >= 8 { (1, 3) } else { (0, 1) };
     let text_row = text_row.min(area.height);
     Areas {
-        toolbar,
         title: Rect {
             y: area.y + title_row.min(area.height.saturating_sub(1)),
             height: 1.min(area.height),
@@ -339,7 +334,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let base = Style::new().fg(theme.text).bg(theme.bg);
     frame.render_widget(Block::new().style(base), area);
     let focused = app.focus == NOTE;
-    let Areas { toolbar: toolbar_row, title, text, find, strip: strip_row } = areas(area, chrome(app));
+    let Areas { title, text, find, strip: strip_row } = areas(area, chrome(app));
     // The lines a running refine is rewriting shimmer (E20).
     let (lit, now) = (app.note.as_ref().and_then(|open| refine::lit_lines(app, open)), app.now);
     let Some(open) = app.note.as_mut() else {
@@ -376,9 +371,6 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
     }
     super::title::render(app, frame, title);
-    if let Some(row) = toolbar_row {
-        toolbar::render(frame, row, &theme);
-    }
     if let Some(row) = find {
         find_bar::render(app, frame, row);
     }
@@ -388,7 +380,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let Areas { toolbar: toolbar_row, title, text, find, strip: strip_row } = areas(area, chrome(app));
+    let Areas { title, text, find, strip: strip_row } = areas(area, chrome(app));
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
@@ -400,9 +392,6 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             super::complete::wheel(app, event.column, event.row, event.kind == MouseEventKind::ScrollDown)
     {
         return commands;
-    }
-    if pressed && on(toolbar_row) {
-        return toolbar::click(app, event.column.saturating_sub(area.x));
     }
     if pressed && on(find) {
         return find_bar::click(app, event.column, find.unwrap_or_default());
@@ -448,12 +437,12 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             Action::Click { x, y, count, extend }
         }
         MouseEventKind::Down(MouseButton::Right) => {
-            // E14: the menu of the cell under the pointer (rows, columns, alignment).
+            // E14: the cell's operations (rows, columns, alignment) as `:table {action}`.
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;
             let Some(menu) = open.editor.table_menu_at(x, y) else { return Vec::new() };
+            open.table_menu = Some(menu);
             app.set_focus(NOTE);
-            crate::shell::menu::open(app, crate::shell::MenuKind::Table(menu), (event.column, event.row));
-            return Vec::new();
+            return crate::shell::row::open_with(app, crate::shell::row::Kind::Command, "table ");
         }
         MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x, y },
         MouseEventKind::ScrollDown => Action::Scroll(WHEEL_ROWS),
@@ -491,8 +480,7 @@ pub fn intercept(app: &mut App, action: &Action) -> Option<Vec<Command>> {
 /// Called by `App` after every event: an editor resolves its links against the current
 /// knowledge index (K1). Nothing happens when it already does.
 pub fn index_changed(app: &mut App) {
-    // Both panes of a split: the shell moves editors between them without telling anyone.
-    for open in [&mut app.note, &mut app.shell.other].into_iter().flatten() {
+    if let Some(open) = &mut app.note {
         open.editor.set_index(app.index.clone(), &open.id);
     }
 }
@@ -501,18 +489,8 @@ pub fn index_changed(app: &mut App) {
 pub fn follow(app: &mut App, follow: Follow) -> Vec<Command> {
     match follow {
         Follow::Note { id, offset } => {
-            // A link followed in the split pane opens its note there, and the main pane keeps
-            // its tab (`heading-links.spec.ts`, last step: the split's `<select>` shows the
-            // target, the main tab stays selected). The main pane's own note opens in the main
-            // pane, as the split never shows it.
-            let in_split = app.shell.in_split && app.shell.workspace.active.as_deref() != Some(id.as_str());
-            let commands = if in_split {
-                let mut commands = crate::shell::set_split(app, Some(id.clone()), None);
-                commands.extend(crate::shell::focus_pane(app, true));
-                commands
-            } else {
-                app.open_note(&id)
-            };
+            // The editor page shows the linked note in place (V5 records the jump).
+            let commands = app.open_note(&id);
             if let Some(open) = app.note.as_mut().filter(|open| open.id == id)
                 && let Some(offset) = offset
             {

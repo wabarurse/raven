@@ -5,6 +5,7 @@
 use raven_store::{Store, schema};
 use raven_testkit::TempData;
 
+use crate::Keys as _;
 use crate::{keys, relaunch_and_read, start, start_and_write};
 
 /// The internet sockets a process holds, one per line; empty when it has none.
@@ -34,11 +35,11 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
     let data = TempData::new();
     let mut session = start_and_write(&data, "written in a real terminal", &[]);
     let screen = session.screen();
-    assert!(screen.contains("live preview   5 words   26 characters"), "{screen}");
+    assert!(screen.contains("live preview  5 words"), "{screen}");
     assert_eq!(sockets_of(session.pid()), "", "the app holds no internet socket");
 
     // Quit straight away, before the autosave pause has passed: quitting saves.
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 
     let screen = relaunch_and_read(&data, "written in a real terminal");
@@ -87,7 +88,7 @@ fn autosave_writes_while_the_app_is_still_running() {
         assert!(std::time::Instant::now() < deadline, "the text was not saved: {notes:?}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -107,6 +108,8 @@ fn mouse_reports_and_bracketed_paste_reach_the_app() {
     let mut session = start(&data, 100, 30);
     let screen = session.wait_for_text("alpha");
     let row = screen.lines().position(|line| line.contains("alpha")).expect("alpha is listed") as u16;
+    // A click selects the row, a second click on it opens it.
+    session.send(&keys::click(4, row));
     session.send(&keys::click(4, row));
     session.wait_for_text("first note");
 
@@ -116,7 +119,7 @@ fn mouse_reports_and_bracketed_paste_reach_the_app() {
     assert!(screen.contains("first note and a pasted line"), "{screen}");
     assert!(!screen.contains("[brackets]]"), "pasted text is not auto-paired: {screen}");
 
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     let store = Store::open(&data.db_path()).expect("the database opens");
     let notes = store.list_notes().expect("the notes can be read");

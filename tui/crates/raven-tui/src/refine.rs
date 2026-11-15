@@ -123,13 +123,12 @@ fn phase_name(state: &RefineState) -> &'static str {
 /// Whether a pane shows this note.
 fn shown(app: &App, id: &str) -> bool {
     let here = |open: &Option<screens::note::Open>| open.as_ref().is_some_and(|open| open.id == id);
-    here(&app.note) || here(&app.shell.other)
+    here(&app.note)
 }
 
 /// The main pane's note: what the desktop calls the selected one.
 fn selected(app: &App) -> Option<&str> {
-    let open = if app.shell.in_split { &app.shell.other } else { &app.note };
-    open.as_ref().map(|open| open.id.as_str())
+    app.note.as_ref().map(|open| open.id.as_str())
 }
 
 /// Runs `f` with the pane showing `id` as `App::note`. The pane without the keyboard has no
@@ -143,13 +142,7 @@ fn in_pane<T>(
     if app.note.as_ref().is_some_and(|open| open.id == id) {
         return Some(f(app));
     }
-    if app.shell.other.as_ref().is_some_and(|open| open.id == id) {
-        std::mem::swap(&mut app.note, &mut app.shell.other);
-        let out = f(app);
-        commands.extend(app.flush_draft());
-        std::mem::swap(&mut app.note, &mut app.shell.other);
-        return Some(out);
-    }
+    let _ = commands;
     None
 }
 
@@ -301,7 +294,7 @@ pub fn on_event(app: &mut App, event: RefineEvent) -> Vec<Command> {
 /// `startRefineServices`: says when a refine finished (or failed) on a note that is not the
 /// one on screen.
 fn track(app: &mut App) {
-    let on_screen = if app.full_screen.is_none() { selected(app).map(str::to_owned) } else { None };
+    let on_screen = if !crate::shell::viewer_open(app) { selected(app).map(str::to_owned) } else { None };
     let mut said = Vec::new();
     let state = &mut app.refine;
     for job in state.manager.jobs() {
@@ -329,13 +322,13 @@ fn track(app: &mut App) {
 
 /// A pane shows a note whose refine is still working: its text shimmers.
 fn shimmering(app: &App) -> bool {
-    if app.full_screen.is_some() {
+    if crate::shell::viewer_open(app) {
         return false;
     }
     let busy = |open: &Option<screens::note::Open>| {
         open.as_ref().is_some_and(|open| is_refine_busy(app.refine.manager.job(&open.id)))
     };
-    busy(&app.note) || busy(&app.shell.other)
+    busy(&app.note)
 }
 
 /// The end of every `App::update` — the desktop's `$effect` over the jobs: a finished refine
