@@ -1,19 +1,19 @@
-//! The graph (plan §6 P7, inventory G2–G17): the graph tab, its canvas and its settings pane.
+//! The graph page, view only (v2 §1.1, §1.4, V7): `M` on the list pushes it, `q` / `Esc` go
+//! back. What it shows comes from `[graph]` in settings.toml (tags, attachments, orphans,
+//! labels); nothing on it edits a node or a link.
 //!
 //! - [`sim`]: the force simulation — d3's forces and `raven_core`'s cohesion over flat arrays.
 //! - [`worker`]: the graph thread. It builds the model (`raven_core::graph::build_graph`) and
 //!   steps the simulation; this thread only draws the positions it was last sent.
 //! - [`canvas`]: braille links, glyph nodes, names; the viewport.
-//! - [`pane`]: the settings pane — search, scope, local graph, filters, groups, display,
-//!   forces, saved views (`GraphPane.svelte`'s options).
-//! - [`screen`]: the screen registry entries, the header and footer, the pointer.
+//! - [`screen`]: the page (header, canvas), its status row text and what the pointer does.
 //!
-//! This file is the state and what changes it: the settings and saved views as the desktop
-//! stores them (`twozero.graph.settings`, `twozero.saved-graphs`), the view, the focus, and
-//! what a node does when it is opened.
+//! This file is the state and what changes it: the settings in force, the `/` filter (it dims
+//! what does not match; the layout stays), the view, the focus, and what Enter on a node does.
+//! v1's settings pane, saved views, colour groups, node drag, "open in browser" and "copy link"
+//! are gone (v2 §6).
 
 pub mod canvas;
-pub mod pane;
 pub mod screen;
 pub mod sim;
 pub mod worker;
@@ -21,59 +21,67 @@ pub mod worker;
 use std::sync::Arc;
 
 use ratatui::layout::Rect;
-use raven_core::graph::{GraphSettings, SavedGraph, Scope, normalize_graph_settings, parse_graph_views};
+use raven_core::graph::{GraphNode, GraphSettings, Scope};
 use raven_core::knowledge::NoteIndex;
-use raven_core::share_links::{self, ToastKind as LinkToast};
-use raven_store::State as Saved;
-use raven_store::state::keys;
-use serde_json::{Value, json};
 
 use self::canvas::{Canvas, DOTS_X, DOTS_Y, Viewport};
 use self::worker::{GraphEvent, GraphRequest, Model};
 use crate::app::App;
-use crate::event::{Command, StoreRequest};
-use crate::screens::{GRAPH, GRAPH_PANE};
+use crate::event::Command;
+use crate::screens::GRAPH;
 use crate::shell::{self, Page, toast};
 
-/// `GraphPane.svelte`'s empty states.
-pub const NO_MATCH: &str = "no notes match these graph filters.";
+/// The empty state: nothing to draw.
 pub const NO_LINKS: &str = "no linked items yet. link items to see them in the graph.";
-/// What a new saved view is called until it is renamed.
-pub const UNTITLED_GRAPH: &str = "untitled graph";
-/// Said when a node's kind has no screen yet (handwritten notes, attachments).
+/// Said when a node's kind has no page (yet).
 pub const CANNOT_OPEN: &str = "this item cannot be opened in this build yet.";
-/// One press of an arrow pans this many columns (twice as many dots as a row is tall).
+/// One press of `h j k l` pans this many columns (twice as many dots as a row is tall);
+/// `H J K L` pan [`FAST`] times as far.
 const PAN_COLUMNS: f32 = 4.0;
 const PAN_ROWS: f32 = 2.0;
+pub const FAST: f32 = 4.0;
 /// One press of `+` or `-`, and one notch of the wheel.
 const ZOOM_KEY: f32 = 1.25;
 const ZOOM_WHEEL: f32 = 1.15;
-/// The settings pane's width, when the tab is wide enough for it beside the canvas.
-const PANE_WIDTH: u16 = 40;
+/// Two clicks on one node this close together (ms) open it.
+pub const DOUBLE_CLICK_MS: u64 = 400;
 
-/// What the pointer is dragging on the canvas.
+/// What the pointer is dragging on the canvas: always the view (there is no node drag).
 #[derive(Clone, Debug, PartialEq)]
-pub enum Drag {
-    /// The background: the view follows. `origin` is the view when the press landed.
-    Pan { from: (u16, u16), origin: Viewport },
-    /// A node (G8). `moved` once the pointer has left the cell it was pressed on.
-    Node { node: usize, from: (u16, u16), moved: bool },
+pub struct Drag {
+    /// Where the press landed, and the view then.
+    pub from: (u16, u16),
+    pub origin: Viewport,
+    /// The node the press landed on: a release on the same cell is a click on it.
+    pub node: Option<usize>,
+}
+
+/// What the header counts, by kind, as the last model had them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub notes: usize,
+    pub hnotes: usize,
+    pub files: usize,
+    pub tags: usize,
+    pub links: usize,
 }
 
 pub struct State {
-    /// The settings in force (`twozero.graph.settings`).
+    /// What the graph is built from: `[graph]` of settings.toml, everything else at the desktop's
+    /// defaults (scope "everything", no local graph, no groups).
     pub settings: GraphSettings,
-    stored_settings: Option<GraphSettings>,
-    /// The saved views (`twozero.saved-graphs`).
-    pub views: Vec<SavedGraph>,
-    stored_views: Vec<SavedGraph>,
-    /// The saved view being edited: changes to the settings are kept in it too.
-    pub active_view: Option<String>,
+    /// `[graph] labels = 2`: every node is named, not only the hubs.
+    pub all_labels: bool,
+    /// `/`: what the nodes are matched against; the rest is dimmed.
+    pub filter: String,
+    /// Per node of the model, whether it matches [`State::filter`]; empty when there is none.
+    pub matches: Vec<bool>,
+    pub counts: Counts,
     /// The model the graph thread last built, and where its nodes are.
     pub model: Arc<Model>,
     pub xs: Arc<[f32]>,
     pub ys: Arc<[f32]>,
-    /// A model has arrived since the tab was first shown (so "no linked items" is true).
+    /// A model has arrived since the page was first shown (so "no linked items" is true).
     pub built: bool,
     /// The layout is still moving: frames are arriving.
     pub settling: bool,
@@ -83,11 +91,11 @@ pub struct State {
     sent: Option<Arc<NoteIndex>>,
     /// The settings changed since the last load.
     dirty: bool,
-    /// The next load reheats the layout and the view fits again (recentre, a saved view).
+    /// The next load reheats the layout and the view fits again (`0`).
     reset: bool,
-    /// The graph thread is stepping for this tab (it is paused while the tab is hidden).
+    /// The graph thread is stepping for this page (it is paused while the page is hidden).
     live: bool,
-    /// The graph tab is the active tab.
+    /// The graph page is on top.
     shown: bool,
     pub view: Viewport,
     /// The view fits the layout when the next frame arrives.
@@ -95,25 +103,25 @@ pub struct State {
     /// The view has not been moved by hand since it last fitted: it follows the layout while
     /// that moves, and the canvas when that changes size.
     pub(crate) follow: bool,
-    /// The node the keyboard is on (Tab, Shift-arrows), by id so it survives a rebuild.
+    /// The node the keyboard is on (Tab, `n`, a click), by id so it survives a rebuild.
     pub focused: Option<String>,
     /// The node under the pointer.
     pub hovered: Option<String>,
     pub drag: Option<Drag>,
+    /// The last click on a node and when, for a double click.
+    pub last_click: Option<(usize, u64)>,
     pub canvas: Canvas,
-    pub pane: pane::State,
-    /// Counts the saved views made in this run, for their ids.
-    made: u64,
 }
 
 impl Default for State {
     fn default() -> Self {
+        let (settings, all_labels) = settings_of(&raven_store::settings::Settings::default().graph);
         Self {
-            settings: GraphSettings::default(),
-            stored_settings: None,
-            views: Vec::new(),
-            stored_views: Vec::new(),
-            active_view: None,
+            settings,
+            all_labels,
+            filter: String::new(),
+            matches: Vec::new(),
+            counts: Counts::default(),
             model: Arc::default(),
             xs: Arc::from([]),
             ys: Arc::from([]),
@@ -131,9 +139,8 @@ impl Default for State {
             focused: None,
             hovered: None,
             drag: None,
+            last_click: None,
             canvas: Canvas::default(),
-            pane: pane::State::default(),
-            made: 0,
         }
     }
 }
@@ -145,29 +152,54 @@ impl State {
         self.model.position(id)
     }
 
+    /// The node the keyboard is on.
+    pub fn focused_node(&self) -> Option<usize> {
+        self.model.position(self.focused.as_deref()?)
+    }
+
     /// The loads sent so far.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// `local graph` or `graph view`, as the desktop's breadcrumb says.
-    pub fn title(&self) -> &'static str {
-        if self.settings.focus.is_empty() { "graph view" } else { "local graph" }
+    /// How many nodes match the filter (all of them when there is none).
+    pub fn matching(&self) -> usize {
+        if self.matches.is_empty() {
+            self.model.graph.nodes.len()
+        } else {
+            self.matches.iter().filter(|matched| **matched).count()
+        }
     }
 }
 
-// --- launch and storage ------------------------------------------------------------------------
+// --- settings ----------------------------------------------------------------------------------
 
-/// Takes what `state.json` holds for the graph.
-pub fn restore(app: &mut App, settings: &Saved) {
-    let stored = settings.get(keys::GRAPH_SETTINGS);
-    app.graph.settings = normalize_graph_settings(stored.unwrap_or(&Value::Null));
-    // What is stored may be older or hand-edited; it is written again only when it changes.
-    app.graph.stored_settings = stored.map(|_| app.graph.settings.clone());
-    let raw = settings.get(keys::SAVED_GRAPHS).map(Value::to_string);
-    app.graph.views = parse_graph_views(raw.as_deref());
-    app.graph.stored_views = app.graph.views.clone();
+/// `[graph]` as the graph builder's settings, and whether every node is named.
+pub fn settings_of(graph: &raven_store::settings::Graph) -> (GraphSettings, bool) {
+    let settings = GraphSettings {
+        scope: Scope::All,
+        tags: graph.tags,
+        attachments: graph.attachments,
+        orphans: graph.orphans,
+        labels: if graph.labels == 0 { 0.0 } else { 1.0 },
+        ..GraphSettings::default()
+    };
+    (settings, graph.labels >= 2)
 }
+
+/// `[graph]` from settings.toml, at launch and whenever the file is read again: a change
+/// rebuilds the graph (the layout keeps the places of the nodes it already had).
+pub fn configure(app: &mut App, graph: &raven_store::settings::Graph) {
+    let (settings, all_labels) = settings_of(graph);
+    let state = &mut app.graph;
+    if state.settings != settings {
+        state.settings = settings;
+        state.dirty = true;
+    }
+    state.all_labels = all_labels;
+}
+
+// --- the page ----------------------------------------------------------------------------------
 
 /// The graph page is on top.
 pub fn is_shown(app: &App) -> bool {
@@ -188,9 +220,8 @@ pub fn escape(app: &mut App) -> Vec<Command> {
     shell::back(app)
 }
 
-/// The end of every `App::update`: the graph thread hears what changed while the tab is
-/// shown and is paused while it is not, the keyboard follows the tab, and changed settings and
-/// saved views are written. Anything added goes before a `Quit`.
+/// The end of every `App::update`: the graph thread hears what changed while the page is
+/// shown and is paused while it is not. Anything added goes before a `Quit`.
 pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
     let mut extra = Vec::new();
     let shown = is_shown(app) && !app.quitting;
@@ -229,19 +260,6 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
     } else if std::mem::take(&mut app.graph.live) {
         extra.push(Command::Graph(GraphRequest::Pause));
     }
-    let state = &mut app.graph;
-    if state.stored_settings.as_ref() != Some(&state.settings)
-        && (state.stored_settings.is_some() || state.settings != GraphSettings::default())
-    {
-        state.stored_settings = Some(state.settings.clone());
-        let value = serde_json::to_value(&state.settings).unwrap_or(Value::Null);
-        extra.push(Command::SaveSetting { key: keys::GRAPH_SETTINGS, value });
-    }
-    if state.stored_views != state.views {
-        state.stored_views = state.views.clone();
-        let value = serde_json::to_value(&state.views).unwrap_or_else(|_| json!([]));
-        extra.push(Command::SaveSetting { key: keys::SAVED_GRAPHS, value });
-    }
     if !extra.is_empty() {
         let at = commands.iter().position(|command| *command == Command::Quit).unwrap_or(commands.len());
         commands.splice(at..at, extra);
@@ -261,11 +279,14 @@ pub fn on_event(app: &mut App, event: GraphEvent) -> bool {
             (state.xs, state.ys) = (xs, ys);
             state.built = true;
             state.settling = !settled;
+            state.last_click = None;
             for id in [&mut state.focused, &mut state.hovered] {
                 if id.as_deref().is_some_and(|id| state.model.position(id).is_none()) {
                     *id = None;
                 }
             }
+            state.counts = count(&state.model);
+            rematch(state);
             if changed {
                 state.fit_pending = true;
                 state.follow = true;
@@ -291,26 +312,56 @@ pub fn on_event(app: &mut App, event: GraphEvent) -> bool {
     shown
 }
 
-// --- settings ----------------------------------------------------------------------------------
-
-/// `patch` in `GraphPane.svelte`: changes the settings in force and, when a saved view is
-/// being edited, that view's too.
-pub fn patch(app: &mut App, change: impl FnOnce(&mut GraphSettings)) {
-    let state = &mut app.graph;
-    let before = state.settings.clone();
-    change(&mut state.settings);
-    if state.settings == before {
-        return;
+fn count(model: &Model) -> Counts {
+    let mut counts = Counts { links: model.graph.links.len(), ..Counts::default() };
+    for node in &model.graph.nodes {
+        match (node.kind.as_str(), node.missing) {
+            (_, true) => {}
+            ("note", _) => counts.notes += 1,
+            ("hnote", _) => counts.hnotes += 1,
+            ("file", _) => counts.files += 1,
+            ("tag", _) => counts.tags += 1,
+            _ => {}
+        }
     }
-    state.dirty = true;
-    if let Some(view) =
-        state.active_view.as_ref().and_then(|id| state.views.iter_mut().find(|view| view.id == *id))
-    {
-        view.settings = state.settings.clone();
+    counts
+}
+
+// --- the filter --------------------------------------------------------------------------------
+
+/// Whether a node matches `/`'s text (already trimmed and lower-case): `tag:x` a note with
+/// that tag or the tag itself, anything else a name that holds it (v1 G9's rules).
+pub fn node_matches(node: &GraphNode, query: &str) -> bool {
+    if let Some(tag) = query.strip_prefix("tag:") {
+        let tag = tag.trim().trim_start_matches('#');
+        if tag.is_empty() {
+            return true;
+        }
+        let is_tag =
+            node.kind == "tag" && node.id.strip_prefix("tag:").is_some_and(|id| id.to_lowercase() == tag);
+        return is_tag || node.tags.iter().flatten().any(|other| other.to_lowercase() == tag);
+    }
+    node.label.to_lowercase().contains(query)
+}
+
+fn rematch(state: &mut State) {
+    let query = state.filter.trim().to_lowercase();
+    state.matches.clear();
+    if !query.is_empty() {
+        state.matches.extend(state.model.graph.nodes.iter().map(|node| node_matches(node, &query)));
     }
 }
 
-/// Reheats the layout and fits the view again: the header's "recenter" (`resetToken++`).
+/// `/` typed something on the graph: what does not match dims as it is typed.
+pub fn set_filter(app: &mut App, text: &str) -> Vec<Command> {
+    if app.graph.filter != text {
+        app.graph.filter = text.to_owned();
+        rematch(&mut app.graph);
+    }
+    Vec::new()
+}
+
+/// Reheats the layout and fits the view again (`0`).
 pub fn recenter(app: &mut App) {
     let state = &mut app.graph;
     state.reset = true;
@@ -319,103 +370,33 @@ pub fn recenter(app: &mut App) {
     fit(app);
 }
 
-/// A saved view's id. The desktop uses `crypto.randomUUID()`; this is shaped like one and made
-/// from the clock and a counter, which is as unique as a list of views on one device needs.
-fn view_id(app: &mut App) -> String {
-    app.graph.made += 1;
-    let mut seed = (app.shell.clock.wall_base as u64).wrapping_add(app.now)
-        ^ app.graph.made.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let mut next = || {
-        // splitmix64
-        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = seed;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    };
-    let (a, b) = (next(), next());
-    format!(
-        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
-        a >> 32,
-        (a >> 16) & 0xffff,
-        a & 0xfff,
-        0x8000 | (b >> 48) & 0x3fff,
-        b & 0xffff_ffff_ffff
-    )
-}
-
-/// "new graph": the settings in force become a saved view, which is then the one being edited.
-pub fn new_view(app: &mut App) {
-    let id = view_id(app);
-    let settings = app.graph.settings.clone();
-    app.graph.views.push(SavedGraph { id: id.clone(), name: UNTITLED_GRAPH.to_owned(), settings });
-    app.graph.active_view = Some(id);
-}
-
-/// "open saved view".
-pub fn open_view(app: &mut App, at: usize) {
-    let Some(view) = app.graph.views.get(at).cloned() else { return };
-    app.graph.active_view = Some(view.id);
-    if app.graph.settings != view.settings {
-        app.graph.settings = view.settings;
-        app.graph.dirty = true;
-    }
-    recenter(app);
-}
-
-pub fn remove_view(app: &mut App, at: usize) {
-    if at >= app.graph.views.len() {
-        return;
-    }
-    let view = app.graph.views.remove(at);
-    if app.graph.active_view.as_deref() == Some(view.id.as_str()) {
-        app.graph.active_view = None;
-    }
-}
-
-/// "restore default settings": everything but the scope goes back.
-pub fn restore_defaults(app: &mut App) {
-    patch(app, |settings| {
-        let notes = settings.scope == Scope::Notes;
-        *settings = normalize_graph_settings(
-            &json!({ "scope": if notes { "notes" } else { "all" }, "orphans": notes }),
-        );
-    });
-    recenter(app);
-}
-
 // --- the view ----------------------------------------------------------------------------------
 
-/// Where the graph screen is, when it is on screen.
+/// Where the graph page is, when it is on screen.
 pub fn screen_area(app: &App) -> Option<Rect> {
     app.layout().regions().find(|(id, _)| *id == GRAPH).map(|(_, area)| area)
 }
 
-/// The parts of the graph screen.
+/// The parts of the graph page: the header row (`‹ notes  graph`, the counts), the rule under
+/// it, and the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Areas {
     pub header: Rect,
+    pub rule: Rect,
     pub canvas: Rect,
-    pub footer: Rect,
-    pub pane: Option<Rect>,
 }
 
-pub fn areas(app: &App, area: Rect) -> Areas {
+pub fn areas(area: Rect) -> Areas {
     let header = Rect { height: area.height.min(1), ..area };
-    let footer_rows = u16::from(area.height >= 3);
-    let footer = Rect { y: area.bottom() - footer_rows, height: footer_rows, ..area };
-    let body = Rect { y: area.y + header.height, height: area.height - header.height - footer_rows, ..area };
-    if !app.graph.pane.open {
-        return Areas { header, canvas: body, footer, pane: None };
-    }
-    // A narrow tab gives the pane the whole body, as the desktop's popover covers the canvas.
-    let width = if body.width >= 2 * PANE_WIDTH - 10 { PANE_WIDTH } else { body.width };
-    let pane = Rect { x: body.right() - width, width, ..body };
-    Areas { header, canvas: Rect { width: body.width - width, ..body }, footer, pane: Some(pane) }
+    let rule_rows = u16::from(area.height >= 4);
+    let rule = Rect { y: area.y + header.height, height: rule_rows, ..area };
+    let used = header.height + rule_rows;
+    let canvas = Rect { y: area.y + used, height: area.height - used, ..area };
+    Areas { header, rule, canvas }
 }
 
 fn canvas_size(app: &App) -> Option<(u16, u16)> {
-    let canvas = areas(app, screen_area(app)?).canvas;
+    let canvas = areas(screen_area(app)?).canvas;
     (canvas.width > 0 && canvas.height > 0).then_some((canvas.width, canvas.height))
 }
 
@@ -451,7 +432,7 @@ pub fn zoom(app: &mut App, steps: i32) {
 /// The wheel: zooms about the cell under the pointer.
 pub fn wheel(app: &mut App, column: u16, row: u16, up: bool) {
     let Some(area) = screen_area(app) else { return };
-    let canvas = areas(app, area).canvas;
+    let canvas = areas(area).canvas;
     if canvas.width == 0 || canvas.height == 0 {
         return;
     }
@@ -485,14 +466,23 @@ pub fn focus_node(app: &mut App, node: usize) {
     }
 }
 
-/// Tab and Shift-Tab: the next node in the model's order (most links first), around the ends.
+/// Tab / `n` and Shift-Tab / `N`: the next node by degree (the model's order: most links first),
+/// around the ends. With a filter, only the nodes that match.
 pub fn focus_step(app: &mut App, by: isize) {
     let state = &app.graph;
-    let order = &state.model.order;
+    let order: Vec<u32> = state
+        .model
+        .order
+        .iter()
+        .copied()
+        .filter(|node| {
+            state.matches.is_empty() || state.matches.get(*node as usize).copied().unwrap_or(false)
+        })
+        .collect();
     if order.is_empty() {
         return;
     }
-    let current = state.focused.as_deref().and_then(|id| state.model.position(id));
+    let current = state.focused_node();
     let at = current.and_then(|node| order.iter().position(|other| *other as usize == node));
     let next = match at {
         Some(at) => (at as isize + by).rem_euclid(order.len() as isize) as usize,
@@ -508,8 +498,7 @@ pub fn focus_step(app: &mut App, by: isize) {
 pub fn focus_toward(app: &mut App, dx: f32, dy: f32) {
     let state = &app.graph;
     let count = state.model.graph.nodes.len().min(state.xs.len());
-    let current =
-        state.focused.as_deref().and_then(|id| state.model.position(id)).filter(|node| *node < count);
+    let current = state.focused_node().filter(|node| *node < count);
     let (x, y) = current.map_or((state.view.x, state.view.y), |node| (state.xs[node], state.ys[node]));
     let best = (0..count)
         .filter(|node| Some(*node) != current)
@@ -529,28 +518,38 @@ pub fn focus_toward(app: &mut App, dx: f32, dy: f32) {
     }
 }
 
-/// Esc: the keyboard leaves the node.
+/// The keyboard leaves the node.
 pub fn unfocus(app: &mut App) {
     app.graph.focused = None;
 }
 
 // --- nodes -------------------------------------------------------------------------------------
 
-/// A click or Enter on a node (`open` in `GraphPane.svelte`): a tag filters by it, a target
-/// that does not exist yet becomes a note, a note opens.
+/// What `Enter` (or a double click) on a node does: a note opens in the editor page (back
+/// returns here), an hnote shows its pages, a stored file the viewer, a tag the list filtered
+/// by it. A link to a note that does not exist creates nothing: the graph is view only.
 pub fn open_node(app: &mut App, node: usize) -> Vec<Command> {
-    let Some(id) = app.graph.model.graph.nodes.get(node).map(|node| node.id.clone()) else {
-        return Vec::new();
-    };
+    let Some(record) = app.graph.model.graph.nodes.get(node) else { return Vec::new() };
+    let (id, label) = (record.id.clone(), record.label.clone());
     let (kind, target) = id.split_once(':').unwrap_or((id.as_str(), ""));
     match kind {
+        "note" => app.open_note(target),
         "tag" => {
-            patch(app, |settings| settings.query = format!("tag:{target}"));
+            let mut commands = Vec::new();
+            while *shell::top(app) != Page::List {
+                commands.extend(shell::back(app));
+            }
+            if app.list.mode != crate::screens::list::ListMode::Notes {
+                crate::screens::list::set_mode(app, crate::screens::list::ListMode::Notes);
+            }
+            commands.extend(crate::screens::list::set_filter(app, &format!("tag:{target}")));
+            crate::screens::list::commit_filter(app);
+            commands
+        }
+        "missing" => {
+            toast::info(app, &format!("“{label}” does not exist yet (the graph is view only)"));
             Vec::new()
         }
-        "missing" => vec![Command::Store(StoreRequest::CreateTitled { title: target.to_owned() })],
-        "note" => app.open_note(target),
-        // Phase 9: `app.openEntity` for a handwritten note and a stored file.
         "hnote" => crate::hnotes::open(app, target),
         "file" if app.attach.file(target).is_some() => crate::attach::viewer::open_file(app, target),
         _ => {
@@ -560,71 +559,17 @@ pub fn open_node(app: &mut App, node: usize) -> Vec<Command> {
     }
 }
 
-/// Enter: opens the focused node.
+/// Enter: opens the node the keyboard is on, else the one under the pointer.
 pub fn open_focused(app: &mut App) -> Vec<Command> {
-    match app.graph.lit() {
+    match app.graph.focused_node().or_else(|| app.graph.lit()) {
         Some(node) => open_node(app, node),
         None => Vec::new(),
     }
 }
 
-fn say(app: &mut App, said: Option<share_links::Toast>) {
-    if let Some(said) = said {
-        match said.kind {
-            LinkToast::Error => toast::error(app, said.message),
-            _ => toast::success(app, said.message),
-        }
-    }
-}
-
-/// The note a node stands for; only a note has a page to link to.
-fn note_of<'a>(app: &'a App, id: &str) -> Option<&'a raven_core::Note> {
-    let note_id = id.strip_prefix("note:")?;
-    app.notes.iter().find(|note| note.id == note_id)
-}
-
-/// "copy link" (G15): the link to a note's local graph on the web goes on the clipboard; a
-/// private note gets the explanation instead. Acts on the lit node: the one a menu was opened
-/// on, the one under the pointer, the one the keyboard is on.
-pub fn copy_link(app: &mut App) -> Vec<Command> {
-    let id = app.graph.hovered.clone().or_else(|| app.graph.focused.clone());
-    let Some((note_id, public)) =
-        id.and_then(|id| note_of(app, &id).map(|note| (note.id.clone(), note.is_public)))
-    else {
-        return Vec::new();
-    };
-    let base = app.sync.server.clone();
-    let mut copied = None;
-    let said = share_links::copy_subgraph_link(&note_id, public, &base, |url| {
-        // Without a server there is no page to link to.
-        if base.is_empty() {
-            return Err(());
-        }
-        copied = Some(url.to_owned());
-        Ok(())
-    });
-    say(app, said);
-    copied.map(Command::Copy).into_iter().collect()
-}
-
-/// "open in browser" (G16): the read-only web graph, where every note name is hidden.
-pub fn open_in_browser(app: &mut App) -> Vec<Command> {
-    let base = app.sync.server.clone();
-    let mut opened = None;
-    let said = share_links::open_graph_link(&base, |url| {
-        if base.is_empty() {
-            return Err(());
-        }
-        opened = Some(url.to_owned());
-        Ok(())
-    });
-    say(app, said);
-    opened.map(Command::OpenUrl).into_iter().collect()
-}
-
 /// What the graph gets besides the notes (phase 9): the stored files always (their nodes show
-/// with the "attachments" switch), the handwritten notes and the authored links in the
-/// "everything" scope, as the desktop asks for them only then.
+/// with `attachments = true`), the handwritten notes and the authored links, as the desktop
+/// asks for them in the "everything" scope.
 fn extra_inputs(app: &App) -> worker::Extra {
     let server = app.sync.server.clone();
     let files = app
@@ -636,7 +581,7 @@ fn extra_inputs(app: &App) -> worker::Extra {
             (file.id.clone(), file.name.clone(), url)
         })
         .collect();
-    if app.graph.settings.scope != raven_core::graph::Scope::All {
+    if app.graph.settings.scope != Scope::All {
         return worker::Extra { files, ..worker::Extra::default() };
     }
     let hnotes = app.hnotes.listed().iter().map(|h| (h.id.clone(), h.label().to_owned())).collect();
@@ -668,29 +613,4 @@ pub fn files_changed(app: &mut App) {
 /// The authored links (`/api/links`) changed (phase 9): the graph is built again with them.
 pub fn links_changed(app: &mut App) {
     app.graph.dirty = true;
-}
-
-/// The settings pane opens (with the keyboard in it) or closes.
-pub fn toggle_pane(app: &mut App) {
-    if app.graph.pane.open {
-        close_pane(app);
-    } else {
-        app.graph.pane.open = true;
-        pane::clamp(app);
-        app.set_focus(GRAPH_PANE);
-    }
-}
-
-pub fn close_pane(app: &mut App) {
-    app.graph.pane.open = false;
-    if app.focus == GRAPH_PANE {
-        app.set_focus(GRAPH);
-    }
-}
-
-/// `/`: the pane opens on its search field.
-pub fn search(app: &mut App) {
-    app.graph.pane.open = true;
-    pane::select(app, &pane::Row::Search);
-    app.set_focus(GRAPH_PANE);
 }

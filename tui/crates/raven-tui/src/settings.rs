@@ -122,6 +122,9 @@ pub fn reload(app: &mut App, file: &mut SettingsFile, env: &SettingsEnv) -> Vec<
         crate::attach::set_images(app, mode);
     }
     commands.extend(crate::refine::configure(app, effective.refine));
+    // `[graph]`: a change is laid out now if the graph is on screen.
+    crate::graph::configure(app, &file.current().graph);
+    crate::graph::after_update(app, &mut commands);
     app.request_draw();
     commands
 }

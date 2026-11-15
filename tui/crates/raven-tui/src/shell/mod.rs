@@ -217,7 +217,8 @@ impl Default for State {
 
 // --- launch ----------------------------------------------------------------------------------
 
-/// Takes what `state.json` holds for the shell: where each note was left, the graph's settings.
+/// Takes what `state.json` holds for the shell: where each note was left. (The graph's
+/// settings are `[graph]` in settings.toml since V7.)
 pub fn restore(app: &mut App, settings: &Saved) {
     if let Some(Value::Object(entries)) = settings.get(keys::NOTES_POSITIONS) {
         let number = |value: &Value, key: &str| value.get(key).and_then(Value::as_u64).map(|n| n as usize);
@@ -233,7 +234,6 @@ pub fn restore(app: &mut App, settings: &Saved) {
             })
             .collect();
     }
-    crate::graph::restore(app, settings);
 }
 
 fn positions_setting(positions: &BTreeMap<String, Position>) -> Value {

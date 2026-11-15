@@ -428,6 +428,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), size);
+    crate::graph::configure(&mut app, &settings_file.current().graph);
     let notices: Vec<String> =
         config.notice.clone().into_iter().chain(settings_notices).chain(state_error).collect();
     app.notice = crate::settings::notice(&notices);

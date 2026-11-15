@@ -87,7 +87,9 @@ fn memory_with_5_000_notes_open() {
     // Back to the list, `M`: the graph page.
     crate::back(&mut session);
     session.send("M");
-    session.wait_for("the graph", |screen| screen.contains(" items · "));
+    session.wait_for("the graph", |screen| {
+        screen.lines().next().is_some_and(|header| header.contains(" links"))
+    });
     at_rest(&session, Duration::from_millis(500));
     let (graph, graph_rss) = (footprint_mb(session.pid()), resident_mb(session.pid()));
     crate::quit(&mut session);

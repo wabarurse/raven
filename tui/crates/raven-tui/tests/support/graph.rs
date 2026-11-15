@@ -1,8 +1,7 @@
-//! What the graph flows ask the harness (phase 7): which nodes there are, where they were
+//! What the graph flows ask the harness (phase 7, v2 V7): which nodes there are, where they were
 //! drawn, which of them were named.
 
-use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
-use raven_tui::graph::pane::Row;
+use crossterm::event::{MouseButton, MouseEventKind};
 
 use super::Harness;
 
@@ -68,16 +67,10 @@ impl Harness {
         self.app.shell.toasts.last().map(|toast| toast.text.clone())
     }
 
-    /// Moves the keyboard to a row of the graph's settings pane, with the arrow keys.
-    pub fn pane_go(&mut self, row: Row) {
-        for key in [KeyCode::Up, KeyCode::Down] {
-            for _ in 0..64 {
-                if self.app.graph.pane.selected == row {
-                    return;
-                }
-                self.key(key);
-            }
-        }
-        panic!("the pane has no row {row:?}: it stopped on {:?}", self.app.graph.pane.selected);
+    /// What the screen shows in one cell.
+    pub fn cell_text(&mut self, column: u16, row: u16) -> String {
+        let screen = self.screen();
+        let line = screen.lines().nth(usize::from(row)).unwrap_or_default();
+        line.chars().nth(usize::from(column)).map(String::from).unwrap_or_default()
     }
 }

@@ -212,6 +212,12 @@ impl Harness {
             raven_tui::shell::restore(&mut app, &saved);
             app.modes = raven_tui::screens::note::modes_from_setting(saved.get(setting_keys::NOTES_MODES));
         }
+        // And `[graph]` of settings.toml, when the test wrote one.
+        let toml = data.path().join("settings.toml");
+        if toml.exists() {
+            let (file, _) = SettingsFile::open(&toml).expect("settings.toml opens");
+            raven_tui::graph::configure(&mut app, &file.current().graph);
+        }
         // The wall clock stands still at the store clock's start, in UTC.
         app.shell.clock.wall_base = WALL_BASE as i64;
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");

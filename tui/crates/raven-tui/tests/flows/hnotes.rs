@@ -309,8 +309,9 @@ fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
     });
     assert!(linked, "the authored link is an edge: {:?}", model.links);
 
-    // A click on the handwritten node opens its pages.
+    // A double click on the handwritten node opens its pages.
     let (column, row) = harness.graph_cell("Whiteboard");
+    harness.click(column, row);
     harness.click(column, row);
     assert_eq!(harness.app.shell.stack, [Page::List, Page::Graph, Page::Hnote("hn-a".into())]);
     harness.key(KeyCode::Char('q'));
