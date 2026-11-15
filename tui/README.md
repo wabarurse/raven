@@ -1,0 +1,62 @@
+# raven-tui — quick start
+
+raven in a terminal: vim keys, one page at a time (list → note / graph / attachment viewer).
+It syncs with the same raven server as the desktop and iPhone apps and keeps its own copy of
+your notes in `~/.raven`.
+
+## Install
+
+```sh
+make install-tui                 # release build → ~/.local/bin/raven-tui  (BINDIR=/elsewhere make install-tui)
+raven-tui                        # make sure ~/.local/bin is on your PATH
+```
+
+`make install-tui` copies one file and never touches your data or settings. `make tui` runs a
+development build against a local server (`IS_DEV=true`, data in `~/.raven/dev/`).
+
+## First launch
+
+If you used the first terminal app (data in `~/Library/Application Support/com.twozero.tui`), the
+first normal launch **moves it into `~/.raven`**: the database is copied and checked, files are
+linked, your server address and api token go into `~/.raven/settings.toml`. The old folder is
+kept, renamed `com.twozero.tui.migrated-<date>`. The old Anthropic key is not carried over —
+refine now uses OpenAI.
+
+`~/.raven` holds `settings.toml` (yours to edit), `raven.db`, `blobs/`, `state.json`, `undo/`.
+
+## Settings
+
+Paste secrets through stdin so they never land in your shell history:
+
+```sh
+raven-tui settings set api_token -          # the server's RAVEN_API_TOKEN; paste, then Ctrl-D
+raven-tui settings set openai_api_key -     # for refine (Shift+R); paste, then Ctrl-D
+raven-tui settings check                    # what is in use; checks the token and the key
+raven-tui settings                          # edit settings.toml in $VISUAL / $EDITOR / vi
+```
+
+Inside the app `:settings` opens the same file; saving applies it without a restart. Refine uses
+`gpt-6-luna` (`[refine] model` / `effort`). `RAVEN_API_URL`, `RAVEN_API_TOKEN` and
+`OPENAI_API_KEY` override the file for one run and are never written.
+
+## Terminals
+
+Use a terminal that draws real pixels for pictures, PDF pages and handwritten notes:
+**Ghostty**, **kitty**, **WezTerm** or **iTerm2** (kitty / iTerm2 graphics; the kitty keyboard
+protocol in the first three also enables `Ctrl-I` italic and `Ctrl-Shift-H` highlight). Apple
+Terminal works as a fallback: pictures become coloured blocks, Enter on an attachment opens Quick
+Look, and Option must be "Use Option as Meta key" for `Alt-` chords. Inside tmux, turn on
+`set -g allow-passthrough on` to keep pixels. `[display] images` in settings.toml forces a mode.
+
+## Keys (`?` on any page shows that page's keys)
+
+| page | keys |
+|---|---|
+| **everywhere** | `⌥Space` search all notes · `?` keys · `:` command (`:sync` `:settings` `:trash` `:help` `:q`) |
+| **list** | `j k` `gg G` `Ctrl-d Ctrl-u` move · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `M` graph · `Space` Quick Look (handwritten) · `q` quit |
+| **note** (vim) | everything vim: `i a o` insert, `Esc` normal, `v V Ctrl-V` visual, `u` / `Ctrl-R` undo / redo (kept across relaunches), `/` search, `q` `@` macros, `"+` clipboard · `gd` / `Enter` follow link · `gr` backlinks · `gx` open URL · `K` peek · `Ctrl-L` task · `za zo zc` folds · `Ctrl-O Ctrl-I` jump back / forward across notes · `R` refine (in visual: the selection), `u` reverts it · `gR` vim Replace · `Q` / `-` / `:q` back · `:w` `:e title` `:rename` `:attach path` `:set raw` `:export` `:share` `:link` |
+| **note, insert** | `Ctrl-B` bold · `Ctrl-K` link · `Ctrl-I` / `Alt-i` italic · `Ctrl-/` comment · `[[` link completion (`Ctrl-N Ctrl-P`, `Enter`) · `Tab` nest / next cell |
+| **graph** | `h j k l` pan (`H J K L` faster) · `+ -` zoom · `0` recentre · `Tab` / `n N` next node · `/` filter · `Enter` open · `q` back |
+| **viewer** (picture, PDF, handwritten) | `j k` scroll · `] [` page · `+ - 0 w` zoom, fit, fit width · `h l` pan · `/ n N` find in PDF · `yy` copy · `Space` Quick Look · `o` open · `F` reveal in Finder · `q` back |
+
+The full tables are in `.claude/plans/2026-11-15-raven-tui-v2.md` §1.2–§1.5.
