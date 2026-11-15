@@ -1,22 +1,19 @@
-//! The fake API's server-held data (phase 9): handwritten notes and their pages, the links of
-//! `/api/links`, and the connections of `/api/connections`, with Google's start route.
+//! The fake API's server-held data (phase 9): handwritten notes and their pages and the links of
+//! `/api/links`. The terminal app has no connections any more (v2 §6), so `/api/connections`
+//! is not served (a call to it is a 404, which a test would see).
 //!
-//! The routes and shapes are the Go handlers' (`backend/internal/{hnotes,links,connections}`):
+//! The routes and shapes are the Go handlers' (`backend/internal/{hnotes,links}`):
 //! the JSON is camelCase, wrapped in `{data: …}`, a create answers 201, a missing row is
 //! `404 NOT_FOUND`. What the tests seed is served as given, with every `{origin}` in a string
 //! replaced by the server's own address — the backend writes its public base into preview URLs.
 //! Rows are kept in the order the backend lists them: handwritten notes bookmarked first, then
-//! newest first; links and connections newest first.
+//! newest first; links newest first.
 
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
 use crate::fake_api::{Call, Reply, now_iso, query_value};
-
-/// What the desktop harness answers for Google's consent page (`GOOGLE_CONSENT_URL` in
-/// `desktop/e2e/harness.ts`). Only ever recorded as an address to open; nothing fetches it.
-pub const GOOGLE_CONSENT_URL: &str = "https://accounts.google.com/o/oauth2/auth?state=e2e";
 
 #[derive(Default)]
 pub struct Remote {
@@ -26,8 +23,6 @@ pub struct Remote {
     blobs: BTreeMap<String, (String, Vec<u8>)>,
     links: Vec<Value>,
     next_link: u64,
-    connections: Vec<Value>,
-    consent_url: Option<String>,
 }
 
 fn with_origin(value: &Value, origin: &str) -> Value {
@@ -93,22 +88,6 @@ impl Remote {
     /// A link another device made.
     pub fn add_link(&mut self, link: Value) {
         self.links.insert(0, link);
-    }
-
-    pub fn connections(&self) -> Vec<Value> {
-        self.connections.clone()
-    }
-
-    /// The OAuth callback ran: the account is connected from now on.
-    pub fn connect(&mut self, connection: Value) {
-        let application = connection["application"].clone();
-        self.connections.retain(|other| other["application"] != application);
-        self.connections.insert(0, connection);
-    }
-
-    /// What `/api/connections/google/start` hands out instead of [`GOOGLE_CONSENT_URL`].
-    pub fn set_consent_url(&mut self, url: &str) {
-        self.consent_url = Some(url.to_owned());
     }
 
     // --- the routes -----------------------------------------------------------------------------
@@ -199,26 +178,6 @@ impl Remote {
                 let before = self.links.len();
                 self.links.retain(|link| id_of(link) != *id);
                 if self.links.len() == before { not_found("link") } else { Reply::data(json!({ "id": id })) }
-            }
-            ("GET", ["connections"]) => Reply::data(Value::Array(self.connections.clone())),
-            ("GET", ["connections", "google", "start"]) => {
-                let url = self.consent_url.clone().unwrap_or_else(|| GOOGLE_CONSENT_URL.to_owned());
-                if call.accept.as_deref().is_some_and(|accept| accept.contains("application/json")) {
-                    Reply::data(json!({ "url": url }))
-                } else {
-                    // The browser's form: a redirect. (No `Location` here: the fake writes no
-                    // extra headers, and the app always asks for JSON.)
-                    Reply { status: 302, content_type: "text/plain".to_owned(), body: url.into_bytes() }
-                }
-            }
-            ("DELETE", ["connections", id]) => {
-                let before = self.connections.len();
-                self.connections.retain(|row| id_of(row) != *id);
-                if self.connections.len() == before {
-                    not_found("connection")
-                } else {
-                    Reply::data(json!({ "id": id }))
-                }
             }
             _ => return None,
         };

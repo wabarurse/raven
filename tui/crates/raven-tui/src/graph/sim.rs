@@ -251,8 +251,6 @@ pub struct Sim {
     alpha_target: f32,
     repel: f32,
     theta2: f32,
-    /// A node held in place (it is being dragged): d3's `fx` / `fy`.
-    pinned: Option<(usize, f32, f32)>,
     steps: u32,
     threads: usize,
     tree: Tree,
@@ -301,7 +299,6 @@ impl Sim {
             alpha_target: 0.0,
             repel,
             theta2: THETA2,
-            pinned: None,
             steps: 0,
             threads,
             tree: Tree::default(),
@@ -345,27 +342,6 @@ impl Sim {
         self.threads = threads.max(1);
     }
 
-    /// Holds a node where the pointer is and keeps the layout warm around it (force-graph's
-    /// drag: `fx`/`fy` and an alpha target of 0.3).
-    pub fn pin(&mut self, node: usize, x: f32, y: f32) {
-        if node < self.len() {
-            self.pinned = Some((node, x, y));
-            self.alpha_target = 0.3;
-        }
-    }
-
-    /// A node is being dragged: the layout stays warm and never settles.
-    pub fn held(&self) -> bool {
-        self.pinned.is_some()
-    }
-
-    /// Lets the dragged node go and reheats, as `onNodeDragEnd` does.
-    pub fn release(&mut self) {
-        self.pinned = None;
-        self.alpha_target = 0.0;
-        self.reheat();
-    }
-
     /// One tick of the simulation.
     pub fn step(&mut self) {
         let n = self.len();
@@ -401,10 +377,6 @@ impl Sim {
             self.xs[i] += self.vxs[i];
             self.vys[i] *= VELOCITY_KEEP;
             self.ys[i] += self.vys[i];
-        }
-        if let Some((node, x, y)) = self.pinned {
-            (self.xs[node], self.ys[node]) = (x, y);
-            (self.vxs[node], self.vys[node]) = (0.0, 0.0);
         }
     }
 
@@ -664,22 +636,6 @@ mod tests {
             }
         }
         assert_eq!(apart, 49);
-    }
-
-    #[test]
-    fn a_pinned_node_stays_and_release_reheats() {
-        let mut sim = Sim::new(10, &[[0, 1], [1, 2]], &[], 240.0);
-        sim.settle(SETTLE_STEPS);
-        assert!(sim.settled());
-        sim.pin(1, 500.0, -200.0);
-        assert!(!sim.settled(), "a drag keeps the layout warm");
-        for _ in 0..20 {
-            sim.step();
-        }
-        assert_eq!((sim.xs[1], sim.ys[1]), (500.0, -200.0));
-        sim.release();
-        assert_eq!(sim.alpha(), 1.0);
-        assert_eq!(sim.settle(1000), SETTLE_STEPS);
     }
 
     #[test]

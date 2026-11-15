@@ -5,7 +5,9 @@
 //! is tmux with passthrough on), and reads the bytes. Nothing is shown on a real screen here.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, the decoded pictures are written there as PNGs
-//! (`graphics/<terminal>-<what>.png`) next to the raw output.
+//! (`graphics/<terminal>-<what>.png`) next to the raw output (`<terminal>.raw`) and the text of
+//! every page as the terminal's screen held it (`<terminal>-<page>.txt`: list, note, graph,
+//! viewer, hnotes, hnote page) — the V8 recordings. Apple Terminal's run writes the same.
 
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -221,6 +223,16 @@ fn evidence(terminal: &str, what: &str, image: &RgbaImage) {
     }
 }
 
+/// The page on screen now, as text, for the recordings.
+fn record(terminal: &str, page: &str, session: &Session) {
+    if let Some(dir) =
+        std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(|dir| PathBuf::from(dir).join("graphics"))
+    {
+        std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
+        std::fs::write(dir.join(format!("{terminal}-{page}.txt")), session.screen()).expect("written");
+    }
+}
+
 fn aspect(image: &RgbaImage) -> f64 {
     f64::from(image.width()) / f64::from(image.height().max(1))
 }
@@ -288,6 +300,7 @@ fn run(terminal: &Terminal) {
     }
     let _ = raw;
     let (protocol, name) = (terminal.protocol, terminal.name);
+    record(name, "list", &session);
 
     // 1. The note: the picture at the text's width, the PDF's first page beside its caption.
     session.send(keys::ENTER);
@@ -297,6 +310,7 @@ fn run(terminal: &Terminal) {
     });
     let off = graphics::mean_difference(&picture, &quarters());
     evidence(name, "note-picture", &picture);
+    record(name, "note", &session);
     assert!(off < 14.0, "{name}: the picture in the note is {off:.1} off its source");
     // Down to the blank line under the PDF's line (up from the empty last line, past "end"):
     // its first page, beside its caption — the cursor's own line would show its markdown.
@@ -323,6 +337,7 @@ fn run(terminal: &Terminal) {
         (aspect(image) - 0.75).abs() < 0.08 && image.height() > first.height()
     });
     evidence(name, "viewer-pdf-page-1", &page);
+    record(name, "viewer-pdf", &session);
     assert_page(&page, 1, &format!("{name}: the viewer, page 1"));
     let mark = session.raw().len();
     session.send("]");
@@ -339,8 +354,17 @@ fn run(terminal: &Terminal) {
     session.send(keys::BACK);
     std::thread::sleep(Duration::from_millis(80));
     session.wait_for_text("[notes]");
+    // The graph page (`M`) and back.
+    session.send("M");
+    session
+        .wait_for("the graph", |screen| screen.lines().next().is_some_and(|header| header.contains("graph")));
+    std::thread::sleep(Duration::from_millis(300));
+    record(name, "graph", &session);
+    session.send("q");
+    session.wait_for_text("[notes]");
     session.send("\t");
     session.wait_for_text("Whiteboard");
+    record(name, "hnotes", &session);
     let mark = session.raw().len();
     session.send(keys::ENTER);
     session.wait_for_text("page 1 / 1");
@@ -350,6 +374,7 @@ fn run(terminal: &Terminal) {
         image.width() > 600 && aspect(image) <= 0.84
     });
     evidence(name, "hnote-page", &hnote);
+    record(name, "hnote-page", &session);
     let preview = page_preview();
     let shown = (u64::from(preview.width()) * u64::from(hnote.height()) / u64::from(hnote.width())) as u32;
     let top =
@@ -472,9 +497,11 @@ fn apple_terminal_gets_half_blocks_and_quick_look_opens_and_closes_from_raven() 
     // Apple Terminal's device attributes: no sixel; no kitty question was asked.
     assert!(position(&session.raw(), KITTY_ASKED).is_none());
     session.send("\x1b[?1;2c");
+    record("apple-terminal", "list", &session);
     session.send(keys::ENTER);
     session.wait_for_text("intro");
     session.wait_for("half-blocks", |screen| screen.contains('▀') || screen.contains('▄'));
+    record("apple-terminal", "note", &session);
     let raw = session.raw();
     assert!(
         graphics::kitty(&raw).is_empty()
@@ -489,6 +516,7 @@ fn apple_terminal_gets_half_blocks_and_quick_look_opens_and_closes_from_raven() 
     session.wait_for_text("[notes]");
     session.send("\t");
     session.wait_for_text("Whiteboard");
+    record("apple-terminal", "hnotes", &session);
     session.send(" ");
     let text = wait_log(&log, "quick look", |text| text.contains("args: -p "));
     assert!(text.contains(".png"), "{text}");
@@ -500,12 +528,19 @@ fn apple_terminal_gets_half_blocks_and_quick_look_opens_and_closes_from_raven() 
     session.send(" ");
     wait_log(&log, "a second quick look", |text| text.matches("args: -p ").count() == 2);
     session.wait_for_text("␣ close quick look");
+    record("apple-terminal", "hnote-page", &session);
     session.send("q");
     wait_log(&log, "the second closed", |text| text.matches("terminated").count() == 2);
     session.wait_for_text("page 1 / 1");
     // Quitting with Quick Look open closes it too.
     session.send(" ");
     wait_log(&log, "a third quick look", |text| text.matches("args: -p ").count() == 3);
+    if let Some(dir) =
+        std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(|dir| PathBuf::from(dir).join("graphics"))
+    {
+        std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
+        std::fs::write(dir.join("apple-terminal.raw"), session.raw()).expect("the evidence is written");
+    }
     session.quit();
     assert_eq!(session.wait_exit(), 0);
     wait_log(&log, "closed at exit", |text| text.matches("terminated").count() == 3);

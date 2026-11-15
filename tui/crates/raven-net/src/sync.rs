@@ -439,13 +439,26 @@ impl Engine {
                 continue;
             }
             changed = true;
-            let ext = ext_from_url(&f.url);
+            // The proxy URL never carries the extension, so `bin` here means "unknown": keep the
+            // row's own ext (and with it the cached `original.<ext>`) — the drop and the blob
+            // fetch below must use the same name.
+            let mut ext = ext_from_url(&f.url);
+            if ext == "bin"
+                && let Some(local) = store
+                    .connection()
+                    .query_row("SELECT ext FROM files WHERE id = ?1", [&f.id], |row| row.get::<_, String>(0))
+                    .optional()?
+            {
+                ext = local;
+            }
             let thumbnail_url = f.thumbnail_url.clone().filter(|url| !url.is_empty());
             ops.push(Op::new(
                 "INSERT INTO files (id, name, ext, mime_type, size_bytes, has_thumbnail, is_pinned, is_deleted, storage_cached, created_at, updated_at, dirty, blob_dirty)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 0)
                  ON CONFLICT(id) DO UPDATE SET
-                   name = excluded.name, ext = excluded.ext, mime_type = excluded.mime_type,
+                   name = excluded.name,
+                   ext = CASE WHEN excluded.ext = 'bin' THEN files.ext ELSE excluded.ext END,
+                   mime_type = excluded.mime_type,
                    size_bytes = excluded.size_bytes, has_thumbnail = excluded.has_thumbnail,
                    is_pinned = excluded.is_pinned, is_deleted = excluded.is_deleted,
                    updated_at = excluded.updated_at, dirty = 0, blob_dirty = 0

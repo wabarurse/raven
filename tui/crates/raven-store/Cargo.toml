@@ -22,5 +22,4 @@ uuid.workspace = true
 
 [dev-dependencies]
 raven-testkit.workspace = true
-serde.workspace = true
 tempfile.workspace = true

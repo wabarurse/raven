@@ -503,6 +503,27 @@ fn an_attachment_is_uploaded_before_its_row_and_downloaded_by_the_other_device()
     assert_eq!(b.pending(), 0);
 }
 
+/// v2 V8 (the `pty/graphics.rs` flake): the server's echo of a file this device pushed has a
+/// proxy URL with no extension. It must not turn the row's `pdf` into `bin` — that pointed the
+/// row at `original.bin`, which does not exist, so the attachment read as "unavailable" until a
+/// needless download of the same bytes finished (and stayed unavailable offline).
+#[test]
+fn the_echo_of_a_pushed_file_keeps_its_extension_and_its_cached_blob() {
+    let api = FakeApi::start();
+    let mut a = Device::new(&api);
+    let bytes = b"%PDF-1.4 not really".to_vec();
+    a.add_file("doc", "pages.pdf", "pdf", "application/pdf", &bytes);
+    a.sync_now().expect("a pushes");
+    a.sync_now().expect("a pulls its own file back");
+    assert!(api.api_calls().iter().any(is_pull), "the file came back through a pull");
+    assert_eq!(a.text("SELECT ext FROM files WHERE id = ?1", "doc").as_deref(), Some("pdf"));
+    assert_eq!(a.blobs().read(&original_rel("doc", "pdf")), Some(bytes));
+    assert!(
+        !api.api_calls().iter().any(|call| call.path().ends_with("/content")),
+        "the bytes this device holds are not downloaded again"
+    );
+}
+
 #[test]
 fn a_download_that_fails_is_retried_by_the_next_pull_even_with_no_new_delta() {
     let api = FakeApi::start();

@@ -42,7 +42,7 @@ fn heading_links_show_their_section_and_open_the_correct_position() {
         Harness::with_notes(120, 40, &[("Heading source", &source), ("Heading target", &target)]);
     harness.open("Heading source");
     let source_id = open_id(&harness).to_owned();
-    harness.run_command("note.toggle_reading");
+    harness.run_command("note.mode_reading");
     assert!(harness.screen().contains("reading"));
 
     for (label, marker) in HEADINGS {
@@ -62,11 +62,7 @@ fn heading_links_show_their_section_and_open_the_correct_position() {
         let row = rows.iter().position(|row| row == marker).expect("the heading is on screen");
         assert!(row == 0 || label == "Use Cmd K", "{label}: on row {row}");
         harness.open("Heading source");
-        harness.run_command("note.toggle_reading");
-        // The mode is kept per note: the source is in reading view again.
-        if !harness.screen().contains("reading") {
-            harness.run_command("note.toggle_reading");
-        }
+        harness.run_command("note.mode_reading");
     }
 
     // A link to a heading of the note itself reads as the section alone and moves the caret there.
