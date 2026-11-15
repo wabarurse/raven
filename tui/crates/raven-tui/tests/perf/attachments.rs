@@ -10,7 +10,7 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyModifiers};
 use raven_store::BlobDir;
 use raven_tui::Command;
-use raven_tui::attach::worker::{FilesEvent, FilesRequest, Graphics, PictureKey, ZOOM_ONE};
+use raven_tui::attach::worker::{FilesEvent, FilesRequest, Graphics, PictureKey};
 
 use crate::support::Harness;
 use crate::{HEADROOM, Timings, ms, release_only};
@@ -109,15 +109,7 @@ fn a_note_with_pictures_and_a_pdf() {
         let mut samples = Vec::new();
         for round in 0..6u16 {
             // A different box each round, as a resize asks for.
-            let key = PictureKey {
-                src: src.clone(),
-                cols: 82 - round,
-                rows: 31,
-                zoom: ZOOM_ONE,
-                centre: (500, 500),
-                graphics,
-                cell: (8, 16),
-            };
+            let key = PictureKey::boxed(src.clone(), 82 - round, 31, graphics, (8, 16));
             let began = Instant::now();
             let answered = harness.files.answer(&mut harness.store, FilesRequest::Picture(key));
             samples.push(ms(began.elapsed()));

@@ -89,14 +89,14 @@ fn a_written_page_shows_its_strokes_previews_full_screen_and_opens_externally() 
     let column = line[..line.find("Whiteboard").expect("on the row")].chars().count() as u16;
     session.send(&keys::click(column, row as u16));
     session.send(&keys::click(column, row as u16));
-    session.wait_for("the page", |screen| screen.contains("1 page") && screen.contains('▀'));
+    session.wait_for("the page", |screen| screen.contains("page 1 / 1") && screen.contains('▀'));
     // Give the picture its frame, then look at it.
     session.wait_for("the writing", |_| inked_rows(&session) >= 8);
     keep("01-pane", "Whiteboard open: page 1 in half-blocks, strokes kept (ink.rs)", &session);
     let pane_rows = inked_rows(&session);
     assert!(pane_rows >= 8, "the writing shows on {pane_rows} rows");
     let screen = session.screen();
-    assert!(screen.contains("p preview · o open externally"), "{screen}");
+    assert!(screen.contains("⏎ view"), "{screen}");
 
     // `p`: the page full-screen in the viewer, bigger than in the column.
     session.send("p");
@@ -104,7 +104,7 @@ fn a_written_page_shows_its_strokes_previews_full_screen_and_opens_externally() 
     session.wait_for("the preview's writing", |_| inked_rows(&session) > pane_rows.min(20));
     keep("02-preview", "p: the page full-screen in the viewer (zoom and pan)", &session);
     session.send(keys::ESC);
-    session.wait_for("back in the pane", |screen| screen.contains("p preview · o open externally"));
+    session.wait_for("back in the pane", |screen| screen.contains("⏎ view"));
 
     // `o`: a temp .png, handed to the system viewer (the recording script).
     session.send("o");

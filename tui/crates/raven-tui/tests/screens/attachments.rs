@@ -1,5 +1,6 @@
-//! Attachments (phase 8): a picture in the note as half-blocks with the catalog open, the
-//! reuse picker, and the PDF reader with a selection.
+//! Attachments (phase 8, v2 V6): a picture and a PDF's first page in the note as half-blocks,
+//! the reuse picker, the PDF's text layer with a selection, and the attachment viewer page on a
+//! PDF page (fit width, zoomed out to the whole page) and on a picture.
 
 use std::io::Cursor;
 
@@ -70,17 +71,71 @@ fn the_reuse_picker() {
 fn the_pdf_reader_with_a_selection() {
     snapshot_at_both_sizes("attachments_reader", &[], |harness| {
         with_attachments(harness);
-        harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
-        for _ in 0..4 {
-            harness.key(KeyCode::Down);
-        }
+        // The PDF's line: two up from the last ("after").
+        harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+        harness.key(KeyCode::Up);
+        harness.key(KeyCode::Up);
         harness.alt('o');
         harness.draw();
-        harness.key(KeyCode::Right);
+        harness.key(KeyCode::Char(']'));
+        harness.key(KeyCode::Char('T'));
         for _ in 0..8 {
             harness.key(KeyCode::Down);
         }
         harness.key(KeyCode::Char('v'));
         harness.key(KeyCode::Down);
+    });
+}
+
+/// A note with a 3-page PDF made byte by byte (`raven_pages::fixture`: a black square that moves
+/// from page to page, a red bar, a line of text) and a picture, both cached.
+fn with_pages(harness: &mut Harness) {
+    let blobs = BlobDir::new(harness.data.path().join("blobs"));
+    let report = harness
+        .store
+        .create_file_from_bytes(&blobs, "pages.pdf", "application/pdf", &raven_pages::fixture::pdf(3))
+        .expect("the pdf is cached");
+    harness.new_note();
+    harness.paste(&format!(
+        "pages\n\n![📄 pages.pdf](/api/files/{report}/content \"open:/api/files/{report}/content\")\n\nend"
+    ));
+    harness.run(vec![Command::Files(FilesRequest::List)]);
+}
+
+#[test]
+fn the_viewer_on_a_pdf_page() {
+    // Page 2 at fit width, then zoomed out to the whole page (`0`): half-blocks of the page's
+    // pixels (CoreGraphics), the square at page 2's place.
+    snapshot_at_both_sizes("viewer_pdf_page", &[], |harness| {
+        with_pages(harness);
+        harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
+        harness.key(KeyCode::Down);
+        harness.key(KeyCode::Down);
+        harness.alt('o');
+        harness.draw();
+        harness.key(KeyCode::Char(']'));
+        harness.draw();
+    });
+    snapshot_at_both_sizes("viewer_pdf_whole_page", &[], |harness| {
+        with_pages(harness);
+        harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
+        harness.key(KeyCode::Down);
+        harness.key(KeyCode::Down);
+        harness.alt('o');
+        harness.draw();
+        harness.key(KeyCode::Char('0'));
+        harness.draw();
+    });
+}
+
+#[test]
+fn the_viewer_on_a_picture() {
+    snapshot_at_both_sizes("viewer_picture", &[], |harness| {
+        with_attachments(harness);
+        harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
+        harness.key(KeyCode::Down);
+        harness.key(KeyCode::Down);
+        harness.alt('o');
+        harness.draw();
     });
 }

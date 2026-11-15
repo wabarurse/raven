@@ -12,6 +12,7 @@ mod blocks;
 mod budgets;
 mod graph;
 mod knowledge;
+mod pages;
 mod workspace;
 
 use std::time::{Duration, Instant};

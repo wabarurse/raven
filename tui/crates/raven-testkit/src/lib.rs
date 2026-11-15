@@ -9,6 +9,7 @@
 //! - [`fake_remote`]: the fake API's handwritten notes, links and connections (phase 9).
 //! - [`legacy`]: a v1 data dir (database with an unflushed `-wal`, blobs, settings, token,
 //!   dev files) for the move into `~/.raven`.
+//! - [`graphics`]: pictures decoded back out of kitty / iTerm2 / sixel escapes (v2 V6).
 //! - [`pages`]: handwritten page pictures with real strokes (thin ink on ruled paper).
 //! - [`fake_openai`]: a loopback HTTP server that answers like OpenAI's Responses API (model
 //!   check, streamed completions, scripted failures, recorded calls) — what every test that
@@ -20,6 +21,7 @@ pub mod dev_stack;
 pub mod fake_api;
 pub mod fake_openai;
 pub mod fake_remote;
+pub mod graphics;
 pub mod legacy;
 pub mod pages;
 pub mod pty;

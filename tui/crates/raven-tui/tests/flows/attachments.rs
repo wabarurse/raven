@@ -4,9 +4,9 @@
 //! The spec aborts every request to the API, so attachment bytes can only come from the local
 //! cache; here no server is configured at all. Its fixtures are used as they are
 //! (`desktop/e2e/fixtures/attachment.{png,pdf}`). What differs in a terminal: the file dialog
-//! is a path prompt (and a dropped file a pasted path), the PDF is read as text, and the last
-//! step — the exported HTML with the PDF's page as a picture — is not reproduced: there is no
-//! PDF rasteriser here (plan decision 5), see Appendix C "P8".
+//! is a path prompt (and a dropped file a pasted path); the PDF's pages are pictures (v2 V6,
+//! CoreGraphics / pdftoppm) with its text layer behind `T` / `v`; the last step — the exported
+//! HTML with the PDF's page as a picture — is not reproduced.
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use raven_core::attachments::Kind;
@@ -76,8 +76,10 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     assert!(harness.screen().contains("page 1 of 2"), "{}", harness.screen());
     harness.chord(KeyCode::PageDown, KeyModifiers::ALT);
     let screen = harness.screen();
-    assert!(screen.contains("page 2 of 2"), "{screen}");
-    assert!(screen.contains("aurora-on-page-2"), "{screen}");
+    assert!(screen.contains("attachment.pdf · page 2 of 2"), "{screen}");
+    // The embed is page 2's picture now (v2 V6), at half the text's width.
+    let pages: Vec<u32> = harness.app.attach.pictures.keys().map(|key| key.page).collect();
+    assert!(pages.contains(&2), "page 2 was drawn: {pages:?}");
     harness.chord(KeyCode::PageDown, KeyModifiers::ALT);
     assert!(harness.screen().contains("page 2 of 2"), "there is no third page");
 
@@ -86,7 +88,8 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     assert!(viewer_open(&harness.app));
     assert_eq!(harness.app.focus, ATTACH_VIEWER);
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Pdf));
-    assert!(harness.screen().contains("attachment.pdf · page 2 of 2"), "{}", harness.screen());
+    let screen = harness.screen();
+    assert!(screen.contains("attachment.pdf") && screen.contains("page 2 / 2 · fit width"), "{screen}");
     // "find in pdf": the page that holds the text is shown, "1 of 1 pages".
     harness.key(KeyCode::Char('/'));
     harness.type_text("aurora-on-page-1");
@@ -104,7 +107,9 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     harness.key(KeyCode::Enter);
     assert_eq!(reader(&harness).0, 2);
 
-    // Select the sentence with the token and "copy quote with link".
+    // Select the sentence with the token in the text layer (`T`) and "copy quote with link".
+    harness.key(KeyCode::Char('T'));
+    assert!(harness.screen().contains("page 2 / 2 · text"), "{}", harness.screen());
     while !reader(&harness).1.contains("aurora-on-page-2") {
         let before = reader(&harness).1;
         harness.key(KeyCode::Down);
@@ -112,14 +117,17 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     }
     harness.key(KeyCode::Char('v'));
     assert!(harness.screen().contains("1 line selected"), "{}", harness.screen());
-    harness.key(KeyCode::Char('q'));
+    assert!(harness.screen().contains("VISUAL"), "{}", harness.screen());
+    harness.key(KeyCode::Char('Y'));
     let quote = harness.copied.last().expect("a quote was copied").clone();
     assert!(quote.contains("#page=2"), "{quote}");
     assert!(quote.contains("> Search token: aurora-on-page-2."), "{quote}");
     assert!(quote.contains("selection="), "{quote}");
     let link = quote.lines().last().expect("the link").to_owned();
-    // "close preview".
+    // "close preview": Esc drops the selection, then the text layer, then the viewer.
     harness.key(KeyCode::Esc);
+    harness.key(KeyCode::Esc);
+    assert!(viewer_open(&harness.app));
     harness.key(KeyCode::Esc);
     assert!(!viewer_open(&harness.app));
     assert_eq!(harness.app.focus, NOTE);
@@ -152,9 +160,11 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     assert_eq!(viewer.page, 2);
     assert!(viewer.anchor.is_some(), "the link's selection is selected again");
     assert!(reader(&harness).1.contains("aurora-on-page-2"), "{:?}", reader(&harness));
-    assert!(harness.screen().contains("attachment.pdf · page 2 of 2"), "{}", harness.screen());
-    harness.key(KeyCode::Esc);
-    harness.key(KeyCode::Esc);
+    assert!(harness.screen().contains("page 2 / 2 · 1 line selected"), "{}", harness.screen());
+    // `q` is back too, after the selection and the text layer.
+    harness.key(KeyCode::Char('q'));
+    harness.key(KeyCode::Char('q'));
+    harness.key(KeyCode::Char('q'));
     assert!(!viewer_open(&harness.app));
 
     // Every picture and page came from this device's cache: the files thread was never asked
@@ -239,7 +249,11 @@ fn an_attachment_that_is_not_on_this_device_says_so_and_retries_with_a_sync() {
     let png = std::fs::read(fixture("png")).expect("the fixture");
     blobs.write(&raven_store::blobs::original_rel(&id, "png"), &png).expect("the blob is written");
     harness.event(raven_tui::Event::Sync(raven_tui::SyncEvent::Finished));
-    assert!(harness.screen().contains("far.png · 1200×800"), "{}", harness.screen());
+    assert!(
+        harness.screen().contains("far.png") && harness.screen().contains("1200×800 · fit"),
+        "{}",
+        harness.screen()
+    );
     harness.key(KeyCode::Esc);
     assert!(picture_rows(&mut harness) > 5, "{}", harness.screen());
 }

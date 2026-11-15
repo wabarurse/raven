@@ -34,6 +34,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::normal(List, c('t'), Command("list.scroll_top")).after(c('z')),
     Binding::normal(List, c('b'), Command("list.scroll_bottom")).after(c('z')),
     Binding::normal(List, key(Enter), Command("list.open")),
+    Binding::normal(List, c(' '), Command("hnote.quick_look_row")),
     Binding::normal(List, c('l'), Command("list.open")),
     Binding::normal(List, key(Right), Command("list.open")),
     Binding::normal(List, key(Tab), Command("list.toggle")),

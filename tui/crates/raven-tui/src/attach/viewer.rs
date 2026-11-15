@@ -1,15 +1,29 @@
-//! The viewer (M7, M8, M9, W14): an attachment over the whole terminal. A picture can be
-//! zoomed and panned, copied, saved and opened in the system viewer (the desktop's lightbox).
-//! A PDF is read as text — a page at a time, with a line cursor to select with, find, the
-//! outline, "copy link to page or selection" and "copy quote with link" (`pdfReader.ts`). A
-//! video is its card: terminals do not play video, `o` opens the system player.
+//! The attachment viewer page (v2 §1.5, V6): one attachment fills the page between its header
+//! (`‹ back  name`, and on the right the page and the zoom) and the shared status and command
+//! rows.
 //!
-//! The text of a PDF comes from the files thread once (`Info::Pdf`); turning pages, finding
-//! and selecting are done on what is already in memory.
+//! - A **picture** is fitted to the page; `+ - 0 w` zoom (re-encoded at the new size, never
+//!   stretched), `h j k l` pan when it is bigger than the page.
+//! - A **PDF** shows its page as a picture (CoreGraphics on macOS, `pdftoppm` elsewhere,
+//!   `raven-pages`) at fit width: `j k` / `Ctrl-d Ctrl-u` scroll within the page and then on to
+//!   the next, `] [` / `{n}G` / `gg G` turn pages, zoom re-renders sharp at the new width, and the
+//!   pages either side are rendered ahead (`worker::idle`). Its **text layer** (v1's reader:
+//!   pdf-extract) is behind `v` (select lines → `y` copy the link with the selection, `Y` copy as
+//!   a quote, v1 M8) and `T`; `/ n N` find in it and turn to the page. A PDF no renderer can
+//!   draw, or one shown with images off, is its text layer.
+//! - A **video** is its card: `o` opens the system player.
+//!
+//! On every kind: `yy` copies (the picture, the link to the page), `Space` Quick Look, `o` the
+//! default app, `F` Finder, `q` / `Esc` back (after closing Quick Look, a search, a selection).
+//!
+//! What is drawn is a "strip" (`worker::Strip`): the source at the zoom's width and as tall as
+//! that makes it, cut to the page's columns. Scrolling moves it up and down without asking the
+//! files thread for anything new — kitty and Ghostty crop the placeholders, iTerm2 / WezTerm get
+//! one picture a row, sixel drops bands, half-blocks drop rows.
 
 use std::sync::Arc;
 
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
@@ -24,7 +38,9 @@ use unicode_width::UnicodeWidthStr;
 use super::dialog::{self, Dialog};
 use super::embed::wrapped;
 use super::kind_of;
-use super::worker::{FilesRequest, Graphics, Info, PdfText, PictureKey, ZOOM_ONE, file_of};
+use super::worker::{
+    FilesRequest, Graphics, Info, PdfText, PictureKey, STRIP_BAND, Strip, ZOOM_ONE, file_of,
+};
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
@@ -38,16 +54,17 @@ pub const SCREEN: ScreenSpec =
 pub const WHEEL_ZOOM: f64 = 1.105_170_918_075_647_7;
 pub const KEY_ZOOM: f64 = 1.25;
 pub const MAX_ZOOM: f64 = 8.0;
+pub const MIN_ZOOM: f64 = 0.1;
 pub const LOADING: &str = "loading…";
 pub const NO_TEXT: &str = "(this page has no text)";
 pub const NO_OUTLINE: &str = "this pdf has no outline";
-pub const IMAGES_OFF: &str = "images are switched off — o opens it in the system viewer";
+pub const IMAGES_OFF: &str = "images are off · o opens it";
 pub const VIDEO_CARD: &str = "video — o opens it in the system player";
 pub const RETRY_HINT: &str = "r retries";
-pub const IMAGE_KEYS: &str = "+/- zoom · arrows pan · 0 fit · c copy image · s save as · o open · esc close";
-pub const PDF_KEYS: &str = "←/→ page · ↑/↓ line · v select · y copy link · q copy quote · / find · t outline · s save · o open · esc close";
-pub const VIDEO_KEYS: &str = "o open in the system player · s save as · esc close";
-const WHEEL_LINES: i32 = 3;
+pub const SELECT_FIRST: &str = "select lines first: v";
+/// Rows `j` / `k` scroll a page by.
+const LINE_ROWS: u16 = 2;
+const WHEEL_ROWS: u16 = 3;
 /// The widest the text of a page is drawn.
 const TEXT_COLUMNS: u16 = 100;
 
@@ -59,19 +76,35 @@ pub struct Find {
     pub at: usize,
 }
 
+/// How the zoom follows the page's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    /// The whole picture or page shows (`0`).
+    Page,
+    /// As wide as the page (`w`; a PDF opens so).
+    Width,
+    /// What `+` / `-` / the wheel made it.
+    Zoom(f64),
+}
+
 pub struct Viewer {
     /// The source's key (`worker::source_key`).
     pub src: Arc<str>,
     pub name: String,
     pub kind: Kind,
     pub return_to: ScreenId,
-    /// 1 shows the whole picture.
+    pub fit: Fit,
+    /// The zoom the last frame drew at: 1 is the page's width.
     pub zoom: f64,
-    /// The middle of the part shown, in thousandths of the picture.
-    pub centre: (u16, u16),
+    /// The middle of what is shown across, in thousandths of the strip.
+    pub centre_x: u16,
+    /// The strip's first row on screen; past the end means "its end" (the page before, `k`).
+    pub scroll: u16,
     /// The page of a PDF, from 1.
     pub page: u32,
-    /// The line of the page the cursor is on.
+    /// A PDF shows its text layer instead of its page.
+    pub text_layer: bool,
+    /// The line of the page's text the cursor is on.
     pub line: usize,
     /// Where a selection began: it runs from here to the cursor, in whole lines.
     pub anchor: Option<usize>,
@@ -84,7 +117,12 @@ pub struct Viewer {
     pending: Option<Position>,
     /// The line of each text row on screen and where they are, for the pointer.
     lines_shown: Vec<usize>,
-    body: Rect,
+    pub body: Rect,
+    /// The rows of the strip the last frame drew, and the page's rows.
+    pub strip_rows: u16,
+    pub view_rows: u16,
+    /// Where a drag that pans began.
+    dragged: Option<(u16, u16)>,
 }
 
 impl Viewer {
@@ -94,8 +132,8 @@ impl Viewer {
         (anchor.min(self.line), anchor.max(self.line))
     }
 
-    fn zoom_key(&self) -> u32 {
-        (self.zoom * f64::from(ZOOM_ONE)).round() as u32
+    fn strip_cols(&self) -> u16 {
+        ((f64::from(self.body.width) * self.zoom).round() as u16).max(1)
     }
 }
 
@@ -111,6 +149,15 @@ fn page_text(pdf: &PdfText, page: u32) -> &str {
     pdf.pages.get(page.saturating_sub(1) as usize).map(String::as_str).unwrap_or_default()
 }
 
+/// Whether the viewer's PDF is shown as its text (chosen, or nothing can draw its pages).
+pub fn reading_text(app: &App) -> bool {
+    let Some(viewer) = &app.attach.viewer else { return false };
+    viewer.kind == Kind::Pdf
+        && (viewer.text_layer
+            || app.attach.graphics == Graphics::Off
+            || pdf_of(app).is_some_and(|pdf| pdf.sizes.is_empty()))
+}
+
 pub fn open(
     app: &mut App,
     src: Arc<str>,
@@ -124,14 +171,20 @@ pub fn open(
         None => app.focus,
     };
     app.attach.dialog = None;
+    // A link that names a selection opens the text layer with it selected (v1 M8).
+    let selected =
+        position.as_ref().is_some_and(|position| position.selection.is_some() || position.text.is_some());
     app.attach.viewer = Some(Viewer {
         src: src.clone(),
         name,
         kind,
         return_to,
+        fit: if kind == Kind::Pdf { Fit::Width } else { Fit::Page },
         zoom: 1.0,
-        centre: (500, 500),
+        centre_x: 500,
+        scroll: 0,
         page: position.as_ref().map_or(1, |position| position.page.max(1)),
+        text_layer: selected,
         line: 0,
         anchor: None,
         top: 0,
@@ -140,6 +193,9 @@ pub fn open(
         pending: position,
         lines_shown: Vec::new(),
         body: Rect::default(),
+        strip_rows: 0,
+        view_rows: 0,
+        dragged: None,
     });
     // The viewer page goes on the stack (over the editor, or an hnote's pages).
     crate::shell::push(app, crate::shell::Page::Viewer);
@@ -155,26 +211,37 @@ pub fn open_file(app: &mut App, id: &str) -> Vec<Command> {
     open(app, format!("file:{id}").into(), name, kind, None)
 }
 
-fn leave(app: &mut App) {
+fn leave(app: &mut App) -> Vec<Command> {
     if app.attach.viewer.is_none() {
-        return;
+        return Vec::new();
     }
+    let mut commands = super::close_quick_look(app);
     if crate::shell::viewer_open(app) {
         // Back: the page under the viewer has the keyboard again (`shell::back` lets go of it).
-        let _ = crate::shell::back(app);
+        commands.extend(crate::shell::back(app));
     }
     app.attach.viewer = None;
     app.attach.dialog = None;
+    commands
 }
 
-/// Esc: closes the outline, then the search, then the selection, then the viewer.
+/// `q` / `Esc`: closes Quick Look, then the outline, the search, the selection, the text layer
+/// (when the pages can be drawn), then the viewer.
 pub fn close(app: &mut App) -> Vec<Command> {
+    if app.attach.quick_look_open {
+        return super::close_quick_look(app);
+    }
+    let pictures =
+        pdf_of(app).is_some_and(|pdf| !pdf.sizes.is_empty()) && app.attach.graphics != Graphics::Off;
     let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
     if viewer.outline.take().is_some() || viewer.find.take().is_some() || viewer.anchor.take().is_some() {
         return Vec::new();
     }
-    leave(app);
-    Vec::new()
+    if viewer.text_layer && pictures {
+        viewer.text_layer = false;
+        return Vec::new();
+    }
+    leave(app)
 }
 
 /// The UTF-16 offset of byte `at` of `text`: what a JavaScript string index is.
@@ -210,8 +277,7 @@ fn selected_text(page: &str, first: usize, last: usize) -> (String, u32, u32) {
 pub fn info_arrived(app: &mut App, src: &Arc<str>) {
     let Some(pdf) = pdf_of(app) else { return };
     let Some(viewer) = app.attach.viewer.as_mut().filter(|viewer| &viewer.src == src) else { return };
-    let pages = pdf.pages.len().max(1) as u32;
-    viewer.page = viewer.page.clamp(1, pages);
+    viewer.page = viewer.page.clamp(1, pdf.page_count());
     let Some(position) = viewer.pending.take() else { return };
     let page = page_text(&pdf, viewer.page);
     // The text the link carries is looked for first: it holds across apps, whose offsets into
@@ -229,71 +295,158 @@ pub fn info_arrived(app: &mut App, src: &Arc<str>) {
     }
 }
 
-/// The arrows: a picture is panned; a PDF turns its page (←/→) and moves its cursor (↑/↓),
-/// or its outline's choice while that is open.
-pub fn step(app: &mut App, dx: i32, dy: i32) -> Vec<Command> {
-    let pdf = pdf_of(app);
-    let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
-    match viewer.kind {
-        Kind::Image => {
-            // A quarter of what is shown.
-            let by = (250.0 / viewer.zoom).round() as i32;
-            let moved = |at: u16, d: i32| (i32::from(at) + d * by).clamp(0, 1000) as u16;
-            if viewer.zoom > 1.0 {
-                viewer.centre = (moved(viewer.centre.0, dx), moved(viewer.centre.1, dy));
-            }
-        }
-        Kind::Pdf => {
-            let Some(pdf) = pdf else { return Vec::new() };
-            if let Some(chosen) = &mut viewer.outline {
-                *chosen = chosen.saturating_add_signed(dy as isize).min(pdf.outline.len().saturating_sub(1));
-            } else if dy != 0 {
-                let lines = page_text(&pdf, viewer.page).split('\n').count();
-                viewer.line = viewer.line.saturating_add_signed(dy as isize).min(lines.saturating_sub(1));
-            } else if dx != 0 {
-                return page(app, dx);
-            }
-        }
-        Kind::Video => {}
-    }
-    Vec::new()
-}
-
 fn go_to(viewer: &mut Viewer, page: u32) {
     if viewer.page != page {
         viewer.page = page;
         viewer.line = 0;
         viewer.anchor = None;
         viewer.top = 0;
+        viewer.scroll = 0;
     }
 }
 
-/// The next or the previous page of a PDF.
-pub fn page(app: &mut App, by: i32) -> Vec<Command> {
-    let Some(pdf) = pdf_of(app) else { return Vec::new() };
-    if let Some(viewer) = &mut app.attach.viewer {
-        let pages = pdf.pages.len().max(1) as i64;
-        let page = (i64::from(viewer.page) + i64::from(by)).clamp(1, pages) as u32;
-        go_to(viewer, page);
-    }
-    Vec::new()
+fn max_scroll(viewer: &Viewer) -> u16 {
+    viewer.strip_rows.saturating_sub(viewer.view_rows)
 }
 
-/// Zooms a picture by `factor`; back at 1 it is whole and centred again.
-pub fn zoom(app: &mut App, factor: f64) -> Vec<Command> {
-    if let Some(viewer) = app.attach.viewer.as_mut().filter(|viewer| viewer.kind == Kind::Image) {
-        viewer.zoom = if factor == 0.0 { 1.0 } else { (viewer.zoom * factor).clamp(1.0, MAX_ZOOM) };
-        if viewer.zoom <= 1.0 {
-            viewer.centre = (500, 500);
+/// `j k h l` and the arrows: the text layer's cursor moves a line; a page scrolls and goes on
+/// to the next / previous page at its ends; a picture pans.
+pub fn step(app: &mut App, dx: i32, dy: i32) -> Vec<Command> {
+    scroll_by(app, dx, dy, LINE_ROWS)
+}
+
+fn scroll_by(app: &mut App, dx: i32, dy: i32, rows: u16) -> Vec<Command> {
+    let text = reading_text(app);
+    let pdf = pdf_of(app);
+    let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
+    if let (Some(chosen), Some(pdf)) = (&mut viewer.outline, &pdf) {
+        *chosen = chosen.saturating_add_signed(dy as isize).min(pdf.outline.len().saturating_sub(1));
+        return Vec::new();
+    }
+    if text {
+        let Some(pdf) = pdf else { return Vec::new() };
+        if dy != 0 {
+            let lines = page_text(&pdf, viewer.page).split('\n').count();
+            viewer.line = viewer.line.saturating_add_signed(dy as isize).min(lines.saturating_sub(1));
+        } else if dx != 0 {
+            return page(app, dx);
+        }
+        return Vec::new();
+    }
+    if dx != 0 {
+        // A quarter of what is shown, across.
+        let by = 250 * i32::from(viewer.body.width.max(1)) / i32::from(viewer.strip_cols().max(1));
+        viewer.centre_x = (i32::from(viewer.centre_x) + dx * by.max(1)).clamp(0, 1000) as u16;
+    }
+    if dy != 0 {
+        let at_end = viewer.scroll >= max_scroll(viewer);
+        let at_top = viewer.scroll == 0;
+        let pages = pdf.as_ref().map_or(1, |pdf| pdf.page_count());
+        if viewer.kind == Kind::Pdf && dy > 0 && at_end && viewer.page < pages {
+            go_to(viewer, viewer.page + 1);
+        } else if viewer.kind == Kind::Pdf && dy < 0 && at_top && viewer.page > 1 {
+            go_to(viewer, viewer.page - 1);
+            viewer.scroll = u16::MAX;
+        } else {
+            let moved = i32::from(viewer.scroll.min(max_scroll(viewer))) + dy * i32::from(rows);
+            viewer.scroll = moved.clamp(0, i32::from(max_scroll(viewer))) as u16;
         }
     }
     Vec::new()
 }
 
-/// `v`: starts a selection at the cursor's line, or drops it.
+/// `Ctrl-d` / `Ctrl-u`: half a screen down or up.
+pub fn half_screen(app: &mut App, down: bool) -> Vec<Command> {
+    let rows = app.attach.viewer.as_ref().map_or(1, |viewer| (viewer.view_rows / 2).max(1));
+    if reading_text(app) {
+        return step(app, 0, if down { i32::from(rows) } else { -i32::from(rows) });
+    }
+    scroll_by(app, 0, if down { 1 } else { -1 }, rows)
+}
+
+/// The next or the previous page of a PDF (`]` / `[`).
+pub fn page(app: &mut App, by: i32) -> Vec<Command> {
+    let Some(pdf) = pdf_of(app) else { return Vec::new() };
+    let count = app.take_count().unwrap_or(1) as i64;
+    if let Some(viewer) = &mut app.attach.viewer {
+        let pages = i64::from(pdf.page_count());
+        let page = (i64::from(viewer.page) + i64::from(by) * count).clamp(1, pages) as u32;
+        go_to(viewer, page);
+    }
+    Vec::new()
+}
+
+/// `{n}G`: page n; `G` alone: the last page (a picture: its bottom).
+pub fn go(app: &mut App) -> Vec<Command> {
+    let count = app.take_count();
+    let pages = pdf_of(app).map(|pdf| pdf.page_count());
+    let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
+    match pages {
+        Some(pages) => go_to(viewer, count.map_or(pages, |n| (n as u32).clamp(1, pages))),
+        None => viewer.scroll = u16::MAX,
+    }
+    Vec::new()
+}
+
+/// `gg`: the first page (a picture: its top); `{n}gg` page n, as `{n}G`.
+pub fn first(app: &mut App) -> Vec<Command> {
+    let count = app.take_count();
+    let pages = pdf_of(app).map(|pdf| pdf.page_count());
+    let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
+    if let Some(pages) = pages {
+        go_to(viewer, count.map_or(1, |n| (n as u32).clamp(1, pages)));
+    }
+    viewer.scroll = 0;
+    Vec::new()
+}
+
+/// `+` / `-`: zoom by `factor` from what is shown, keeping the middle where it is.
+pub fn zoom(app: &mut App, factor: f64) -> Vec<Command> {
+    if let Some(viewer) = &mut app.attach.viewer {
+        let old = viewer.zoom.max(MIN_ZOOM);
+        let zoom = (old * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        viewer.fit = Fit::Zoom(zoom);
+        let middle = f64::from(viewer.scroll) + f64::from(viewer.view_rows) / 2.0;
+        viewer.scroll = (middle * zoom / old - f64::from(viewer.view_rows) / 2.0).max(0.0) as u16;
+        viewer.zoom = zoom;
+    }
+    Vec::new()
+}
+
+/// `0`: the whole picture or page shows.
+pub fn fit_page(app: &mut App) -> Vec<Command> {
+    if let Some(viewer) = &mut app.attach.viewer {
+        viewer.fit = Fit::Page;
+        viewer.scroll = 0;
+        viewer.centre_x = 500;
+    }
+    Vec::new()
+}
+
+/// `w`: as wide as the page.
+pub fn fit_width(app: &mut App) -> Vec<Command> {
+    if let Some(viewer) = &mut app.attach.viewer {
+        viewer.fit = Fit::Width;
+        viewer.centre_x = 500;
+    }
+    Vec::new()
+}
+
+/// `v`: starts a selection in the text layer at the cursor's line (opening the text layer from
+/// the page), or drops it.
 pub fn select(app: &mut App) -> Vec<Command> {
     if let Some(viewer) = app.attach.viewer.as_mut().filter(|viewer| viewer.kind == Kind::Pdf) {
+        viewer.text_layer = true;
         viewer.anchor = if viewer.anchor.is_some() { None } else { Some(viewer.line) };
+    }
+    Vec::new()
+}
+
+/// `T`: the PDF's text layer, or its page again.
+pub fn toggle_text(app: &mut App) -> Vec<Command> {
+    if let Some(viewer) = app.attach.viewer.as_mut().filter(|viewer| viewer.kind == Kind::Pdf) {
+        viewer.text_layer = !viewer.text_layer;
+        viewer.anchor = None;
     }
     Vec::new()
 }
@@ -334,16 +487,21 @@ pub fn set_query(app: &mut App, query: &str) {
     viewer.find = Some(Find { query: query.to_owned(), pages, at });
 }
 
-/// Enter in the search: the next page that holds the text.
-pub fn find_next(app: &mut App) -> Vec<Command> {
+/// `n` / Enter in the search: the next page that holds the text; `N` the one before.
+pub fn find_step(app: &mut App, forward: bool) -> Vec<Command> {
     let Some(pdf) = pdf_of(app) else { return Vec::new() };
     let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
     let Some(find) = viewer.find.as_mut().filter(|find| !find.pages.is_empty()) else { return Vec::new() };
-    find.at = (find.at + 1) % find.pages.len();
+    let count = find.pages.len();
+    find.at = if forward { (find.at + 1) % count } else { (find.at + count - 1) % count };
     let (page, query) = (find.pages[find.at], find.query.clone());
     go_to(viewer, page);
     viewer.line = first_match(page_text(&pdf, page), &query).unwrap_or(0);
     Vec::new()
+}
+
+pub fn find_next(app: &mut App) -> Vec<Command> {
+    find_step(app, true)
 }
 
 pub fn close_find(app: &mut App) {
@@ -369,14 +527,14 @@ pub fn outline(app: &mut App) -> Vec<Command> {
     Vec::new()
 }
 
-/// Enter: goes to the outline's chosen entry.
+/// Enter: goes to the outline's chosen entry, or the next page the search found.
 pub fn accept(app: &mut App) -> Vec<Command> {
     let Some(pdf) = pdf_of(app) else { return Vec::new() };
     let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
     match viewer.outline.take() {
         Some(chosen) => {
             if let Some((_, page, _)) = pdf.outline.get(chosen) {
-                let page = (*page).clamp(1, pdf.pages.len().max(1) as u32);
+                let page = (*page).clamp(1, pdf.page_count());
                 go_to(viewer, page);
             }
             Vec::new()
@@ -404,7 +562,7 @@ fn link(app: &App, with_selection: bool) -> Option<(String, String)> {
     Some((attachment_link(&address, &viewer.name, Some(&position)), text))
 }
 
-/// `y`: "copy link to page or selection".
+/// `y` with lines selected, `yy` on a PDF: "copy link to page or selection".
 pub fn copy_link(app: &mut App) -> Vec<Command> {
     match link(app, false) {
         Some((link, _)) => {
@@ -415,9 +573,21 @@ pub fn copy_link(app: &mut App) -> Vec<Command> {
     }
 }
 
-/// `q`: "copy quote with link" — the selected lines, or the cursor's line.
+/// `yy`: the picture (v1 M7), or the link to the PDF's page.
+pub fn yank(app: &mut App) -> Vec<Command> {
+    match app.attach.viewer.as_ref().map(|viewer| viewer.kind) {
+        Some(Kind::Image) => copy_image(app),
+        _ => copy_link(app),
+    }
+}
+
+/// `Y`: "copy quote with link" — the selected lines (in the text layer, the cursor's line).
 pub fn copy_quote(app: &mut App) -> Vec<Command> {
     if pdf_of(app).is_none() {
+        return Vec::new();
+    }
+    if !reading_text(app) {
+        toast::info(app, SELECT_FIRST);
         return Vec::new();
     }
     match link(app, true) {
@@ -435,6 +605,22 @@ pub fn copy_quote(app: &mut App) -> Vec<Command> {
 pub fn open_external(app: &mut App) -> Vec<Command> {
     let Some(viewer) = &app.attach.viewer else { return Vec::new() };
     vec![Command::Files(FilesRequest::Open { src: viewer.src.clone() })]
+}
+
+/// `F`: the file in Finder.
+pub fn reveal(app: &mut App) -> Vec<Command> {
+    let Some(viewer) = &app.attach.viewer else { return Vec::new() };
+    vec![Command::Files(FilesRequest::Reveal { src: viewer.src.clone() })]
+}
+
+/// `Space`: Quick Look of what the viewer shows, or closes it.
+pub fn quick_look(app: &mut App) -> Vec<Command> {
+    if app.attach.quick_look_open {
+        return super::close_quick_look(app);
+    }
+    let Some(viewer) = &app.attach.viewer else { return Vec::new() };
+    let src = viewer.src.clone();
+    super::quick_look(app, vec![src])
 }
 
 pub fn save(app: &mut App) -> Vec<Command> {
@@ -465,43 +651,92 @@ fn centred(frame: &mut Frame, area: Rect, lines: &[&str], style: Style) {
     }
 }
 
-/// Draws the picture of the viewer's source in the middle of `area`.
-fn picture(app: &mut App, frame: &mut Frame, area: Rect, zoom: u32, centre: (u16, u16)) {
-    let Some(src) = app.attach.viewer.as_ref().map(|viewer| viewer.src.clone()) else { return };
-    let quiet = Style::new().fg(app.theme.muted).bg(app.theme.bg);
-    if app.attach.graphics == Graphics::Off {
-        centred(frame, area, &[IMAGES_OFF], quiet);
-        return;
-    }
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let key = PictureKey {
-        src,
-        cols: area.width,
-        rows: area.height,
-        zoom,
-        centre,
-        graphics: app.attach.graphics,
-        cell: app.attach.cell,
-    };
-    match app.attach.picture_of(&key).cloned() {
-        Some(Ok(picture)) => {
-            let (width, height) = (picture.size.0.min(area.width), picture.size.1.min(area.height));
-            let place = Rect {
-                x: area.x + (area.width - width) / 2,
-                y: area.y + (area.height - height) / 2,
-                width,
-                height,
-            };
-            SlicedImage::new(&picture.rows, SignedPosition { x: 0, y: 0 }).render(place, frame.buffer_mut());
-        }
-        Some(Err(why)) => centred(frame, area, &[&why], quiet),
-        None => centred(frame, area, &[LOADING], quiet),
+/// The source's size: a picture in pixels, a PDF page in points; `None` until it is known.
+fn source_size(app: &App) -> Option<(u32, u32)> {
+    let viewer = app.attach.viewer.as_ref()?;
+    match app.attach.info.get(&viewer.src)? {
+        Ok(Info::Image { width, height }) => Some((*width, *height)),
+        Ok(Info::Pdf(pdf)) => pdf.size(viewer.page),
+        Ok(Info::Video { thumbnail }) => *thumbnail,
+        Err(_) => None,
     }
 }
 
-fn pdf(app: &mut App, frame: &mut Frame, body: Rect, pdf: &PdfText) {
+/// The picture key the viewer draws its source with for `body`, after fixing the zoom from its
+/// [`Fit`] and keeping the scroll inside the strip. `None` until the source's size is known.
+pub fn strip_key(app: &mut App, body: Rect) -> Option<PictureKey> {
+    let size = source_size(app)?;
+    let cell = app.attach.cell;
+    let (graphics, tmux) = (app.attach.graphics, app.attach.tmux);
+    let viewer = app.attach.viewer.as_mut()?;
+    if body.width == 0 || body.height == 0 {
+        return None;
+    }
+    // The zoom of each fit: the width is 1; the page is as much as lets its height show.
+    let whole = Strip::new(size, body.width, ZOOM_ONE, cell);
+    let page_fit =
+        (f64::from(body.height) * f64::from(cell.1.max(1)) / f64::from(whole.pixels.1.max(1))).min(1.0);
+    viewer.zoom = match viewer.fit {
+        Fit::Width => 1.0,
+        Fit::Page => page_fit,
+        Fit::Zoom(zoom) => zoom,
+    }
+    .clamp(MIN_ZOOM, MAX_ZOOM);
+    let zoom_key = (viewer.zoom * f64::from(ZOOM_ONE)).round() as u32;
+    let geometry = Strip::new(size, body.width, zoom_key, cell);
+    viewer.body = body;
+    viewer.view_rows = body.height;
+    viewer.strip_rows = geometry.rows;
+    viewer.scroll = viewer.scroll.min(max_scroll(viewer));
+    let scroll = viewer.scroll;
+    let band = geometry.banded(body.height).then(|| {
+        let first = (scroll / body.height).saturating_sub(1) * body.height;
+        (first, body.height.saturating_mul(STRIP_BAND))
+    });
+    Some(PictureKey {
+        src: viewer.src.clone(),
+        cols: body.width,
+        rows: 0,
+        zoom: zoom_key,
+        centre: (viewer.centre_x, 0),
+        graphics,
+        cell,
+        page: if viewer.kind == Kind::Pdf { viewer.page } else { 0 },
+        tmux,
+        band,
+    })
+}
+
+/// Draws the viewer's source as a strip in `body`; only the rows in view are drawn.
+fn strip(app: &mut App, frame: &mut Frame, body: Rect) {
+    let quiet = Style::new().fg(app.theme.muted).bg(app.theme.bg);
+    if app.attach.graphics == Graphics::Off {
+        centred(frame, body, &[IMAGES_OFF], quiet);
+        return;
+    }
+    let Some(key) = strip_key(app, body) else {
+        centred(frame, body, &[LOADING], quiet);
+        return;
+    };
+    let scroll = app.attach.viewer.as_ref().map_or(0, |viewer| viewer.scroll);
+    app.attach.shown_page(&key);
+    match app.attach.picture_of(&key).cloned() {
+        Some(Ok(picture)) => {
+            let (width, height) = (picture.size.0.min(body.width), picture.size.1);
+            let x = body.x + (body.width - width) / 2;
+            // A strip shorter than the page sits in its middle.
+            let y = body.y + body.height.saturating_sub(height) / 2;
+            let area = Rect { x, y, width, height: body.bottom() - y };
+            let offset = i32::from(picture.first_row) - i32::from(scroll);
+            let position = SignedPosition { x: 0, y: offset.clamp(i32::from(i16::MIN), 0) as i16 };
+            SlicedImage::new(&picture.rows, position).render(area, frame.buffer_mut());
+        }
+        Some(Err(why)) => centred(frame, body, &[&why], quiet),
+        None => centred(frame, body, &[LOADING], quiet),
+    }
+}
+
+fn pdf_text_layer(app: &mut App, frame: &mut Frame, body: Rect, pdf: &PdfText) {
     let theme = app.theme.clone();
     let base = Style::new().fg(theme.text).bg(theme.bg);
     let Some(viewer) = &mut app.attach.viewer else { return };
@@ -526,6 +761,7 @@ fn pdf(app: &mut App, frame: &mut Frame, body: Rect, pdf: &PdfText) {
     viewer.top = viewer.top.min(rows.len().saturating_sub(1));
     viewer.lines_shown = rows.iter().skip(viewer.top).take(height).map(|(line, _)| *line).collect();
     viewer.body = body;
+    viewer.view_rows = body.height;
     let (from, to) = viewer.selection();
     let selecting = viewer.anchor.is_some();
     let needle = viewer.find.as_ref().map(|find| find.query.to_lowercase()).filter(|query| !query.is_empty());
@@ -560,40 +796,114 @@ fn pdf(app: &mut App, frame: &mut Frame, body: Rect, pdf: &PdfText) {
             }
         }
     }
-    if let Some(chosen) = viewer.outline {
-        let width = 44.min(body.width.saturating_sub(2));
-        let height = (pdf.outline.len() as u16 + 2).min(body.height);
-        let area = Rect { x: body.x + 1, y: body.y, width, height };
-        Clear.render(area, buffer);
-        let panel = Style::new().fg(theme.text).bg(theme.panel);
-        Block::new()
-            .borders(Borders::ALL)
-            .border_style(panel.fg(theme.border))
-            .style(panel)
-            .title(" outline ")
-            .render(area, buffer);
-        let rows = usize::from(height.saturating_sub(2));
-        let offset = chosen.saturating_sub(rows.saturating_sub(1));
-        for (index, (title, page, depth)) in pdf.outline.iter().enumerate().skip(offset).take(rows) {
-            let y = area.y + 1 + (index - offset) as u16;
-            let lit = index == chosen;
-            let style = if lit { panel.bg(theme.selection).add_modifier(Modifier::BOLD) } else { panel };
-            let inner = usize::from(width.saturating_sub(2));
-            buffer.set_style(Rect { x: area.x + 1, y, width: width.saturating_sub(2), height: 1 }, style);
-            let label = format!("{}{title}", "  ".repeat(usize::from(depth.saturating_sub(1))));
-            let number = format!("p. {page}");
-            buffer.set_stringn(
-                area.x + 1,
-                y,
-                fit(&label, inner.saturating_sub(number.width() + 1)),
-                inner,
-                style,
-            );
-            if inner > number.width() {
-                let x = area.x + 1 + (inner - number.width()) as u16;
-                buffer.set_stringn(x, y, &number, number.width(), style);
-            }
+}
+
+fn outline_panel(app: &App, frame: &mut Frame, body: Rect, pdf: &PdfText) {
+    let Some(chosen) = app.attach.viewer.as_ref().and_then(|viewer| viewer.outline) else { return };
+    let theme = &app.theme;
+    let buffer = frame.buffer_mut();
+    let width = 44.min(body.width.saturating_sub(2));
+    let height = (pdf.outline.len() as u16 + 2).min(body.height);
+    let area = Rect { x: body.x + 1, y: body.y, width, height };
+    Clear.render(area, buffer);
+    let panel = Style::new().fg(theme.text).bg(theme.panel);
+    Block::new()
+        .borders(Borders::ALL)
+        .border_style(panel.fg(theme.border))
+        .style(panel)
+        .title(" outline ")
+        .render(area, buffer);
+    let rows = usize::from(height.saturating_sub(2));
+    let offset = chosen.saturating_sub(rows.saturating_sub(1));
+    for (index, (title, page, depth)) in pdf.outline.iter().enumerate().skip(offset).take(rows) {
+        let y = area.y + 1 + (index - offset) as u16;
+        let lit = index == chosen;
+        let style = if lit { panel.bg(theme.selection).add_modifier(Modifier::BOLD) } else { panel };
+        let inner = usize::from(width.saturating_sub(2));
+        buffer.set_style(Rect { x: area.x + 1, y, width: width.saturating_sub(2), height: 1 }, style);
+        let label = format!("{}{title}", "  ".repeat(usize::from(depth.saturating_sub(1))));
+        let number = format!("p. {page}");
+        buffer.set_stringn(
+            area.x + 1,
+            y,
+            fit(&label, inner.saturating_sub(number.width() + 1)),
+            inner,
+            style,
+        );
+        if inner > number.width() {
+            let x = area.x + 1 + (inner - number.width()) as u16;
+            buffer.set_stringn(x, y, &number, number.width(), style);
         }
+    }
+}
+
+/// What the header says on the right: `page 3 / 12 · fit width`, `2400×1600 · 125%`.
+fn header_right(app: &App) -> String {
+    let Some(viewer) = &app.attach.viewer else { return String::new() };
+    let zoom = match viewer.fit {
+        Fit::Page => "fit".to_owned(),
+        Fit::Width => "fit width".to_owned(),
+        Fit::Zoom(zoom) => format!("{}%", (zoom * 100.0).round() as u32),
+    };
+    match app.attach.info.get(&viewer.src) {
+        Some(Ok(Info::Pdf(pdf))) => {
+            let mut out = format!("page {} / {}", viewer.page, pdf.page_count());
+            if let Some((from, to)) = viewer.anchor.map(|_| viewer.selection()) {
+                let count = to + 1 - from;
+                out.push_str(&format!(" · {count} line{} selected", if count == 1 { "" } else { "s" }));
+            } else if reading_text(app) {
+                out.push_str(" · text");
+            } else {
+                out.push_str(&format!(" · {zoom}"));
+            }
+            out
+        }
+        Some(Ok(Info::Image { width, height })) => format!("{width}×{height} · {zoom}"),
+        Some(Ok(Info::Video { .. })) => "video".to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// What `‹` goes back to: the note's title, the hnote's, or the page's name.
+fn back_name(app: &App) -> String {
+    let stack = &app.shell.stack;
+    match stack.len().checked_sub(2).and_then(|at| stack.get(at)) {
+        Some(crate::shell::Page::Editor) => {
+            app.note.as_ref().map_or("editor".to_owned(), |open| open.title.clone())
+        }
+        Some(crate::shell::Page::Hnote(id)) => crate::hnotes::title(app, id),
+        Some(page) => page.name().to_owned(),
+        None => "notes".to_owned(),
+    }
+}
+
+/// The status row's hints on this page, most useful first (`screens/rows.rs`).
+pub fn hints(app: &App) -> Vec<String> {
+    let owned = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+    let Some(viewer) = &app.attach.viewer else { return owned(&["q back"]) };
+    if app.attach.quick_look_open {
+        return owned(&["␣ close quick look", "q back"]);
+    }
+    match viewer.kind {
+        Kind::Pdf if viewer.anchor.is_some() => {
+            owned(&["j/k extend", "y copy link", "Y copy quote", "Esc cancel"])
+        }
+        Kind::Pdf if reading_text(app) => {
+            owned(&["j/k line", "]/[ page", "v select", "Y quote", "/ find", "T page", "q back"])
+        }
+        Kind::Pdf => owned(&[
+            "j/k scroll",
+            "]/[ page",
+            "12G page 12",
+            "+/- zoom",
+            "0 fit",
+            "/ find",
+            "␣ quick look",
+            "o preview",
+            "q back",
+        ]),
+        Kind::Image => owned(&["+/- zoom", "hjkl pan", "␣ quick look", "o open", "q back"]),
+        Kind::Video => owned(&["o open", "␣ quick look", "q back"]),
     }
 }
 
@@ -603,127 +913,146 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let quiet = base.fg(theme.muted);
     frame.render_widget(Block::new().style(base), area);
     let Some(viewer) = &app.attach.viewer else { return };
-    if area.height < 3 || area.width < 8 {
+    if area.height < 4 || area.width < 8 {
         return;
     }
-    let (src, kind, name) = (viewer.src.clone(), viewer.kind, viewer.name.clone());
-    let (zoom, centre, page) = (viewer.zoom_key(), viewer.centre, viewer.page);
-    let (percent, selected) =
-        ((viewer.zoom * 100.0).round() as u32, viewer.anchor.map(|_| viewer.selection()));
+    let (src, name, page) = (viewer.src.clone(), viewer.name.clone(), viewer.page);
+    let back = format!("‹ {}", back_name(app));
     let info = app.attach.info_of(&src).cloned();
     let head = Rect { height: 1, ..area };
-    let foot = Rect { y: area.bottom() - 1, height: 1, ..area };
-    let body = Rect { y: area.y + 1, height: area.height - 2, ..area };
-    let mut title = name;
-    let mut keys = match kind {
-        Kind::Image => IMAGE_KEYS,
-        Kind::Pdf => PDF_KEYS,
-        Kind::Video => VIDEO_KEYS,
-    };
+    let rule = Rect { y: area.y + 1, height: 1, ..area };
+    let mut body = Rect { y: area.y + 2, height: area.height - 2, ..area };
+    // The search field takes the page's last row while it is open.
+    let finding = matches!(app.attach.dialog, Some(Dialog::Find { .. }));
+    let find_row = (finding && body.height > 2).then(|| {
+        body.height -= 1;
+        Rect { y: body.bottom(), height: 1, ..area }
+    });
     match &info {
         None => centred(frame, body, &[LOADING], quiet),
         Some(Err(why)) => {
             let retry = if why == UNAVAILABLE { RETRY_HINT } else { "" };
             centred(frame, body, &[why, retry], quiet);
-            keys = "r retry · esc close";
         }
-        Some(Ok(Info::Image { width, height })) => {
-            title = format!("{title} · {width}×{height} · {percent}%");
-            picture(app, frame, body, zoom, centre);
-        }
+        Some(Ok(Info::Image { .. })) => strip(app, frame, body),
         Some(Ok(Info::Video { thumbnail })) => {
-            title = format!("{title} · video");
             if thumbnail.is_some() && body.height > 3 {
-                picture(app, frame, Rect { height: body.height - 2, ..body }, ZOOM_ONE, (500, 500));
+                strip(app, frame, Rect { height: body.height - 2, ..body });
                 centred(frame, Rect { y: body.bottom() - 1, height: 1, ..body }, &[VIDEO_CARD], quiet);
             } else {
                 centred(frame, body, &[VIDEO_CARD], quiet);
             }
         }
-        Some(Ok(Info::Pdf(text))) => {
-            title = format!("{title} · page {page} of {}", text.pages.len().max(1));
-            if let Some((from, to)) = selected {
-                let count = to + 1 - from;
-                title = format!("{title} · {count} line{} selected", if count == 1 { "" } else { "s" });
+        Some(Ok(Info::Pdf(pdf))) => {
+            if reading_text(app) {
+                pdf_text_layer(app, frame, body, pdf);
+            } else {
+                strip(app, frame, body);
             }
-            pdf(app, frame, body, text);
+            outline_panel(app, frame, body, pdf);
         }
     }
-    let bar = Style::new().fg(theme.text).bg(theme.panel);
+    let right = header_right(app);
     let buffer = frame.buffer_mut();
-    buffer.set_style(head, bar);
-    buffer.set_stringn(
-        head.x + 1,
-        head.y,
-        fit(&title, usize::from(head.width) - 2),
-        usize::from(head.width),
-        bar.add_modifier(Modifier::BOLD),
-    );
-    buffer.set_style(foot, bar.fg(theme.muted));
-    let width = usize::from(foot.width) - 2;
-    match (&app.attach.dialog, app.attach.viewer.as_ref().and_then(|viewer| viewer.find.as_ref())) {
-        (Some(Dialog::Find { query }), find) => {
-            let label = "search pdf: ";
-            let count = match find {
-                Some(find) if !find.pages.is_empty() => {
-                    format!("{} of {} pages", find.at + 1, find.pages.len())
-                }
-                Some(find) if !find.query.is_empty() => "no matches".to_owned(),
-                _ => String::new(),
-            };
-            buffer.set_stringn(foot.x + 1, foot.y, label, width, bar.fg(theme.muted));
-            let x = foot.x + 1 + label.width() as u16;
-            let room = width.saturating_sub(label.width() + count.width() + 2);
-            buffer.set_stringn(x, foot.y, fit(query, room), room, bar);
-            if width > count.width() {
-                let at = foot.right() - 1 - count.width() as u16;
-                buffer.set_stringn(at, foot.y, &count, count.width(), bar.fg(theme.muted));
-            }
-            let cursor = x + (query.width().min(room)) as u16;
-            frame.set_cursor_position((cursor, foot.y));
-        }
-        (_, Some(find)) if !find.pages.is_empty() => {
-            let text =
-                format!("{} of {} pages · enter next · esc closes the search", find.at + 1, find.pages.len());
-            buffer.set_stringn(foot.x + 1, foot.y, fit(&text, width), width, bar.fg(theme.muted));
-        }
-        _ => {
-            buffer.set_stringn(foot.x + 1, foot.y, fit(keys, width), width, bar.fg(theme.muted));
-        }
+    buffer.set_style(head, base);
+    buffer.set_string(head.x + 1, head.y, &back, base.fg(theme.accent));
+    let x = head.x + 3 + back.width() as u16;
+    let room = usize::from(head.right().saturating_sub(x + right.width() as u16 + 2));
+    buffer.set_stringn(x, head.y, fit(&name, room), room, base.add_modifier(Modifier::BOLD));
+    if usize::from(head.width) > right.width() + 2 {
+        buffer.set_string(head.right() - 1 - right.width() as u16, head.y, &right, quiet);
     }
-    // What a key just did ("image copied", "saved to …") is said here too, above the keys.
-    toast::render(app, frame, area);
-    dialog::render(app, frame, area);
+    buffer.set_string(rule.x, rule.y, "─".repeat(usize::from(rule.width)), base.fg(theme.border));
+    let find = app.attach.viewer.as_ref().and_then(|viewer| viewer.find.clone());
+    if let (Some(row), Some(Dialog::Find { query })) = (find_row, &app.attach.dialog) {
+        // The search field.
+        let width = usize::from(row.width) - 2;
+        let label = "search pdf: ";
+        let count = match &find {
+            Some(find) if !find.pages.is_empty() => format!("{} of {} pages", find.at + 1, find.pages.len()),
+            Some(find) if !find.query.is_empty() => "no matches".to_owned(),
+            _ => String::new(),
+        };
+        let field = base.bg(theme.panel);
+        let buffer = frame.buffer_mut();
+        buffer.set_style(row, field);
+        buffer.set_stringn(row.x + 1, row.y, label, width, field.fg(theme.muted));
+        let x = row.x + 1 + label.width() as u16;
+        let room = width.saturating_sub(label.width() + count.width() + 2);
+        buffer.set_stringn(x, row.y, fit(query, room), room, field);
+        if width > count.width() {
+            buffer.set_string(row.right() - 1 - count.width() as u16, row.y, &count, field.fg(theme.muted));
+        }
+        frame.set_cursor_position((x + (query.width().min(room)) as u16, row.y));
+    } else if let (Some(find), false, Some(Ok(Info::Pdf(pdf)))) = (&find, reading_text(app), &info)
+        && !find.query.is_empty()
+        && let Some(line) = first_match(page_text(pdf, page), &find.query)
+        && body.height > 1
+    {
+        // On the page's picture, the line the search found is said over its last row (the
+        // text layer marks it in place).
+        let hit = page_text(pdf, page).split('\n').nth(line).unwrap_or_default().trim();
+        let text = format!(" p. {page}: {hit} · n next · N previous ");
+        let row = Rect { y: body.bottom() - 1, height: 1, ..body };
+        let lit = base.bg(theme.find);
+        let buffer = frame.buffer_mut();
+        buffer.set_style(row, lit);
+        buffer.set_stringn(row.x, row.y, fit(&text, usize::from(row.width)), usize::from(row.width), lit);
+    }
 }
 
 fn mouse(app: &mut App, event: MouseEvent, _: Rect) -> Vec<Command> {
     if let Some(commands) = dialog::mouse(app, event) {
         return commands;
     }
+    let text = reading_text(app);
     let Some(viewer) = &mut app.attach.viewer else { return Vec::new() };
     let line_under = |viewer: &Viewer| {
         let row = event.row.checked_sub(viewer.body.y)?;
         (event.row < viewer.body.bottom()).then(|| viewer.lines_shown.get(usize::from(row)).copied())?
     };
-    match (viewer.kind, event.kind) {
-        (Kind::Image, MouseEventKind::ScrollUp) => zoom(app, WHEEL_ZOOM),
-        (Kind::Image, MouseEventKind::ScrollDown) => zoom(app, 1.0 / WHEEL_ZOOM),
+    let ctrl = event.modifiers.contains(KeyModifiers::CONTROL);
+    match event.kind {
+        // `‹` on the header goes back.
+        MouseEventKind::Down(MouseButton::Left) if event.row == 0 && event.column < 3 => leave(app),
+        MouseEventKind::ScrollUp if ctrl => zoom(app, WHEEL_ZOOM),
+        MouseEventKind::ScrollDown if ctrl => zoom(app, 1.0 / WHEEL_ZOOM),
+        MouseEventKind::ScrollUp if text => step(app, 0, -i32::from(WHEEL_ROWS)),
+        MouseEventKind::ScrollDown if text => step(app, 0, i32::from(WHEEL_ROWS)),
+        MouseEventKind::ScrollUp => scroll_by(app, 0, -1, WHEEL_ROWS),
+        MouseEventKind::ScrollDown => scroll_by(app, 0, 1, WHEEL_ROWS),
         // The desktop's context menu on a picture has one item, "copy image".
-        (Kind::Image, MouseEventKind::Down(MouseButton::Right)) => copy_image(app),
-        (Kind::Pdf, MouseEventKind::ScrollUp) => step(app, 0, -WHEEL_LINES),
-        (Kind::Pdf, MouseEventKind::ScrollDown) => step(app, 0, WHEEL_LINES),
-        (Kind::Pdf, MouseEventKind::Down(MouseButton::Left)) => {
+        MouseEventKind::Down(MouseButton::Right) if viewer.kind == Kind::Image => copy_image(app),
+        MouseEventKind::Down(MouseButton::Left) if text => {
             if let Some(line) = line_under(viewer) {
                 viewer.line = line;
                 viewer.anchor = None;
             }
             Vec::new()
         }
-        (Kind::Pdf, MouseEventKind::Drag(MouseButton::Left)) => {
+        MouseEventKind::Drag(MouseButton::Left) if text => {
             if let Some(line) = line_under(viewer) {
                 viewer.anchor.get_or_insert(viewer.line);
                 viewer.line = line;
             }
+            Vec::new()
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            viewer.dragged = Some((event.column, event.row));
+            Vec::new()
+        }
+        // A drag pans the page: the picture follows the pointer.
+        MouseEventKind::Drag(MouseButton::Left) => {
+            let Some((x, y)) = viewer.dragged.replace((event.column, event.row)) else { return Vec::new() };
+            let dy = i32::from(y) - i32::from(event.row);
+            let dx = i32::from(x) - i32::from(event.column);
+            viewer.scroll = (i32::from(viewer.scroll) + dy).clamp(0, i32::from(max_scroll(viewer))) as u16;
+            let per = 1000 / i32::from(viewer.strip_cols().max(1));
+            viewer.centre_x = (i32::from(viewer.centre_x) + dx * per).clamp(0, 1000) as u16;
+            Vec::new()
+        }
+        MouseEventKind::Up(_) => {
+            viewer.dragged = None;
             Vec::new()
         }
         _ => Vec::new(),

@@ -191,23 +191,13 @@ impl App {
     pub fn view(&mut self, frame: &mut Frame) {
         let area = frame.area();
         self.size = (area.width, area.height);
-        if shell::viewer_open(self) {
-            // The attachment viewer draws the whole terminal until V6 gives it the shared rows.
-            (screens::find(screens::ATTACH_VIEWER).render)(self, frame, area);
-            attach::dialog::render(self, frame, area);
-            // `:` typed there is drawn on its last row.
-            if self.shell.row.input.is_some() && area.height > 0 {
-                let row = Rect { y: area.bottom() - 1, height: 1, ..area };
-                (screens::find(COMMAND_ROW).render)(self, frame, row);
-            }
-        } else {
-            let layout = self.layout();
-            for (id, area) in layout.regions() {
-                (screens::find(id).render)(self, frame, area);
-            }
-            shell::overlay::render(self, frame, layout.page);
-            attach::dialog::render(self, frame, area);
+        // Every page, the attachment viewer too (V6), has the shared status and command rows.
+        let layout = self.layout();
+        for (id, area) in layout.regions() {
+            (screens::find(id).render)(self, frame, area);
         }
+        shell::overlay::render(self, frame, layout.page);
+        attach::dialog::render(self, frame, area);
         // A 256-colour terminal gets no RGB, whatever drew it (S11).
         self.theme.fit(frame.buffer_mut());
         self.needs_draw = false;
@@ -235,6 +225,11 @@ impl App {
     pub fn mode(&self) -> KeyMode {
         if *shell::top(self) == Page::Editor && self.focus != LIST {
             KeyMode::Insert
+        } else if shell::viewer_open(self)
+            && self.attach.viewer.as_ref().is_some_and(|viewer| viewer.anchor.is_some())
+        {
+            // Lines selected in a PDF's text layer (V6).
+            KeyMode::Visual
         } else {
             KeyMode::Normal
         }
@@ -587,7 +582,7 @@ impl App {
         let mode = self.mode();
         // Normal mode reads a count first (`5j`, `12G`); `0` only once one has begun.
         let chord = keymap::Chord::from_event(key);
-        if own == Context::List
+        if matches!(own, Context::List | Context::Viewer | Context::Hnote)
             && self.shell.pending.key.is_none()
             && !chord.ctrl
             && !chord.alt
@@ -613,7 +608,9 @@ impl App {
                 self.shell.pending.key = Some(first);
                 return Vec::new();
             }
-            Resolved::None if pending.is_some() || own == Context::List => {
+            Resolved::None
+                if pending.is_some() || matches!(own, Context::List | Context::Viewer | Context::Hnote) =>
+            {
                 // A broken sequence, or a key the list has no use for: forget the count.
                 if pending.is_none() && self.shell.pending.count.is_none() {
                     self.nothing_changed();

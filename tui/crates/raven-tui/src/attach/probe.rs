@@ -108,6 +108,9 @@ pub struct Env {
     pub iterm2: bool,
     /// Answers the kitty query but does not place pictures by placeholder (WezTerm, Konsole).
     pub no_kitty: bool,
+    /// Inside tmux with `allow-passthrough` on (`RAVEN_TUI_TMUX_PASSTHROUGH`, else asked of
+    /// tmux by [`Env::detect`]): pictures go through to the terminal outside tmux.
+    pub passthrough: bool,
 }
 
 impl Env {
@@ -119,6 +122,7 @@ impl Env {
         let wezterm = var("WEZTERM_EXECUTABLE").is_some() || program == "WezTerm";
         let iterm2 = wezterm
             || lc_terminal.contains("iTerm")
+            || var("ITERM_SESSION_ID").is_some()
             || ["iTerm.app", "mintty", "vscode", "Tabby", "Hyper", "rio"].contains(&program.as_str());
         let name = if program.is_empty() { lc_terminal } else { program.clone() };
         let id = [name.as_str(), term.as_str(), if tmux { "tmux" } else { "" }]
@@ -127,6 +131,7 @@ impl Env {
             .collect::<Vec<_>>()
             .join("/");
         let kitty = var("KITTY_WINDOW_ID").is_some()
+            || var("GHOSTTY_RESOURCES_DIR").is_some()
             || term.contains("kitty")
             || term.contains("ghostty")
             || ["ghostty", "kitty"].contains(&program.as_str());
@@ -136,8 +141,57 @@ impl Env {
             kitty,
             iterm2,
             no_kitty: wezterm || var("KONSOLE_VERSION").is_some(),
+            passthrough: tmux && var(PASSTHROUGH_ENV).is_some_and(|value| value == "1"),
         }
     }
+
+    /// [`Env::read`], and inside tmux (unless `RAVEN_TUI_TMUX_PASSTHROUGH` says) tmux is asked
+    /// whether `allow-passthrough` is on for this pane. raven never turns it on itself.
+    pub fn detect(var: impl Fn(&str) -> Option<String>) -> Self {
+        let told = var(PASSTHROUGH_ENV).is_some();
+        let mut env = Self::read(var);
+        if env.tmux && !told {
+            env.passthrough = tmux_allows_passthrough();
+        }
+        env
+    }
+
+    /// Whether the terminal is asked about its graphics: never inside tmux, whose own answers
+    /// would stand for the terminal outside (and which needs passthrough to ask that one).
+    pub const fn asks(&self) -> bool {
+        !self.tmux
+    }
+
+    /// Inside tmux with passthrough on, what the terminal outside it speaks, from what its
+    /// environment left behind (nothing is asked through tmux). `None`: half-blocks.
+    pub fn through_tmux(&self, cell: (u16, u16)) -> Option<Probe> {
+        if !self.tmux || !self.passthrough {
+            return None;
+        }
+        let graphics = if self.kitty && !self.no_kitty {
+            Graphics::Kitty
+        } else if self.iterm2 {
+            Graphics::Iterm2
+        } else {
+            return None;
+        };
+        Some(Probe { graphics, cell })
+    }
+}
+
+/// `RAVEN_TUI_TMUX_PASSTHROUGH`: `1` or `0`, instead of asking tmux (tests).
+pub const PASSTHROUGH_ENV: &str = "RAVEN_TUI_TMUX_PASSTHROUGH";
+
+/// `tmux display -p '#{allow-passthrough}'`: `on` or `all` lets pictures through.
+fn tmux_allows_passthrough() -> bool {
+    std::process::Command::new("tmux")
+        .args(["display", "-p", "#{allow-passthrough}"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .is_some_and(|out| matches!(String::from_utf8_lossy(&out.stdout).trim(), "on" | "all"))
 }
 
 /// What has been read of the answers so far.
@@ -432,9 +486,37 @@ mod tests {
             "iTerm.app/xterm-256color"
         );
         let inside = env(&[("TERM", "tmux-256color"), ("TMUX", "/tmp/tmux-1/default,1,0")]);
-        assert!(inside.tmux);
+        assert!(inside.tmux && !inside.passthrough && !inside.asks());
         assert_eq!(inside.id, "tmux-256color/tmux");
+        assert_eq!(inside.through_tmux((10, 20)), None, "no passthrough: half-blocks");
         assert_eq!(env(&[]).id, "unknown");
+    }
+
+    #[test]
+    fn inside_tmux_with_passthrough_the_outer_terminal_is_read_from_its_environment() {
+        // Ghostty or kitty outside tmux: kitty graphics, wrapped for tmux.
+        let ghostty = env(&[
+            ("TERM", "tmux-256color"),
+            ("TMUX", "/tmp/tmux-1/default,1,0"),
+            ("GHOSTTY_RESOURCES_DIR", "/Applications/Ghostty.app/Contents/Resources/ghostty"),
+            ("RAVEN_TUI_TMUX_PASSTHROUGH", "1"),
+        ]);
+        assert!(ghostty.passthrough && !ghostty.asks());
+        assert_eq!(ghostty.through_tmux((10, 20)), Some(Probe { graphics: Graphics::Kitty, cell: (10, 20) }));
+        // iTerm2 outside: its inline images.
+        let iterm = env(&[
+            ("TERM", "screen-256color"),
+            ("TMUX", "/tmp/tmux-1/default,1,0"),
+            ("LC_TERMINAL", "iTerm2"),
+            ("RAVEN_TUI_TMUX_PASSTHROUGH", "1"),
+        ]);
+        assert_eq!(iterm.through_tmux((9, 18)).map(|probe| probe.graphics), Some(Graphics::Iterm2));
+        // Apple Terminal outside (no hint): half-blocks, passthrough or not.
+        let apple = env(&[("TERM", "tmux-256color"), ("TMUX", "x"), ("RAVEN_TUI_TMUX_PASSTHROUGH", "1")]);
+        assert_eq!(apple.through_tmux((10, 20)), None);
+        // `0` is off; outside tmux the setting means nothing.
+        assert!(!env(&[("TMUX", "x"), ("RAVEN_TUI_TMUX_PASSTHROUGH", "0")]).passthrough);
+        assert!(!env(&[("RAVEN_TUI_TMUX_PASSTHROUGH", "1")]).passthrough);
     }
 
     #[test]

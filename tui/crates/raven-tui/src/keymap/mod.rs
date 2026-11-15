@@ -346,8 +346,15 @@ mod tests {
     fn a_sequence_never_starts_with_a_key_that_is_bound_alone() {
         for row in bindings() {
             let Some(first) = row.after else { continue };
-            let alone = bindings()
-                .any(|other| other.context == row.context && other.after.is_none() && other.chord == first);
+            // In a mode the sequence is typed in (a visual-mode `y` beside normal mode's `yy` is fine).
+            let shares_mode =
+                |other: &Binding| other.mode == Mode::Any || row.mode == Mode::Any || other.mode == row.mode;
+            let alone = bindings().any(|other| {
+                other.context == row.context
+                    && other.after.is_none()
+                    && other.chord == first
+                    && shares_mode(other)
+            });
             assert!(!alone, "{first:?} starts a sequence in {:?} but is bound on its own", row.context);
         }
     }

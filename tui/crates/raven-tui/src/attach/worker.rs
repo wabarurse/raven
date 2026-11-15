@@ -5,6 +5,7 @@
 //! Nothing here talks to the server. A file whose bytes are not in the cache is "unavailable";
 //! the sync thread is the one that downloads it (`Engine::pull`), and the app asks again after.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -13,17 +14,15 @@ use std::sync::Arc;
 use base64::Engine as _;
 use crossbeam_channel::{Receiver, Sender};
 use image::DynamicImage;
-use ratatui::layout::Size;
-use ratatui_image::picker::{Picker, ProtocolType};
-use ratatui_image::protocol::halfblocks::Halfblocks;
 use ratatui_image::sliced::SlicedProtocol;
-use ratatui_image::{FontSize, Resize};
 use raven_core::attachments::{
     self as text, FILE_GONE, Kind, MAX_VIDEO_BYTES, UNAVAILABLE, VIDEO_TOO_LARGE, attachment_id,
     attachment_kind, attachment_markdown, inferred_mime, stable_file_url,
 };
+use raven_pages::{Document, PageRenderer};
 use raven_store::{BlobDir, FileAsset, Store};
 
+use super::encode::{Encoder, Fit, cells_for};
 use crate::event::Event;
 use crate::export_worker::{Opener, Printer};
 
@@ -87,6 +86,71 @@ pub struct PictureKey {
     pub graphics: Graphics,
     /// A cell in pixels.
     pub cell: (u16, u16),
+    /// A page of a PDF (from 1); 0 for every other source.
+    pub page: u32,
+    /// Inside tmux with passthrough on: the escapes are wrapped for it.
+    pub tmux: bool,
+    /// A strip too tall to send whole: `(first row, rows)` of it.
+    pub band: Option<(u16, u16)>,
+}
+
+impl PictureKey {
+    /// A whole picture fitted into `cols × rows` cells (an embed, an hnote page).
+    pub fn boxed(src: Arc<str>, cols: u16, rows: u16, graphics: Graphics, cell: (u16, u16)) -> Self {
+        Self {
+            src,
+            cols,
+            rows,
+            zoom: ZOOM_ONE,
+            centre: (500, 500),
+            graphics,
+            cell,
+            page: 0,
+            tmux: false,
+            band: None,
+        }
+    }
+
+    /// A strip (`rows == 0`): the source at `zoom` × the width of `cols` cells, as tall as that
+    /// makes it; cut to `cols` around `centre.0` when wider, and to `band` when that is set
+    /// (the viewer sets it when [`Strip::banded`]).
+    pub fn is_strip(&self) -> bool {
+        self.rows == 0
+    }
+}
+
+/// How tall a strip is cut, in multiples of the rows that show it, when it is too tall to send
+/// whole (a picture zoomed far in).
+pub const STRIP_BAND: u16 = 3;
+/// A strip taller than this many screens is cut into bands.
+pub const STRIP_WHOLE: u16 = 6;
+
+/// The geometry of a strip: the source (`size`, in pixels or points) drawn `zoom` × the width
+/// of `cols` cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strip {
+    /// The width and height the source is drawn at, in pixels.
+    pub pixels: (u32, u32),
+    /// The rows that height takes.
+    pub rows: u16,
+    /// The columns it takes (more than the view when zoomed past the width).
+    pub cols: u16,
+}
+
+impl Strip {
+    pub fn new(size: (u32, u32), cols: u16, zoom: u32, cell: (u16, u16)) -> Self {
+        let width = (u64::from(cols.max(1)) * u64::from(cell.0.max(1)) * u64::from(zoom.max(1))
+            / u64::from(ZOOM_ONE))
+        .clamp(1, u64::from(raven_pages::MAX_WIDTH)) as u32;
+        let height = raven_pages::height_for((f64::from(size.0.max(1)), f64::from(size.1.max(1))), width);
+        let (cols, rows) = cells_for((width, height), cell);
+        Self { pixels: (width, height), rows, cols }
+    }
+
+    /// Whether a view `rows` tall is sent bands of it instead of the whole.
+    pub fn banded(&self, view_rows: u16) -> bool {
+        self.rows > view_rows.max(1).saturating_mul(STRIP_WHOLE)
+    }
 }
 
 /// A picture ready to draw: ratatui-image's rows for one protocol.
@@ -95,6 +159,8 @@ pub struct Picture {
     pub rows: Arc<SlicedProtocol>,
     /// The size it takes, in cells.
     pub size: (u16, u16),
+    /// A band of a strip: the row of the whole strip its first row is.
+    pub first_row: u16,
 }
 
 impl fmt::Debug for Picture {
@@ -109,6 +175,23 @@ pub struct PdfText {
     pub pages: Vec<String>,
     /// `(title, page, depth)`; pages count from 1.
     pub outline: Vec<(String, u32, u8)>,
+    /// Each page's size in points (rounded), when a renderer opened the file: pages can be
+    /// drawn as pictures. Empty: only the text layer can be shown.
+    pub sizes: Vec<(u32, u32)>,
+    /// Which renderer draws the pages (`coregraphics`, `pdftoppm`, `qlmanage`).
+    pub renderer: Option<&'static str>,
+}
+
+impl PdfText {
+    /// How many pages it has: the renderer's count, else the text layer's.
+    pub fn page_count(&self) -> u32 {
+        (self.sizes.len().max(self.pages.len()).max(1)) as u32
+    }
+
+    /// Page `page`'s size in points, when it can be drawn.
+    pub fn size(&self, page: u32) -> Option<(u32, u32)> {
+        self.sizes.get(page.checked_sub(1)? as usize).copied()
+    }
 }
 
 /// What is known of an attachment once its bytes have been looked at.
@@ -167,6 +250,18 @@ pub enum FilesRequest {
     Open {
         src: Arc<str>,
     },
+    /// Show these in Quick Look (`qlmanage -p`, one window for all), closing one already open.
+    QuickLook {
+        srcs: Vec<Arc<str>>,
+    },
+    /// Close the Quick Look window this app opened, if it is still open.
+    CloseQuickLook,
+    /// The viewer shows this page (drawn from what it had): get the pages either side ready.
+    Ahead(PictureKey),
+    /// Show the original in Finder (`open -R`).
+    Reveal {
+        src: Arc<str>,
+    },
     /// Tab in a path prompt: complete what is typed.
     Complete {
         typed: String,
@@ -201,6 +296,8 @@ pub enum FilesEvent {
     /// The picture is on the clipboard, with its size in pixels.
     CopiedImage(Result<(u32, u32), String>),
     Opened(Result<String, String>),
+    /// Quick Look opened (`true`) or closed (`false`), or why it could not open.
+    QuickLook(Result<bool, String>),
     Completed {
         typed: String,
         completed: String,
@@ -427,7 +524,7 @@ pub fn pdf_text(bytes: &[u8]) -> Result<PdfText, String> {
                     .collect()
             })
             .unwrap_or_default();
-        Ok::<_, String>(PdfText { pages, outline })
+        Ok::<_, String>(PdfText { pages, outline, ..PdfText::default() })
     });
     match read {
         Ok(Ok(mut pdf)) => {
@@ -485,6 +582,31 @@ pub fn complete(printer: &Printer, typed: &str) -> (String, Vec<String>) {
     (format!("{dir_typed}{shared}"), names)
 }
 
+/// Rendered pages kept in memory, newest last, by `(source, page, width)` (plan v2 §3: 64 MB).
+pub const PAGES_KEPT_BYTES: usize = 64 * 1024 * 1024;
+/// `RAVEN_TUI_PDF_RENDERER`: only this renderer (`coregraphics`, `pdftoppm`, `qlmanage`), or
+/// `none` (the text layer only). Tests use it to take the Linux path on a Mac.
+pub const RENDERER_ENV: &str = "RAVEN_TUI_PDF_RENDERER";
+
+/// The Quick Look window this run opened, so that leaving the app closes it (`close_quick_look_now`).
+static QUICK_LOOK_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Closes the Quick Look window this run opened, from any thread (the app is quitting).
+pub fn close_quick_look_now() {
+    let pid = QUICK_LOOK_PID.swap(0, std::sync::atomic::Ordering::SeqCst);
+    if pid != 0 {
+        terminate(pid);
+    }
+}
+
+fn terminate(pid: u32) {
+    if let Some(pid) = rustix::process::Pid::from_raw(pid as i32) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
+}
+
+type PageKey = (Arc<str>, u32, u32);
+
 pub struct Worker {
     blobs: BlobDir,
     printer: Printer,
@@ -493,13 +615,74 @@ pub struct Worker {
     decoded: Option<(Arc<str>, Arc<DynamicImage>)>,
     /// The PDF read last.
     pdf: Option<(Arc<str>, Arc<PdfText>)>,
+    /// Made on the first PDF (`RAVEN_TUI_PDF_RENDERER` or every renderer of the platform).
+    renderers: Option<Vec<Box<dyn PageRenderer>>>,
+    only: Option<String>,
+    /// The PDF open in a renderer, and which.
+    document: Option<(Arc<str>, &'static str, Box<dyn Document>)>,
+    /// Rendered pages, oldest first, and their bytes in total.
+    pages: VecDeque<(PageKey, Arc<DynamicImage>)>,
+    pages_bytes: usize,
+    encoder: Encoder,
+    /// Work for when the requests are answered: the pages next to the one just shown.
+    later: Vec<PictureKey>,
+    /// Pictures already handed over (the newest few hundred): not made again ahead.
+    handed: std::collections::VecDeque<PictureKey>,
+    quick_look: Option<std::process::Child>,
+    /// A Quick Look is open (recorded only, when the opener is `None`, in tests).
+    quick_look_shown: bool,
     /// Every original handed to the system's viewer, in order (a test reads it).
     pub opened: Vec<PathBuf>,
+    /// Every Quick Look asked for (its files), and how many were closed (a test reads them).
+    pub quick_looks: Vec<Vec<PathBuf>>,
+    pub quick_looks_closed: usize,
+    /// Every file shown in Finder.
+    pub revealed: Vec<PathBuf>,
+    /// How many pages were rendered (not taken from a cache).
+    pub rendered: Vec<(u32, u32)>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.close_quick_look();
+    }
 }
 
 impl Worker {
     pub fn new(blobs: BlobDir, printer: Printer, pictures: Box<dyn Pictures>) -> Self {
-        Self { blobs, printer, pictures, decoded: None, pdf: None, opened: Vec::new() }
+        let only = std::env::var(RENDERER_ENV).ok().filter(|name| !name.is_empty());
+        Self {
+            blobs,
+            printer,
+            pictures,
+            decoded: None,
+            pdf: None,
+            renderers: None,
+            only,
+            document: None,
+            pages: VecDeque::new(),
+            pages_bytes: 0,
+            encoder: Encoder::new(),
+            later: Vec::new(),
+            handed: std::collections::VecDeque::new(),
+            quick_look: None,
+            quick_look_shown: false,
+            opened: Vec::new(),
+            quick_looks: Vec::new(),
+            quick_looks_closed: 0,
+            revealed: Vec::new(),
+            rendered: Vec::new(),
+        }
+    }
+
+    /// Only the renderer named (or none at all, `"none"`), as `RAVEN_TUI_PDF_RENDERER` does.
+    pub fn use_renderers(&mut self, only: Option<&str>) {
+        self.only = Some(only.unwrap_or_default().to_owned()).filter(|name| !name.is_empty());
+        self.renderers = None;
+        self.document = None;
+        self.pdf = None;
+        self.pages.clear();
+        self.pages_bytes = 0;
     }
 
     fn list(store: &Store) -> FilesEvent {
@@ -523,8 +706,10 @@ impl Worker {
                 file: Some(file),
             });
         }
-        // Phase 9: a handwritten page's preview, fetched into the cache by the remote thread.
-        if let Some(rel) = src.strip_prefix(crate::hnotes::PREVIEW_SOURCE) {
+        // Phase 9: a handwritten page's preview, fetched into the cache by the remote thread
+        // (with its imported background after `|bg=`, V6).
+        if let Some(rest) = src.strip_prefix(crate::hnotes::PREVIEW_SOURCE) {
+            let rel = rest.split_once(crate::hnotes::BACKGROUND_MARK).map_or(rest, |(preview, _)| preview);
             let bytes = self.blobs.read(rel).ok_or(UNAVAILABLE)?;
             let name = rel.rsplit('/').next().unwrap_or("page").to_owned();
             return Ok(Loaded {
@@ -559,11 +744,40 @@ impl Worker {
             return Ok(image.clone());
         }
         let bytes = self.picture_bytes(self.load(store, src)?)?;
-        let image = image::load_from_memory(&bytes)
+        let mut image = image::load_from_memory(&bytes)
             .map_err(|error| format!("this picture could not be read: {error}"))?;
+        // A handwritten page whose preview is only ink (it has transparent pixels) is drawn on
+        // its imported background (plan v2 §3: the background check).
+        if let Some((_, background)) = src.split_once(crate::hnotes::BACKGROUND_MARK)
+            && let Some(bytes) = self.blobs.read(background)
+            && let Ok(paper) = image::load_from_memory(&bytes)
+        {
+            image = on_background(image, &paper);
+        }
         let image = Arc::new(image);
         self.decoded = Some((src.clone(), image.clone()));
         Ok(image)
+    }
+
+    /// The PDF behind `src`, open in the first renderer that takes it.
+    fn document(&mut self, store: &Store, src: &Arc<str>) -> Result<(&'static str, &dyn Document), String> {
+        if self.document.as_ref().is_none_or(|(held, _, _)| held != src) {
+            self.document = None;
+            let loaded = self.load(store, src)?;
+            if loaded.kind != Kind::Pdf {
+                return Err("not a pdf".to_owned());
+            }
+            // CoreGraphics logs on a file that is not a PDF at all — on the terminal's screen.
+            if !loaded.bytes.windows(5).take(1024).any(|window| window == b"%PDF-") {
+                return Err("this pdf could not be read".to_owned());
+            }
+            let only = self.only.clone();
+            let renderers = self.renderers.get_or_insert_with(|| raven_pages::chain(only.as_deref()));
+            let (name, document) = raven_pages::open(renderers, &loaded.bytes)?;
+            self.document = Some((src.clone(), name, document));
+        }
+        let (_, name, document) = self.document.as_ref().expect("just opened");
+        Ok((*name, document.as_ref()))
     }
 
     fn inspect(&mut self, store: &Store, src: &Arc<str>) -> Result<Info, String> {
@@ -579,7 +793,23 @@ impl Worker {
                 {
                     return Ok(Info::Pdf(pdf.clone()));
                 }
-                let pdf = Arc::new(pdf_text(&loaded.bytes)?);
+                let mut pdf = pdf_text(&loaded.bytes).unwrap_or_default();
+                if let Ok((name, document)) = self.document(store, src) {
+                    let count = document.pages().unwrap_or(pdf.pages.len().max(1) as u32);
+                    let first = document.page_size(1);
+                    pdf.sizes = (1..=count)
+                        .map(|page| {
+                            let (w, h) = document.page_size(page).or(first).unwrap_or((612.0, 792.0));
+                            (w.round() as u32, h.round() as u32)
+                        })
+                        .collect();
+                    pdf.renderer = Some(name);
+                }
+                if pdf.pages.is_empty() && pdf.sizes.is_empty() {
+                    // Neither its text nor its pages: what the text reader says.
+                    pdf_text(&loaded.bytes)?;
+                }
+                let pdf = Arc::new(pdf);
                 self.pdf = Some((src.clone(), pdf.clone()));
                 Ok(Info::Pdf(pdf))
             }
@@ -590,51 +820,296 @@ impl Worker {
         }
     }
 
-    fn picture(&mut self, store: &Store, key: &PictureKey) -> Result<Picture, String> {
-        let image = self.image(store, &key.src)?;
-        let shown = if key.zoom > ZOOM_ONE {
-            let (width, height) = (image.width(), image.height());
-            let part =
-                |full: u32| ((u64::from(full) * u64::from(ZOOM_ONE) / u64::from(key.zoom)) as u32).max(1);
-            let (w, h) = (part(width), part(height));
-            let origin = |full: u32, part: u32, centre: u16| {
-                let middle = u64::from(full) * u64::from(centre.min(1000)) / 1000;
-                (middle.saturating_sub(u64::from(part / 2)) as u32).min(full - part)
-            };
-            image.crop_imm(origin(width, w, key.centre.0), origin(height, h, key.centre.1), w, h)
-        } else {
-            (*image).clone()
-        };
-        let protocol = match key.graphics {
-            Graphics::Off => return Err("images are switched off".to_owned()),
-            Graphics::Halfblocks => ProtocolType::Halfblocks,
-            Graphics::Kitty => ProtocolType::Kitty,
-            Graphics::Iterm2 => ProtocolType::Iterm2,
-            Graphics::Sixel => ProtocolType::Sixel,
-        };
-        let size = Size::new(key.cols.max(1), key.rows.max(1));
-        // A handwritten page in half-blocks: shrunk here, keeping the ink (`ink.rs`), instead
-        // of ratatui-image's Nearest-then-Triangle, which washes thin strokes out.
-        if protocol == ProtocolType::Halfblocks && key.src.starts_with(crate::hnotes::PREVIEW_SOURCE) {
-            let font = FontSize::new(key.cell.0.max(1), key.cell.1.max(1));
-            let cells = Resize::Scale(None).size_for(&shown, font, size);
-            let small = super::ink::shrink(
-                &shown.to_rgb8(),
-                u32::from(cells.width.max(1)),
-                u32::from(cells.height.max(1)) * 2,
-            );
-            let blocks = Halfblocks::new(DynamicImage::ImageRgb8(small), cells)
-                .map_err(|error| format!("this picture could not be drawn: {error}"))?;
-            return Ok(Picture {
-                rows: Arc::new(SlicedProtocol::Halfblocks(blocks)),
-                size: (cells.width, cells.height),
-            });
+    /// Page `page` of the PDF `src` at `width` px: from memory, from the disk cache, or rendered.
+    fn page_image(
+        &mut self,
+        store: &Store,
+        src: &Arc<str>,
+        page: u32,
+        width: u32,
+    ) -> Result<Arc<DynamicImage>, String> {
+        let key: PageKey = (src.clone(), page, width);
+        if let Some(at) = self.pages.iter().position(|(held, _)| *held == key) {
+            let entry = self.pages.remove(at).expect("found");
+            let image = entry.1.clone();
+            self.pages.push_back(entry);
+            return Ok(image);
         }
-        let rows =
-            SlicedProtocol::new_with_resize(&picker(key.cell, protocol), shown, size, Resize::Scale(None))
-                .map_err(|error| format!("this picture could not be drawn: {error}"))?;
-        let size = rows.size();
-        Ok(Picture { rows: Arc::new(rows), size: (size.width, size.height) })
+        let disk = file_of(src).map(|id| format!("files/{id}/pages/{page}-{width}.png"));
+        let cached = disk
+            .as_ref()
+            .and_then(|rel| self.blobs.read(rel))
+            .and_then(|bytes| image::load_from_memory(&bytes).ok());
+        let image = match cached {
+            Some(image) => image,
+            None => {
+                let (renderer, document) = self.document(store, src)?;
+                let rendered = document.render(page, width)?;
+                let image = image::RgbaImage::from_raw(rendered.width, rendered.height, rendered.rgba)
+                    .map(DynamicImage::ImageRgba8)
+                    .ok_or("the page came back the wrong size")?;
+                self.rendered.push((page, width));
+                // CoreGraphics renders a page in a few ms, faster than reading a PNG back; the
+                // pages the slow renderers (a process a page) made are kept on disk too.
+                if renderer != "coregraphics"
+                    && let Some(rel) = &disk
+                {
+                    let mut png = Vec::new();
+                    if image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).is_ok() {
+                        let _ = self.blobs.write(rel, &png);
+                    }
+                }
+                image
+            }
+        };
+        let image = Arc::new(image);
+        self.pages_bytes += image.as_bytes().len();
+        self.pages.push_back((key, image.clone()));
+        while self.pages_bytes > PAGES_KEPT_BYTES && self.pages.len() > 1 {
+            if let Some((_, old)) = self.pages.pop_front() {
+                self.pages_bytes = self.pages_bytes.saturating_sub(old.as_bytes().len());
+            }
+        }
+        Ok(image)
+    }
+
+    fn picture(&mut self, store: &Store, key: &PictureKey) -> Result<Picture, String> {
+        if key.graphics == Graphics::Off {
+            return Err("images are switched off".to_owned());
+        }
+        let (source, strip) = if key.page > 0 {
+            let pdf = match self.inspect(store, &key.src)? {
+                Info::Pdf(pdf) => pdf,
+                _ => return Err("not a pdf".to_owned()),
+            };
+            let size = pdf.size(key.page).ok_or("this pdf's pages cannot be drawn here")?;
+            let width = if key.is_strip() {
+                Strip::new(size, key.cols, key.zoom, key.cell).pixels.0
+            } else {
+                super::encode::fitted_pixels(size, Fit { cols: key.cols, rows: key.rows }, key.cell).0
+            };
+            let image = self.page_image(store, &key.src, key.page, width)?;
+            (image, key.is_strip().then(|| Strip::new(size, key.cols, key.zoom, key.cell)))
+        } else {
+            let image = self.image(store, &key.src)?;
+            let strip = key
+                .is_strip()
+                .then(|| Strip::new((image.width(), image.height()), key.cols, key.zoom, key.cell));
+            (image, strip)
+        };
+        let Some(strip) = strip else {
+            // A box: the whole picture fitted in.
+            let hnote = key.src.starts_with(crate::hnotes::PREVIEW_SOURCE);
+            let shrink = |cells: (u16, u16)| {
+                // A handwritten page in half-blocks: shrunk here, keeping the ink (`ink.rs`),
+                // instead of a plain resize, which washes thin strokes out.
+                DynamicImage::ImageRgb8(super::ink::shrink(
+                    &source.to_rgb8(),
+                    u32::from(cells.0.max(1)),
+                    u32::from(cells.1.max(1)) * 2,
+                ))
+            };
+            let small: Option<&dyn Fn((u16, u16)) -> DynamicImage> = if hnote { Some(&shrink) } else { None };
+            let (rows, size) = self.encoder.sliced(
+                &source,
+                Fit { cols: key.cols.max(1), rows: key.rows.max(1) },
+                key.cell,
+                key.graphics,
+                key.tmux,
+                small,
+            )?;
+            return Ok(Picture { rows: Arc::new(rows), size, first_row: 0 });
+        };
+        // A strip: the source at the strip's width, cut to the view's columns around the
+        // centre, and to a band of rows when it is too tall to send whole. The cut is made in
+        // the source's pixels and scaled once (half-blocks scale it themselves, and a
+        // handwritten page keeps its ink, as in a box).
+        let (strip_w, strip_h) = strip.pixels;
+        let cell_w = u32::from(key.cell.0.max(1));
+        let cell_h = u32::from(key.cell.1.max(1));
+        let view_w = u32::from(key.cols.max(1)) * cell_w;
+        let x = if strip_w > view_w {
+            let middle = u64::from(strip_w) * u64::from(key.centre.0.min(1000)) / 1000;
+            (middle.saturating_sub(u64::from(view_w / 2)) as u32).min(strip_w - view_w)
+        } else {
+            0
+        };
+        let w = strip_w.min(view_w);
+        let (first_row, y, h) = match key.band {
+            Some((first, rows)) => {
+                let first = first.min(strip.rows.saturating_sub(1));
+                let y = (u32::from(first) * cell_h).min(strip_h.saturating_sub(1));
+                (first, y, (u32::from(rows.max(1)) * cell_h).min(strip_h - y))
+            }
+            None => (0, 0, strip_h),
+        };
+        let (sw, sh) = (f64::from(source.width()), f64::from(source.height()));
+        let (fx, fy) = (sw / f64::from(strip_w.max(1)), sh / f64::from(strip_h.max(1)));
+        let part = |at: u32, f: f64, most: f64| ((f64::from(at) * f).round().min(most)) as u32;
+        let (cx, cy) = (part(x, fx, sw - 1.0), part(y, fy, sh - 1.0));
+        let cw = (part(x + w, fx, sw) - cx).max(1);
+        let ch = (part(y + h, fy, sh) - cy).max(1);
+        let cut = if (cx, cy, cw, ch) == (0, 0, source.width(), source.height()) {
+            (*source).clone()
+        } else {
+            source.crop_imm(cx, cy, cw, ch)
+        };
+        let cut = if key.graphics == Graphics::Halfblocks || (cut.width(), cut.height()) == (w, h) {
+            cut
+        } else {
+            cut.resize_exact(w, h, image::imageops::FilterType::Triangle)
+        };
+        let (cols, rows_px) = cells_for((w, h), key.cell);
+        let shrink = |cells: (u16, u16)| {
+            DynamicImage::ImageRgb8(super::ink::shrink(
+                &cut.to_rgb8(),
+                u32::from(cells.0.max(1)),
+                u32::from(cells.1.max(1)) * 2,
+            ))
+        };
+        let hnote = key.src.starts_with(crate::hnotes::PREVIEW_SOURCE);
+        let small: Option<&dyn Fn((u16, u16)) -> DynamicImage> = if hnote { Some(&shrink) } else { None };
+        // The box is exactly the cut's cells: nothing is scaled again but to the protocol's own
+        // rounding.
+        let fit = Fit { cols, rows: rows_px };
+        let (rows, size) = self.encoder.sliced(&cut, fit, key.cell, key.graphics, key.tmux, small)?;
+        Ok(Picture { rows: Arc::new(rows), size, first_row })
+    }
+
+    /// The neighbours of a page just drawn, made ready while nothing is asked.
+    fn plan_neighbours(&mut self, key: &PictureKey) {
+        if key.page == 0 {
+            return;
+        }
+        let count =
+            self.pdf.as_ref().filter(|(src, _)| *src == key.src).map_or(0, |(_, pdf)| pdf.page_count());
+        self.later.clear();
+        for page in [key.page + 1, key.page.wrapping_sub(1)] {
+            if page >= 1 && page <= count {
+                self.later.push(PictureKey { page, ..key.clone() });
+            }
+        }
+    }
+
+    /// What is done once the requests in hand are answered: the pages next to the one shown
+    /// are rendered and drawn ahead, so `]` finds them (plan v2 §3: "within one frame").
+    pub fn idle(&mut self, store: &mut Store) -> Vec<FilesEvent> {
+        let later = std::mem::take(&mut self.later);
+        let mut out = Vec::new();
+        for key in later {
+            if self.handed.contains(&key) {
+                continue;
+            }
+            if let Ok(picture) = self.picture(store, &key) {
+                self.hand(&key);
+                out.push(FilesEvent::Picture { key, picture: Ok(picture) });
+            }
+        }
+        out
+    }
+
+    fn hand(&mut self, key: &PictureKey) {
+        self.handed.push_back(key.clone());
+        if self.handed.len() > 256 {
+            self.handed.pop_front();
+        }
+    }
+
+    /// Where Quick Look, `o` and `F` find a source: the original, or a `.png` copy of a cached
+    /// handwritten page (whose cache name has no extension).
+    fn shown_path(&self, store: &Store, src: &str) -> Result<(String, PathBuf), String> {
+        let loaded = self.load(store, src)?;
+        let mut path = loaded.path.clone().ok_or("save it first: this picture is not a file")?;
+        if src.starts_with(crate::hnotes::PREVIEW_SOURCE) {
+            path = temp_copy(&loaded.name, &loaded.bytes)?;
+        }
+        Ok((loaded.name, path))
+    }
+
+    fn close_quick_look(&mut self) -> bool {
+        if !std::mem::take(&mut self.quick_look_shown) {
+            return false;
+        }
+        if let Some(mut child) = self.quick_look.take() {
+            let _ = QUICK_LOOK_PID.compare_exchange(
+                child.id(),
+                0,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+            terminate(child.id());
+            let _ = child.wait();
+        }
+        self.quick_looks_closed += 1;
+        true
+    }
+
+    /// `qlmanage -p` on the sources (plan v2 §3): detached from the terminal (no stdin,
+    /// stdout or stderr), its pid kept so Space / Esc / q close it again. It takes no keyboard
+    /// focus, so the keys keep coming here.
+    fn quick_look(&mut self, store: &Store, srcs: &[Arc<str>]) -> Result<bool, String> {
+        self.close_quick_look();
+        let paths = srcs
+            .iter()
+            .map(|src| self.shown_path(store, src).map(|(_, path)| path))
+            .collect::<Result<Vec<_>, _>>()?;
+        if paths.is_empty() {
+            return Err("nothing to show".to_owned());
+        }
+        self.quick_looks.push(paths.clone());
+        let mut command = match &self.printer.opener {
+            Opener::None => {
+                self.quick_look_shown = true;
+                return Ok(true);
+            }
+            // A test's recording script stands in for qlmanage: it gets the same arguments.
+            Opener::Program(program) => std::process::Command::new(program),
+            Opener::System if cfg!(target_os = "macos") => std::process::Command::new("/usr/bin/qlmanage"),
+            Opener::System => return Err("quick look needs macOS · o opens it".to_owned()),
+        };
+        let child = command
+            .arg("-p")
+            .args(&paths)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| format!("quick look did not open: {error}"))?;
+        QUICK_LOOK_PID.store(child.id(), std::sync::atomic::Ordering::SeqCst);
+        self.quick_look = Some(child);
+        self.quick_look_shown = true;
+        Ok(true)
+    }
+
+    /// `F`: the original in Finder (`open -R`), or its folder elsewhere.
+    fn reveal(&mut self, store: &Store, src: &str) -> Result<String, String> {
+        let (name, path) = self.shown_path(store, src)?;
+        self.revealed.push(path.clone());
+        let mut command = match &self.printer.opener {
+            Opener::None => return Ok(name),
+            Opener::Program(program) => {
+                let mut command = std::process::Command::new(program);
+                command.arg("-R").arg(&path);
+                command
+            }
+            Opener::System if cfg!(target_os = "macos") => {
+                let mut command = std::process::Command::new("open");
+                command.arg("-R").arg(&path);
+                command
+            }
+            Opener::System => {
+                let mut command = std::process::Command::new("xdg-open");
+                command.arg(path.parent().unwrap_or(&path));
+                command
+            }
+        };
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| name)
+            .map_err(|error| format!("could not show it: {error}"))
     }
 
     fn attach_one(&self, store: &mut Store, typed: &str, base: &str) -> Result<String, Option<String>> {
@@ -774,6 +1249,10 @@ impl Worker {
             }
             FilesRequest::Picture(key) => {
                 let picture = self.picture(store, &key);
+                if picture.is_ok() {
+                    self.hand(&key);
+                    self.plan_neighbours(&key);
+                }
                 vec![FilesEvent::Picture { key, picture }]
             }
             FilesRequest::Save { src, name, path, replace } => {
@@ -788,6 +1267,19 @@ impl Worker {
                 vec![FilesEvent::CopiedImage(copied)]
             }
             FilesRequest::Open { src } => vec![FilesEvent::Opened(self.open(store, &src))],
+            FilesRequest::QuickLook { srcs } => vec![FilesEvent::QuickLook(self.quick_look(store, &srcs))],
+            FilesRequest::Ahead(key) => {
+                self.plan_neighbours(&key);
+                Vec::new()
+            }
+            FilesRequest::CloseQuickLook => {
+                if self.close_quick_look() {
+                    vec![FilesEvent::QuickLook(Ok(false))]
+                } else {
+                    Vec::new()
+                }
+            }
+            FilesRequest::Reveal { src } => vec![FilesEvent::Opened(self.reveal(store, &src))],
             FilesRequest::Complete { typed } => {
                 let (completed, candidates) = complete(&self.printer, &typed);
                 vec![FilesEvent::Completed { typed, completed, candidates }]
@@ -820,13 +1312,18 @@ fn dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
         .map_err(|error| format!("this picture could not be read: {error}"))
 }
 
-/// ratatui-image's picker for one protocol at one cell size. Its constructor that takes a cell
-/// size is the deprecated one (the others ask the terminal, which `probe.rs` does instead).
-#[allow(deprecated)]
-fn picker(cell: (u16, u16), protocol: ProtocolType) -> Picker {
-    let mut picker = Picker::from_fontsize(FontSize::new(cell.0.max(1), cell.1.max(1)));
-    picker.set_protocol_type(protocol);
-    picker
+/// A handwritten page's preview on its imported background: a preview with transparent
+/// pixels (ink only, as older clients exported it) is laid over the background scaled to its
+/// size; an opaque one already holds the background (ravenh composites it) and is kept.
+pub fn on_background(preview: DynamicImage, background: &DynamicImage) -> DynamicImage {
+    let ink = preview.to_rgba8();
+    if ink.pixels().all(|pixel| pixel[3] == 255) {
+        return preview;
+    }
+    let mut paper =
+        background.resize_exact(ink.width(), ink.height(), image::imageops::FilterType::Triangle).to_rgba8();
+    image::imageops::overlay(&mut paper, &ink, 0, 0);
+    DynamicImage::ImageRgba8(paper)
 }
 
 /// What the thread is started with.
@@ -843,7 +1340,7 @@ pub fn spawn(launch: Launch, requests: Receiver<FilesRequest>, events: Sender<Ev
     let _ = std::thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
         let mut worker = Worker::new(BlobDir::new(launch.blobs_dir), launch.printer, launch.pictures);
         let mut store: Option<Store> = None;
-        for request in requests {
+        for request in requests.iter() {
             // Opened on the first request, after the store thread has made the database.
             if store.is_none() {
                 store = Store::open(Path::new(&launch.db_path)).ok();
@@ -861,11 +1358,22 @@ pub fn spawn(launch: Launch, requests: Receiver<FilesRequest>, events: Sender<Ev
                         // What the panic left half done is dropped with the caches.
                         worker.decoded = None;
                         worker.pdf = None;
+                        worker.document = None;
                         vec![FilesEvent::Failed("an attachment could not be read".to_owned())]
                     });
             for event in answered {
                 if events.send(Event::Files(event)).is_err() {
                     return;
+                }
+            }
+            // Nothing else asked: the pages next to the one shown are made ready.
+            if requests.is_empty() {
+                let ahead = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.idle(open)))
+                    .unwrap_or_default();
+                for event in ahead {
+                    if events.send(Event::Files(event)).is_err() {
+                        return;
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@ mod acceptance;
 mod clipboard;
 mod export_pdf;
 mod graph;
+mod graphics;
 mod hnote_preview;
 mod hnotes;
 mod images;

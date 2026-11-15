@@ -5,13 +5,22 @@
 //! - [`probe`]: which graphics the terminal has, asked after the first frame.
 //! - [`embed`]: an embed in the note: the rows it takes and what is painted on them.
 //! - [`dialog`]: the path prompts, the rename dialog, the reuse picker, the actions list.
-//! - [`viewer`]: the full-screen viewer — a picture, a video's card, a PDF's text.
+//! - [`viewer`]: the attachment viewer page (v2 §1.5) — a picture, a PDF's pages as pictures
+//!   (or its text layer), a video's card.
+//! - [`encode`]: pixels into the terminal's protocol (kitty, iTerm2, sixel, half-blocks), with
+//!   tmux passthrough.
+//!
+//! Quick Look (v2 §3, D7): `Space` on an embed, in the viewer and on an hnote shows the file in
+//! `qlmanage -p`; `Space`, `Esc` or `q` close it again. `Enter` on an attachment opens the viewer
+//! where pictures are real pixels and Quick Look where they would be half-blocks (Apple
+//! Terminal, tmux without passthrough); `[display] enter_on_attachment` decides otherwise.
 //!
 //! The UI thread never reads a file: `update` returns [`FilesRequest`]s, drawing notes down
 //! what it lacked ([`State::want`]) and the runtime sends that after the frame.
 
 pub mod dialog;
 pub mod embed;
+pub mod encode;
 pub mod ink;
 pub mod probe;
 pub mod viewer;
@@ -92,6 +101,14 @@ pub struct State {
     pub save_dir: String,
     /// The last "save as", to ask again when a file is already at its path.
     pub last_save: Option<(Arc<str>, String)>,
+    /// Inside tmux with passthrough on (`probe.rs`): escapes are wrapped for it.
+    pub tmux: bool,
+    /// `[display] enter_on_attachment`: `auto`, `viewer` or `quicklook` (D7).
+    pub enter_on_attachment: String,
+    /// The Quick Look window this app opened is (as far as it knows) open.
+    pub quick_look_open: bool,
+    /// The PDF page the viewer last told the files thread it shows (for the pages ahead).
+    ahead: Option<PictureKey>,
 }
 
 impl Default for State {
@@ -118,11 +135,30 @@ impl Default for State {
             attach_dir: "~/".to_owned(),
             save_dir: "~".to_owned(),
             last_save: None,
+            tmux: false,
+            enter_on_attachment: "auto".to_owned(),
+            quick_look_open: false,
+            ahead: None,
         }
     }
 }
 
 impl State {
+    /// The key of a whole picture fitted into `cols × rows` cells, drawn this terminal's way.
+    pub fn key(&self, src: Arc<str>, cols: u16, rows: u16) -> PictureKey {
+        PictureKey { tmux: self.tmux, ..PictureKey::boxed(src, cols, rows, self.graphics, self.cell) }
+    }
+
+    /// D7: `Enter` on an attachment opens Quick Look instead of the viewer.
+    pub fn enter_opens_quick_look(&self) -> bool {
+        match self.enter_on_attachment.as_str() {
+            "quicklook" => true,
+            "viewer" => false,
+            // Real pixels: the viewer. Half-blocks: Quick Look shows the file better, on a Mac.
+            _ => cfg!(target_os = "macos") && !self.graphics.pixels() && self.graphics != Graphics::Off,
+        }
+    }
+
     /// What is known of a source; asks the files thread the first time.
     pub fn info_of(&mut self, src: &Arc<str>) -> Option<&Result<Info, String>> {
         if !self.info.contains_key(src) && self.asked_info.insert(src.clone()) {
@@ -137,6 +173,17 @@ impl State {
             self.wanted.push(FilesRequest::Picture(key.clone()));
         }
         self.pictures.get(key)
+    }
+
+    /// The viewer shows PDF page `key`: once per page, the files thread gets the pages either
+    /// side ready (`worker::idle`) — whether this one came from it just now or was ready.
+    pub fn shown_page(&mut self, key: &PictureKey) {
+        if key.page > 0 && self.ahead.as_ref() != Some(key) {
+            self.ahead = Some(key.clone());
+            if self.pictures.contains_key(key) {
+                self.wanted.push(FilesRequest::Ahead(key.clone()));
+            }
+        }
     }
 
     /// What the last frames lacked. The runtime sends these to the files thread.
@@ -247,6 +294,12 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
         app.attach.viewer = None;
         app.request_draw();
     }
+    // Leaving the app closes the Quick Look window it opened (the runtime makes sure of it too).
+    if app.quitting && app.attach.quick_look_open {
+        app.attach.quick_look_open = false;
+        let at = commands.iter().position(|command| *command == Command::Quit).unwrap_or(commands.len());
+        commands.insert(at, Command::Files(FilesRequest::CloseQuickLook));
+    }
     if app.attach.pictures.len() > PICTURES_KEPT {
         app.attach.pictures.clear();
         app.attach.asked_pictures.clear();
@@ -355,6 +408,13 @@ pub fn on_event(app: &mut App, event: FilesEvent) -> Vec<Command> {
                 toast::error(app, &why);
             }
         }
+        FilesEvent::QuickLook(shown) => match shown {
+            Ok(open) => app.attach.quick_look_open = open,
+            Err(why) => {
+                app.attach.quick_look_open = false;
+                toast::error(app, &why);
+            }
+        },
         FilesEvent::Completed { typed, completed, candidates } => {
             dialog::completed(app, &typed, completed, candidates)
         }
@@ -460,6 +520,93 @@ pub fn open_line(app: &mut App, text: &str) -> Option<Vec<Command>> {
     Some(viewer::open(app, src, name, kind, Some(attachment_position(&address))))
 }
 
+/// The name an embed is shown by: its file's name, else what its markdown says.
+pub fn embed_name(attach: &State, embed: &Embed) -> String {
+    let src = source_key(&embed.src);
+    worker::file_of(&src)
+        .and_then(|id| attach.file(id))
+        .map_or_else(|| embed.name(), |file| file.name.clone())
+}
+
+/// The source an editor line opens: its embed, else its first link to an attachment.
+fn line_source(text: &str) -> Option<Arc<str>> {
+    if let Some(embed) = embeds_in(text).into_iter().next() {
+        return Some(source_key(&embed.src));
+    }
+    file_links(text).into_iter().next().map(|(address, _)| source_key(&address))
+}
+
+/// The seam for the editor page (V5): `Enter` (or a click) on a line with an embed or a link to
+/// an attachment opens it — in the viewer, or in Quick Look where pictures would be half-blocks
+/// (D7). `None`: the line has neither, and the key is the editor's.
+pub fn enter_line(app: &mut App, text: &str) -> Option<Vec<Command>> {
+    let src = line_source(text)?;
+    if app.attach.enter_opens_quick_look() {
+        return Some(quick_look(app, vec![src]));
+    }
+    open_line(app, text)
+}
+
+/// The seam for the editor page (V5): `Space` on a line with an embed or a link to an
+/// attachment shows it in Quick Look, or closes the Quick Look window that is open. `None`: the
+/// line has neither.
+pub fn quick_look_line(app: &mut App, text: &str) -> Option<Vec<Command>> {
+    if app.attach.quick_look_open {
+        return Some(close_quick_look(app));
+    }
+    let src = line_source(text)?;
+    Some(quick_look(app, vec![src]))
+}
+
+/// Shows `srcs` in one Quick Look window (closing one this app has open).
+pub fn quick_look(app: &mut App, srcs: Vec<Arc<str>>) -> Vec<Command> {
+    if srcs.is_empty() {
+        return Vec::new();
+    }
+    app.attach.quick_look_open = true;
+    vec![Command::Files(FilesRequest::QuickLook { srcs })]
+}
+
+/// Closes the Quick Look window this app opened. Nothing when none is open.
+pub fn close_quick_look(app: &mut App) -> Vec<Command> {
+    if !std::mem::take(&mut app.attach.quick_look_open) {
+        return Vec::new();
+    }
+    vec![Command::Files(FilesRequest::CloseQuickLook)]
+}
+
+/// `[display]` of settings.toml: `enter_on_attachment` and `inline_max_rows` (at launch and on
+/// every reload).
+pub fn apply_display(app: &mut App, display: &raven_store::settings::Display) {
+    app.attach.enter_on_attachment.clone_from(&display.enter_on_attachment);
+    if app.attach.sizer.set_cap(display.inline_max_rows) {
+        relayout(app);
+    }
+}
+
+/// Inside tmux with `allow-passthrough` on, pictures are sent through it (`probe.rs`).
+pub fn set_passthrough(app: &mut App, on: bool) {
+    if app.attach.tmux != on {
+        app.attach.tmux = on;
+        app.attach.pictures.clear();
+        app.attach.asked_pictures.clear();
+        app.request_draw();
+    }
+}
+
+/// `Alt-Space` / `attachment.quick_look`: Quick Look on the embed of the caret's line.
+pub fn quick_look_at_caret(app: &mut App) -> Vec<Command> {
+    let Some(open) = &app.note else { return Vec::new() };
+    let (_, _, text) = caret_line(open);
+    match quick_look_line(app, &text) {
+        Some(commands) => commands,
+        None => {
+            toast::info(app, NO_EMBED);
+            Vec::new()
+        }
+    }
+}
+
 // --- commands --------------------------------------------------------------------------------
 
 /// "attach files…" (M1): the path prompt that stands in for the file dialog.
@@ -560,8 +707,8 @@ pub fn embed_page(app: &mut App, by: i32) -> Vec<Command> {
     };
     let src = source_key(&at.embed.src);
     let Some(Ok(Info::Pdf(pdf))) = app.attach.info.get(&src) else { return Vec::new() };
-    let pages = pdf.pages.len().max(1) as i64;
-    let now = i64::from(app.attach.pdf_pages.get(&src).copied().unwrap_or(1));
+    let pages = i64::from(pdf.page_count());
+    let now = i64::from(embed::shown_page(&app.attach, &at.embed, &src, pdf.page_count()));
     let page = (now + i64::from(by)).clamp(1, pages) as u32;
     app.attach.pdf_pages.insert(src, page);
     Vec::new()

@@ -2609,6 +2609,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "raven-pages"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "tempfile",
+]
+
+[[package]]
 name = "raven-store"
 version = "0.1.0"
 dependencies = [
@@ -2629,6 +2639,7 @@ dependencies = [
 name = "raven-testkit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "image",
  "portable-pty",
  "ratatui",
@@ -2657,6 +2668,7 @@ dependencies = [
  "ratatui-image",
  "raven-core",
  "raven-net",
+ "raven-pages",
  "raven-store",
  "raven-testkit",
  "rustix 1.1.6",
