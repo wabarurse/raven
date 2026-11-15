@@ -16,7 +16,6 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use raven_net::Policy;
 use raven_store::state::keys;
-use raven_store::token::{self, FileTokenStore};
 use raven_store::{DataDir, Secret, SettingsFile, State};
 
 use crate::app::App;
@@ -27,7 +26,7 @@ use crate::event::{Command, Event, StoreRequest, SyncRequest};
 use crate::export_worker::{self, Printer};
 use crate::graph::worker::{self as graph_worker, GraphRequest};
 use crate::index_worker::{self, IndexRequest};
-use crate::refine_worker::{self, RefineRequest};
+use crate::refine_worker;
 use crate::screens::explorer::Sort;
 use crate::store_worker;
 use crate::sync::Setup;
@@ -68,28 +67,28 @@ pub struct NetConfig {
     pub env_token: Option<Secret>,
     /// What the HTTP client may reach.
     pub policy: Policy,
-    /// `RAVEN_TEST_ANTHROPIC_URL`: a loopback server that stands in for Anthropic.
-    pub test_anthropic_url: Option<String>,
-    /// `ANTHROPIC_API_KEY`: wins for this run and is never written.
-    pub env_anthropic_key: Option<Secret>,
+    /// `RAVEN_TEST_OPENAI_URL`: a loopback server that stands in for OpenAI.
+    pub test_openai_url: Option<String>,
+    /// `OPENAI_API_KEY`: wins for this run and is never written.
+    pub env_openai_key: Option<Secret>,
 }
 
 impl NetConfig {
     /// Reads the environment. A pinned test server — ours or the one standing in for
-    /// Anthropic — turns the loopback guard on by itself: a run that names either can reach
-    /// nothing else, so neither the production server nor `api.anthropic.com`.
+    /// OpenAI — turns the loopback guard on by itself: a run that names either can reach
+    /// nothing else, so neither the production server nor `api.openai.com`.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let test_api_url = var("RAVEN_TEST_API_URL");
-        let test_anthropic_url = var(raven_net::refine::TEST_URL_ENV);
-        let pinned = test_api_url.is_some() || test_anthropic_url.is_some();
+        let test_openai_url = var(raven_net::refine::TEST_URL_ENV);
+        let pinned = test_api_url.is_some() || test_openai_url.is_some();
         let policy = if pinned { Policy::LoopbackOnly } else { Policy::from_env() };
         Self {
             test_api_url,
             env_api_url: var("RAVEN_API_URL"),
             env_token: var("RAVEN_API_TOKEN").map(Secret::new).filter(|token| !token.is_empty()),
             policy,
-            test_anthropic_url,
-            env_anthropic_key: var(raven_net::refine::KEY_ENV).map(Secret::new).filter(|key| !key.is_empty()),
+            test_openai_url,
+            env_openai_key: var(raven_net::refine::KEY_ENV).map(Secret::new).filter(|key| !key.is_empty()),
         }
     }
 }
@@ -312,6 +311,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         env_api_url: net.env_api_url.clone(),
         env_token: net.env_token.clone(),
         dev: config.data.is_dev(),
+        env_openai_key: net.env_openai_key.clone(),
     };
     let (mut settings_file, settings_notices) = match SettingsFile::open(&config.data.settings_path()) {
         Ok((file, loaded)) => (file, loaded.notices),
@@ -331,18 +331,10 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         wall_base: wall_millis().saturating_sub(config.started.elapsed().as_millis() as u64),
     };
 
-    // The Anthropic key of ✦ refine: its own owner-only file in this app's data dir, behind the
-    // same store as the API token. `ANTHROPIC_API_KEY` wins for the run and is never written.
-    let refine_keys = FileTokenStore::new(config.data.anthropic_key_path());
-    let env_key = net.env_anthropic_key.as_ref().map(Secret::expose);
-    let (refine_key, key_error) = match token::resolve(env_key, &refine_keys) {
-        Ok(found) => (found, None),
-        Err(error) => {
-            (token::ApiToken::default(), Some(format!("the anthropic api key was not read: {error}")))
-        }
-    };
+    // ✦ refine's OpenAI key, model and effort: settings.toml, `OPENAI_API_KEY` winning for the
+    // run (never written).
     let refine_setup =
-        crate::refine::Setup { has_key: !refine_key.value.is_empty(), from_env: refine_key.from_env };
+        crate::refine::Setup { config: effective.refine.clone(), from_env: effective.refine_key_from_env };
 
     let (events_tx, events) = unbounded::<Event>();
     let (store_tx, store_rx) = unbounded::<StoreRequest>();
@@ -379,8 +371,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let mut refiner = refine_worker::spawn(
         refine_worker::Launch {
             policy: net.policy.for_dev(config.data.is_dev()),
-            api_base: raven_net::refine::api_base(net.test_anthropic_url.as_deref()),
-            key: refine_key.value,
+            api_base: raven_net::refine::api_base(net.test_openai_url.as_deref()),
+            config: effective.refine.clone(),
         },
         events_tx.clone(),
     );
@@ -439,14 +431,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), sort, size);
-    let notices: Vec<String> = config
-        .notice
-        .clone()
-        .into_iter()
-        .chain(settings_notices)
-        .chain(state_error)
-        .chain(key_error)
-        .collect();
+    let notices: Vec<String> =
+        config.notice.clone().into_iter().chain(settings_notices).chain(state_error).collect();
     app.notice = crate::settings::notice(&notices);
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
@@ -556,10 +542,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     drop(sync_tx.send(request));
                 }
                 Command::Remote(request) => remote.send(request),
-                Command::Refine(request) => match request {
-                    RefineRequest::Run(work) => refiner.run(work),
-                    RefineRequest::Cancel(run) => refiner.cancel(run),
-                },
+                Command::Refine(request) => refiner.handle(request),
                 Command::Export(request) => drop(export_tx.send(request)),
                 // Derived data again: without the thread the notes still work.
                 Command::Files(request) => drop(files_tx.send(request)),

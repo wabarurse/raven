@@ -22,7 +22,7 @@ pub use paths::{DataDir, InstanceLock, RunEnv};
 pub use repo::{NoteWrite, Store};
 pub use settings::{Settings, SettingsFile};
 pub use state::State;
-pub use token::{ApiToken, FileTokenStore, Secret, TokenStore};
+pub use token::Secret;
 
 /// Everything that can go wrong in the store. Messages are shown to the user as they are.
 #[derive(Debug, thiserror::Error)]

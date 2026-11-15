@@ -40,7 +40,7 @@ expression: harness.snapshot()
 
 
     raven ⚙
-    ! saved locally · retry    ✦ add your anthropic api key in settings → refine.   close esc
+    ! saved locally · retry    ✦ add openai_api_key to ~/.raven/settings.toml (:settings).   close esc
       sync                                                         0 backlinks   live preview   8 words   47 characters
 --
 cursor: column 34, row 4
@@ -158,9 +158,9 @@ cursor: column 34, row 4
  38   30..31   #dadada on #262626
  38   31..32   #a88bfa on #262626
  38   32..33   #dadada on #262626
- 38   33..81   #dc2626 on #262626
- 38   81..83   #dadada on #262626
- 38   83..94   #dadada on #333333
- 38   94..120  #dadada on #262626
+ 38   33..90   #dc2626 on #262626
+ 38   90..92   #dadada on #262626
+ 38   92..103  #dadada on #333333
+ 38  103..120  #dadada on #262626
  39    0..30   #999999 on #262626
  39   30..120  #999999 on #1e1e1e

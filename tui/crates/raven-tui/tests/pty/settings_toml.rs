@@ -22,7 +22,7 @@ const TOKEN: &str = "pty-settings-token";
 
 /// The binary outside a terminal (`raven-tui settings …`), with `home` as its home directory
 /// and no data-dir override, as the owner runs it.
-fn cli(home: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
+pub(crate) fn cli(home: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
     let mut command = Command::new(BIN);
     command
         .args(args)

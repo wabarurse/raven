@@ -3,7 +3,7 @@
 //! highlighted lines, put the result into the note as one edit, revert it, say when a refine
 //! finished on a note that is not on screen.
 //!
-//! Nothing here touches the network or the key file: a run is a [`Command::Refine`] for the
+//! Nothing here touches the network or settings.toml: a run is a [`Command::Refine`] for the
 //! refine thread, and what it finds comes back as an [`Event::Refine`](crate::event::Event).
 //! Offsets are chars, as everywhere in the editor (the desktop's are UTF-16 units; they never
 //! leave the app either).
@@ -14,12 +14,12 @@ use raven_core::editor::Mode;
 use raven_core::refine::{
     REFINE_MIN_SELECTION, RefineManager, RefineRange, RefineState, is_refine_busy, starts_block,
 };
-use raven_net::refine::{MODEL_NAME, Usage};
+use raven_net::refine::{MODEL_ID, Usage};
 
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
-use crate::refine_worker::{RefineEvent, RefineRequest};
+use crate::refine_worker::{Config, RefineEvent, RefineRequest};
 use crate::screens::{self, NOTE};
 use crate::shell::toast;
 
@@ -32,18 +32,20 @@ pub const SHIMMER_STEP_MS: u64 = 100;
 /// One sweep of the shimmer across the text (`refine-skeleton 1.4s linear infinite`).
 pub const SHIMMER_SWEEP_MS: u64 = 1400;
 
-/// What the runtime found at launch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What the runtime found at launch (settings.toml with the environment applied).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Setup {
-    /// A key is stored, or the environment supplies one.
-    pub has_key: bool,
-    /// `ANTHROPIC_API_KEY` supplies it: it is used for this run and never stored.
+    /// The key (settings.toml's `openai_api_key`, or `OPENAI_API_KEY`), model and effort.
+    pub config: Config,
+    /// `OPENAI_API_KEY` supplies the key: it is used for this run and never stored.
     pub from_env: bool,
 }
 
 pub struct State {
     pub manager: RefineManager,
     pub key_from_env: bool,
+    /// What the refine thread was last given, to tell when settings.toml changed it.
+    config: Config,
     /// What the refine that is in each note cost (the desktop logs this line; here it is shown).
     usage: HashMap<String, Usage>,
     /// The note each run works on.
@@ -58,8 +60,9 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            manager: RefineManager::new(MODEL_NAME),
+            manager: RefineManager::new(MODEL_ID),
             key_from_env: false,
+            config: Config::default(),
             usage: HashMap::new(),
             runs: HashMap::new(),
             phases: HashMap::new(),
@@ -71,15 +74,39 @@ impl Default for State {
 
 impl State {
     /// What the refine in this note cost, once it is in.
-    pub fn usage(&self, note_id: &str) -> Option<Usage> {
-        self.usage.get(note_id).copied()
+    pub fn usage(&self, note_id: &str) -> Option<&Usage> {
+        self.usage.get(note_id)
     }
 }
 
-/// `checkModel` at startup: whether a key is there.
+/// At startup: which model, and whether a key is there. The refine thread was launched with
+/// the same config.
 pub fn start(app: &mut App, setup: Setup) {
     app.refine.key_from_env = setup.from_env;
-    app.refine.manager.check_model(Ok(setup.has_key));
+    app.refine.manager.set_name(&setup.config.model);
+    app.refine.manager.check_model(Ok(!setup.config.key.is_empty()));
+    app.refine.config = setup.config;
+}
+
+/// settings.toml was saved again: a new key, model or effort goes to the refine thread for
+/// the next run. A key taken away cancels a refine at work (it would fail at its next
+/// request anyway) and marks refine as not set up.
+pub fn configure(app: &mut App, config: Config) -> Vec<Command> {
+    if config == app.refine.config {
+        return Vec::new();
+    }
+    let mut commands = Vec::new();
+    app.refine.manager.set_name(&config.model);
+    if config.key.is_empty() {
+        commands.extend(
+            app.refine.manager.remove().into_iter().map(|run| Command::Refine(RefineRequest::Cancel(run))),
+        );
+    } else {
+        app.refine.manager.check_model(Ok(true));
+    }
+    app.refine.config = config.clone();
+    commands.push(Command::Refine(RefineRequest::Configure(config)));
+    commands
 }
 
 fn phase_name(state: &RefineState) -> &'static str {
@@ -247,7 +274,7 @@ pub fn revert_open(app: &mut App) -> Vec<Command> {
     }
 }
 
-/// News from the refine thread and the key file.
+/// News from the refine thread.
 pub fn on_event(app: &mut App, event: RefineEvent) -> Vec<Command> {
     let state = &mut app.refine;
     match event {

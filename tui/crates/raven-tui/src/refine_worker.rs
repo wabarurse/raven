@@ -1,10 +1,9 @@
-//! The refine thread (R1, N4): the Anthropic calls behind ✦ refine, off the UI thread.
+//! The refine thread (R1, N4; v2 V2): the OpenAI calls behind ✦ refine, off the UI thread.
 //!
-//! It is `claudeRefineModel` of `desktop/src/lib/claudeRefine.ts` and the commands of
-//! `desktop/src-tauri/src/refine.rs` in one place: the key is checked once per session with a
-//! free request (`load`), then each chunk of the note is one streamed completion
-//! (`complete`). The rewriting around the model — chunking, tidying, the "nothing invented"
-//! check — is `raven_core::refine::refine_markdown`, which runs here too.
+//! The key is checked once per session with a free request (`GET /v1/models/{model}`), then
+//! each chunk of the note is one streamed completion (`POST /v1/responses`). The rewriting
+//! around the model — chunking, tidying, the "nothing invented" check — is
+//! `raven_core::refine::refine_markdown`, which runs here too.
 //!
 //! The thread serves one run at a time, in the order asked; the manager on the UI thread never
 //! has two refines running. A run is cancelled through a flag the thread polls while it waits
@@ -15,14 +14,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use raven_core::refine::{ChatMessage, RefineModel, RefineWork, refine_markdown};
-use raven_net::refine::{Anthropic, CHECKING_KEY, Usage, request_body};
+use raven_net::refine::{CHECKING_KEY, DEFAULT_EFFORT, MODEL_ID, OpenAi, Usage, request_body};
 use raven_net::{HttpClient, Policy};
 use raven_store::Secret;
 
 use crate::event::Event;
 
-/// What the app asks for. The runtime carries each out: runs and cancellations go to the
-/// thread, a key goes to the key file first.
+/// What a refine is sent with: the key (settings.toml's `openai_api_key` or `OPENAI_API_KEY`)
+/// and `[refine] model` / `effort`. Its `Debug` shows no key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub key: Secret,
+    pub model: String,
+    pub effort: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { key: Secret::default(), model: MODEL_ID.to_owned(), effort: DEFAULT_EFFORT.to_owned() }
+    }
+}
+
+/// What the app asks for. The runtime hands each to the thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefineRequest {
     /// One run of the manager: check the key if this session has not, then (for a note)
@@ -30,11 +43,13 @@ pub enum RefineRequest {
     Run(RefineWork),
     /// Stop a run. It ends with an error the manager no longer listens for.
     Cancel(u64),
+    /// settings.toml changed the key, the model or the effort: used from the next run.
+    Configure(Config),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefineEvent {
-    /// `load`'s progress: what the status reads while the key is checked.
+    /// The progress of the key check: what the status reads meanwhile.
     Progress { run: u64, progress: f64, text: String },
     /// The key works (or the reason it does not).
     Loaded { run: u64, result: Result<(), String> },
@@ -46,27 +61,29 @@ pub enum RefineEvent {
 /// the refine thread.
 pub struct Service {
     http: HttpClient,
-    anthropic: Anthropic,
+    openai: OpenAi,
     runtime: tokio::runtime::Runtime,
-    key: Secret,
-    /// The key was checked once this session; a new key resets it (`verified` in `claudeRefine.ts`).
+    config: Config,
+    /// The key was checked once this session for this model; a new key or model resets it.
     verified: bool,
 }
 
 impl Service {
-    pub fn new(policy: Policy, api_base: &str, key: Secret) -> Result<Self, String> {
+    pub fn new(policy: Policy, api_base: &str, config: Config) -> Result<Self, String> {
         let http = HttpClient::new(policy).map_err(|error| error.to_string())?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { anthropic: Anthropic::new(http.clone(), api_base), http, runtime, key, verified: false })
+        Ok(Self { openai: OpenAi::new(http.clone(), api_base), http, runtime, config, verified: false })
     }
 
-    /// `saveClaudeApiKey` / `remove`: the key to use from now on (an empty one: none).
-    pub fn set_key(&mut self, key: Secret) {
-        self.key = key;
-        self.verified = false;
+    /// The key, model and effort to use from now on (an empty key: none).
+    pub fn configure(&mut self, config: Config) {
+        if config.key != self.config.key || config.model != self.config.model {
+            self.verified = false;
+        }
+        self.config = config;
     }
 
     /// Requests the guard refused (a test fails on any).
@@ -82,17 +99,18 @@ impl Service {
     /// Carries out one run, reporting through `emit`.
     pub fn run(&mut self, work: &RefineWork, cancel: &AtomicBool, emit: &mut dyn FnMut(RefineEvent)) {
         let run = work.run;
-        // `claudeRefineModel.load`: one free request proves the key, once per session.
+        // One free request proves the key, once per session.
         if !self.verified {
             emit(RefineEvent::Progress { run, progress: 0.0, text: CHECKING_KEY.to_owned() });
-            if let Err(message) = self.runtime.block_on(self.anthropic.check_key(&self.key)) {
+            let check = self.openai.check_key(&self.config.key, &self.config.model);
+            if let Err(message) = self.runtime.block_on(check) {
                 emit(RefineEvent::Loaded { run, result: Err(message) });
                 return;
             }
             self.verified = true;
         }
         emit(RefineEvent::Loaded { run, result: Ok(()) });
-        // A run without a note is the key check alone (settings → refine, "save").
+        // A run without a note is the key check alone.
         if work.note_id.is_none() {
             return;
         }
@@ -103,7 +121,7 @@ impl Service {
     }
 }
 
-/// One completion per call, streamed (`refine_complete`).
+/// One completion per call, streamed.
 struct Model<'a> {
     service: &'a Service,
     cancel: &'a AtomicBool,
@@ -117,14 +135,11 @@ impl RefineModel for Model<'_> {
         on_delta: &mut dyn FnMut(&str),
     ) -> Result<String, String> {
         let service = self.service;
-        let body = request_body(messages);
-        let completion = service.runtime.block_on(service.anthropic.complete(
-            &service.key,
-            &body,
-            on_delta,
-            self.cancel,
-        ))?;
-        self.usage.add(completion.usage);
+        let config = &service.config;
+        let body = request_body(messages, &config.model, &config.effort);
+        let completion =
+            service.runtime.block_on(service.openai.complete(&config.key, &body, on_delta, self.cancel))?;
+        self.usage.add(&config.model, completion.tokens);
         Ok(completion.text)
     }
 }
@@ -134,14 +149,14 @@ impl RefineModel for Model<'_> {
 /// never refine.
 pub struct Launch {
     pub policy: Policy,
-    /// Where Anthropic is (`raven_net::refine::api_base`).
+    /// Where OpenAI is (`raven_net::refine::api_base`).
     pub api_base: String,
-    pub key: Secret,
+    pub config: Config,
 }
 
 enum Job {
     Run(RefineWork, Arc<AtomicBool>),
-    SetKey(Secret),
+    Configure(Config),
 }
 
 /// The UI thread's end of the refine thread.
@@ -152,6 +167,15 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// Carries out one request of the app.
+    pub fn handle(&mut self, request: RefineRequest) {
+        match request {
+            RefineRequest::Run(work) => self.run(work),
+            RefineRequest::Cancel(run) => self.cancel(run),
+            RefineRequest::Configure(config) => self.configure(config),
+        }
+    }
+
     pub fn run(&mut self, work: RefineWork) {
         // A flag nobody else holds belongs to a run that has ended.
         self.flags.retain(|(_, flag)| Arc::strong_count(flag) > 1);
@@ -166,8 +190,8 @@ impl Handle {
         }
     }
 
-    pub fn set_key(&self, key: Secret) {
-        let _ = self.jobs.send(Job::SetKey(key));
+    pub fn configure(&self, config: Config) {
+        let _ = self.jobs.send(Job::Configure(config));
     }
 
     /// Stops whatever is running: the app is leaving.
@@ -183,21 +207,21 @@ impl Handle {
 pub fn spawn(launch: Launch, events: Sender<Event>) -> Handle {
     let (jobs, requests): (Sender<Job>, Receiver<Job>) = unbounded();
     let _ = std::thread::Builder::new().name("refine".to_owned()).spawn(move || {
-        let Launch { policy, api_base, mut key } = launch;
+        let Launch { policy, api_base, mut config } = launch;
         let mut service: Option<Service> = None;
         for job in requests {
             match job {
-                Job::SetKey(next) => match &mut service {
-                    Some(service) => service.set_key(next),
-                    None => key = next,
+                Job::Configure(next) => match &mut service {
+                    Some(service) => service.configure(next),
+                    None => config = next,
                 },
                 Job::Run(work, cancel) => {
                     let mut emit = |event: RefineEvent| drop(events.send(Event::Refine(event)));
                     if service.is_none() {
-                        match Service::new(policy, &api_base, key.clone()) {
+                        match Service::new(policy, &api_base, config.clone()) {
                             Ok(built) => service = Some(built),
                             Err(error) => {
-                                let message = format!("could not reach anthropic: {error}");
+                                let message = format!("could not reach openai: {error}");
                                 emit(RefineEvent::Loaded { run: work.run, result: Err(message) });
                                 continue;
                             }
@@ -215,8 +239,7 @@ pub fn spawn(launch: Launch, events: Sender<Event>) -> Handle {
 
 #[cfg(test)]
 mod tests {
-    use raven_net::refine::{API_BASE, KEY_FILE, TEST_URL_ENV, api_base};
-    use raven_store::{DataDir, RunEnv};
+    use raven_net::refine::{API_BASE, KEY_ENV, TEST_URL_ENV, api_base};
 
     use super::*;
     use crate::runtime::NetConfig;
@@ -231,16 +254,20 @@ mod tests {
         }
     }
 
-    /// The loopback guard: a client that may only reach loopback refuses Anthropic's address
+    fn keyed(key: &str) -> Config {
+        Config { key: Secret::new(key), ..Config::default() }
+    }
+
+    /// The loopback guard: a client that may only reach loopback refuses OpenAI's address
     /// before a socket is opened, and records that it did.
     #[test]
-    fn under_the_loopback_guard_nothing_is_sent_to_anthropic() {
+    fn under_the_loopback_guard_nothing_is_sent_to_openai() {
         let mut service =
-            Service::new(Policy::LoopbackOnly, API_BASE, Secret::new("sk-ant-test")).expect("a client");
+            Service::new(Policy::LoopbackOnly, API_BASE, keyed("sk-proj-test")).expect("a client");
         let mut events = Vec::new();
         service.run(&work(Some("n1")), &AtomicBool::new(false), &mut |event| events.push(event));
-        let refused = "could not reach anthropic: blocked a request to \
-                       https://api.anthropic.com/v1/messages/count_tokens: this run may only reach loopback";
+        let refused = "could not reach openai: blocked a request to \
+                       https://api.openai.com/v1/models/gpt-6-luna: this run may only reach loopback";
         assert_eq!(
             events,
             [
@@ -248,52 +275,58 @@ mod tests {
                 RefineEvent::Loaded { run: 7, result: Err(refused.to_owned()) },
             ]
         );
-        assert_eq!(service.blocked(), ["https://api.anthropic.com/v1/messages/count_tokens"]);
+        assert_eq!(service.blocked(), ["https://api.openai.com/v1/models/gpt-6-luna"]);
         assert_eq!(service.sent(), 0);
     }
 
     /// What turns the guard on for a run: naming a test server of either kind. A test URL
-    /// that is not loopback does not move Anthropic anywhere — the real address stays, and the
+    /// that is not loopback does not move OpenAI anywhere — the real address stays, and the
     /// guard refuses it.
     #[test]
-    fn naming_a_fake_anthropic_turns_the_guard_on() {
+    fn naming_a_fake_openai_turns_the_guard_on() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
         };
         let fake = NetConfig::from_env(env(&[(TEST_URL_ENV, "http://127.0.0.1:4010")]));
         assert_eq!(fake.policy, Policy::LoopbackOnly);
-        assert_eq!(api_base(fake.test_anthropic_url.as_deref()), "http://127.0.0.1:4010");
+        assert_eq!(api_base(fake.test_openai_url.as_deref()), "http://127.0.0.1:4010");
 
-        let mistyped = NetConfig::from_env(env(&[(TEST_URL_ENV, "https://example.com")]));
+        let mistyped = NetConfig::from_env(env(&[(TEST_URL_ENV, "https://api.openai.com")]));
         assert_eq!(mistyped.policy, Policy::LoopbackOnly);
-        assert_eq!(api_base(mistyped.test_anthropic_url.as_deref()), API_BASE);
+        assert_eq!(api_base(mistyped.test_openai_url.as_deref()), API_BASE);
 
         let pinned = NetConfig::from_env(env(&[("RAVEN_TEST_API_URL", "http://127.0.0.1:4011")]));
         assert_eq!(pinned.policy, Policy::LoopbackOnly);
-        assert_eq!(api_base(pinned.test_anthropic_url.as_deref()), API_BASE);
+        assert_eq!(api_base(pinned.test_openai_url.as_deref()), API_BASE);
 
         // A key in the environment is carried as a secret and blank ones are none.
-        let keyed = NetConfig::from_env(env(&[("ANTHROPIC_API_KEY", " sk-ant-env ")]));
-        assert_eq!(keyed.env_anthropic_key.as_ref().map(Secret::expose), Some("sk-ant-env"));
-        assert!(!format!("{keyed:?}").contains("sk-ant-env"));
-        assert!(NetConfig::from_env(env(&[("ANTHROPIC_API_KEY", "  ")])).env_anthropic_key.is_none());
+        let keyed = NetConfig::from_env(env(&[(KEY_ENV, " sk-proj-env ")]));
+        assert_eq!(keyed.env_openai_key.as_ref().map(Secret::expose), Some("sk-proj-env"));
+        assert!(!format!("{keyed:?}").contains("sk-proj-env"));
+        assert!(NetConfig::from_env(env(&[(KEY_ENV, "  ")])).env_openai_key.is_none());
+        // The old variable means nothing any more.
+        assert!(NetConfig::from_env(env(&[("ANTHROPIC_API_KEY", "sk-ant")])).env_openai_key.is_none());
     }
 
-    /// The key file is the desktop's file name, in this app's own directory.
     #[test]
-    fn the_key_file_has_the_desktops_name_in_the_terminal_apps_own_dir() {
-        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), ..RunEnv::default() };
-        let dir = DataDir::resolve(&env).expect("resolves");
-        assert_eq!(dir.anthropic_key_path(), std::path::Path::new("/tmp/x").join(KEY_FILE));
-        let own = DataDir::resolve(&RunEnv::default()).expect("a home directory exists");
-        assert!(!own.anthropic_key_path().to_string_lossy().contains("com.twozero.desktop"));
+    fn a_new_key_or_model_is_checked_again_an_effort_is_not() {
+        let mut service = Service::new(Policy::LoopbackOnly, API_BASE, keyed("a")).expect("a client");
+        service.verified = true;
+        service.configure(Config { effort: "high".to_owned(), ..keyed("a") });
+        assert!(service.verified);
+        service.configure(Config { model: "gpt-6-sol".to_owned(), ..keyed("a") });
+        assert!(!service.verified);
+        service.verified = true;
+        service.configure(Config { model: "gpt-6-sol".to_owned(), ..keyed("b") });
+        assert!(!service.verified);
+        assert!(!format!("{:?}", keyed("sk-proj-secret")).contains("sk-proj-secret"));
     }
 
     #[test]
     fn a_cancelled_flag_is_set_for_its_run_only() {
         let (events, _kept) = unbounded();
         let mut handle = spawn(
-            Launch { policy: Policy::LoopbackOnly, api_base: API_BASE.to_owned(), key: Secret::default() },
+            Launch { policy: Policy::LoopbackOnly, api_base: API_BASE.to_owned(), config: Config::default() },
             events,
         );
         let flag = |handle: &Handle, run: u64| {

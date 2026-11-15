@@ -1,15 +1,13 @@
-//! ✦ Refine over Claude: the Anthropic call behind `raven_core::refine`.
+//! ✦ Refine over OpenAI (v2 plan §5): the Responses API call behind `raven_core::refine`.
 //!
-//! Two sources, both copied and both held to their originals by the drift tests below:
-//! - [`wire`]: `desktop/src-tauri/src/refine.rs` — constants, error sentences, the
-//!   server-sent-events decoder, the usage line. Byte for byte.
-//! - the request body, the model and its name: `desktop/src/lib/claudeRefine.ts`.
+//! One completion is `POST {base}/v1/responses` with `stream: true`; the key is proved once a
+//! session with `GET {base}/v1/models/{model}`, which costs nothing. [`wire`] decodes the stream,
+//! turns error bodies into sentences and prices the answer.
 //!
-//! The call itself goes through [`HttpClient`] like every other request of the app, so the
-//! loopback guard decides whether it may leave the machine. The key is handed in as a
-//! [`Secret`] for the one request that needs it; nothing here stores, logs or returns it.
+//! The call goes through [`HttpClient`] like every other request of the app, so the loopback
+//! guard decides whether it may leave the machine. The key is handed in as a [`Secret`] for the
+//! one request that needs it, as `Authorization: Bearer`; nothing here stores, logs or returns it.
 
-#[rustfmt::skip]
 mod wire;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,32 +18,36 @@ use raven_store::Secret;
 use serde_json::{Value, json};
 
 pub use wire::{
-    API_BASE, API_VERSION, CHECK_MODEL, Event, KEY_FILE, SseData, api_error, parse_event, usage_line,
+    CUT_SHORT, DECLINED, Event, LONG_PROMPT, OUT_OF_CREDIT, PRICED_MODEL, RATE_LIMITED, REJECTED_KEY,
+    SseData, Tokens, UNAVAILABLE, UNFINISHED, api_error, cannot_use, cost_nanos, grouped, parse_event,
+    usage_line,
 };
 
 use crate::guard::HttpClient;
 use crate::server::is_loopback_url;
 use crate::{Method, NetError};
 
-/// `CLAUDE_MODEL_ID` of `claudeRefine.ts`.
-pub const MODEL_ID: &str = "claude-haiku-5-5";
-/// `CLAUDE_MODEL_NAME`: what the status strip and settings call the model.
-pub const MODEL_NAME: &str = "claude haiku 5.5";
-/// `CLAUDE_MAX_TOKENS`: room for the longest chunk to come back in full.
-pub const MAX_TOKENS: u32 = 16_000;
+/// OpenAI's API.
+pub const API_BASE: &str = "https://api.openai.com";
+/// D1 of the v2 plan: the model a fresh settings.toml names (`[refine] model`).
+pub const MODEL_ID: &str = "gpt-6-luna";
+/// `[refine] effort` of a fresh settings.toml.
+pub const DEFAULT_EFFORT: &str = "low";
+/// Room for the longest chunk (30 000 characters) to come back in full.
+pub const MAX_OUTPUT_TOKENS: u32 = 16_000;
 
-/// What a refine says when no key is saved (`refine_complete` / `refine_check_key`).
-pub const NO_KEY: &str = "add your anthropic api key in settings → refine.";
-/// The progress text while the key is checked (`claudeRefineModel.load`).
+/// What a refine says when no key is set (in settings.toml or `OPENAI_API_KEY`).
+pub const NO_KEY: &str = "add openai_api_key to ~/.raven/settings.toml (:settings).";
+/// The progress text while the key is checked.
 pub const CHECKING_KEY: &str = "checking your api key…";
-/// What a cancelled completion comes back as (`stream` in `refine.rs`).
+/// What a cancelled completion comes back as.
 pub const CANCELLED: &str = "cancelled";
 
-/// `RAVEN_TEST_ANTHROPIC_URL`: a loopback server that stands in for Anthropic. Every test that
+/// `RAVEN_TEST_OPENAI_URL`: a loopback server that stands in for OpenAI. Every test that
 /// refines sets it; setting it also turns the loopback guard on (see `NetConfig::from_env`).
-pub const TEST_URL_ENV: &str = "RAVEN_TEST_ANTHROPIC_URL";
-/// `ANTHROPIC_API_KEY`: a key from the environment wins for that run and is never written.
-pub const KEY_ENV: &str = "ANTHROPIC_API_KEY";
+pub const TEST_URL_ENV: &str = "RAVEN_TEST_OPENAI_URL";
+/// `OPENAI_API_KEY`: a key from the environment wins for that run and is never written.
+pub const KEY_ENV: &str = "OPENAI_API_KEY";
 
 /// How often a waiting stream looks at its cancel flag.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
@@ -54,7 +56,7 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 /// A stream that sends nothing for this long has dropped.
 const STREAM_IDLE: Duration = Duration::from_secs(120);
 
-/// Where Anthropic is for this run: the test server when one is given **and** it is loopback,
+/// Where OpenAI is for this run: the test server when one is given **and** it is loopback,
 /// otherwise the real API. A test URL that is not loopback is ignored — with the guard on, the
 /// real API is then refused, so a mistyped test URL can never send a note anywhere.
 pub fn api_base(test_url: Option<&str>) -> String {
@@ -64,55 +66,62 @@ pub fn api_base(test_url: Option<&str>) -> String {
     }
 }
 
-/// `requestBody` of `claudeRefine.ts`: the Messages API body for one completion. The system
-/// message (the refine rules) goes in `system`; the rest are the turns. Effort stays low, and
-/// there is no `temperature` — Haiku 5.5 rejects any value but the default.
-pub fn request_body(messages: &[ChatMessage]) -> Value {
+/// The Responses API body for one completion. The system messages (the refine rules) become
+/// `instructions`; the other turns are `input`. `store: false` so OpenAI keeps no copy of the
+/// note; no `temperature` (reasoning models take only the default).
+pub fn request_body(messages: &[ChatMessage], model: &str, effort: &str) -> Value {
     let system: Vec<&str> = messages
         .iter()
         .filter(|message| message.role == Role::System)
         .map(|message| message.content.as_str())
         .collect();
-    let system = system.join("\n\n");
+    let instructions = system.join("\n\n");
     let turns: Vec<Value> = messages
         .iter()
         .filter(|message| message.role != Role::System)
         .map(|message| json!({ "role": message.role, "content": message.content }))
         .collect();
-    let mut body = json!({ "model": MODEL_ID, "max_tokens": MAX_TOKENS, "stream": true });
+    let mut body = json!({ "model": model });
     let fields = body.as_object_mut().expect("an object");
-    if !system.is_empty() {
-        fields.insert("system".to_owned(), json!(system));
+    if !instructions.is_empty() {
+        fields.insert("instructions".to_owned(), json!(instructions));
     }
-    fields.insert("messages".to_owned(), json!(turns));
-    fields.insert("output_config".to_owned(), json!({ "effort": "low" }));
+    fields.insert("input".to_owned(), json!(turns));
+    fields.insert("reasoning".to_owned(), json!({ "effort": effort }));
+    fields.insert("max_output_tokens".to_owned(), json!(MAX_OUTPUT_TOKENS));
+    fields.insert("store".to_owned(), json!(false));
+    fields.insert("stream".to_owned(), json!(true));
     body
 }
 
-/// The size of one completion, for the usage line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What a refine cost: the tokens of all its responses and their price (each response priced
+/// on its own, as OpenAI bills them). `nanos` is `None` when the model's price is not known.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
-    pub input: u64,
-    pub output: u64,
+    pub model: String,
+    pub tokens: Tokens,
+    pub nanos: Option<u64>,
+    pub responses: u32,
 }
 
 impl Usage {
-    pub fn add(&mut self, other: Usage) {
-        self.input += other.input;
-        self.output += other.output;
+    pub fn add(&mut self, model: &str, tokens: Tokens) {
+        let cost = cost_nanos(model, tokens);
+        self.nanos = match (self.responses, self.nanos, cost) {
+            (0, _, cost) => cost,
+            (_, Some(sum), Some(cost)) => Some(sum + cost),
+            _ => None,
+        };
+        model.clone_into(&mut self.model);
+        self.tokens.input += tokens.input;
+        self.tokens.cached += tokens.cached;
+        self.tokens.output += tokens.output;
+        self.responses += 1;
     }
 
-    /// The desktop's log line (`usage_line`), which this app shows instead of logging.
+    /// `gpt-6-luna · 12 431 in (8 000 cached) · 2 210 out · $0.0016` — on the refine bar.
     pub fn line(&self) -> String {
-        usage_line(MODEL_ID, self.input, self.output)
-    }
-
-    /// The same line as a status bar has room for it: without the log tag and the price list
-    /// (`claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009`).
-    pub fn short(&self) -> String {
-        let line = self.line();
-        let line = line.strip_prefix("[refine] ").unwrap_or(&line);
-        line.split(" (at ").next().unwrap_or(line).to_owned()
+        usage_line(&self.model, self.tokens, self.nanos)
     }
 }
 
@@ -120,17 +129,17 @@ impl Usage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
     pub text: String,
-    pub usage: Usage,
+    pub tokens: Tokens,
 }
 
-/// The Anthropic client. Cheap to clone: it shares the app's connection pool and guard record.
+/// The OpenAI client. Cheap to clone: it shares the app's connection pool and guard record.
 #[derive(Clone, Debug)]
-pub struct Anthropic {
+pub struct OpenAi {
     http: HttpClient,
     api_base: String,
 }
 
-impl Anthropic {
+impl OpenAi {
     pub fn new(http: HttpClient, api_base: &str) -> Self {
         Self { http, api_base: api_base.trim_end_matches('/').to_owned() }
     }
@@ -139,45 +148,40 @@ impl Anthropic {
         &self.api_base
     }
 
-    /// The desktop's `request`: the three headers and the body. The guard's refusal reads like
-    /// any other failure to connect.
-    fn request(&self, path: &str, key: &Secret, body: &Value) -> Result<reqwest::RequestBuilder, String> {
+    /// A request with the key as a bearer. The guard's refusal reads like any other failure to
+    /// connect.
+    fn request(&self, method: Method, path: &str, key: &Secret) -> Result<reqwest::RequestBuilder, String> {
         let url = format!("{}{path}", self.api_base);
-        let request = self.http.request(Method::POST, &url).map_err(|error| match error {
-            NetError::NotLoopback(_) => format!("could not reach anthropic: {error}"),
-            other => format!("could not reach anthropic: {other}"),
+        let request = self.http.request(method, &url).map_err(|error| match error {
+            NetError::Http(error) => format!("could not reach openai: {}", plain(&error)),
+            other => format!("could not reach openai: {other}"),
         })?;
-        Ok(request
-            .header("x-api-key", key.expose())
-            .header("anthropic-version", API_VERSION)
-            .header("content-type", "application/json")
-            .body(body.to_string()))
+        Ok(request.bearer_auth(key.expose()))
     }
 
-    /// `refine_check_key`: proves the key works without spending anything, by counting the
-    /// tokens of a one-word message.
-    pub async fn check_key(&self, key: &Secret) -> Result<(), String> {
+    /// Proves the key can use `model` without spending anything: `GET /v1/models/{model}`.
+    pub async fn check_key(&self, key: &Secret, model: &str) -> Result<(), String> {
         if key.is_empty() {
             return Err(NO_KEY.to_owned());
         }
-        let body = json!({ "model": CHECK_MODEL, "messages": [{ "role": "user", "content": "hi" }] });
         let response = self
-            .request("/v1/messages/count_tokens", key, &body)?
+            .request(Method::GET, &format!("/v1/models/{model}"), key)?
             .timeout(CHECK_TIMEOUT)
             .send()
             .await
-            .map_err(|error| format!("could not reach anthropic: {}", plain(&error)))?;
+            .map_err(|error| format!("could not reach openai: {}", plain(&error)))?;
         let status = response.status().as_u16();
         if response.status().is_success() {
             return Ok(());
         }
         let text = response.text().await.unwrap_or_default();
-        Err(api_error(status, &text))
+        Err(api_error(status, &text, model))
     }
 
-    /// `refine_complete`: one streamed completion. `body` is the Messages API request (with
-    /// `stream: true`); every text delta goes to `on_delta`, the whole reply comes back at the
-    /// end. Setting `cancelled` ends it with [`CANCELLED`] within [`CANCEL_POLL`].
+    /// One streamed completion. `body` is [`request_body`]'s; every text delta goes to
+    /// `on_delta`, the whole reply comes back at the end. Setting `cancelled` ends it with
+    /// [`CANCELLED`] within [`CANCEL_POLL`]. A stream that ends without `response.completed`
+    /// is an error, not a short answer.
     pub async fn complete(
         &self,
         key: &Secret,
@@ -188,8 +192,14 @@ impl Anthropic {
         if key.is_empty() {
             return Err(NO_KEY.to_owned());
         }
+        let model = body["model"].as_str().unwrap_or_default().to_owned();
         let stopped = || cancelled.load(Ordering::Relaxed);
-        let send = self.request("/v1/messages", key, body)?.send();
+        let send = self
+            .request(Method::POST, "/v1/responses", key)?
+            .header("content-type", "application/json")
+            .header("accept", "text/event-stream")
+            .body(body.to_string())
+            .send();
         tokio::pin!(send);
         let mut response = loop {
             if stopped() {
@@ -197,8 +207,7 @@ impl Anthropic {
             }
             match tokio::time::timeout(CANCEL_POLL, &mut send).await {
                 Ok(response) => {
-                    break response
-                        .map_err(|error| format!("could not reach anthropic: {}", plain(&error)))?;
+                    break response.map_err(|error| format!("could not reach openai: {}", plain(&error)))?;
                 }
                 Err(_) => continue,
             }
@@ -206,42 +215,40 @@ impl Anthropic {
         let status = response.status().as_u16();
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
-            return Err(api_error(status, &text));
+            return Err(api_error(status, &text, &model));
         }
         let mut lines = SseData::default();
         let mut reply = String::new();
-        let mut usage = Usage::default();
         let mut idle = Duration::ZERO;
         loop {
             if stopped() {
                 return Err(CANCELLED.to_owned());
             }
             let chunk = match tokio::time::timeout(CANCEL_POLL, response.chunk()).await {
-                Ok(chunk) => chunk
-                    .map_err(|error| format!("the connection to anthropic dropped: {}", plain(&error)))?,
+                Ok(chunk) => {
+                    chunk.map_err(|error| format!("the connection to openai dropped: {}", plain(&error)))?
+                }
                 Err(_) => {
                     idle += CANCEL_POLL;
                     if idle >= STREAM_IDLE {
-                        return Err("the connection to anthropic dropped: nothing arrived.".to_owned());
+                        return Err("the connection to openai dropped: nothing arrived.".to_owned());
                     }
                     continue;
                 }
             };
             idle = Duration::ZERO;
-            let Some(chunk) = chunk else { break };
+            let Some(chunk) = chunk else { return Err(UNFINISHED.to_owned()) };
             for data in lines.push(&chunk) {
                 match parse_event(&data)? {
                     Event::Text(text) => {
                         reply.push_str(&text);
                         on_delta(&text);
                     }
-                    Event::Input(n) => usage.input = n,
-                    Event::Output(n) => usage.output = n,
+                    Event::Completed(tokens) => return Ok(Completion { text: reply, tokens }),
                     Event::Nothing => {}
                 }
             }
         }
-        Ok(Completion { text: reply, usage })
     }
 }
 
@@ -263,99 +270,37 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
 
-    use raven_core::refine::refine_messages;
+    use raven_core::refine::{REFINE_SYSTEM_PROMPT, refine_messages};
 
     use super::*;
     use crate::Policy;
 
-    const DESKTOP: &str = include_str!("../../../../../desktop/src-tauri/src/refine.rs");
-    const CLAUDE: &str = include_str!("../../../../../desktop/src/lib/claudeRefine.ts");
-    const WIRE: &str = include_str!("wire.rs");
-
-    /// Every block of `wire.rs` between a `copied` and an `end` marker.
-    fn copied_blocks() -> Vec<(&'static str, &'static str)> {
-        let mut blocks = Vec::new();
-        let mut rest = WIRE;
-        while let Some(at) = rest.find("// --- copied: ") {
-            let after = &rest[at + "// --- copied: ".len()..];
-            let (name, body) = after.split_once(" ---\n").expect("a marker line");
-            let (block, tail) = body.split_once("// --- end ---\n").expect("an end marker");
-            blocks.push((name, block));
-            rest = tail;
-        }
-        blocks
-    }
+    const KEY: &str = "sk-proj-test-0123456789";
 
     #[test]
-    fn the_copy_is_the_desktops_refine_rs_byte_for_byte() {
-        let blocks = copied_blocks();
-        assert_eq!(
-            blocks.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-            ["constants", "wire", "tests"],
-            "wire.rs lost a block"
-        );
-        for (name, block) in blocks {
-            assert!(block.len() > 200, "the {name} block is empty");
-            assert!(
-                DESKTOP.contains(block),
-                "the {name} block of raven-net/src/refine/wire.rs is no longer in \
-                 desktop/src-tauri/src/refine.rs — the desktop changed; copy it again"
-            );
-        }
-        // Nothing but the copies, their markers and the module's opening is in the file.
-        let own: usize = copied_blocks().iter().map(|(_, block)| block.len()).sum();
-        assert!(WIRE.len() - own < 1_100, "wire.rs holds code of its own; it must only hold copies");
-    }
-
-    #[test]
-    fn the_constants_are_the_desktops() {
-        assert_eq!(API_BASE, "https://api.anthropic.com");
-        for line in [
-            format!("pub const API_BASE: &str = \"{API_BASE}\";"),
-            format!("pub const API_VERSION: &str = \"{API_VERSION}\";"),
-            format!("pub const KEY_FILE: &str = \"{KEY_FILE}\";"),
-            format!("pub const CHECK_MODEL: &str = \"{CHECK_MODEL}\";"),
-            "const PRICE_IN: f64 = 0.10;".to_owned(),
-            "const PRICE_OUT: f64 = 0.50;".to_owned(),
-            format!("ok_or(\"{NO_KEY}\")"),
-            format!("return Err(\"{CANCELLED}\".into());"),
-        ] {
-            assert!(DESKTOP.contains(&line), "desktop/src-tauri/src/refine.rs no longer has `{line}`");
-        }
-        for line in [
-            format!("export const CLAUDE_MODEL_ID = '{MODEL_ID}'"),
-            format!("export const CLAUDE_MODEL_NAME = '{MODEL_NAME}'"),
-            "export const CLAUDE_MAX_TOKENS = 16_000".to_owned(),
-            format!("onProgress({{ progress: 0, text: '{CHECKING_KEY}' }})"),
-            // The shape of the body, field by field and in this order.
-            "    model: CLAUDE_MODEL_ID,\n    max_tokens: CLAUDE_MAX_TOKENS,\n    stream: true,\n    \
-             ...(system ? { system } : {}),\n    messages: messages.filter((m) => m.role !== 'system')\
-             .map(({ role, content }) => ({ role, content })),\n    output_config: { effort: 'low' },\n"
-                .to_owned(),
-            "const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\\n\\n')"
-                .to_owned(),
-        ] {
-            assert!(CLAUDE.contains(&line), "desktop/src/lib/claudeRefine.ts no longer has `{line}`");
-        }
-        assert_eq!(MAX_TOKENS, 16_000);
-    }
-
-    #[test]
-    fn the_body_is_the_desktops_request_body() {
+    fn the_body_is_the_responses_request_of_plan_section_5() {
         let messages = refine_messages("met w/ sam", 1, 1, false);
-        let body = request_body(&messages);
+        let body = request_body(&messages, MODEL_ID, DEFAULT_EFFORT);
         let keys: Vec<&str> = body.as_object().expect("object").keys().map(String::as_str).collect();
-        assert_eq!(keys, ["model", "max_tokens", "stream", "system", "messages", "output_config"]);
-        assert_eq!(body["model"], MODEL_ID);
-        assert_eq!(body["max_tokens"], 16_000);
+        assert_eq!(
+            keys,
+            ["model", "instructions", "input", "reasoning", "max_output_tokens", "store", "stream"]
+        );
+        assert_eq!(body["model"], "gpt-6-luna");
+        assert_eq!(body["instructions"], REFINE_SYSTEM_PROMPT);
+        assert_eq!(body["input"], json!([{ "role": "user", "content": messages[1].content }]));
+        assert_eq!(body["reasoning"], json!({ "effort": "low" }));
+        assert_eq!(body["max_output_tokens"], 16_000);
+        assert_eq!(body["store"], false);
         assert_eq!(body["stream"], true);
-        assert_eq!(body["system"], messages[0].content);
-        assert_eq!(body["messages"], json!([{ "role": "user", "content": messages[1].content }]));
-        assert_eq!(body["output_config"], json!({ "effort": "low" }));
         assert!(body.get("temperature").is_none());
 
-        let turns_only = request_body(&messages[1..]);
-        assert!(turns_only.get("system").is_none(), "no system message, no system field");
+        let turns_only = request_body(&messages[1..], "gpt-6-sol", "none");
+        assert!(turns_only.get("instructions").is_none(), "no system message, no instructions");
+        assert_eq!(
+            (turns_only["model"].as_str(), turns_only["reasoning"]["effort"].as_str()),
+            (Some("gpt-6-sol"), Some("none"))
+        );
     }
 
     #[test]
@@ -364,9 +309,28 @@ mod tests {
         assert_eq!(api_base(Some("  ")), API_BASE);
         assert_eq!(api_base(Some("http://127.0.0.1:4010/")), "http://127.0.0.1:4010");
         assert_eq!(api_base(Some("http://localhost:4010")), "http://localhost:4010");
-        for elsewhere in ["https://example.com", "http://localhost.example.com", "http://10.0.0.2:4010"] {
+        for elsewhere in [
+            "https://api.openai.com",
+            "https://example.com",
+            "http://localhost.example.com",
+            "http://10.0.0.2:4010",
+        ] {
             assert_eq!(api_base(Some(elsewhere)), API_BASE, "{elsewhere}");
         }
+    }
+
+    #[test]
+    fn usage_adds_up_and_prices_each_response() {
+        let mut usage = Usage::default();
+        usage.add(MODEL_ID, Tokens { input: 1712, cached: 0, output: 1540 });
+        usage.add(MODEL_ID, Tokens { input: 1000, cached: 500, output: 10 });
+        assert_eq!(usage.tokens, Tokens { input: 2712, cached: 500, output: 1550 });
+        assert_eq!(usage.responses, 2);
+        assert_eq!(usage.nanos, Some(1712 * 100 + 1540 * 500 + 500 * 100 + 500 * 10 + 10 * 500));
+        assert_eq!(usage.line(), "gpt-6-luna · 2 712 in (500 cached) · 1 550 out · $0.0010");
+        let mut other = Usage::default();
+        other.add("gpt-6-sol", Tokens { input: 1, cached: 0, output: 1 });
+        assert_eq!(other.line(), "gpt-6-sol · 1 in · 1 out");
     }
 
     fn runtime() -> tokio::runtime::Runtime {
@@ -417,49 +381,59 @@ mod tests {
         format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}")
     }
 
+    fn client(origin: &str) -> OpenAi {
+        OpenAi::new(HttpClient::new(Policy::LoopbackOnly).expect("client"), origin)
+    }
+
+    /// The guard of plan §5: under `cfg(test)` (and `RAVEN_TUI_LOOPBACK_ONLY=1`) a request to
+    /// `https://api.openai.com` is refused and recorded before any socket opens.
     #[test]
     fn the_real_api_is_refused_under_the_guard_before_any_socket() {
-        let http = HttpClient::new(Policy::LoopbackOnly).expect("client");
-        let anthropic = Anthropic::new(http.clone(), &api_base(None));
-        let key = Secret::new("sk-ant-never-sent");
+        assert_eq!(Policy::from_env(), Policy::LoopbackOnly, "the guard is always on in this crate's tests");
+        let http = HttpClient::new(Policy::from_env()).expect("client");
+        let openai = OpenAi::new(http.clone(), &api_base(None));
+        let key = Secret::new("sk-proj-never-sent");
         let cancelled = AtomicBool::new(false);
         let (check, complete) = runtime().block_on(async {
-            let body = request_body(&refine_messages("text", 1, 1, false));
-            (anthropic.check_key(&key).await, anthropic.complete(&key, &body, &mut |_| {}, &cancelled).await)
+            let body = request_body(&refine_messages("text", 1, 1, false), MODEL_ID, DEFAULT_EFFORT);
+            (
+                openai.check_key(&key, MODEL_ID).await,
+                openai.complete(&key, &body, &mut |_| {}, &cancelled).await,
+            )
         });
-        for error in [check.expect_err("refused"), complete.expect_err("refused")] {
-            assert!(
-                error.starts_with(
-                    "could not reach anthropic: blocked a request to https://api.anthropic.com/"
-                ),
-                "{error}"
-            );
-            assert!(!error.contains("sk-ant"), "{error}");
-        }
+        assert_eq!(
+            check.expect_err("refused"),
+            "could not reach openai: blocked a request to https://api.openai.com/v1/models/gpt-6-luna: \
+             this run may only reach loopback"
+        );
+        assert_eq!(
+            complete.expect_err("refused"),
+            "could not reach openai: blocked a request to https://api.openai.com/v1/responses: \
+             this run may only reach loopback"
+        );
         assert_eq!(http.requests(), 0, "nothing was sent");
         assert_eq!(
             http.blocked(),
-            ["https://api.anthropic.com/v1/messages/count_tokens", "https://api.anthropic.com/v1/messages"]
+            ["https://api.openai.com/v1/models/gpt-6-luna", "https://api.openai.com/v1/responses"]
         );
     }
 
     #[test]
     fn a_completion_streams_its_deltas_and_counts_its_tokens() {
         let (origin, requests) = serve_once(sse(&[
-            r#"{"type":"message_start","message":{"usage":{"input_tokens":1700,"cache_read_input_tokens":12}}}"#,
-            r###"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Pl"}}"###,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"an"}}"#,
-            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1540}}"#,
-            r#"{"type":"message_stop"}"#,
+            r#"{"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}"#,
+            r###"{"type":"response.output_text.delta","delta":"## Pl"}"###,
+            r#"{"type":"response.reasoning_summary_text.delta","delta":"hm"}"#,
+            r#"{"type":"response.output_text.delta","delta":"an"}"#,
+            r###"{"type":"response.output_text.done","text":"## Plan"}"###,
+            r#"{"type":"response.completed","response":{"usage":{"input_tokens":1712,"input_tokens_details":{"cached_tokens":0},"output_tokens":1540}}}"#,
         ]));
-        let anthropic = Anthropic::new(HttpClient::new(Policy::LoopbackOnly).expect("client"), &origin);
-        let body = request_body(&refine_messages("plan", 1, 1, false));
+        let body = request_body(&refine_messages("plan", 1, 1, false), MODEL_ID, DEFAULT_EFFORT);
         let mut deltas = Vec::new();
         let cancelled = AtomicBool::new(false);
         let done = runtime()
-            .block_on(anthropic.complete(
-                &Secret::new("sk-ant-test"),
+            .block_on(client(&origin).complete(
+                &Secret::new(KEY),
                 &body,
                 &mut |delta| deltas.push(delta.to_owned()),
                 &cancelled,
@@ -467,71 +441,104 @@ mod tests {
             .expect("completes");
         assert_eq!(deltas, ["## Pl", "an"]);
         assert_eq!(done.text, "## Plan");
-        assert_eq!(done.usage, Usage { input: 1712, output: 1540 });
-        assert_eq!(
-            done.usage.line(),
-            "[refine] claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009 (at $0.1/$0.5 per MTok)"
-        );
-        assert_eq!(done.usage.short(), "claude-haiku-5-5: 1712 input + 1540 output tokens ≈ $0.0009");
+        assert_eq!(done.tokens, Tokens { input: 1712, cached: 0, output: 1540 });
 
-        let request = requests.recv().expect("the request").to_ascii_lowercase();
-        assert!(request.starts_with("post /v1/messages http/1.1"), "{request}");
-        assert!(request.contains("x-api-key: sk-ant-test"), "{request}");
-        assert!(request.contains("anthropic-version: 2023-06-01"), "{request}");
-        assert!(request.contains("content-type: application/json"), "{request}");
-        assert!(request.contains(r#""stream":true"#), "{request}");
+        let request = requests.recv().expect("the request");
+        let (head, sent) = request.split_once("\r\n\r\n").expect("a head and a body");
+        let head = head.to_ascii_lowercase();
+        assert!(head.starts_with("post /v1/responses http/1.1"), "{head}");
+        assert!(head.contains(&format!("authorization: bearer {}", KEY.to_ascii_lowercase())), "{head}");
+        assert!(head.contains("content-type: application/json"), "{head}");
+        assert!(head.contains("accept: text/event-stream"), "{head}");
+        assert!(!head.contains("x-api-key") && !head.contains("anthropic"), "{head}");
+        assert_eq!(serde_json::from_str::<Value>(sent).expect("json"), body);
+        assert!(!sent.contains(KEY), "the key is a header, never in the body");
     }
 
     #[test]
-    fn errors_are_the_desktops_sentences() {
+    fn a_stream_that_ends_before_completed_is_an_error() {
+        let (origin, _requests) =
+            serve_once(sse(&[r###"{"type":"response.output_text.delta","delta":"## half"}"###]));
+        let body = request_body(&refine_messages("plan", 1, 1, false), MODEL_ID, DEFAULT_EFFORT);
+        let result = runtime().block_on(client(&origin).complete(
+            &Secret::new(KEY),
+            &body,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        ));
+        assert_eq!(result, Err(UNFINISHED.to_owned()));
+    }
+
+    #[test]
+    fn errors_say_what_to_do() {
         let answer = |status: &str, body: &str| {
             format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
         };
-        let key = Secret::new("sk-ant-test");
-        let body = request_body(&refine_messages("plan", 1, 1, false));
-        let cancelled = AtomicBool::new(false);
-        let client =
-            |origin: &str| Anthropic::new(HttpClient::new(Policy::LoopbackOnly).expect("client"), origin);
+        let key = Secret::new(KEY);
+        let body = request_body(&refine_messages("plan", 1, 1, false), MODEL_ID, DEFAULT_EFFORT);
+        let complete = |origin: &str| {
+            runtime().block_on(client(origin).complete(&key, &body, &mut |_| {}, &AtomicBool::new(false)))
+        };
 
         let (origin, requests) = serve_once(answer(
             "401 Unauthorized",
-            r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#,
+            r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#,
         ));
-        let refused = runtime().block_on(client(&origin).check_key(&key)).expect_err("refused");
-        assert_eq!(refused, "anthropic did not accept that api key.");
+        let refused = runtime().block_on(client(&origin).check_key(&key, MODEL_ID)).expect_err("refused");
+        assert_eq!(refused, REJECTED_KEY);
         let request = requests.recv().expect("the request");
-        assert!(request.starts_with("POST /v1/messages/count_tokens HTTP/1.1"), "{request}");
-        assert!(
-            request.ends_with(r#"{"model":"claude-haiku-5-5","messages":[{"role":"user","content":"hi"}]}"#),
-            "{request}"
-        );
+        assert!(request.starts_with("GET /v1/models/gpt-6-luna HTTP/1.1"), "{request}");
+        assert!(request.to_ascii_lowercase().contains("authorization: bearer sk-proj-test"), "{request}");
 
-        let (origin, _requests) = serve_once(answer("200 OK", r#"{"input_tokens":8}"#));
-        runtime().block_on(client(&origin).check_key(&key)).expect("accepted");
+        let (origin, _) = serve_once(answer(
+            "404 Not Found",
+            r#"{"error":{"message":"The model `gpt-6-luna` does not exist","type":"invalid_request_error","code":"model_not_found"}}"#,
+        ));
+        let missing = runtime().block_on(client(&origin).check_key(&key, MODEL_ID)).expect_err("missing");
+        assert_eq!(missing, "this key cannot use gpt-6-luna.");
 
-        let (origin, _requests) = serve_once(answer("429 Too Many Requests", ""));
-        let limited = runtime()
-            .block_on(client(&origin).complete(&key, &body, &mut |_| {}, &cancelled))
-            .expect_err("limited");
-        assert_eq!(limited, "anthropic's rate limit was hit — try again in a moment.");
+        let (origin, _) = serve_once(answer("200 OK", r#"{"id":"gpt-6-luna","object":"model"}"#));
+        assert_eq!(runtime().block_on(client(&origin).check_key(&key, MODEL_ID)), Ok(()));
 
-        let (origin, _requests) = serve_once(sse(&[
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half"}}"#,
-            r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#,
-        ]));
-        let declined = runtime()
-            .block_on(client(&origin).complete(&key, &body, &mut |_| {}, &cancelled))
-            .expect_err("declined");
-        assert_eq!(declined, "claude declined to rewrite this note.");
+        for (status, body, sentence) in [
+            (
+                "429 Too Many Requests",
+                r#"{"error":{"type":"insufficient_quota","code":"insufficient_quota","message":"q"}}"#,
+                OUT_OF_CREDIT,
+            ),
+            (
+                "429 Too Many Requests",
+                r#"{"error":{"type":"requests","code":"rate_limit_exceeded","message":"r"}}"#,
+                RATE_LIMITED,
+            ),
+            ("500 Internal Server Error", "", UNAVAILABLE),
+            ("502 Bad Gateway", "<html>", UNAVAILABLE),
+        ] {
+            let (origin, _) = serve_once(answer(status, body));
+            assert_eq!(complete(&origin), Err(sentence.to_owned()), "{status}");
+        }
 
-        // Nothing listens here: the sentence names anthropic, not the address or the key.
-        let unreachable = runtime().block_on(client("http://127.0.0.1:9").check_key(&key)).expect_err("down");
-        assert!(unreachable.starts_with("could not reach anthropic: "), "{unreachable}");
-        assert!(!unreachable.contains("sk-ant") && !unreachable.contains("127.0.0.1"), "{unreachable}");
+        // Nobody listening: a network failure says it could not reach openai, without the key
+        // or the address.
+        let closed = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let origin = format!("http://{}", closed.local_addr().expect("address"));
+        drop(closed);
+        let unreachable = runtime().block_on(client(&origin).check_key(&key, MODEL_ID)).expect_err("down");
+        assert!(unreachable.starts_with("could not reach openai: "), "{unreachable}");
+        assert!(!unreachable.contains("sk-proj") && !unreachable.contains("127.0.0.1"), "{unreachable}");
+        assert!(complete(&origin).expect_err("down").starts_with("could not reach openai: "));
 
         // No key, no request.
-        let none = runtime().block_on(client(&origin).check_key(&Secret::default())).expect_err("no key");
+        let none =
+            runtime().block_on(client(&origin).check_key(&Secret::default(), MODEL_ID)).expect_err("no key");
         assert_eq!(none, NO_KEY);
+        let none = runtime().block_on(client(&origin).complete(
+            &Secret::default(),
+            &body,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        ));
+        assert_eq!(none, Err(NO_KEY.to_owned()));
     }
 
     #[test]
@@ -544,20 +551,17 @@ mod tests {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buffer = [0u8; 8192];
                 let _ = stream.read(&mut buffer);
-                let _ = stream.write_all(
-                    sse(&[r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"one"}}"#])
-                        .as_bytes(),
-                );
+                let _ = stream
+                    .write_all(sse(&[r#"{"type":"response.output_text.delta","delta":"one"}"#]).as_bytes());
                 let _ = stream.flush();
                 let _ = held.recv_timeout(Duration::from_secs(20));
             }
         });
-        let anthropic = Anthropic::new(HttpClient::new(Policy::LoopbackOnly).expect("client"), &origin);
-        let body = request_body(&refine_messages("plan", 1, 1, false));
+        let body = request_body(&refine_messages("plan", 1, 1, false), MODEL_ID, DEFAULT_EFFORT);
         let cancelled = AtomicBool::new(false);
         let began = std::time::Instant::now();
-        let result = runtime().block_on(anthropic.complete(
-            &Secret::new("sk-ant-test"),
+        let result = runtime().block_on(client(&origin).complete(
+            &Secret::new(KEY),
             &body,
             &mut |_| cancelled.store(true, Ordering::Relaxed),
             &cancelled,

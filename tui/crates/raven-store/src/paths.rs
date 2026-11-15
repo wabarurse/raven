@@ -8,7 +8,6 @@
 //!   state.json              0600   what raven remembers by itself (`state.rs`)
 //!   undo/                   0700   persistent undo (V5)
 //!   lock                           the single-instance lock (S14)
-//!   anthropic-api-key       0600   ✦ refine's key until V2 moves refine to OpenAI
 //!   dev/                    0700   the same layout for IS_DEV=true (D5)
 //! ```
 //!
@@ -150,13 +149,6 @@ impl DataDir {
         }
     }
 
-    /// The owner-only file holding the Anthropic key of ✦ refine until V2 replaces it with
-    /// `openai_api_key` in settings.toml. The desktop's file is never read, and the migration
-    /// does not carry the v1 one over.
-    pub fn anthropic_key_path(&self) -> PathBuf {
-        self.root().join("anthropic-api-key")
-    }
-
     /// Narrows the database files to 0600 (SQLite creates them with the umask's mode, and
     /// gives `-wal` / `-shm` the main file's).
     pub fn secure_db_files(&self) -> std::io::Result<()> {
@@ -228,7 +220,6 @@ mod tests {
                 dir.settings_path(),
                 dir.state_path(),
                 dir.undo_dir(),
-                dir.anthropic_key_path(),
                 dir.lock_path(),
             ]
         };

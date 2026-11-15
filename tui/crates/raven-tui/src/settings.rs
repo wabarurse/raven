@@ -4,7 +4,8 @@
 //! or from another shell.
 //!
 //! The environment wins for its run and is never written (`RAVEN_TEST_API_URL`,
-//! `RAVEN_API_URL`, `RAVEN_API_TOKEN`); then the file; then the defaults (`raven_net::server`).
+//! `RAVEN_API_URL`, `RAVEN_API_TOKEN`, `OPENAI_API_KEY`); then the file; then the defaults
+//! (`raven_net::server`, `[refine]` of `settings::TEMPLATE`).
 
 use raven_net::resolve_api_url;
 use raven_store::settings::{Settings, SettingsFile};
@@ -13,6 +14,7 @@ use raven_store::{Secret, StoreError};
 use crate::app::App;
 use crate::attach::probe::ImagesMode;
 use crate::event::{Command, SyncRequest};
+use crate::refine_worker::Config as RefineConfig;
 use crate::remote_worker::RemoteRequest;
 
 /// What the environment says before the file is read.
@@ -26,6 +28,8 @@ pub struct SettingsEnv {
     pub env_token: Option<Secret>,
     /// `IS_DEV=true`.
     pub dev: bool,
+    /// `OPENAI_API_KEY`: ✦ refine's key for this run.
+    pub env_openai_key: Option<Secret>,
 }
 
 /// The values a run uses, the environment applied.
@@ -38,6 +42,9 @@ pub struct Effective {
     pub token_from_env: bool,
     /// `[display] images`, when it names a mode (`auto` leaves the choice to the probe).
     pub images: Option<ImagesMode>,
+    /// ✦ refine: `openai_api_key` (or `OPENAI_API_KEY`) and `[refine] model` / `effort`.
+    pub refine: RefineConfig,
+    pub refine_key_from_env: bool,
 }
 
 /// `[display] images` as the attachments module names its modes.
@@ -58,12 +65,23 @@ impl SettingsEnv {
             Some(token) if !token.is_empty() => (token.clone(), true),
             _ => (settings.api_token.clone(), false),
         };
+        let (key, refine_key_from_env) = match &self.env_openai_key {
+            Some(key) if !key.is_empty() => (key.clone(), true),
+            _ => (settings.openai_api_key.clone(), false),
+        };
+        let model = settings.refine.model.trim();
         Effective {
             server: resolve(Some(settings.server_url.as_str())),
             default_server: resolve(None),
             token,
             token_from_env,
             images: images_mode(&settings.display.images),
+            refine: RefineConfig {
+                key,
+                model: if model.is_empty() { raven_net::refine::MODEL_ID } else { model }.to_owned(),
+                effort: settings.refine.effort.clone(),
+            },
+            refine_key_from_env,
         }
     }
 }
@@ -103,6 +121,7 @@ pub fn reload(app: &mut App, file: &mut SettingsFile, env: &SettingsEnv) -> Vec<
     {
         crate::attach::set_images(app, mode);
     }
+    commands.extend(crate::refine::configure(app, effective.refine));
     app.request_draw();
     commands
 }
@@ -171,6 +190,20 @@ mod tests {
         settings.server_url = raven_net::PROD_API_URL.to_owned();
         let dev = SettingsEnv { dev: true, ..SettingsEnv::default() };
         assert_eq!(dev.effective(&settings).server, raven_net::LOCAL_API_URL);
+        // ✦ refine: the file's key, model and effort, the key from OPENAI_API_KEY first.
+        settings.openai_api_key = Secret::new("sk-file");
+        settings.refine.effort = "medium".to_owned();
+        let found = plain.effective(&settings);
+        assert_eq!(
+            (found.refine.key.expose(), found.refine.model.as_str(), found.refine.effort.as_str()),
+            ("sk-file", "gpt-6-luna", "medium")
+        );
+        assert!(!found.refine_key_from_env);
+        let keyed = SettingsEnv { env_openai_key: Some(Secret::new("sk-env")), ..SettingsEnv::default() };
+        let found = keyed.effective(&settings);
+        assert_eq!((found.refine.key.expose(), found.refine_key_from_env), ("sk-env", true));
+        settings.refine.model = "  ".to_owned();
+        assert_eq!(plain.effective(&settings).refine.model, "gpt-6-luna", "an empty model is the default");
         assert_eq!(images_mode("blocks").map(ImagesMode::name), Some("halfblocks"));
         assert_eq!(images_mode("auto"), None);
     }

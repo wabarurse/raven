@@ -89,7 +89,7 @@ pub fn bar(app: &App, open: &Open) -> Option<Bar> {
                 },
                 warning: check,
                 error: false,
-                usage: app.refine.usage(&open.id).map(|usage| usage.short()),
+                usage: app.refine.usage(&open.id).map(raven_net::refine::Usage::line),
                 buttons: vec![("revert alt-u", Act::Revert), ("close esc", Act::Dismiss)],
             }
         }
@@ -220,9 +220,13 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
             placed.last().map_or(row.x + 3 + bar.text.width().min(room) as u16, |(_, x, cells)| x + cells)
                 + 2;
         let left = usize::from(row.right().saturating_sub(from + 1));
-        // The whole line, or without the model's name, or the cost alone.
-        let tokens = usage.split_once(": ").map_or(usage.as_str(), |(_, rest)| rest);
-        let cost = usage.rfind('≈').map_or(tokens, |at| &usage[at..]);
+        // The whole line (`gpt-6-luna · 1 712 in · 1 540 out · $0.0009`), or without the
+        // model's name, or the cost alone.
+        let tokens = usage.split_once(" · ").map_or(usage.as_str(), |(_, rest)| rest);
+        let cost = usage
+            .rsplit_once(" · ")
+            .filter(|(_, cost)| cost.starts_with('$'))
+            .map_or(tokens, |(_, cost)| cost);
         if let Some(fits) = [usage.as_str(), tokens, cost].into_iter().find(|text| text.width() <= left) {
             buffer.set_stringn(from, row.y, fits, left, quiet);
         }
