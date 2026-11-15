@@ -1,0 +1,239 @@
+{
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "spec": "shared/crypto/SPEC.md",
+  "description": "SPEC.md §7. Plaintext is `hex` or `pattern_len` (byte j = j mod 251). Ciphertexts above 116 bytes are pinned by length + SHA-256. Negative vectors either carry full `ciphertext_hex` or name a `base` vector plus a `mutation` applied to its ciphertext: flip_byte{offset,mask}, truncate{length}, swap_chunks{a,b} (chunks are the 1 MiB + 16 B segments after the 36-byte header).",
+  "item_key_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+  "chunk_size": 1048576,
+  "vectors": [
+    {
+      "name": "empty",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "salt_hex": "2bae6704525ffd486d567a04afa3cf645e3997d70bfe7cb332c1bbf117234b73",
+      "plaintext": {
+        "hex": ""
+      },
+      "plaintext_len": 0,
+      "ciphertext_len": 52,
+      "ciphertext_sha256": "649ed3691e7de416dca695a9e3895c61d6bdb2c0b8a28e0c21c360173c96ef24",
+      "ciphertext_hex": "525642312bae6704525ffd486d567a04afa3cf645e3997d70bfe7cb332c1bbf117234b739fb7743d8762981a891083a241ee1083"
+    },
+    {
+      "name": "1 byte",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "salt_hex": "0786db0f4758570d954f6fd1f4687db059d5d6eb99c241adef194b2b79474d0a",
+      "plaintext": {
+        "hex": "2a"
+      },
+      "plaintext_len": 1,
+      "ciphertext_len": 53,
+      "ciphertext_sha256": "d48f4dae52fcc593b93b0d6b358adfe9e6fdbaafc69dfa64337c59fcd6796381",
+      "ciphertext_hex": "525642310786db0f4758570d954f6fd1f4687db059d5d6eb99c241adef194b2b79474d0ada3a6caf005cace639068d8c9974d4ab4a"
+    },
+    {
+      "name": "short text, hnote page drawing",
+      "ref": {
+        "type": "hnote",
+        "itemId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "blobId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+        "kind": "drawing"
+      },
+      "salt_hex": "7b8ccdfe00b46ad61fa9342fa8bd56dd12d348843173eef0e98da70b04a89bc3",
+      "plaintext": {
+        "hex": "50656e63696c4b69742064726177696e67206279746573"
+      },
+      "plaintext_len": 23,
+      "ciphertext_len": 75,
+      "ciphertext_sha256": "de671136e3072f2a105f73e4b11da4608057488022024e2d71b69fce29ef6c49",
+      "ciphertext_hex": "525642317b8ccdfe00b46ad61fa9342fa8bd56dd12d348843173eef0e98da70b04a89bc3b1b2ad6b46e9b74c01ce845883f8fe3ff3927c24a26c8cf5e64aea4c9c36f646641e48e331db01"
+    },
+    {
+      "name": "exactly 1 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "salt_hex": "e26c1b534105370d7cf14f1b0f87b22d4fcc78ed4b3579cf3aa528b14366e35e",
+      "plaintext": {
+        "pattern_len": 1048576
+      },
+      "plaintext_len": 1048576,
+      "ciphertext_len": 1048628,
+      "ciphertext_sha256": "44b97953e3c071e2c94358644e26e47151d095bce002972439c28ecea53c6eef"
+    },
+    {
+      "name": "1 MiB + 1",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "salt_hex": "a0b8ca8399c787dc70e848985c9fe298182ed8075e752c3960f1aae8e9a3c9d9",
+      "plaintext": {
+        "pattern_len": 1048577
+      },
+      "plaintext_len": 1048577,
+      "ciphertext_len": 1048645,
+      "ciphertext_sha256": "be5c6c63804cc124e2a61a93600de40d3775c933e50e96fa1f28c2bbd76b0a22"
+    },
+    {
+      "name": "5 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "salt_hex": "ac083c9bde5e0f8140b109a34ebd525772b0bbd977960fea3e319d3c1ed2d7ac",
+      "plaintext": {
+        "pattern_len": 5242880
+      },
+      "plaintext_len": 5242880,
+      "ciphertext_len": 5242996,
+      "ciphertext_sha256": "c6bb4903b50adea7f915b201e69a4577181a0f9198c88ea4c4b61b9e855e9306"
+    }
+  ],
+  "negative": [
+    {
+      "name": "flipped tag of the only chunk",
+      "base": "1 byte",
+      "mutation": {
+        "op": "flip_byte",
+        "offset": 52,
+        "mask": 1
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "flipped byte in chunk 0 of 5",
+      "base": "5 MiB",
+      "mutation": {
+        "op": "flip_byte",
+        "offset": 136,
+        "mask": 128
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "flipped salt",
+      "base": "short text, hnote page drawing",
+      "mutation": {
+        "op": "flip_byte",
+        "offset": 4,
+        "mask": 1
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "truncated inside the last chunk",
+      "base": "5 MiB",
+      "mutation": {
+        "op": "truncate",
+        "length": 4194504
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "last chunk cut down to an empty chunk",
+      "base": "1 MiB + 1",
+      "mutation": {
+        "op": "truncate",
+        "length": 1048644
+      },
+      "error": "malformed"
+    },
+    {
+      "name": "truncated at a chunk boundary (last chunk dropped)",
+      "base": "5 MiB",
+      "mutation": {
+        "op": "truncate",
+        "length": 4194404
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "final chunk shorter than a tag",
+      "base": "1 MiB + 1",
+      "mutation": {
+        "op": "truncate",
+        "length": 1048643
+      },
+      "error": "malformed"
+    },
+    {
+      "name": "header only",
+      "base": "empty",
+      "mutation": {
+        "op": "truncate",
+        "length": 36
+      },
+      "error": "malformed"
+    },
+    {
+      "name": "reordered chunks 1 and 2",
+      "base": "5 MiB",
+      "mutation": {
+        "op": "swap_chunks",
+        "a": 1,
+        "b": 2
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "missing last flag (only chunk sealed with flag 0)",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ciphertext_hex": "52564231874272984636a9fef884b13b8fc3da2c56c7b5cf3dd06c747109152af1f210714b1a45d2a0fade5dffeb0958f6cea4886b754564c7",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "wrong blob kind (drawing opened as preview)",
+      "base": "short text, hnote page drawing",
+      "ref": {
+        "type": "hnote",
+        "itemId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "blobId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+        "kind": "preview"
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "wrong blob id (another page)",
+      "base": "short text, hnote page drawing",
+      "ref": {
+        "type": "hnote",
+        "itemId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "blobId": "0b7e4c1d-2a3f-4b5c-9d8e-7f6a5b4c3d2e",
+        "kind": "drawing"
+      },
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "legacy PNG is not RVB1",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ciphertext_hex": "89504e470d0a1a0a0000000d49484452",
+      "error": "malformed"
+    }
+  ]
+}

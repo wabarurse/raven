@@ -25,6 +25,8 @@ export { getSyncStatus, getSyncError, syncErrorLabel, getSyncProgress, getLastSy
 export type { SyncStatus, SyncErrorKind, SyncProgress } from './sync/statusStore'
 export { countPending } from './sync/push'
 export * from './knowledge'
+// E2E encryption core (plan 2026-11-15-e2e-encryption, E1). Not wired into sync yet.
+export * as e2e from './crypto'
 // WAB-252: the explorer's date groups when sorted by a time.
 export type { DateGroup } from './dateGroups'
 export { dateBucket, groupByDate, plural } from './dateGroups'

@@ -1,0 +1,247 @@
+{
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "spec": "shared/crypto/SPEC.md",
+  "description": "SPEC.md §6. `vault_keys` are raw vault keys by kid (active kid 2). seal: sealField with the fixed item key and nonces must produce `envelope`; openField must return `plaintext`.",
+  "vault": {
+    "account_id": "B4VEN2",
+    "active_kid": 2,
+    "vault_keys": {
+      "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f",
+      "2": "7dd6cbfb4ab0594cd69ba90e9ec80fc39d8d742b01b36ba5ee06f5f51a544f86"
+    }
+  },
+  "seal": [
+    {
+      "name": "note title",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "kid": 1,
+      "ik_hex": "4a9b3bf6bb6348d9f7c4eb392693bb5cad7c35f66869f2377ff925e610f0dbd8",
+      "ik_nonce_hex": "9f031ea6599ea4665969167a",
+      "nonce_hex": "27c79ad75c2250affc53d558",
+      "plaintext": "meeting notes",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU"
+    },
+    {
+      "name": "note content",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "content",
+      "kid": 1,
+      "ik_hex": "4a9b3bf6bb6348d9f7c4eb392693bb5cad7c35f66869f2377ff925e610f0dbd8",
+      "ik_nonce_hex": "7e9c2fa9e37c9e3cdacb4f7f",
+      "nonce_hex": "972d925c5f0a643cfc4692c1",
+      "plaintext": "---\ntags: [raven]\n---\n# heading\n\nsee [[other note]] and ![[file.pdf]] 🐦‍⬛\n",
+      "envelope": "rv1:AQABfpwvqeN8njzay09_LxEGljS8HxXzbluJW8Lyd7CWzL2i-zUR-4EeAjBOEK6yK_X88sV1Pr_2_m5hWDEKly2SXF8KZDz8RpLBl5qx3rZJ6PprlEkOI0tPUeOn42udtw9JeQ-hQlODV2JctG95ftw3wKLUyllEk26rOTiiEQiomnfoV69F3_19wfb5HvQQHmSSB-kRD_pQWm4wknyWvsDvJU4YmHLEe2E10Q"
+    },
+    {
+      "name": "empty content",
+      "type": "note",
+      "id": "0b7e4c1d-2a3f-4b5c-9d8e-7f6a5b4c3d2e",
+      "field": "content",
+      "kid": 1,
+      "ik_hex": "3cb9466b880cf00d19b662adbd2308fa7f29b1ab50cd32b07bd2265c0c57598a",
+      "ik_nonce_hex": "b056ea8a95e782930a5815c9",
+      "nonce_hex": "bc21b5c79ffc19d2c776c3d5",
+      "plaintext": "",
+      "envelope": "rv1:AQABsFbqipXngpMKWBXJL4qu_b5nw6yihT5rD5mhxezIbaupNJmvr6PKBkHlbE4sE5X-b7wV1FaYsQF9uzPtvCG1x5_8GdLHdsPVoULXO0HzIIERUWgRHKmL1g"
+    },
+    {
+      "name": "note title under kid 2",
+      "type": "note",
+      "id": "0b7e4c1d-2a3f-4b5c-9d8e-7f6a5b4c3d2e",
+      "field": "title",
+      "kid": 2,
+      "ik_hex": "3cb9466b880cf00d19b662adbd2308fa7f29b1ab50cd32b07bd2265c0c57598a",
+      "ik_nonce_hex": "d7908fbd184510ece93ad438",
+      "nonce_hex": "a1290c0d20d5228522fc7afa",
+      "plaintext": "rotated",
+      "envelope": "rv1:AQAC15CPvRhFEOzpOtQ4ZDKjWVppOyBB9k2yvXmZVgzpdE5qxOZ7EETJNHNrvyD5mcT_91TXuuCSzYMGWcn1oSkMDSDVIoUi_Hr6B0rEXs3Rky8XsOrNiIP_Dtqn5mvkRbA"
+    },
+    {
+      "name": "file meta",
+      "type": "file",
+      "id": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+      "field": "meta",
+      "kid": 1,
+      "ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+      "ik_nonce_hex": "75de558fe7fe0732d14c33bf",
+      "nonce_hex": "f2f53867f329f5ea016aaa24",
+      "plaintext": "{\"name\":\"Grüße – plan.pdf\",\"mime\":\"application/pdf\",\"ext\":\"pdf\"}",
+      "envelope": "rv1:AQABdd5Vj-f-BzLRTDO_zHTfOLMTZ1mWBNxjWaKe_wjOEErGJoSZUZUDTdbpCelTN50lPYN32NXU4PncoRAu8vU4Z_Mp9eoBaqokUWOUmGNxZ7mQAmju7_xYs4IUU9NeDbhuHUFD-gK42WaTrD05h3_tiU9c5D88KT827U9ezFOnhcx5-mlQgXZ6vJIfyQ-V898qmhRJHvq7YMCt7_6l"
+    },
+    {
+      "name": "hnote title",
+      "type": "hnote",
+      "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "field": "title",
+      "kid": 2,
+      "ik_hex": "016f0bb4fa25a011ce9cada04043a2c2e1a6c23e2ce5e1540f14409f0e20ef62",
+      "ik_nonce_hex": "8cf46d4c17f0d5f81d270e25",
+      "nonce_hex": "7b1407a09d5548f98956e569",
+      "plaintext": "sketches",
+      "envelope": "rv1:AQACjPRtTBfw1fgdJw4l31w_uECvL4UKYTfFjvNCRp0RDkjZpwNNI1FZInHEKBwgB_EGKCADbHRCLymRTQu8exQHoJ1VSPmJVuVpfKURWMc4u0eK_ligvpNdlJtI3WYKcJI0"
+    }
+  ],
+  "open_errors": [
+    {
+      "name": "flipped tag (last byte)",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBQ",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "flipped ciphertext byte",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vetX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "flipped wrapped item key",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27kryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "wrong item id",
+      "type": "note",
+      "id": "0b7e4c1d-2a3f-4b5c-9d8e-7f6a5b4c3d2e",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "wrong type (note title opened as hnote title)",
+      "type": "hnote",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "swapped fields (title opened as content)",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "content",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "swapped fields (content opened as title)",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABfpwvqeN8njzay09_LxEGljS8HxXzbluJW8Lyd7CWzL2i-zUR-4EeAjBOEK6yK_X88sV1Pr_2_m5hWDEKly2SXF8KZDz8RpLBl5qx3rZJ6PprlEkOI0tPUeOn42udtw9JeQ-hQlODV2JctG95ftw3wKLUyllEk26rOTiiEQiomnfoV69F3_19wfb5HvQQHmSSB-kRD_pQWm4wknyWvsDvJU4YmHLEe2E10Q",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "kid changed to another known kid",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQACnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "kid not in the vault",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQAHnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "unknown_kid"
+    },
+    {
+      "name": "kid 0",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQAAnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "malformed"
+    },
+    {
+      "name": "unknown version byte 2",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AgABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "unsupported_version"
+    },
+    {
+      "name": "truncated to 90 bytes",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24",
+      "error": "malformed"
+    },
+    {
+      "name": "not base64url",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaE+k1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "malformed"
+    },
+    {
+      "name": "wrong prefix",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv2:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "malformed"
+    },
+    {
+      "name": "non-canonical base64url tail",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBV",
+      "error": "malformed"
+    }
+  ],
+  "detect": [
+    {
+      "input": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "is_envelope": true
+    },
+    {
+      "input": "rv1:AQABsFbqipXngpMKWBXJL4qu_b5nw6yihT5rD5mhxezIbaupNJmvr6PKBkHlbE4sE5X-b7wV1FaYsQF9uzPtvCG1x5_8GdLHdsPVoULXO0HzIIERUWgRHKmL1g",
+      "is_envelope": true
+    },
+    {
+      "input": "meeting notes",
+      "is_envelope": false
+    },
+    {
+      "input": "rv1:",
+      "is_envelope": false
+    },
+    {
+      "input": "rv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "is_envelope": false
+    },
+    {
+      "input": "rv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "is_envelope": true
+    },
+    {
+      "input": " rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "is_envelope": false
+    },
+    {
+      "input": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU\n",
+      "is_envelope": false
+    },
+    {
+      "input": "RV1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "is_envelope": false
+    }
+  ]
+}

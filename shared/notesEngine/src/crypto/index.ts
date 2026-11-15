@@ -1,0 +1,28 @@
+// End-to-end encryption core (plan 2026-11-15-e2e-encryption, phase E1).
+// Normative spec: shared/crypto/SPEC.md. Vectors: shared/crypto/vectors.
+// WebCrypto only; nothing here is wired into sync or the UI yet.
+export { CryptoError } from './errors'
+export type { CryptoErrorCode } from './errors'
+export { configureCrypto } from './provider'
+export type { CryptoProvider } from './provider'
+export type { SecretKey } from './secretKey'
+export { generateSecretKey, generateAccountId, formatSecretKey, parseSecretKey, isAccountId } from './secretKey'
+export { preparePassword, deriveAuk, PBKDF2_ITERATIONS } from './kdf'
+export type { Keyset, KeysetState, VaultKeyEntry, UnlockResult } from './keyset'
+export { Vault, KEYSET_FORMAT, parseKeyset, createKeyset, unlockKeyset, changeSecrets, rotateVaultKey, vaultFromRawKeys } from './keyset'
+export type { ItemType, FieldName, ItemRef, FileMeta } from './envelope'
+export {
+  ENVELOPE_RE,
+  isEnvelope,
+  newItemKey,
+  sealField,
+  openField,
+  openItemKey,
+  envelopeKid,
+  encodeFileMeta,
+  decodeFileMeta,
+} from './envelope'
+export type { BlobKind, BlobRef } from './blob'
+export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob } from './blob'
+export type { SetupPayload } from './setupQr'
+export { formatSetupQr, parseSetupQr } from './setupQr'
