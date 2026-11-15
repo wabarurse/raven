@@ -116,19 +116,21 @@ fn vim_motions_walk_the_list_with_counts() {
 }
 
 #[test]
-fn enter_l_and_right_open_the_note_and_esc_comes_back() {
+fn enter_l_and_right_open_the_note_and_q_comes_back() {
     let mut harness = Harness::with_notes(120, 40, &[("c", "third"), ("b", "second"), ("a", "first")]);
     keys(&mut harness, "j");
     harness.key(KeyCode::Enter);
     assert_eq!(harness.pages(), ["list", "b"]);
     assert_eq!(harness.app.focus, NOTE);
     assert_eq!(harness.text(), "second");
-    // The editor page: `‹ notes` and the title above the note, INSERT in the status row
-    // (modeless until V5).
+    // The editor page: `‹ notes` and the title above the note, NORMAL in the status row (the
+    // vim editor opens in Normal mode, v2 §1.2); Esc there never leaves the page, `Q` does.
     let screen = harness.screen();
     assert!(screen.lines().next().is_some_and(|line| line.starts_with(" ‹ notes  b")), "{screen}");
-    assert!(screen.contains("INSERT  ln 1, col 1"), "{screen}");
+    assert!(screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     harness.key(KeyCode::Esc);
+    assert_eq!(harness.pages(), ["list", "b"]);
+    harness.vim("Q");
     assert_eq!(harness.pages(), ["list"]);
     assert_eq!(harness.app.focus, LIST);
     assert!(harness.app.note.is_none(), "leaving the editor closes the note");
@@ -136,7 +138,7 @@ fn enter_l_and_right_open_the_note_and_esc_comes_back() {
     // The rows are a, b, c (newest first): `j` from b, then `l`.
     keys(&mut harness, "jl");
     assert_eq!(harness.text(), "third");
-    harness.key(KeyCode::Esc);
+    harness.ex("q");
     keys(&mut harness, "gg");
     harness.key(KeyCode::Right);
     assert_eq!(harness.text(), "first");
@@ -159,7 +161,7 @@ fn a_new_note_opens_in_the_editor_and_tops_the_list() {
     harness.new_note();
     harness.new_note();
     assert_eq!(harness.titles(), ["new note (3)", "new note (2)", "new note (1)"]);
-    harness.key(KeyCode::Esc);
+    harness.vim("<Esc>Q");
     assert_eq!(selected_title(&harness).as_deref(), Some("new note (3)"));
 }
 
@@ -284,7 +286,7 @@ fn m_opens_the_graph_and_the_back_stack_unwinds() {
     harness.key(KeyCode::Enter);
     assert_eq!(harness.pages().len(), 3);
     assert_eq!(harness.pages()[..2], ["list", "graph"]);
-    harness.key(KeyCode::Esc);
+    harness.vim("-");
     assert_eq!(harness.pages(), ["list", "graph"]);
     harness.key(KeyCode::Esc);
     harness.key(KeyCode::Esc);
@@ -422,12 +424,15 @@ fn the_command_row_runs_completes_remembers_and_says_what_it_does_not_know() {
     // A message goes with the next key.
     keys(&mut harness, "j");
     assert!(!harness.flat().contains("settings.toml ok"));
-    // The editor (modeless) reaches the row with Alt-x.
+    // The editor's `:` is the vim engine's line, drawn on the same row.
     harness.key(KeyCode::Enter);
-    harness.alt('x');
-    assert_eq!(harness.app.focus, COMMAND_ROW);
+    keys(&mut harness, ":");
+    assert_eq!(harness.mode(), "COMMAND");
+    harness.type_text("set");
+    assert!(harness.screen().lines().last().is_some_and(|line| line.starts_with(" :set")));
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, NOTE);
+    assert_eq!(harness.mode(), "NORMAL");
 }
 
 #[test]
@@ -441,13 +446,13 @@ fn the_mouse_selects_opens_toggles_and_scrolls() {
     harness.advance(1000);
     harness.click(x, y);
     assert_eq!(harness.pages(), ["list", "note 28"], "a click on the selected row opens");
-    harness.key(KeyCode::Esc);
+    harness.vim("Q");
     // A double click opens a row that was not selected.
     let (x, y) = row(&mut harness, "note 25");
     harness.click(x, y);
     harness.click(x, y);
     assert_eq!(harness.pages(), ["list", "note 25"]);
-    harness.key(KeyCode::Esc);
+    harness.vim("Q");
     // The header's `hnotes` toggles, and `notes` back.
     let (x, y) = harness.cell_of("hnotes");
     harness.click(x + 1, y);
@@ -469,7 +474,7 @@ fn the_mouse_selects_opens_toggles_and_scrolls() {
 fn quitting_saves_the_open_note_first() {
     let mut harness = Harness::with_notes(120, 40, &[("a", "")]);
     harness.key(KeyCode::Enter);
-    harness.type_text("unsaved");
+    harness.vim("iunsaved<Esc>");
     harness.ex("qa");
     assert!(harness.quit);
     assert_eq!(harness.stored("a").as_deref(), Some("unsaved"));

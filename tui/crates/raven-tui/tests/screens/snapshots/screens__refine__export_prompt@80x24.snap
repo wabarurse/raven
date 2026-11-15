@@ -24,7 +24,7 @@ expression: harness.snapshot()
 
  export pdf to: ~/reading list.pdf                     enter save · esc cancel
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1     0 backlinks  live preview  47 words  Esc back  Alt-x :
+ NORMAL  ln 1, col 1              0 backlinks  live preview  47 words  R refine
 
 --
 cursor: column 34, row 20

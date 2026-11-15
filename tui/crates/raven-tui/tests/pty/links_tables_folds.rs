@@ -1,6 +1,6 @@
 //! Phase 6 on the real binary, with the bytes a legacy terminal sends: a note with a link, a
-//! table, a note embed and two sections — fold and unfold a section (Alt-{ / Alt-}), edit a
-//! table cell with a click and typing, follow a link with a click — and the store holds the
+//! table, a note embed and two sections — fold and unfold a section (`zc` / `zo`), edit a
+//! table cell with a click and `i`, follow a link with a click — and the store holds the
 //! edit afterwards.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, each screen looked at is written to its
@@ -16,9 +16,6 @@ use crate::{keys, start};
 
 const TRIP: &str = "# Trip\n\nintro with [[Plan]] link\n\n| item | count |\n| --- | --- |\n| socks | 2 |\n\n![[Plan]]\n\n## Later\n\nlater text\n";
 const PLAN: &str = "plan text\n\n- one\n- two";
-
-const ALT_OPEN_BRACE: &str = "\x1b{";
-const ALT_CLOSE_BRACE: &str = "\x1b}";
 
 fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
     for (y, line) in screen.lines().enumerate() {
@@ -76,23 +73,26 @@ fn a_section_folds_a_cell_is_edited_and_a_link_is_followed() {
     assert!(screen.contains("│ socks │") && screen.contains("┌──"), "{screen}");
     assert!(screen.contains("│ Plan") && screen.contains("│ • one"), "{screen}");
 
-    // 2. Alt-{ on the first heading folds the whole note under it; Alt-} opens it again.
-    session.send(ALT_OPEN_BRACE);
+    // 2. `zc` on the first heading folds the whole note under it; `zo` opens it again.
+    session.send("zc");
     let screen = session
         .wait_for("the section folded", |screen| screen.contains("# Trip …") && !screen.contains("socks"));
-    evidence.keep("folded", "Alt-{ on `# Trip`: its section is hidden, `▸` and `…` mark it", &screen);
+    evidence.keep("folded", "`zc` on `# Trip`: its section is hidden, `▸` and `…` mark it", &screen);
     assert!(screen.contains("▸ # Trip …"), "{screen}");
-    session.send(ALT_CLOSE_BRACE);
+    session.send("zo");
     let screen = session.wait_for_text("socks");
-    evidence.keep("unfolded", "Alt-}: the section is back", &screen);
+    evidence.keep("unfolded", "`zo`: the section is back", &screen);
 
-    // 3. A click before `socks` puts the caret in the cell; typing edits it in place.
+    // 3. A click before `socks` puts the cursor in the cell; the table is source while the
+    //    cursor is in it (v2 §2), `iwool ` Esc edits it and pads the columns again.
     let (x, y) = cell_of(&screen, "socks");
     session.send(&keys::click(x, y));
-    session.send("wool ");
-    let screen = session.wait_for_text("wool socks");
-    evidence.keep("cell-edited", "clicked into the cell, typed `wool `: the column widened", &screen);
-    assert!(screen.contains("│ wool socks │"), "{screen}");
+    session.send("iwool ");
+    let screen = session.wait_for_text("| wool socks |");
+    evidence.keep("cell-edited", "clicked into the cell, `iwool `: the table is markdown", &screen);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    session.send(keys::ESC);
+    session.wait_for_text("NORMAL");
 
     // 4. A click on the link opens the note it names.
     let (x, y) = cell_of(&screen, "Plan link");
@@ -110,5 +110,10 @@ fn a_section_folds_a_cell_is_edited_and_a_link_is_followed() {
     let store = Store::open(&data.db_path()).expect("the database opens");
     let notes = store.list_notes().expect("the notes can be read");
     let trip = notes.iter().find(|note| note.title == "Trip").expect("the note is kept");
-    assert_eq!(trip.content, TRIP.replace("| socks |", "| wool socks |"));
+    let found = raven_core::tables::find_markdown_tables(&TRIP.replace("| socks |", "| wool socks |"))
+        .into_iter()
+        .next()
+        .expect("the table");
+    let aligned = raven_core::tables::aligned_table(&found);
+    assert!(trip.content.contains(&aligned), "the edit, columns padded:\n{}", trip.content);
 }

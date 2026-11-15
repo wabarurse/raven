@@ -192,7 +192,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     assert!(harness.app.attach.pictures.keys().any(|key| key.page == 1), "page 1 was drawn");
 
     // A size written as `|WxH` is honoured: 600 px are 75 cells, 96 px are 6 rows.
-    harness.ctrl('a');
+    harness.vim("<Esc>ggdGi");
     harness.paste(&format!(
         "{TOKEN} pdf\n\n![📄 report.pdf|600x96](/api/files/{id}/content \"open:/api/files/{id}/content\")\n"
     ));

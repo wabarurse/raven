@@ -1,22 +1,19 @@
-//! `desktop/e2e/table-navigation.spec.ts` and its matrix `tests/tableNavigation.ts` (E14): how
-//! the caret gets into, around and out of a table, with keys and with the mouse, and what the
-//! note holds afterwards. Pixels of the desktop's gaps are rows here.
+//! `desktop/e2e/table-navigation.spec.ts` and its matrix `tests/tableNavigation.ts` (E14), with
+//! the vim editor's keys (v2 §2, phase V5): how the cursor gets into, around and out of a table
+//! with `j` / `k` and the mouse, and what the note holds afterwards. A table is source while
+//! the cursor is in it and its columns are aligned again when Insert mode ends.
 
-use crossterm::event::{KeyCode, KeyModifiers};
 use raven_tui::app::AUTOSAVE_MS;
 
-use super::tables::{cell, click_cell, focused, table_rows};
+use super::tables::{click_cell, cursor_cell, table_rows};
 use crate::support::Harness;
 
 const TABLE: &str = "| Header | Second |\n| --- | --- |\n| alpha | bravo |\n| charlie | delta |";
 const TITLE: &str = "Table navigation";
-/// The matrix's one-pixel picture, 80 px wide.
-const IMAGE: &str = "![pixel|80](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)";
 
 fn open(doc: &str) -> Harness {
     let mut harness = Harness::with_notes(120, 40, &[(TITLE, doc)]);
     harness.open(TITLE);
-    assert!(table_rows(&mut harness) >= 3, "the table is drawn as a grid");
     harness
 }
 
@@ -24,6 +21,12 @@ fn open(doc: &str) -> Harness {
 fn content(harness: &mut Harness) -> String {
     harness.advance(AUTOSAVE_MS);
     harness.stored(TITLE).expect("the note is stored")
+}
+
+/// `table` with its columns padded, as leaving Insert mode writes it.
+fn aligned(table: &str) -> String {
+    let found = raven_core::tables::find_markdown_tables(table).into_iter().next().expect("a table");
+    raven_core::tables::aligned_table(&found)
 }
 
 /// A click `gap` rows under the note's last row, 20 cells into the text.
@@ -46,282 +49,86 @@ fn click_line(harness: &mut Harness, text: &str) {
 
 #[test]
 fn clicking_below_a_final_table_creates_an_editable_line() {
-    // The bottom border, the blank under it, a note that is only a table, far below.
     for (prefix, gap) in [("before\n\n", 0), ("before\n\n", 2), ("", 2), ("before\n\n", 16)] {
         let doc = format!("{prefix}{TABLE}");
         let mut harness = open(&doc);
+        if !prefix.is_empty() {
+            assert!(table_rows(&mut harness) >= 3, "the table is drawn as a grid");
+        }
         click_below(&mut harness, gap);
         assert_eq!(harness.app.focus, raven_tui::screens::NOTE);
-        harness.type_text("paragraph");
+        if prefix.is_empty() {
+            // A note that is only a table opens with the cursor in it (source): the click ends
+            // on its last row, and `o` opens the line.
+            assert_eq!(cursor_cell(&harness).map(|(row, _)| row), Some(2));
+            harness.vim("oparagraph<Esc>");
+        } else {
+            assert_eq!(cursor_cell(&harness), None, "the cursor is on a new line under the table");
+            harness.vim("Aparagraph<Esc>");
+        }
         assert_eq!(content(&mut harness), format!("{doc}\nparagraph"), "{prefix:?} {gap}");
-        assert_eq!(table_rows(&mut harness), 3);
+        assert_eq!(table_rows(&mut harness), 3, "the table is a grid again");
     }
 }
 
 #[test]
-fn clicking_below_a_final_table_commits_the_cell_before_placing_the_new_text() {
-    let doc = format!("before\n\n{TABLE}");
-    let mut harness = open(&doc);
-    click_cell(&mut harness, 2, 1);
-    harness.key(KeyCode::End);
-    harness.type_text(" edited");
-    click_below(&mut harness, 2);
-    harness.type_text("paragraph");
-    assert_eq!(content(&mut harness), format!("{}\nparagraph", doc.replace("delta", "delta edited")));
-}
-
-#[test]
-fn clicking_below_a_table_reuses_existing_trailing_text_or_lines() {
+fn clicking_below_a_table_reaches_the_trailing_text() {
     for suffix in ["\n", "\n\n", "\n\nafter"] {
         let doc = format!("before\n\n{TABLE}{suffix}");
         let mut harness = open(&doc);
         click_below(&mut harness, 6);
-        harness.type_text("paragraph");
+        assert_eq!(cursor_cell(&harness), None);
+        harness.vim("Aparagraph<Esc>");
         assert_eq!(content(&mut harness), format!("{doc}paragraph"), "{suffix:?}");
     }
 }
 
 #[test]
-fn clicking_another_cell_after_editing_retains_the_clicked_cell_and_saves_both_edits() {
+fn j_and_k_walk_text_the_table_and_text_again() {
+    let mut harness = open(&format!("before\n\n{TABLE}\n\nafter"));
+    harness.vim("jj");
+    assert_eq!(cursor_cell(&harness), Some((0, 0)));
+    assert!(harness.editor_rows().contains(&"| Header | Second |".to_owned()), "source while inside");
+    harness.vim("jj");
+    assert_eq!(cursor_cell(&harness), Some((1, 0)));
+    harness.vim("f|w");
+    assert_eq!(cursor_cell(&harness), Some((1, 1)), "`f|` and `w` walk the markdown");
+    harness.vim("jjj");
+    assert_eq!(cursor_cell(&harness), None);
+    assert!(table_rows(&mut harness) >= 3, "a grid once the cursor has left");
+    harness.vim("kk");
+    assert_eq!(cursor_cell(&harness).map(|(row, _)| row), Some(2));
+}
+
+#[test]
+fn edits_in_two_cells_and_the_text_after_are_all_saved_and_aligned() {
     let mut harness = open(&format!("before\n\n{TABLE}\n\nafter"));
     click_cell(&mut harness, 1, 0);
-    harness.key(KeyCode::End);
-    harness.type_text(" one");
+    harness.vim("ea one<Esc>");
+    click_line(&mut harness, "after");
     click_cell(&mut harness, 1, 1);
-    assert_eq!(focused(&mut harness), Some((1, 1)));
-    harness.key(KeyCode::End);
-    harness.type_text(" two");
+    assert_eq!(cursor_cell(&harness), Some((1, 1)));
+    harness.vim("ea two<Esc>");
     click_line(&mut harness, "after");
-    harness.key(KeyCode::End);
-    harness.type_text(" three");
-    assert_eq!(
-        content(&mut harness),
-        format!(
-            "before\n\n{}\n\nafter three",
-            TABLE.replace("alpha", "alpha one").replace("bravo", "bravo two")
-        )
-    );
+    harness.vim("A three<Esc>");
+    let table = TABLE.replace("alpha", "alpha one").replace("bravo", "bravo two");
+    assert_eq!(content(&mut harness), format!("before\n\n{}\n\nafter three", aligned(&table)));
 }
 
 #[test]
-fn an_arrow_leaves_the_table_for_surrounding_text() {
-    for (key, at, text) in [
-        (KeyCode::Up, (0, 0), "before"),
-        (KeyCode::Down, (2, 0), "after"),
-        (KeyCode::Left, (0, 0), "before"),
-        (KeyCode::Right, (2, 1), "after"),
-    ] {
-        let doc = format!("before\n{TABLE}\nafter");
-        let mut harness = open(&doc);
-        click_cell(&mut harness, at.0, at.1);
-        harness.key(if key == KeyCode::Left { KeyCode::Home } else { KeyCode::End });
-        harness.key(key);
-        assert_eq!(focused(&mut harness), None, "{key:?}");
-        harness.key(KeyCode::End);
-        harness.type_text(" edited");
-        assert_eq!(content(&mut harness), doc.replace(text, &format!("{text} edited")), "{key:?}");
-    }
+fn a_table_only_note_is_left_alone_by_keys_that_change_nothing() {
+    let mut harness = open(TABLE);
+    harness.vim("jjjkkk0$gg<Esc><Esc>");
+    assert_eq!(content(&mut harness), TABLE, "moving through a table never rewrites it");
 }
 
 #[test]
-fn an_arrow_enters_the_table_from_surrounding_text() {
-    for (key, text, target) in [(KeyCode::Down, "before", (0, 0)), (KeyCode::Up, "after", (2, 0))] {
-        let mut harness = open(&format!("before\n{TABLE}\nafter"));
-        click_line(&mut harness, text);
-        harness.key(KeyCode::Home);
-        harness.key(key);
-        assert_eq!(focused(&mut harness), Some(target), "{key:?}");
-    }
-}
-
-#[test]
-fn right_enters_the_next_cell_at_its_start_and_left_the_previous_cell_at_its_end() {
-    let mut harness = open(&format!("before\n\n{TABLE}\n\nafter"));
-    click_cell(&mut harness, 1, 0);
-    harness.key(KeyCode::End);
-    harness.key(KeyCode::Right);
-    assert_eq!(focused(&mut harness), Some((1, 1)));
-    harness.type_text("X");
-    harness.key(KeyCode::Home);
-    harness.key(KeyCode::Left);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.type_text("Y");
-    click_line(&mut harness, "after");
-    assert_eq!(
-        content(&mut harness),
-        format!("before\n\n{}\n\nafter", TABLE.replace("alpha", "alphaY").replace("bravo", "Xbravo"))
-    );
-}
-
-#[test]
-fn a_key_can_leave_a_table_only_note_without_changing_the_table() {
-    for (key, before) in
-        [(KeyCode::Up, true), (KeyCode::Down, false), (KeyCode::BackTab, true), (KeyCode::Esc, false)]
-    {
-        let mut harness = open(TABLE);
-        if before {
-            click_cell(&mut harness, 0, 0);
-        } else {
-            click_cell(&mut harness, 2, 0);
-        }
-        if key == KeyCode::BackTab {
-            harness.chord(key, KeyModifiers::SHIFT);
-        } else {
-            harness.key(key);
-        }
-        assert_eq!(focused(&mut harness), None, "{key:?}");
-        harness.type_text("paragraph");
-        let expected = if before { format!("paragraph\n{TABLE}") } else { format!("{TABLE}\nparagraph") };
-        assert_eq!(content(&mut harness), expected, "{key:?}");
-        assert_eq!(table_rows(&mut harness), 3);
-    }
-}
-
-#[test]
-fn clicks_in_formatted_text_place_the_source_caret_at_the_clicked_character() {
-    let doc = format!("before\n\n{}\n\nafter", TABLE.replace("alpha", "**alphabet** and a \\| b"));
-    let mut harness = open(&doc);
-    // The fourth letter of the bold word.
-    let (x, y) = cell(&mut harness, 1, 0);
-    harness.click(x + 3, y);
-    harness.type_text("X");
-    click_line(&mut harness, "after");
-    assert_eq!(content(&mut harness), doc.replace("alphabet", "alpXhabet"));
-}
-
-#[test]
-fn up_and_down_traverse_wrapped_text_inside_a_cell_before_changing_rows() {
-    let long = "one two three four five six seven eight nine ten ".repeat(6);
-    let mut harness = open(&format!("before\n\n{}\n\nafter", TABLE.replace("alpha", long.trim())));
-    click_cell(&mut harness, 1, 0);
-    harness.key(KeyCode::Home);
-    harness.key(KeyCode::Down);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.key(KeyCode::End);
-    harness.key(KeyCode::Up);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.key(KeyCode::End);
-    harness.key(KeyCode::Down);
-    assert_eq!(focused(&mut harness), Some((2, 0)));
-    harness.key(KeyCode::Up);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    // Coming from below lands on the last wrapped row, so one Down leaves again.
-    harness.key(KeyCode::Down);
-    assert_eq!(focused(&mut harness), Some((2, 0)));
-}
-
-#[test]
-fn selection_and_modified_arrow_keys_stay_within_a_cell() {
-    let mut harness = open(&format!("before\n\n{TABLE}\n\nafter"));
-    click_cell(&mut harness, 1, 0);
-    harness.key(KeyCode::Home);
-    harness.chord(KeyCode::End, KeyModifiers::SHIFT);
-    assert_eq!(harness.selected().as_deref(), Some("alpha"));
-    harness.key(KeyCode::Right);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    // The ends of the note are the ends of the cell while it is edited.
-    harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.chord(KeyCode::Up, KeyModifiers::SHIFT);
-    harness.chord(KeyCode::Left, KeyModifiers::SHIFT);
-    assert_eq!(harness.selected().as_deref(), Some("alpha"));
-    harness.ctrl('a');
-    assert_eq!(harness.selected().as_deref(), Some("alpha"));
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-}
-
-#[test]
-fn clicks_and_arrows_work_through_text_tables_and_text() {
-    for layout in ["text-table-text", "image-text-table-image-text", "table-text-table"] {
-        let doc = match layout {
-            "text-table-text" => format!("before\n\n{TABLE}\n\nafter\nlast"),
-            "image-text-table-image-text" => {
-                format!("{IMAGE}\n\nbefore\n\n{TABLE}\n\n{IMAGE}\n\nafter\nlast")
-            }
-            _ => format!("{TABLE}\n\nbefore\n\n{TABLE}\n\nafter\nlast"),
-        };
-        let mut harness = open(&doc);
-        if layout.contains("image") {
-            // Both embeds are there: the first shows its source (the caret starts on it), the
-            // second its card, each with rows kept for the picture. The first one's preview
-            // opens (Alt-o on its line) and Esc closes it.
-            let screen = harness.screen();
-            assert!(screen.contains("![pixel|80](") && screen.contains("▣ pixel"), "{screen}");
-            harness.app.set_focus(raven_tui::screens::NOTE);
-            harness.alt('o');
-            assert!(raven_tui::shell::viewer_open(&harness.app));
-            harness.key(KeyCode::Esc);
-            assert!(!raven_tui::shell::viewer_open(&harness.app));
-        }
-        for text in ["after", "before", "last"] {
-            click_line(&mut harness, text);
-            harness.key(KeyCode::Home);
-            harness.type_text("X");
-            assert!(harness.editor_rows().contains(&format!("X{text}")), "{layout}: {text}");
-        }
-        click_line(&mut harness, "Xafter");
-        harness.key(KeyCode::Home);
-        harness.key(KeyCode::Down);
-        harness.type_text("Y");
-        assert_eq!(
-            content(&mut harness),
-            doc.replace("after", "Xafter").replace("before", "Xbefore").replace("last", "YXlast"),
-            "{layout}"
-        );
-    }
-}
-
-#[test]
-fn clicking_text_after_a_tall_edited_cell_uses_the_clicked_line_and_character() {
-    let doc = format!("before words\n\n{TABLE}\n\nafter words\nlast words");
-    let mut harness = open(&doc);
-    click_cell(&mut harness, 1, 0);
-    harness.key(KeyCode::End);
-    let extra = " long text".repeat(45);
-    harness.type_text(&extra);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    let area = harness.text_area();
-    let row = harness.editor_rows().iter().position(|row| row == "after words").expect("on screen");
-    harness.click(area.x + 3, area.y + row as u16);
-    harness.type_text("X");
-    assert_eq!(
-        content(&mut harness),
-        doc.replace("alpha", &format!("alpha{extra}")).replace("after words", "aftXer words")
-    );
-    click_line(&mut harness, "before words");
-    harness.key(KeyCode::Home);
-    harness.type_text("Y");
-    assert!(harness.editor_rows().contains(&"Ybefore words".to_owned()));
-}
-
-#[test]
-fn empty_cells_and_row_boundaries_remain_editable_in_both_directions() {
-    let table = "| A | B |\n| --- | --- |\n|  |  |\n| C | D |";
-    let mut harness = open(&format!("before\n\n{table}\n\nafter"));
-    click_cell(&mut harness, 1, 0);
-    assert_eq!(focused(&mut harness), Some((1, 0)));
-    harness.key(KeyCode::Right);
-    assert_eq!(focused(&mut harness), Some((1, 1)));
-    harness.type_text("empty");
-    harness.key(KeyCode::End);
-    harness.key(KeyCode::Right);
-    assert_eq!(focused(&mut harness), Some((2, 0)));
-    harness.type_text("X");
-    harness.key(KeyCode::Home);
-    harness.key(KeyCode::Left);
-    assert_eq!(focused(&mut harness), Some((1, 1)));
-    harness.type_text("Y");
-    // Shift-Enter is a line break inside the cell.
-    harness.chord(KeyCode::Enter, KeyModifiers::SHIFT);
-    harness.type_text("line");
-    click_line(&mut harness, "after");
-    assert_eq!(
-        content(&mut harness),
-        format!(
-            "before\n\n{}\n\nafter",
-            table.replace("|  |  |", "|  | emptyY<br>line |").replace("| C |", "| XC |")
-        )
-    );
+fn clicks_in_formatted_cells_place_the_cursor_on_the_source() {
+    let table = "| Name | Value |\n| --- | --- |\n| **bold** | `code` |";
+    let mut harness = open(&format!("before\n\n{table}"));
+    click_cell(&mut harness, 1, 1);
+    assert_eq!(cursor_cell(&harness), Some((1, 1)));
+    // An insert undone leaves the table as it was (alignment and all go with the step).
+    harness.vim("ix<Esc>u");
+    assert_eq!(content(&mut harness), format!("before\n\n{table}"));
 }

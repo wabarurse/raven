@@ -40,8 +40,8 @@ pub mod keys {
     /// ⌥Space as Apple Terminal sends it: ESC SP with "Use Option as Meta key" on, U+00A0 off.
     pub const OPT_SPACE_META: &str = "\x1b ";
     pub const OPT_SPACE_NBSP: &str = "\u{a0}";
-    /// Alt-x: the command row from the (modeless, until V5) editor.
-    pub const ALT_X: &str = "\x1bx";
+    /// `Q`: back from the editor page (v2 §1.3).
+    pub const BACK: &str = "Q";
     pub const CTRL_A: &str = "\x01";
     pub const ENTER: &str = "\r";
     pub const ESC: &str = "\x1b";
@@ -65,12 +65,15 @@ pub mod keys {
 
 /// What a test does on any page, in bytes a terminal sends.
 pub trait Keys {
-    /// Back to the list (Esc) and `:qa` there: quits from any page.
+    /// `:qa`: quits from any page.
     fn quit(&mut self);
-    /// A `:` command on the list (Esc first, so from the editor too: it goes back to the list).
+    /// A `:` command from Normal mode on any page (Esc first: out of Insert mode, a bar or a
+    /// popup). The editor's `:` is the vim engine's line, the list's the shell's.
     fn ex(&mut self, line: &str);
-    /// A `:` command from the editor, which stays (Alt-x opens the command row there).
+    /// The same, named for the editor page (it stays there).
     fn editor_ex(&mut self, line: &str);
+    /// From the editor back to the list: Esc (Normal mode), then `Q`.
+    fn back(&mut self);
 }
 
 impl Keys for Session {
@@ -89,9 +92,13 @@ impl Keys for Session {
     }
 
     fn editor_ex(&mut self, line: &str) {
-        self.send(keys::ALT_X);
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        self.send(&format!("{line}\r"));
+        self.ex(line);
+    }
+
+    fn back(&mut self) {
+        self.send(keys::ESC);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        self.send(keys::BACK);
     }
 }
 

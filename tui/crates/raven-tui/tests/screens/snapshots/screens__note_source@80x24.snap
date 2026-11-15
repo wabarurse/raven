@@ -24,7 +24,7 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1      0 backlinks  source mode  47 words  Esc back  Alt-x :
+ NORMAL  ln 1, col 1    0 backlinks  source mode  47 words  R refine  gd follow
 
 --
 cursor: column 4, row 5

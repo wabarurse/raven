@@ -63,7 +63,7 @@ fn depth_counts_lists_not_spaces_and_numbered_lists_count_too() {
     let text = "- a\n  - two spaces in\n    - four\n1. one\n   - under a number\n      1. numbered again\n         - deepest\nend";
     let mut harness = Harness::with_notes(100, 30, &[("lists", text)]);
     harness.open("lists");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.vim("G");
     assert_eq!(
         harness.editor_rows(),
         [

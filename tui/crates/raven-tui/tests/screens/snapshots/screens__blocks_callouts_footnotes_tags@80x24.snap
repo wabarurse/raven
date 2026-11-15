@@ -24,10 +24,10 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 14, col 4    0 backlinks  live preview  35 words  Esc back  Alt-x :
+ NORMAL  ln 14, col 3             0 backlinks  live preview  35 words  R refine
 
 --
-cursor: column 7, row 18
+cursor: column 6, row 18
 --
   0    1..8    #a88bfa on #1e1e1e
   0   10..15   #dadada on #1e1e1e bold

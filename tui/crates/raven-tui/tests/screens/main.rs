@@ -8,6 +8,7 @@ mod support;
 
 mod attachments;
 mod blocks;
+mod editor;
 mod graph;
 mod hnotes;
 mod list;

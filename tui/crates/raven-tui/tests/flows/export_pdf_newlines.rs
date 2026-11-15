@@ -130,8 +130,7 @@ fn without_a_desktop_app_the_page_is_saved_as_html_and_opened_in_the_browser() {
     assert_eq!(harness.printer.desktop_binary(), None);
     harness.printer.opener = Opener::Program(browser);
 
-    // Alt-p is the menu item's key.
-    harness.alt('p');
+    harness.ex("export");
     assert_eq!(prompt_path(&harness), "~/new note (1).pdf");
     harness.key(KeyCode::Enter);
 
@@ -145,7 +144,7 @@ fn without_a_desktop_app_the_page_is_saved_as_html_and_opened_in_the_browser() {
 
     // With nothing to open it either, the message says to open it.
     harness.printer.opener = Opener::None;
-    harness.alt('p');
+    harness.ex("export");
     harness.type_text("~/second.pdf");
     harness.key(KeyCode::Enter);
     assert!(harness.screen().contains(SAVED_HTML), "{}", harness.screen());
@@ -157,7 +156,7 @@ fn the_path_prompt_edits_cancels_and_asks_before_writing_over_a_file() {
     let mut harness = two_lines();
 
     // Esc cancels: nothing is exported and the keyboard is back in the note.
-    harness.alt('p');
+    harness.ex("export");
     assert_eq!(harness.app.focus, EXPORT_PROMPT);
     harness.key(KeyCode::Esc);
     assert!(harness.app.export.prompt.is_none());
@@ -166,7 +165,7 @@ fn the_path_prompt_edits_cancels_and_asks_before_writing_over_a_file() {
 
     // The offered path is selected: typing replaces it, Backspace edits it. `~/` is the home
     // directory, and a folder that is not there is an error, not a new folder.
-    harness.alt('p');
+    harness.ex("export");
     harness.type_text("~/nowhere/out.pdX");
     harness.key(KeyCode::Backspace);
     harness.type_text("f");
@@ -176,7 +175,7 @@ fn the_path_prompt_edits_cancels_and_asks_before_writing_over_a_file() {
     assert!(harness.screen().contains("failed to export pdf"), "{}", harness.screen());
 
     // The next export is offered in the folder last typed.
-    harness.alt('p');
+    harness.ex("export");
     assert_eq!(prompt_path(&harness), "~/nowhere/new note (1).pdf");
     harness.type_text("~/out.pdf");
     harness.key(KeyCode::Enter);
@@ -185,7 +184,7 @@ fn the_path_prompt_edits_cancels_and_asks_before_writing_over_a_file() {
     std::fs::write(&page, "kept").expect("the file is replaced by hand");
 
     // A file is already there: the prompt comes back and says so; Enter again replaces it.
-    harness.alt('p');
+    harness.ex("export");
     harness.type_text("~/out.pdf");
     harness.key(KeyCode::Enter);
     assert!(matches!(harness.exports.last(), Some(ExportEvent::Exists { .. })));
@@ -208,7 +207,7 @@ fn a_print_that_fails_says_so_and_the_text_typed_since_the_last_save_is_exported
     let mut harness = two_lines();
     let failing = script(&harness, "raven-desktop", "exit 3");
     harness.printer.desktop_bin = Some(failing.to_string_lossy().into_owned());
-    harness.alt('p');
+    harness.ex("export");
     harness.key(KeyCode::Enter);
     assert!(matches!(harness.exports.last(), Some(ExportEvent::Failed(_))));
     assert!(harness.screen().contains("failed to export pdf"), "{}", harness.screen());
@@ -216,8 +215,9 @@ fn a_print_that_fails_says_so_and_the_text_typed_since_the_last_save_is_exported
 
     // `exportPdf` saves first and exports what the editor holds: text typed a moment ago is in.
     harness.printer.desktop_bin = Some("none".to_owned());
+    harness.append();
     harness.type_text("\nhello3");
-    harness.alt('p');
+    harness.ex("export");
     assert_eq!(
         harness.stored("new note (1)").as_deref(),
         Some(format!("{LINE1}\n{LINE2}\nhello3").as_str()),

@@ -45,7 +45,7 @@ fn categorize(c: char) -> Category {
 
 impl Action {
     /// Whether the action changes the document (and so does nothing while a note is being read).
-    fn edits(&self) -> bool {
+    pub fn edits(&self) -> bool {
         !matches!(
             self,
             Action::Move(..)

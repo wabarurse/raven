@@ -36,7 +36,7 @@ fn a_refine_at_work_shimmers_over_the_note() {
     openai.hold();
     snapshot("refine_working", &openai, true, |harness| {
         harness.open("standup");
-        harness.alt('r');
+        harness.vim("R");
         harness.refine_until("the key check", |harness| bar_text(harness) == "checking your api key…");
         harness.advance(700);
     });
@@ -52,8 +52,8 @@ fn a_refine_of_the_highlighted_lines_shimmers_over_them_only() {
         for _ in 0..2 {
             harness.key(KeyCode::Down);
         }
-        harness.chord(KeyCode::Right, crossterm::event::KeyModifiers::SHIFT);
-        harness.alt('r');
+        harness.vim("vl");
+        harness.vim("R");
         harness.refine_until("the key check", |harness| bar_text(harness) == "checking your api key…");
         harness.advance(700);
     });
@@ -67,7 +67,7 @@ fn a_refine_that_landed_shows_the_refined_bar() {
     }
     snapshot("refine_applied", &openai, true, |harness| {
         harness.open("standup");
-        harness.alt('r');
+        harness.vim("R");
         harness.refine_until("the refine to land", |harness| bar_text(harness).starts_with(strip::REFINED));
     });
 }
@@ -77,7 +77,7 @@ fn a_refine_without_a_key_shows_the_error_bar() {
     let openai = FakeOpenAi::start();
     snapshot("refine_error", &openai, false, |harness| {
         harness.open("standup");
-        harness.alt('r');
+        harness.vim("R");
         harness.refine_until("the refusal", |harness| bar_text(harness).starts_with("add openai_api_key"));
     });
 }
@@ -87,6 +87,6 @@ fn the_export_path_prompt() {
     let openai = FakeOpenAi::start();
     snapshot("export_prompt", &openai, false, |harness| {
         harness.open("reading list");
-        harness.alt('p');
+        harness.ex("export");
     });
 }

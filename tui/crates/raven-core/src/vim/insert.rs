@@ -279,6 +279,11 @@ impl Vim {
         }
     }
 
+    /// [`Vim::cursor_moved`]'s part: as a cursor key does.
+    pub(super) fn restart_insert_here_host(&mut self) {
+        self.restart_insert_here();
+    }
+
     /// After a cursor key or Ctrl-Z in Insert mode: a new insert starts where the cursor is.
     fn restart_insert_here(&mut self) {
         let at = self.cursor;

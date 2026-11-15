@@ -13,7 +13,7 @@
 //! failure has a sentence (bad key, unknown model, no credit, rate limit, outage, no network,
 //! an answer cut short), the bar's keys (Esc, Alt-u), and what the refine cost on the bar.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 use raven_core::editor::Mode;
 use raven_core::refine::{REFINE_SYSTEM_PROMPT, RefineState};
 use raven_testkit::FakeOpenAi;
@@ -106,7 +106,7 @@ fn a_refine_without_a_key_says_where_to_add_one() {
     harness.connect_refine(Some(&openai), None);
 
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the refusal", |harness| bar_text(harness) == NO_KEY);
     assert!(harness.screen().contains(NO_KEY), "{}", harness.screen());
     assert!(bar(&harness).is_some_and(|bar| bar.error));
@@ -129,7 +129,7 @@ fn a_refine_keeps_running_in_the_background_while_you_work_on_another_note() {
 
     harness.open("Roadmap");
     assert!(harness.screen().contains("need too ship"));
-    harness.alt('r');
+    harness.vim("R");
 
     // Loading (the key is checked on the first refine): the bar says so and the whole note
     // shimmers in place.
@@ -178,13 +178,14 @@ fn a_refine_keeps_running_in_the_background_while_you_work_on_another_note() {
     assert_eq!(harness.text(), KEPT);
     harness.advance(800);
     assert_eq!(stored(&harness, "Roadmap"), KEPT);
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text(" now");
+    harness.vim("GA now<Esc>");
     harness.advance(800);
     assert_eq!(stored(&harness, "Roadmap"), format!("{KEPT} now"));
 
-    // Revert: the note is what it was, typed text and all, and the bar is gone.
-    harness.alt('u');
+    // `u` twice: the typing, then the refine (one step each); the bar goes with the refine.
+    harness.vim("u");
+    assert!(bar(&harness).is_some());
+    harness.vim("u");
     assert!(bar(&harness).is_none());
     assert_eq!(harness.text(), ROUGH);
     harness.advance(800);
@@ -201,7 +202,7 @@ fn one_call_per_refine_the_body_of_plan_section_5_refine_again_then_revert() {
     let mut harness = with_key(&[("Saturday", blob)], &openai);
 
     harness.open("Saturday");
-    harness.alt('r');
+    harness.vim("R");
     let pill = bar_text(&harness);
     assert!([WORKING, CHECKING, "starting gpt-6-luna…"].contains(&pill.as_str()), "{pill}");
     refined(&mut harness);
@@ -241,14 +242,14 @@ fn one_call_per_refine_the_body_of_plan_section_5_refine_again_then_revert() {
     // Refine again (with cached input this time), then revert: the note is back to what it was.
     openai.reply("## Something else\n\n- other");
     openai.set_usage(12_431, 8_000, 2_210);
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the second refine", |harness| {
         openai.completions().len() == 2 && bar_text(harness).starts_with(strip::REFINED)
     });
     assert_eq!(openai.checks().len(), 1, "the key is not checked again this session");
     let usage = bar(&harness).and_then(|bar| bar.usage).expect("the usage");
     assert_eq!(usage, "gpt-6-luna · 12 431 in (8 000 cached) · 2 210 out · $0.0016");
-    harness.alt('u');
+    harness.vim("u");
     assert!(bar(&harness).is_none());
     assert_eq!(harness.text(), structured_kept);
     harness.advance(800);
@@ -267,10 +268,8 @@ fn highlighted_text_refines_on_its_own_the_rest_of_the_note_is_untouched() {
     harness.open("Errands");
     assert!(harness.screen().contains("milk eggs bread"));
     // Highlight the last line only.
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
-    assert_eq!(harness.selected().as_deref(), Some(list));
-    harness.alt('r');
+    harness.vim("GV");
+    harness.vim("R");
 
     // Only the highlighted line shimmers; "keep this line" stays as it is.
     harness.refine_until("the refine to start", |harness| bar_text(harness) == CHECKING);
@@ -310,7 +309,7 @@ fn a_long_note_is_refined_in_chunks_one_completion_each() {
     }
     let mut harness = with_key(&[("Long", &note)], &openai);
     harness.open("Long");
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
 
     let calls = openai.completions();
@@ -329,7 +328,7 @@ fn a_long_note_is_refined_in_chunks_one_completion_each() {
     let usage = bar(&harness).and_then(|bar| bar.usage).expect("the usage");
     assert_eq!(usage, "gpt-6-luna · 5 136 in · 4 620 out · $0.0028", "three responses");
     // One edit: revert puts the whole note back.
-    harness.alt('u');
+    harness.vim("u");
     assert_eq!(harness.text(), note);
 }
 
@@ -388,7 +387,7 @@ fn each_failure_says_what_to_do() {
         arrange(&openai, &harness);
         harness.connect_refine(Some(&openai), None);
         harness.open("Roadmap");
-        harness.alt('r');
+        harness.vim("R");
         assert_eq!(failed(&mut harness), sentence, "{case}");
         assert!(harness.screen().contains(sentence), "{case}:\n{}", harness.screen());
         assert_eq!(harness.text(), ROUGH, "{case}: the note is untouched");
@@ -404,7 +403,7 @@ fn each_failure_says_what_to_do() {
     harness.set_openai_key(KEY);
     harness.connect_refine_at(&format!("http://127.0.0.1:{port}"), None);
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     let message = failed(&mut harness);
     assert!(message.starts_with("could not reach openai: "), "{message}");
     assert!(!message.contains(KEY) && !message.contains("127.0.0.1"), "{message}");
@@ -422,9 +421,9 @@ fn refine_on_a_running_refine_cancels_it_and_esc_does_too() {
     harness.open("Roadmap");
 
     // ✦ again on a running refine cancels it.
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the refine to start", |harness| bar_text(harness) == CHECKING);
-    harness.alt('r');
+    harness.vim("R");
     assert!(bar(&harness).is_none());
     assert!(harness.refine_sent.iter().any(|request| matches!(request, RefineRequest::Cancel(_))));
     assert!(shimmering(&mut harness).is_empty());
@@ -432,7 +431,7 @@ fn refine_on_a_running_refine_cancels_it_and_esc_does_too() {
     // The cancelled run ends without touching the note; the next refine is a new run.
     openai.release();
     openai.wait_for("the cancelled run to pass the key check", |openai| openai.waiting() == 0);
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
     assert_eq!(harness.text(), KEPT);
     assert_eq!(openai.completions().len(), 1, "the cancelled run never asked for a completion");
@@ -445,7 +444,7 @@ fn refine_on_a_running_refine_cancels_it_and_esc_does_too() {
     // Esc while a refine works cancels it, as on the desktop.
     openai.reply("## again\n\n- other");
     openai.hold();
-    harness.alt('r');
+    harness.vim("R");
     openai.wait_for("the completion to be asked for", |openai| openai.waiting() == 1);
     harness.refine_until("the bar", |harness| bar_text(harness) == WORKING);
     harness.key(KeyCode::Esc);
@@ -461,41 +460,37 @@ fn an_empty_note_and_a_few_highlighted_words_are_refused_and_a_note_being_read_g
     let mut harness = with_key(&[("Empty", "   \n"), ("Roadmap", ROUGH)], &openai);
 
     harness.open("Empty");
-    harness.alt('r');
+    harness.vim("R");
     assert!(harness.screen().contains("write something first"), "{}", harness.screen());
     assert!(harness.app.shell.toasts.iter().any(|toast| toast.text == WRITE_FIRST));
     assert!(bar(&harness).is_none());
 
     harness.open("Roadmap");
-    harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
-    for _ in 0..3 {
-        harness.chord(KeyCode::Right, KeyModifiers::SHIFT);
-    }
+    harness.vim("ggvll");
     // The highlight grows to its whole line, which is long enough: this one refines.
-    assert_eq!(harness.selected().as_deref(), Some("met"));
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
     assert!(openai.completions()[0].prompt().contains("need too ship sync first"));
     assert!(!openai.completions()[0].prompt().contains("todo ask jess"));
-    harness.alt('u');
+    harness.vim("u");
     assert_eq!(harness.text(), ROUGH);
 
     // A line of a few words is too little to work with.
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text("\nok then");
-    harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
-    harness.alt('r');
+    harness.vim("Go");
+    harness.type_text("ok then");
+    harness.vim("<Esc>V");
+    harness.vim("R");
     assert!(harness.app.shell.toasts.iter().any(|toast| toast.text == HIGHLIGHT_MORE));
     assert!(bar(&harness).is_none());
     assert_eq!(openai.completions().len(), 1);
 
     // A note being read switches to live preview: the result is an edit.
-    harness.key(KeyCode::Right);
+    harness.vim("<Esc>");
     assert_eq!(harness.selected(), None);
     harness.run_command("note.toggle_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
     openai.reply(REFINED);
-    harness.alt('r');
+    harness.vim("R");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Live);
     harness.refine_until("the second refine", |harness| bar_text(harness).starts_with(strip::REFINED));
     assert_eq!(openai.completions().len(), 2);
@@ -511,13 +506,13 @@ fn a_key_from_the_environment_is_used_never_stored_and_a_save_does_not_override_
     assert!(harness.app.refine.key_from_env);
 
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
     assert_eq!(openai.completions()[0].api_key(), Some("sk-proj-from-env"));
     let files = files_holding(&harness, "sk-proj-from-env");
     assert!(files.is_empty(), "the key is in {files:?}");
 
-    harness.alt('u');
+    harness.vim("u");
     assert_eq!(harness.text(), ROUGH);
 
     // A save of settings.toml with another key leaves the environment's in charge.
@@ -530,7 +525,7 @@ fn a_key_from_the_environment_is_used_never_stored_and_a_save_does_not_override_
         "nothing to tell the refine thread"
     );
     openai.reply(REFINED);
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
     assert_eq!(openai.completions()[1].api_key(), Some("sk-proj-from-env"));
 }
@@ -545,7 +540,7 @@ fn a_key_or_model_saved_in_settings_toml_is_used_without_a_restart() {
     let mut harness = Harness::with_notes(120, 40, &[("Roadmap", ROUGH)]);
     harness.connect_refine(Some(&openai), None);
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the refusal", |harness| bar_text(harness) == NO_KEY);
     harness.key(KeyCode::Esc);
 
@@ -555,12 +550,12 @@ fn a_key_or_model_saved_in_settings_toml_is_used_without_a_restart() {
     harness.run_command("settings.edit");
     assert!(harness.refine_sent.iter().any(|request| matches!(request, RefineRequest::Configure(_))));
     openai.reply(REFINED);
-    harness.alt('r');
+    harness.vim("R");
     refined(&mut harness);
     assert_eq!(harness.text(), KEPT);
     assert_eq!(openai.completions()[0].api_key(), Some(KEY));
     assert_eq!(openai.completions()[0].body["model"], "gpt-6-luna");
-    harness.alt('u');
+    harness.vim("u");
 
     // Another model and effort: checked again, sent, and on the bar; no price is known for it.
     harness.editor = Some(Box::new(|path: &std::path::Path| {
@@ -571,7 +566,7 @@ fn a_key_or_model_saved_in_settings_toml_is_used_without_a_restart() {
     assert_eq!(harness.app.refine.manager.name(), "gpt-6-sol");
     openai.reply(REFINED);
     openai.hold();
-    harness.alt('r');
+    harness.vim("R");
     // The new model is checked first: the key may not reach it.
     openai.wait_for("the key check", |openai| openai.waiting() == 1 && openai.checks().len() == 2);
     harness.refine_until("the bar", |harness| bar_text(harness) == CHECKING);
@@ -589,7 +584,7 @@ fn a_key_or_model_saved_in_settings_toml_is_used_without_a_restart() {
     );
     let usage = bar(&harness).and_then(|bar| bar.usage).expect("the usage");
     assert_eq!(usage, "gpt-6-sol · 1 712 in · 1 540 out");
-    harness.alt('u');
+    harness.vim("u");
 
     // The key taken out again: back to "add openai_api_key", and nothing is sent.
     harness.editor = Some(Box::new(|path: &std::path::Path| {
@@ -597,7 +592,7 @@ fn a_key_or_model_saved_in_settings_toml_is_used_without_a_restart() {
     }));
     harness.run_command("settings.edit");
     let sent = openai.calls().len();
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the refusal", |harness| bar_text(harness) == NO_KEY);
     assert_eq!(openai.calls().len(), sent);
 }
@@ -613,7 +608,7 @@ fn under_the_loopback_guard_the_real_openai_api_is_out_of_reach() {
     harness.connect_refine(None, None);
 
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     let message = failed(&mut harness);
     assert_eq!(
         message,
@@ -642,7 +637,7 @@ fn refine_screens_for_a_person() {
     };
 
     harness.open("Roadmap");
-    harness.alt('r');
+    harness.vim("R");
     harness.refine_until("the refusal", |harness| bar_text(harness) == NO_KEY);
     keep(&mut harness, "refine-without-a-key");
     harness.key(KeyCode::Esc);
@@ -668,15 +663,14 @@ fn refine_screens_for_a_person() {
     harness.open("Roadmap");
     harness.advance(6500);
     keep(&mut harness, "refined-bar-with-usage");
-    harness.alt('u');
+    harness.vim("u");
     keep(&mut harness, "reverted");
 
     openai.reply("- milk\n- eggs\n- bread\n- [ ] call the dentist tomorrow about the appointment");
     openai.hold();
     harness.open("Errands");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
-    harness.alt('r');
+    harness.vim("GV");
+    harness.vim("R");
     harness.refine_until("the completion to be asked for", |harness| {
         openai.waiting() == 1 && bar_text(harness) == WORKING
     });
@@ -686,11 +680,11 @@ fn refine_screens_for_a_person() {
     refined(&mut harness);
     keep(&mut harness, "selection-refined");
 
-    harness.alt('p');
+    harness.ex("export");
     keep(&mut harness, "export-path-prompt");
     harness.key(KeyCode::Enter);
     keep(&mut harness, "export-saved-as-html-without-a-desktop-app");
-    harness.alt('p');
+    harness.ex("export");
     harness.key(KeyCode::Enter);
     keep(&mut harness, "export-file-exists-enter-replaces");
 }

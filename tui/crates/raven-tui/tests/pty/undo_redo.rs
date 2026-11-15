@@ -1,122 +1,164 @@
-//! Undo and redo on the real binary, with the bytes terminals send (E16).
+//! Undo and redo on the real binary with the vim editor (v2 §1.3, phase V5), in the bytes
+//! terminals send. The V5 acceptance run: `ifoo<Esc>u` then Ctrl-R; Ctrl-Z (`1A`) and Ctrl-Y
+//! (`19`) in Insert mode; `dd` `p` `.`; a macro; the note left and opened again; quit and
+//! relaunch, then `u` undoes the last change made before the quit; the autosave is in the
+//! database 800 ms after a change.
 //!
-//! Apple Terminal (no kitty keyboard protocol): Ctrl-Z is 0x1A, Ctrl-Y 0x19, and Ctrl-Shift-Z
-//! is 0x1A too — the shift is lost, so redo is Ctrl-Y there; ⌘Z never reaches the program.
-//! A kitty-protocol terminal sends `CSI 122;5u` (Ctrl-Z), `CSI 122;6u` (Ctrl-Shift-Z) and
-//! `CSI 122;9u` (⌘Z, when the terminal passes ⌘), which the app reads as the desktop's chords.
+//! Apple Terminal (no kitty keyboard protocol) sends Ctrl-Z as `1A`, Ctrl-Y `19`, Ctrl-R `12`,
+//! Esc a lone `1B` (in a read of its own), and Ctrl-Shift-Z as `1A` too. A kitty-protocol
+//! terminal sends `CSI 122;5u` (Ctrl-Z), `CSI 122;6u` (Ctrl-Shift-Z), `CSI 114;5u` (Ctrl-R),
+//! `CSI 27u` (Esc) and `CSI 122;9u` (⌘Z, where the terminal passes ⌘).
 
+use raven_store::Store;
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
 
 use crate::Keys as _;
-use crate::{keys, start_and_write, start_with};
+use crate::{keys, start, start_and_write, start_with};
 
 const CTRL_Z: &str = "\x1a";
 const CTRL_Y: &str = "\x19";
-/// What Apple Terminal sends for Ctrl-Shift-Z: the same byte as Ctrl-Z.
-const CTRL_SHIFT_Z_LEGACY: &str = "\x1a";
-
-/// The editor page's text column at 100 wide: centred, 6 columns in.
-const PANE_X: usize = 6;
-
-/// The note's first text row (under the page header and the title row), trimmed.
-fn row_text(screen: &str) -> String {
-    let line = screen.lines().nth(5).unwrap_or("");
-    line.chars().skip(PANE_X).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn body(session: &Session) -> String {
-    row_text(&session.screen())
-}
-
-fn wait_body(session: &Session, want: &str) {
-    session.wait_for(&format!("the note to read {want:?}"), |screen| row_text(screen) == want);
-}
+const CTRL_R: &str = "\x12";
 
 fn nap(ms: u64) {
     std::thread::sleep(std::time::Duration::from_millis(ms));
 }
 
+/// A lone Esc: its own read, so it is not taken for Alt + the next key (v2 §1.6).
+fn esc(session: &mut Session) {
+    nap(80);
+    session.send(keys::ESC);
+    nap(80);
+}
+
+/// The open note's text as the store has it, once it is `want` (autosave runs 800 ms after
+/// the last change).
+fn wait_db(data: &TempData, want: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let store = Store::open(&data.db_path()).expect("the database opens");
+        let notes = store.list_notes().expect("the notes can be read");
+        if notes.iter().any(|note| note.title == "new note (1)" && note.content == want) {
+            return;
+        }
+        let seen: Vec<&str> = notes.iter().map(|note| note.content.as_str()).collect();
+        assert!(std::time::Instant::now() < deadline, "the store never held {want:?}: {seen:?}");
+        nap(50);
+    }
+}
+
+/// The note's first text row (under the page header and the title row), trimmed.
+fn first_row(screen: &str) -> String {
+    let line = screen.lines().nth(5).unwrap_or("");
+    line.chars().skip(6).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Opens the list row titled `title` (`gg`, `j`s, Enter), wherever the list's held order put it.
+fn open_row(session: &mut Session, title: &str) {
+    let screen = session.wait_for_text(title);
+    let row = screen
+        .lines()
+        .skip(2)
+        .position(|line| line.contains(title))
+        .unwrap_or_else(|| panic!("{title} is not listed:\n{screen}"));
+    session.send(&format!("gg{}\r", "j".repeat(row)));
+}
+
+fn wait_first_row(session: &Session, want: &str) {
+    session.wait_for(&format!("the note to read {want:?}"), |screen| first_row(screen) == want);
+}
+
 #[cfg(unix)]
 #[test]
-fn apple_terminal_bytes_undo_and_redo_across_autosave_and_pages() {
+fn apple_terminal_bytes_undo_and_redo_across_autosave_pages_and_a_relaunch() {
     let data = TempData::new();
-    let mut session = start_and_write(&data, "hello", &[]);
-    // A pause longer than the undo grouping and the autosave: two steps, saved in between.
-    nap(1200);
-    session.send(" world");
-    wait_body(&session, "hello world");
-    nap(1200);
-    session.send(CTRL_Z);
-    wait_body(&session, "hello");
-    session.send(CTRL_Z);
-    wait_body(&session, "");
-    session.send(CTRL_Y);
-    wait_body(&session, "hello");
-    nap(1200); // autosaved again: the redo is still there
-    session.send(CTRL_Y);
-    wait_body(&session, "hello world");
-    // Ctrl-Shift-Z in Apple Terminal is Ctrl-Z: it undoes (the help overlay says to use Ctrl-Y).
-    session.send(CTRL_SHIFT_Z_LEGACY);
-    wait_body(&session, "hello");
-    session.send(CTRL_Y);
-    wait_body(&session, "hello world");
-
-    // Back to the list (Esc), a second note (`A`), back, and the first one again (`j`, Enter):
-    // its undo is still there.
-    session.send(keys::ESC);
+    // `A` on the list: a new note in Insert mode.
+    let mut session = start_and_write(&data, "foo", &[]);
+    assert!(session.screen().contains("INSERT"), "{}", session.screen());
+    esc(&mut session);
     session.wait_for_text("NORMAL");
+    // `u`, then Ctrl-R: the insert session is one step.
+    session.send("u");
+    wait_first_row(&session, "");
+    session.send(CTRL_R);
+    wait_first_row(&session, "foo");
+    wait_db(&data, "foo");
+
+    // Ctrl-Z and Ctrl-Y in Insert mode: the run so far, back and again.
+    session.send("A bar");
+    wait_first_row(&session, "foo bar");
+    session.send(CTRL_Z);
+    wait_first_row(&session, "foo");
+    assert!(session.screen().contains("INSERT"), "Insert mode stays");
+    session.send(CTRL_Y);
+    wait_first_row(&session, "foo bar");
+    esc(&mut session);
+    // Ctrl-Z in Normal mode is an undo too (it never suspends); Ctrl-Shift-Z sends the same byte.
+    session.send(CTRL_Z);
+    wait_first_row(&session, "foo");
+    session.send(CTRL_R);
+    wait_first_row(&session, "foo bar");
+    wait_db(&data, "foo bar");
+
+    // `dd`, `p`, `.` on two lines: three steps.
+    session.send("o2");
+    esc(&mut session);
+    wait_db(&data, "foo bar\n2");
+    session.send("ggdd");
+    wait_first_row(&session, "2");
+    session.send("p");
+    session.send(".");
+    wait_db(&data, "2\nfoo bar\nfoo bar");
+    session.send("u");
+    wait_db(&data, "2\nfoo bar");
+    session.send("uu");
+    wait_db(&data, "foo bar\n2");
+
+    // A macro: recorded once, played once, undone as one step.
+    session.send("ggqaA;");
+    esc(&mut session);
+    session.send("jq@a");
+    wait_db(&data, "foo bar;\n2;");
+    session.send("u");
+    wait_db(&data, "foo bar;\n2");
+
+    // Leave the note (`Q`), write another, come back: the first note's undo is still there.
+    session.send(keys::BACK);
+    session.wait_for_text("NORMAL  1/1");
     session.send(keys::NEW);
     session.wait_for_text("new note (2)");
     session.send("second");
-    wait_body(&session, "second");
-    nap(1200);
-    session.send(keys::ESC);
-    session.wait_for_text("NORMAL");
-    session.send("j\r");
-    wait_body(&session, "hello world");
-    session.send(CTRL_Z);
-    wait_body(&session, "hello");
-    session.send(keys::ESC);
-    session.wait_for_text("NORMAL");
-    session.send("k\r");
-    wait_body(&session, "second");
-    session.send(CTRL_Z);
-    wait_body(&session, "");
-    session.send(CTRL_Y);
-    wait_body(&session, "second");
-    // The editor's keys (`:help` from the command row) name the redo that works here.
-    session.editor_ex("help");
-    session.wait_for_text(" keys · editor ");
-    let mut redo_row = false;
-    for _ in 0..150 {
-        let screen = session.screen();
-        redo_row |= screen.contains("ctrl-y, ctrl-shift-z†           redo");
-        if screen.contains("redo in every terminal") {
-            break;
-        }
-        session.send("\x1b[B");
-        nap(30);
-    }
-    let screen = session.wait_for_text("redo in every terminal");
-    assert!(screen.contains("only with the kitty keyboard protocol"), "{screen}");
-    assert!(redo_row, "the overlay's redo row reads ctrl-y, ctrl-shift-z†");
-    session.send(keys::ESC);
-    nap(1200);
+    esc(&mut session);
+    session.send(keys::BACK);
+    session.wait_for_text("2 notes");
+    open_row(&mut session, "new note (1)");
+    wait_first_row(&session, "foo bar;");
+    session.send("u");
+    wait_db(&data, "foo bar\n2");
+    session.send(CTRL_R);
+    wait_db(&data, "foo bar;\n2");
+
+    // Quit and relaunch: `u` undoes the last change made before the quit (the undo file).
     session.quit();
     assert_eq!(session.wait_exit(), 0);
-    // What was saved is what was on screen when the app quit: the first note reads "hello".
-    let mut session = crate::start(&data, 100, 30);
-    session.wait_for_text("new note (1)");
-    session.send("j\r"); // its row in the list (the newer note is above it)
-    wait_body(&session, "hello");
+    assert!(data.path().join("undo").read_dir().is_ok_and(|mut dir| dir.next().is_some()), "an undo file");
+    let mut session = start(&data, 100, 30);
+    open_row(&mut session, "new note (1)");
+    wait_first_row(&session, "foo bar;");
+    session.send("u");
+    wait_db(&data, "foo bar\n2");
+    // And the steps before it: the `o2` that made the second line.
+    session.send("u");
+    wait_db(&data, "foo bar");
+    session.send(CTRL_R);
+    wait_db(&data, "foo bar\n2");
     session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
 #[cfg(unix)]
 #[test]
-fn kitty_protocol_bytes_redo_with_ctrl_shift_z_and_command_z_undoes() {
+fn kitty_protocol_bytes_undo_redo_and_leave_insert_mode() {
     let data = TempData::new();
     let mut session = start_with(&data, 100, 30, &[("KITTY_WINDOW_ID", "1")]);
     session.wait_for_text("no notes yet");
@@ -128,16 +170,57 @@ fn kitty_protocol_bytes_redo_with_ctrl_shift_z_and_command_z_undoes() {
     session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("abc");
-    wait_body(&session, "abc");
+    wait_first_row(&session, "abc");
+    session.send("\x1b[27u"); // Esc
+    session.wait_for_text("NORMAL");
+    session.send("u");
+    wait_first_row(&session, "");
+    session.send("\x1b[114;5u"); // Ctrl-R
+    wait_first_row(&session, "abc");
     session.send("\x1b[122;5u"); // Ctrl-Z
-    wait_body(&session, "");
+    wait_first_row(&session, "");
     session.send("\x1b[122;6u"); // Ctrl-Shift-Z
-    wait_body(&session, "abc");
+    wait_first_row(&session, "abc");
     session.send("\x1b[122;9u"); // ⌘Z
-    wait_body(&session, "");
+    wait_first_row(&session, "");
     session.send("\x1b[122;10u"); // ⌘⇧Z
-    wait_body(&session, "abc");
-    assert_eq!(body(&session), "abc");
+    wait_first_row(&session, "abc");
+    // In Insert mode the chords act on the insert run.
+    session.send("Ix");
+    wait_first_row(&session, "xabc");
+    session.send("\x1b[122;5u");
+    wait_first_row(&session, "abc");
+    session.send("\x1b[122;6u");
+    wait_first_row(&session, "xabc");
+    session.send("\x1b[27u");
+    session.wait_for_text("NORMAL");
     session.quit();
     assert_eq!(session.wait_exit(), 0);
+    wait_db(&data, "xabc");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_cursor_shape_follows_the_mode() {
+    let data = TempData::new();
+    let mut session = start_and_write(&data, "shape", &[]);
+    // Insert mode: a bar (DECSCUSR 6); Normal mode: a block (2); Replace (`gR`): underline (4).
+    let raw = String::from_utf8_lossy(&session.raw()).into_owned();
+    assert!(raw.contains("\x1b[6 q"), "a bar in Insert mode");
+    esc(&mut session);
+    session.wait_for_text("NORMAL");
+    session.send("gR");
+    session.wait_for_text("REPLACE");
+    let raw = String::from_utf8_lossy(&session.raw()).into_owned();
+    let (bar, block, underline) = (raw.rfind("\x1b[6 q"), raw.rfind("\x1b[2 q"), raw.rfind("\x1b[4 q"));
+    assert!(
+        block > bar && underline > block,
+        "bar, then block, then underline: {bar:?} {block:?} {underline:?}"
+    );
+    esc(&mut session);
+    session.quit();
+    assert_eq!(session.wait_exit(), 0);
+    // Leaving gives the terminal its own cursor back.
+    let raw = String::from_utf8_lossy(&session.raw()).into_owned();
+    assert!(raw.rfind("\x1b[0 q") > raw.rfind("\x1b[2 q"), "the shape is reset on exit");
 }

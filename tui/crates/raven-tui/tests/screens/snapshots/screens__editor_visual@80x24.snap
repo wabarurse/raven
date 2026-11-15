@@ -1,0 +1,51 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  reading list
+────────────────────────────────────────────────────────────────────────────────
+
+    reading list
+
+    reading list
+    ────────────────────────────────────────────────────────────────────────
+
+    A long line that has to wrap somewhere before the right edge of the
+    pane, because a note is prose and prose does not stop at eighty
+    columns; it goes on, clause after clause, until the sentence is done.
+
+                                                                       rust
+    fn main() {}
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ VISUAL  ln 3, col 11       d delete  y copy  R refine  Ctrl-B bold  Esc normal
+
+--
+cursor: column 14, row 8
+--
+  0    1..8    #a88bfa on #1e1e1e
+  0   10..22   #dadada on #1e1e1e bold
+  1    0..80   #303030 on #1e1e1e
+  3    4..76   #dadada on #1e1e1e bold
+  5    4..16   #dadada on #1e1e1e bold
+  6    4..76   #303030 on #1e1e1e
+  8    6..14   #dadada on #473f60
+ 12    4..71   #cccccc on #262626
+ 12   71..75   #999999 on #262626
+ 12   75..76   #cccccc on #262626
+ 13    4..6    #c678dd on #262626
+ 13    6..7    #dcdfe4 on #262626
+ 13    7..11   #61afef on #262626
+ 13   11..16   #dcdfe4 on #262626
+ 13   16..76   #cccccc on #262626
+ 14    4..76   #cccccc on #262626
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..21   #dadada on #1e1e1e bold
+ 22   21..80   #999999 on #1e1e1e

@@ -4,7 +4,7 @@
 //! row above the text, leaving the field renames, and every note that linked to the old title
 //! is rewritten by the store in the same write.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 use raven_tui::StoreRequest;
 use raven_tui::screens::title::TITLE;
 
@@ -32,8 +32,8 @@ fn the_title_is_edited_above_the_text_and_enter_renames_the_note() {
     let mut harness = Harness::new(100, 30);
     harness.new_note();
     harness.type_text("body");
-    // Alt-R selects the whole title: typing replaces it.
-    harness.alt('n');
+    // `:rename` alone selects the whole title: typing replaces it.
+    harness.ex("rename");
     assert_eq!(harness.app.focus, TITLE);
     harness.type_text("Source note");
     assert!(harness.screen().contains("Source note"));
@@ -41,23 +41,24 @@ fn the_title_is_edited_above_the_text_and_enter_renames_the_note() {
     harness.key(KeyCode::Enter);
     assert_eq!(harness.titles(), ["Source note"]);
     assert_eq!(harness.stored("Source note").as_deref(), Some("body"), "the text was saved first");
-    // Enter went back to the text: typing carries on there.
-    harness.type_text("!");
+    // Enter went back to the text, in Normal mode.
+    assert_eq!(harness.mode(), "NORMAL");
+    harness.vim("A!<Esc>");
     assert_eq!(harness.text(), "body!");
     // Leaving the field without a change renames nothing.
-    harness.alt('n');
+    harness.ex("rename");
     harness.key(KeyCode::Enter);
     assert_eq!(renames(&harness).len(), 1);
 }
 
 #[test]
-fn up_from_the_first_row_and_a_click_reach_the_title_and_escape_keeps_the_old_one() {
+fn rename_and_a_click_reach_the_title_and_escape_keeps_the_old_one() {
     let mut harness = Harness::with_notes(100, 30, &[("Alpha", "one\ntwo")]);
     harness.open("Alpha");
-    harness.key(KeyCode::Down);
-    harness.key(KeyCode::Up);
-    assert_ne!(harness.app.focus, TITLE, "↑ on the second row moves the caret");
-    harness.key(KeyCode::Up);
+    // `k` on the first line is vim's (it beeps); the title is `:rename` or a click.
+    harness.vim("jkk");
+    assert_ne!(harness.app.focus, TITLE);
+    harness.ex("rename");
     assert_eq!(harness.app.focus, TITLE);
     harness.type_text("Beta");
     harness.key(KeyCode::Esc);
@@ -83,14 +84,14 @@ fn up_from_the_first_row_and_a_click_reach_the_title_and_escape_keeps_the_old_on
 fn a_click_into_the_text_or_another_note_renames_as_blur_does() {
     let mut harness = Harness::with_notes(100, 30, &[("Alpha", "one"), ("Other", "two")]);
     harness.open("Alpha");
-    harness.alt('n');
+    harness.ex("rename");
     harness.type_text("First");
     let (x, y) = harness.cell_of("one");
     harness.click(x, y);
     assert_eq!(sorted_titles(&harness), ["First", "Other"]);
 
     // Opening another note while the field has the focus renames the note that was open.
-    harness.alt('n');
+    harness.ex("rename");
     harness.type_text("Second");
     harness.open("Other");
     assert_eq!(sorted_titles(&harness), ["Other", "Second"]);
@@ -101,7 +102,7 @@ fn a_click_into_the_text_or_another_note_renames_as_blur_does() {
 fn an_empty_title_gets_the_next_default_one() {
     let mut harness = Harness::with_notes(100, 30, &[("Alpha", "one")]);
     harness.open("Alpha");
-    harness.alt('n');
+    harness.ex("rename");
     harness.key(KeyCode::Backspace);
     assert!(harness.screen().contains("note title"), "the field shows the desktop's placeholder");
     harness.key(KeyCode::Enter);
@@ -124,9 +125,9 @@ fn a_rename_rewrites_the_links_to_the_note_and_nothing_else() {
     );
     harness.open("Plan");
     // Text typed just before the rename is saved first and its link is rewritten too.
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.append();
     harness.type_text(" [[Plan]]");
-    harness.alt('n');
+    harness.ex("rename");
     harness.type_text("Roadmap");
     harness.key(KeyCode::Enter);
 

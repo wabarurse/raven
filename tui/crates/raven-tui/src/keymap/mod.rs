@@ -37,7 +37,8 @@ pub enum Context {
     Global,
     /// The list page (v2 §1.2): notes, hnotes, trash.
     List,
-    /// The editor page (the v1 editor, modeless until V5).
+    /// The editor page: the vim editor (V5). Its rows are what the page answers before the
+    /// engine (`vim_editor`).
     Editor,
     /// The find bar of the note pane.
     Find,
@@ -64,8 +65,8 @@ pub enum Context {
     Hnote,
 }
 
-/// The vim mode a row belongs to. `Any` rows apply whatever the mode (the modeless v1 editor,
-/// popups, the command row). The list page is always in `Normal`.
+/// The vim mode a row belongs to. `Any` rows apply whatever the mode (popups, the command row).
+/// The list page is always in `Normal`; the editor page in the engine's mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mode {
     #[default]
@@ -79,7 +80,8 @@ impl Mode {
     /// The name the status row shows.
     pub const fn label(self) -> &'static str {
         match self {
-            Mode::Any | Mode::Insert => "INSERT",
+            Mode::Insert => "INSERT",
+            Mode::Any => "NORMAL",
             Mode::Normal => "NORMAL",
             Mode::Visual => "VISUAL",
         }
@@ -130,6 +132,11 @@ impl Binding {
         row
     }
     /// The second key of a two-key sequence: `first` then this row's chord.
+    /// The row applies in `mode` only.
+    pub const fn mode(mut self, mode: Mode) -> Self {
+        self.mode = mode;
+        self
+    }
     pub const fn after(mut self, first: Chord) -> Self {
         self.after = Some(first);
         self
@@ -369,26 +376,37 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_keeps_its_desktop_chords_until_the_vim_engine() {
-        for (chord, action) in [
-            (Chord::ctrl('a'), Action::SelectAll),
-            (Chord::ctrl('z'), Action::Undo),
-            (Chord::ctrl('y'), Action::Redo),
-            (Chord::ctrl('z').shift(), Action::Redo),
-            (Chord::key(KeyCode::Tab), Action::Indent),
-            (Chord::key(KeyCode::BackTab), Action::Outdent),
-        ] {
-            assert_eq!(target(Context::Editor, chord), Some(&Target::Edit(action)), "{chord:?}");
-        }
+    fn the_editor_is_vim_with_the_desktop_chords_in_insert_and_visual_mode() {
         use raven_core::editor::Format;
-        for (key, target_of) in [
-            ('k', Target::Edit(Action::Format(Format::Link))),
-            ('f', Target::Command("editor.find")),
-            ('b', Target::Edit(Action::Format(Format::Bold))),
-            ('l', Target::Edit(Action::ToggleTask)),
+        let editor = |mode: Mode, chord: Chord| target_seq(Context::Editor, mode, None, chord);
+        // Insert mode keeps the desktop's formatting chords and the task box (v2 §1.3).
+        for (key, action) in [
+            ('b', Action::Format(Format::Bold)),
+            ('k', Action::Format(Format::Link)),
+            ('/', Action::Format(Format::Comment)),
+            ('l', Action::ToggleTask),
         ] {
-            assert_eq!(target(Context::Editor, Chord::ctrl(key)), Some(&target_of), "Ctrl-{key}");
+            assert_eq!(
+                editor(Mode::Insert, Chord::ctrl(key)),
+                Some(&Target::Edit(action.clone())),
+                "Ctrl-{key}"
+            );
         }
+        // Visual mode wraps the selection with them.
+        assert_eq!(editor(Mode::Visual, Chord::ctrl('b')), Some(&Target::Edit(Action::Format(Format::Bold))));
+        // Undo / redo: Ctrl-R (Normal) and Ctrl-Y (Insert) everywhere, Ctrl-Shift-Z with kitty;
+        // `u` and Ctrl-Z are the engine's, so no row takes them.
+        assert_eq!(editor(Mode::Normal, Chord::ctrl('r')), Some(&Target::Command("editor.redo")));
+        assert_eq!(editor(Mode::Insert, Chord::ctrl('y')), Some(&Target::Command("editor.redo")));
+        assert_eq!(editor(Mode::Normal, Chord::ctrl('z').shift()), Some(&Target::Command("editor.redo")));
+        assert_eq!(editor(Mode::Normal, Chord::ctrl('z')), None);
+        assert_eq!(editor(Mode::Normal, Chord::char('u')), None);
+        // Ctrl-R in Insert mode is vim's register insert, Ctrl-B in Normal mode a page up.
+        assert_eq!(editor(Mode::Insert, Chord::ctrl('r')), None);
+        assert_eq!(editor(Mode::Normal, Chord::ctrl('b')), None);
+        // The modeless editor's way out and command row went with it.
+        assert_eq!(editor(Mode::Normal, Chord::key(KeyCode::Esc)), None);
+        assert_eq!(editor(Mode::Normal, Chord::char('x').alt()), None);
         // v2 §6: the desktop's workspace chords are gone with the tabs.
         for key in ['q', 'n', 'w', 'o', 'e', '\\', 'j', 'k'] {
             assert!(
@@ -416,21 +434,18 @@ mod tests {
 
     #[test]
     fn what_terminals_actually_send_is_understood() {
-        // Shift-Tab arrives as BackTab with the shift flag set.
+        // Shift-Tab arrives as BackTab with the shift flag set (the list's `Tab` is not it).
         let back_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
-        assert_eq!(
-            resolve(&stack(Context::Editor), back_tab).map(|row| &row.target),
-            Some(&Target::Edit(Action::Outdent))
-        );
-        // The kitty protocol reports Ctrl-Shift-Z with an upper-case letter.
+        assert_eq!(Chord::from_event(back_tab), Chord::key(KeyCode::BackTab));
+        // The kitty protocol reports Ctrl-Shift-Z with an upper-case letter: redo.
         let redo = KeyEvent::new(KeyCode::Char('Z'), KeyModifiers::CONTROL | KeyModifiers::SHIFT);
-        assert_eq!(
-            resolve(&stack(Context::Editor), redo).map(|row| &row.target),
-            Some(&Target::Edit(Action::Redo))
-        );
-        // A plain letter is text in the editor, not a chord, whatever the shift state.
+        assert!(matches!(
+            resolve_in(&stack(Context::Editor), Mode::Insert, None, redo),
+            Resolved::Row(row) if row.target == Target::Command("editor.redo")
+        ));
+        // A capital letter is the engine's in the editor (`R` refine, `Q` back), not a row.
         let letter = KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT);
-        assert!(resolve(&stack(Context::Editor), letter).is_none());
+        assert!(matches!(resolve_in(&stack(Context::Editor), Mode::Normal, None, letter), Resolved::None));
         // On the list a capital is a command: `G`, with the shift flag a kitty terminal sets.
         let last = KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT);
         assert!(matches!(

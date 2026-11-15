@@ -65,6 +65,8 @@ impl Osc52 {
 pub enum Request {
     Copy(String),
     Read,
+    /// As `Read`, quietly: a clipboard that cannot be read says nothing.
+    Refresh,
 }
 
 /// The thread that owns the platform clipboard. It ends when the request sender is dropped.
@@ -78,9 +80,10 @@ pub fn spawn(requests: Receiver<Request>, events: Sender<Event>) -> JoinHandle<(
                 if clipboard.is_none() {
                     clipboard = arboard::Clipboard::new().ok();
                 }
+                let quiet = request == Request::Refresh;
                 let result = match (&mut clipboard, request) {
                     (Some(clipboard), Request::Copy(text)) => clipboard.set_text(text).map(|()| None),
-                    (Some(clipboard), Request::Read) => {
+                    (Some(clipboard), Request::Read | Request::Refresh) => {
                         clipboard.get_text().map(|text| Some(Event::Clipboard(Some(text))))
                     }
                     (None, _) => Err(arboard::Error::ClipboardNotSupported),
@@ -89,6 +92,7 @@ pub fn spawn(requests: Receiver<Request>, events: Sender<Event>) -> JoinHandle<(
                     Ok(event) => event,
                     // An empty clipboard is not worth a message.
                     Err(arboard::Error::ContentNotAvailable) => Some(Event::Clipboard(None)),
+                    Err(_) if quiet => None,
                     Err(error) => Some(Event::Notice(format!("the clipboard is not available: {error}"))),
                 };
                 if let Some(event) = event

@@ -40,10 +40,10 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 2, col 3                                             0 backlinks  live preview  15 words  Esc back  Alt-x :
+ VISUAL  ln 2, col 19                                               d delete  y copy  R refine  Ctrl-B bold  Esc normal
 
 --
-cursor: column 18, row 6
+cursor: column 32, row 6
 --
   0    1..8    #a88bfa on #1e1e1e
   0   10..19   #dadada on #1e1e1e bold
@@ -51,13 +51,13 @@ cursor: column 18, row 6
   3   16..104  #dadada on #1e1e1e bold
   5   16..17   #a88bfa on #1e1e1e
   6   16..18   #999999 on #1e1e1e
-  6   18..19   #a88bfa on #473f60
-  6   19..32   #999999 on #473f60 strike
+  6   18..19   #a88bfa on #1e1e1e
+  6   19..32   #999999 on #1e1e1e strike
   6   32..33   #dadada on #473f60
   7   16..18   #999999 on #473f60
   7   18..19   #a88bfa on #473f60
   7   19..34   #dadada on #473f60
  37    0..120  #303030 on #1e1e1e
  38    0..1    #999999 on #1e1e1e
- 38    1..20   #dadada on #1e1e1e bold
- 38   20..120  #999999 on #1e1e1e
+ 38    1..21   #dadada on #1e1e1e bold
+ 38   21..120  #999999 on #1e1e1e

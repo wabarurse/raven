@@ -2,8 +2,6 @@
 //! soft-wrapped row — a click beside the row, in the pane's margin, resolves to the nearest
 //! position on that row.
 
-use crossterm::event::{KeyCode, KeyModifiers};
-
 use crate::support::Harness;
 
 /// The caret's cell on screen.
@@ -19,12 +17,13 @@ fn paragraph() -> String {
 fn check(mode_source: bool) {
     let mut harness = Harness::new(120, 40);
     harness.new_note();
-    if mode_source {
-        harness.alt('e');
-    }
     let paragraph = paragraph();
     let text = format!("Intro line\n\n{paragraph}\n\nLast line.");
     harness.type_text(&text);
+    harness.vim("<Esc>");
+    if mode_source {
+        harness.ex("set raw");
+    }
     harness.advance(1000);
     assert_eq!(harness.stored("new note (1)").as_deref(), Some(text.as_str()));
 
@@ -48,8 +47,9 @@ fn check(mode_source: bool) {
             harness.click(area.x + 4, intro_y);
             harness.click(area.right() + margin, y);
             // The end of that row, and the caret is drawn on that row (not at the start of the next).
+            // (Normal mode: past the end of the line the cursor sits on its last char.)
             let expected_end =
-                if index + 1 < rows.len() { row_end } else { paragraph_start + paragraph.len() };
+                if index + 1 < rows.len() { row_end } else { paragraph_start + paragraph.len() - 1 };
             assert_eq!(harness.caret(), expected_end, "row {}: click after its end", index + 1);
             assert_eq!(
                 caret_cell(&mut harness).1,
@@ -69,7 +69,7 @@ fn check(mode_source: bool) {
     // Typing after a margin click edits the clicked row, and it persists.
     let end_of_second = paragraph_start + rows[0].chars().count() + rows[1].chars().count();
     harness.click(area.right() + margin, first_y + 1);
-    harness.type_text("X");
+    harness.vim("iX<Esc>");
     let expected = format!("{}X{}", &text[..end_of_second], &text[end_of_second..]);
     assert_eq!(harness.text(), expected);
     harness.advance(1000);
@@ -96,15 +96,12 @@ fn up_and_down_move_by_visual_row_through_rendered_lines_and_keep_the_column() {
     harness.open("wrap");
     let area = harness.text_area();
     // From the last line, column 10, straight up to the top and back.
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.key(KeyCode::Home);
-    for _ in 0..3 {
-        harness.key(KeyCode::Right);
-    }
+    // `gk` moves by screen row (`k` by line, as vim).
+    harness.vim("G03l");
     let mut cells = vec![caret_cell(&mut harness)];
     loop {
         let before = harness.caret();
-        harness.key(KeyCode::Up);
+        harness.vim("gk");
         if harness.caret() == before || harness.caret() == 0 {
             break;
         }

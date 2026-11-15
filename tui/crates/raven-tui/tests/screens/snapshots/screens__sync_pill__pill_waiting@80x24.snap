@@ -24,7 +24,7 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 2      0 backlinks  live preview  1 words  Esc back  Alt-x :
+ INSERT  ln 1, col 2             0 backlinks  live preview  1 words  Esc normal
 
 --
 cursor: column 5, row 5

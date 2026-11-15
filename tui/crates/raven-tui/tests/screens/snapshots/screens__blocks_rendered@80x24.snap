@@ -24,7 +24,7 @@ expression: harness.snapshot()
     later text
 
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 21, col 1    1 backlinks  live preview  43 words  Esc back  Alt-x :
+ NORMAL  ln 21, col 1             1 backlinks  live preview  43 words  R refine
 
 --
 cursor: column 4, row 20

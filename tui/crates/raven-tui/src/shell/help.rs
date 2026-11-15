@@ -96,7 +96,7 @@ fn sections(page: ScreenId) -> Vec<(Context, &'static str)> {
     let mut out = match page {
         screens::LIST => vec![(Context::List, "list (normal mode)")],
         screens::NOTE => vec![
-            (Context::Editor, "editor (modeless until the vim editor lands)"),
+            (Context::Editor, "editor (vim): insert and visual chords"),
             (Context::Title, "note title"),
             (Context::Completion, "link completion"),
             (Context::Find, "find in note"),
@@ -170,6 +170,22 @@ pub fn lines(page: ScreenId) -> Vec<Line> {
             out.push(Line::Keys { keys: ":{n}".to_owned(), does: "row n".to_owned() });
         }
         if context == Context::Editor {
+            for (heading, keys) in VIM_KEYS {
+                out.push(Line::Blank);
+                out.push(Line::Heading(heading));
+                out.extend(
+                    keys.iter().map(|(keys, does)| Line::Keys {
+                        keys: (*keys).to_owned(),
+                        does: (*does).to_owned(),
+                    }),
+                );
+            }
+            out.push(Line::Blank);
+            out.push(Line::Heading("commands (:)"));
+            out.extend(
+                crate::commands::ex::all()
+                    .map(|spec| Line::Keys { keys: format!(":{}", spec.name), does: spec.title.to_owned() }),
+            );
             out.push(Line::Blank);
             out.push(Line::Heading("terminal keys"));
             out.extend(
@@ -181,6 +197,50 @@ pub fn lines(page: ScreenId) -> Vec<Line> {
     }
     out
 }
+
+/// The vim keys of the editor page (v2 §1.3): the engine parses them, so they are listed here
+/// rather than generated from rows.
+const VIM_KEYS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "raven commands (shift+key)",
+        &[
+            ("R", "refine the note (visual: the selection)"),
+            ("K", "peek at the linked note"),
+            ("Q  -", "back to the page the editor came from"),
+            ("gR", "vim's replace mode"),
+            ("gd  ⏎", "follow the link (⏎ on an embed opens it)"),
+            ("gr", "notes linking here"),
+            ("gx", "open the web address"),
+            ("ctrl-l", "tick the task box"),
+            ("ctrl-^", "the previous note"),
+        ],
+    ),
+    (
+        "undo",
+        &[
+            ("u  ctrl-z", "undo (one command, one insert, one refine)"),
+            ("ctrl-r  ctrl-y (insert)", "redo"),
+            (":q!  ZQ", "back, undoing this visit's changes"),
+        ],
+    ),
+    (
+        "vim",
+        &[
+            ("i a I A o O", "insert"),
+            ("v V ctrl-v", "visual: char, line, block"),
+            ("h j k l w b e", "move; counts work"),
+            ("gj gk", "by screen row"),
+            ("d c y > < p", "operators, with motions and text objects"),
+            ("il al i* ic", "markdown objects: link, emphasis, code"),
+            (". q{a} @{a}", "repeat, record, play"),
+            ("/ ? n N * #", "search"),
+            ("m{a} '{a}", "marks"),
+            ("ctrl-o ctrl-i", "jump back / forward, across notes"),
+            ("za zo zc zR zM", "folds"),
+            (": ZZ", "commands; back"),
+        ],
+    ),
+];
 
 /// Marks a key only a terminal speaking the kitty keyboard protocol can send.
 const KITTY_ONLY: char = '†';

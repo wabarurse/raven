@@ -1,10 +1,7 @@
-//! Folding (E12). No desktop spec covers it; these follow `foldKeymap`, `foldGutter` and the
-//! placeholder of `@codemirror/language` as `surface.ts` installs them: Ctrl-Shift-[ / ] fold
-//! and unfold at the caret, Ctrl-Alt-[ / ] fold and unfold everything (Alt-{ / Alt-} and
-//! Alt-( / Alt-) on a legacy terminal), a click beside a line folds it, a click on `…` unfolds.
-
-use crossterm::event::{KeyCode, KeyModifiers};
-use raven_tui::screens::NOTE;
+//! Folding (E12) with vim's keys (v2 §1.3, V5): `zc` / `zo` / `za` at the cursor, `zM` / `zR`
+//! everywhere, `j` / `k` step over a closed fold; the gutter's `▸` / `▾` and the `…` after a
+//! folded line answer the mouse as before (`foldGutter` and the placeholder of
+//! `@codemirror/language`).
 
 use crate::support::Harness;
 
@@ -14,7 +11,6 @@ const NOTE_TEXT: &str =
 fn harness() -> Harness {
     let mut harness = Harness::with_notes(120, 40, &[("Folds", NOTE_TEXT)]);
     harness.open("Folds");
-    harness.app.set_focus(NOTE);
     harness
 }
 
@@ -23,43 +19,30 @@ fn folds(harness: &Harness) -> usize {
 }
 
 #[test]
-fn the_fold_keys_fold_and_unfold_at_the_caret_and_everywhere() {
+fn the_fold_keys_fold_and_unfold_at_the_cursor_and_everywhere() {
     let mut harness = harness();
-    // Ctrl-Shift-[ on "# Plan": its section is hidden, `…` follows it, `▸` marks it.
-    harness.chord(KeyCode::Char('['), KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+    // `zc` on "# Plan": its section is hidden, `…` follows it, `▸` marks it.
+    harness.vim("zc");
     assert_eq!(folds(&harness), 1);
     let screen = harness.screen();
     assert!(screen.contains("▸ # Plan …"), "{screen}");
     assert!(!screen.contains("first point") && !screen.contains("Detail"), "{screen}");
     assert!(screen.contains("Later"), "{screen}");
-    // Ctrl-Shift-] opens it again.
-    harness.chord(KeyCode::Char(']'), KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+    // `zo` opens it again; `za` toggles.
+    harness.vim("zo");
     assert_eq!(folds(&harness), 0);
     assert!(harness.screen().contains("first point"));
+    harness.vim("za");
+    assert_eq!(folds(&harness), 1);
+    harness.vim("za");
+    assert_eq!(folds(&harness), 0);
 
-    // Ctrl-Alt-[ folds both top-level sections; Ctrl-Alt-] opens everything.
-    harness.chord(KeyCode::Char('['), KeyModifiers::CONTROL | KeyModifiers::ALT);
+    // `zM` folds both top-level sections; `zR` opens everything.
+    harness.vim("zM");
     assert_eq!(folds(&harness), 2);
     let screen = harness.screen();
     assert!(screen.contains("Later …") && !screen.contains("the end"), "{screen}");
-    harness.chord(KeyCode::Char(']'), KeyModifiers::CONTROL | KeyModifiers::ALT);
-    assert_eq!(folds(&harness), 0);
-}
-
-#[test]
-fn a_legacy_terminal_folds_with_alt_and_the_shifted_brackets() {
-    let mut harness = harness();
-    harness.alt('{');
-    assert_eq!(folds(&harness), 1);
-    harness.alt('}');
-    assert_eq!(folds(&harness), 0);
-    harness.alt('(');
-    assert_eq!(folds(&harness), 2);
-    harness.alt(')');
-    assert_eq!(folds(&harness), 0);
-    // Alt-- and Alt-= stay the embed's size keys (M6): no fold.
-    harness.alt('-');
-    harness.alt('=');
+    harness.vim("zR");
     assert_eq!(folds(&harness), 0);
 }
 
@@ -80,17 +63,18 @@ fn the_gutter_folds_a_list_item_and_the_ellipsis_unfolds_it() {
 }
 
 #[test]
-fn the_caret_skips_a_fold_and_arriving_inside_unfolds() {
+fn j_steps_over_a_closed_fold_and_a_search_into_it_opens_it() {
     let mut harness = harness();
-    harness.alt('{');
-    harness.key(KeyCode::Down);
-    // Down from "# Plan" lands on the blank line before "# Later", past the hidden lines.
-    let text = harness.text();
-    assert_eq!(harness.caret(), text.find("# Later").unwrap() - 1);
+    harness.vim("zc");
+    harness.vim("j");
+    // `j` from "# Plan" lands on the blank line before "# Later", past the hidden lines.
+    assert_eq!(harness.cursor_line(), 9);
     assert_eq!(folds(&harness), 1);
-    // Find goes into the fold: it opens.
-    harness.ctrl('f');
-    harness.type_text("nested");
-    harness.key(KeyCode::Enter);
+    harness.vim("k");
+    assert_eq!(harness.cursor_line(), 0);
+    assert_eq!(folds(&harness), 1, "k comes back onto the folded line, still folded");
+    // A search goes into the fold: it opens.
+    harness.vim("/nested<CR>");
     assert_eq!(folds(&harness), 0);
+    assert_eq!(harness.cursor_line(), 7);
 }

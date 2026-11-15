@@ -89,8 +89,8 @@ fn typing_while_an_upload_is_in_flight_does_not_create_a_conflict_copy() {
 
     // First burst: saved locally, then pushed after the debounce. Hold that push open.
     api.hold();
-    session.send(keys::CTRL_END);
-    session.send(" first");
+    // `G` `A`: Insert mode at the end of the last line (v2 V5's vim editor).
+    session.send("GA first");
     api.wait_for("the first push", |api| api.pushes().len() == 1);
     assert!(api.pushes()[0][0]["content"].as_str().unwrap_or_default().contains("first"));
     // The request is open right now, so the process holds a socket — and the OS says both of
@@ -330,5 +330,8 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
         files
     };
     assert_eq!(list(data.path()), ["blobs", "dev", "lock", "raven.db", "settings.toml"]);
-    assert_eq!(list(&data.path().join("dev")), ["blobs", "lock", "raven.db", "settings.toml", "state.json"]);
+    assert_eq!(
+        list(&data.path().join("dev")),
+        ["blobs", "lock", "raven.db", "settings.toml", "state.json", "undo"]
+    );
 }

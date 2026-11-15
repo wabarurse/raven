@@ -40,7 +40,7 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 21, col 1                                            1 backlinks  live preview  43 words  Esc back  Alt-x :
+ NORMAL  ln 21, col 1                  1 backlinks  live preview  43 words  R refine  gd follow  ⏎ open  Q back  ? help
 
 --
 cursor: column 16, row 32

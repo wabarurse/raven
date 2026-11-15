@@ -45,6 +45,8 @@ pub struct Effective {
     /// ✦ refine: `openai_api_key` (or `OPENAI_API_KEY`) and `[refine] model` / `effort`.
     pub refine: RefineConfig,
     pub refine_key_from_env: bool,
+    /// `[display] line_numbers`: `off`, `absolute` or `relative` (the editor's `:set nu` / `rnu`).
+    pub line_numbers: String,
 }
 
 /// `[display] images` as the attachments module names its modes.
@@ -82,6 +84,7 @@ impl SettingsEnv {
                 effort: settings.refine.effort.clone(),
             },
             refine_key_from_env,
+            line_numbers: settings.display.line_numbers.clone(),
         }
     }
 }
@@ -126,6 +129,7 @@ pub fn reload(app: &mut App, file: &mut SettingsFile, env: &SettingsEnv) -> Vec<
     crate::graph::configure(app, &file.current().graph);
     crate::graph::after_update(app, &mut commands);
     crate::attach::apply_display(app, &file.current().display);
+    crate::vim_editor::set_line_numbers(app, &effective.line_numbers);
     app.request_draw();
     commands
 }

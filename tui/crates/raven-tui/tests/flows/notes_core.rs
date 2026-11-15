@@ -63,14 +63,14 @@ fn moving_the_cursor_does_not_save() {
 fn opening_another_note_saves_the_one_being_left() {
     let mut harness = Harness::with_notes(120, 40, &[("first", "1"), ("second", "2")]);
     harness.open("first");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.append();
     harness.type_text(" more");
     harness.open("second");
     assert_eq!(harness.saves(), ["1 more"]);
     assert_eq!(harness.text(), "2");
 
     // And a new note saves the open one first.
-    harness.type_text("x");
+    harness.vim("ix<Esc>");
     harness.new_note();
     assert_eq!(harness.saves(), ["1 more", "x2"]);
     assert_eq!(harness.stored("second").as_deref(), Some("x2"));
@@ -84,7 +84,11 @@ fn a_failed_save_is_shown_and_tried_again_on_quit() {
     let id = harness.app.note.as_ref().expect("a note is open").id.clone();
     // The app asks for a save; the store answers that it failed.
     let commands = harness.app.update(Event::Tick, AUTOSAVE_MS);
-    let [raven_tui::Command::Store(StoreRequest::Save { seq, .. })] = commands.as_slice() else {
+    let [
+        raven_tui::Command::Store(StoreRequest::Save { seq, .. }),
+        raven_tui::Command::Store(StoreRequest::SaveUndo { .. }),
+    ] = commands.as_slice()
+    else {
         panic!("expected one save, got {commands:?}");
     };
     harness.event(Event::Store(StoreEvent::SaveFailed { id, seq: *seq, error: "disk full".to_owned() }));
@@ -100,42 +104,42 @@ fn a_failed_save_is_shown_and_tried_again_on_quit() {
 fn undo_and_redo() {
     let mut harness = Harness::new(120, 40);
     harness.new_note();
-    harness.type_text("one");
-    harness.advance(2000);
-    harness.type_text(" two");
+    harness.vim("one<Esc>");
+    harness.vim("a two<Esc>");
     assert_eq!(harness.text(), "one two");
-    harness.ctrl('z');
+    harness.vim("u");
     assert_eq!(harness.text(), "one");
-    harness.ctrl('y');
+    harness.vim("<C-r>");
     assert_eq!(harness.text(), "one two");
-    harness.ctrl('z');
-    harness.ctrl('z');
+    harness.vim("uu");
     assert_eq!(harness.text(), "");
-    harness.ctrl('z');
+    harness.vim("u");
     assert_eq!(harness.text(), "", "undo past the start does nothing");
 }
 
 #[test]
-fn copy_cut_and_paste() {
+fn yank_delete_and_put_go_through_the_system_clipboard() {
     let mut harness = Harness::new(120, 40);
     harness.new_note();
-    harness.type_text("alpha beta");
-    harness.chord(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
-    harness.ctrl('c');
+    harness.vim("alpha beta<Esc>");
+    // The unnamed register is the clipboard (`clipboard=unnamedplus`, v2 §1.3).
+    harness.vim("yiw");
     assert_eq!(harness.copied, ["beta"]);
-    harness.ctrl('x');
+    harness.vim("diw");
     assert_eq!(harness.copied, ["beta", "beta"]);
     assert_eq!(harness.text(), "alpha ");
 
-    // Ctrl-V asks the system clipboard; the answer arrives as an event.
+    // Text copied in another app is read when the terminal gets the focus back; `p` puts it.
     harness.clipboard = Some("gamma\r\ndelta".to_owned());
-    harness.ctrl('v');
+    harness.event(Event::FocusGained);
+    harness.vim("$p");
     assert_eq!(harness.text(), "alpha gamma\ndelta");
 
     // A bracketed paste from the terminal goes in as one edit, and one undo takes it out.
+    harness.vim("G$");
     harness.paste(" (pasted [text])");
     assert_eq!(harness.text(), "alpha gamma\ndelta (pasted [text])");
-    harness.ctrl('z');
+    harness.vim("u");
     assert_eq!(harness.text(), "alpha gamma\ndelta");
 }
 
@@ -143,7 +147,7 @@ fn copy_cut_and_paste() {
 fn text_typed_at_the_list_does_not_reach_the_note() {
     let mut harness = Harness::with_notes(120, 40, &[("a", "body")]);
     harness.open("a");
-    harness.key(KeyCode::Esc);
+    harness.vim("Q");
     harness.type_text("xyz");
     harness.paste("pasted");
     harness.key(KeyCode::Enter);

@@ -10,6 +10,7 @@ mod support;
 
 mod app_link_paste;
 mod attachments;
+mod editor_vim;
 mod event_loop;
 mod export_pdf_newlines;
 mod folding;
@@ -36,7 +37,6 @@ mod note_refine;
 mod note_select_all;
 mod notes_core;
 mod picture_rows;
-mod reading_selection;
 mod scroll_areas;
 mod settings_toml;
 mod spotlight;

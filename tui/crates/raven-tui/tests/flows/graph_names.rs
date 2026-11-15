@@ -12,8 +12,9 @@ use crate::support::Harness;
 /// Replaces the open note's whole text and waits for the save.
 fn rewrite(harness: &mut Harness, title: &str, text: &str) {
     harness.open(title);
-    harness.ctrl('a');
+    harness.vim("ggdGi");
     harness.paste(text);
+    harness.vim("<Esc>");
     harness.advance(AUTOSAVE_MS);
     assert_eq!(harness.stored(title).as_deref(), Some(text));
 }
@@ -22,7 +23,7 @@ fn rewrite(harness: &mut Harness, title: &str, text: &str) {
 /// list that opens, and wait for the save.
 fn link_to(harness: &mut Harness, from: &str, to: &str) {
     harness.open(from);
-    harness.chord(KeyCode::End, crossterm::event::KeyModifiers::CONTROL);
+    harness.append();
     harness.type_text(&format!("\n[[{to}"));
     let offered: Vec<String> = harness
         .app

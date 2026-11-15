@@ -38,9 +38,9 @@ expression: harness.snapshot()
 
 
 
- ✦ refined   revert alt-u   close esc   gpt-6-luna · 1 712 in · 1 540 out · $0.0009
+ ✦ refined   u revert   esc close   gpt-6-luna · 1 712 in · 1 540 out · $0.0009
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1                                             0 backlinks  live preview  12 words  Esc back  Alt-x :
+ NORMAL  ln 1, col 1                   0 backlinks  live preview  12 words  R refine  gd follow  ⏎ open  Q back  ? help
 
 --
 cursor: column 16, row 5
@@ -59,12 +59,12 @@ cursor: column 16, row 5
  36    2..3    #dadada on #262626
  36    3..10   #dadada on #262626 bold
  36   10..12   #dadada on #262626
- 36   12..26   #dadada on #333333
- 36   26..27   #dadada on #262626
- 36   27..38   #dadada on #333333
- 36   38..40   #dadada on #262626
- 36   40..83   #999999 on #262626
- 36   83..120  #dadada on #262626
+ 36   12..22   #dadada on #333333
+ 36   22..23   #dadada on #262626
+ 36   23..34   #dadada on #333333
+ 36   34..36   #dadada on #262626
+ 36   36..79   #999999 on #262626
+ 36   79..120  #dadada on #262626
  37    0..120  #303030 on #1e1e1e
  38    0..1    #999999 on #1e1e1e
  38    1..20   #dadada on #1e1e1e bold

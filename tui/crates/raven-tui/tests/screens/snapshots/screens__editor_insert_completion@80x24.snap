@@ -1,0 +1,59 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  budget
+────────────────────────────────────────────────────────────────────────────────
+
+    budget
+
+    ┌─────────┬─────┬─────┐
+    │ item    │ q3  │ q4  │
+    ├─────────┼─────┼─────┤
+    │ hosting │ 40  │ 55  │
+    └─────────┴─────┴─────┘
+
+    total: [[hos]]
+            hosting (old)
+            hosting costs
+            create new note: hos
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ INSERT  ln 5, col 13                         [[ completion: ⏎ accept  Ctrl-N/P
+
+--
+cursor: column 16, row 11
+--
+  0    1..8    #a88bfa on #1e1e1e
+  0   10..16   #dadada on #1e1e1e bold
+  1    0..80   #303030 on #1e1e1e
+  3    4..76   #dadada on #1e1e1e bold
+  5    4..27   #303030 on #1e1e1e
+  6    4..6    #303030 on #1e1e1e
+  6    6..10   #dadada on #1e1e1e bold
+  6   10..16   #303030 on #1e1e1e
+  6   16..18   #dadada on #1e1e1e bold
+  6   18..22   #303030 on #1e1e1e
+  6   22..24   #dadada on #1e1e1e bold
+  6   24..27   #303030 on #1e1e1e
+  7    4..27   #303030 on #1e1e1e
+  8    4..6    #303030 on #1e1e1e
+  8   13..16   #303030 on #1e1e1e
+  8   18..22   #303030 on #1e1e1e
+  8   24..27   #303030 on #1e1e1e
+  9    4..27   #303030 on #1e1e1e
+ 11   11..13   #999999 on #1e1e1e
+ 11   13..16   #999999 on #1e1e1e underline
+ 11   16..18   #999999 on #1e1e1e
+ 12   11..35   #dadada on #473f60 bold
+ 13   11..35   #dadada on #262626
+ 14   11..35   #dadada on #262626
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..21   #dadada on #1e1e1e bold
+ 22   21..80   #999999 on #1e1e1e

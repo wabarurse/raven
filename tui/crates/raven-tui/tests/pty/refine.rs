@@ -20,9 +20,12 @@ use crate::settings_toml::cli;
 use crate::sync::{internet_sockets, is_loopback_socket};
 use crate::{keys, start_with};
 
-pub(crate) const ALT_R: &str = "\x1br";
-pub(crate) const ALT_U: &str = "\x1bu";
-pub(crate) const ALT_P: &str = "\x1bp";
+/// Shift+R: refine (v2 §1.3).
+pub(crate) const REFINE: &str = "R";
+/// `u`: the refine is one undo step, so `u` reverts it.
+pub(crate) const UNDO: &str = "u";
+/// `:export`: the path prompt.
+pub(crate) const EXPORT: &str = ":export\r";
 const KEY: &str = "sk-proj-pty-secret-0123456789";
 const ROUGH_1: &str = "met w/ sam abt the roadmap - need too ship sync first";
 const ROUGH_2: &str = "todo ask jess abt settings";
@@ -78,6 +81,10 @@ pub(crate) fn start_with_note(data: &TempData, env: &[(&str, &str)], lines: [&st
     session.send(keys::ENTER);
     session.send(lines[1]);
     session.wait_for_text(lines[1]);
+    // Normal mode, where `R` refines (a lone Esc: its own read).
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    session.send(keys::ESC);
+    session.wait_for_text("NORMAL");
     session
 }
 
@@ -101,9 +108,9 @@ fn a_key_set_from_stdin_refines_a_note_and_revert_puts_it_back() {
     let mut session = start_with_note(&data, &[("RAVEN_TEST_OPENAI_URL", &url)], [ROUGH_1, ROUGH_2]);
 
     // Without a key the bar says where to add one, and nothing is sent.
-    session.send(ALT_R);
+    session.send(REFINE);
     let screen = session.wait_for_text(NO_KEY);
-    evidence.keep("no-key", "alt-r without a key: the bar says where to add one", &screen);
+    evidence.keep("no-key", "R without a key: the bar says where to add one", &screen);
     session.send(keys::ESC);
     session.wait_for("the bar to close", |screen| !screen.contains(NO_KEY));
     quit(session);
@@ -151,21 +158,16 @@ fn a_key_set_from_stdin_refines_a_note_and_revert_puts_it_back() {
 
     // In the note: refine. The result lands in the note with the "refined · revert" bar.
     session.wait_for_text(ROUGH_2);
-    session.send(ALT_R);
-    let screen = session.wait_for("the refine to land", |screen| {
-        screen.contains("refined") && screen.contains("revert alt-u")
-    });
+    session.send(REFINE);
+    let screen = session
+        .wait_for("the refine to land", |screen| screen.contains("refined") && screen.contains("u revert"));
     assert!(
         screen.contains("roadmap meeting with sam") && screen.contains("ask jess about settings."),
         "{screen}"
     );
     assert!(!screen.contains("need too ship"), "{screen}");
     assert!(screen.contains("$0.0009"), "what it cost is on the bar:\n{screen}");
-    evidence.keep(
-        "refined",
-        "alt-r: the refined text is in the note, with the bar and what it cost",
-        &screen,
-    );
+    evidence.keep("refined", "R: the refined text is in the note, with the bar and what it cost", &screen);
     let completions = openai.completions();
     assert_eq!(completions.len(), 1);
     let call = &completions[0];
@@ -179,10 +181,10 @@ fn a_key_set_from_stdin_refines_a_note_and_revert_puts_it_back() {
     assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
 
     // Revert puts the rough text back.
-    session.send(ALT_U);
+    session.send(UNDO);
     let screen =
-        session.wait_for("the revert", |screen| screen.contains(ROUGH_2) && !screen.contains("revert alt-u"));
-    evidence.keep("reverted", "alt-u: the note is what it was", &screen);
+        session.wait_for("the revert", |screen| screen.contains(ROUGH_2) && !screen.contains("u revert"));
+    evidence.keep("reverted", "u: the note is what it was", &screen);
 
     // Nothing the app ever wrote to the terminal holds the key.
     assert!(!contains(&session.raw(), KEY.as_bytes()), "the key reached the terminal");
@@ -210,10 +212,10 @@ fn a_rejected_key_says_so() {
         &[("RAVEN_TEST_OPENAI_URL", &url), ("OPENAI_API_KEY", KEY)],
         [ROUGH_1, ROUGH_2],
     );
-    session.send(ALT_R);
+    session.send(REFINE);
     let screen = session.wait_for_text("openai did not accept that api key.");
     assert!(screen.contains(ROUGH_1), "the note is untouched:\n{screen}");
-    evidence.keep("rejected", "alt-r with a key openai refuses", &screen);
+    evidence.keep("rejected", "R with a key openai refuses", &screen);
     assert!(!contains(&session.raw(), KEY.as_bytes()));
     evidence.finish(&session, "facts: 401 from the fake; the key is nowhere in the output");
     quit(session);
@@ -257,10 +259,10 @@ fn a_guarded_run_cannot_reach_api_openai_com() {
     ] {
         let data = TempData::new();
         let mut session = start_with_note(&data, &env, [ROUGH_1, ROUGH_2]);
-        session.send(ALT_R);
+        session.send(REFINE);
         let screen = session.wait_for_text("could not reach openai: blocked a request to");
         assert!(screen.contains(ROUGH_1), "the note is untouched:\n{screen}");
-        evidence.keep("blocked", &format!("{case}: alt-r is refused by the loopback guard"), &screen);
+        evidence.keep("blocked", &format!("{case}: R is refused by the loopback guard"), &screen);
         assert_eq!(internet_sockets(session.pid()), [] as [&str; 0], "the app holds no internet socket");
 
         // The key came from the environment: it is used for the run and never stored or shown.

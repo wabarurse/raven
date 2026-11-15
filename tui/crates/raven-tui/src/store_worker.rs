@@ -89,9 +89,25 @@ pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
             Err(error) => failed("could not restore the note", &error),
         },
         StoreRequest::DeleteForever { id } => match store.hard_delete_note(&id) {
-            Ok(()) => vec![trash(store)],
+            Ok(()) => {
+                if let Some(dir) = store.undo_dir() {
+                    raven_store::undo::remove(&dir, &id);
+                }
+                vec![trash(store)]
+            }
             Err(error) => failed("could not delete the note", &error),
         },
+        StoreRequest::SaveUndo { id, bytes } => match store.undo_dir() {
+            Some(dir) => match raven_store::undo::save(&dir, &id, &bytes) {
+                Ok(()) => Vec::new(),
+                Err(error) => failed("could not keep the undo history", &error),
+            },
+            None => Vec::new(),
+        },
+        StoreRequest::LoadUndo { id } => {
+            let bytes = store.undo_dir().and_then(|dir| raven_store::undo::load(&dir, &id));
+            vec![StoreEvent::Undo { id, bytes }]
+        }
     }
 }
 

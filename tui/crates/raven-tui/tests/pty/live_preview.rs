@@ -34,14 +34,9 @@ fn days() -> u32 { 7 }\n\
 last line\n";
 
 const DOWN: &str = "\x1b[B";
-const UP: &str = "\x1b[A";
-const END: &str = "\x1b[F";
 const CTRL_B: &str = "\x02";
-const CTRL_F: &str = "\x06";
 const CTRL_L: &str = "\x0c";
-const ALT_E: &str = "\x1be";
 const ESC: &str = "\x1b";
-const SHIFT_LEFT: &str = "\x1b[1;2D";
 
 struct Evidence {
     dir: Option<PathBuf>,
@@ -158,23 +153,21 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     assert!(screen.contains("tickets are at the rail site — do not forget them."), "{screen}");
     assert!(!screen.contains("## Before"), "{screen}");
 
-    // 3. Edit on the revealed line, leave it, and it renders with the edit.
-    // (End stops at the end of the visual row first; twice, for a line that wraps.)
-    session.send(END);
-    session.send(END);
-    session.send(" **now**");
+    // 3. Insert mode on the revealed line (`A`), Esc, leave it, and it renders with the edit.
+    session.send("A **now**");
     // The edit makes the line wrap: `**now**` goes onto a row of its own.
     session.wait_for_text("**now**");
-    // Up through the line's own first row and the blank line, onto the heading.
-    session.send(UP);
-    session.send(UP);
-    session.send(UP);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    session.send(ESC);
+    session.wait_for_text("NORMAL");
+    // `k` twice: by line (vim), past the blank line onto the heading.
+    session.send("kk");
     let screen = session.wait_for("the edited line rendered", |screen| {
         screen.contains("the packing note and the now") && screen.contains("## Before leaving")
     });
     evidence.keep(
         "edited-then-rendered",
-        "typed ` **now**` at the end of the line, moved away: it renders bold",
+        "`A **now**` Esc at the end of the line, moved away: it renders bold",
         &screen,
     );
 
@@ -195,49 +188,28 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     let screen = session.wait_for_text("- ☐ buy tickets");
     evidence.keep("task-shortcut", "caret on the task line (source, box kept), Ctrl-L: unticked", &screen);
 
-    // 5. Formatting: select a word with Shift-←, Ctrl-B makes it bold.
-    session.send(END);
-    for _ in 0.."tickets".len() {
-        session.send(SHIFT_LEFT);
-    }
+    // 5. Formatting: `$viw` selects the word in Visual mode, Ctrl-B makes it bold.
+    session.send("$viw");
+    session.wait_for_text("VISUAL");
     session.send(CTRL_B);
     let screen = session.wait_for_text("- ☐ buy **tickets**");
-    evidence.keep("bold", "selected `tickets` with Shift-←, Ctrl-B: wrapped in **", &screen);
+    evidence.keep("bold", "`$viw` over `tickets`, Ctrl-B: wrapped in **, Normal mode again", &screen);
+    assert!(screen.contains("NORMAL"), "{screen}");
 
-    // 6. Into the code block: its fences show while the caret is inside, Esc leaves it.
-    for _ in 0..6 {
-        session.send(DOWN);
-    }
+    // 6. Into the code block: its fences show while the cursor is inside, and hide once it
+    //    has left (`jj`).
+    session.send("jjjjjj");
     let screen = session.wait_for_text("```rust");
-    evidence.keep("inside-code-block", "caret inside the code block: both fences are shown", &screen);
+    evidence.keep("inside-code-block", "cursor inside the code block: both fences are shown", &screen);
     assert_eq!(screen.matches("```").count(), 2, "{screen}");
-    session.send(ESC);
+    session.send("jj");
     let screen = session.wait_for("the block's fences hidden again", |screen| !screen.contains("```"));
-    evidence.keep(
-        "left-code-block",
-        "Esc: the caret is on the line after the block, the fences are hidden",
-        &screen,
-    );
+    evidence.keep("left-code-block", "`jj`: the cursor is past the block, the fences are hidden", &screen);
 
-    // 7. The modes: Alt-e walks live → source → reading → live (Ctrl-E went with the desktop key
-    //    map, v2 §6; V5 brings `:set raw`).
-    session.send(ALT_E);
-    session.wait_for_text("source mode");
-    session.send(ALT_E);
-    let screen = session.wait_for_text("reading");
-    evidence.keep("reading", "Alt-e twice: reading view — everything rendered, no caret", &screen);
-    assert!(session.modes().cursor_hidden, "a note being read shows no caret");
-    assert!(
-        screen.contains("Trip plan") && !screen.contains("# Trip plan") && !screen.contains("**"),
-        "{screen}"
-    );
-    session.send("typed while reading");
-    session.send(ALT_E);
-    let screen = session.wait_for_text("live preview");
-    assert!(!screen.contains("typed while reading"), "reading view is read-only:\n{screen}");
-    session.send(ALT_E);
+    // 7. `:set raw` shows every line as source, `:set noraw` live preview again.
+    session.editor_ex("set raw");
     let screen = session.wait_for_text("source mode");
-    evidence.keep("source-mode", "Alt-e: source mode — every line raw, still coloured", &screen);
+    evidence.keep("source-mode", ":set raw — every line raw, still coloured", &screen);
     for raw in [
         "# Trip plan",
         "## Before leaving",
@@ -249,22 +221,15 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     ] {
         assert!(screen.contains(raw), "{raw:?} shows in source mode:\n{screen}");
     }
-    session.send(ALT_E);
-    session.wait_for_text("reading");
-    session.send(ALT_E);
+    session.editor_ex("set noraw");
     session.wait_for_text("live preview");
 
-    // 8. Find (the toolbar went with the page shell, v2 V3).
-    session.send(CTRL_F);
-    session.wait_for_text("find in note…");
-    session.send("tickets");
-    // Three matches (one inside the link's address); the caret is below them all.
-    session.wait_for_text("0/3");
-    session.send(keys::ENTER);
-    let screen = session.wait_for_text("1/3");
-    evidence.keep("find", "Ctrl-F, `tickets`, Enter: three matches, the first one selected", &screen);
-    session.send(ESC);
-    session.wait_for("the find bar closed", |screen| !screen.contains("find:"));
+    // 8. Search (vim's `/`): the cursor goes to the next match, wrapping round the note.
+    session.send("/tickets");
+    session.wait_for_text("SEARCH");
+    session.send("\r");
+    let screen = session.wait_for_text("NORMAL  ln 5,");
+    evidence.keep("search", "`/tickets` Enter: the cursor on the first match after it (wrapped)", &screen);
 
     evidence.keep_raw(&session);
     session.quit();

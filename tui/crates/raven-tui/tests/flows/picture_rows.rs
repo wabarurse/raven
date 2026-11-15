@@ -51,15 +51,14 @@ fn a_picture_keeps_its_rows_beside_an_embed_and_a_table_and_folds_with_its_secti
     assert!(screen.contains("┌─────┬─────┐"), "the table: {screen}");
 
     // Fold "# Top": the picture, the block and the table go with the section.
-    harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
-    harness.alt('{');
+    harness.vim("<Esc>ggzc");
     let screen = harness.screen();
     assert_eq!(picture_rows(&mut harness), 0, "{screen}");
     assert!(!screen.contains("│ Plan") && !screen.contains("┌─────┬─────┐"), "{screen}");
     assert!(screen.contains("# Top …") && screen.contains("Next"), "{screen}");
 
     // Unfolded, everything is back, the picture at the same size.
-    harness.alt('}');
+    harness.vim("zo");
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
     assert_eq!(picture_rows(&mut harness), rows);
     let screen = harness.screen();

@@ -1,7 +1,8 @@
 //! The list page on the real binary (v2 V3's real-pty check): the bytes Apple Terminal sends
 //! (⌥Space as `ESC SP` with "Use Option as Meta key" on, as `C2 A0` with it off; Esc as a lone
 //! `1B`) and the kitty keyboard protocol's (`CSI 32;3u`, `CSI 27u`) open ⌥Space search, and
-//! `Tab`, `j`, `Enter`, `q` make the round trip list → hnotes → notes → editor → list → quit.
+//! `Tab`, `j`, `Enter`, `i`, Esc, `Q`, `q` make the round trip list → hnotes → notes → editor
+//! (Insert, Normal) → list → quit.
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, each screen the test looks at is written there.
 
@@ -44,15 +45,21 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
     keep(&format!("{name}-hnotes"), &screen);
     session.send("\t");
     session.wait_for("the notes", |screen| header(screen).contains("[notes]  hnotes"));
-    // `j`, Enter: the second row (beta) in the editor page; Esc: back.
+    // `j`, Enter: the second row (beta) in the editor page, in Normal mode; `i` is Insert
+    // mode, Esc Normal again (it never leaves the page, v2 §1.3); `Q`: back.
     session.send("j");
     session.wait_for_text("NORMAL  2/3");
     session.send(keys::ENTER);
     let screen = session.wait_for("the editor", |screen| header(screen).contains("‹ notes  beta"));
-    assert!(screen.contains("second") && screen.contains("INSERT"), "{screen}");
+    assert!(screen.contains("second") && screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     keep(&format!("{name}-editor"), &screen);
+    session.send("i");
+    session.wait_for_text("INSERT  ln 1, col 1");
     nap();
     session.send(esc);
+    let screen = session.wait_for_text("NORMAL  ln 1, col 1");
+    assert!(header(&screen).contains("‹ notes  beta"), "{screen}");
+    session.send(keys::BACK);
     let screen = session.wait_for("the list again", |screen| header(screen).contains("[notes]  hnotes"));
     assert!(screen.contains("NORMAL  2/3"), "the row is kept: {screen}");
     keep(&format!("{name}-back"), &screen);
@@ -90,11 +97,10 @@ fn apple_terminal_bytes_open_search_and_make_the_round_trip() {
     session.send("alp");
     let screen = session.wait_for_text("› alp");
     keep("apple-search-c2-a0", &screen);
-    // Enter opens the note over the list; Esc goes back.
+    // Enter opens the note over the list; `Q` goes back.
     session.send(keys::ENTER);
     session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  alpha"));
-    nap();
-    session.send(keys::ESC);
+    session.send(keys::BACK);
     session.wait_for("the list", |screen| header(screen).contains("[notes]  hnotes"));
     // Back on the first row, so the round trip starts where the other test's does.
     session.send("gg");

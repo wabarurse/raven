@@ -1,5 +1,3 @@
-use crossterm::event::{KeyCode, KeyModifiers};
-
 use crate::{NOTES, snapshot_at_both_sizes};
 
 #[test]
@@ -11,7 +9,7 @@ fn a_note_in_live_preview_with_wrapped_lines() {
 fn the_same_note_in_source_mode() {
     snapshot_at_both_sizes("note_source", NOTES, |harness| {
         harness.open("reading list");
-        harness.alt('e');
+        harness.ex("set raw");
     });
 }
 
@@ -19,9 +17,8 @@ fn the_same_note_in_source_mode() {
 fn a_selection_across_wide_characters() {
     snapshot_at_both_sizes("note_selection", NOTES, |harness| {
         harness.open("groceries");
-        harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-        harness.chord(KeyCode::Up, KeyModifiers::SHIFT);
-        harness.chord(KeyCode::Up, KeyModifiers::SHIFT);
+        // Visual mode from the end of the note, two lines up.
+        harness.vim("G$vkk");
     });
 }
 #[test]

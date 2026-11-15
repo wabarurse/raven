@@ -126,6 +126,8 @@ pub enum Popup {
     Spotlight(Palette),
     /// The page's keys (`?`); `scroll` is its first shown line, `page` the page it lists.
     Help { scroll: usize, page: ScreenId },
+    /// `K` in the editor (v2 V5): the note the link under the cursor leads to.
+    Peek { title: String, lines: Vec<String>, scroll: usize },
 }
 
 /// What a normal-mode key is waiting on: a count (`5`), the first key of a sequence (`g`).
@@ -151,12 +153,15 @@ impl Pending {
 pub enum Confirm {
     /// `dd` in `:trash`: delete the note forever.
     DeleteForever { id: String, title: String },
+    /// `:q!` / `ZQ` with more than one change to undo.
+    Discard { steps: usize },
 }
 
 impl Confirm {
     pub fn question(&self) -> String {
         match self {
             Confirm::DeleteForever { title, .. } => format!("delete “{title}” forever? y/n"),
+            Confirm::Discard { steps } => format!("undo {steps} changes and go back? y/n"),
         }
     }
 }
@@ -330,6 +335,7 @@ fn make_open(app: &mut App, id: &str) -> Option<Open> {
     let note = app.notes.iter().find(|note| note.id == id)?;
     let mut open = Open::new(note);
     open.editor.set_mode(app.modes.get(id).copied().unwrap_or_default());
+    open.editor.set_explicit_undo(true);
     // Undo carries on where the note was left, when its text is still what it was then.
     if let Some(history) = app.shell.histories.remove(id) {
         open.editor.adopt_history(history);
@@ -377,6 +383,7 @@ pub fn restore_position(app: &mut App) {
 
 /// The editor's note is saved, remembered and closed.
 fn close_note(app: &mut App) -> Vec<Command> {
+    crate::vim_editor::park(app);
     let commands = app.flush_draft();
     remember_position(app);
     if let Some(mut open) = app.note.take() {
@@ -414,18 +421,36 @@ pub fn open(app: &mut App, id: &str) -> Vec<Command> {
     if !app.notes.iter().any(|note| note.id == id) {
         return Vec::new();
     }
-    let commands = close_note(app);
+    // From one note to another inside the editor: a jump (`Ctrl-O` comes back), and `Ctrl-^`.
+    if *top(app) == Page::Editor {
+        crate::vim_editor::leaving_for(app, id);
+    }
+    let mut commands = close_note(app);
     app.note = make_open(app, id);
     show_editor(app);
     app.sync_viewport();
     restore_position(app);
     app.notice = None;
+    commands.extend(editor_opened(app));
+    commands
+}
+
+/// A note is in the editor: the vim engine takes it, its undo file is asked for when this run
+/// has no history of it, and the clipboard is read for `p` (v2 V5).
+fn editor_opened(app: &mut App) -> Vec<Command> {
+    crate::vim_editor::adopt(app);
+    let Some(open) = &app.note else { return Vec::new() };
+    let mut commands = vec![Command::RefreshClipboard];
+    if !open.editor.has_history() {
+        commands.push(Command::Store(StoreRequest::LoadUndo { id: open.id.clone() }));
+    }
     commands
 }
 
 /// `App::show` is about to put a note the store has just made in the editor: the note it
 /// replaces is remembered. (The caller has saved it.)
 pub fn before_show(app: &mut App) {
+    crate::vim_editor::park(app);
     remember_position(app);
     if let Some(open) = app.note.as_mut() {
         park(&mut app.shell, open);
@@ -433,9 +458,10 @@ pub fn before_show(app: &mut App) {
 }
 
 /// `App::show` has put a note in the editor: the editor page is on top.
-pub fn after_show(app: &mut App) {
+pub fn after_show(app: &mut App) -> Vec<Command> {
     show_editor(app);
     restore_position(app);
+    editor_opened(app)
 }
 
 /// Moves a note to the trash. The editor closes first when it is that note (which saves it).
@@ -446,6 +472,7 @@ pub fn trash(app: &mut App, id: &str) -> Vec<Command> {
             commands.extend(back(app));
         }
     }
+    crate::vim_editor::forget(app, id);
     commands.push(Command::Store(StoreRequest::Trash { id: id.to_owned() }));
     commands
 }

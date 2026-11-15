@@ -15,13 +15,13 @@ expression: harness.snapshot()
                 Plain text with bold, italic, struck, inline code, highlight,  and a web link, plus an
                 alias and 日本語 to wrap the line.
 
-                - bullet one
+                • bullet one
                     - nested bullet that is long enough to wrap around the right edge of a narrow pane,
                       to show its hanging indent
                         - third level
                 1. numbered
-                ☐ open task
-                ☑ done task
+                - ☐ open task
+                - ☑ done task
 
                 ▎ a quote that says something worth quoting
 
@@ -40,10 +40,10 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 10, col 1                                            0 backlinks  live preview  92 words  Esc back  Alt-x :
+ VISUAL  ln 13, col 1                                               d delete  y copy  R refine  Ctrl-B bold  Esc normal
 
 --
-cursor: column 16, row 17
+cursor: column 16, row 20
 --
   0    1..8    #a88bfa on #1e1e1e
   0   10..16   #dadada on #1e1e1e bold
@@ -61,9 +61,7 @@ cursor: column 16, row 17
  10   85..93   #a88bfa on #1e1e1e underline
  10  100..103  #999999 on #1e1e1e underline
  11   16..21   #999999 on #1e1e1e underline
- 12   16..17   #dadada on #473f60
- 13   16..17   #999999 on #473f60
- 13   17..29   #dadada on #473f60
+ 13   16..17   #999999 on #1e1e1e
  14   16..20   #dadada on #473f60
  14   20..21   #999999 on #473f60
  14   21..104  #dadada on #473f60
@@ -72,10 +70,15 @@ cursor: column 16, row 17
  16   16..24   #dadada on #473f60
  16   24..25   #999999 on #473f60
  16   25..38   #dadada on #473f60
- 17   16..18   #999999 on #1e1e1e
- 18   16..17   #a88bfa on #1e1e1e
- 19   16..17   #a88bfa on #1e1e1e
- 19   17..27   #999999 on #1e1e1e strike
+ 17   16..18   #999999 on #473f60
+ 17   18..28   #dadada on #473f60
+ 18   16..18   #999999 on #473f60
+ 18   18..19   #a88bfa on #473f60
+ 18   19..30   #dadada on #473f60
+ 19   16..18   #999999 on #473f60
+ 19   18..19   #a88bfa on #473f60
+ 19   19..29   #999999 on #473f60 strike
+ 19   29..30   #dadada on #473f60
  21   16..59   #999999 on #1e1e1e
  23   16..104  #999999 on #1e1e1e
  25   16..99   #cccccc on #262626
