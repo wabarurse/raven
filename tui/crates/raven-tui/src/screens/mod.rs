@@ -5,7 +5,6 @@
 //! registry — a phase that adds a page or a field adds a file and lists it in [`SCREENS`].
 
 pub mod complete;
-pub mod find_bar;
 pub mod list;
 pub mod note;
 pub mod popup;
@@ -68,7 +67,6 @@ pub const SCREENS: &[ScreenSpec] = &[
     rows::HEADER,
     rows::STATUS,
     rows::COMMAND,
-    find_bar::SCREEN,
     popup::SCREEN,
     strip::PROMPT,
     crate::graph::screen::SCREEN,

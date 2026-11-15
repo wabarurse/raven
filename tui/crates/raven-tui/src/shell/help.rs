@@ -99,7 +99,6 @@ fn sections(page: ScreenId) -> Vec<(Context, &'static str)> {
             (Context::Editor, "editor (vim): insert and visual chords"),
             (Context::Title, "note title"),
             (Context::Completion, "link completion"),
-            (Context::Find, "find in note"),
             (Context::Refine, "refine bar"),
             (Context::Prompt, "export path"),
             (Context::Dialog, "attachment dialogs"),

@@ -487,7 +487,7 @@ fn an_empty_note_and_a_few_highlighted_words_are_refused_and_a_note_being_read_g
     // A note being read switches to live preview: the result is an edit.
     harness.vim("<Esc>");
     assert_eq!(harness.selected(), None);
-    harness.run_command("note.toggle_reading");
+    harness.run_command("note.mode_reading");
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
     openai.reply(REFINED);
     harness.vim("R");

@@ -411,13 +411,3 @@ pub fn lit_lines(app: &App, open: &screens::note::Open) -> Option<(usize, usize)
         None => (0, usize::MAX),
     })
 }
-
-/// The mark on the tab of a note with a refine: one while it works ("refining"), another once
-/// it is done ("refined") — the desktop tells the two apart by a twinkle.
-pub const TAB_BUSY: &str = "✦";
-pub const TAB_DONE: &str = "✧";
-
-pub fn tab_mark(app: &App, id: &str) -> Option<&'static str> {
-    let job = app.refine.manager.job(id)?;
-    Some(if is_refine_busy(Some(job)) { TAB_BUSY } else { TAB_DONE })
-}

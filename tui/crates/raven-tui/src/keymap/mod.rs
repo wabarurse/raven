@@ -22,7 +22,6 @@ mod graph;
 mod hnotes;
 mod links;
 mod list;
-mod preview;
 mod refine;
 
 use crossterm::event::KeyEvent;
@@ -40,8 +39,6 @@ pub enum Context {
     /// The editor page: the vim editor (V5). Its rows are what the page answers before the
     /// engine (`vim_editor`).
     Editor,
-    /// The find bar of the note pane.
-    Find,
     /// A popup over the page: ⌥Space search, the page's keys (`?`).
     Popup,
     /// The command row while `:` or `/` is being typed.
@@ -156,7 +153,6 @@ const TABLES: &[&[Binding]] = &[
     global::BINDINGS,
     list::BINDINGS,
     editor::BINDINGS,
-    preview::BINDINGS,
     refine::BINDINGS,
     graph::BINDINGS,
     links::BINDINGS,
@@ -232,11 +228,10 @@ mod tests {
     use super::*;
     use crate::commands;
 
-    const CONTEXTS: [Context; 14] = [
+    const CONTEXTS: [Context; 13] = [
         Context::Global,
         Context::List,
         Context::Editor,
-        Context::Find,
         Context::Popup,
         Context::CommandRow,
         Context::Refine,

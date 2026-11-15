@@ -1,6 +1,6 @@
 //! The note pane: one note on the editor core, in live preview, source or reading mode (W6,
 //! E1–E3). The core decides what each row holds (`raven_core::editor::layout`); this file turns
-//! faces into colours and paints rows and the find bar (E11).
+//! faces into colours and paints rows; search matches are tinted (vim `/`, `hlsearch`).
 //! The title is shown above the text; renaming and tabs come in later phases.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -13,7 +13,7 @@ use raven_core::Note;
 use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, TableMenu, ViewRow};
 use serde_json::Value;
 
-use super::{NOTE, ScreenSpec, find_bar, fit, strip};
+use super::{NOTE, ScreenSpec, fit, strip};
 use crate::app::App;
 use crate::event::{Command, StoreRequest};
 use crate::keymap::Context;
@@ -40,8 +40,6 @@ pub struct Open {
     pub dirty_at: Option<u64>,
     /// A save the store has not answered yet: its sequence number and the revision it carries.
     pub in_flight: Option<(u64, u64)>,
-    /// The find bar's text is selected as a whole: the next character typed replaces it.
-    pub find_selected: bool,
     /// The `[[` completion list while it is open (K2).
     pub completion: Option<super::complete::Popup>,
     /// The editor has been told how to ask for an embed's rows (`attach::after_update`).
@@ -63,7 +61,6 @@ impl Open {
             saved_revision: 0,
             dirty_at: None,
             in_flight: None,
-            find_selected: false,
             completion: None,
             embeds: false,
             table_menu: None,
@@ -121,22 +118,19 @@ pub fn modes_to_setting(modes: &std::collections::HashMap<String, Mode>) -> Valu
 /// What else the pane shows besides the title and the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Chrome {
-    /// The find bar (E11), on the pane's last row.
-    pub find: bool,
-    /// The refine bar or the export prompt (phase 10), on the last row above the find bar.
+    /// The refine bar or the export prompt (phase 10), on the pane's last row.
     pub strip: bool,
 }
 
 pub fn chrome(app: &App) -> Chrome {
     let Some(open) = &app.note else { return Chrome::default() };
-    Chrome { find: open.editor.find_query().is_some(), strip: strip::wanted(app, open) }
+    Chrome { strip: strip::wanted(app, open) }
 }
 
 /// Where the parts of the pane go.
 pub struct Areas {
     pub title: Rect,
     pub text: Rect,
-    pub find: Option<Rect>,
     pub strip: Option<Rect>,
 }
 
@@ -148,16 +142,9 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
     } else {
         1.min(area.width / 2)
     };
-    // The find bar takes the pane's last row, when there is room.
-    let find = (chrome.find && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
-    let below = u16::from(find.is_some());
-    let strip = (chrome.strip && area.height >= 4 + below).then(|| Rect {
-        y: area.bottom() - 1 - below,
-        height: 1,
-        ..area
-    });
+    let strip = (chrome.strip && area.height >= 4).then(|| Rect { y: area.bottom() - 1, height: 1, ..area });
     let top = 0;
-    let bottom = below + u16::from(strip.is_some());
+    let bottom = u16::from(strip.is_some());
     let area = Rect { y: area.y + top, height: area.height - top - bottom, ..area };
     let column = Rect { x: area.x + padding, width: area.width - 2 * padding, ..area };
     // A blank row above and below the title when there is room for them.
@@ -170,7 +157,6 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
             ..column
         },
         text: Rect { y: area.y + text_row, height: area.height - text_row, ..column },
-        find,
         strip,
     }
 }
@@ -345,7 +331,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let base = Style::new().fg(theme.text).bg(theme.bg);
     frame.render_widget(Block::new().style(base), area);
     let focused = app.focus == NOTE;
-    let Areas { title, text, find, strip: strip_row } = areas(area, chrome(app));
+    let Areas { title, text, strip: strip_row } = areas(area, chrome(app));
     // The lines a running refine is rewriting shimmer (E20).
     let (lit, now) = (app.note.as_ref().and_then(|open| refine::lit_lines(app, open)), app.now);
     let Some(open) = app.note.as_mut() else {
@@ -405,16 +391,13 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
     }
     super::title::render(app, frame, title);
-    if let Some(row) = find {
-        find_bar::render(app, frame, row);
-    }
     if let Some(row) = strip_row {
         strip::render(app, frame, row);
     }
 }
 
 fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
-    let Areas { title, text, find, strip: strip_row } = areas(area, chrome(app));
+    let Areas { title, text, strip: strip_row } = areas(area, chrome(app));
     let now = app.now;
     let pressed = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
     let on = |row: Option<Rect>| row.is_some_and(|row| row.y == event.row);
@@ -426,9 +409,6 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             super::complete::wheel(app, event.column, event.row, event.kind == MouseEventKind::ScrollDown)
     {
         return commands;
-    }
-    if pressed && on(find) {
-        return find_bar::click(app, event.column, find.unwrap_or_default());
     }
     if pressed && on(strip_row) {
         return strip::click(app, event.column, strip_row.unwrap_or_default());
