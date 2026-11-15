@@ -252,6 +252,18 @@ pub fn revert(app: &mut App, id: &str) -> Vec<Command> {
     commands
 }
 
+/// `u` took the refine back (v2 V5: the refine is one undo step, so `u` is its revert): the
+/// bar goes, as Revert closes it.
+pub fn after_undo(app: &mut App) -> Vec<Command> {
+    let Some(open) = app.note.as_ref() else { return Vec::new() };
+    let id = open.id.clone();
+    let Some(job) = app.refine.manager.job(&id) else { return Vec::new() };
+    let RefineState::Applied { before, range, .. } = &job.state else { return Vec::new() };
+    let end = range.from + before.chars().count();
+    let back = end <= open.editor.len_chars() && open.editor.text_of(range.from, end) == *before;
+    if back { dismiss(app, &id) } else { Vec::new() }
+}
+
 /// The open note's job is dismissed: a running refine is cancelled, a bar is closed.
 pub fn dismiss_open(app: &mut App) -> Vec<Command> {
     match app.note.as_ref().map(|open| open.id.clone()) {

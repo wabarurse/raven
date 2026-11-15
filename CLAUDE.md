@@ -403,6 +403,19 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `listIndentExtension.ts`, `listBulletStyle.ts`, `listHangingIndent.ts`, the fence helpers of
   `editorExtensions.ts` and CodeMirror's Enter / Backspace in markdown are held to CodeMirror by
   `tui/golden/editor.ts` (`golden/expected/editor.json`): change one of those and the port follows.
+- The editor page is vim (v2 V5): `raven-core/src/vim` (the engine, held to `/usr/bin/vim` by
+  `golden/vim.mjs`) edits the `Editor` through `vim::Buffer`, so vim's undo steps (one command,
+  one insert session, one `.`, a macro run, a paste, a refine, a sync pull) are the editor's one
+  history; `raven-tui/src/vim_editor.rs` feeds it the page's keys (Insert mode types through the
+  editor core so lists, pairs, tables and `[[` keep working, told to the engine as typed), syncs
+  the selection both ways, and carries out what it hands back (`R` refine, `K` peek, `Q`/`-` back,
+  `gd`/Enter, `gr`, `gx`, `Ctrl-O`/`Ctrl-I`/`Ctrl-^` across notes, `z` folds, `:` commands via
+  `commands::ex`). The rows in `keymap/editor.rs` are only what the page answers first (Insert /
+  Visual formatting chords, Ctrl-L, redo on Ctrl-Shift-Z). Undo survives leaving a note
+  (`shell::park`) and a relaunch: `~/.raven/undo/<note id>` (JSON, ≤ 1 000 steps / 2 MB, used only
+  when its text hash matches, written with autosave on the store thread, deleted with the note).
+  The cursor shape follows the mode (DECSCUSR; reset on exit). Tests type vim notation through
+  `Harness::vim("A text<Esc>")`.
 - Sync (`tui/crates/raven-net`: `sync.rs` is the port of `shared/notesEngine/src/sync/{push,pull,index}.ts`,
   `scheduler.rs` / `status.rs` of `scheduler.ts` / `statusStore.ts`; `raven-tui/src/sync_worker.rs`
   runs it off the UI thread). The terminal app is one more device with its own database and

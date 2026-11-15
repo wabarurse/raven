@@ -3,7 +3,6 @@
 //! on the pill for one now, and what another device wrote arriving in the list. The engine's
 //! own cases (`sync.test.ts`) are in `raven-net/tests/sync.rs`; these drive it through the app.
 
-use crossterm::event::{KeyCode, KeyModifiers};
 use raven_testkit::FakeApi;
 use serde_json::json;
 
@@ -133,7 +132,7 @@ fn text_edited_on_two_devices_is_kept_twice_and_the_copy_shows_in_the_list() {
     api.seed(theirs);
     // This device edits its copy of the old text before it hears about that.
     harness.open("plan");
-    harness.type_text("my edit ");
+    harness.vim("imy edit <Esc>");
     harness.advance(800 + 1500);
 
     // Neither text is lost: the server's wins the note, this device's is kept as a copy.
@@ -146,7 +145,7 @@ fn text_edited_on_two_devices_is_kept_twice_and_the_copy_shows_in_the_list() {
     assert_eq!(harness.stored(copy).as_deref(), Some("my edit draft"));
     // The open note shows the text that won; back on the list, the copy is listed.
     assert_eq!(harness.text(), "their rewrite");
-    harness.key(crossterm::event::KeyCode::Esc);
+    harness.vim("Q");
     assert!(harness.screen().contains("plan (conflict copy"));
     assert_eq!(api.note(&id).map(|note| note.content().to_owned()).as_deref(), Some("their rewrite"));
 
@@ -185,7 +184,7 @@ fn text_typed_into_a_note_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
     harness.connect(&Env::pinned(&api));
     let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
     harness.open("plan");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.vim("A");
 
     // Another device deletes the note; this one types into it 300 ms before the pull.
     let mut tombstone = remote(plan.id(), "plan", "milk", "2030-01-01T00:00:00.000Z");
@@ -205,7 +204,7 @@ fn text_typed_into_a_note_as_its_deletion_arrives_is_kept_as_a_conflict_copy() {
     // It is the note that is open now, with a sentence saying why, and typing carries on in it.
     assert_eq!(harness.text(), "milk and eggs");
     assert!(harness.screen().contains("deleted on another device"), "{}", harness.screen());
-    harness.type_text("!");
+    harness.vim("A!<Esc>");
     harness.advance(800);
     assert_eq!(harness.stored(&copy).as_deref(), Some("milk and eggs!"));
 
@@ -260,10 +259,9 @@ fn text_saved_on_leaving_the_editor_as_its_deletion_arrives_is_kept_as_a_conflic
     harness.connect(&Env::pinned(&api));
     let plan = api.notes().into_iter().find(|note| note.title() == "plan").expect("it was uploaded");
     harness.open("plan");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.type_text(" and eggs");
+    harness.vim("A and eggs<Esc>");
     harness.hold_saves();
-    harness.key(KeyCode::Esc);
+    harness.vim("Q");
     assert_eq!(harness.pages(), ["list"]);
     assert_eq!(harness.stored("plan").as_deref(), Some("milk"), "the save is on its way");
 

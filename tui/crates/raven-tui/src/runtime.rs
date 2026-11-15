@@ -319,6 +319,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         ),
     };
     let effective = settings_env.effective(settings_file.current());
+    let line_numbers = effective.line_numbers.clone();
     let setup = Setup {
         server: effective.server.clone(),
         default_server: effective.default_server.clone(),
@@ -438,6 +439,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         config.notice.clone().into_iter().chain(settings_notices).chain(state_error).collect();
     app.notice = crate::settings::notice(&notices);
     crate::refine::start(&mut app, refine_setup);
+    crate::vim_editor::set_line_numbers(&mut app, &line_numbers);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
     crate::attach::set_passthrough(&mut app, config.graphics.passthrough);
@@ -462,6 +464,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     pending.extend(app.start_sync(setup));
     let mut attached = true;
     let mut shown_title: Option<String> = None;
+    let mut shown_shape: Option<crate::vim_editor::CursorShape> = None;
     // Commands that carrying out a command produced (a reload after `:settings`).
     let mut pending_after: Vec<Command> = Vec::new();
     'run: loop {
@@ -492,6 +495,21 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                         let _ = out.write_all(osc52.copy(text).as_bytes()).and_then(|()| out.flush());
                     }
                 },
+                // `:suspend`: job control; the terminal is given back meanwhile.
+                Command::Suspend => {
+                    input_control.pause();
+                    let _ = terminal::suspended(config.enhanced_keys, || {
+                        let _ = signal_hook::low_level::raise(signal_hook::consts::SIGTSTP);
+                    });
+                    input_control.resume();
+                    let _ = screen.clear();
+                    app.request_draw();
+                }
+                Command::RefreshClipboard => {
+                    if config.clipboard == clipboard::Mode::System {
+                        let _ = clipboard_tx.send(clipboard::Request::Refresh);
+                    }
+                }
                 Command::ReadClipboard => match config.clipboard {
                     clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Read)),
                     // A terminal does not hand its clipboard back: the last copy of this run.
@@ -586,6 +604,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             }
             if app.loaded {
                 stats.first_listed_frame_ms.get_or_insert(since_launch);
+            }
+            // v2 §2: the cursor's shape follows the vim mode (DECSCUSR), written when it changes.
+            let shape = crate::vim_editor::cursor_shape(&app);
+            if shown_shape != Some(shape) {
+                let mut out = io::stdout();
+                let _ = out.write_all(shape.sequence().as_bytes()).and_then(|()| out.flush());
+                shown_shape = Some(shape);
             }
             // S10: the title follows the active tab; written only when it changes.
             let title = app.window_title();

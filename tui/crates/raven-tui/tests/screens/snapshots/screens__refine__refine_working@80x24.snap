@@ -24,7 +24,7 @@ expression: harness.snapshot()
 
  ✦ checking your api key…   cancel esc
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1      0 backlinks  live preview  8 words  Esc back  Alt-x :
+ NORMAL  ln 1, col 1    0 backlinks  live preview  8 words  R refine  gd follow
 
 --
 cursor: column 4, row 5

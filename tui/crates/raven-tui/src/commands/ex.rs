@@ -20,7 +20,7 @@ pub struct ExSpec {
     pub run: fn(&mut App, &str, bool) -> Vec<Command>,
 }
 
-const TABLES: &[&[ExSpec]] = &[CORE];
+const TABLES: &[&[ExSpec]] = &[CORE, EDITOR];
 
 pub fn all() -> impl Iterator<Item = &'static ExSpec> {
     TABLES.iter().flat_map(|table| table.iter())
@@ -90,6 +90,73 @@ pub fn run(app: &mut App, line: &str) -> Vec<Command> {
     }
 }
 
+/// Tab on a `:` line: the line completed, or `None` when nothing fits. After a command name
+/// and a blank: a note title (`:e`, `:rename`), an option (`:set`), a table operation
+/// (`:table`), a path (`:attach`, `:export`).
+pub fn complete_line(app: &App, typed: &str) -> Option<String> {
+    let Some((name, rest)) = typed.split_once(' ') else {
+        return complete(typed).map(str::to_owned);
+    };
+    let spec = find(name)?;
+    let rest = rest.trim_start();
+    let pick = |options: Vec<String>| -> Option<String> {
+        let lower = rest.to_lowercase();
+        options.into_iter().find(|option| option.to_lowercase().starts_with(&lower) && *option != rest)
+    };
+    let done = match spec.name {
+        "edit" => pick(app.notes.iter().map(|note| note.title.clone()).collect()),
+        "set" => pick(SET_OPTIONS.iter().map(|option| (*option).to_owned()).collect()),
+        "table" => pick(raven_core::editor::TABLE_MENU.iter().map(|label| (*label).to_owned()).collect()),
+        "attach" | "export" => complete_path(rest),
+        _ => None,
+    }?;
+    Some(format!("{name} {done}"))
+}
+
+/// The first entry of the directory typed so far that continues the path.
+fn complete_path(typed: &str) -> Option<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let expanded = match typed.strip_prefix("~/") {
+        Some(rest) => format!("{home}/{rest}"),
+        None => typed.to_owned(),
+    };
+    let (dir, stem) = match expanded.rfind('/') {
+        Some(at) => (&expanded[..=at], &expanded[at + 1..]),
+        None => ("./", expanded.as_str()),
+    };
+    let mut names: Vec<(String, bool)> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (name.starts_with(stem) && !name.starts_with('.')).then(|| (name, entry.path().is_dir()))
+        })
+        .collect();
+    names.sort();
+    let (name, is_dir) = names.into_iter().next()?;
+    let typed_dir = match typed.rfind('/') {
+        Some(at) => &typed[..=at],
+        None => "",
+    };
+    Some(format!("{typed_dir}{name}{}", if is_dir { "/" } else { "" }))
+}
+
+/// What `:set` takes (§1.3).
+pub const SET_OPTIONS: &[&str] = &[
+    "raw",
+    "noraw",
+    "number",
+    "nonumber",
+    "nu",
+    "nonu",
+    "relativenumber",
+    "norelativenumber",
+    "rnu",
+    "nornu",
+    "wrap",
+    "nowrap",
+];
+
 // --- the commands -------------------------------------------------------------------------------
 
 const CORE: &[ExSpec] = &[
@@ -113,12 +180,7 @@ const CORE: &[ExSpec] = &[
         title: "refine the note (or the selection)",
         run: |app, _, _| on_note(app, "note.refine"),
     },
-    ExSpec {
-        name: "export",
-        min: 3,
-        title: "export the note as pdf",
-        run: |app, _, _| on_note(app, "note.export_pdf"),
-    },
+    ExSpec { name: "export", min: 3, title: "export the note as pdf (`:export path` at once)", run: export },
     ExSpec { name: "share", min: 2, title: "make the note public", run: |app, _, _| share(app, true) },
     ExSpec { name: "unshare", min: 3, title: "make the note private", run: |app, _, _| share(app, false) },
     ExSpec {
@@ -154,9 +216,88 @@ const CORE: &[ExSpec] = &[
     },
 ];
 
+/// The editor page's commands (v2 §1.3, V5). The engine runs the editing ones itself (`:s`,
+/// `:d`, `:m`, `:t`, `:j`, `:>`, `:noh`, `:u`, `:red`, `:{n}`); these are the rest.
+const EDITOR: &[ExSpec] = &[
+    ExSpec { name: "edit", min: 1, title: "open or make a note by title (Tab completes)", run: edit },
+    ExSpec { name: "set", min: 2, title: "raw / noraw, nu / rnu (line numbers)", run: set },
+    ExSpec { name: "suspend", min: 3, title: "suspend raven (job control; fg comes back)", run: suspend },
+];
+
+/// `:e title`: the note of that title (or the closest), else a new one with it.
+fn edit(app: &mut App, args: &str, _: bool) -> Vec<Command> {
+    let wanted = args.trim();
+    if wanted.is_empty() {
+        toast::error(app, ":e takes a note title");
+        return Vec::new();
+    }
+    let lower = wanted.to_lowercase();
+    let found = app
+        .notes
+        .iter()
+        .find(|note| note.title.to_lowercase() == lower)
+        .or_else(|| app.notes.iter().find(|note| note.title.to_lowercase().starts_with(&lower)))
+        .or_else(|| app.notes.iter().find(|note| note.title.to_lowercase().contains(&lower)))
+        .map(|note| note.id.clone());
+    match found {
+        Some(id) => app.open_note(&id),
+        None => {
+            let mut commands = app.flush_draft();
+            commands.push(Command::Store(StoreRequest::CreateTitled { title: wanted.to_owned() }));
+            commands
+        }
+    }
+}
+
+/// `:set raw` / `noraw` (every line as source / live preview), `nu`, `rnu`, `nonu`, `nornu`.
+fn set(app: &mut App, args: &str, _: bool) -> Vec<Command> {
+    use raven_core::editor::Mode;
+    let mut commands = Vec::new();
+    for option in args.split_whitespace() {
+        match option {
+            "raw" => commands.extend(crate::screens::note::set_mode(app, Mode::Source)),
+            "noraw" => commands.extend(crate::screens::note::set_mode(app, Mode::Live)),
+            "nu" | "number" => app.vim.numbers = true,
+            "nonu" | "nonumber" => {
+                app.vim.numbers = false;
+                app.vim.relative = false;
+            }
+            "rnu" | "relativenumber" => {
+                app.vim.numbers = true;
+                app.vim.relative = true;
+            }
+            "nornu" | "norelativenumber" => app.vim.relative = false,
+            "wrap" => {}
+            "nowrap" => toast::error(app, "nowrap is not available: notes always wrap"),
+            other => toast::error(app, &format!("unknown option: {other}")),
+        }
+    }
+    if args.trim().is_empty() {
+        let mode = app.note.as_ref().map(|open| open.editor.mode());
+        let raw = if mode == Some(Mode::Source) { "raw" } else { "noraw" };
+        let nu = match (app.vim.numbers, app.vim.relative) {
+            (true, true) => "rnu",
+            (true, false) => "nu",
+            _ => "nonu",
+        };
+        toast::info(app, &format!("{raw} {nu} wrap"));
+    }
+    app.sync_viewport();
+    commands
+}
+
+fn suspend(_: &mut App, _: &str, _: bool) -> Vec<Command> {
+    vec![Command::Suspend]
+}
+
 /// `:q` — back a page; the list is the root, so there it quits (in `:trash`, back to notes).
-fn quit(app: &mut App, _: &str, _: bool) -> Vec<Command> {
+/// `:q!` in the editor first undoes what was changed since the note was opened (§1.3).
+fn quit(app: &mut App, _: &str, bang: bool) -> Vec<Command> {
+    if bang && *shell::top(app) == Page::Editor {
+        return crate::vim_editor::discard(app);
+    }
     match shell::top(app) {
+        Page::List if app.list.backlinks.is_some() => list::leave_backlinks(app),
         Page::List if app.list.mode == ListMode::Trash => {
             list::set_mode(app, ListMode::Notes);
             Vec::new()
@@ -220,6 +361,19 @@ fn trash(app: &mut App, _: &str, _: bool) -> Vec<Command> {
     }
 }
 
+/// `:export` opens the path prompt; `:export path` exports there straight away.
+fn export(app: &mut App, args: &str, _: bool) -> Vec<Command> {
+    let mut commands = on_note(app, "note.export_pdf");
+    if !args.is_empty()
+        && let Some(prompt) = &mut app.export.prompt
+    {
+        prompt.path = args.to_owned();
+        prompt.selected = false;
+        commands.extend(crate::export::confirm(app));
+    }
+    commands
+}
+
 /// `:share` / `:unshare`: the note's public link on or off (P1).
 fn share(app: &mut App, on: bool) -> Vec<Command> {
     let Some(id) = app.note.as_ref().map(|open| open.id.clone()) else {
@@ -244,10 +398,10 @@ fn table(app: &mut App, args: &str, _: bool) -> Vec<Command> {
         toast::error(app, "open a note first");
         return Vec::new();
     };
-    let menu = open.table_menu.take().or_else(|| {
-        let (x, y) = open.editor.view().cursor?;
-        open.editor.table_menu_at(x, y)
-    });
+    let menu = match open.table_menu.take() {
+        Some(menu) => Some(menu),
+        None => crate::screens::note::table_menu_at_cursor(app),
+    };
     let Some(menu) = menu else {
         toast::error(app, "the cursor is not in a table");
         return Vec::new();

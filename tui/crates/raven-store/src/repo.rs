@@ -74,6 +74,13 @@ impl Store {
         Self::with_connection(conn)
     }
 
+    /// Where the undo files of this database's notes live (`undo/` next to it); `None` for a
+    /// database in memory.
+    pub fn undo_dir(&self) -> Option<std::path::PathBuf> {
+        let path = self.conn.path().filter(|path| !path.is_empty())?;
+        Some(Path::new(path).parent()?.join("undo"))
+    }
+
     pub fn open_in_memory() -> Result<Self> {
         Self::with_connection(Connection::open_in_memory()?)
     }

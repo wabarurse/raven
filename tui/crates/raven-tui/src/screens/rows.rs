@@ -60,10 +60,13 @@ pub fn status_left(app: &App) -> String {
         return match popup {
             Popup::Spotlight(_) => "FIND".to_owned(),
             Popup::Help { .. } => "HELP".to_owned(),
+            Popup::Peek { title, .. } => format!("PEEK{GAP}{title}"),
         };
     }
-    let pending = app.shell.pending.shown();
+    let editor = crate::vim_editor::active(app);
+    let pending = if editor { crate::vim_editor::showcmd(app) } else { app.shell.pending.shown() };
     let mut out = match top(app) {
+        _ if editor => crate::vim_editor::label(crate::vim_editor::mode(app)).to_owned(),
         // The attachment viewer and the hnote pages (V6): VIEW, or VISUAL with lines selected.
         Page::Viewer | Page::Hnote(_) if app.mode() != crate::keymap::Mode::Visual => "VIEW".to_owned(),
         _ => app.mode().label().to_owned(),
@@ -74,6 +77,10 @@ pub fn status_left(app: &App) -> String {
             if count > 0 {
                 out.push_str(&format!("{GAP}{}/{count}", app.list.selected + 1));
             }
+            if let Some(backlinks) = &app.list.backlinks {
+                let title = if backlinks.title.is_empty() { "untitled" } else { backlinks.title.as_str() };
+                out.push_str(&format!("{GAP}→ {title}"));
+            }
             let filter = app.list.filter.trim();
             if !filter.is_empty() && app.shell.row.input.is_none() {
                 out.push_str(&format!("{GAP}/{filter}"));
@@ -82,7 +89,7 @@ pub fn status_left(app: &App) -> String {
         Page::Editor => {
             if let Some(open) = &app.note {
                 let rope = open.editor.rope();
-                let head = open.editor.selection().head.min(rope.len_chars());
+                let head = app.vim.engine.cursor_offset(&open.editor).min(rope.len_chars());
                 let line = rope.char_to_line(head);
                 let column = head - rope.line_to_char(line);
                 out.push_str(&format!("{GAP}ln {}, col {}", line + 1, column + 1));
@@ -112,7 +119,15 @@ pub fn hints(app: &App) -> Vec<String> {
     match &app.shell.popup {
         Some(Popup::Spotlight(_)) => return owned(&["Ctrl-N/P move", "⏎ open", "Esc close"]),
         Some(Popup::Help { .. }) => return owned(&["↑↓ scroll", "Esc close"]),
+        Some(Popup::Peek { .. }) => return owned(&["j/k scroll", "Esc close"]),
         None => {}
+    }
+    if let Some((kind, _)) = crate::vim_editor::cmdline(app) {
+        return if kind == ':' {
+            owned(&["Tab completes", "⏎ run", "Esc cancel"])
+        } else {
+            owned(&["⏎ find", "Esc cancel"])
+        };
     }
     match top(app) {
         Page::List => match app.list.mode {
@@ -123,9 +138,25 @@ pub fn hints(app: &App) -> Vec<String> {
             ListMode::Trash => owned(&["⏎ restore", "dd delete forever", "q back"]),
         },
         Page::Editor => {
-            let mut out = note_fields(app);
-            out.extend(owned(&["Esc back", "Alt-x :"]));
-            out
+            use raven_core::vim::ModeView;
+            match crate::vim_editor::mode(app) {
+                ModeView::Insert if crate::screens::complete::is_open(app) => {
+                    owned(&["[[ completion: ⏎ accept", "Ctrl-N/P"])
+                }
+                ModeView::Insert | ModeView::Replace => {
+                    let mut out = note_fields(app);
+                    out.extend(owned(&["Esc normal", "Ctrl-B bold", "Ctrl-K link"]));
+                    out
+                }
+                ModeView::Visual | ModeView::VisualLine | ModeView::VisualBlock => {
+                    owned(&["d delete", "y copy", "R refine", "Ctrl-B bold", "Esc normal"])
+                }
+                _ => {
+                    let mut out = note_fields(app);
+                    out.extend(owned(&["R refine", "gd follow", "⏎ open", "Q back", "? help"]));
+                    out
+                }
+            }
         }
         Page::Graph => crate::graph::screen::hints(app),
         Page::Hnote(_) => crate::hnotes::pane::hints(app),
@@ -190,6 +221,17 @@ fn render_command(app: &mut App, frame: &mut Frame, area: Rect) {
         return;
     }
     let width = usize::from(area.width) - 2;
+    // The editor's `:` / `/` line is the vim engine's (v2 V5).
+    if let Some((kind, typed)) = crate::vim_editor::cmdline(app) {
+        let mut text = format!("{kind}{typed}");
+        while text.width() > width.saturating_sub(1) && text.chars().count() > 1 {
+            text.remove(0);
+        }
+        frame.buffer_mut().set_string(area.x + 1, area.y, &text, base);
+        let x = (area.x + 1 + text.width() as u16).min(area.right() - 1);
+        frame.set_cursor_position((x, area.y));
+        return;
+    }
     if let Some(input) = &app.shell.row.input {
         let mut text = format!("{}{}", input.kind.prompt(), input.text);
         // The end of a long line stays in view.

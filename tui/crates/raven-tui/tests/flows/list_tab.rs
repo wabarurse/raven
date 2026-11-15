@@ -1,4 +1,5 @@
-//! `desktop/e2e/list-tab.spec.ts`: Tab nests a bullet, Shift-Tab un-nests it, focus stays in the editor.
+//! `desktop/e2e/list-tab.spec.ts`: Tab nests a bullet, Shift-Tab un-nests it, focus stays in the
+//! editor — in Insert mode (v2 V5).
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use raven_tui::screens::NOTE;
@@ -16,7 +17,8 @@ fn tab_nests_a_bullet_and_shift_tab_un_nests_it() {
     assert_eq!(harness.text(), "    plain");
     assert_eq!(harness.app.focus, NOTE);
 
-    harness.ctrl('a');
+    // The whole line goes (`<Esc>0D`), then Insert mode again.
+    harness.vim("<Esc>0DA");
     harness.type_text("- item");
     assert_eq!(harness.text(), "- item");
     harness.key(KeyCode::Tab);

@@ -1,9 +1,10 @@
-//! Live preview end to end (W6, W8, E1–E4, E10, E11): the modes and their switch, the
-//! formatting keys, code fences, and find — through the real `App`.
+//! Live preview end to end (W6, W8, E1–E4, E10; v2 §2): the cursor line shows its source in
+//! every vim mode, `:set raw`, the formatting chords, code fences, and vim's `/` — through the
+//! real `App`.
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use raven_core::editor::Mode;
-use raven_tui::screens::{FIND, NOTE, note};
+use raven_tui::screens::note;
 use serde_json::json;
 
 use crate::support::Harness;
@@ -41,73 +42,62 @@ fn a_note_opens_in_live_preview_and_the_caret_line_shows_its_source() {
             "end",
         ]
     );
-    // Walk down: each line shows its source while the caret is on it, and renders again after.
-    harness.key(KeyCode::Down);
-    harness.key(KeyCode::Down);
+    // Walk down: each line shows its source while the cursor is on it — in Normal mode too
+    // (v2 §2) — and renders again after.
+    harness.vim("jj");
     let rows = harness.editor_rows();
     assert_eq!(rows[0], "Plans");
     assert_eq!(rows[3], "Some **bold** text and a [link](https://x.y).");
-    harness.key(KeyCode::Down);
-    harness.key(KeyCode::Down);
+    harness.vim("jj");
     let rows = harness.editor_rows();
     assert_eq!(rows[3], "Some bold text and a link.");
     assert_eq!(rows[5], "- first");
-    // Typing on a revealed line edits the source; leaving it renders the result.
-    harness.key(KeyCode::End);
-    harness.type_text(" *item*");
-    harness.key(KeyCode::Up);
+    // Insert mode edits the source; leaving the line renders the result.
+    harness.vim("A *item*<Esc>");
+    assert_eq!(harness.editor_rows()[5], "- first *item*");
+    harness.vim("k");
     assert_eq!(harness.editor_rows()[5], "• first item");
     assert!(harness.text().contains("- first *item*\n"));
+    // Visual mode reveals every line the selection touches.
+    harness.vim("jVj");
+    let rows = harness.editor_rows();
+    assert_eq!((rows[5].as_str(), rows[6].as_str()), ("- first *item*", "    - second"));
+    assert_eq!(rows[7], "☐ todo");
 }
 
 #[test]
-fn reading_toggles_and_the_mode_is_kept_per_note() {
+fn set_raw_shows_the_source_and_the_choice_is_kept_per_note() {
     let mut harness = Harness::with_notes(120, 40, &[("plans", NOTE_TEXT), ("other", "plain")]);
     harness.open("plans");
-    harness.run_command("note.toggle_reading");
-    assert_eq!(mode(&harness), Mode::Reading);
-    assert!(harness.screen().contains("reading"));
-    assert_eq!(harness.editor_rows()[0], "Plans");
-    assert_eq!(harness.cursor(), None);
+    harness.ex("set raw");
+    assert_eq!(mode(&harness), Mode::Source);
+    assert!(harness.screen().contains("source mode"));
+    assert_eq!(harness.editor_rows().join("\n"), NOTE_TEXT);
     assert_eq!(
         harness.settings.last(),
         Some(&(
             "twozero.notes.modes",
-            json!({ harness.app.note.as_ref().expect("open").id.clone(): "read" })
+            json!({ harness.app.note.as_ref().expect("open").id.clone(): "source" })
         ))
     );
-    // Another note is still in live preview; coming back, this one is still being read.
+    // Another note is still in live preview; coming back, this one is still raw.
     harness.open("other");
     assert_eq!(mode(&harness), Mode::Live);
     harness.open("plans");
-    assert_eq!(mode(&harness), Mode::Reading);
-    // Ctrl-E again edits: back to live preview, and the default is not stored.
-    harness.run_command("note.toggle_reading");
+    assert_eq!(mode(&harness), Mode::Source);
+    // `:set noraw`: live preview again, and the default is not stored.
+    harness.ex("set noraw");
     assert_eq!(mode(&harness), Mode::Live);
     assert_eq!(harness.settings.last(), Some(&("twozero.notes.modes", json!({}))));
-
-    // The three-way switch: live → source → reading → live.
-    harness.alt('e');
-    assert_eq!(mode(&harness), Mode::Source);
-    assert!(harness.screen().contains("source mode"));
-    assert_eq!(harness.editor_rows().join("\n"), NOTE_TEXT);
-    harness.alt('e');
-    assert_eq!(mode(&harness), Mode::Reading);
-    // Ctrl-E from source goes to reading, from reading to live (never back to source).
-    harness.run_command("note.toggle_reading");
-    assert_eq!(mode(&harness), Mode::Live);
-    harness.alt('e');
-    harness.run_command("note.toggle_reading");
-    assert_eq!(mode(&harness), Mode::Reading);
-
-    // What the settings file holds is what the next launch starts from.
-    let stored = harness.settings.last().expect("a setting").1.clone();
-    let modes = note::modes_from_setting(Some(&stored));
+    // `:set` alone says what is set; a note kept "read" by v1 opens in live preview (reading
+    // is gone from the editor page, v2 §6).
+    harness.ex("set");
+    assert!(harness.flat().contains("noraw nonu wrap"), "{}", harness.flat());
+    let id = harness.app.note.as_ref().expect("open").id.clone();
+    let modes = note::modes_from_setting(Some(&json!({ id: "read" })));
     let mut harness = harness.relaunch();
     harness.app.modes = modes;
     harness.open("plans");
-    assert_eq!(mode(&harness), Mode::Reading);
-    harness.open("other");
     assert_eq!(mode(&harness), Mode::Live);
 }
 
@@ -116,7 +106,6 @@ fn the_formatting_keys_wrap_the_selection_and_unwrap_it_again() {
     let mut harness = Harness::new(120, 40);
     harness.new_note();
     harness.type_text("word");
-    harness.chord(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
     for (key, modifiers, wrapped) in [
         ('b', KeyModifiers::CONTROL, "**word**"),
         ('i', KeyModifiers::CONTROL, "*word*"),
@@ -128,15 +117,16 @@ fn the_formatting_keys_wrap_the_selection_and_unwrap_it_again() {
         ('h', KeyModifiers::ALT, "==word=="),
         ('7', KeyModifiers::CONTROL, "%%word%%"),
     ] {
+        // Visual mode over the word: the chord wraps it and Normal mode comes back.
+        harness.vim("<Esc>0ve");
         harness.chord(KeyCode::Char(key), modifiers);
         assert_eq!(harness.text(), wrapped, "{key}");
-        assert_eq!(harness.selected().as_deref(), Some("word"));
-        harness.chord(KeyCode::Char(key), modifiers);
-        assert_eq!(harness.text(), "word", "{key} again unwraps");
+        assert_eq!(harness.mode(), "NORMAL");
+        harness.vim("u");
+        assert_eq!(harness.text(), "word", "{key}: u unwraps");
     }
-    // Nothing selected: the placeholder goes in, selected, ready to be typed over.
-    harness.key(KeyCode::End);
-    harness.type_text(" ");
+    // Insert mode, nothing selected: the placeholder goes in, selected, ready to be typed over.
+    harness.vim("A ");
     harness.ctrl('b');
     assert_eq!(harness.text(), "word **text**");
     harness.type_text("more");
@@ -147,12 +137,13 @@ fn the_formatting_keys_wrap_the_selection_and_unwrap_it_again() {
     harness.advance(1000);
     assert_eq!(harness.stored("new note (1)").as_deref(), Some("word **more    **"));
 }
+
 #[test]
-fn a_typed_fence_is_closed_and_escape_leaves_the_block() {
+fn a_typed_fence_is_closed_and_the_code_is_highlighted_once_left() {
     let mut harness = Harness::new(120, 40);
     harness.new_note();
     harness.type_text("before\n```");
-    // The closing fence arrives with the third backtick; the caret stays behind the opening one.
+    // The closing fence arrives with the third backtick; the cursor stays behind the opening one.
     assert_eq!(harness.text(), "before\n```\n```");
     harness.type_text("rust\nlet x = 1;");
     assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```");
@@ -162,97 +153,49 @@ fn a_typed_fence_is_closed_and_escape_leaves_the_block() {
     assert_eq!(badge_y, fence_y);
     assert_eq!(badge_x, fence_x + 3);
     assert_eq!(harness.count("rust"), 2, "the info string and the badge");
-    // Escape leaves the block for a new line after it.
-    harness.key(KeyCode::Esc);
-    assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```\n");
-    harness.type_text("after");
+    // Esc is Normal mode; `Go` opens a line after the block.
+    harness.vim("<Esc>Goafter<Esc>");
     assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```\nafter");
     // Out of the block its fences hide; the code keeps its background and colours.
     assert_eq!(harness.editor_rows(), ["before", "", "let x = 1;", "", "after"]);
     let (x, y) = harness.cell_of("let x");
     assert_eq!(harness.style_at(x, y).bg, Some(harness.app.theme.panel));
     assert_ne!(harness.style_at(x, y).fg, harness.style_at(x + 4, y).fg, "`let` and `x` differ in colour");
-    // Ctrl-Enter does the same from inside, on a terminal that can send it.
-    harness.click(x, y);
-    harness.chord(KeyCode::Enter, KeyModifiers::CONTROL);
-    harness.type_text("!");
-    assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```\n!after");
-    // Outside a block Escape goes back to the list (the modeless editor's way out until V5),
-    // the text saved.
-    harness.key(KeyCode::Esc);
+    // `ZZ` goes back to the list, the text saved.
+    harness.vim("ZZ");
     assert_eq!(harness.pages(), ["list"]);
-    assert_eq!(harness.stored("new note (1)").as_deref(), Some("before\n```rust\nlet x = 1;\n```\n!after"));
+    assert_eq!(harness.stored("new note (1)").as_deref(), Some("before\n```rust\nlet x = 1;\n```\nafter"));
 }
 
 #[test]
-fn find_in_note_counts_walks_and_closes() {
+fn slash_searches_with_smart_case_and_n_walks_the_matches() {
     let text = "Alpha one\n\n**alpha** two\n\n- ALPHA three\nomega";
     let mut harness = Harness::with_notes(120, 40, &[("find", text)]);
     harness.open("find");
-    harness.ctrl('f');
-    assert_eq!(harness.app.focus, FIND);
-    assert!(harness.screen().contains("find in note…"));
-    // The bar is the pane's last row, above the status bar; its field has the cursor.
-    let (_, bar_y) = harness.cell_of("find:");
-    assert_eq!(bar_y, harness.app.layout().note.bottom() - 1);
-    assert_eq!(harness.cursor().map(|position| position.y), Some(bar_y));
-
-    harness.type_text("alpha");
-    assert!(harness.screen().contains("1/3"), "{}", harness.screen());
-    assert_eq!(harness.text(), text, "typing in the bar does not type in the note");
-    // Every match is tinted, on rendered lines too.
-    let find = harness.app.theme.find;
-    for needle in ["Alpha one", "alpha two", "ALPHA three"] {
-        let (x, y) = harness.cell_of(needle);
-        assert_eq!(harness.style_at(x, y).bg, Some(find), "{needle}");
-        assert_ne!(harness.style_at(x + 6, y).bg, Some(find), "{needle}");
-    }
-    // Enter: next; the match becomes the selection and its line shows its source.
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.selected().as_deref(), Some("Alpha"));
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.selected().as_deref(), Some("alpha"));
-    assert!(harness.screen().contains("2/3"));
-    assert!(harness.editor_rows().contains(&"**alpha** two".to_owned()));
-    harness.key(KeyCode::Enter);
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.selected().as_deref(), Some("Alpha"), "next wraps around");
-    // Shift-Enter (or ↑): previous, wrapping the other way.
-    harness.chord(KeyCode::Enter, KeyModifiers::SHIFT);
-    assert_eq!(harness.selected().as_deref(), Some("ALPHA"));
-    assert!(harness.screen().contains("3/3"));
-    harness.key(KeyCode::Up);
-    assert_eq!(harness.selected().as_deref(), Some("alpha"));
-    harness.key(KeyCode::Down);
-    assert_eq!(harness.selected().as_deref(), Some("ALPHA"));
-
-    // Backspace edits the query; no match says so.
-    harness.key(KeyCode::Backspace);
-    harness.type_text("x");
-    assert!(harness.screen().contains("no results"));
-    // The buttons at the right of the bar: ‹ › ✕.
-    harness.key(KeyCode::Backspace);
-    harness.type_text("a");
-    let bar = ratatui::layout::Rect { y: bar_y, height: 1, ..harness.app.layout().note };
-    let (prev_x, _) = harness.cell_in(bar, "‹");
-    let (next_x, _) = harness.cell_in(bar, "›");
-    harness.click(next_x, bar_y);
-    let after_next = harness.selected();
-    harness.click(prev_x, bar_y);
-    harness.click(next_x, bar_y);
-    assert_eq!(harness.selected(), after_next);
-    // Escape closes the bar and returns to the note with the match selected.
-    harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.focus, NOTE);
-    assert!(!harness.screen().contains("find:"));
-    assert_eq!(harness.selected().as_deref(), Some("Alpha"));
-    harness.type_text("omega");
-    assert!(harness.text().starts_with("omega one"));
-    // Reopened, the bar remembers nothing stale: the text area is back to full height in between.
-    harness.ctrl('f');
-    let (close_x, _) = harness.cell_of("✕");
-    harness.click(close_x, bar_y);
-    assert_eq!(harness.app.focus, NOTE);
+    harness.vim("/alpha");
+    assert_eq!(harness.mode(), "SEARCH");
+    assert!(harness.screen().lines().last().is_some_and(|line| line.starts_with(" /alpha")));
+    harness.vim("<CR>");
+    assert_eq!(harness.cursor_line(), 2, "the next match, case ignored");
+    assert!(harness.editor_rows().contains(&"**alpha** two".to_owned()), "its line shows its source");
+    harness.vim("n");
+    assert_eq!(harness.cursor_line(), 4);
+    harness.vim("n");
+    assert_eq!(harness.cursor_line(), 0, "n wraps around");
+    harness.vim("N");
+    assert_eq!(harness.cursor_line(), 4);
+    // A capital makes it exact (smartcase); `*` searches the word under the cursor.
+    harness.vim("gg/ALPHA<CR>");
+    assert_eq!(harness.cursor_line(), 4);
+    harness.vim("gg*");
+    assert_eq!(harness.cursor_line(), 2);
+    assert_eq!(harness.text(), text, "searching types nothing");
+    // Not found: vim's message.
+    harness.vim("/nowhere<CR>");
+    assert!(harness.flat().contains("E486"), "{}", harness.flat());
+    // An operator takes a search as its motion: `d/omega` deletes up to it.
+    harness.vim("ggd/omega<CR>");
+    assert_eq!(harness.text(), "omega");
 }
 
 #[test]
@@ -302,23 +245,15 @@ fn screens_for_a_person_to_look_at() {
         harness.key(KeyCode::Down);
     }
     keep(&mut harness, "live-preview-caret-on-task");
-    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
-    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
-    harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
+    harness.vim("Vjjj");
     keep(&mut harness, "live-preview-selection-reveals-lines");
     for _ in 0..7 {
         harness.key(KeyCode::Down);
     }
     keep(&mut harness, "live-preview-caret-in-code-block");
-    harness.run_command("note.toggle_reading");
-    keep(&mut harness, "reading");
-    harness.run_command("note.toggle_reading");
-    harness.alt('e');
+    harness.ex("set raw");
     keep(&mut harness, "source-mode");
-    harness.alt('e');
-    harness.alt('e');
-    harness.ctrl('f');
-    harness.type_text("tickets");
-    harness.key(KeyCode::Enter);
+    harness.ex("set noraw");
+    harness.vim("/tickets<CR>");
     keep(&mut harness, "find");
 }

@@ -62,11 +62,17 @@ fn a_signal_saves_and_then_leaves() {
     harness.new_note();
     harness.type_text("unsaved");
     let commands = harness.app.update(Event::Terminate, 5);
-    // The text is saved, then where the note was left (W10, phase 5), and leaving comes last.
+    // The text is saved (and its undo file, v2 V5), then where the note was left (W10, phase
+    // 5), and leaving comes last.
     assert!(
         matches!(
             commands.as_slice(),
-            [Command::Store(StoreRequest::Save { content, .. }), Command::SaveSetting { key, .. }, Command::Quit]
+            [
+                Command::Store(StoreRequest::Save { content, .. }),
+                Command::Store(StoreRequest::SaveUndo { .. }),
+                Command::SaveSetting { key, .. },
+                Command::Quit
+            ]
                 if &**content == "unsaved" && *key == "twozero.notes.positions"
         ),
         "{commands:?}"

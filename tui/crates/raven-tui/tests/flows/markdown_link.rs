@@ -43,23 +43,24 @@ fn a_text_url_link_renders_as_its_text_and_opens_the_url_when_clicked() {
 }
 
 #[test]
-fn alt_enter_opens_the_link_under_the_caret_and_source_mode_never_follows_a_click() {
+fn enter_or_gx_opens_the_link_under_the_cursor_and_source_mode_never_follows_a_click() {
     let mut harness =
         Harness::with_notes(120, 40, &[("links", "a [site](https://example.com/a) here\nnext")]);
     harness.open("links");
-    // The caret is on the first line, inside the link once it has moved there.
-    for _ in 0..4 {
-        harness.key(KeyCode::Right);
-    }
-    harness.chord(KeyCode::Enter, crossterm::event::KeyModifiers::ALT);
+    // The cursor on the link (Normal mode): Enter follows it, and so do `gx` and `gd`.
+    harness.vim("4l");
+    harness.key(KeyCode::Enter);
     assert_eq!(harness.opened, ["https://example.com/a"]);
-    assert_eq!(harness.text(), "a [site](https://example.com/a) here\nnext", "Alt-Enter types nothing");
+    harness.vim("gx");
+    harness.vim("gd");
+    assert_eq!(harness.opened.len(), 3);
+    assert_eq!(harness.text(), "a [site](https://example.com/a) here\nnext", "following types nothing");
 
-    // In source mode the text is plain text: a click places the caret.
-    harness.key(KeyCode::Down);
-    harness.alt('e');
+    // In source mode the text is plain text: a click places the cursor.
+    harness.vim("j");
+    harness.ex("set raw");
     let (x, y) = harness.find("site").expect("the link's text is on screen");
     harness.click(x + 1, y);
-    assert_eq!(harness.opened.len(), 1);
+    assert_eq!(harness.opened.len(), 3);
     assert_eq!(harness.caret(), 4);
 }

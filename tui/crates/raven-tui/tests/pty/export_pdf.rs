@@ -13,7 +13,7 @@ use raven_testkit::TempData;
 
 use crate::Keys as _;
 use crate::keys;
-use crate::refine::{ALT_P, Evidence, start_with_note};
+use crate::refine::{EXPORT, Evidence, start_with_note};
 
 fn lines(token: &str) -> (String, String) {
     (format!("hello1 {token}"), format!("hello2 {token}"))
@@ -26,9 +26,9 @@ fn without_a_desktop_app_export_saves_the_page_as_html() {
     let mut evidence = Evidence::new("export-html");
     let mut session = start_with_note(&data, &[], [&line1, &line2]);
 
-    session.send(ALT_P);
+    session.send(EXPORT);
     let screen = session.wait_for_text("export pdf to: ~/new note (1).pdf");
-    evidence.keep("prompt", "alt-p: the path prompt, where the desktop shows a save dialog", &screen);
+    evidence.keep("prompt", ":export: the path prompt, where the desktop shows a save dialog", &screen);
     session.send(keys::ENTER);
     let screen = session.wait_for_text("saved as html");
     evidence.keep("saved", "no desktop app to print with: the page is saved as html", &screen);
@@ -70,9 +70,9 @@ fn export_pdf_keeps_each_typed_line_on_its_own_line() {
     let mut evidence = Evidence::new("export-pdf");
     let mut session = start_with_note(&data, &[("RAVEN_DESKTOP_BIN", &desktop)], [&line1, &line2]);
 
-    session.send(ALT_P);
+    session.send(EXPORT);
     let screen = session.wait_for_text("export pdf to: ~/new note (1).pdf");
-    evidence.keep("prompt", "alt-p: the path prompt", &screen);
+    evidence.keep("prompt", ":export: the path prompt", &screen);
     session.send(keys::ENTER);
     // The desktop app starts a web view to print: give it the time its own harness does.
     let started = Instant::now();

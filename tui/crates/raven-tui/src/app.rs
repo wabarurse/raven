@@ -96,6 +96,43 @@ pub struct App {
     pub hnotes: crate::hnotes::State,
     /// The links of `/api/links` and the link picker (phase 9).
     pub links: crate::links::State,
+    /// The editor page's vim engine (v2 V5): registers, macros, marks, jumps.
+    pub vim: crate::vim_editor::State,
+}
+
+/// Text a sync pull changed underneath an open, clean note goes in as one undo step: the part
+/// that differs is replaced, so the cursor keeps its place around it (v2 §1.3).
+fn pulled(open: &mut Open, text: &str) {
+    use raven_core::vim::{Buffer, Edit, Group, Transaction};
+    let text = raven_core::editor::normalize_newlines(text);
+    let old: Vec<char> = open.editor.text().chars().collect();
+    let new: Vec<char> = text.chars().collect();
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix =
+        old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let insert: String = new[prefix..new.len() - suffix].iter().collect();
+    let head = open.editor.selection().head;
+    Buffer::apply(
+        &mut open.editor,
+        Transaction {
+            edits: vec![Edit::new(prefix, old.len() - suffix - prefix, insert)],
+            group: Group::New,
+            cursor: head,
+        },
+    );
+    let len = open.editor.len_chars();
+    let removed = old.len() - suffix - prefix;
+    let added = new.len() - suffix - prefix;
+    let head = if head <= prefix {
+        head
+    } else if head >= prefix + removed {
+        head - removed + added
+    } else {
+        prefix
+    };
+    open.editor.set_selection(raven_core::editor::Selection::caret(head.min(len)));
+    // The store has this text already.
+    open.saved_revision = open.editor.revision();
 }
 
 /// Where each screen goes for a terminal size (v2 §1): the page on top, the two rows.
@@ -162,6 +199,7 @@ impl App {
             attach: attach::State::default(),
             hnotes: crate::hnotes::State::default(),
             links: crate::links::State::default(),
+            vim: crate::vim_editor::State::default(),
         }
     }
 
@@ -221,10 +259,10 @@ impl App {
         }
     }
 
-    /// The vim mode the keyboard is in: normal everywhere but the (modeless, until V5) editor.
+    /// The vim mode the keyboard is in: the engine's on the editor page, Normal elsewhere.
     pub fn mode(&self) -> KeyMode {
-        if *shell::top(self) == Page::Editor && self.focus != LIST {
-            KeyMode::Insert
+        if *shell::top(self) == Page::Editor {
+            crate::vim_editor::key_mode(crate::vim_editor::mode(self))
         } else if shell::viewer_open(self)
             && self.attach.viewer.as_ref().is_some_and(|viewer| viewer.anchor.is_some())
         {
@@ -256,7 +294,7 @@ impl App {
     }
 
     /// The event being handled changed nothing on screen.
-    fn nothing_changed(&mut self) {
+    pub(crate) fn nothing_changed(&mut self) {
         self.needs_draw = self.drew_before;
     }
 
@@ -316,9 +354,8 @@ impl App {
                     // here is waiting to be saved: local edits are never overwritten.
                     let settled = open.dirty_at.is_none() && open.in_flight.is_none() && !open.is_unsaved();
                     if settled && open.editor.text() != note.content {
-                        let mode = open.editor.mode();
-                        *open = Open::new(note);
-                        open.editor.set_mode(mode);
+                        // One undo step, so `u` takes the pull back (v2 V5).
+                        pulled(open, &note.content);
                         replaced = true;
                     }
                 }
@@ -412,26 +449,36 @@ impl App {
 
     /// Puts a note the store has just made in the editor page. The caller has saved the one it
     /// replaces.
-    pub(crate) fn show(&mut self, mut open: Open) {
+    pub(crate) fn show(&mut self, mut open: Open) -> Vec<Command> {
         shell::before_show(self);
         open.editor.set_mode(self.modes.get(&open.id).copied().unwrap_or_default());
         self.note = Some(open);
         self.notice = None;
         self.set_focus(NOTE);
         self.sync_viewport();
-        shell::after_show(self);
+        shell::after_show(self)
     }
 
     /// Applies an edit or motion to the open note.
     pub fn edit(&mut self, action: Action) -> Vec<Command> {
         let now = self.now;
-        // The note pane's own keys come first (↑ on the first row goes to the title).
-        if let Some(commands) = screens::note::intercept(self, &action) {
-            return commands;
+        if self.note.is_none() {
+            return Vec::new();
         }
+        // An edit is an undo step of its own, or part of the insert session (v2 V5).
+        let group = action.edits().then(|| self.vim.engine.host_group());
         let Some(open) = self.note.as_mut() else { return Vec::new() };
         let typed = matches!(action, Action::Insert(_) | Action::Backspace);
+        if let Some(group) = group {
+            open.editor.begin_group(match group {
+                raven_core::vim::Group::New => raven_core::editor::Grouping::New,
+                raven_core::vim::Group::Join => raven_core::editor::Grouping::Join,
+            });
+        }
         let outcome = open.editor.apply(action, now);
+        if group.is_some() {
+            open.editor.end_group();
+        }
         if outcome.changed {
             open.dirty_at = Some(now);
         }
@@ -456,7 +503,14 @@ impl App {
         self.next_seq += 1;
         open.in_flight = Some((self.next_seq, open.editor.revision()));
         let content: Arc<str> = open.editor.text().into();
-        vec![Command::Store(StoreRequest::Save { id: open.id.clone(), content, seq: self.next_seq })]
+        let mut commands =
+            vec![Command::Store(StoreRequest::Save { id: open.id.clone(), content, seq: self.next_seq })];
+        // The undo file goes with the text (v2 V5, `~/.raven/undo/<id>`).
+        if let Some(bytes) = open.editor.history_file() {
+            commands
+                .push(Command::Store(StoreRequest::SaveUndo { id: open.id.clone(), bytes: bytes.into() }));
+        }
+        commands
     }
 
     /// The editor wraps to the pane it is drawn in; keep it told before keys are applied.
@@ -499,10 +553,18 @@ impl App {
                 Some(commands) => commands,
                 None => (screens::find(self.focus).text)(self, &text),
             },
-            Event::Clipboard(text) => match text {
-                Some(text) if self.focus == NOTE => (screens::find(NOTE).text)(self, &text),
-                _ => Vec::new(),
-            },
+            // The clipboard's text: Ctrl-V's answer, or what the unnamed register reads (v2 V5).
+            Event::Clipboard(text) => {
+                let wanted = std::mem::take(&mut self.vim.paste_wanted);
+                self.vim.clipboard_read(text.clone());
+                match text {
+                    Some(text) if wanted && self.focus == NOTE => (screens::find(NOTE).text)(self, &text),
+                    _ => {
+                        self.nothing_changed();
+                        Vec::new()
+                    }
+                }
+            }
             Event::Resize(width, height) => {
                 self.size = (width, height);
                 self.sync_viewport();
@@ -540,7 +602,12 @@ impl App {
             Event::Export(event) => export::on_event(self, event),
             Event::Files(event) => attach::on_event(self, event),
             Event::Remote(event) => crate::remote::on_event(self, event),
-            Event::FocusGained => crate::remote::focus_gained(self),
+            Event::FocusGained => {
+                // Text copied in another app is what `p` puts next.
+                let mut commands = crate::remote::focus_gained(self);
+                commands.push(Command::RefreshClipboard);
+                commands
+            }
             Event::Terminate => self.quit(),
         };
         refine::after_update(self, &mut commands);
@@ -553,6 +620,7 @@ impl App {
         screens::note::index_changed(self);
         attach::after_update(self, &mut commands);
         crate::remote::after_update(self, &mut commands);
+        crate::vim_editor::after_update(self, &mut commands);
         commands
     }
 
@@ -569,6 +637,10 @@ impl App {
         }
         // A key typed after a message clears it, as vim's command line does.
         self.shell.toasts.clear();
+        // The editor page is vim (v2 V5): its keys go to the engine.
+        if let Some(commands) = crate::vim_editor::on_key(self, key) {
+            return commands;
+        }
         let focused = screens::find(self.focus);
         // An open completion list takes its keys before the editor does (K2); then the refine
         // bar's keys, while the note with the keyboard has one.
@@ -701,8 +773,13 @@ impl App {
             }
             StoreEvent::Created(note) => {
                 self.select_when_listed = Some(note.id.clone());
-                self.show(Open::new(&note));
+                let commands = self.show(Open::new(&note));
+                // `A`: a new note is typed into at once (v2 §1.2).
+                if std::mem::take(&mut self.vim.insert_new) {
+                    crate::vim_editor::insert_if_empty(self);
+                }
                 self.sync.local_write(self.now);
+                return commands;
             }
             // The copy of a note left before its save landed: listed, not opened.
             StoreEvent::Kept(note) if self.shell.quiet_copies > 0 => {
@@ -712,7 +789,7 @@ impl App {
                 self.sync.local_write(self.now);
             }
             StoreEvent::Kept(note) => {
-                let commands = self.flush_draft();
+                let mut commands = self.flush_draft();
                 // The editor that held the text opens again as it was (caret, mode, undo), now
                 // on the copy, so typing carries on where it stopped.
                 let held = self.orphan.take().filter(|open| open.editor.text() == note.content);
@@ -724,7 +801,7 @@ impl App {
                 open.dirty_at = None;
                 open.in_flight = None;
                 self.select_when_listed = Some(note.id.clone());
-                self.show(open);
+                commands.extend(self.show(open));
                 if let Some(open) = &mut self.note {
                     open.editor.set_mode(mode);
                 }
@@ -738,6 +815,20 @@ impl App {
             }
             // The rename and the notes it rewrote go to the server like any other write.
             StoreEvent::Renamed => self.sync.local_write(self.now),
+            // The undo file of the note just opened (v2 V5): taken when it fits the text.
+            StoreEvent::Undo { id, bytes } => {
+                if let Some(open) = &mut self.note
+                    && open.id == id
+                    && !open.editor.has_history()
+                    && let Some(bytes) = bytes
+                    && let Some(history) =
+                        raven_core::editor::UndoHistory::from_file(&bytes, &open.editor.text())
+                    && open.editor.adopt_history(history)
+                {
+                    open.opened_depth = open.editor.history_depth().0;
+                }
+                self.nothing_changed();
+            }
             StoreEvent::Saved { id, seq } => {
                 if let Some(open) = &mut self.note
                     && open.id == id

@@ -90,7 +90,7 @@ pub fn bar(app: &App, open: &Open) -> Option<Bar> {
                 warning: check,
                 error: false,
                 usage: app.refine.usage(&open.id).map(raven_net::refine::Usage::line),
-                buttons: vec![("revert alt-u", Act::Revert), ("close esc", Act::Dismiss)],
+                buttons: vec![("u revert", Act::Revert), ("esc close", Act::Dismiss)],
             }
         }
         RefineState::Error { message } => Bar {
@@ -298,18 +298,18 @@ mod tests {
             warning: false,
             error: false,
             usage: None,
-            buttons: vec![("revert alt-u", Act::Revert), ("close esc", Act::Dismiss)],
+            buttons: vec![("u revert", Act::Revert), ("esc close", Act::Dismiss)],
         };
         // "✦ refined", two blanks, then the buttons a blank apart.
         let row = Rect::new(10, 5, 50, 1);
-        assert_eq!(layout(row, &bar), (18, vec![(Act::Revert, 22, 14), (Act::Dismiss, 37, 11)]));
+        assert_eq!(layout(row, &bar), (22, vec![(Act::Revert, 22, 10), (Act::Dismiss, 33, 11)]));
         // No room for both: the one that closes the bar stays.
         let narrow = Rect::new(10, 5, 30, 1);
         assert_eq!(layout(narrow, &bar), (13, vec![(Act::Dismiss, 22, 11)]));
         assert_eq!(layout(Rect::new(0, 0, 16, 1), &bar), (12, vec![]));
         // A sentence too long for the row anyway is cut, and the buttons stay.
         let long = Bar { text: "x".repeat(200), ..bar.clone() };
-        assert_eq!(layout(row, &long), (18, vec![(Act::Revert, 33, 14), (Act::Dismiss, 48, 11)]));
+        assert_eq!(layout(row, &long), (22, vec![(Act::Revert, 37, 10), (Act::Dismiss, 48, 11)]));
         // One that fits the row only without the buttons gets the row.
         let sentence = Bar { text: "x".repeat(40), ..bar };
         assert_eq!(layout(row, &sentence), (46, vec![]));

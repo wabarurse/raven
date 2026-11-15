@@ -15,6 +15,7 @@ pub mod settings;
 pub mod state;
 pub mod sync_state;
 pub mod token;
+pub mod undo;
 
 pub use blobs::BlobDir;
 pub use files::FileAsset;

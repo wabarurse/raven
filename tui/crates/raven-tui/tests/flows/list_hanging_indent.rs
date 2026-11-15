@@ -2,7 +2,7 @@
 //! at the same indentation; wrapped rows of a list item start under its text; the marker is
 //! drawn where its source is.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 
 use crate::support::Harness;
 
@@ -69,13 +69,11 @@ fn wrapped_rows_of_a_bullet_start_under_its_text_not_under_the_marker() {
         format!("1. ordered-x {LONG}"),
         format!("plain-x {LONG}"),
     ];
-    // Enter continues the list markup; select that prefix back to the line start (Shift-Home
-    // stops behind the indentation first) and type the raw line over it.
+    // Enter continues the list markup; `<Esc>0DA` clears what it wrote and the raw line is
+    // typed over it.
     for (index, line) in lines.iter().enumerate() {
         if index > 0 {
-            harness.key(KeyCode::Enter);
-            harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
-            harness.chord(KeyCode::Home, KeyModifiers::SHIFT);
+            harness.vim("<CR><Esc>0DA");
         }
         harness.type_text(line);
     }
@@ -126,7 +124,7 @@ fn list_markers_are_drawn_where_their_source_is() {
     let text = format!("- bullet-x {LONG}\n    - nested-x short\n1. ordered-x {LONG}\nplain-x");
     let mut harness = Harness::with_notes(100, 40, &[("markers", &text)]);
     harness.open("markers");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
+    harness.vim("G");
     let area = harness.text_area();
     // Each marker sits at its line's indentation from the edge of the text column — never left
     // of it — and its text one blank after it.

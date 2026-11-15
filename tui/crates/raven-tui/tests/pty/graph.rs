@@ -258,8 +258,8 @@ fn the_graph_works_in_a_real_terminal() {
     session.send(keys::ESC);
     session.wait_for("the filter cleared", |screen| !status(screen).contains("/tag:people"));
 
-    // 7. Enter on the focused node opens the note over the graph; back (Esc in the interim
-    //    editor) returns to the graph, `q` to the list (v2 §1: list → graph → note).
+    // 7. Enter on the focused node opens the note over the graph; back (`Q` in the editor)
+    //    returns to the graph, `q` to the list (v2 §1: list → graph → note).
     std::thread::sleep(Duration::from_millis(80));
     session.send(TAB);
     session.wait_for("the focus", |screen| status(screen).contains("◉ Hub"));
@@ -269,8 +269,7 @@ fn the_graph_works_in_a_real_terminal() {
     });
     assert!(screen.contains("[[Ada]]") || screen.contains("Ada"), "{screen}");
     evidence.keep("note", "Enter on the hub: its note, over the graph", &session);
-    std::thread::sleep(Duration::from_millis(80));
-    session.send(keys::ESC);
+    session.send(keys::BACK);
     session.wait_for("the graph again", |screen| header(screen).starts_with(" ‹ notes  graph"));
     evidence.keep("back", "back from the note: the graph, the hub still focused", &session);
     session.send("q");

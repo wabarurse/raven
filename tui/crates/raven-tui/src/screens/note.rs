@@ -10,7 +10,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, TableMenu, ViewRow};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, TableMenu, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip};
@@ -26,7 +26,6 @@ pub const NO_FILE: &str = "no file is open";
 /// The desktop's text column is 700 px wide with at least 32 px either side; in cells.
 const TEXT_COLUMNS: u16 = 88;
 const SIDE_PADDING: u16 = 4;
-const WHEEL_ROWS: i32 = 3;
 /// A second press on the same cell within this time is a double click, a third a triple.
 const MULTI_CLICK_MS: u64 = 400;
 
@@ -50,6 +49,8 @@ pub struct Open {
     /// The cell a right click was on (E14): `:table {action}` acts on it (the menu went with
     /// the page shell, v2 V3).
     pub table_menu: Option<TableMenu>,
+    /// Undo steps the history held when the note was opened: `:q!` / `ZQ` undo back to here.
+    pub opened_depth: usize,
     last_click: Option<(u64, u16, u16, u8)>,
 }
 
@@ -66,6 +67,7 @@ impl Open {
             completion: None,
             embeds: false,
             table_menu: None,
+            opened_depth: 0,
             last_click: None,
         }
     }
@@ -255,6 +257,15 @@ fn gutter_x(area: Rect, text: Rect) -> Option<u16> {
     (text.x >= area.x + 2).then(|| text.x - 2)
 }
 
+/// Where line numbers go: right-aligned in the margin, a cell clear of the fold gutter.
+fn number_gutter(area: Rect, text: Rect) -> Option<(u16, u16)> {
+    let room = text.x.saturating_sub(area.x).saturating_sub(3);
+    (room >= 2).then(|| {
+        let width = room.min(5);
+        (text.x - 3 - width, width)
+    })
+}
+
 /// Paints one row of the editor's view at `y`.
 fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &ViewRow, theme: &Theme) {
     let width = usize::from(text.width);
@@ -347,6 +358,10 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
         return;
     };
+    let numbers = (app.vim.numbers, app.vim.relative, {
+        let at = app.vim.engine.cursor_offset(&open.editor);
+        open.editor.rope().char_to_line(at.min(open.editor.len_chars()))
+    });
     if text.width >= 2 && text.height > 0 {
         open.editor.set_viewport(text.width, text.height);
         let view = open.editor.view();
@@ -359,6 +374,25 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 // E12: the fold gutter, left of the text (`foldGutter`'s `›` and `⌄`).
                 let mark = if folded { "▸" } else { "▾" };
                 buffer.set_stringn(x, text.y + y as u16, mark, 1, Style::new().fg(theme.muted).bg(theme.bg));
+            }
+            if numbers.0
+                && row.row == 0
+                && !row.is_virtual()
+                && let Some((x, width)) = number_gutter(area, text)
+            {
+                // `:set nu` / `rnu` (v2 V5): in the margin left of the text.
+                let shown = if numbers.1 && row.line != numbers.2 {
+                    row.line.abs_diff(numbers.2)
+                } else {
+                    row.line + 1
+                };
+                let label = format!("{shown:>width$}", width = usize::from(width));
+                let style = if row.line == numbers.2 {
+                    Style::new().fg(theme.text)
+                } else {
+                    Style::new().fg(theme.muted)
+                };
+                buffer.set_stringn(x, text.y + y as u16, &label, usize::from(width), style.bg(theme.bg));
             }
             if lit.is_some_and(|(first, last)| (first..=last).contains(&row.line)) {
                 strip::shimmer(buffer, text, text.y + y as u16, row, now, &theme);
@@ -428,53 +462,75 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             return Vec::new();
         }
     }
-    let action = match event.kind {
+    match event.kind {
         MouseEventKind::Down(MouseButton::Left) => {
+            // v2 V5: the cursor goes there; a double press selects a word, a triple the line,
+            // both in Visual mode; a link on a rendered line is followed, `☐` ticked.
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;
             let count = open.click_count(now, x, y);
             let extend = event.modifiers.contains(KeyModifiers::SHIFT);
             app.set_focus(NOTE);
-            Action::Click { x, y, count, extend }
+            let before = app.note.as_ref().map(|open| open.id.clone());
+            let commands = app.edit(Action::Click { x, y, count, extend });
+            // A followed link has put another note in the editor: its cursor is set already.
+            if app.note.as_ref().map(|open| open.id.clone()) == before {
+                crate::vim_editor::press(app, if extend { 2 } else { count });
+            }
+            commands
         }
         MouseEventKind::Down(MouseButton::Right) => {
-            // E14: the cell's operations (rows, columns, alignment) as `:table {action}`.
+            // E14: the cell's operations (rows, columns, alignment) as `:table {action}`; the
+            // cursor goes into the cell.
             let y = y.clamp(0, i32::from(text.height) - 1) as u16;
             let Some(menu) = open.editor.table_menu_at(x, y) else { return Vec::new() };
             open.table_menu = Some(menu);
             app.set_focus(NOTE);
-            return crate::shell::row::open_with(app, crate::shell::row::Kind::Command, "table ");
+            crate::vim_editor::press(app, 1);
+            crate::shell::row::open_with(app, crate::shell::row::Kind::Command, "table ")
         }
-        MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x, y },
-        MouseEventKind::ScrollDown => Action::Scroll(WHEEL_ROWS),
-        MouseEventKind::ScrollUp => Action::Scroll(-WHEEL_ROWS),
-        _ => return Vec::new(),
-    };
-    app.edit(action)
+        MouseEventKind::Drag(MouseButton::Left) => {
+            let commands = app.edit(Action::Drag { x, y });
+            crate::vim_editor::drag(app);
+            commands
+        }
+        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+            crate::vim_editor::wheel(app, event.kind == MouseEventKind::ScrollDown);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Enter on a line holding an embed or an attachment link: the attachment opens (V6's
+/// `attach::enter_line`: the viewer, or Quick Look per D7). `None` when the line holds none, so
+/// the editor follows a note link or moves on.
+pub fn enter_attachment(app: &mut App, line: &str) -> Option<Vec<Command>> {
+    crate::attach::enter_line(app, line)
 }
 
 /// Runs an entry of a cell's menu (E14) on the open note.
 pub fn table_menu(app: &mut App, menu: &TableMenu, item: usize) -> Vec<Command> {
     let now = app.now;
-    if let Some(open) = app.note.as_mut()
-        && open.editor.table_menu_run(menu, item, now)
-    {
-        open.dirty_at = Some(now);
+    if let Some(open) = app.note.as_mut() {
+        // The operations work on the grid's cells (v2 V5 shows the table as source while the
+        // cursor is in it).
+        open.editor.set_cell_editing(true);
+        if open.editor.table_menu_run(menu, item, now) {
+            open.dirty_at = Some(now);
+        }
+        open.editor.set_cell_editing(false);
     }
     Vec::new()
 }
 
-/// What the note pane does with an edit before the editor sees it; `None` hands it on.
-pub fn intercept(app: &mut App, action: &Action) -> Option<Vec<Command>> {
+/// The operations of the table cell the cursor is in (E14), `None` outside a table.
+pub fn table_menu_at_cursor(app: &mut App) -> Option<TableMenu> {
     let open = app.note.as_mut()?;
-    match action {
-        // E13: the title is the row above the first line; ↑ from there edits it.
-        Action::Move(Motion::Up, false)
-            if open.editor.mode() != Mode::Reading && open.editor.caret_on_first_row() =>
-        {
-            Some(super::title::rename(app))
-        }
-        _ => None,
-    }
+    open.editor.set_cursor_at(None);
+    open.editor.set_cell_editing(true);
+    let menu = open.editor.view().cursor.and_then(|(x, y)| open.editor.table_menu_at(x, y));
+    open.editor.set_cell_editing(false);
+    menu
 }
 
 /// Called by `App` after every event: an editor resolves its links against the current
@@ -549,14 +605,13 @@ pub fn follow_at_caret(app: &mut App) -> Vec<Command> {
     }
 }
 
-/// Typed text is one character; anything longer came from a paste.
+/// A paste (keys go to the vim engine, `vim_editor::on_key`): in Insert mode it is typed text,
+/// in Normal mode it goes in after the cursor.
 fn text(app: &mut App, text: &str) -> Vec<Command> {
-    let mut chars = text.chars();
-    match (chars.next(), chars.next()) {
-        (None, _) => Vec::new(),
-        (Some(c), None) => app.edit(Action::Insert(c)),
-        _ => app.edit(Action::Paste(text.to_owned())),
+    if text.is_empty() {
+        return Vec::new();
     }
+    crate::vim_editor::paste(app, text)
 }
 
 /// Sets the open note's mode and keeps it for the note (`changeMode` in `NoteScreen.svelte`).

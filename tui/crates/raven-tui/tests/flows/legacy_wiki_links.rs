@@ -59,8 +59,7 @@ fn the_text_is_kept_and_the_list_is_dark(mut harness: Harness, api: &FakeApi) {
     assert_eq!(contents(&harness), expected());
 
     harness.open("Alpha");
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.key(KeyCode::Enter);
+    harness.vim("Go");
     harness.type_text("[[");
     let open = harness.app.note.as_ref().expect("a note is open");
     let mut labels = open.completion.as_ref().expect("the list is open").labels();

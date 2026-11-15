@@ -15,8 +15,8 @@ expression: harness.snapshot()
                 Plain text with bold, italic, struck, inline code, highlight,  and a web link, plus an
                 alias and 日本語 to wrap the line.
 
-                • bullet one
-                    - nested bullet that is long enough to wrap around the right edge of a narrow pane,
+                - bullet one
+                    ◦ nested bullet that is long enough to wrap around the right edge of a narrow pane,
                       to show its hanging indent
                         • third level
                 1. numbered
@@ -38,12 +38,12 @@ expression: harness.snapshot()
 
 
 
- find: bullet                                                                                             2/2   ‹  ›  ✕
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 8, col 20                                            0 backlinks  live preview  92 words  Esc back  Alt-x :
 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ SEARCH  ln 7, col 3                                                                                 ⏎ find  Esc cancel
+ /item
 --
-cursor: column 13, row 36
+cursor: column 6, row 39
 --
   0    1..8    #a88bfa on #1e1e1e
   0   10..16   #dadada on #1e1e1e bold
@@ -62,9 +62,7 @@ cursor: column 13, row 36
  10  100..103  #999999 on #1e1e1e underline
  11   16..21   #999999 on #1e1e1e underline
  13   16..17   #999999 on #1e1e1e
- 13   18..24   #dadada on #3b4c6d
  14   20..21   #999999 on #1e1e1e
- 14   29..35   #dadada on #473f60
  15   16..22   #999999 on #1e1e1e
  16   24..25   #999999 on #1e1e1e
  17   16..18   #999999 on #1e1e1e
@@ -89,10 +87,7 @@ cursor: column 13, row 36
  28   16..17   #dcdfe4 on #262626
  28   17..104  #cccccc on #262626
  29   16..104  #cccccc on #262626
- 36    0..7    #999999 on #262626
- 36    7..106  #dadada on #262626
- 36  106..120  #999999 on #262626
  37    0..120  #303030 on #1e1e1e
  38    0..1    #999999 on #1e1e1e
- 38    1..21   #dadada on #1e1e1e bold
- 38   21..120  #999999 on #1e1e1e
+ 38    1..20   #dadada on #1e1e1e bold
+ 38   20..120  #999999 on #1e1e1e

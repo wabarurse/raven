@@ -24,7 +24,7 @@ expression: harness.snapshot()
     ▄▀▀▀▀  ▄
 
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 7, col 6     0 backlinks  live preview  10 words  Esc back  Alt-x :
+ NORMAL  ln 7, col 5              0 backlinks  live preview  10 words  R refine
 
 --
 cursor: column 12, row 7

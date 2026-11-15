@@ -1,5 +1,5 @@
-//! Note embeds (K8), the transclusion steps of `desktop/e2e/notes-core.spec.ts`: reading view
-//! shows the embedded section, source mode shows `![[…]]`, and after the target is renamed the
+//! Note embeds (K8), the transclusion steps of `desktop/e2e/notes-core.spec.ts`: live preview
+//! shows the embedded section when the cursor is elsewhere, `:set raw` shows `![[…]]`, and after the target is renamed the
 //! embed shows the new title. Beyond the spec: the title opens the note, the caret's line keeps
 //! its source, and an embed beside a picture or a table keeps both drawn.
 
@@ -15,22 +15,18 @@ fn open_title(harness: &Harness) -> String {
 }
 
 #[test]
-fn reading_view_shows_the_embedded_section_and_source_mode_its_text() {
+fn live_preview_shows_the_embedded_section_and_raw_its_text() {
     let mut harness = Harness::with_notes(120, 40, &[("TZ Reference", REFERENCE), ("TZ Target", TARGET)]);
     harness.open("TZ Reference");
-    harness.run_command("note.toggle_reading");
     let screen = harness.screen();
-    assert!(screen.contains("reading"), "{screen}");
     assert!(screen.contains("│ TZ Target"), "the block's title:\n{screen}");
     assert!(screen.contains("│ Target content."), "{screen}");
     assert!(!screen.contains("![[TZ Target#Destination]]"), "{screen}");
     // The table above it is still a grid.
     assert!(screen.contains("│ Mobile"), "{screen}");
 
-    // Source mode (reading → live → source): the embed is its text again.
-    harness.app.set_focus(raven_tui::screens::NOTE);
-    harness.alt('e');
-    harness.alt('e');
+    // `:set raw`: the embed is its text again.
+    harness.ex("set raw");
     let screen = harness.screen();
     assert!(screen.contains("source"), "{screen}");
     assert!(screen.contains("![[TZ Target#Destination]]"), "{screen}");
@@ -41,12 +37,11 @@ fn reading_view_shows_the_embedded_section_and_source_mode_its_text() {
 fn the_title_opens_the_note_and_a_rename_shows_in_the_embed() {
     let mut harness = Harness::with_notes(120, 40, &[("TZ Reference", REFERENCE), ("TZ Target", TARGET)]);
     harness.open("TZ Reference");
-    harness.run_command("note.toggle_reading");
     let (x, y) = harness.cell_of("│ TZ Target");
     harness.click(x + 3, y);
     assert_eq!(open_title(&harness), "TZ Target");
 
-    harness.alt('n');
+    harness.ex("rename");
     for _ in 0.."TZ Target".len() {
         harness.key(KeyCode::Backspace);
     }

@@ -1,9 +1,9 @@
 //! Keys of the page shell (v2 V3): ⌥Space search on every page, the popups over a page, the
-//! command row while `:` or `/` is typed, and the editor page's way out until V5 makes it modal.
+//! command row while `:` or `/` is typed (the editor page's `:` is the vim engine's, V5).
 
 use crossterm::event::KeyCode::{Backspace, Down, Enter, Esc, PageDown, PageUp, Tab, Up};
 
-use super::Context::{CommandRow, Editor, Global, Popup};
+use super::Context::{CommandRow, Global, Popup};
 use super::Target::Command;
 use super::{Binding, Chord};
 
@@ -16,10 +16,6 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Global, Chord::char(' ').alt(), Command("search.open")).desktop("⌥Space"),
     // … and U+00A0, what Apple Terminal sends with "Use Option as Meta key" off.
     Binding::new(Global, Chord::char('\u{a0}'), Command("search.open")),
-    // The editor is modeless until V5: Esc (outside a code block) goes back to the list, Alt-X
-    // opens the command row there.
-    Binding::new(Editor, key(Esc), Command("editor.escape")).desktop("Esc"),
-    Binding::new(Editor, Chord::char('x').alt(), Command("row.command")),
     // Popups: the search (S4) and the page's keys.
     Binding::new(Popup, key(Up), Command("popup.up")),
     Binding::new(Popup, key(Down), Command("popup.down")),

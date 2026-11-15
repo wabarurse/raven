@@ -117,6 +117,8 @@ fn an_idle_app_uses_no_cpu() {
     let mut session = Session::spawn(BIN, &[], &data, 200, 60, &[]);
     session.wait_for("the list", |screen| screen.contains("1000 notes"));
     session.send("\r");
+    session.send("i");
+    session.wait_for_text("INSERT");
     session.send("typing a few words");
     session.wait_for_text("typing a few words");
     // The autosave runs 800 ms after the last key; then nothing is left to do.

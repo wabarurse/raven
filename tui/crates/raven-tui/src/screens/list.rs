@@ -97,6 +97,16 @@ pub struct State {
     pub trashed: Vec<String>,
     /// The last press on a row, for a double click.
     last_click: Option<(u64, usize)>,
+    /// `gr` in the editor (v2 V5): only the notes linking to this note (its id and title, and
+    /// theirs); `q` / `Esc` go back to it.
+    pub backlinks: Option<Backlinks>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Backlinks {
+    pub id: String,
+    pub title: String,
+    pub sources: std::collections::HashSet<String>,
 }
 
 impl State {
@@ -223,6 +233,10 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
     let hits = search_hits(app);
     let mut items: Vec<_> = items
         .into_iter()
+        .filter(|(_, id, _, _)| match (&app.list.backlinks, app.list.mode) {
+            (Some(backlinks), ListMode::Notes) => backlinks.sources.contains(id),
+            _ => true,
+        })
         .filter(|(_, id, _, title)| match (&hits, filter.is_empty()) {
             (_, true) => true,
             (Some(hits), false) => hits.contains(id),
@@ -278,6 +292,7 @@ pub fn set_mode(app: &mut App, mode: ListMode) {
         app.list.remembered.insert(app.list.mode, id);
     }
     app.list.mode = mode;
+    app.list.backlinks = None;
     app.list.filter.clear();
     app.list.hold = false;
     app.list.held = None;
@@ -366,7 +381,12 @@ pub fn activate(app: &mut App) -> Vec<Command> {
     let row = app.list.selected;
     match app.list.mode {
         ListMode::Notes => match note_at(app, row).map(|note| note.id.clone()) {
-            Some(id) => app.open_note(&id),
+            Some(id) => {
+                app.list.backlinks = None;
+                let commands = app.open_note(&id);
+                rebuild(app, Some(&id), false);
+                commands
+            }
             None => Vec::new(),
         },
         ListMode::Hnotes => {
@@ -387,6 +407,42 @@ pub fn activate(app: &mut App) -> Vec<Command> {
             None => Vec::new(),
         },
     }
+}
+
+/// `gr` in the editor (v2 §1.3): the list, showing only the notes that link to note `id`;
+/// `q` or `Esc` there opens the note again.
+pub fn show_backlinks(app: &mut App, id: &str) -> Vec<Command> {
+    let sources: std::collections::HashSet<String> = app
+        .index
+        .references()
+        .filter(|found| found.target.is_some_and(|target| target.id == id) && found.source.id != id)
+        .map(|found| found.source.id.clone())
+        .collect();
+    if sources.is_empty() {
+        toast::info(app, "no notes link here");
+        return Vec::new();
+    }
+    let title =
+        app.notes.iter().find(|note| note.id == id).map(|note| note.title.clone()).unwrap_or_default();
+    let mut commands = Vec::new();
+    while *crate::shell::top(app) != crate::shell::Page::List {
+        commands.extend(crate::shell::back(app));
+    }
+    set_mode(app, ListMode::Notes);
+    let count = sources.len();
+    app.list.backlinks = Some(Backlinks { id: id.to_owned(), title: title.clone(), sources });
+    app.list.filter.clear();
+    rebuild(app, None, true);
+    app.list.select(0);
+    toast::info(app, &format!("{count} linking to {} · q back", shown_title(&title)));
+    commands
+}
+
+/// Out of the backlinks list: the note they link to opens again.
+pub fn leave_backlinks(app: &mut App) -> Vec<Command> {
+    let Some(backlinks) = app.list.backlinks.take() else { return Vec::new() };
+    rebuild(app, Some(&backlinks.id), true);
+    app.open_note(&backlinks.id)
 }
 
 /// `u` on the list can bring this note back.
@@ -428,6 +484,7 @@ pub fn confirmed(app: &mut App, confirm: Confirm) -> Vec<Command> {
             toast::success(app, &format!("deleted {title} forever"));
             vec![Command::Store(StoreRequest::DeleteForever { id })]
         }
+        Confirm::Discard { .. } => crate::vim_editor::discard(app),
     }
 }
 
@@ -464,6 +521,9 @@ pub fn copy_link(app: &mut App) -> Vec<Command> {
 
 /// `q` / `ZZ`: quit; in the trash, back to the notes.
 pub fn quit(app: &mut App) -> Vec<Command> {
+    if app.list.backlinks.is_some() {
+        return leave_backlinks(app);
+    }
     if app.list.mode == ListMode::Trash {
         set_mode(app, ListMode::Notes);
         return Vec::new();

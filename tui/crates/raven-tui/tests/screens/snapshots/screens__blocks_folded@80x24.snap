@@ -9,12 +9,10 @@ expression: harness.snapshot()
 
     see Plan, Nowhere and the docs
 
-    ┌───────────────┬───────┐
-    │ item          │ count │
-    ├───────────────┼───────┤
-    │ socks         │     2 │
-    │ a longer item │    10 │
-    └───────────────┴───────┘
+    | item | count |
+    | --- | ---: |
+    | socks | 2 |
+    | a longer item | 10 |
 
     │ Plan
     │ plan text with a link back
@@ -23,11 +21,13 @@ expression: harness.snapshot()
     │ • two
 
   ▸ Packing …
+
+    Later
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 7, col 5     1 backlinks  live preview  43 words  Esc back  Alt-x :
+ NORMAL  ln 7, col 5              1 backlinks  live preview  43 words  R refine
 
 --
-cursor: column 8, row 10
+cursor: column 8, row 9
 --
   0    1..8    #a88bfa on #1e1e1e
   0   10..14   #dadada on #1e1e1e bold
@@ -36,32 +36,19 @@ cursor: column 8, row 10
   5    8..12   #a88bfa on #1e1e1e underline
   5   14..21   #999999 on #1e1e1e underline
   5   26..34   #a88bfa on #1e1e1e underline
-  7    4..29   #303030 on #1e1e1e
-  8    4..6    #303030 on #1e1e1e
-  8    6..10   #dadada on #1e1e1e bold
-  8   10..22   #303030 on #1e1e1e
-  8   22..27   #dadada on #1e1e1e bold
-  8   27..29   #303030 on #1e1e1e
-  9    4..29   #303030 on #1e1e1e
- 10    4..6    #303030 on #1e1e1e
- 10   11..26   #303030 on #1e1e1e
- 10   27..29   #303030 on #1e1e1e
- 11    4..6    #303030 on #1e1e1e
- 11   19..25   #303030 on #1e1e1e
- 11   27..29   #303030 on #1e1e1e
- 12    4..29   #303030 on #1e1e1e
+ 12    4..5    #a88bfa on #1e1e1e bold
+ 12    6..10   #a88bfa on #1e1e1e bold
+ 13    4..5    #a88bfa on #1e1e1e bold
+ 13   23..32   #a88bfa on #1e1e1e underline
  14    4..5    #a88bfa on #1e1e1e bold
- 14    6..10   #a88bfa on #1e1e1e bold
  15    4..5    #a88bfa on #1e1e1e bold
- 15   23..32   #a88bfa on #1e1e1e underline
+ 15    6..7    #999999 on #1e1e1e
  16    4..5    #a88bfa on #1e1e1e bold
- 17    4..5    #a88bfa on #1e1e1e bold
- 17    6..7    #999999 on #1e1e1e
- 18    4..5    #a88bfa on #1e1e1e bold
- 18    6..7    #999999 on #1e1e1e
- 20    2..3    #999999 on #1e1e1e
- 20    4..11   #a88bfa on #1e1e1e bold
- 20   12..13   #999999 on #262626
+ 16    6..7    #999999 on #1e1e1e
+ 18    2..3    #999999 on #1e1e1e
+ 18    4..11   #a88bfa on #1e1e1e bold
+ 18   12..13   #999999 on #262626
+ 20    4..9    #a88bfa on #1e1e1e bold
  21    0..80   #303030 on #1e1e1e
  22    0..1    #999999 on #1e1e1e
  22    1..20   #dadada on #1e1e1e bold

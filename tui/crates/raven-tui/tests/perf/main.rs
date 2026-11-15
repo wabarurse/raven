@@ -92,6 +92,8 @@ fn keystroke_to_frame_in_a_10_000_line_note() {
     for _ in 0..90 {
         harness.key(KeyCode::PageDown);
     }
+    // Typing is Insert mode (v2 V5's vim editor).
+    harness.vim("i");
     harness.draw();
 
     let mut samples = Vec::new();
@@ -220,6 +222,9 @@ fn frames_of_the_real_binary_typing_in_a_10_000_line_note() {
     session.wait_for_text("long");
     session.send("\r");
     session.wait_for_text("## section 0");
+    // Insert mode: the keys below are typed text.
+    session.send("i");
+    session.wait_for_text("INSERT");
     for n in 0..400 {
         // One key at a time, spaced out, so each gets a frame of its own; a page now and then so
         // whole screens are redrawn too.
@@ -295,10 +300,7 @@ fn live_preview_keystrokes_in_a_10_000_line_note() {
     });
     report("moving the caret a line (reveal one, render one)", &moving);
 
-    // Typing into a wrapped paragraph full of markup.
-    while !harness.app.note.as_ref().expect("open").editor.selected_text().is_none() {
-        harness.key(KeyCode::Left);
-    }
+    // Typing into a wrapped paragraph full of markup (`A`: Insert mode at the line's end).
     let line_of = |harness: &Harness| {
         let editor = &harness.app.note.as_ref().expect("open").editor;
         editor.rope().char_to_line(editor.selection().head)
@@ -306,18 +308,19 @@ fn live_preview_keystrokes_in_a_10_000_line_note() {
     while line_of(&harness) % 12 != 3 {
         harness.key(KeyCode::Down);
     }
-    harness.key(KeyCode::End);
+    harness.vim("A");
     let prose = keystrokes(&mut harness, 3000, |harness, n| {
         let keys = b"some **bold** and `code` words ";
         harness.key(KeyCode::Char(keys[n % keys.len()] as char));
     });
     report("typing in a wrapped paragraph with markup", &prose);
+    harness.vim("<Esc>");
 
     // Typing inside a code block: the highlighter runs on every key.
     while line_of(&harness) % 12 != 9 {
         harness.key(KeyCode::Down);
     }
-    harness.key(KeyCode::End);
+    harness.vim("A");
     let code = keystrokes(&mut harness, 3000, |harness, n| {
         let keys = b" let y = foo(1, \"two\"); // note\n";
         match keys[n % keys.len()] {
@@ -326,9 +329,13 @@ fn live_preview_keystrokes_in_a_10_000_line_note() {
         }
     });
     report("typing in a code block (highlighted on every key)", &code);
+    harness.vim("<Esc>");
 
-    // The three modes in turn: every row on screen is laid out in another form.
-    let modes = keystrokes(&mut harness, 600, |harness, _| harness.alt('e'));
+    // `:set raw` / `:set noraw` in turn: every row on screen is laid out in another form (the
+    // whole command line, about ten keys, is one sample).
+    let modes = keystrokes(&mut harness, 600, |harness, n| {
+        harness.ex(if n.is_multiple_of(2) { "set raw" } else { "set noraw" })
+    });
     assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), raven_core::editor::Mode::Live);
     report("switching the mode (the whole screen laid out afresh)", &modes);
 
@@ -350,24 +357,15 @@ fn live_preview_keystrokes_in_a_10_000_line_note() {
     });
     report("opening a comment or a fence above 5 000 lines, and undo", &structural);
 
-    // Find: every key of the query searches the whole note.
-    harness.ctrl('f');
-    let find = keystrokes(&mut harness, 300, |harness, n| match n % 6 {
-        5 => {
-            for _ in 0..5 {
-                harness.key(KeyCode::Backspace);
-            }
-        }
-        index => harness.key(KeyCode::Char(b"prose"[index] as char)),
-    });
-    report("typing a find query (whole-note search per key)", &find);
-    let next = keystrokes(&mut harness, 300, |harness, _| harness.key(KeyCode::Enter));
-    report("find next", &next);
-    harness.key(KeyCode::Esc);
+    // Search (vim's `/`): `n` finds the next match through the whole note.
+    harness.vim("/prose<CR>");
+    let next = keystrokes(&mut harness, 300, |harness, _| harness.key(KeyCode::Char('n')));
+    report("search next (n)", &next);
 
-    // Select all: every line holds part of the selection, so every line on screen is source.
+    // Select all (`ggVG`): every line holds part of the selection, so every line on screen is
+    // source; Esc, a caret again.
     let select_all = keystrokes(&mut harness, 300, |harness, n| {
-        if n % 2 == 0 { harness.ctrl('a') } else { harness.key(KeyCode::Left) }
+        if n % 2 == 0 { harness.vim("ggVG") } else { harness.key(KeyCode::Esc) }
     });
     report("select all, then a caret again", &select_all);
 
@@ -384,11 +382,11 @@ fn a_full_frame_in_each_mode() {
     release_only();
     let text = long_note(10_000);
     println!("full frame while paging through 10 000 lines, 200x60 (budget 2 ms average):");
-    for (name, presses) in [("live preview", 0), ("source mode", 1), ("reading", 2)] {
+    for (name, raw) in [("live preview", false), ("source mode", true)] {
         let mut harness = Harness::with_notes(200, 60, &[("long", &text)]);
         harness.open("long");
-        for _ in 0..presses {
-            harness.alt('e');
+        if raw {
+            harness.ex("set raw");
         }
         harness.draw();
         let mut samples = Vec::new();
@@ -405,15 +403,20 @@ fn a_full_frame_in_each_mode() {
     }
 }
 
-/// Esc on its own (a lone ESC in one read is Esc, v2 §1.6): back a page.
+/// Esc on its own (a lone ESC in one read is Esc, v2 §1.6): out of Insert mode, then `Q`:
+/// back a page from the editor.
 pub fn back(session: &mut raven_testkit::pty::Session) {
     session.send("\x1b");
     std::thread::sleep(std::time::Duration::from_millis(80));
+    session.send("Q");
+    std::thread::sleep(std::time::Duration::from_millis(80));
 }
 
-/// Back to the list and `:qa` there: quits from any page (Ctrl-Q went with the desktop key map).
+/// `:qa` from Normal mode: quits from any page (Ctrl-Q went with the desktop key map).
 pub fn quit(session: &mut raven_testkit::pty::Session) {
-    back(session);
-    back(session);
+    for _ in 0..2 {
+        session.send("\x1b");
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
     session.send(":qa\r");
 }

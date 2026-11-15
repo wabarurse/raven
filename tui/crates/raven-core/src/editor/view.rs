@@ -222,9 +222,28 @@ impl Editor {
     }
 
     /// Scroll the least amount that brings the caret into the viewport.
+    /// Scrolls the least amount that brings the cursor into view (v2 V5: after vim keys).
+    pub fn keep_cursor_visible(&mut self) {
+        self.ensure_caret_visible();
+    }
+
+    /// The lines of the first and last rows on screen.
+    pub fn visible_lines(&mut self) -> (usize, usize) {
+        self.clamp_top();
+        let mut at = self.top;
+        for _ in 1..self.height {
+            match self.row_after(at) {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        (self.top.line, at.line)
+    }
+
     pub(crate) fn ensure_caret_visible(&mut self) {
         self.clamp_top();
-        let (caret, _) = self.locate(self.sel.head, self.stick_end);
+        let head = self.cursor_at.unwrap_or(self.sel.head).min(self.rope.len_chars());
+        let (caret, _) = self.locate(head, self.stick_end && self.cursor_at.is_none());
         if caret < self.top {
             self.top = caret;
             return;
@@ -310,7 +329,10 @@ impl Editor {
     /// The rows the viewport shows and the caret's cell.
     pub fn view(&mut self) -> View {
         self.clamp_top();
-        let (caret, caret_col) = self.locate(self.sel.head, self.stick_end);
+        let (caret, caret_col) = match self.cursor_at {
+            Some(at) => self.locate(at.min(self.rope.len_chars()), false),
+            None => self.locate(self.sel.head, self.stick_end),
+        };
         let selection = (self.sel.from(), self.sel.to());
         let width = self.width;
         let show_caret = self.mode != Mode::Reading;

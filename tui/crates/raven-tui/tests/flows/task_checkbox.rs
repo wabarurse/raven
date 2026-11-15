@@ -1,8 +1,6 @@
 //! `desktop/e2e/task-checkbox.spec.ts` (WAB-122): Ctrl-L makes a `- [ ]` checkbox, and the box
 //! toggles on a click.
 
-use raven_core::editor::Mode;
-
 use crate::support::Harness;
 
 #[test]
@@ -42,7 +40,7 @@ fn ctrl_l_creates_a_checkbox_that_toggles_on_click() {
 }
 
 #[test]
-fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
+fn the_box_is_drawn_and_clickable_and_ctrl_l_ticks_it() {
     let mut harness =
         Harness::with_notes(100, 30, &[("list", "- [ ] one\n- [x] two\n    - [ ] three\ntail")]);
     harness.open("list");
@@ -55,19 +53,18 @@ fn the_box_is_drawn_and_clickable_on_rendered_lines_and_while_reading() {
     harness.click(x, y);
     assert_eq!(harness.text(), "- [ ] one\n- [ ] two\n    - [x] three\ntail");
 
-    // Reading view: nothing can be typed, but a box can still be ticked (as on the desktop).
-    harness.run_command("note.toggle_reading");
-    assert_eq!(harness.app.note.as_ref().expect("open").editor.mode(), Mode::Reading);
-    harness.type_text("ignored");
+    // The cursor's own line keeps its box too, and Ctrl-L ticks it from the keyboard.
+    harness.vim("gg");
     let (x, y) = harness.cell_of("☐ one");
     harness.click(x, y);
     assert_eq!(harness.text(), "- [x] one\n- [ ] two\n    - [x] three\ntail");
+    harness.ctrl('l');
+    assert_eq!(harness.text(), "- [ ] one\n- [ ] two\n    - [x] three\ntail");
 
-    // Source mode has brackets, not boxes.
-    harness.run_command("note.toggle_reading");
-    harness.alt('e');
+    // `:set raw` has brackets, not boxes.
+    harness.ex("set raw");
     assert_eq!(harness.count("☐") + harness.count("☑"), 0);
-    assert!(harness.screen().contains("- [x] one"));
+    assert!(harness.screen().contains("- [ ] one") && harness.screen().contains("- [x] three"));
 }
 
 #[test]
@@ -76,13 +73,13 @@ fn the_shortcut_on_several_lines_adds_boxes_then_checks_them_all() {
     harness.new_note();
     // (Enter continues the list, so the third line's `- ` is already there.)
     harness.type_text("one\n- two\n[ ] three");
-    harness.ctrl('a');
-    harness.ctrl('l');
+    // Ctrl-L on a Visual selection: every line of it.
+    harness.vim("<Esc>ggVG<C-l>");
     assert_eq!(harness.text(), "- [ ] one\n- [ ] two\n- [ ] three");
-    harness.ctrl('l');
+    harness.vim("gv<C-l>");
     assert_eq!(harness.text(), "- [x] one\n- [x] two\n- [x] three");
-    harness.ctrl('l');
+    harness.vim("gv<C-l>");
     assert_eq!(harness.text(), "- [ ] one\n- [ ] two\n- [ ] three");
-    harness.ctrl('z');
+    harness.vim("u");
     assert_eq!(harness.text(), "- [x] one\n- [x] two\n- [x] three");
 }

@@ -51,8 +51,9 @@ fn the_same_key_closes_it_and_inside_the_editor_ctrl_k_stays_link() {
     assert!(harness.app.shell.popup.is_none(), "Ctrl-K is not search any more");
 
     harness.open("Other");
+    harness.vim("A");
     harness.ctrl('k');
-    assert!(harness.app.shell.popup.is_none(), "Ctrl-K is the link command in the editor");
+    assert!(harness.app.shell.popup.is_none(), "Ctrl-K is the link command in Insert mode");
     assert_ne!(harness.text(), "c");
     // Alt-Space is the spotlight everywhere.
     harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);

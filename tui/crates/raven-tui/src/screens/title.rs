@@ -106,6 +106,7 @@ pub fn click(app: &mut App, column: u16, area: Rect) -> Vec<Command> {
 /// Enter, ↓ and Tab: back to the text. The rename itself happens in [`settle`].
 pub fn commit(app: &mut App) -> Vec<Command> {
     app.set_focus(NOTE);
+    crate::vim_editor::insert_if_empty(app);
     Vec::new()
 }
 

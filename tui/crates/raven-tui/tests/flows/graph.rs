@@ -190,9 +190,9 @@ fn tab_and_n_move_a_focus_by_degree_that_lights_like_hover_and_enter_opens_the_n
     assert_eq!(harness.pages(), ["list", "graph", "Hub"]);
     assert_eq!(harness.app.focus, NOTE);
     assert!(matches!(harness.graph_sent.last(), Some(GraphRequest::Pause)), "a hidden graph is paused");
-    // Back (Esc in the interim editor) on the graph the focus is still on the hub and nothing is
-    // laid out again; Esc there lets go of the node, Esc again goes back to the list.
-    harness.key(KeyCode::Esc);
+    // Back (`Q` in the editor) on the graph the focus is still on the hub and nothing is laid
+    // out again; Esc there lets go of the node, Esc again goes back to the list.
+    harness.vim("Q");
     assert_eq!(harness.app.focus, GRAPH);
     assert_eq!(harness.pages(), ["list", "graph"]);
     assert_eq!(harness.app.graph.lit(), Some(harness.graph_node("Hub")));
@@ -353,8 +353,8 @@ fn the_pointer_hovers_pans_zooms_and_clicks() {
     harness.click(far.0, far.1);
     assert_eq!(harness.pages(), ["list", "graph", "Far"]);
     assert_eq!(harness.app.focus, NOTE);
-    // Back on the graph, a click on nothing lets go of the node; `‹ notes` goes back.
-    harness.key(KeyCode::Esc);
+    // Back on the graph (`Q`), a click on nothing lets go of the node; `‹ notes` goes back.
+    harness.vim("Q");
     let canvas = harness.app.graph.canvas.area;
     harness.click(canvas.x + 1, canvas.y + 1);
     assert_eq!(harness.app.graph.focused, None);

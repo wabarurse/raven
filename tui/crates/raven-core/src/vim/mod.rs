@@ -31,7 +31,7 @@ mod tests;
 
 pub use buffer::{Buffer, Change, Edit, Group, MAX_STEPS, TextBuffer, Transaction, Undone};
 pub use doc::Pos;
-pub use engine::{Effect, ModeView, Options, Vim};
+pub use engine::{Effect, ModeView, NoteState, Options, Vim};
 pub use ex::ExCommand;
 pub use key::{Key, parse_keys};
 pub use parse::{AppKey, SHIFT_R_IS_REFINE};

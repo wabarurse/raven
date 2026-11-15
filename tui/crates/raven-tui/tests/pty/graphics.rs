@@ -298,10 +298,10 @@ fn run(terminal: &Terminal) {
     let off = graphics::mean_difference(&picture, &quarters());
     evidence(name, "note-picture", &picture);
     assert!(off < 14.0, "{name}: the picture in the note is {off:.1} off its source");
-    // Down to the PDF's line (up from the empty last line, past "end" and the blank line):
-    // its first page, beside its caption.
+    // Down to the blank line under the PDF's line (up from the empty last line, past "end"):
+    // its first page, beside its caption — the cursor's own line would show its markdown.
     session.send(keys::CTRL_END);
-    session.send("\x1b[A\x1b[A\x1b[A");
+    session.send("\x1b[A\x1b[A");
     session.wait_for_text("pages.pdf · page 1 of 3");
     let first = wait_picture(&session, protocol, 0, "page 1 in the note", |image| {
         (aspect(image) - 0.75).abs() < 0.08
@@ -309,7 +309,9 @@ fn run(terminal: &Terminal) {
     evidence(name, "note-pdf-page-1", &first);
     assert_page(&first, 1, &format!("{name}: the note's pdf embed"));
 
-    // 2. The viewer on the PDF (Alt-o on its line), the whole page (`0`), then page 2 (`]`).
+    // 2. The viewer on the PDF (Alt-o on its line: `k` onto it), the whole page (`0`), then
+    //    page 2 (`]`).
+    session.send("k");
     std::thread::sleep(Duration::from_millis(80));
     let mark = session.raw().len();
     session.send("\x1bo");
@@ -331,10 +333,10 @@ fn run(terminal: &Terminal) {
     evidence(name, "viewer-pdf-page-2", &second);
     assert_page(&second, 2, &format!("{name}: the viewer, page 2"));
 
-    // 3. Back to the list, the hnotes, Whiteboard's page.
+    // 3. Back to the list (Esc closes the viewer, `Q` the editor), the hnotes, Whiteboard's page.
     session.send(keys::ESC);
     std::thread::sleep(Duration::from_millis(80));
-    session.send(keys::ESC);
+    session.send(keys::BACK);
     std::thread::sleep(Duration::from_millis(80));
     session.wait_for_text("[notes]");
     session.send("\t");
@@ -482,7 +484,7 @@ fn apple_terminal_gets_half_blocks_and_quick_look_opens_and_closes_from_raven() 
 
     // The hnotes: Space on Whiteboard's row shows its pages in Quick Look (the recording
     // stand-in gets `-p <the page's png>`); Space again closes it (SIGTERM).
-    session.send(keys::ESC);
+    session.send(keys::BACK);
     std::thread::sleep(Duration::from_millis(80));
     session.wait_for_text("[notes]");
     session.send("\t");

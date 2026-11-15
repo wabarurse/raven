@@ -5,7 +5,7 @@
 //! The spec's `back` button belongs to the workspace shell (P5); where the spec goes back, these
 //! open the note again from the explorer.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 use raven_tui::StoreRequest;
 
 use crate::support::Harness;
@@ -46,7 +46,7 @@ fn pick(harness: &mut Harness, label: &str) {
 }
 
 fn rename(harness: &mut Harness, title: &str) {
-    harness.alt('n');
+    harness.ex("rename");
     harness.type_text(title);
     harness.key(KeyCode::Enter);
 }
@@ -84,9 +84,9 @@ fn double_brackets_save_readable_local_references_and_navigate() {
     assert_eq!(open_title(&harness), token);
     assert_eq!(harness.text(), token);
 
-    // And a link back, chosen from the list by a prefix of its title.
-    harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.key(KeyCode::Enter);
+    // And a link back, chosen from the list by a prefix of its title (`o`: a line below, in
+    // Insert mode).
+    harness.vim("o");
     harness.type_text("[[Source");
     assert_eq!(popup(&harness)[0], "Source note");
     pick(&mut harness, "Source note");
@@ -109,6 +109,7 @@ fn the_list_is_driven_from_the_keyboard_and_escape_closes_it() {
         &[("Alpha", ""), ("Alpine", ""), ("Beta", "# Intro\n\ntext"), ("Source", "")],
     );
     harness.open("Source");
+    harness.vim("i");
     harness.type_text("[[Al");
     // The notes come in the order the app lists them (newest first), "create" last.
     assert_eq!(popup(&harness), ["Alpine", "Alpha", "create new note: Al"]);

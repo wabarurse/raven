@@ -43,6 +43,7 @@ pub mod sync;
 pub mod sync_worker;
 pub mod terminal;
 pub mod theme;
+pub mod vim_editor;
 
 pub use app::App;
 pub use event::{Command, Event, StoreEvent, StoreRequest, SyncEvent, SyncRequest};

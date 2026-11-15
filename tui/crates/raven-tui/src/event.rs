@@ -62,6 +62,11 @@ pub enum Command {
     /// Put text on the system clipboard.
     Copy(String),
     ReadClipboard,
+    /// Read the system clipboard only to know what it holds (the vim editor's unnamed
+    /// register); nothing is said when it cannot be read, and over SSH nothing is asked.
+    RefreshClipboard,
+    /// `:suspend`: stop the process (job control), the terminal restored until `fg`.
+    Suspend,
     /// Keep something raven remembers by itself (`state.json`, under the desktop's `twozero.*` key).
     SaveSetting {
         key: &'static str,
@@ -141,6 +146,10 @@ pub enum StoreRequest {
     SetPublic { id: String, on: bool },
     /// Remove a trashed note from this device for good (X8).
     DeleteForever { id: String },
+    /// Write a note's undo file (v2 V5, `~/.raven/undo/<id>`); empty bytes remove it.
+    SaveUndo { id: String, bytes: Arc<[u8]> },
+    /// Read a note's undo file. Answered by [`StoreEvent::Undo`].
+    LoadUndo { id: String },
 }
 
 #[derive(Clone, Debug)]
@@ -170,6 +179,11 @@ pub enum StoreEvent {
         id: String,
         seq: u64,
         error: String,
+    },
+    /// A note's undo file, as [`StoreRequest::LoadUndo`] found it.
+    Undo {
+        id: String,
+        bytes: Option<Vec<u8>>,
     },
     Failed(String),
     /// The database cannot be used at all; the app leaves with this message.

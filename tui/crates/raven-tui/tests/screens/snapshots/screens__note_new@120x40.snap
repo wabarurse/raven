@@ -40,7 +40,7 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1                                              0 backlinks  live preview  0 words  Esc back  Alt-x :
+ INSERT  ln 1, col 1                           0 backlinks  live preview  0 words  Esc normal  Ctrl-B bold  Ctrl-K link
 
 --
 cursor: column 16, row 5

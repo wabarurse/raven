@@ -42,7 +42,16 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "list.undo_trash", title: "restore the last note trashed", run: list::undo_trash },
     CommandSpec { id: "list.copy_link", title: "copy [[title]]", run: list::copy_link },
     CommandSpec { id: "list.quit", title: "quit (trash: back to notes)", run: list::quit },
-    CommandSpec { id: "list.clear", title: "clear the search", run: |app| list::set_filter(app, "") },
+    CommandSpec {
+        id: "list.clear",
+        title: "clear the search",
+        run: |app| {
+            if app.list.backlinks.is_some() && app.list.filter.is_empty() {
+                return list::leave_backlinks(app);
+            }
+            list::set_filter(app, "")
+        },
+    },
 ];
 
 fn step(app: &mut App, by: isize) -> Vec<Command> {

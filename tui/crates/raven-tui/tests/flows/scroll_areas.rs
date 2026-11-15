@@ -37,7 +37,7 @@ fn the_list_and_the_note_scroll_on_their_own() {
     let screen = harness.screen();
     assert_eq!(screen.lines().count(), 30);
     assert!(
-        screen.lines().nth(28).is_some_and(|line| line.contains("INSERT") && line.contains("words")),
+        screen.lines().nth(28).is_some_and(|line| line.contains("NORMAL") && line.contains("words")),
         "{screen}"
     );
 }
@@ -88,8 +88,7 @@ fn the_row_the_editor_came_back_from_stays_put_until_the_list_is_opened_fresh() 
     let mut harness = Harness::with_notes(120, 40, &[("a", ""), ("b", ""), ("c", "")]);
     assert_eq!(harness.titles(), ["c", "b", "a"]);
     harness.open("b");
-    harness.type_text("edited");
-    harness.key(KeyCode::Esc);
+    harness.vim("iedited<Esc>Q");
     // Saved, so "b" is the newest now — but it stays on its row, selected.
     assert_eq!(harness.stored("b").as_deref(), Some("edited"));
     assert_eq!(harness.titles(), ["c", "b", "a"], "the row stays where it was");

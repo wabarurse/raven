@@ -149,6 +149,15 @@ pub(super) struct InsertState {
     pub one_shot: bool,
 }
 
+/// A note's marks and jumps while another note is in the editor ([`Vim::take_note_state`]).
+#[derive(Clone, Debug, Default)]
+pub struct NoteState {
+    marks: HashMap<char, Pos>,
+    jumps: Vec<Pos>,
+    jump_idx: usize,
+    last_visual: Option<LastVisual>,
+}
+
 pub struct Vim {
     pub options: Options,
     pub(super) cursor: Pos,
@@ -321,6 +330,164 @@ impl Vim {
 
     pub fn mark(&self, name: char) -> Option<Pos> {
         self.marks.get(&name).copied()
+    }
+
+    // ------------------------------------------------------------------ host edits (v2 V5)
+
+    /// The group for an edit the host makes itself (a list continued on Enter, a `[[` choice,
+    /// a format chord, a task toggled): in Insert mode it joins the insert session's step (and
+    /// opens it if this is the session's first change); elsewhere it is a step of its own.
+    pub fn host_group(&mut self) -> Group {
+        match self.state {
+            State::Insert | State::Replace => {
+                let group = if self.step_open { Group::Join } else { Group::New };
+                self.step_open = true;
+                group
+            }
+            _ => {
+                self.step_open = false;
+                Group::New
+            }
+        }
+    }
+
+    /// Keys the host carried out itself in Insert mode: `.` and the count repeat replay them.
+    pub fn host_typed(&mut self, keys: &[Key]) {
+        if !matches!(self.state, State::Insert | State::Replace) {
+            return;
+        }
+        for &key in keys {
+            // A macro being recorded keeps them too (`feed` never saw them).
+            if let Some((_, recorded)) = &mut self.recording {
+                recorded.push(key);
+            }
+            self.dot_push(key);
+            if let Some(ins) = &mut self.insert {
+                ins.keys.push(key);
+            }
+            if let (Key::Char(c), Some(ins)) = (key, &mut self.insert)
+                && !super::doc::is_blank(c)
+            {
+                ins.ai_line = None;
+            }
+        }
+    }
+
+    /// The cursor goes to `offset` after the buffer changed or the caret moved outside the
+    /// engine (a click, a host edit). In Normal mode it lands on a char, as vim's does; in
+    /// Insert mode it may sit past the end of the line.
+    pub fn sync_cursor(&mut self, buf: &dyn Buffer, offset: usize) {
+        let doc = Doc::new(buf.rope());
+        self.cursor = doc.pos(offset);
+        if !matches!(self.state, State::Insert | State::Replace) {
+            self.clamp_cursor(&doc);
+        }
+        self.curswant = self.cursor.col;
+        if let Some(ins) = &mut self.insert
+            && matches!(self.state, State::Insert | State::Replace)
+            && ins.start.line != self.cursor.line
+        {
+            ins.start = self.cursor;
+        }
+    }
+
+    /// The cursor was moved outside the engine (a click, the wheel, a link followed): as a
+    /// cursor key in Insert mode, it ends the undo step and `.` starts over from here.
+    pub fn cursor_moved(&mut self, buf: &dyn Buffer, offset: usize) {
+        self.sync_cursor(buf, offset);
+        self.step_open = false;
+        if matches!(self.state, State::Insert | State::Replace) {
+            self.restart_insert_here_host();
+        }
+    }
+
+    /// Visual mode from the host (a drag, a double or triple click): `anchor` to `cursor`, in
+    /// `mode` (`Visual`, `VisualLine` or `VisualBlock`; anything else is charwise). Leaves
+    /// Insert mode first, as a mouse selection does in vim.
+    pub fn set_visual(&mut self, buf: &mut dyn Buffer, anchor: usize, cursor: usize, mode: ModeView) {
+        if matches!(self.state, State::Insert | State::Replace) {
+            self.feed(buf, Key::Esc);
+        }
+        if self.state == State::CmdLine {
+            self.feed(buf, Key::Esc);
+        }
+        self.pending.clear();
+        let doc = Doc::new(buf.rope());
+        let visual = match mode {
+            ModeView::VisualLine => VisualMode::Line,
+            ModeView::VisualBlock => VisualMode::Block,
+            _ => VisualMode::Char,
+        };
+        self.anchor = doc.pos(anchor);
+        self.cursor = doc.pos(cursor);
+        self.clamp_cursor(&doc);
+        let len = doc.len(self.anchor.line);
+        self.anchor.col = self.anchor.col.min(len.saturating_sub(1));
+        self.curswant = self.cursor.col;
+        self.state = State::Visual(visual);
+    }
+
+    /// Replaces what is typed on the `:` line (Tab completion by the host).
+    pub fn set_cmdline_text(&mut self, text: &str) {
+        if let Some(line) = &mut self.cmdline {
+            line.text = text.to_owned();
+        }
+    }
+
+    /// The per-note part of the engine's state (marks, jump list, the last Visual area), taken
+    /// out when the editor leaves a note and put back when it returns. Registers, macros, the
+    /// last search and `.` are the editor's, shared by every note, as in vim.
+    pub fn take_note_state(&mut self, buf: &mut dyn Buffer) -> NoteState {
+        if self.state != State::Normal {
+            self.feed(buf, Key::Esc);
+            if self.state != State::Normal {
+                self.feed(buf, Key::Esc);
+            }
+        }
+        self.pending.clear();
+        self.insert = None;
+        self.step_open = false;
+        NoteState {
+            marks: std::mem::take(&mut self.marks),
+            jumps: std::mem::take(&mut self.jumps),
+            jump_idx: std::mem::take(&mut self.jump_idx),
+            last_visual: self.last_visual.take(),
+        }
+    }
+
+    /// Puts back what [`Vim::take_note_state`] took (a fresh [`NoteState`] for a note never
+    /// opened), with the cursor at `offset`, in Normal mode.
+    pub fn set_note_state(&mut self, buf: &dyn Buffer, state: NoteState, offset: usize) {
+        self.marks = state.marks;
+        self.jumps = state.jumps;
+        self.jump_idx = state.jump_idx.min(self.jumps.len());
+        self.last_visual = state.last_visual;
+        self.state = State::Normal;
+        self.pending.clear();
+        self.insert = None;
+        self.cmdline = None;
+        self.step_open = false;
+        let doc = Doc::new(buf.rope());
+        let last = doc.last_line();
+        for p in self.marks.values_mut() {
+            p.line = p.line.min(last);
+        }
+        for p in &mut self.jumps {
+            p.line = p.line.min(last);
+        }
+        self.sync_cursor(buf, offset);
+    }
+
+    /// Insert mode at `offset` (a new note's first line, the title left with Enter).
+    pub fn start_insert(&mut self, buf: &mut dyn Buffer, offset: usize) {
+        if self.state != State::Normal {
+            self.feed(buf, Key::Esc);
+        }
+        let doc = Doc::new(buf.rope());
+        let at = doc.pos(offset);
+        self.step_open = false;
+        self.dot_building = Some(Dot { reg: None, count: None, keys: vec![Key::Char('i')], visual: None });
+        self.begin_insert_at(at, 1, false);
     }
 
     /// One key. Returns what the host has to do.

@@ -223,6 +223,47 @@ pub fn serialize_table(table: &MarkdownTable) -> String {
     lines.join("\n")
 }
 
+/// The table with every column padded to its widest cell (vim-table-mode, v2 V5: a table is
+/// source while the cursor is in it and aligned again when the cursor leaves it).
+pub fn aligned_table(table: &MarkdownTable) -> String {
+    use unicode_width::UnicodeWidthStr;
+    let table = table.squared();
+    let width = table.width();
+    let text = |cell: &str| cell.replace("\r\n", "<br>").replace('\n', "<br>");
+    let widths: Vec<usize> = (0..width)
+        .map(|i| table.rows.iter().map(|row| text(&row[i]).width()).max().unwrap_or(0).max(3))
+        .collect();
+    let pad = |cell: &str, w: usize, align: Align| {
+        let cell = text(cell);
+        let room = w.saturating_sub(cell.width());
+        match align {
+            Align::Right => format!("{}{cell}", " ".repeat(room)),
+            Align::Center => format!("{}{cell}{}", " ".repeat(room / 2), " ".repeat(room - room / 2)),
+            Align::Left => format!("{cell}{}", " ".repeat(room)),
+        }
+    };
+    let row = |cells: &[String]| {
+        let cells: Vec<String> = (0..width).map(|i| pad(&cells[i], widths[i], table.align[i])).collect();
+        format!("| {} |", cells.join(" | "))
+    };
+    let mut lines = Vec::with_capacity(table.rows.len() + 1);
+    if let Some(header) = table.rows.first() {
+        lines.push(row(header));
+    }
+    let rule: Vec<String> = (0..width)
+        .map(|i| match table.align[i] {
+            Align::Left => "-".repeat(widths[i]),
+            Align::Center => format!(":{}:", "-".repeat(widths[i] - 2)),
+            Align::Right => format!("{}:", "-".repeat(widths[i] - 1)),
+        })
+        .collect();
+    lines.push(format!("| {} |", rule.join(" | ")));
+    for cells in table.rows.iter().skip(1) {
+        lines.push(row(cells));
+    }
+    lines.join("\n")
+}
+
 /// `escapePipes` of `editableTables.ts`: a `|` typed into a cell is written `\|`.
 pub fn escape_pipes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

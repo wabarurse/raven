@@ -24,7 +24,7 @@ expression: harness.snapshot()
     ☐ open task
     ☑ done task
 ────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 5, col 1     0 backlinks  live preview  92 words  Esc back  Alt-x :
+ NORMAL  ln 5, col 1              0 backlinks  live preview  92 words  R refine
 
 --
 cursor: column 4, row 10

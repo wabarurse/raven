@@ -75,6 +75,8 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
     while line_of(&harness) % 16 != 5 {
         harness.key(KeyCode::Down);
     }
+    // Insert mode: the table is source while the cursor is in it (v2 §2).
+    harness.vim("A");
     let cell = keystrokes(&mut harness, 2000, |harness, n| {
         if n % 20 == 19 {
             for _ in 0..19 {
@@ -84,7 +86,7 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
             harness.key(KeyCode::Char(b"cell words"[n % 10] as char));
         }
     });
-    report("typing in a table cell (the grid follows)", &cell);
+    report("typing in a table cell (the source; aligned on Esc)", &cell);
     harness.key(KeyCode::Esc);
 
     // Typing a link: `[[` opens the completion list, ranked on every key.
@@ -92,19 +94,22 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
     while line_of(&harness) % 16 != 2 {
         harness.key(KeyCode::Down);
     }
-    harness.key(KeyCode::End);
+    harness.vim("A");
     let linking = keystrokes(&mut harness, 1200, |harness, n| match n % 12 {
         0 | 1 => harness.key(KeyCode::Char('[')),
         2..=6 => harness.key(KeyCode::Char(b"wiki "[n % 12 - 2] as char)),
+        // Esc closes the list (Insert mode stays).
         7 => harness.key(KeyCode::Esc),
         _ => harness.key(KeyCode::Backspace),
     });
+    // Esc twice: the list (if open), then Insert mode.
+    harness.vim("<Esc><Esc>");
+    assert_eq!(harness.mode(), "NORMAL");
     report("typing [[ and a name (completion ranked per key)", &linking);
 
     // Fold everything, then unfold everything: 625 sections each time.
     let fold_all = keystrokes(&mut harness, 200, |harness, n| {
-        let bracket = if n.is_multiple_of(2) { '[' } else { ']' };
-        harness.chord(KeyCode::Char(bracket), KeyModifiers::CONTROL | KeyModifiers::ALT);
+        harness.vim(if n.is_multiple_of(2) { "zM" } else { "zR" });
     });
     report("fold all / unfold all (625 sections)", &fold_all);
 
@@ -112,7 +117,7 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
     harness.chord(KeyCode::Home, KeyModifiers::CONTROL);
     for section in 0..625usize {
         if section.is_multiple_of(2) {
-            harness.alt('{');
+            harness.vim("zc");
         }
         harness.key(KeyCode::Down);
         while !line_of(&harness).is_multiple_of(16) && line_of(&harness) + 1 < 10_000 {
@@ -123,8 +128,9 @@ fn links_tables_embeds_and_folds_keystrokes_in_a_10_000_line_note() {
     assert!(folds >= 300, "{folds} folds");
     let between = keystrokes(&mut harness, 3000, |harness, n| match n % 6 {
         0 | 1 => harness.key(KeyCode::Up),
-        2 => harness.key(KeyCode::Char('x')),
-        3 => harness.key(KeyCode::Backspace),
+        // `ix<Esc>` (one sample) types and leaves Insert mode; `x` deletes it.
+        2 => harness.vim("ix<Esc>"),
+        3 => harness.key(KeyCode::Char('x')),
         _ => harness.key(KeyCode::Down),
     });
     report(&format!("moving and typing among {folds} folds"), &between);
@@ -147,15 +153,10 @@ fn a_full_frame_with_links_tables_embeds_and_folds() {
     println!(
         "full frame while paging through 10 000 lines of links, tables and embeds, 200x60 (budget 2 ms average):"
     );
-    for (name, fold) in
-        [("live preview", false), ("live preview, every section folded", true), ("reading", false)]
-    {
+    for (name, fold) in [("live preview", false), ("live preview, every section folded", true)] {
         let mut harness = harness();
-        if name == "reading" {
-            harness.ctrl('e');
-        }
         if fold {
-            harness.chord(KeyCode::Char('['), KeyModifiers::CONTROL | KeyModifiers::ALT);
+            harness.vim("zM");
             assert!(harness.app.note.as_ref().expect("open").editor.folds().len() >= 600);
         }
         harness.draw();

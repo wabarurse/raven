@@ -173,6 +173,8 @@ pub struct Harness {
     /// at once on the sync engine's own client (same server, token and loopback guard).
     pub remote_sent: Vec<raven_tui::remote_worker::RemoteRequest>,
     terminal: Terminal<TestBackend>,
+    /// `:suspend` asked for job control this many times.
+    pub suspended: usize,
 }
 
 impl Harness {
@@ -264,6 +266,7 @@ impl Harness {
             settings_file: None,
             editor: None,
             edits: 0,
+            suspended: 0,
             sent: Vec::new(),
             index: index_worker::Worker::new(),
             index_held: None,
@@ -330,6 +333,11 @@ impl Harness {
                 Command::ReadClipboard => {
                     let text = self.clipboard.clone();
                     queue.extend(self.app.update(Event::Clipboard(text), self.now));
+                }
+                Command::RefreshClipboard => {
+                    if let Some(text) = self.clipboard.clone() {
+                        queue.extend(self.app.update(Event::Clipboard(Some(text)), self.now));
+                    }
                 }
                 Command::SaveSetting { key, value } => {
                     let mut saved = self.saved_settings();
@@ -403,6 +411,7 @@ impl Harness {
                     }
                 }
                 Command::Quit => self.quit = true,
+                Command::Suspend => self.suspended += 1,
             }
         }
     }
@@ -781,8 +790,24 @@ impl Harness {
         self.chord(KeyCode::Char('A'), KeyModifiers::SHIFT);
     }
 
-    /// A `:` command typed on the command row (`Alt-x` opens it from the modeless editor).
+    /// A `:` command typed on the command row: the vim engine's `:` line on the editor page
+    /// (from Normal mode: Insert or Visual mode is left first), the shell's elsewhere.
     pub fn ex(&mut self, line: &str) {
+        if raven_tui::vim_editor::active(&self.app) {
+            use raven_core::vim::ModeView;
+            for _ in 0..3 {
+                if matches!(raven_tui::vim_editor::mode(&self.app), ModeView::Normal) {
+                    break;
+                }
+                self.key(KeyCode::Esc);
+            }
+            self.key(KeyCode::Char(':'));
+            for c in line.chars() {
+                self.key(KeyCode::Char(c));
+            }
+            self.key(KeyCode::Enter);
+            return;
+        }
         self.run_command("row.command");
         for c in line.chars() {
             self.key(KeyCode::Char(c));
@@ -827,8 +852,12 @@ impl Harness {
         editor.view().rows.iter().map(|row| row.text()).collect()
     }
 
-    /// The open note's selected text.
+    /// The open note's selected text: the Visual area in Visual mode, else the editor's
+    /// selection (reading view, a format chord's placeholder).
     pub fn selected(&self) -> Option<String> {
+        if let Some(text) = raven_tui::vim_editor::visual_text(&self.app) {
+            return Some(text);
+        }
         self.app.note.as_ref().expect("a note is open").editor.selected_text()
     }
 
@@ -991,6 +1020,63 @@ impl Harness {
     /// Reads the note list again, as after a sync changed it.
     pub fn reload(&mut self) {
         self.carry_out(vec![Command::Store(StoreRequest::Load)]);
+    }
+
+    /// Keys in vim's notation (`A world<Esc>`, `<C-r>`, `:q<CR>`), as a terminal sends them:
+    /// a capital with the shift flag, `<C-x>` with Control.
+    pub fn vim(&mut self, notation: &str) {
+        use raven_core::vim::Key;
+        for key in raven_core::vim::parse_keys(notation) {
+            let (code, modifiers) = match key {
+                Key::Char(c) if c.is_uppercase() => (KeyCode::Char(c), KeyModifiers::SHIFT),
+                Key::Char(c) => (KeyCode::Char(c), KeyModifiers::NONE),
+                Key::Ctrl(c) => (KeyCode::Char(c), KeyModifiers::CONTROL),
+                Key::Esc => (KeyCode::Esc, KeyModifiers::NONE),
+                Key::Enter => (KeyCode::Enter, KeyModifiers::NONE),
+                Key::Backspace => (KeyCode::Backspace, KeyModifiers::NONE),
+                Key::Delete => (KeyCode::Delete, KeyModifiers::NONE),
+                Key::Tab => (KeyCode::Tab, KeyModifiers::NONE),
+                Key::ShiftTab => (KeyCode::BackTab, KeyModifiers::SHIFT),
+                Key::Up => (KeyCode::Up, KeyModifiers::NONE),
+                Key::Down => (KeyCode::Down, KeyModifiers::NONE),
+                Key::Left => (KeyCode::Left, KeyModifiers::NONE),
+                Key::Right => (KeyCode::Right, KeyModifiers::NONE),
+                Key::Home => (KeyCode::Home, KeyModifiers::NONE),
+                Key::End => (KeyCode::End, KeyModifiers::NONE),
+                Key::PageUp => (KeyCode::PageUp, KeyModifiers::NONE),
+                Key::PageDown => (KeyCode::PageDown, KeyModifiers::NONE),
+            };
+            self.chord(code, modifiers);
+        }
+    }
+
+    /// Insert mode at the end of the note (`GA`, from Normal mode), for flows that type after
+    /// what a note holds.
+    pub fn append(&mut self) {
+        for _ in 0..3 {
+            if self.mode() == "NORMAL" {
+                break;
+            }
+            self.key(KeyCode::Esc);
+        }
+        self.vim("GA");
+    }
+
+    /// The editor's mode as the status row names it (`NORMAL`, `INSERT`, `VISUAL`, …).
+    pub fn mode(&self) -> String {
+        raven_tui::vim_editor::label(raven_tui::vim_editor::mode(&self.app)).to_owned()
+    }
+
+    /// The line the vim cursor is on, 0-based.
+    pub fn cursor_line(&self) -> usize {
+        let open = self.app.note.as_ref().expect("a note is open");
+        let at = self.app.vim.engine.cursor_offset(&open.editor);
+        open.editor.rope().char_to_line(at)
+    }
+
+    /// The data dir (`~/.raven` of this run).
+    pub fn data_path(&self) -> std::path::PathBuf {
+        self.data.path().to_path_buf()
     }
 
     /// Sets a note's timestamps in the store (the desktop specs' `UPDATE notes SET updated_at`)

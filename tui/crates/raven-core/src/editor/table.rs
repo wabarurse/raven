@@ -945,4 +945,92 @@ impl Editor {
         self.refresh_find();
         self.revision != revision
     }
+
+    /// Whether `line` is a line of a table (v2 V5).
+    pub fn in_table(&mut self, line: usize) -> bool {
+        line < self.lines.len() && self.table_of(line).is_some()
+    }
+
+    /// The table holding `line`, written with its columns padded to one width: `(from, to,
+    /// text)` in chars, to replace. `None` outside a table or when it is aligned already.
+    pub fn aligned_table_at(&mut self, line: usize) -> Option<(usize, usize, String)> {
+        if line >= self.lines.len() {
+            return None;
+        }
+        let block = self.table_of(line)?;
+        let from = self.line_start(block.first);
+        let to = self.line_start(block.last) + self.line_len(block.last);
+        let source = self.rope.slice(from..to).to_string();
+        let table = crate::tables::find_markdown_tables(&source).into_iter().next()?;
+        let aligned = crate::tables::aligned_table(&table);
+        let end = from + source[..table.to].chars().count();
+        let start = from + source[..table.from].chars().count();
+        (aligned != source[table.from..table.to]).then_some((start, end, aligned))
+    }
+
+    /// Where the table holding `line` ends (the end of its last line, in chars) and how many
+    /// columns its header has.
+    pub fn table_end(&mut self, line: usize) -> Option<(usize, usize)> {
+        if line >= self.lines.len() {
+            return None;
+        }
+        let block = self.table_of(line)?;
+        let columns = crate::tables::cell_ranges(&self.line_text(block.first)).len().max(1);
+        Some((self.line_start(block.last) + self.line_len(block.last), columns))
+    }
+
+    /// Tab / Shift-Tab in a table's source (v2 V5): where the next (previous) cell's text
+    /// starts, from char offset `at`; the separator row is skipped. `None` past the table's ends.
+    pub fn table_cell_step(&mut self, at: usize, forward: bool) -> Option<usize> {
+        let line = self.rope.char_to_line(at.min(self.rope.len_chars()));
+        let block = self.table_of(line)?;
+        let col_bytes = |editor: &Self, line: usize, chars: usize| -> usize {
+            editor.line_text(line).chars().take(chars).map(char::len_utf8).sum()
+        };
+        let here = col_bytes(self, line, at - self.line_start(line));
+        let cells = |editor: &Self, line: usize| -> Vec<usize> {
+            if line == block.first + 1 {
+                return Vec::new();
+            }
+            let text = editor.line_text(line);
+            crate::tables::cell_ranges(&text)
+                .into_iter()
+                .map(|range| text[..range.start].chars().count())
+                .collect()
+        };
+        let to_offset = |editor: &Self, line: usize, col: usize| editor.line_start(line) + col;
+        let current = cells(self, line);
+        let col = self.line_text(line)[..here].chars().count();
+        // The cell the offset is in: the last one starting at or before it.
+        let index = current.iter().rposition(|start| *start <= col);
+        if forward {
+            let next = index.map_or(0, |i| i + 1);
+            if let Some(start) = current.get(next) {
+                return Some(to_offset(self, line, *start));
+            }
+            let mut below = line + 1;
+            while below <= block.last {
+                if let Some(start) = cells(self, below).first() {
+                    return Some(to_offset(self, below, *start));
+                }
+                below += 1;
+            }
+            None
+        } else {
+            if let Some(i) = index
+                && i > 0
+                && let Some(start) = current.get(i - 1)
+            {
+                return Some(to_offset(self, line, *start));
+            }
+            let mut above = line;
+            while above > block.first {
+                above -= 1;
+                if let Some(start) = cells(self, above).last() {
+                    return Some(to_offset(self, above, *start));
+                }
+            }
+            None
+        }
+    }
 }

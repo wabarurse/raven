@@ -40,7 +40,7 @@ expression: harness.snapshot()
 
  ✦ add openai_api_key to ~/.raven/settings.toml (:settings).   close esc
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- INSERT  ln 1, col 1                                              0 backlinks  live preview  8 words  Esc back  Alt-x :
+ NORMAL  ln 1, col 1                    0 backlinks  live preview  8 words  R refine  gd follow  ⏎ open  Q back  ? help
 
 --
 cursor: column 16, row 5

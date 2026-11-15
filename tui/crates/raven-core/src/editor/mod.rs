@@ -36,7 +36,7 @@ pub use complete::{Choice, Completion, Completions};
 pub use format::Format;
 use highlight::CodeState;
 use history::{Change, EditKind, History};
-pub use history::{GROUP_DELAY_MS, UndoHistory};
+pub use history::{FILE_BYTES, FILE_STEPS, GROUP_DELAY_MS, Grouping, UndoHistory, text_hash};
 pub use inline::{Face, Glyph, Link, LinkKind};
 use layout::LineInfo;
 pub use layout::{Fill, Form, Layout, LinkDecor, Seg};
@@ -220,6 +220,12 @@ pub struct Editor {
     embed_trail: Vec<String>,
     /// The folded ranges (E12), in chars, sorted.
     folds: Vec<(usize, usize)>,
+    /// A caret in a table's cell edits that cell in the grid (E14). Off on the editor page of
+    /// v2 (V5): the whole table is source while the cursor is in it.
+    cell_editing: bool,
+    /// Where the terminal's cursor is drawn when that is not the selection's head (vim's Visual
+    /// mode: the cursor sits on a char inside the selection, v2 V5).
+    cursor_at: Option<usize>,
 }
 
 /// See [`Editor::set_embed_rows`].
@@ -256,6 +262,8 @@ impl Editor {
             embed_rows: None,
             embed_trail: Vec::new(),
             folds: Vec::new(),
+            cell_editing: true,
+            cursor_at: None,
         };
         editor.rescan(0, count);
         editor
@@ -272,7 +280,50 @@ impl Editor {
 
     /// Takes the undo history out (the editor keeps none), with the text it belongs to.
     pub fn take_history(&mut self) -> UndoHistory {
-        UndoHistory { history: std::mem::take(&mut self.history), text: self.text() }
+        let explicit = self.history.is_explicit();
+        let taken = UndoHistory { history: std::mem::take(&mut self.history), text: self.text() };
+        self.history.set_explicit(explicit);
+        taken
+    }
+
+    /// A copy of the history for an undo file, with the text it belongs to.
+    pub fn history_file(&self) -> Option<Vec<u8>> {
+        let history = self.history.snapshot();
+        UndoHistory { history, text: self.text() }.to_file()
+    }
+
+    /// Steps to undo and to redo.
+    pub fn history_depth(&self) -> (usize, usize) {
+        self.history.depth()
+    }
+
+    /// Undo steps are cut where the caller says (the vim engine, v2 V5) instead of by kind and
+    /// time: see [`Editor::begin_group`].
+    pub fn set_explicit_undo(&mut self, on: bool) {
+        self.history.set_explicit(on);
+    }
+
+    /// With explicit undo: the edits until [`Editor::end_group`] make one step, a new one or
+    /// the one on top. Without a group every edit is a step of its own.
+    pub fn begin_group(&mut self, group: Grouping) {
+        self.history.begin_group(group);
+    }
+
+    pub fn end_group(&mut self) {
+        self.history.end_group();
+    }
+
+    /// Draws the cursor at `at` instead of at the selection's head (`None`: at the head).
+    pub fn set_cursor_at(&mut self, at: Option<usize>) {
+        self.cursor_at = at;
+    }
+
+    /// Whether a caret in a table cell edits the cell in the grid (E14, the default) or shows
+    /// the whole table as source (v2 V5).
+    pub fn set_cell_editing(&mut self, on: bool) {
+        self.cell_editing = on;
+        self.reveal = None;
+        self.layouts.fill(None);
     }
 
     /// Takes over a history taken from another editor, when it was recorded on this very text;
@@ -282,7 +333,9 @@ impl Editor {
             return false;
         }
         taken.history.seal();
+        let explicit = self.history.is_explicit();
         self.history = taken.history;
+        self.history.set_explicit(explicit);
         true
     }
     pub fn rope(&self) -> &Rope {
@@ -434,7 +487,7 @@ impl Editor {
         {
             last += 1;
         }
-        let cell = self.selection_cell();
+        let cell = if self.cell_editing { self.selection_cell() } else { None };
         if cell.is_none() {
             if let Some(block) = self.table_of(first) {
                 first = block.first;
@@ -645,22 +698,24 @@ impl Editor {
         self.edit(vec![(from, to - from, text.to_string())], after, kind, now);
     }
 
-    fn undo(&mut self) {
-        let Some(step) = self.history.take_undo() else { return };
+    fn undo(&mut self) -> Option<crate::vim::Undone> {
+        let step = self.history.take_undo()?;
         for change in step.changes.iter().rev() {
             self.splice(change.at, change.inserted.chars().count(), &change.removed);
         }
         self.sel = step.before;
         self.settle_folds();
+        Some(undone(&step.changes, step.before.head))
     }
 
-    fn redo(&mut self) {
-        let Some(step) = self.history.take_redo() else { return };
+    fn redo(&mut self) -> Option<crate::vim::Undone> {
+        let step = self.history.take_redo()?;
         for change in &step.changes {
             self.splice(change.at, change.removed.chars().count(), &change.inserted);
         }
         self.sel = step.after;
         self.settle_folds();
+        Some(undone(&step.changes, step.before.head))
     }
 
     /// Housekeeping after the caret moved without an edit.
@@ -671,6 +726,72 @@ impl Editor {
         if !vertical {
             self.goal_col = None;
         }
+    }
+}
+
+fn undone(changes: &[Change], cursor: usize) -> crate::vim::Undone {
+    crate::vim::Undone {
+        changes: changes
+            .iter()
+            .map(|change| crate::vim::Change {
+                at: change.at,
+                removed: change.removed.clone(),
+                inserted: change.inserted.clone(),
+            })
+            .collect(),
+        cursor,
+    }
+}
+
+/// The vim engine edits the editor (v2 V5): its transactions are the editor's edits, its undo
+/// steps the editor's history (explicit grouping, [`Editor::set_explicit_undo`]), so vim keys,
+/// refine, sync pulls and autosave share one history.
+impl crate::vim::Buffer for Editor {
+    fn rope(&self) -> &Rope {
+        &self.rope
+    }
+
+    fn apply(&mut self, tx: crate::vim::Transaction) {
+        let len = self.rope.len_chars();
+        let caret = Selection::caret(tx.cursor.min(len));
+        if tx.group == crate::vim::Group::New {
+            self.sel = caret;
+        }
+        let mut changes = Vec::with_capacity(tx.edits.len());
+        let mut end = 0;
+        let mut rope_len = len;
+        for edit in tx.edits {
+            let at = edit.at.min(rope_len);
+            let remove = edit.remove.min(rope_len - at);
+            rope_len = rope_len - remove + edit.insert.chars().count();
+            end = at + edit.insert.chars().count();
+            changes.push((at, remove, edit.insert));
+        }
+        let explicit = self.history.is_explicit();
+        self.history.set_explicit(true);
+        self.history.begin_group(match tx.group {
+            crate::vim::Group::New => Grouping::New,
+            crate::vim::Group::Join => Grouping::Join,
+        });
+        self.pending_closers.clear();
+        self.edit(changes, Selection::caret(end.min(rope_len)), EditKind::Other, 0);
+        self.history.end_group();
+        self.history.set_explicit(explicit);
+        self.refresh_find();
+    }
+
+    fn undo(&mut self) -> Option<crate::vim::Undone> {
+        self.pending_closers.clear();
+        let undone = Editor::undo(self);
+        self.refresh_find();
+        undone
+    }
+
+    fn redo(&mut self) -> Option<crate::vim::Undone> {
+        self.pending_closers.clear();
+        let redone = Editor::redo(self);
+        self.refresh_find();
+        redone
     }
 }
 
@@ -700,3 +821,5 @@ mod tests_live;
 mod tests_paste;
 #[cfg(test)]
 mod tests_table;
+#[cfg(test)]
+mod tests_vim;

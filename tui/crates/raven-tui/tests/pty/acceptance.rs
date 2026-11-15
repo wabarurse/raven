@@ -69,8 +69,9 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
         .collect();
     files.sort();
     // `state.json` holds the open tabs and where the note was left (phase 5); `settings.toml` is
-    // what the owner edits (v2 V1); `lock` is the single-instance lock of plan §3 (P11).
-    assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml", "state.json"]);
+    // what the owner edits (v2 V1); `lock` is the single-instance lock of plan §3 (P11); `undo`
+    // holds the note's undo file (v2 V5).
+    assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml", "state.json", "undo"]);
 }
 
 #[test]

@@ -44,18 +44,10 @@ fn every_markup_in_live_preview_with_the_caret_on_the_paragraph() {
 }
 
 #[test]
-fn every_markup_in_reading_view() {
-    snapshot_at_both_sizes("preview_reading", MARKUP, |harness| {
-        harness.open("markup");
-        harness.run_command("note.toggle_reading");
-    });
-}
-
-#[test]
 fn every_markup_in_source_mode() {
     snapshot_at_both_sizes("preview_source", MARKUP, |harness| {
         harness.open("markup");
-        harness.alt('e');
+        harness.ex("set raw");
     });
 }
 
@@ -77,19 +69,15 @@ fn a_selection_across_rendered_lines_shows_their_source() {
         for _ in 0..7 {
             harness.key(KeyCode::Down);
         }
-        for _ in 0..5 {
-            harness.chord(KeyCode::Down, KeyModifiers::SHIFT);
-        }
+        // Visual mode over five more lines: every line it touches shows its source (v2 §2).
+        harness.vim("v5j");
     });
 }
 
 #[test]
-fn the_find_bar() {
-    snapshot_at_both_sizes("preview_find", MARKUP, |harness| {
+fn the_search_line_of_the_editor() {
+    snapshot_at_both_sizes("preview_search", MARKUP, |harness| {
         harness.open("markup");
-        harness.ctrl('f');
-        harness.type_text("bullet");
-        harness.key(KeyCode::Enter);
-        harness.key(KeyCode::Enter);
+        harness.vim("/bullet<CR>/item");
     });
 }

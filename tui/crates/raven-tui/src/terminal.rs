@@ -83,6 +83,8 @@ pub fn restore() {
         LeaveAlternateScreen,
         cursor::Show
     );
+    // The terminal's own cursor shape again (the editor's follows the vim mode).
+    let _ = out.write_all(b"\x1b[0 q");
     let _ = out.write_all(POP_TITLE.as_bytes()).and_then(|()| out.flush());
     let _ = disable_raw_mode();
 }

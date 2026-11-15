@@ -347,7 +347,7 @@ impl Editor {
 
     /// A caret position from ← / → or a jump that lands in a fold leaves it the way it was
     /// going: back to the fold's start, on past its end.
-    pub(crate) fn skip_folds(&self, head: usize, forward: bool) -> usize {
+    pub fn skip_folds(&self, head: usize, forward: bool) -> usize {
         let mut head = head;
         while let Some(&(from, to)) = self.folds.iter().find(|&&(from, to)| head > from && head <= to) {
             head = if forward && to < self.rope.len_chars() { to + 1 } else { from };
