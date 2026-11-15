@@ -352,7 +352,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   app — desktop, iOS and the server keep their own behaviour (D2: Anthropic refine, Google, Linear).
 - Verification: `npm run check:tui` (fmt, clippy `-D warnings`, every test, golden) is the bar for
   any change under `tui/`; `npm run test:tui:perf` for anything near a budget (v2 §7 "Budgets"; it
-  prints the figures, memory as the median of fresh processes), `npm run test:tui:sync` when sync
+  prints the figures; memory is held to 80 MB as **live** memory — the physical footprint minus
+  the freed pages libmalloc still holds, because the raw footprint flips between ~64 and ~90 MB
+  from build to build with the same live heap, `perf/budgets.rs` `Memory`), `npm run test:tui:sync` when sync
   or the wire format changes, `npm run test:tui:pdf` when export changes. A snapshot change is a
   failure until reviewed (`INSTA_UPDATE=no`).
 - **`~/.raven`** (v2 V1, `raven-store` `paths.rs`): `settings.toml` (what the owner edits: server_url,
