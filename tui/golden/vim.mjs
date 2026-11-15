@@ -71,7 +71,7 @@ function script(c, index, outFile) {
     `  let s:t = getreg(s:r)`,
     `  if s:t !=# '' | let s:regs[s:r] = [s:t, getregtype(s:r)] | endif`,
     `endfor`,
-    `call writefile([json_encode({'lines': getline(1, '$'), 'line': line('.'), 'col': charcol('.') - 1, 'mode': mode(), 'regs': s:regs})], '${outFile}')`,
+    `call writefile([json_encode({'lines': getline(1, '$'), 'line': line('.'), 'col': charcol('.') - 1, 'regs': s:regs})], '${outFile}')`,
     'qa!',
   ].join('\n')
 }
@@ -96,7 +96,7 @@ function run(c, index) {
       for (const [name, [value, type]] of Object.entries(raw.regs)) {
         regs[name] = [value, type.startsWith('\x16') ? 'b' + type.slice(1) : type]
       }
-      resolve({ name: c.name, text, mode: raw.mode, regs })
+      resolve({ name: c.name, text, regs })
     })
   })
 }
