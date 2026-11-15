@@ -342,10 +342,19 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
 ## Terminal app (Rust + ratatui, `tui/`)
-- The desktop app in a terminal, built in phases (plan `.claude/plans/2026-11-13-raven-tui.md`;
-  the v2 redesign — vim, one focus per page — is `.claude/plans/2026-11-15-raven-tui-v2.md`; their
-  status lines say which phases have landed). `make tui` runs it with `IS_DEV=true`; the binary is
-  `raven-tui`. It never opens the desktop's database.
+- raven in a terminal, **vim-first, one focus per page**: the list (notes ↔ hnotes) is the root,
+  and Enter / `M` / an embed push the editor, the graph or the attachment viewer on a back stack.
+  No tabs, no settings screen, no connections, no menus (v2, plan
+  `.claude/plans/2026-11-15-raven-tui-v2.md`, all phases V1–V8 landed; v1 was
+  `.claude/plans/2026-11-13-raven-tui.md`, its rows mapped in the V8 parity table). The owner's
+  quick start is `tui/README.md`. `make tui` runs it with `IS_DEV=true`; `make install-tui` installs
+  `~/.local/bin/raven-tui`. It never opens the desktop's database, and it is only ever the terminal
+  app — desktop, iOS and the server keep their own behaviour (D2: Anthropic refine, Google, Linear).
+- Verification: `npm run check:tui` (fmt, clippy `-D warnings`, every test, golden) is the bar for
+  any change under `tui/`; `npm run test:tui:perf` for anything near a budget (v2 §7 "Budgets"; it
+  prints the figures, memory as the median of fresh processes), `npm run test:tui:sync` when sync
+  or the wire format changes, `npm run test:tui:pdf` when export changes. A snapshot change is a
+  failure until reviewed (`INSTA_UPDATE=no`).
 - **`~/.raven`** (v2 V1, `raven-store` `paths.rs`): `settings.toml` (what the owner edits: server_url,
   api_token, openai_api_key, `[refine]`, `[display]`, `[graph]`; created from `settings::TEMPLATE`,
   never rewritten except by `raven-tui settings set`), `raven.db`, `blobs/`, `state.json` (what raven
@@ -375,16 +384,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the next start completes (`tests/migrate.rs` crashes at every `Step`; `tests/pty/settings_toml.rs`
   SIGKILLs the real binary at every step through `RAVEN_TUI_MIGRATION_KILL_AT`, honoured only with
   `RAVEN_TUI_LEGACY_DIR` set).
-- Cargo workspace, five crates: `raven-core` (no IO: editor core, title rules, types), `raven-store`
+- Cargo workspace, six crates: `raven-core` (no IO: editor core, the vim engine, title rules, types), `raven-store`
   (rusqlite: schema v1–v4 ported from `shared/notesEngine/src/local/store.ts`, note repo, paths,
   `settings.toml`, `state.json`, the v1 migration), `raven-net` (server address + the one HTTP client factory; with
   `RAVEN_TUI_LOOPBACK_ONLY=1`, which the pty harness and `--self-test` set, it refuses and records
-  any address that is not loopback), `raven-tui` (the app), `raven-testkit` (temp data dir, screen
-  dumps, pty sessions).
-- `raven-tui`: `update` does no IO — it returns effects that `runtime.rs` and the store worker carry
-  out, and a frame is drawn only when something changed. A new screen, command group or key table
-  is a new file under `src/screens`, `src/commands` or `src/keymap` plus one line in that
-  directory's `mod.rs`; every binding lives in `src/keymap` (Ctrl stands for ⌘).
+  any address that is not loopback; the OpenAI refine client), `raven-pages` (PDF pages to pixels),
+  `raven-tui` (the app), `raven-testkit` (temp data dir, fake API / OpenAI, screen dumps, pty
+  sessions, graphics decoding).
+- `raven-tui`: `update` does no IO — it returns effects that `runtime.rs` and the worker threads
+  (store, sync, index, graph, files, refine, export) carry out, and a frame is drawn only when
+  something changed. A new page, command group or key table is a new file under `src/screens`,
+  `src/commands` or `src/keymap` plus one line in that directory's `mod.rs`; every non-vim binding
+  lives in `src/keymap`, every `:` command in `commands/ex.rs`'s `TABLES`.
 - Rust reuses TypeScript by copy, with drift tests: `tui/golden/generate.ts` runs the TypeScript
   module over `tui/golden/cases`, the output is committed under `tui/golden/expected`, the Rust
   tests read it, and `npm run test:tui:golden` fails when a fresh run differs. A change to a ported
@@ -395,8 +406,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   start, quit, panic, resize, signals, `--self-test`, the create → type → quit → relaunch flow).
   Every test gets a fresh temp `RAVEN_USER_DATA_DIR`; `RAVEN_HEADLESS=1` makes the binary refuse
   to take over a terminal (only `--self-test` runs).
-- The editor (`tui/crates/raven-core/src/editor`) is one buffer shown three ways (live preview,
-  source, reading): `scan.rs` keeps one record per line (what it is, and what it hands to the next
+- The editor (`tui/crates/raven-core/src/editor`) is one buffer shown two ways (live preview, and
+  every line as source with `:set raw`; reading mode went in v2): `scan.rs` keeps one record per line (what it is, and what it hands to the next
   line), `inline.rs` turns a line into styled spans, `layout.rs` wraps them into rows and is the
   only map between source offsets and screen cells — caret, selection and mouse all go through it.
   Rendering never changes the buffer. The ports of `formattingCommands.ts`, `taskListShortcut.ts`,
@@ -472,9 +483,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (`screens/rows.rs`): the **status row** (mode, position, count / `g` being typed, hints that fit)
   and the **command row** (`:` / `/` while typed, a `y/n` question, else the newest message —
   `shell::toast::{success, error, info}` are its messages, cleared by the next key — else
-  `App::notice`). `Layout` is `page` / `header` (the editor's `‹ notes` row until V5) / `note` /
-  `status_row` / `command_row`. The editor stays the v1 modeless editor until V5: `Esc` (outside
-  a code block or table cell) goes back, `Alt-x` opens the command row.
+  `App::notice`). `Layout` is `page` / `header` / `note` / `status_row` / `command_row`.
 - **The list page** (`screens/list.rs`, `commands/list.rs`, `keymap/list.rs`): notes / hnotes
   (`Tab`) / `:trash`, newest `updated_at` first, no sort menu or date groups; the row the editor
   came back from stays put (held order) until the list is opened fresh (`Tab`, `/`, `:trash`).
@@ -482,8 +491,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   titles); `dd` trashes and `u` restores, `yy` copies `[[title]]`, `q` / `ZZ` quit. Rows are
   rebuilt when a list arrives (read the selected id first: rows are positions in the source),
   never while drawing; times are `list::when` (`14:02`, `yesterday`, `mon`, `nov 9`).
-- **Keys**: a row has a `Context` and a `Mode` (`Binding::normal` for vim's normal mode; `Any`
-  for the modeless editor and popups) and, for `gg` / `dd` / `yy` / `zz` / `ZZ`, the key before
+- **Keys** (the owner's per-page map is `tui/README.md`; the full tables v2 §1.2–§1.5): a row has a
+  `Context` and a `Mode` (`Binding::normal` for vim's normal mode; `Any` for popups) and, for `gg` / `dd` / `yy` / `zz` / `ZZ`, the key before
   it (`Binding::after`; `keymap::resolve_in` answers `Pending` for a first key). `App::on_key`
   reads counts on the list (`App::take_count`). `?` / `:help` show the page's keys from the table
   (`shell::help::lines(page)`). ⌥Space is two rows: Alt-Space (ESC SP, kitty) and U+00A0 (Apple
@@ -513,8 +522,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   that binary to loopback; no desktop binary → the `.html` is saved and opened in the browser).
   `screens/strip.rs` draws the bar on the note pane's last row (refine status, usage, the prompt)
   and the shimmer (10 Hz, only while a pane shows a note being refined — the one timer this adds).
-  Keys: Alt-r refine (again: cancel / refine again), Alt-u revert, Esc cancel or close the bar,
-  Alt-p export; both are also the note menu's entries (`note.refine`, `note.export_pdf`).
+  Keys: `R` refine (visual mode: the selection; again while running: cancel), `u` reverts it (one
+  undo step), Esc cancels or closes the bar; `:refine`, `:export [path]`, `:share` / `:unshare` /
+  `:link` are the commands. Vim's Replace mode is `gR`.
 - The OpenAI key: `OPENAI_API_KEY` wins for a run and is never written; otherwise
   `openai_api_key` in settings.toml (0600), set with `raven-tui settings set openai_api_key -`
   (stdin) or by editing the file; `[refine] model` (default `gpt-6-luna`) and `effort` (default
@@ -541,9 +551,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   change a force and regenerate. `worker.rs` is the graph thread: it builds the model
   (`raven_core::graph::build_graph` over the index — never on the UI thread), steps 8 ticks per
   33 ms frame and sends `Event::Graph` (a `Built` model, then `Frame`s of positions) until the
-  layout rests; then it blocks on its channel, and it is paused while the tab is hidden. **Nothing
+  layout rests; then it blocks on its channel, and it is paused while the page is not on top. **Nothing
   in the graph may add a timer or a poll**: `graph::after_update` (the end of every `App::update`)
-  sends a `Load` only when the index, the settings or the tab changed, and `tests/perf/graph.rs`
+  sends a `Load` only when the index, the settings or the page changed, and `tests/perf/graph.rs`
   fails if the settled process uses CPU. `canvas.rs` draws braille links, glyph nodes (the lit one
   `◉`) and names, dims what the `/` filter does not match, and resolves the pointer; `screen.rs`
   the page (`‹ notes  graph`, the counts, the canvas), its status row text (`VIEW  ◉ node · n
@@ -576,7 +586,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   from what the files thread has reported — never from a file) and paints those rows;
   `dialog.rs` is the path prompts, rename, the reuse picker and a row's actions (one modal
   screen, `Context::Dialog`); `viewer.rs` the attachment viewer page
-  (the explorer's "attachments" section, `catalog.rs`, went with the explorer in v2 V3). The text helpers
+  (there is no attachments catalog: files live in their notes, `:attach` / `:reuse`). The text helpers
   (`raven_core::attachments`: kinds, `|W` / `|WxH`, file links) are held to the TypeScript by
   `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
   a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
@@ -618,14 +628,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   mode (virtual rows; a click on its title opens the note); `fold.rs` keeps folds as char ranges
   mapped through every `splice` — hidden lines have no rows, and `row_before` / `row_after` skip
   them. A rename rewrites other notes with `knowledge::rename_references` in the same store write
-  (golden-tested against `knowledge.ts`). Keys: Alt-n rename, Alt-Enter follow, Shift-Enter (Alt-b)
-  a line break in a cell, Ctrl-Shift-[ / ] fold / unfold and Ctrl-Alt-[ / ] all (Alt-{ / Alt-}
-  and Alt-( / Alt-) on a legacy terminal). Alt-- / Alt-= are the embed's size (phase 8), not folds.
+  (golden-tested against `knowledge.ts`). Keys are vim's: `:rename`, `gd` / Enter follow, `gr`
+  backlinks, `za zo zc zA zR zM` folds; Shift-Enter (Alt-b) a line break in a table cell.
 - Using it and shipping it (phase 11). `make install-tui` builds the release binary and copies it
   to `~/.local/bin/raven-tui` (`BINDIR=…` elsewhere; `tui/scripts/install.sh`): one file, never
   the data dir or a setting — test it only into a temp `HOME` (`tests/pty/install.rs` does). The
-  parity table (every §1 row and the test that covers it), the budget figures and the terminal
-  matrix (what was run for real, what degrades where) are the plan's Appendix C "P11". Rules
+  v2 parity table (every v2 §6 and v1 §1 row: kept / removed / replaced, with its test), the
+  budget figures and the terminal recordings are the V8 PR and v2 §9 "V8 findings"; the
+  recordings are pty runs per `TERM` / `TERM_PROGRAM` with the graphics escapes decoded back to
+  PNGs — nobody has looked at a real graphics screen. Rules
   that phase added, each with a test: **one app a data dir** (`DataDir::lock`, an advisory lock
   on `lock` / `lock-dev`, taken in `runtime::run` before the terminal) — so a test must not start
   two apps on one temp dir; **no RGB on a 256-colour terminal** (`Theme::fit` runs last in
@@ -637,11 +648,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (macOS physical footprint), the whole app's idle CPU and a never-run binary's first launch.
 - Undo and handwritten previews (fix 2026-11-14). **Undo is per note**: a note leaving the editor
   parks its history (`shell::park` → `shell.histories`, `Editor::take_history`), and the next
-  editor on the same text adopts it (`make_open`, `Editor::adopt_history`) — for the run (V5 adds
-  undo files). Redo is **Ctrl-Y** in every terminal — Apple Terminal sends Ctrl-Shift-Z as Ctrl-Z and keeps
-  ⌘ for itself; with the kitty protocol Ctrl-Shift-Z works and Super (⌘) reads as Ctrl
-  (`Chord::from_event`). The key overlay marks kitty-only chords with † (explained under
-  "terminal keys"). The title field has its own undo (`screens/title.rs`). **Handwritten pages in
+  editor on the same text adopts it (`make_open`, `Editor::adopt_history`); undo files carry it
+  across relaunches (above). Redo is vim's `Ctrl-R`; in Insert mode `Ctrl-Y` everywhere and
+  Ctrl-Shift-Z only with the kitty protocol (Apple Terminal sends Ctrl-Shift-Z as Ctrl-Z and keeps
+  ⌘ for itself; with the kitty protocol Super (⌘) reads as Ctrl, `Chord::from_event`). The `?`
+  overlay marks kitty-only chords with †. **Handwritten pages in
   half-blocks** are shrunk by `attach/ink.rs` (a block with ink becomes the ink, else the paper),
   never by ratatui-image's averaging, which washes strokes out; `p` / Enter preview a page
   full-screen, `o` opens a temp .png copy with the system viewer. Page fixtures must have strokes (`raven_testkit::pages`), never flat bands.
