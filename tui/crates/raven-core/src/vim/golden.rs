@@ -62,7 +62,11 @@ fn engine_matches_real_vim() {
         let got = json!({ "text": text, "regs": regs });
         let want = if case.get("differs").is_some() {
             let ours = &case["ours"];
-            json!({ "text": ours["text"], "regs": ours.get("regs").cloned().unwrap_or_else(|| want["regs"].clone()) })
+            // Only what the case states: the text, and the registers when it names them.
+            match ours.get("regs") {
+                Some(r) => json!({ "text": ours["text"], "regs": r }),
+                None => json!({ "text": ours["text"], "regs": got["regs"] }),
+            }
         } else {
             json!({ "text": want["text"], "regs": want["regs"] })
         };

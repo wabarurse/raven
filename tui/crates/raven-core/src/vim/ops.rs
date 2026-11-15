@@ -50,7 +50,9 @@ impl Vim {
                     return;
                 }
                 let end = (cur.line + n - 1).min(doc.last_line());
-                (cur, Pos::new(end, cur.col), Shape::Line, false)
+                // `dd`, `cc`, `>>`, `gUU` … start from the first non-blank (`yy` stays put).
+                let start = if op == Op::Yank { cur } else { Pos::new(cur.line, first_non_blank_fix(&doc, cur.line)) };
+                (start, Pos::new(end, cur.col), Shape::Line, false)
             }
             Target::Object { object, include } => {
                 let Some(sel) = self.object(&doc, *object, *include, n, None) else {
@@ -178,7 +180,12 @@ impl Vim {
             Op::Yank => self.yank_region(buf, reg, region),
             Op::ShiftLeft | Op::ShiftRight => {
                 let amount = if region.visual { count } else { 1 };
-                self.shift_lines(buf, region.start.line, region.end.line, op == Op::ShiftRight, amount);
+                self.cursor = region.start;
+                if let Shape::Block { left, .. } = region.shape {
+                    self.shift_block(buf, region, left, op == Op::ShiftRight, amount);
+                } else {
+                    self.shift_lines(buf, region.start.line, region.end.line, op == Op::ShiftRight, amount);
+                }
                 self.finish_dot();
             }
             Op::Lower | Op::Upper | Op::Tilde => {
@@ -196,6 +203,9 @@ impl Vim {
                 }
                 self.finish_dot();
             }
+        }
+        if !matches!(self.state, State::Insert | State::Replace) {
+            self.curswant = self.cursor.col;
         }
     }
 
@@ -239,12 +249,14 @@ impl Vim {
             }
             let (from, to) = char_span(&doc, r.start, r.end, inclusive);
             if from == to {
+                // Nothing to delete; vim still saves the line for undo, which ends the redo list.
                 self.cursor = r.start;
+                self.apply_empty(buf);
                 return;
             }
         }
         let text = self.region_text(&doc, &r);
-        let multiline = matches!(r.shape, Shape::Line) || (r.lines() > 1 && !matches!(r.shape, Shape::Block { .. }));
+        let multiline = matches!(r.shape, Shape::Line) || r.lines() > 1;
         self.regs.delete(reg, text, multiline, reg_one);
         match r.shape {
             Shape::Char { inclusive } => {
@@ -267,7 +279,7 @@ impl Vim {
                     };
                     let from = doc.line_start(l1);
                     let to = doc.line_start(l2) + doc.len(l2);
-                    self.cursor = Pos::new(l1, 0);
+                    self.cursor = r.start;
                     let col = indent.chars().count();
                     self.apply(buf, vec![Edit::new(from, to - from, indent)]);
                     self.cursor = Pos::new(l1, col);
@@ -281,7 +293,7 @@ impl Vim {
                 } else {
                     (0, total)
                 };
-                self.cursor = Pos::new(l1, 0);
+                self.cursor = r.start;
                 self.apply(buf, vec![Edit::new(from, to - from, "")]);
                 let doc = Doc::new(buf.rope());
                 let line = l1.min(doc.last_line());
@@ -318,7 +330,7 @@ impl Vim {
             self.cursor = Pos::new(r.start.line, left);
             self.begin_insert_at(self.cursor, 1, false);
             if let Some(ins) = &mut self.insert {
-                ins.block = Some((r.start.line + 1, r.end.line, left, false));
+                ins.block = Some((r.start.line + 1, r.end.line, left, false, left));
             }
             let _ = right;
             return;
@@ -362,10 +374,39 @@ impl Vim {
             }
             edits.push(Edit::new(doc.line_start(l), ws, self.indent_string(new)));
         }
-        self.cursor = Pos::new(l1, self.cursor.col);
+        if self.cursor.line != l1 {
+            self.cursor = Pos::new(l1, self.cursor.col);
+        }
         self.apply(buf, edits);
         let doc = Doc::new(buf.rope());
         self.cursor = Pos::new(l1, first_non_blank_fix(&doc, l1));
+        self.curswant = self.cursor.col;
+    }
+
+    /// `>` / `<` on a Visual block: blanks go in (or out) at the block's left column.
+    fn shift_block(&mut self, buf: &mut dyn Buffer, r: Region, left: usize, right: bool, amount: usize) {
+        let doc = Doc::new(buf.rope());
+        let n = self.options.shiftwidth.max(1) * amount;
+        let mut edits = Vec::new();
+        for l in (r.start.line..=r.end.line).rev() {
+            let chars = doc.line_chars(l);
+            if chars.len() <= left {
+                continue;
+            }
+            let at = doc.line_start(l) + left;
+            if right {
+                edits.push(Edit::new(at, 0, " ".repeat(n)));
+            } else {
+                let blanks = chars[left..].iter().take_while(|c| is_blank(**c)).count().min(n);
+                if blanks > 0 {
+                    edits.push(Edit::new(at, blanks, ""));
+                }
+            }
+        }
+        self.apply(buf, edits);
+        self.cursor = Pos::new(r.start.line, left);
+        let doc = Doc::new(buf.rope());
+        self.clamp_cursor(&doc);
         self.curswant = self.cursor.col;
     }
 
@@ -503,12 +544,6 @@ impl Vim {
             Action::SubstChar => (Op::Change, Target::Motion(Motion::Right)),
             _ => (Op::Change, Target::Line),
         };
-        // `x` on an empty line does nothing; `X` in column 0 neither.
-        let doc = Doc::new(buf.rope());
-        if matches!(action, Action::DeleteChar) && doc.is_empty_line(self.cursor.line) {
-            self.cancel_dot();
-            return;
-        }
         self.operator(buf, op, None, &target, reg, count);
         if op == Op::Delete {
             self.finish_dot();
@@ -658,7 +693,7 @@ impl Vim {
         }
         self.begin_insert_at(Pos::new(line, at_col), 1, false);
         if let Some(ins) = &mut self.insert {
-            ins.block = Some((line + 1, r.end.line, col, append));
+            ins.block = Some((line + 1, r.end.line, col, append, left));
         }
     }
 
@@ -685,7 +720,6 @@ impl Vim {
                 let len = doc.len(cur.line);
                 let col = if before || len == 0 { cur.col.min(len) } else { (cur.col + 1).min(len) };
                 let at = doc.line_start(cur.line) + col;
-                self.cursor = Pos::new(cur.line, col);
                 self.apply(buf, vec![Edit::new(at, 0, text.clone())]);
                 let doc = Doc::new(buf.rope());
                 let n = text.chars().count();
@@ -796,7 +830,6 @@ impl Vim {
                 if !append_lines.is_empty() {
                     edits.insert(0, Edit::new(buf.rope().len_chars(), 0, append_lines));
                 }
-                self.cursor = Pos::new(cur.line, col.min(len));
                 self.apply(buf, edits);
                 let doc = Doc::new(buf.rope());
                 self.cursor = Pos::new(cur.line, col);
@@ -806,70 +839,59 @@ impl Vim {
         }
     }
 
+    /// `p` / `P` in Visual mode (vim's `nv_put`): the selection is deleted (into the registers
+    /// for `p`, the black hole for `P`), then the register as it was before is put in its place.
     pub(super) fn visual_put(&mut self, buf: &mut dyn Buffer, reg: Option<char>, count: usize, keep_unnamed: bool) {
-        let Some(saved) = self.regs.get(reg) else {
-            self.leave_visual(buf);
+        let saved = self.regs.get(reg);
+        let doc = Doc::new(buf.rope());
+        let mode = match self.state {
+            State::Visual(m) => m,
+            _ => VisualMode::Char,
+        };
+        let region = self.visual_region(&doc, false);
+        self.leave_visual(buf);
+        let del_reg = if keep_unnamed { Some('_') } else { None };
+        self.delete_region(buf, del_reg, region, false, false);
+        let Some(saved) = saved else {
             self.message("E353: Nothing in register");
             self.fail();
             return;
         };
         let doc = Doc::new(buf.rope());
-        let region = self.visual_region(&doc, false);
-        let line_sel = matches!(region.shape, Shape::Line);
-        let last_line = doc.last_line();
-        self.leave_visual(buf);
-        let del_reg = if keep_unnamed { Some('_') } else { None };
-        self.delete_region(buf, del_reg, region, false, true);
-        // Put the saved register text back where the selection was.
-        let doc = Doc::new(buf.rope());
-        match (line_sel, saved.kind) {
-            (true, RegKind::Line) => {
-                // The deleted lines are gone; put above the line now there (below at the end).
-                if region.end.line >= last_line && region.start.line > 0 && region.start.line > doc.last_line() {
-                    self.cursor = Pos::new(doc.last_line(), 0);
-                    self.put_text(buf, saved, count, false);
-                } else {
-                    self.cursor = Pos::new(region.start.line.min(doc.last_line()), 0);
-                    let empty_buffer = buf.rope().len_chars() == 0;
-                    self.put_text(buf, saved, count, true);
-                    if empty_buffer {
-                        // The empty line left by deleting everything goes.
-                        let doc = Doc::new(buf.rope());
-                        let total = buf.rope().len_chars();
-                        if doc.last_line() > 0 && doc.is_empty_line(doc.last_line()) {
-                            self.apply(buf, vec![Edit::new(total - 1, 1, "")]);
-                        }
+        let emptied = buf.rope().len_chars() == 0;
+        match mode {
+            VisualMode::Line => {
+                let forward = self.cursor.line < region.start.line;
+                let lines = match saved.kind {
+                    RegKind::Line => saved,
+                    _ => Register::new(format!("{}\n", saved.text), RegKind::Line),
+                };
+                self.put_reg(buf, lines, count, !forward, false, false);
+                if emptied {
+                    // Deleting every line left one empty line; it goes.
+                    let doc = Doc::new(buf.rope());
+                    let last = doc.last_line();
+                    if last > 0 && doc.is_empty_line(last) {
+                        let at = doc.line_start(last) - 1;
+                        let cursor = self.cursor;
+                        self.apply(buf, vec![Edit::new(at, 1, "")]);
+                        self.cursor = cursor;
                     }
                 }
             }
-            (true, _) => {
-                let l = region.start.line;
-                let doc = Doc::new(buf.rope());
-                if l > doc.last_line() {
-                    let at = buf.rope().len_chars();
-                    self.apply(buf, vec![Edit::new(at, 0, "\n")]);
-                } else {
-                    let at = doc.line_start(l);
-                    self.apply(buf, vec![Edit::new(at, 0, "\n")]);
+            _ if saved.kind == RegKind::Line => {
+                // Split the line at the cursor and put the lines in between.
+                let forward = self.cursor.col < region.start.col;
+                let mut at = doc.offset(self.cursor);
+                if forward && self.cursor.col < doc.len(self.cursor.line) {
+                    at += 1;
                 }
-                self.cursor = Pos::new(l, 0);
-                self.put_text(buf, saved, count, true);
-            }
-            (false, RegKind::Line) => {
-                // Split the line at the selection and put the lines between.
-                let at = doc.offset(region.start);
                 self.apply(buf, vec![Edit::new(at, 0, "\n")]);
-                self.cursor = Pos::new(region.start.line, 0);
-                self.put_text(buf, saved, count, false);
+                self.put_reg(buf, saved, count, false, false, false);
             }
-            (false, _) => {
-                let len = doc.len(region.start.line);
-                self.cursor = region.start;
-                let before = region.start.col < len;
-                if !before {
-                    self.cursor.col = len.saturating_sub(1);
-                }
-                self.put_text(buf, saved, count, before);
+            _ => {
+                let forward = self.cursor.col < region.start.col;
+                self.put_reg(buf, saved, count, !forward, false, false);
             }
         }
     }
@@ -914,7 +936,8 @@ impl Vim {
             let rest: Vec<char> = doc.line_chars(cur.line)[cur.col + count..].to_vec();
             let skip = if self.options.autoindent { rest.iter().take_while(|c| is_blank(**c)).count() } else { 0 };
             self.apply(buf, vec![Edit::new(at, count + skip, format!("\n{indent}"))]);
-            self.cursor = Pos::new(cur.line + 1, indent.chars().count());
+            // Typed as Insert-mode Enter then Esc: the cursor steps back off the indent.
+            self.cursor = Pos::new(cur.line + 1, indent.chars().count().saturating_sub(1));
             let doc = Doc::new(buf.rope());
             self.clamp_cursor(&doc);
             self.curswant = self.cursor.col;

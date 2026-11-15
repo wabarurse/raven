@@ -56,9 +56,11 @@ function script(c, index, outFile) {
     ...OPTIONS,
     ...(c.setup ?? []),
     `call setline(1, ${vimList(lines)})`,
+    // The setup is not undoable by the case: with 'undolevels' -1 a change clears the history.
+    'set undolevels=-1',
+    'exe "normal! a \\<BS>\\<Esc>"',
+    'set undolevels=1000',
     `call setcursorcharpos(${line}, ${col + 1})`,
-    // a fresh undo block: the setup above is not undoable by the case
-    'let &undolevels = &undolevels',
     `call feedkeys(${vimString(keys)}, 'xt')`,
     `let s:regs = {}`,
     `for s:r in split('${REGISTERS}', '\\zs')`,

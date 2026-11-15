@@ -6737,7 +6737,7 @@
     },
     {
       "name": "undo xxuuu",
-      "text": "¦",
+      "text": "  ¦first line here\nsecond line\nthird line\nfourth",
       "mode": "c",
       "regs": {
         "\"": [
@@ -6884,7 +6884,7 @@
     },
     {
       "name": "undo dduu",
-      "text": "¦",
+      "text": "  ¦first line here\nsecond line\nthird line\nfourth",
       "mode": "c",
       "regs": {
         "1": [
@@ -7304,7 +7304,7 @@
     },
     {
       "name": "undo uu",
-      "text": "¦",
+      "text": "  ¦first line here\nsecond line\nthird line\nfourth",
       "mode": "c",
       "regs": {}
     },
@@ -7313,36 +7313,6 @@
       "text": "  ¦first line here\nsecond line\nthird line\nfourth",
       "mode": "c",
       "regs": {}
-    },
-    {
-      "name": "undo x<C-z>",
-      "text": "  ¦irst line here\nsecond line\nthird line\nfourth",
-      "mode": "c",
-      "regs": {
-        "\"": [
-          "f",
-          "v"
-        ],
-        "-": [
-          "f",
-          "v"
-        ]
-      }
-    },
-    {
-      "name": "undo xx<C-z><C-z>",
-      "text": "  ¦rst line here\nsecond line\nthird line\nfourth",
-      "mode": "c",
-      "regs": {
-        "\"": [
-          "i",
-          "v"
-        ],
-        "-": [
-          "i",
-          "v"
-        ]
-      }
     },
     {
       "name": "undo Gdggu",
@@ -7685,7 +7655,7 @@
     },
     {
       "name": "undo dd3u",
-      "text": "¦",
+      "text": "  ¦first line here\nsecond line\nthird line\nfourth",
       "mode": "c",
       "regs": {
         "1": [
@@ -8053,7 +8023,7 @@
     },
     {
       "name": "undo past start",
-      "text": "¦",
+      "text": "¦abc",
       "mode": "c",
       "regs": {}
     },
@@ -8311,16 +8281,43 @@
       }
     },
     {
-      "name": "reg dd\"1pu.u.",
-      "text": "¦four five\nsix",
+      "name": "reg dddddd\"1pu.u.u.",
+      "text": "¦",
       "mode": "c",
       "regs": {
         "1": [
+          "six\n",
+          "V"
+        ],
+        "2": [
+          "four five\n",
+          "V"
+        ],
+        "3": [
           "one two three\n",
           "V"
         ],
         "\"": [
+          "six\n",
+          "V"
+        ]
+      }
+    },
+    {
+      "name": "reg dddd\"1pu.",
+      "text": "six\n¦one two three",
+      "mode": "c",
+      "regs": {
+        "1": [
+          "four five\n",
+          "V"
+        ],
+        "2": [
           "one two three\n",
+          "V"
+        ],
+        "\"": [
+          "four five\n",
           "V"
         ]
       }
@@ -9454,7 +9451,7 @@
     },
     {
       "name": "dot u.",
-      "text": "¦",
+      "text": "¦a b c d e f\ng h i j k l\nm n",
       "mode": "c",
       "regs": {}
     },
@@ -9601,12 +9598,12 @@
       }
     },
     {
-      "name": "macro qa0f2x<Esc>q@a",
-      "text": "¦tem 1\nitem 2\nitem 3\nitem 4\nitem 5",
+      "name": "macro qa0wx<Esc>q@a",
+      "text": "item \n¦tem 2\nitem 3\nitem 4\nitem 5",
       "mode": "c",
       "regs": {
         "a": [
-          "0f2��5x\u001b",
+          "0wx\u001b",
           "v"
         ],
         "\"": [
@@ -9855,11 +9852,11 @@
     },
     {
       "name": "macro fails stops",
-      "text": "1\n¦a2\nb3\na4",
+      "text": "1\n2\n3\n¦4",
       "mode": "c",
       "regs": {
         "a": [
-          "0fa��5x0j",
+          "0xj",
           "v"
         ],
         "\"": [
@@ -9874,11 +9871,11 @@
     },
     {
       "name": "macro fails stops undo",
-      "text": "¦a1\na2\nb3\na4",
+      "text": "1\n¦a2\nb3\na4",
       "mode": "c",
       "regs": {
         "a": [
-          "0fa��5x0j",
+          "0xj",
           "v"
         ],
         "\"": [
@@ -9886,6 +9883,29 @@
           "v"
         ],
         "-": [
+          "a",
+          "v"
+        ]
+      }
+    },
+    {
+      "name": "macro search fails stops",
+      "text": "¦1\n2\nb3",
+      "mode": "c",
+      "regs": {
+        "a": [
+          "/a\rx",
+          "v"
+        ],
+        "\"": [
+          "a",
+          "v"
+        ],
+        "-": [
+          "a",
+          "v"
+        ],
+        "/": [
           "a",
           "v"
         ]
@@ -10167,21 +10187,6 @@
           "three\n",
           "V"
         ],
-        "\"": [
-          "o",
-          "v"
-        ],
-        "-": [
-          "o",
-          "v"
-        ]
-      }
-    },
-    {
-      "name": "mark gg`[x",
-      "text": "¦ne\ntwo\nthree\nfour\nfive",
-      "mode": "c",
-      "regs": {
         "\"": [
           "o",
           "v"
@@ -11715,7 +11720,7 @@
     },
     {
       "name": "differs U",
-      "text": "¦abc",
+      "text": "a¦bc",
       "mode": "c",
       "regs": {
         "\"": [

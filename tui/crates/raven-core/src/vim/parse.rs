@@ -114,6 +114,8 @@ pub enum Object {
     Link,
     Emphasis,
     Code,
+    /// `it` / `at`: an HTML / XML tag block.
+    Tag,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -392,6 +394,7 @@ fn object(r: &mut Reader) -> Step<(Object, bool)> {
         'l' => Object::Link,
         '*' | '_' => Object::Emphasis,
         'c' => Object::Code,
+        't' => Object::Tag,
         _ => return Step::Invalid,
     };
     Step::Got((o, include))
@@ -517,18 +520,16 @@ fn parse(keys: &[Key], visual: bool) -> Parse {
         let last = op_keys.chars().last().expect("op key");
         let doubled = match k {
             Key::Char(c) if c == last && op_keys.len() == 1 => true,
-            Key::Char(c) if op_keys.len() == 2 && (c == last || c == op_keys.chars().next().expect("g")) => {
-                // `gUU` / `gUgU`, `g~~` / `g~g~`, `guu` / `gugu`
-                if c == 'g' {
+            Key::Char(c) if op_keys.len() == 2 && c == last => true,
+            // `gUgU`, `g~g~`, `gugu`; `gUgg` and `gUge` are the operator and a g-motion.
+            Key::Char('g') if op_keys.len() == 2 => match keys.get(r.i + 1) {
+                None => return Parse::More,
+                Some(Key::Char(d)) if *d == last => {
                     r.next();
-                    match r.peek() {
-                        None => return Parse::More,
-                        Some(Key::Char(d)) if d == last => {}
-                        _ => return Parse::Invalid,
-                    }
+                    true
                 }
-                true
-            }
+                _ => false,
+            },
             _ => false,
         };
         let mut cmd_keys: Vec<Key> = keys[start..op_end].to_vec();

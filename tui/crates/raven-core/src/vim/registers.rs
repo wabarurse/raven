@@ -160,22 +160,23 @@ impl Registers {
         if name == Some('_') {
             return;
         }
-        let mut append = false;
+        // A named register gets the text and so does "1 (vim 9.1 shifts the numbered registers
+        // for every delete into a named register, small ones included).
+        let named = matches!(name, Some(n) if n != '+' && n != '*');
         if let Some(n) = name {
             if n == '+' || n == '*' {
                 self.write_clipboard(&reg);
             } else if let Some(s) = slot(n) {
-                append = n.is_ascii_uppercase();
-                self.store(s, reg.clone(), append, true);
+                self.store(s, reg.clone(), n.is_ascii_uppercase(), false);
             } else {
-                self.store(0, reg.clone(), false, true);
+                self.store(0, reg.clone(), false, false);
             }
         }
-        if multiline || reg_one {
+        if multiline || reg_one || named {
             for n in (2..=9).rev() {
                 self.slots[n] = self.slots[n - 1].take();
             }
-            self.store(1, reg.clone(), false, !append);
+            self.store(1, reg.clone(), false, true);
         }
         if (name.is_none() || matches!(name, Some('+' | '*'))) && !multiline {
             self.store(36, reg, false, true);

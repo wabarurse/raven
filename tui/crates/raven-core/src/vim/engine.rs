@@ -142,8 +142,9 @@ pub(super) struct InsertState {
     pub ai_line: Option<usize>,
     /// Replace mode: the chars overwritten, for Backspace (`None` where a char was appended).
     pub replaced: Vec<Option<char>>,
-    /// Visual-block `I` / `A`: the lines below to repeat the text on, and the column.
-    pub block: Option<(usize, usize, usize, bool)>,
+    /// Visual-block `I` / `A` / `c`: the lines below to repeat the text on, the column, whether
+    /// short lines are padded (`A`), and the block's left column.
+    pub block: Option<(usize, usize, usize, bool, usize)>,
     /// Ctrl-R was typed: the next key names a register.
     pub ctrl_r: bool,
     /// Ctrl-O: one normal command, then back here.
@@ -188,6 +189,8 @@ pub struct Vim {
     pub(super) redo_visual: Option<DotVisual>,
     /// `.` is replaying the last change.
     pub(super) in_dot: bool,
+    /// A motion moved part of the way and failed (vim beeps after `3w` at the end).
+    pub(super) bell_after: bool,
 }
 
 impl Default for Vim {
@@ -228,6 +231,7 @@ impl Vim {
             failed: false,
             redo_visual: None,
             in_dot: false,
+            bell_after: false,
         }
     }
 
@@ -346,6 +350,11 @@ impl Vim {
                 }
                 if self.pending.is_empty() {
                     self.failed = false;
+                    // A bare `q` while recording ends the recording.
+                    if key == Key::Char('q') && self.recording.is_some() {
+                        self.record(None);
+                        return;
+                    }
                 }
                 self.pending.push(key);
                 let visual = matches!(self.state, State::Visual(_));
@@ -465,6 +474,16 @@ impl Vim {
         }
     }
 
+    /// An undo step with no change in it: vim saves a line before an operator on an empty
+    /// region, so `u` stops there and the redo list is gone.
+    pub(super) fn apply_empty(&mut self, buf: &mut dyn Buffer) {
+        let doc = Doc::new(buf.rope());
+        let cursor = doc.offset(self.cursor);
+        let group = if self.step_open { Group::Join } else { Group::New };
+        buf.apply(Transaction { edits: vec![Edit::new(cursor, 0, "")], group, cursor });
+        self.step_open = true;
+    }
+
     /// Vim's `mark_adjust`: lines below a change move with it; marks on deleted lines go.
     fn adjust_marks(&mut self, line: usize, gone: usize, added: usize) {
         if gone == added {
@@ -573,6 +592,9 @@ impl Vim {
                     match self.eval_motion(&doc, &m, cmd.count, false) {
                         Some(r) => self.move_to(&doc, r, &m),
                         None => self.fail(),
+                    }
+                    if std::mem::take(&mut self.bell_after) {
+                        self.fail();
                     }
                 }
             }
@@ -786,6 +808,10 @@ impl Vim {
         if count.is_some() {
             dot.count = count;
         }
+        // `"1p` . . puts "2, then "3.
+        if let (Some(r @ '1'..='8'), Some(Key::Char('p' | 'P'))) = (dot.reg, dot.keys.first()) {
+            dot.reg = Some(Registers::next_numbered(r));
+        }
         let mut keys = Vec::new();
         if let Some(r) = dot.reg {
             keys.push(Key::Char('"'));
@@ -797,12 +823,6 @@ impl Vim {
             keys.extend(n.to_string().chars().map(Key::Char));
         }
         keys.extend(dot.keys.iter().copied());
-        // `"1p` . . puts "2, then "3.
-        if let (Some(r @ '1'..='8'), Some(Key::Char('p' | 'P'))) = (dot.reg, dot.keys.first()) {
-            if let Some(d) = &mut self.dot {
-                d.reg = Some(Registers::next_numbered(r));
-            }
-        }
         self.in_dot = true;
         if let Some(v) = dot.visual {
             self.redo_visual = Some(v);
@@ -815,9 +835,8 @@ impl Vim {
         }
         self.redo_visual = None;
         self.in_dot = false;
-        // `.` keeps the change it repeated (with its new count).
-        let reg = self.dot.as_ref().and_then(|d| d.reg);
-        self.dot = Some(Dot { reg, ..dot });
+        // `.` keeps the change it repeated (with its new count and register).
+        self.dot = Some(dot);
     }
 
     fn record(&mut self, reg: Option<char>) {
@@ -1024,7 +1043,11 @@ impl Vim {
                 let mut no_adjust = false;
                 let ok = motion::fwd_word(doc, &mut p, n, *big, op);
                 if !ok && !op {
-                    return None;
+                    // vim keeps the words it did move over and beeps.
+                    if p == cur {
+                        return None;
+                    }
+                    self.bell_after = true;
                 }
                 let mut kind = MotionKind::Exclusive;
                 // Don't leave the cursor on the NUL past the end of a line.
@@ -1042,21 +1065,30 @@ impl Vim {
             Motion::WordBack(big) => {
                 let mut p = cur;
                 if !motion::bck_word(doc, &mut p, n, *big, false) {
-                    return None;
+                    if op || p == cur {
+                        return None;
+                    }
+                    self.bell_after = true;
                 }
                 r(p, MotionKind::Exclusive)
             }
             Motion::WordEnd(big) => {
                 let mut p = cur;
-                if !motion::end_word(doc, &mut p, n, *big, false, false) {
-                    return None;
+                if !motion::end_word(doc, &mut p, n, *big, false, false) && !op {
+                    if p == cur {
+                        return None;
+                    }
+                    self.bell_after = true;
                 }
                 r(p, MotionKind::Inclusive)
             }
             Motion::WordEndBack(big) => {
                 let mut p = cur;
                 if !motion::bckend_word(doc, &mut p, n, *big, false) {
-                    return None;
+                    if op || p == cur {
+                        return None;
+                    }
+                    self.bell_after = true;
                 }
                 r(p, MotionKind::Inclusive)
             }
@@ -1281,6 +1313,9 @@ impl Vim {
             self.fail();
             return;
         };
+        if std::mem::take(&mut self.bell_after) {
+            self.fail();
+        }
         if m.is_jump() {
             self.set_pcmark();
         }
@@ -1345,6 +1380,7 @@ impl Vim {
             Object::Link => textobj::md_link(doc, cur, include),
             Object::Emphasis => textobj::md_emphasis(doc, cur, include),
             Object::Code => textobj::md_code(doc, cur, include),
+            Object::Tag => textobj::tag_block(doc, cur, count, include),
         }
     }
 
@@ -1365,7 +1401,7 @@ impl Vim {
             VisualMode::Char if v.lines <= 1 => self.cursor.col + v.cols - 1,
             VisualMode::Char => v.cols,
         };
-        let col = if v.to_end { doc.len(line).max(1) - 1 } else { col.min(doc.len(line).max(1) - 1) };
+        let col = if v.to_end { doc.len(line).max(1) - 1 } else { col.min(doc.len(line)) };
         self.cursor = Pos::new(line, col);
         if v.to_end {
             self.curswant = usize::MAX;

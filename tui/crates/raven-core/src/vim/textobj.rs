@@ -656,6 +656,56 @@ pub fn current_block(doc: &Doc, cur: Pos, visual: Option<VisualIn>, count: usize
     Some(Selected { start: Some(start_pos), cursor: cur, inclusive, linewise: false })
 }
 
+/// `it` / `at`: the `count`-th tag pair around the cursor (`<b>…</b>`; `<br/>` has no inside).
+pub fn tag_block(doc: &Doc, cur: Pos, count: usize, include: bool) -> Option<Selected> {
+    let text: Vec<char> = doc.rope().chars().collect();
+    let at = doc.offset(cur);
+    // Every tag: (start, end exclusive, name, closing).
+    let mut tags = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == '<' {
+            let closing = text.get(i + 1) == Some(&'/');
+            let name_from = i + 1 + usize::from(closing);
+            let mut k = name_from;
+            while k < text.len() && (text[k].is_alphanumeric() || "-_:.".contains(text[k])) {
+                k += 1;
+            }
+            if k > name_from
+                && let Some(close) = (k..text.len()).find(|&j| text[j] == '>' || text[j] == '<')
+                && text[close] == '>'
+            {
+                let name: String = text[name_from..k].iter().collect();
+                if text[close - 1] != '/' {
+                    tags.push((i, close + 1, name, closing));
+                }
+                i = close + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let mut stack: Vec<(usize, usize, String)> = Vec::new();
+    let mut pairs = Vec::new();
+    for (start, end, name, closing) in tags {
+        if !closing {
+            stack.push((start, end, name));
+        } else if let Some(k) = stack.iter().rposition(|t| t.2 == name) {
+            let (os, oe, _) = stack[k].clone();
+            stack.truncate(k);
+            pairs.push((os, oe, start, end));
+        }
+    }
+    let mut around: Vec<_> = pairs.into_iter().filter(|&(os, _, _, ce)| os <= at && at < ce).collect();
+    around.sort_by(|a, b| b.0.cmp(&a.0));
+    let &(os, oe, cs, ce) = around.get(count.max(1) - 1)?;
+    let (a, b) = if include { (os, ce) } else { (oe, cs) };
+    if b <= a {
+        return Some(Selected { start: Some(doc.pos(a)), cursor: doc.pos(a), inclusive: false, linewise: false });
+    }
+    Some(Selected { start: Some(doc.pos(a)), cursor: doc.pos(b - 1), inclusive: true, linewise: false })
+}
+
 // ---------------------------------------------------------------- markdown (raven's own)
 
 /// Finds the span `[from, to)` of a markdown construct on the cursor's line that contains the
@@ -705,11 +755,12 @@ fn emphasis(line: &[char]) -> Vec<Span> {
         let n = m.len();
         let mut i = 0;
         while i + n <= line.len() {
-            if line[i..i + n] == m[..] && line.get(i + n).is_some_and(|c| !c.is_whitespace() && *c != m[0]) {
+            let single_ok = |at: usize| n > 1 || ((at == 0 || line[at - 1] != m[0]) && line.get(at + 1) != Some(&m[0]));
+            if line[i..i + n] == m[..] && single_ok(i) && line.get(i + n).is_some_and(|c| !c.is_whitespace() && *c != m[0]) {
                 let mut k = i + n;
                 let mut found = None;
                 while k + n <= line.len() {
-                    if line[k..k + n] == m[..] && k > i + n && !line[k - 1].is_whitespace() && line.get(k + n) != Some(&m[0]) {
+                    if line[k..k + n] == m[..] && single_ok(k) && k > i + n && !line[k - 1].is_whitespace() && line.get(k + n) != Some(&m[0]) {
                         found = Some(k);
                         break;
                     }

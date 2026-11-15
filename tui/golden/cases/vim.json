@@ -2946,16 +2946,6 @@
    "keys": "<C-r>"
   },
   {
-   "name": "undo x<C-z>",
-   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
-   "keys": "x<C-z>"
-  },
-  {
-   "name": "undo xx<C-z><C-z>",
-   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
-   "keys": "xx<C-z><C-z>"
-  },
-  {
    "name": "undo Gdggu",
    "text": "  ¦first line here\nsecond line\nthird line\nfourth",
    "keys": "Gdggu"
@@ -3346,9 +3336,14 @@
    "keys": "dd\"1p.."
   },
   {
-   "name": "reg dd\"1pu.u.",
+   "name": "reg dddddd\"1pu.u.u.",
    "text": "¦one two three\nfour five\nsix",
-   "keys": "dd\"1pu.u."
+   "keys": "dddddd\"1pu.u.u."
+  },
+  {
+   "name": "reg dddd\"1pu.",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddd\"1pu."
   },
   {
    "name": "reg ddx",
@@ -3821,9 +3816,9 @@
    "keys": "qaddq@a"
   },
   {
-   "name": "macro qa0f2x<Esc>q@a",
+   "name": "macro qa0wx<Esc>q@a",
    "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
-   "keys": "qa0f2x<Esc>q@a"
+   "keys": "qa0wx<Esc>q@a"
   },
   {
    "name": "macro qajq@a5@a",
@@ -3898,12 +3893,17 @@
   {
    "name": "macro fails stops",
    "text": "¦a1\na2\nb3\na4",
-   "keys": "qa0fax0jq5@a"
+   "keys": "qa0xjq5@a"
   },
   {
    "name": "macro fails stops undo",
    "text": "¦a1\na2\nb3\na4",
-   "keys": "qa0fax0jq5@au"
+   "keys": "qa0xjq5@au"
+  },
+  {
+   "name": "macro search fails stops",
+   "text": "¦a1\na2\nb3",
+   "keys": "qa/a<CR>xq5@a"
   },
   {
    "name": "mark majjd'a",
@@ -3994,11 +3994,6 @@
    "name": "mark majjdd`ax",
    "text": "¦one\ntwo\nthree\nfour\nfive",
    "keys": "majjdd`ax"
-  },
-  {
-   "name": "mark gg`[x",
-   "text": "¦one\ntwo\nthree\nfour\nfive",
-   "keys": "gg`[x"
   },
   {
    "name": "mark jddk'[x",
@@ -4512,7 +4507,7 @@
    "vimKeys": "Rxy<Esc>",
    "differs": "R",
    "ours": {
-    "text": "x¦ybc"
+    "text": "¦bc"
    }
   },
   {

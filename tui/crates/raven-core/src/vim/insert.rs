@@ -296,12 +296,14 @@ impl Vim {
         let cur = self.cursor;
         let chars = doc.line_chars(cur.line);
         // Enter on a line holding only autoindent empties it first.
+        // (the new line still gets the indent).
         if self.insert.as_ref().and_then(|i| i.ai_line) == Some(cur.line) && chars.iter().all(|c| is_blank(*c)) {
             let (start, len) = (doc.line_start(cur.line), chars.len());
-            self.apply(buf, vec![Edit::new(start, len, "\n")]);
-            self.cursor = Pos::new(cur.line + 1, 0);
+            let indent: String = chars.iter().collect();
+            self.apply(buf, vec![Edit::new(start, len, format!("\n{indent}"))]);
+            self.cursor = Pos::new(cur.line + 1, len);
             if let Some(ins) = &mut self.insert {
-                ins.ai_line = None;
+                ins.ai_line = Some(cur.line + 1);
             }
             return;
         }
@@ -448,7 +450,7 @@ impl Vim {
                 }
             }
         }
-        if let Some((from, to, col, append)) = ins.block {
+        if let Some((from, to, col, append, _)) = ins.block {
             // Visual-block I / A / c: the text typed on the first line goes on every line.
             let text: String = typed.iter().filter_map(|k| if let Key::Char(c) = k { Some(*c) } else { None }).collect();
             if !text.is_empty() && !typed.iter().any(|k| matches!(k, Key::Enter | Key::Backspace)) && to >= from {
@@ -477,18 +479,15 @@ impl Vim {
         }).collect();
         self.regs.inserted = Some(inserted);
         self.marks.insert('^', self.cursor);
-        self.marks.insert('.', self.cursor);
+        self.marks.insert('.', ins.start);
         self.state = State::Normal;
         self.insert = None;
         if self.cursor.col > 0 {
             self.cursor.col -= 1;
         }
-        if let Some((from, _, col, append)) = ins.block {
-            let _ = append;
-            self.cursor = Pos::new(from.saturating_sub(1), if col == usize::MAX { self.cursor.col } else { self.cursor.col.min(col) });
-            if !append {
-                self.cursor.col = col;
-            }
+        if let Some((from, _, _, _, left)) = ins.block {
+            // After a block insert the cursor is at the block's top left.
+            self.cursor = Pos::new(from.saturating_sub(1), left);
         }
         let doc = Doc::new(buf.rope());
         self.clamp_cursor(&doc);
@@ -754,6 +753,9 @@ impl Vim {
                 return;
             }
             self.join_lines(buf, a, b - a + 1, !cmd.bang);
+            let doc = Doc::new(buf.rope());
+            self.cursor = Pos::new(a, first_non_blank_fix(&doc, a));
+            self.curswant = self.cursor.col;
         } else if cmd.name.starts_with('>') || cmd.name.starts_with('<') {
             let amount = cmd.name.len();
             let (_, count) = count_arg(&cmd.args);
@@ -762,8 +764,8 @@ impl Vim {
             self.cursor = Pos::new(b, first_non_blank_fix(&Doc::new(buf.rope()), b));
         } else if cmd.is("move", 1) || cmd.is("copy", 2) || cmd.name == "t" {
             let target = match ex::parse(&cmd.args).ok().map(|c| self.resolve_range(&doc, &c.range)) {
-                Some(Ok(Some((_, t)))) => Some(t),
                 _ if cmd.args.trim() == "0" => None,
+                Some(Ok(Some((_, t)))) => Some(t),
                 _ => {
                     self.message("E14: Invalid address");
                     self.fail();

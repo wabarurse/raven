@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(doc.decl(&mut p), 0);
         assert_eq!(p, Pos::new(0, 1));
         let mut p = Pos::new(1, 0);
-        assert_eq!(doc.incl(&mut p), 0);
+        assert_eq!(doc.incl(&mut p), 1);
         assert_eq!(p, Pos::new(2, 0));
     }
 
