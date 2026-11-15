@@ -65,6 +65,8 @@ try {
   await bundle.close()
   const out = join(work, 'out')
   execFileSync(process.execPath, ['--no-warnings', join(work, 'generate.mjs'), join(here, 'cases'), out], { stdio: 'inherit' })
+  // The vim engine's golden comes from the real vim, not from TypeScript (vim.mjs).
+  execFileSync(process.execPath, [join(here, 'vim.mjs'), join(here, 'cases'), out], { stdio: 'inherit' })
 
   const produced = readdirSync(out).sort()
   if (write) {
@@ -78,7 +80,7 @@ try {
       const then = committed.includes(name) ? readFileSync(join(expected, name), 'utf8') : null
       if (now === then) continue
       failed = true
-      console.error(`golden: tui/golden/expected/${name} ${then === null ? 'is missing' : now === null ? 'is no longer generated' : 'differs from what the TypeScript produces now'}`)
+      console.error(`golden: tui/golden/expected/${name} ${then === null ? 'is missing' : now === null ? 'is no longer generated' : 'differs from what the TypeScript (or, for vim.json, the real vim) produces now'}`)
     }
     if (failed) console.error('golden: review the TypeScript change, update the Rust port, then run `node tui/golden/run.mjs --write`')
     else console.log(`golden: ${produced.length} file(s) match the TypeScript originals`)
