@@ -243,7 +243,8 @@ fn line(what: &str, timings: &Timings, budget: &str) {
 }
 
 /// "Any full frame at 200×60 ≤ 2 ms": the whole app with the graph page open — fitted (every
-/// node on the canvas), zoomed in, with a node lit, and with the settings pane.
+/// node on the canvas), zoomed in, with a node lit, and with the `/` filter dimming what does
+/// not match.
 #[test]
 #[ignore = "perf: npm run test:tui:perf"]
 fn graph_frames_at_200x60() {
@@ -263,9 +264,12 @@ fn graph_frames_at_200x60() {
         let lit = bench.frames(300, |_, _| {});
         line("frame, a node lit and the rest dimmed", &lit, "2 ms");
         bench.key(KeyCode::Esc);
-        bench.key(KeyCode::Char('s'));
+        bench.key(KeyCode::Char('/'));
+        bench.key(KeyCode::Char('1'));
+        bench.key(KeyCode::Enter);
         let pane = bench.frames(300, |_, _| {});
-        line("frame, with the settings pane", &pane, "2 ms");
+        line("frame, the / filter dimming", &pane, "2 ms");
+        bench.key(KeyCode::Char('/'));
         bench.key(KeyCode::Esc);
         for _ in 0..8 {
             bench.key(KeyCode::Char('+'));
@@ -348,7 +352,9 @@ fn an_idle_graph_uses_no_cpu() {
         let opened = Instant::now();
         // `M` on the list: the graph page.
         session.send("M");
-        session.wait_for("the graph", |screen| screen.contains(" items · "));
+        session.wait_for("the graph", |screen| {
+            screen.lines().next().is_some_and(|header| header.contains(" links"))
+        });
         // At rest: nothing has been written to the terminal for half a second.
         let (mut written, mut last_change) = (session.raw().len(), Instant::now());
         while last_change.elapsed() < Duration::from_millis(500) {
@@ -377,7 +383,7 @@ fn an_idle_graph_uses_no_cpu() {
         let draw = stats["drawTotalMs"].as_f64().expect("draw total") / frames;
         println!(
             "real binary, graph of {nodes} notes, 200x60:\n  \
-             Alt-3 to the layout at rest on screen: {settled_after:.0} ms ({frames:.0} frames in the run, {draw:.3} ms a frame \
+             M to the layout at rest on screen: {settled_after:.0} ms ({frames:.0} frames in the run, {draw:.3} ms a frame \
              on average with the terminal's bytes, worst {:.3} ms; {settling_cpu:.2} s of CPU, all threads)\n  \
              idle afterwards: {idle_cpu:.2} s of CPU in {} s ({:.1} %), nothing written   (budget 0 %)",
             stats["drawMaxMs"].as_f64().unwrap_or(0.0),

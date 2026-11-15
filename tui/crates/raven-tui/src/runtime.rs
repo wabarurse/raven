@@ -428,13 +428,13 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), size);
+    crate::graph::configure(&mut app, &settings_file.current().graph);
     let notices: Vec<String> =
         config.notice.clone().into_iter().chain(settings_notices).chain(state_error).collect();
     app.notice = crate::settings::notice(&notices);
     crate::refine::start(&mut app, refine_setup);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
-    crate::graph::configure(&mut app, &settings_file.current().graph);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
