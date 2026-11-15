@@ -119,7 +119,7 @@ struct State {
     /// The note lists of every push, in order.
     pushes: Vec<Vec<Value>>,
     held: bool,
-    /// Handwritten notes, links and connections (phase 9): `fake_remote.rs`.
+    /// Handwritten notes and links (phase 9): `fake_remote.rs`.
     remote: crate::fake_remote::Remote,
 }
 
@@ -406,7 +406,7 @@ impl FakeApi {
         state.blobs.insert(id.to_owned(), bytes.to_vec());
     }
 
-    /// The handwritten notes, links and connections the server holds (phase 9), to seed or read.
+    /// The handwritten notes and links the server holds (phase 9), to seed or read.
     pub fn remote<R>(&self, f: impl FnOnce(&mut crate::fake_remote::Remote) -> R) -> R {
         f(&mut self.shared.state().remote)
     }

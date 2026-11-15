@@ -6,7 +6,7 @@
 //!   emulator.
 //! - [`fake_api`]: a loopback HTTP server that answers like the Go API (sync model, bearer
 //!   token, recorded calls).
-//! - [`fake_remote`]: the fake API's handwritten notes, links and connections (phase 9).
+//! - [`fake_remote`]: the fake API's handwritten notes and links (phase 9).
 //! - [`legacy`]: a v1 data dir (database with an unflushed `-wal`, blobs, settings, token,
 //!   dev files) for the move into `~/.raven`.
 //! - [`graphics`]: pictures decoded back out of kitty / iTerm2 / sixel escapes (v2 V6).
