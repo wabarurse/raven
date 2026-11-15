@@ -342,13 +342,41 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
 ## Terminal app (Rust + ratatui, `tui/`)
-- The desktop app in a terminal, built in phases (plan `.claude/plans/2026-11-13-raven-tui.md`; its
-  status line says which phases have landed). `make tui` runs it with `IS_DEV=true`; the binary is
-  `raven-tui`. It has its own data dir (`com.twozero.tui` on macOS, `raven-tui` under XDG; both
-  names are constants in `tui/crates/raven-core/src/ident.rs`) and never opens the desktop's database.
+- The desktop app in a terminal, built in phases (plan `.claude/plans/2026-11-13-raven-tui.md`;
+  the v2 redesign — vim, one focus per page — is `.claude/plans/2026-11-15-raven-tui-v2.md`; their
+  status lines say which phases have landed). `make tui` runs it with `IS_DEV=true`; the binary is
+  `raven-tui`. It never opens the desktop's database.
+- **`~/.raven`** (v2 V1, `raven-store` `paths.rs`): `settings.toml` (what the owner edits: server_url,
+  api_token, openai_api_key, `[refine]`, `[display]`, `[graph]`; created from `settings::TEMPLATE`,
+  never rewritten except by `raven-tui settings set`), `raven.db`, `blobs/`, `state.json` (what raven
+  remembers by itself — the old `twozero.*` keys that are not settings), `lock`, and `dev/` with the
+  same layout for `IS_DEV=true` (a dev run touches only `dev/`). Dir 0700, files 0600
+  (`raven_store::fsx`; a widened settings.toml is narrowed at start / reload and the status row says
+  so). `RAVEN_USER_DATA_DIR` replaces `~/.raven` (every test sets it). A settings.toml that does not
+  parse keeps the last good values and the status row says `settings.toml:<line>: …`; unknown keys
+  warn once. The environment wins for its run and is never written (`RAVEN_API_URL`,
+  `RAVEN_API_TOKEN`, `OPENAI_API_KEY`). `raven-tui settings` (edit in `$VISUAL`/`$EDITOR`/`vi`),
+  `settings path`, `settings set <key> <value|->` (stdin; comments kept, `toml_edit`), `settings
+  check`; in the app F2 / Alt-4 / the ribbon's gear run `settings.edit` (`:settings` once V3's command
+  row lands): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
+  runs the editor, comes back and `settings::reload` applies a changed server / token (sync restarts)
+  or images mode. There is no settings screen and no connections (Google connect, the Linear title
+  lookup) any more.
+- **The move from v1** (`raven-store` `migrate.rs`, D3): on the first start of anything (app,
+  `settings …`, `--self-test`) when `~/.raven/raven.db` is missing and
+  `~/Library/Application Support/com.twozero.tui` (`$XDG_DATA_HOME/raven-tui`; `RAVEN_TUI_LEGACY_DIR`
+  in tests; never looked for when `RAVEN_USER_DATA_DIR` is set) exists: takes the v1 locks (a running
+  v1 app refuses it), builds `~/.raven.migrating-<pid>/` (database copied raw with its `-wal` into a
+  scratch file, then SQLite's backup API, integrity check, row counts and `sync_state` compared;
+  blobs hard-linked; server/token → settings.toml; layout keys dropped; the Anthropic key left
+  behind), renames it to `~/.raven`, then renames the v1 dir `com.twozero.tui.migrated-<date>` (kept).
+  Nothing in the v1 dir is written before that last rename; a crash anywhere leaves it intact and
+  the next start completes (`tests/migrate.rs` crashes at every `Step`; `tests/pty/settings_toml.rs`
+  SIGKILLs the real binary at every step through `RAVEN_TUI_MIGRATION_KILL_AT`, honoured only with
+  `RAVEN_TUI_LEGACY_DIR` set).
 - Cargo workspace, five crates: `raven-core` (no IO: editor core, title rules, types), `raven-store`
   (rusqlite: schema v1–v4 ported from `shared/notesEngine/src/local/store.ts`, note repo, paths,
-  `settings.json`), `raven-net` (server address + the one HTTP client factory; with
+  `settings.toml`, `state.json`, the v1 migration), `raven-net` (server address + the one HTTP client factory; with
   `RAVEN_TUI_LOOPBACK_ONLY=1`, which the pty harness and `--self-test` set, it refuses and records
   any address that is not loopback), `raven-tui` (the app), `raven-testkit` (temp data dir, screen
   dumps, pty sessions).
@@ -377,18 +405,17 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Sync (`tui/crates/raven-net`: `sync.rs` is the port of `shared/notesEngine/src/sync/{push,pull,index}.ts`,
   `scheduler.rs` / `status.rs` of `scheduler.ts` / `statusStore.ts`; `raven-tui/src/sync_worker.rs`
   runs it off the UI thread). The terminal app is one more device with its own database and
-  cursor. Server: `RAVEN_TEST_API_URL` (loopback only, pins the run) → the address saved in
-  settings (`twozero.server` in `settings.json`) → `RAVEN_API_URL` → `http://localhost:8080` under
-  `IS_DEV=true` → production (`server.rs`; its constants are checked against `apiUrl.ts`). Token:
-  `RAVEN_API_TOKEN` wins and is never written; otherwise the `api-token` file in the data dir
-  (mode 0600) behind `raven-store`'s `TokenStore` — the one place to put a keychain. It is a
-  `Secret` (its `Debug` prints no value and it has no `Display`), sent as a bearer by `ApiClient` on API URLs only
-  and drawn as bullets. F2 (or Alt-,) opens settings, F5 syncs now; the pill is in the explorer
+  cursor. Server: `RAVEN_TEST_API_URL` (loopback only, pins the run) → `RAVEN_API_URL` →
+  `server_url` in settings.toml → `http://localhost:8080` under `IS_DEV=true` → production
+  (`server.rs`; its constants are checked against `apiUrl.ts`). Token: `RAVEN_API_TOKEN` wins and
+  is never written; otherwise `api_token` in settings.toml (`raven-tui/src/settings.rs` applies the
+  environment). It is a `Secret` (its `Debug` prints no value and it has no `Display`), sent as a
+  bearer by `ApiClient` on API URLs only and never drawn. F2 opens settings.toml, F5 syncs now; the pill is in the explorer
   footer and a 401 reads "api token rejected · check settings". HTTPS is rustls (ring provider)
   verifying against the operating system's trust store; no OpenSSL.
 - Sync tests never leave this machine: `raven-testkit`'s `FakeApi` models
   `backend/internal/sync/service.go` on a loopback port (`raven-net/tests/sync.rs` is
-  `sync.test.ts` case for case; `tests/flows/{sync,api_token,settings}.rs` and `tests/pty/sync.rs`
+  `sync.test.ts` case for case; `tests/flows/{sync,settings_toml}.rs` and `tests/pty/{sync,settings_toml}.rs`
   are the desktop's `sync-conflict` / `api-token` specs), every test client is `LoopbackOnly`, and
   the pty tests read the process's sockets from the OS (`lsof`). `npm run test:tui:sync`
   (`tui/scripts/sync-roundtrip.mjs`) is the only run with a real server, and it builds it itself.
@@ -410,15 +437,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
     to 0 and deletions still queued are taken off the queue; nothing is deleted or overwritten
     on either server, and queued edits go up under the conflict-copy rule. The desktop has no
     such key and keeps its old cursor when its server changes.
-  - **A dev run is its own world.** Under `IS_DEV=true` the settings and token files are
-    `settings-dev.json` and `api-token-dev` (beside `twozero-dev.db` / `blobs-dev`), and the
-    production server is never used: resolution skips it, settings refuse it, and the HTTP
+  - **A dev run is its own world.** Under `IS_DEV=true` everything is under `~/.raven/dev/`
+    (its own settings.toml, raven.db, blobs, state.json, lock), and the
+    production server is never used: resolution skips it, settings.toml cannot name it, and the HTTP
     client refuses the host (`Policy::NoProduction`). Any other server keeps the order above.
   - **A synced row must be whole.** `wire.rs` requires `id`, `content`, `createdAt`, `updatedAt`
     and `isDeleted` (files: all but `isPinned` / `thumbnailUrl`); an answer without one fails to
     decode, stores nothing and leaves the cursor. Do not put `#[serde(default)]` back on them.
-  - **Test connection** sends the token only to the server in use; an address that is only
-    typed is asked without it (the desktop sends it).
   - **The open note vanishing with unsaved text** becomes a "(conflict copy …)"
     (`StoreRequest::KeepCopy`, `App::set_notes`). A command that deletes the open note must
     close it first, or its text is kept as a copy too.
@@ -459,10 +484,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   and the shimmer (10 Hz, only while a pane shows a note being refined — the one timer this adds).
   Keys: Alt-r refine (again: cancel / refine again), Alt-u revert, Esc cancel or close the bar,
   Alt-p export; both are also the note menu's entries (`note.refine`, `note.export_pdf`).
-- The Anthropic key: `ANTHROPIC_API_KEY` wins for a run and is never written; otherwise the
-  `anthropic-api-key` file (`-dev` under `IS_DEV=true`), mode 0600, in the terminal app's own data
-  dir behind the same `TokenStore` as the API token — the desktop's key file is never read. It
-  is a `Secret`: bullets in settings → refine, never in a log, a `Debug` or the terminal's output
+- The Anthropic key (until v2 V2 moves refine to OpenAI and `openai_api_key`): `ANTHROPIC_API_KEY`
+  wins for a run and is never written; otherwise the `anthropic-api-key` file in `~/.raven` (or
+  `dev/`), mode 0600, behind `raven-store`'s `TokenStore` — the desktop's key file is never read,
+  and the v1 migration does not carry the old one over; with the settings screen gone nothing in
+  the app writes it. It is a `Secret`: never in a log, a `Debug` or the terminal's output
   (`tests/pty/refine.rs` greps the session's bytes).
 - **No test reaches Anthropic.** `raven-testkit`'s `FakeAnthropic` answers `/v1/messages/count_tokens`
   and streams `/v1/messages` on loopback; a run finds it through `RAVEN_TEST_ANTHROPIC_URL` (loopback
@@ -504,8 +530,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   a sync run, and `attach::on_sync` asks again after it. `probe.rs` finds the terminal's
   graphics (kitty / iTerm2 / sixel / half-blocks): the question is written **after the first
   frame**, the input thread reads the answers for at most 150 ms before crossterm sees a byte,
-  and the answer is kept per terminal in `settings.json` (`twozero.tui.graphics`);
-  `RAVEN_TUI_IMAGES` or `twozero.tui.images` forces a mode (`raven-testkit`'s pty sessions set
+  and the answer is kept per terminal in `state.json` (`twozero.tui.graphics`);
+  `RAVEN_TUI_IMAGES`, `[display] images` in settings.toml or `twozero.tui.images` forces a mode (`raven-testkit`'s pty sessions set
   `halfblocks`, so no test waits on the probe unless it sets `auto` and answers as a terminal).
   `embed.rs` answers the editor's "how many rows under this line" (`Editor::set_embed_rows`,
   from what the files thread has reported — never from a file) and paints those rows;
@@ -519,8 +545,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Links, embeds, tables, folding (phase 6), all inside the editor core: `links.rs` resolves a
   line's links against the index the app hands in (`Editor::set_index`, called for both panes
   after every event) and says what following one asks (`Follow`; the note pane runs it through
-  `App::open_note`); `complete.rs` is the `[[` list; `paste.rs` the app-link paste and the Linear
-  title swap (the title comes through raven-net's client, never from the UI thread); `table.rs`
+  `App::open_note`); `complete.rs` is the `[[` list; `paste.rs` the app-link paste (the Linear
+  title lookup went with the connections in v2 V1; the link is still written `[WAB-217](url)`); `table.rs`
   (on the port `raven_core::tables`) lays a table out as a grid of cells, the caret's cell alone
   showing source; `embed.rs` draws a whole-line `![[note]]` from a second `Editor` in reading
   mode (virtual rows; a click on its title opens the note); `fold.rs` keeps folds as char ranges
