@@ -162,11 +162,17 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
     api.require_token(Some(TOKEN));
     let data = TempData::new();
     let editor = editor_script(&data, "editor", "api_token", TOKEN);
+    let stats = data.path().join("stats.json");
     let mut session = start_with(
         &data,
         100,
         30,
-        &[("RAVEN_TEST_API_URL", &api.url()), ("EDITOR", &editor), ("VISUAL", "")],
+        &[
+            ("RAVEN_TEST_API_URL", &api.url()),
+            ("EDITOR", &editor),
+            ("VISUAL", ""),
+            ("RAVEN_TUI_STATS_FILE", &stats.to_string_lossy()),
+        ],
     );
     wait_for_pill(&session, "api token rejected · check settings");
 
@@ -186,6 +192,7 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
         .expect("the data dir can be listed")
         .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
         .filter(|name| !name.ends_with("-wal") && !name.ends_with("-shm") && !name.ends_with(".sh"))
+        .filter(|name| name != "stats.json")
         .collect();
     files.sort();
     assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml"]);
@@ -209,6 +216,12 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
     let written = String::from_utf8_lossy(&session.raw()).into_owned();
     assert!(!written.contains(TOKEN), "the token was written to the terminal");
     quit(session);
+    // The plan's budget for the reload after `:settings` (read, parse, apply): ≤ 20 ms.
+    let stats: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&stats).expect("stats")).expect("json");
+    let reload = stats["reloadMs"].as_f64().expect("a reload was timed");
+    println!("settings.toml reload after :settings: {reload:.3} ms");
+    assert!(reload <= 20.0, "{reload} ms");
 }
 
 #[test]
