@@ -14,7 +14,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 use raven_core::Note;
 use raven_core::date_groups::{group_by_date, plural};
-use raven_store::settings::keys;
+use raven_store::state::keys;
 use unicode_width::UnicodeWidthStr;
 
 use super::{EXPLORER, ScreenSpec, fit, footer, no_text};

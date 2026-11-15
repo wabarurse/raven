@@ -7,6 +7,8 @@
 //! - [`fake_api`]: a loopback HTTP server that answers like the Go API (sync model, bearer
 //!   token, recorded calls).
 //! - [`fake_remote`]: the fake API's handwritten notes, links and connections (phase 9).
+//! - [`legacy`]: a v1 data dir (database with an unflushed `-wal`, blobs, settings, token,
+//!   dev files) for the move into `~/.raven`.
 //! - [`pages`]: handwritten page pictures with real strokes (thin ink on ruled paper).
 //! - [`fake_anthropic`]: a loopback HTTP server that answers like Anthropic's Messages API (key
 //!   check, streamed completions, recorded calls) — what every test that refines talks to.
@@ -17,6 +19,7 @@ pub mod dev_stack;
 pub mod fake_anthropic;
 pub mod fake_api;
 pub mod fake_remote;
+pub mod legacy;
 pub mod pages;
 pub mod pty;
 pub mod screen;
@@ -44,6 +47,6 @@ impl TempData {
     }
 
     pub fn db_path(&self) -> PathBuf {
-        self.dir.path().join("twozero.db")
+        self.dir.path().join("raven.db")
     }
 }

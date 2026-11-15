@@ -25,8 +25,8 @@ use raven_core::graph::{GraphSettings, SavedGraph, Scope, normalize_graph_settin
 use raven_core::knowledge::NoteIndex;
 use raven_core::share_links::{self, ToastKind as LinkToast};
 use raven_core::workspace::{self, TabKind};
-use raven_store::Settings;
-use raven_store::settings::keys;
+use raven_store::State as Saved;
+use raven_store::state::keys;
 use serde_json::{Value, json};
 
 use self::canvas::{Canvas, DOTS_X, DOTS_Y, Viewport};
@@ -159,8 +159,8 @@ impl State {
 
 // --- launch and storage ------------------------------------------------------------------------
 
-/// Takes what `settings.json` holds for the graph.
-pub fn restore(app: &mut App, settings: &Settings) {
+/// Takes what `state.json` holds for the graph.
+pub fn restore(app: &mut App, settings: &Saved) {
     let stored = settings.get(keys::GRAPH_SETTINGS);
     app.graph.settings = normalize_graph_settings(stored.unwrap_or(&Value::Null));
     // What is stored may be older or hand-edited; it is written again only when it changes.

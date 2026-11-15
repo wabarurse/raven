@@ -1,8 +1,8 @@
 //! Phase 9 on the real binary, in a legacy terminal, against the fake API with an api token:
 //! the handwritten list, a note's page drawn in half-blocks, the link picker POSTing
-//! `/api/links`, the focus coming back refreshing the pages, Google connect in settings (the
-//! consent address recorded in `RAVEN_TUI_OPEN_LOG`, never opened, then the polling seeing the
-//! row), and a note published from its menu and opened in the browser (recorded too).
+//! `/api/links`, the focus coming back refreshing the pages, and a note published from its menu
+//! and opened in the browser (recorded in `RAVEN_TUI_OPEN_LOG`, never opened). Google connect
+//! went with the settings screen (v2 V1).
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, each screen the test looks at is also written there as text
 //! and as an HTML page with its colours, plus the session's raw output.
@@ -10,7 +10,6 @@
 use std::path::PathBuf;
 
 use raven_store::{NoteWrite, Store};
-use raven_testkit::fake_remote::GOOGLE_CONSENT_URL;
 use raven_testkit::pty::Session;
 use raven_testkit::{FakeApi, TempData};
 use serde_json::json;
@@ -101,15 +100,6 @@ fn cell(screen: &str, needle: &str, from_column: usize) -> (u16, u16) {
         .unwrap_or_else(|| panic!("{needle:?} is not on screen:\n{screen}"))
 }
 
-/// Where a button is: its label alone between blanks.
-fn button(screen: &str, label: &str) -> Option<(u16, u16)> {
-    screen.lines().enumerate().find_map(|(row, line)| {
-        let padded = format!("{line} ");
-        let at = padded.find(&format!(" {label} "))?;
-        Some((padded[..at + 1].chars().count() as u16, row as u16))
-    })
-}
-
 #[test]
 fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     let api = FakeApi::start();
@@ -170,30 +160,7 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     session.send(FOCUS_IN);
     api.wait_for("a refresh", |api| pages(api) > before);
 
-    // 5. F2: settings, "connect" — the consent address is recorded, not opened — then the
-    //    polling sees the row the OAuth callback adds.
-    session.send(keys::F2);
-    let screen = session.wait_for("connections", |screen| button(screen, "connect").is_some());
-    let (x, y) = button(&screen, "connect").expect("the button");
-    session.send(&keys::click(x, y));
-    session.wait_for_text("waiting for you to finish signing in with google in your browser…");
-    evidence.keep(
-        "waiting",
-        "connect: the consent address is recorded; settings polls /api/connections",
-        &session,
-    );
-    api.remote(|remote| {
-        remote.connect(json!({ "id": "c1", "application": "google", "scopes": ["calendar", "tasks"],
-            "displayName": "pty@example.com", "tokenExpiresAt": null, "workspace": null,
-            "createdAt": "2026-09-05T00:00:00Z", "updatedAt": "2026-09-05T00:00:00Z" }));
-    });
-    session.wait_for_text("connected as pty@example.com");
-    evidence.keep("connected", "the Google row arrived: connected, disconnect", &session);
-    session.send(keys::ESC);
-    // A legacy terminal cannot tell Esc then Alt-1 sent together from Alt-Esc: wait between.
-    session.wait_for("settings closed", |screen| !screen.contains("calendar + tasks sync"));
-
-    // 6. A note published from its menu, then opened in the browser (recorded).
+    // 5. A note published from its menu, then opened in the browser (recorded).
     session.send(ALT_1);
     session.wait_for_text("Linked note");
     session.send(keys::ENTER);
@@ -212,15 +179,15 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let log = loop {
         let log = std::fs::read_to_string(&opened).unwrap_or_default();
-        if log.lines().count() >= 2 || std::time::Instant::now() > deadline {
+        if log.lines().count() >= 1 || std::time::Instant::now() > deadline {
             break log;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.first().copied(), Some(GOOGLE_CONSENT_URL), "{log}");
+    assert_eq!(lines.len(), 1, "only the public link was opened: {log}");
     assert!(
-        lines.get(1).is_some_and(|line| line.starts_with(&format!("{}/share/note/", api.url()))),
+        lines.first().is_some_and(|line| line.starts_with(&format!("{}/share/note/", api.url()))),
         "{log}"
     );
 

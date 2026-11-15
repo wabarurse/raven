@@ -1,12 +1,11 @@
-//! Handwritten notes, links and connections against the fake API on loopback (phase 9): the
+//! Handwritten notes and links against the fake API on loopback (phase 9): the
 //! routes and shapes of the Go handlers, the bearer token on every call to our own origin and
 //! nowhere else, and the guard refusing anything off the machine.
 
-use raven_net::remote::{LinkBody, connections_poll_interval};
+use raven_net::remote::LinkBody;
 use raven_net::{ApiClient, HttpClient, Policy};
 use raven_store::Secret;
 use raven_testkit::FakeApi;
-use raven_testkit::fake_remote::GOOGLE_CONSENT_URL;
 use serde_json::json;
 
 const TOKEN: &str = "p9-token";
@@ -73,7 +72,7 @@ fn a_missing_or_wrong_token_is_a_rejected_token() {
     seed(&api);
     let error = block_on(client(&api, "wrong").list_hnotes()).expect_err("401");
     assert!(error.is_token_rejected());
-    let error = block_on(client(&api, "").list_connections()).expect_err("401");
+    let error = block_on(client(&api, "").list_links()).expect_err("401");
     assert!(error.is_token_rejected());
 }
 
@@ -120,41 +119,4 @@ fn links_are_listed_made_and_removed() {
         json!({ "entity_a_type": "hnote", "entity_a_id": "hn-a", "entity_b_type": "note", "entity_b_id": "n1" })
     );
     assert!(api.api_calls().iter().any(|call| call.url == "/api/links?entity_type=note&entity_id=n1"));
-}
-
-#[test]
-fn google_start_asks_for_json_and_hands_back_the_consent_address_without_fetching_it() {
-    let api = FakeApi::start();
-    api.require_token(Some(TOKEN));
-    let client = client(&api, TOKEN);
-    let url = block_on(client.google_start()).expect("the consent address");
-    assert_eq!(url, GOOGLE_CONSENT_URL);
-    let calls = api.api_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].accept.as_deref(), Some("application/json"));
-    assert_eq!(calls[0].authorization.as_deref(), Some("Bearer p9-token"));
-    assert!(
-        client.http().blocked().is_empty(),
-        "the consent page is opened by the user's browser, never fetched here"
-    );
-}
-
-#[test]
-fn connections_are_listed_and_disconnected() {
-    let api = FakeApi::start();
-    api.remote(|remote| {
-        remote.connect(json!({ "id": "c1", "application": "google", "scopes": ["a", "b"], "displayName": "me@example.com",
-            "tokenExpiresAt": null, "workspace": null, "createdAt": "2026-09-05T00:00:00Z", "updatedAt": "2026-09-05T00:00:00Z" }));
-    });
-    let client = client(&api, "");
-    let (before, after) = block_on(async {
-        let before = client.list_connections().await.expect("listed");
-        client.delete_connection("c1").await.expect("disconnected");
-        (before, client.list_connections().await.expect("listed again"))
-    });
-    assert_eq!(before[0].display_name.as_deref(), Some("me@example.com"));
-    assert_eq!(before[0].scopes, ["a", "b"]);
-    assert!(after.is_empty());
-    assert_eq!(connections_poll_interval(Some(("google", 0)), Some(&before), 5), None);
-    assert_eq!(connections_poll_interval(Some(("google", 0)), Some(&after), 5), Some(2_000));
 }

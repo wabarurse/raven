@@ -1,6 +1,7 @@
 //! The remote thread (phase 9): the server-held data the desktop reads through `apiFetch` —
-//! handwritten notes and their page previews, the links of `/api/links`, the connections of
-//! settings. Notes stay local-first and never come through here.
+//! handwritten notes and their page previews, the links of `/api/links`. Notes stay local-first
+//! and never come through here. (The connections and Google connect went with the settings
+//! screen in v2 V1.)
 //!
 //! Requests run side by side on one small tokio runtime, so a page preview on a slow link does
 //! not hold up the list. Every call goes through raven-net's [`ApiClient`] — the guarded client
@@ -10,7 +11,7 @@
 //! while a screen that shows the answer is open.
 
 use crossbeam_channel::Sender;
-use raven_net::remote::{Connection, Hnote, HnotePage, Link, LinkBody};
+use raven_net::remote::{Hnote, HnotePage, Link, LinkBody};
 use raven_net::{ApiClient, ApiError, HttpClient, Policy};
 use raven_store::{BlobDir, Secret};
 
@@ -74,13 +75,6 @@ pub enum RemoteRequest {
     DeleteLink {
         id: String,
     },
-    /// `GET /api/connections`.
-    Connections,
-    DeleteConnection {
-        id: String,
-    },
-    /// `GET /api/connections/google/start`: the consent address, to be opened by the app.
-    GoogleStart,
     /// Talk to this server from the next request on.
     SetServer(String),
     /// Send this token from the next request on.
@@ -118,12 +112,6 @@ pub enum RemoteEvent {
         id: String,
         answer: Answer<()>,
     },
-    Connections(Answer<Vec<Connection>>),
-    ConnectionDeleted {
-        id: String,
-        answer: Answer<()>,
-    },
-    GoogleStarted(Answer<String>),
 }
 
 /// The extension a picture's bytes call for, so the system viewer (`o`) knows what it opens.
@@ -182,16 +170,6 @@ pub async fn handle(api: &ApiClient, blobs: &BlobDir, request: RemoteRequest) ->
         RemoteRequest::DeleteLink { id } => {
             let answer = api.delete_link(&id).await.map_err(Into::into);
             RemoteEvent::LinkDeleted { id, answer }
-        }
-        RemoteRequest::Connections => {
-            RemoteEvent::Connections(api.list_connections().await.map_err(Into::into))
-        }
-        RemoteRequest::DeleteConnection { id } => {
-            let answer = api.delete_connection(&id).await.map_err(Into::into);
-            RemoteEvent::ConnectionDeleted { id, answer }
-        }
-        RemoteRequest::GoogleStart => {
-            RemoteEvent::GoogleStarted(api.google_start().await.map_err(Into::into))
         }
         RemoteRequest::SetServer(server) => {
             api.set_base(&server);
@@ -280,8 +258,6 @@ mod tests {
             for request in [
                 RemoteRequest::Hnotes,
                 RemoteRequest::Links,
-                RemoteRequest::Connections,
-                RemoteRequest::GoogleStart,
                 RemoteRequest::Preview {
                     key: "k".into(),
                     url: format!("{PROD_API_URL}/api/hnotes/a/preview"),
@@ -291,15 +267,13 @@ mod tests {
                 let failed = match event {
                     RemoteEvent::Hnotes(answer) => answer.is_err(),
                     RemoteEvent::Links(answer) => answer.is_err(),
-                    RemoteEvent::Connections(answer) => answer.is_err(),
-                    RemoteEvent::GoogleStarted(answer) => answer.is_err(),
                     RemoteEvent::Preview { answer, .. } => answer.is_err(),
                     other => panic!("unexpected {other:?}"),
                 };
                 assert!(failed, "{request:?} under {policy:?}");
             }
             assert_eq!(api.http().requests(), 0, "nothing was sent under {policy:?}");
-            assert_eq!(api.http().blocked().len(), 5, "{:?}", api.http().blocked());
+            assert_eq!(api.http().blocked().len(), 3, "{:?}", api.http().blocked());
         }
         // Under the loopback guard a Google address is refused too (the app never fetches it,
         // it only hands it to the browser — this is the guard behind that rule).

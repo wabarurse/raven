@@ -12,20 +12,23 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
-use raven_net::{ApiClient, Engine, HttpClient, Policy, resolve_api_url};
-use raven_store::settings::keys as setting_keys;
+use raven_net::{ApiClient, Engine, HttpClient, Policy};
+use raven_store::state::keys as setting_keys;
 use raven_store::token::{self, FileTokenStore, TokenStore as _};
-use raven_store::{BlobDir, NoteWrite, Secret, Settings, Store};
+use raven_store::{BlobDir, NoteWrite, Secret, SettingsFile, State, Store};
 use raven_testkit::{FakeAnthropic, FakeApi, TempData, screen};
 use raven_tui::attach::worker::{self as files_worker, FilesRequest, Pictures};
 use raven_tui::export_worker::{self, ExportEvent, Opener, Printer};
 use raven_tui::graph::worker::{self as graph_worker, GraphRequest};
 use raven_tui::index_worker::{self, IndexRequest};
-use raven_tui::refine_worker::{self, RefineEvent, RefineRequest};
+use raven_tui::refine_worker::{self, RefineRequest};
 use raven_tui::screens::explorer::Sort;
 use raven_tui::sync::Setup;
 use raven_tui::theme::Theme;
-use raven_tui::{App, Command, Event, StoreRequest, SyncEvent, SyncRequest, store_worker, sync_worker};
+use raven_tui::{App, Command, Event, StoreRequest, SyncRequest, store_worker, sync_worker};
+
+/// A scripted `$EDITOR`: what it does to the file it is given.
+pub type Editor = Box<dyn FnMut(&std::path::Path)>;
 
 /// The app clock's zero on the wall clock, for "synced · 2m ago".
 pub const WALL_BASE: u64 = 1_763_000_000_000;
@@ -97,6 +100,13 @@ pub struct Harness {
     pub data: TempData,
     /// The paused clock, in milliseconds.
     pub now: u64,
+    /// `settings.toml` as the runtime holds it, once [`Harness::connect`] has read it, and the
+    /// environment it is applied under.
+    settings_file: Option<(SettingsFile, raven_tui::settings::SettingsEnv)>,
+    /// What "the editor" does to settings.toml when the app asks for it (`:settings`, F2).
+    pub editor: Option<Editor>,
+    /// How many times the app asked for the editor.
+    pub edits: usize,
     /// Every request the app sent to the store, in order.
     pub sent: Vec<StoreRequest>,
     /// The index thread's state. Its requests are answered at once, in order.
@@ -180,7 +190,7 @@ impl Harness {
     fn launch(data: TempData, store: Store, width: u16, height: u16) -> Self {
         let mut app = App::new(Theme::truecolor(), Sort::default(), (width, height));
         // What the runtime reads at launch for the shell: tabs, pane sizes, note positions.
-        if let Ok(saved) = Settings::load(&data.path().join("settings.json")) {
+        if let Ok(saved) = State::load(&data.path().join("state.json")) {
             raven_tui::shell::restore(&mut app, &saved);
             app.sort = Sort::from_setting(saved.get_str(setting_keys::NOTES_SORT));
             app.modes = raven_tui::screens::note::modes_from_setting(saved.get(setting_keys::NOTES_MODES));
@@ -205,7 +215,7 @@ impl Harness {
             printer.clone(),
             Box::new(pictures.clone()),
         );
-        let saved = Settings::load(&data.path().join("settings.json")).ok();
+        let saved = State::load(&data.path().join("state.json")).ok();
         let saved_str = |key: &str| saved.as_ref().and_then(|saved| saved.get_str(key)).map(str::to_owned);
         let mode = saved_str(raven_tui::attach::probe::MODE_KEY)
             .and_then(|name| raven_tui::attach::probe::ImagesMode::named(&name))
@@ -231,6 +241,9 @@ impl Harness {
             store,
             data,
             now: 0,
+            settings_file: None,
+            editor: None,
+            edits: 0,
             sent: Vec::new(),
             index: index_worker::Worker::new(),
             index_held: None,
@@ -309,14 +322,19 @@ impl Harness {
                     saved.remove(key);
                     saved.save().expect("settings.json is written");
                 }
-                Command::SaveToken(token) => {
-                    let saved = self.token_store().save(&token).map_err(|error| error.to_string());
-                    if saved.is_ok()
-                        && let Some(net) = &self.net
-                    {
-                        net.engine.api().set_token(token);
+                // The runtime leaves the terminal to the editor, then reads the file again.
+                Command::EditSettings => {
+                    self.edits += 1;
+                    let path = self.settings_path();
+                    if let Some(editor) = &mut self.editor {
+                        editor(&path);
                     }
-                    queue.extend(self.app.update(Event::Sync(SyncEvent::TokenSaved(saved)), self.now));
+                    let (file, env) = self.settings_file.get_or_insert_with(|| {
+                        let (file, _) = SettingsFile::open(&path).expect("settings.toml opens");
+                        (file, raven_tui::settings::SettingsEnv::default())
+                    });
+                    let applied = raven_tui::settings::reload(&mut self.app, file, env);
+                    queue.extend(applied);
                 }
                 Command::Sync(request) => {
                     self.sync_sent.push(request.clone());
@@ -346,25 +364,6 @@ impl Harness {
                             if let Some(refiner) = &self.refiner {
                                 refiner.cancel(run);
                             }
-                        }
-                        RefineRequest::SaveKey(key) => {
-                            let saved = self.refine_key_store().save(&key).map_err(|error| error.to_string());
-                            if let (Ok(()), Some(refiner)) = (&saved, &self.refiner) {
-                                refiner.set_key(key);
-                            }
-                            let event = Event::Refine(RefineEvent::KeySaved(saved));
-                            queue.extend(self.app.update(event, self.now));
-                        }
-                        RefineRequest::RemoveKey => {
-                            let removed = self
-                                .refine_key_store()
-                                .save(&Secret::default())
-                                .map_err(|error| error.to_string());
-                            if let (Ok(()), Some(refiner)) = (&removed, &self.refiner) {
-                                refiner.set_key(Secret::default());
-                            }
-                            let event = Event::Refine(RefineEvent::KeyRemoved(removed));
-                            queue.extend(self.app.update(event, self.now));
                         }
                     }
                 }
@@ -441,37 +440,46 @@ impl Harness {
         }
     }
 
-    /// `settings.json` of this data dir, as it is on disk now.
-    pub fn saved_settings(&self) -> Settings {
-        Settings::load(&self.data.path().join("settings.json")).expect("settings.json is read")
+    /// `state.json` of this data dir, as it is on disk now.
+    pub fn saved_settings(&self) -> State {
+        State::load(&self.data.path().join("state.json")).expect("state.json is read")
     }
 
-    /// The token file of this data dir.
-    pub fn token_store(&self) -> FileTokenStore {
-        FileTokenStore::new(self.data.path().join("api-token"))
+    /// `settings.toml` of this data dir.
+    pub fn settings_path(&self) -> std::path::PathBuf {
+        self.data.path().join("settings.toml")
+    }
+
+    /// Sets one key of settings.toml, as `raven-tui settings set` does.
+    pub fn set_setting(&self, key: &str, value: &str) {
+        raven_store::settings::set(&self.settings_path(), key, value).expect("settings.toml is written");
     }
 
     /// Starts sync the way the runtime does at launch: the server and the token are resolved
-    /// from `env`, the saved settings and the token file, and the first run goes out. The
+    /// from `env` and settings.toml, and the first run goes out. The
     /// loopback guard is on, as in every test.
     pub fn connect(&mut self, env: &Env) {
-        let saved = self.saved_settings();
-        let resolve = |saved: Option<&str>| {
-            resolve_api_url(env.test_api_url.as_deref(), saved, env.api_url.as_deref(), env.is_dev)
+        let (file, _) = SettingsFile::open(&self.settings_path()).expect("settings.toml opens");
+        let settings_env = raven_tui::settings::SettingsEnv {
+            test_api_url: env.test_api_url.clone(),
+            env_api_url: env.api_url.clone(),
+            env_token: env.api_token.as_deref().map(Secret::new).filter(|token| !token.is_empty()),
+            dev: env.is_dev,
         };
-        let found = token::resolve(env.api_token.as_deref(), &self.token_store()).expect("the token is read");
+        let effective = settings_env.effective(file.current());
+        self.settings_file = Some((file, settings_env));
         let setup = Setup {
-            server: resolve(saved.get_str(setting_keys::SERVER)),
-            default_server: resolve(None),
+            server: effective.server.clone(),
+            default_server: effective.default_server.clone(),
             pinned: env.test_api_url.is_some(),
             dev: env.is_dev,
-            token: found.value.clone(),
-            token_from_env: found.from_env,
+            token: effective.token.clone(),
+            token_from_env: effective.token_from_env,
             wall_base: WALL_BASE,
         };
         let http = HttpClient::new(Policy::LoopbackOnly).expect("a client is built");
         let engine = Engine::new(
-            ApiClient::new(http, &setup.server, found.value),
+            ApiClient::new(http, &setup.server, effective.token),
             BlobDir::new(self.data.path().join("blobs")),
         );
         let runtime =
@@ -486,9 +494,10 @@ impl Harness {
         self.net.as_ref().map(|net| net.engine.api().http().blocked()).unwrap_or_default()
     }
 
-    /// The token as a test may name it.
+    /// The token settings.toml holds now.
     pub fn stored_token(&self) -> Secret {
-        self.token_store().load().expect("the token file is read")
+        let text = std::fs::read_to_string(self.settings_path()).unwrap_or_default();
+        raven_store::settings::parse(&text).map(|parsed| parsed.settings.api_token).unwrap_or_default()
     }
 
     pub fn event(&mut self, event: Event) {

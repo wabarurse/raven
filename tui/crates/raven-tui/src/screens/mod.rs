@@ -13,7 +13,6 @@ pub mod note;
 pub mod panes;
 pub mod popup;
 pub mod ribbon;
-pub mod settings;
 pub mod status_bar;
 pub mod strip;
 pub mod tabs;
@@ -37,8 +36,6 @@ pub const NOTE: ScreenId = ScreenId("note");
 /// The find bar: drawn by the note pane, a screen of its own for the focus and its keys.
 pub const FIND: ScreenId = ScreenId("find");
 pub const STATUS_BAR: ScreenId = ScreenId("status-bar");
-/// The settings screen: it covers the whole terminal while it is open.
-pub const SETTINGS: ScreenId = ScreenId("settings");
 /// The ribbon down the left edge (S2).
 pub const RIBBON: ScreenId = ScreenId("ribbon");
 /// The tab strip above the panes (W1).
@@ -87,7 +84,6 @@ pub const SCREENS: &[ScreenSpec] = &[
     note::SCREEN,
     status_bar::SCREEN,
     find_bar::SCREEN,
-    settings::SCREEN,
     ribbon::SCREEN,
     tabs::SCREEN,
     panes::OTHER,

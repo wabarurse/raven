@@ -30,35 +30,16 @@ pub enum RefineRequest {
     Run(RefineWork),
     /// Stop a run. It ends with an error the manager no longer listens for.
     Cancel(u64),
-    /// Settings → refine, "save": keep this key in the key file and use it from now on.
-    /// Answered by [`RefineEvent::KeySaved`].
-    SaveKey(Secret),
-    /// "remove key": forget the stored key. Answered by [`RefineEvent::KeyRemoved`].
-    RemoveKey,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefineEvent {
     /// `load`'s progress: what the status reads while the key is checked.
-    Progress {
-        run: u64,
-        progress: f64,
-        text: String,
-    },
+    Progress { run: u64, progress: f64, text: String },
     /// The key works (or the reason it does not).
-    Loaded {
-        run: u64,
-        result: Result<(), String>,
-    },
+    Loaded { run: u64, result: Result<(), String> },
     /// The refined markdown, or why there is none; `usage` is what the run cost.
-    Finished {
-        run: u64,
-        result: Result<String, String>,
-        usage: Usage,
-    },
-    /// The key was stored; `Err` says why it could not be.
-    KeySaved(Result<(), String>),
-    KeyRemoved(Result<(), String>),
+    Finished { run: u64, result: Result<String, String>, usage: Usage },
 }
 
 /// The refine client: everything a run needs. A test drives one inline; the app's lives on
@@ -301,7 +282,7 @@ mod tests {
     /// The key file is the desktop's file name, in this app's own directory.
     #[test]
     fn the_key_file_has_the_desktops_name_in_the_terminal_apps_own_dir() {
-        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), is_dev: false };
+        let env = RunEnv { user_data_dir: Some("/tmp/x".into()), ..RunEnv::default() };
         let dir = DataDir::resolve(&env).expect("resolves");
         assert_eq!(dir.anthropic_key_path(), std::path::Path::new("/tmp/x").join(KEY_FILE));
         let own = DataDir::resolve(&RunEnv::default()).expect("a home directory exists");

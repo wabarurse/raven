@@ -10,13 +10,12 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Block;
 use raven_core::Note;
-use raven_core::app_links::{LinearIssueRef, format_linear_issue_link};
-use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, PastedLink, TableMenu, ViewRow};
+use raven_core::editor::{Action, Editor, Face, Fill, Follow, Mode, Motion, TableMenu, ViewRow};
 use serde_json::Value;
 
 use super::{NOTE, ScreenSpec, find_bar, fit, strip, toolbar};
 use crate::app::App;
-use crate::event::{Command, StoreRequest, SyncRequest};
+use crate::event::{Command, StoreRequest};
 use crate::keymap::Context;
 use crate::refine;
 use crate::theme::Theme;
@@ -537,29 +536,6 @@ pub fn follow(app: &mut App, follow: Follow) -> Vec<Command> {
     }
 }
 
-/// K7: a Linear issue was pasted as a link — its title is asked for.
-pub fn pasted(app: &App, pasted: Option<PastedLink>) -> Vec<Command> {
-    let Some(open) = &app.note else { return Vec::new() };
-    match pasted {
-        Some(PastedLink { link, linear: Some(issue) }) => {
-            vec![Command::Sync(SyncRequest::LinearTitle { note: open.id.clone(), link, issue })]
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// K7: the title arrived. The link becomes `[WAB-217: title](url)` where it is now, if the note
-/// it was pasted into is still the one open and still has it.
-pub fn linear_title(app: &mut App, note: &str, link: &str, issue: &LinearIssueRef, title: &str) {
-    let now = app.now;
-    if let Some(open) = &mut app.note
-        && open.id == note
-        && open.editor.replace_link(link, &format_linear_issue_link(issue, Some(title)), now)
-    {
-        open.dirty_at = Some(now);
-    }
-}
-
 /// What a fold key asks for (E12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fold {
@@ -620,7 +596,7 @@ pub fn set_mode(app: &mut App, mode: Mode) -> Vec<Command> {
     // The toolbar comes and goes with reading view, and the text area with it.
     app.sync_viewport();
     vec![Command::SaveSetting {
-        key: raven_store::settings::keys::NOTES_MODES,
+        key: raven_store::state::keys::NOTES_MODES,
         value: modes_to_setting(&app.modes),
     }]
 }

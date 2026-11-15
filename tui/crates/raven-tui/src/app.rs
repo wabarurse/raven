@@ -81,10 +81,9 @@ pub struct App {
     orphan_other: Option<(Open, bool)>,
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
-    pub settings: screens::settings::State,
     /// The note's title while it is being edited (E13).
     pub title: screens::title::State,
-    /// A screen that covers the whole terminal while it is open (settings); the panes
+    /// A screen that covers the whole terminal while it is open (the attachment viewer); the panes
     /// underneath are neither drawn nor given the pointer.
     pub full_screen: Option<ScreenId>,
     /// Sync starts once the store has answered: the launch configuration waits here until then.
@@ -103,8 +102,6 @@ pub struct App {
     pub hnotes: crate::hnotes::State,
     /// The links of `/api/links` and the link picker (phase 9).
     pub links: crate::links::State,
-    /// The connected apps of settings and the wait for Google (phase 9).
-    pub connections: crate::connections::State,
 }
 
 /// Where each screen goes for a terminal size.
@@ -186,7 +183,6 @@ impl App {
             orphan: None,
             orphan_other: None,
             sync: SyncState::default(),
-            settings: screens::settings::State::default(),
             title: screens::title::State::default(),
             full_screen: None,
             pending_sync: None,
@@ -197,7 +193,6 @@ impl App {
             attach: attach::State::default(),
             hnotes: crate::hnotes::State::default(),
             links: crate::links::State::default(),
-            connections: crate::connections::State::default(),
         }
     }
 
@@ -422,10 +417,9 @@ impl App {
             _ => screens::find(screen).context.is_some(),
         };
         if reachable {
-            // Going to a pane leaves the screen that covers it (a new note from settings).
+            // Going to a pane leaves the screen that covers it.
             if self.full_screen.is_some_and(|open| open != screen) {
                 self.full_screen = None;
-                self.settings.forget();
             }
             self.focus = screen;
         }
@@ -467,7 +461,8 @@ impl App {
         if let Some(follow) = outcome.follow {
             commands.extend(screens::note::follow(self, follow));
         }
-        commands.extend(screens::note::pasted(self, outcome.pasted));
+        // K7 (a pasted Linear issue's title from the server's Linear connection) is gone with
+        // the connections (v2 V1); the link itself is still written as `[label](url)` (K6).
         commands
     }
 

@@ -8,7 +8,6 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-mod api_token;
 mod app_link_paste;
 mod attachments;
 mod event_loop;
@@ -16,7 +15,6 @@ mod explorer;
 mod explorer_sections;
 mod export_pdf_newlines;
 mod folding;
-mod google_connect;
 mod graph;
 mod graph_disconnected_groups;
 mod graph_names;
@@ -44,7 +42,7 @@ mod picture_rows;
 mod quick_switcher;
 mod reading_selection;
 mod scroll_areas;
-mod settings;
+mod settings_toml;
 mod shell_chrome;
 mod spotlight;
 mod sync;

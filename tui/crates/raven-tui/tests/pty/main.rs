@@ -6,7 +6,6 @@
 
 mod acceptance;
 mod clipboard;
-mod connect;
 mod export_pdf;
 mod graph;
 mod hnote_preview;
@@ -20,6 +19,7 @@ mod refine;
 mod resize;
 mod roundtrip;
 mod self_test;
+mod settings_toml;
 mod signals;
 mod start_quit;
 mod sync;

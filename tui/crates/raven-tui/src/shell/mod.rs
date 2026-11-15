@@ -21,8 +21,8 @@ use std::sync::Arc;
 use raven_core::Note;
 use raven_core::editor::{Selection, UndoHistory};
 use raven_core::workspace::{self, Direction, Side, TabKind, Workspace};
-use raven_store::Settings;
-use raven_store::settings::keys;
+use raven_store::State as Saved;
+use raven_store::state::keys;
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -135,7 +135,7 @@ pub enum Popup {
 pub struct State {
     /// Tabs and history (W1, W3). The active tab is the main pane's.
     pub workspace: Workspace,
-    /// The workspace as `settings.json` has it.
+    /// The workspace as `state.json` has it.
     saved_workspace: Workspace,
     /// The note in the second pane (W5). Never the active tab's note.
     pub split: Option<String>,
@@ -170,8 +170,8 @@ pub struct State {
 
 // --- launch ----------------------------------------------------------------------------------
 
-/// Takes what `settings.json` holds for the shell. The tabs open once the notes have arrived.
-pub fn restore(app: &mut App, settings: &Settings) {
+/// Takes what `state.json` holds for the shell. The tabs open once the notes have arrived.
+pub fn restore(app: &mut App, settings: &Saved) {
     let raw = settings.get(keys::NOTES_WORKSPACE).map(Value::to_string);
     app.shell.workspace = workspace::parse_workspace(raw.as_deref());
     app.shell.saved_workspace = app.shell.workspace.clone();
@@ -661,13 +661,14 @@ pub fn set_view(app: &mut App, view: View) -> Vec<Command> {
             app.shell.view = View::Graph;
             commands
         }
-        View::Settings => app.run_command("settings.open"),
+        // There is no settings screen any more (v2 V1): the button opens settings.toml.
+        View::Settings => vec![Command::EditSettings],
     }
 }
 
 /// The view the ribbon marks.
 pub fn current_view(app: &App) -> View {
-    if app.full_screen == Some(screens::SETTINGS) { View::Settings } else { app.shell.view }
+    app.shell.view
 }
 
 // --- popups ------------------------------------------------------------------------------------

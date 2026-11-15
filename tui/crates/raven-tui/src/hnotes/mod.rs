@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use raven_core::workspace::{self, TabKind};
 use raven_net::remote::{Hnote, HnotePage};
-use raven_store::Settings;
+use raven_store::State as Saved;
 use serde_json::Value;
 
 use crate::app::App;
@@ -162,8 +162,8 @@ pub fn title(app: &App, id: &str) -> String {
     app.hnotes.find(id).map_or("untitled", Hnote::label).to_owned()
 }
 
-/// Takes what `settings.json` holds for the list.
-pub fn restore(app: &mut App, settings: &Settings) {
+/// Takes what `state.json` holds for the list.
+pub fn restore(app: &mut App, settings: &Saved) {
     app.hnotes.sort = Sort::from_setting(settings.get_str(SORT_KEY));
 }
 

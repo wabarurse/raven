@@ -15,9 +15,9 @@ mod note;
 mod palette256;
 mod preview;
 mod refine;
-mod settings;
 mod shell;
 mod status_bar;
+mod sync_pill;
 
 use support::Harness;
 

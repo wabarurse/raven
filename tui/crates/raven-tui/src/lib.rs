@@ -8,8 +8,10 @@
 //! - [`index_worker`]: the thread that keeps the knowledge index and answers searches.
 //! - [`graph`]: the graph tab (phase 7): the force simulation and its thread, the canvas, the pane.
 //! - [`attach`]: attachments and images (phase 8): the files thread, pictures, the viewer.
-//! - [`remote`], [`hnotes`], [`links`], [`connections`], [`share`] (phase 9): the server-held data
-//!   (handwritten notes, `/api/links`, connections) on the remote thread, and the public link.
+//! - [`remote`], [`hnotes`], [`links`], [`share`] (phase 9): the server-held data (handwritten
+//!   notes, `/api/links`) on the remote thread, and the public link.
+//! - [`settings`]: `~/.raven/settings.toml` as the app uses it (v2 V1): the environment applied,
+//!   and what a save changes.
 
 pub mod app;
 pub mod attach;
@@ -17,7 +19,6 @@ pub mod browser;
 pub mod cli;
 pub mod clipboard;
 pub mod commands;
-pub mod connections;
 pub mod event;
 pub mod export;
 pub mod export_worker;
@@ -33,6 +34,8 @@ pub mod remote_worker;
 pub mod runtime;
 pub mod screens;
 pub mod self_test;
+pub mod settings;
+pub mod settings_cli;
 pub mod share;
 pub mod shell;
 pub mod store_worker;

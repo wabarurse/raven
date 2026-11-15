@@ -9,8 +9,8 @@ use std::path::Path;
 use raven_core::ident::APP_NAME;
 use raven_net::{HttpClient, Method, PROD_API_URL, Policy, resolve_api_url};
 use raven_store::schema::{SCHEMA_VERSION, user_version};
-use raven_store::token::{self, FileTokenStore};
-use raven_store::{DataDir, NoteWrite, RunEnv, Secret, Settings, Store};
+use raven_store::settings::{self, Settings};
+use raven_store::{DataDir, NoteWrite, RunEnv, Secret, Store};
 
 pub struct Report {
     pub text: String,
@@ -76,22 +76,29 @@ fn check_guard() -> Check {
     Ok("a request leaving loopback is refused and recorded · 0 requests sent".to_owned())
 }
 
-/// Where the api token comes from — never the token.
-fn check_token(data: &DataDir, env_token: Option<&str>) -> (Check, Secret) {
-    let store = FileTokenStore::new(data.api_token_path());
-    match token::resolve(env_token, &store) {
-        Err(error) => (Err(text(error)), Secret::default()),
-        Ok(found) => {
-            let from = if found.from_env {
-                "from RAVEN_API_TOKEN, not stored".to_owned()
-            } else if found.value.is_empty() {
-                "none stored".to_owned()
-            } else {
-                format!("stored in {}", store.path().display())
-            };
-            (Ok(from), found.value)
+/// settings.toml as the app would read it, without creating it: the values, or why not.
+fn check_settings(path: &Path) -> (Check, Settings) {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            (Ok(format!("{} · not created yet, the defaults apply", path.display())), Settings::default())
         }
+        Err(error) => (Err(format!("{}: {error}", path.display())), Settings::default()),
+        Ok(text) => match settings::parse(&text) {
+            Ok(parsed) => (Ok(format!("{} · parses", path.display())), parsed.settings),
+            Err(problem) => (Err(problem.to_string()), Settings::default()),
+        },
     }
+}
+
+/// Where the api token comes from — never the token.
+fn check_token(settings: &Settings, env_token: Option<&str>) -> (Check, Secret) {
+    let from_env = Secret::new(env_token.unwrap_or_default());
+    if !from_env.is_empty() {
+        return (Ok("from RAVEN_API_TOKEN, never written".to_owned()), from_env);
+    }
+    let token = settings.api_token.clone();
+    let from = if token.is_empty() { "none in settings.toml" } else { "api_token in settings.toml" };
+    (Ok(from.to_owned()), token)
 }
 
 /// Asks the pinned server what "test connection" in settings asks: `/health`, then "changes
@@ -113,15 +120,9 @@ pub fn run(env: &RunEnv, var: impl Fn(&str) -> Option<String>) -> Report {
             checks.push(("data dir", Ok(data.root().display().to_string())));
             checks.push(("store", check_store(&data)));
             checks.push(("blobs", check_blobs(&data.blobs_dir())));
-            let settings = Settings::load(&data.settings_path());
-            let saved_server = settings
-                .as_ref()
-                .ok()
-                .and_then(|settings| settings.get_str("twozero.server").map(str::to_owned));
-            checks.push((
-                "settings",
-                settings.map(|_| data.settings_path().display().to_string()).map_err(text),
-            ));
+            let (settings_check, settings) = check_settings(&data.settings_path());
+            checks.push(("settings", settings_check));
+            let saved_server = Some(settings.server_url.clone());
             let pinned = var("RAVEN_TEST_API_URL");
             let server = resolve_api_url(
                 pinned.as_deref(),
@@ -129,7 +130,7 @@ pub fn run(env: &RunEnv, var: impl Fn(&str) -> Option<String>) -> Report {
                 var("RAVEN_API_URL").as_deref(),
                 env.is_dev,
             );
-            let (token_check, token) = check_token(&data, var("RAVEN_API_TOKEN").as_deref());
+            let (token_check, token) = check_token(&settings, var("RAVEN_API_TOKEN").as_deref());
             checks.push(("api token", token_check));
             // A server the app would sync real notes with is named, not contacted.
             checks.push((

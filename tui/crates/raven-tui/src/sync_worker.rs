@@ -101,18 +101,6 @@ pub async fn handle(
         }
         SyncRequest::SetServer(server) => engine.api().set_base(&server),
         SyncRequest::SetToken(token) => engine.api().set_token(token),
-        SyncRequest::Test { server, token } => {
-            let (text, error) = test_connection(engine.api().http(), &server, &token).await;
-            emit(SyncEvent::Tested { text, error });
-        }
-        // No account can see the issue, or the server cannot be reached: the link stays as
-        // pasted, and nothing is said (`appLinkExtension`'s empty `catch`).
-        SyncRequest::LinearTitle { note, link, issue } => {
-            let found = engine.api().linear_issue_title(&issue.identifier, &issue.workspace).await;
-            if let Ok(Some(title)) = found {
-                emit(SyncEvent::LinearTitle { note, link, issue, title });
-            }
-        }
     }
 }
 
@@ -185,15 +173,7 @@ pub fn spawn(launch: Launch, requests: Receiver<SyncRequest>, events: Sender<Eve
                             emit(SyncEvent::Status(Status::Error, Some(ErrorKind::Other)));
                             emit(SyncEvent::Finished);
                         }
-                        SyncRequest::Test { .. } => {
-                            emit(SyncEvent::Tested {
-                                text: "could not reach that server.".to_owned(),
-                                error: true,
-                            });
-                        }
-                        SyncRequest::SetServer(_)
-                        | SyncRequest::SetToken(_)
-                        | SyncRequest::LinearTitle { .. } => {}
+                        SyncRequest::SetServer(_) | SyncRequest::SetToken(_) => {}
                     },
                 }
             }

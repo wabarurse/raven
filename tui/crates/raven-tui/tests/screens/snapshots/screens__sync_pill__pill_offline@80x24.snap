@@ -1,5 +1,5 @@
 ---
-source: crates/raven-tui/tests/screens/settings.rs
+source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
                       ⇅  +  ← →  +
@@ -24,8 +24,8 @@ expression: harness.snapshot()
 
 
     raven ⚙
-    ! api token rejected ·
-      check settings
+    ! saved locally ·
+      retry sync
 --
 cursor: hidden
 --
