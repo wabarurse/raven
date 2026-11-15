@@ -45,10 +45,6 @@ pub enum GraphRequest {
         /// authored links.
         extra: Arc<Extra>,
     },
-    /// A node follows the pointer.
-    Drag { node: u32, x: f32, y: f32 },
-    /// The pointer let the node go.
-    Release,
     /// The graph left the screen: stop stepping until the next [`GraphRequest::Load`].
     Pause,
 }
@@ -58,10 +54,7 @@ impl PartialEq for GraphRequest {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Load { generation: a, .. }, Self::Load { generation: b, .. }) => a == b,
-            (Self::Drag { node: a, x: ax, y: ay }, Self::Drag { node: b, x: bx, y: by }) => {
-                a == b && ax.to_bits() == bx.to_bits() && ay.to_bits() == by.to_bits()
-            }
-            (Self::Release, Self::Release) | (Self::Pause, Self::Pause) => true,
+            (Self::Pause, Self::Pause) => true,
             _ => false,
         }
     }
@@ -256,19 +249,6 @@ impl Worker {
                 let settled = self.sim.as_ref().is_none_or(Sim::settled);
                 vec![GraphEvent::Built { generation, model, xs, ys, changed: !same, settled }]
             }
-            GraphRequest::Drag { node, x, y } => {
-                if let Some(sim) = &mut self.sim {
-                    sim.pin(node as usize, x, y);
-                    self.published = false;
-                }
-                Vec::new()
-            }
-            GraphRequest::Release => {
-                if let Some(sim) = &mut self.sim {
-                    sim.release();
-                }
-                Vec::new()
-            }
             GraphRequest::Pause => {
                 self.paused = true;
                 Vec::new()
@@ -293,30 +273,27 @@ impl Worker {
     }
 
     /// Steps until nothing moves, without waiting between frames: what the thread does over a
-    /// second or so, at once. Returns the last frame, if anything moved. A drag in progress
-    /// never settles; it gets one frame's steps.
+    /// second or so, at once. Returns the last frame, if anything moved.
     pub fn settle(&mut self) -> Option<GraphEvent> {
         if !self.running() {
             return None;
         }
         let sim = self.sim.as_mut()?;
-        sim.settle(if sim.held() { STEPS_PER_FRAME } else { 2 * super::sim::SETTLE_STEPS });
+        sim.settle(2 * super::sim::SETTLE_STEPS);
         Some(self.frame())
     }
 }
 
-/// Of a batch of waiting requests, the ones still worth carrying out: only the newest load
-/// (and the newest place of a dragged node), in the order they came.
+/// Of a batch of waiting requests, the ones still worth carrying out: only the newest load, in
+/// the order they came.
 pub fn newest(batch: Vec<GraphRequest>) -> Vec<GraphRequest> {
     let last_load = batch.iter().rposition(|request| matches!(request, GraphRequest::Load { .. }));
-    let last_drag = batch.iter().rposition(|request| matches!(request, GraphRequest::Drag { .. }));
     batch
         .into_iter()
         .enumerate()
         .filter(|(at, request)| match request {
             GraphRequest::Load { .. } => Some(*at) == last_load,
-            GraphRequest::Drag { .. } => Some(*at) == last_drag,
-            GraphRequest::Release | GraphRequest::Pause => true,
+            GraphRequest::Pause => true,
         })
         .map(|(_, request)| request)
         .collect()
@@ -520,38 +497,15 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_holds_the_node_and_keeps_the_layout_moving_until_release() {
-        let mut worker = Worker::new();
-        worker.handle(load(1, &triangle(), GraphSettings::default()));
-        worker.settle();
-        assert!(worker.handle(GraphRequest::Drag { node: 1, x: 300.0, y: 40.0 }).is_empty());
-        assert!(worker.running());
-        let Some(GraphEvent::Frame { xs, ys, settled: false, .. }) = worker.advance(None) else { panic!() };
-        assert_eq!((xs[1], ys[1]), (300.0, 40.0));
-        worker.handle(GraphRequest::Release);
-        let Some(GraphEvent::Frame { settled: true, xs, .. }) = worker.settle() else { panic!() };
-        assert!(xs[1] != 300.0, "the node went back to the simulation");
-    }
-
-    #[test]
-    fn only_the_newest_load_and_drag_of_a_batch_are_carried_out() {
+    fn only_the_newest_load_of_a_batch_is_carried_out() {
         let index = triangle();
         let batch = vec![
             load(1, &index, GraphSettings::default()),
-            GraphRequest::Drag { node: 0, x: 1.0, y: 1.0 },
+            GraphRequest::Pause,
             load(2, &index, GraphSettings::default()),
-            GraphRequest::Drag { node: 0, x: 2.0, y: 2.0 },
-            GraphRequest::Release,
         ];
         let kept = newest(batch);
-        assert_eq!(
-            kept,
-            [
-                load(2, &index, GraphSettings::default()),
-                GraphRequest::Drag { node: 0, x: 2.0, y: 2.0 },
-                GraphRequest::Release
-            ]
-        );
+        assert_eq!(kept, [GraphRequest::Pause, load(2, &index, GraphSettings::default())]);
     }
 
     /// The thread itself: frames while the layout moves, then silence — it blocks on its

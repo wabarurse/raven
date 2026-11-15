@@ -335,10 +335,11 @@ fn the_pointer_hovers_pans_zooms_and_clicks() {
     // Dragging from a node pans too: nothing moves a node.
     let far = harness.graph_cell("Far");
     let place = harness.graph_position("Far");
+    let sent = harness.graph_sent.len();
     harness.drag(far, (far.0 + 2, far.1 + 1));
     assert_eq!(harness.graph_cell("Far"), (far.0 + 2, far.1 + 1));
     assert_eq!(harness.graph_position("Far"), place, "the layout did not change");
-    assert!(!harness.graph_sent.iter().any(|request| matches!(request, GraphRequest::Drag { .. })));
+    assert_eq!(harness.graph_sent.len(), sent, "a drag asks the graph thread for nothing");
     assert_eq!(harness.pages(), ["list", "graph"], "a drag is not a click");
 
     // A click on a node focuses it; a second one opens it.
