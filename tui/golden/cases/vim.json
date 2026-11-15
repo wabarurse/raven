@@ -1,0 +1,4619 @@
+{
+ "cases": [
+  {
+   "name": "motion l",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "lx"
+  },
+  {
+   "name": "motion 4l",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "4lx"
+  },
+  {
+   "name": "motion h",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "hx"
+  },
+  {
+   "name": "motion 3h",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3hx"
+  },
+  {
+   "name": "motion w",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "wx"
+  },
+  {
+   "name": "motion 3w",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3wx"
+  },
+  {
+   "name": "motion W",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Wx"
+  },
+  {
+   "name": "motion 2W",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2Wx"
+  },
+  {
+   "name": "motion e",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "ex"
+  },
+  {
+   "name": "motion 3e",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3ex"
+  },
+  {
+   "name": "motion E",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Ex"
+  },
+  {
+   "name": "motion b",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "bx"
+  },
+  {
+   "name": "motion 2b",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2bx"
+  },
+  {
+   "name": "motion B",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Bx"
+  },
+  {
+   "name": "motion ge",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "gex"
+  },
+  {
+   "name": "motion gE",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "gEx"
+  },
+  {
+   "name": "motion $",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "$x"
+  },
+  {
+   "name": "motion 2$",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2$x"
+  },
+  {
+   "name": "motion 0",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "0x"
+  },
+  {
+   "name": "motion ^",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "^x"
+  },
+  {
+   "name": "motion g_",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "g_x"
+  },
+  {
+   "name": "motion j",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "jx"
+  },
+  {
+   "name": "motion 2j",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2jx"
+  },
+  {
+   "name": "motion 5j",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "5jx"
+  },
+  {
+   "name": "motion k",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "kx"
+  },
+  {
+   "name": "motion G",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Gx"
+  },
+  {
+   "name": "motion gg",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "ggx"
+  },
+  {
+   "name": "motion 3G",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3Gx"
+  },
+  {
+   "name": "motion 2gg",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2ggx"
+  },
+  {
+   "name": "motion }",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "}x"
+  },
+  {
+   "name": "motion 2}",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2}x"
+  },
+  {
+   "name": "motion {",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "{x"
+  },
+  {
+   "name": "motion (",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "(x"
+  },
+  {
+   "name": "motion )",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": ")x"
+  },
+  {
+   "name": "motion 2)",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2)x"
+  },
+  {
+   "name": "motion 3)",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3)x"
+  },
+  {
+   "name": "motion +",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "+x"
+  },
+  {
+   "name": "motion -",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "-x"
+  },
+  {
+   "name": "motion _",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "_x"
+  },
+  {
+   "name": "motion 2_",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2_x"
+  },
+  {
+   "name": "motion <CR>",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "<CR>x"
+  },
+  {
+   "name": "motion <Space>",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "<Space>x"
+  },
+  {
+   "name": "motion 3<Space>",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "3<Space>x"
+  },
+  {
+   "name": "motion <BS>",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "<BS>x"
+  },
+  {
+   "name": "motion |",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "|x"
+  },
+  {
+   "name": "motion 5|",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "5|x"
+  },
+  {
+   "name": "motion fu",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "fux"
+  },
+  {
+   "name": "motion Fq",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Fqx"
+  },
+  {
+   "name": "motion tu",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "tux"
+  },
+  {
+   "name": "motion Tq",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "Tqx"
+  },
+  {
+   "name": "motion fo;",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "fo;x"
+  },
+  {
+   "name": "motion fo;,",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "fo;,x"
+  },
+  {
+   "name": "motion to;",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "to;x"
+  },
+  {
+   "name": "motion 2fo",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "2fox"
+  },
+  {
+   "name": "motion %",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "%x"
+  },
+  {
+   "name": "motion jw%",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "jw%x"
+  },
+  {
+   "name": "motion j0f(%",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "j0f(%x"
+  },
+  {
+   "name": "motion j0f)%",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "j0f)%x"
+  },
+  {
+   "name": "motion G$(",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "G$(x"
+  },
+  {
+   "name": "motion 40l",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "40lx"
+  },
+  {
+   "name": "motion 10h",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "10hx"
+  },
+  {
+   "name": "motion kk",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "kkx"
+  },
+  {
+   "name": "motion 100j",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "100jx"
+  },
+  {
+   "name": "motion gj",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "gjx"
+  },
+  {
+   "name": "motion gk",
+   "text": "The quick ¦brown fox jumps over\nfoo.bar(baz, qux) = 42;\n  indented line here\n\nlast (paragraph) line. Next sentence! And more",
+   "keys": "gkx"
+  },
+  {
+   "name": "word w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "wx"
+  },
+  {
+   "name": "word 2w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "2wx"
+  },
+  {
+   "name": "word 3w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "3wx"
+  },
+  {
+   "name": "word 4w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "4wx"
+  },
+  {
+   "name": "word 5w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "5wx"
+  },
+  {
+   "name": "word 6w",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "6wx"
+  },
+  {
+   "name": "word W",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "Wx"
+  },
+  {
+   "name": "word 2W",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "2Wx"
+  },
+  {
+   "name": "word 3W",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "3Wx"
+  },
+  {
+   "name": "word e",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "ex"
+  },
+  {
+   "name": "word 2e",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "2ex"
+  },
+  {
+   "name": "word 3e",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "3ex"
+  },
+  {
+   "name": "word 4e",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "4ex"
+  },
+  {
+   "name": "word E",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "Ex"
+  },
+  {
+   "name": "word 2E",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "2Ex"
+  },
+  {
+   "name": "word 3E",
+   "text": "¦foo.bar  baz_qux\n\n  (x) -- y\nend.",
+   "keys": "3Ex"
+  },
+  {
+   "name": "word back b",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "bx"
+  },
+  {
+   "name": "word back 2b",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "2bx"
+  },
+  {
+   "name": "word back 3b",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "3bx"
+  },
+  {
+   "name": "word back B",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "Bx"
+  },
+  {
+   "name": "word back 2B",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "2Bx"
+  },
+  {
+   "name": "word back ge",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "gex"
+  },
+  {
+   "name": "word back 2ge",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "2gex"
+  },
+  {
+   "name": "word back 3ge",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "3gex"
+  },
+  {
+   "name": "word back gE",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "gEx"
+  },
+  {
+   "name": "word back 2gE",
+   "text": "foo.bar  baz_qux\n\n  (x) -- y\nen¦d.",
+   "keys": "2gEx"
+  },
+  {
+   "name": "op dw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dw"
+  },
+  {
+   "name": "op d2w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d2w"
+  },
+  {
+   "name": "op de",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "de"
+  },
+  {
+   "name": "op db",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "db"
+  },
+  {
+   "name": "op d$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d$"
+  },
+  {
+   "name": "op d0",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d0"
+  },
+  {
+   "name": "op d^",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d^"
+  },
+  {
+   "name": "op dj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dj"
+  },
+  {
+   "name": "op dk",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dk"
+  },
+  {
+   "name": "op dG",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dG"
+  },
+  {
+   "name": "op dgg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dgg"
+  },
+  {
+   "name": "op dfe",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dfe"
+  },
+  {
+   "name": "op dte",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dte"
+  },
+  {
+   "name": "op dFa",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dFa"
+  },
+  {
+   "name": "op d}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d}"
+  },
+  {
+   "name": "op d{",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d{"
+  },
+  {
+   "name": "op dl",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dl"
+  },
+  {
+   "name": "op dh",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dh"
+  },
+  {
+   "name": "op dW",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dW"
+  },
+  {
+   "name": "op dge",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dge"
+  },
+  {
+   "name": "op cw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cwXYZ<Esc>"
+  },
+  {
+   "name": "op c2w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c2wXYZ<Esc>"
+  },
+  {
+   "name": "op ce",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ceXYZ<Esc>"
+  },
+  {
+   "name": "op cb",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cbXYZ<Esc>"
+  },
+  {
+   "name": "op c$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c$XYZ<Esc>"
+  },
+  {
+   "name": "op c0",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c0XYZ<Esc>"
+  },
+  {
+   "name": "op c^",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c^XYZ<Esc>"
+  },
+  {
+   "name": "op cj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cjXYZ<Esc>"
+  },
+  {
+   "name": "op ck",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ckXYZ<Esc>"
+  },
+  {
+   "name": "op cG",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cGXYZ<Esc>"
+  },
+  {
+   "name": "op cgg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cggXYZ<Esc>"
+  },
+  {
+   "name": "op cfe",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cfeXYZ<Esc>"
+  },
+  {
+   "name": "op cte",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cteXYZ<Esc>"
+  },
+  {
+   "name": "op cFa",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cFaXYZ<Esc>"
+  },
+  {
+   "name": "op c}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c}XYZ<Esc>"
+  },
+  {
+   "name": "op c{",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c{XYZ<Esc>"
+  },
+  {
+   "name": "op cl",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "clXYZ<Esc>"
+  },
+  {
+   "name": "op ch",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "chXYZ<Esc>"
+  },
+  {
+   "name": "op cW",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cWXYZ<Esc>"
+  },
+  {
+   "name": "op cge",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cgeXYZ<Esc>"
+  },
+  {
+   "name": "op yw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yw"
+  },
+  {
+   "name": "op y2w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y2w"
+  },
+  {
+   "name": "op ye",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ye"
+  },
+  {
+   "name": "op yb",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yb"
+  },
+  {
+   "name": "op y$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y$"
+  },
+  {
+   "name": "op y0",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y0"
+  },
+  {
+   "name": "op y^",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y^"
+  },
+  {
+   "name": "op yj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yj"
+  },
+  {
+   "name": "op yk",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yk"
+  },
+  {
+   "name": "op yG",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yG"
+  },
+  {
+   "name": "op ygg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ygg"
+  },
+  {
+   "name": "op yfe",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yfe"
+  },
+  {
+   "name": "op yte",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yte"
+  },
+  {
+   "name": "op yFa",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yFa"
+  },
+  {
+   "name": "op y}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y}"
+  },
+  {
+   "name": "op y{",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y{"
+  },
+  {
+   "name": "op yl",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yl"
+  },
+  {
+   "name": "op yh",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yh"
+  },
+  {
+   "name": "op yW",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yW"
+  },
+  {
+   "name": "op yge",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yge"
+  },
+  {
+   "name": "op >w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">w"
+  },
+  {
+   "name": "op >j",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">j"
+  },
+  {
+   "name": "op >k",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">k"
+  },
+  {
+   "name": "op >G",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">G"
+  },
+  {
+   "name": "op >gg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">gg"
+  },
+  {
+   "name": "op >}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">}"
+  },
+  {
+   "name": "op >l",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">l"
+  },
+  {
+   "name": "op <w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<w"
+  },
+  {
+   "name": "op <j",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<j"
+  },
+  {
+   "name": "op <k",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<k"
+  },
+  {
+   "name": "op <G",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<G"
+  },
+  {
+   "name": "op <gg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<gg"
+  },
+  {
+   "name": "op <}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<}"
+  },
+  {
+   "name": "op <l",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<l"
+  },
+  {
+   "name": "op guw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "guw"
+  },
+  {
+   "name": "op gue",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gue"
+  },
+  {
+   "name": "op gub",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gub"
+  },
+  {
+   "name": "op gu$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gu$"
+  },
+  {
+   "name": "op guj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "guj"
+  },
+  {
+   "name": "op gUw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUw"
+  },
+  {
+   "name": "op gU2w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU2w"
+  },
+  {
+   "name": "op gUe",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUe"
+  },
+  {
+   "name": "op gUb",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUb"
+  },
+  {
+   "name": "op gU$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU$"
+  },
+  {
+   "name": "op gU0",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU0"
+  },
+  {
+   "name": "op gU^",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU^"
+  },
+  {
+   "name": "op gUj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUj"
+  },
+  {
+   "name": "op gUk",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUk"
+  },
+  {
+   "name": "op gUG",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUG"
+  },
+  {
+   "name": "op gUgg",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUgg"
+  },
+  {
+   "name": "op gUfe",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUfe"
+  },
+  {
+   "name": "op gUte",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUte"
+  },
+  {
+   "name": "op gUFa",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUFa"
+  },
+  {
+   "name": "op gU}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU}"
+  },
+  {
+   "name": "op gU{",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gU{"
+  },
+  {
+   "name": "op gUl",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUl"
+  },
+  {
+   "name": "op gUh",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUh"
+  },
+  {
+   "name": "op gUW",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUW"
+  },
+  {
+   "name": "op gUge",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUge"
+  },
+  {
+   "name": "op g~w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~w"
+  },
+  {
+   "name": "op g~e",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~e"
+  },
+  {
+   "name": "op g~b",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~b"
+  },
+  {
+   "name": "op g~$",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~$"
+  },
+  {
+   "name": "op g~j",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~j"
+  },
+  {
+   "name": "op dd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dd"
+  },
+  {
+   "name": "op 2dd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "2dd"
+  },
+  {
+   "name": "op 3dd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "3dd"
+  },
+  {
+   "name": "op cc",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cc"
+  },
+  {
+   "name": "op ccnew<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ccnew<Esc>"
+  },
+  {
+   "name": "op yy",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yy"
+  },
+  {
+   "name": "op 2yyP",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "2yyP"
+  },
+  {
+   "name": "op yyp",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yyp"
+  },
+  {
+   "name": "op >>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": ">>"
+  },
+  {
+   "name": "op 3>>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "3>>"
+  },
+  {
+   "name": "op <<",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "<<"
+  },
+  {
+   "name": "op j<<",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "j<<"
+  },
+  {
+   "name": "op guu",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "guu"
+  },
+  {
+   "name": "op gUU",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUU"
+  },
+  {
+   "name": "op g~~",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~~"
+  },
+  {
+   "name": "op gUgU",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gUgU"
+  },
+  {
+   "name": "op g~g~",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "g~g~"
+  },
+  {
+   "name": "op gugu",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "gugu"
+  },
+  {
+   "name": "op 5dd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "5dd"
+  },
+  {
+   "name": "op jjjjdd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "jjjjdd"
+  },
+  {
+   "name": "op Gdd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "Gdd"
+  },
+  {
+   "name": "op Gkdd",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "Gkdd"
+  },
+  {
+   "name": "op jdk",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "jdk"
+  },
+  {
+   "name": "op d3w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d3w"
+  },
+  {
+   "name": "op 2d2w",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "2d2w"
+  },
+  {
+   "name": "op c2wX<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c2wX<Esc>"
+  },
+  {
+   "name": "op d/line<CR>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d/line<CR>"
+  },
+  {
+   "name": "op d?al<CR>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d?al<CR>"
+  },
+  {
+   "name": "op y/sec<CR>P",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "y/sec<CR>P"
+  },
+  {
+   "name": "op dvj",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dvj"
+  },
+  {
+   "name": "op dVw",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dVw"
+  },
+  {
+   "name": "op c$x<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "c$x<Esc>"
+  },
+  {
+   "name": "op D",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "D"
+  },
+  {
+   "name": "op C<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "C<Esc>"
+  },
+  {
+   "name": "op Y",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "Y"
+  },
+  {
+   "name": "op 3x",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "3x"
+  },
+  {
+   "name": "op X",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "X"
+  },
+  {
+   "name": "op 3X",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "3X"
+  },
+  {
+   "name": "op s<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "s<Esc>"
+  },
+  {
+   "name": "op sQ<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "sQ<Esc>"
+  },
+  {
+   "name": "op 3sQ<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "3sQ<Esc>"
+  },
+  {
+   "name": "op S<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "S<Esc>"
+  },
+  {
+   "name": "op Snew<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "Snew<Esc>"
+  },
+  {
+   "name": "op 2SN<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "2SN<Esc>"
+  },
+  {
+   "name": "op d%",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "d%"
+  },
+  {
+   "name": "op f(d%",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "f(d%"
+  },
+  {
+   "name": "op f[di]",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "f[di]"
+  },
+  {
+   "name": "op dta",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dta"
+  },
+  {
+   "name": "op cwX<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cwX<Esc>"
+  },
+  {
+   "name": "op cWX<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cWX<Esc>"
+  },
+  {
+   "name": "op ceX<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "ceX<Esc>"
+  },
+  {
+   "name": "op cbX<Esc>",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "cbX<Esc>"
+  },
+  {
+   "name": "op jjd}",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "jjd}"
+  },
+  {
+   "name": "op dap",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "dap"
+  },
+  {
+   "name": "op yapP",
+   "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
+   "keys": "yapP"
+  },
+  {
+   "name": "dw last word of line",
+   "text": "foo ¦bar\nbaz",
+   "keys": "dw"
+  },
+  {
+   "name": "dw on blank before eol",
+   "text": "foo ¦  \nbaz",
+   "keys": "dw"
+  },
+  {
+   "name": "cw on blank",
+   "text": "foo¦  bar",
+   "keys": "cwX<Esc>"
+  },
+  {
+   "name": "cw at word end",
+   "text": "fo¦o bar",
+   "keys": "cwX<Esc>"
+  },
+  {
+   "name": "2cw",
+   "text": "¦a b c d",
+   "keys": "2cwX<Esc>"
+  },
+  {
+   "name": "dw across empty line",
+   "text": "¦foo\n\nbar",
+   "keys": "dw"
+  },
+  {
+   "name": "d2w across lines",
+   "text": "a ¦b\nc d",
+   "keys": "d2w"
+  },
+  {
+   "name": "de across lines",
+   "text": "a ¦b\nc d",
+   "keys": "2de"
+  },
+  {
+   "name": "dw indented next line",
+   "text": "¦foo\n    bar",
+   "keys": "2dw"
+  },
+  {
+   "name": "d} from indent",
+   "text": "  ¦foo\n  bar\n\nbaz",
+   "keys": "d}"
+  },
+  {
+   "name": "d} mid line",
+   "text": "  f¦oo\n  bar\n\nbaz",
+   "keys": "d}"
+  },
+  {
+   "name": "d) sentence",
+   "text": "One. ¦Two three. Four.",
+   "keys": "d)"
+  },
+  {
+   "name": "x empty line",
+   "text": "a\n¦\nb",
+   "keys": "x"
+  },
+  {
+   "name": "x at end",
+   "text": "ab¦c",
+   "keys": "x"
+  },
+  {
+   "name": "5x near end",
+   "text": "ab¦cd",
+   "keys": "5x"
+  },
+  {
+   "name": "D empty line",
+   "text": "a\n¦\nb",
+   "keys": "D"
+  },
+  {
+   "name": "dl at end",
+   "text": "ab¦c",
+   "keys": "dl"
+  },
+  {
+   "name": "dh at start",
+   "text": "¦abc",
+   "keys": "dh"
+  },
+  {
+   "name": "J basic",
+   "text": "¦abc\n  def",
+   "keys": "J"
+  },
+  {
+   "name": "J count",
+   "text": "¦a\nb\nc\nd",
+   "keys": "3J"
+  },
+  {
+   "name": "J trailing space",
+   "text": "¦abc \ndef",
+   "keys": "J"
+  },
+  {
+   "name": "J paren",
+   "text": "¦f(\n)",
+   "keys": "J"
+  },
+  {
+   "name": "J empty",
+   "text": "¦\nabc",
+   "keys": "J"
+  },
+  {
+   "name": "J to empty",
+   "text": "¦abc\n\nx",
+   "keys": "J"
+  },
+  {
+   "name": "J last line",
+   "text": "a\n¦b",
+   "keys": "J"
+  },
+  {
+   "name": "gJ",
+   "text": "¦abc\n  def",
+   "keys": "gJ"
+  },
+  {
+   "name": "gJ count",
+   "text": "¦a\n b\n c",
+   "keys": "3gJ"
+  },
+  {
+   "name": "J dot",
+   "text": "¦a\nb\nc\nd",
+   "keys": "Jj."
+  },
+  {
+   "name": "J then u",
+   "text": "¦abc\n  def\nghi",
+   "keys": "Ju"
+  },
+  {
+   "name": "obj diw",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "diw"
+  },
+  {
+   "name": "obj daw",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "daw"
+  },
+  {
+   "name": "obj diW",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "diW"
+  },
+  {
+   "name": "obj daW",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "daW"
+  },
+  {
+   "name": "obj di\"",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di\""
+  },
+  {
+   "name": "obj da\"",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da\""
+  },
+  {
+   "name": "obj di'",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di'"
+  },
+  {
+   "name": "obj da'",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da'"
+  },
+  {
+   "name": "obj di`",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di`"
+  },
+  {
+   "name": "obj da`",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da`"
+  },
+  {
+   "name": "obj di(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di("
+  },
+  {
+   "name": "obj da(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da("
+  },
+  {
+   "name": "obj dib",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "dib"
+  },
+  {
+   "name": "obj dab",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "dab"
+  },
+  {
+   "name": "obj di)",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di)"
+  },
+  {
+   "name": "obj di[",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di["
+  },
+  {
+   "name": "obj da[",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da["
+  },
+  {
+   "name": "obj di{",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di{"
+  },
+  {
+   "name": "obj da{",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da{"
+  },
+  {
+   "name": "obj diB",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "diB"
+  },
+  {
+   "name": "obj daB",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "daB"
+  },
+  {
+   "name": "obj di<",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "di<"
+  },
+  {
+   "name": "obj da<",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "da<"
+  },
+  {
+   "name": "obj fs di'",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fsdi'"
+  },
+  {
+   "name": "obj fs da'",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fsda'"
+  },
+  {
+   "name": "obj fk di`",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fkdi`"
+  },
+  {
+   "name": "obj fk da`",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fkda`"
+  },
+  {
+   "name": "obj fn di(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fndi("
+  },
+  {
+   "name": "obj fn da(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fnda("
+  },
+  {
+   "name": "obj fo dib",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fodib"
+  },
+  {
+   "name": "obj fo dab",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fodab"
+  },
+  {
+   "name": "obj fn di)",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fndi)"
+  },
+  {
+   "name": "obj fb di[",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fbdi["
+  },
+  {
+   "name": "obj fb da[",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fbda["
+  },
+  {
+   "name": "obj fc di{",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fcdi{"
+  },
+  {
+   "name": "obj fc da{",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fcda{"
+  },
+  {
+   "name": "obj fc diB",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fcdiB"
+  },
+  {
+   "name": "obj fc daB",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fcdaB"
+  },
+  {
+   "name": "obj fg di<",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fgdi<"
+  },
+  {
+   "name": "obj fg da<",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>",
+   "keys": "0fgda<"
+  },
+  {
+   "name": "obj yiw",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yiwP"
+  },
+  {
+   "name": "obj yaw",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yawP"
+  },
+  {
+   "name": "obj yi(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yi(P"
+  },
+  {
+   "name": "obj ya(",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "ya(P"
+  },
+  {
+   "name": "obj yi\"",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yi\"P"
+  },
+  {
+   "name": "obj yip",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yipP"
+  },
+  {
+   "name": "obj yap",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yapP"
+  },
+  {
+   "name": "obj yis",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yisP"
+  },
+  {
+   "name": "obj yas",
+   "text": "say \"hello ¦world\" and 'single q' and `tick` (outer (inner) x) [sq b] {cb} <ang>\n\nnext para",
+   "keys": "yasP"
+  },
+  {
+   "name": "obj 2i(",
+   "text": "f(a, (b¦c), d)",
+   "keys": "d2i("
+  },
+  {
+   "name": "obj ci(",
+   "text": "f(a, ¦b)",
+   "keys": "ci(X<Esc>"
+  },
+  {
+   "name": "obj ci( empty",
+   "text": "f(¦)",
+   "keys": "ci(X<Esc>"
+  },
+  {
+   "name": "obj di( multiline",
+   "text": "f(\n    a,\n  ¦  b\n)",
+   "keys": "di("
+  },
+  {
+   "name": "obj di{ block",
+   "text": "if x {\n    a\n  ¦  b\n}",
+   "keys": "di{"
+  },
+  {
+   "name": "obj da{ block",
+   "text": "if x {\n    a\n  ¦  b\n}",
+   "keys": "da{"
+  },
+  {
+   "name": "obj ci{ block",
+   "text": "if x {\n    a¦\n}",
+   "keys": "ci{X<Esc>"
+  },
+  {
+   "name": "obj iw on space",
+   "text": "a  ¦  b",
+   "keys": "diw"
+  },
+  {
+   "name": "obj aw on space",
+   "text": "a  ¦  b",
+   "keys": "daw"
+  },
+  {
+   "name": "obj aw end of line",
+   "text": "foo b¦ar",
+   "keys": "daw"
+  },
+  {
+   "name": "obj 3aw",
+   "text": "¦a b c d e",
+   "keys": "d3aw"
+  },
+  {
+   "name": "obj 2iw",
+   "text": "¦a b c d e",
+   "keys": "d2iw"
+  },
+  {
+   "name": "obj aW",
+   "text": "x foo.b¦ar y",
+   "keys": "daW"
+  },
+  {
+   "name": "obj ci\" cursor before",
+   "text": "¦x = \"abc\"",
+   "keys": "ci\"Y<Esc>"
+  },
+  {
+   "name": "obj di\" escaped",
+   "text": "a \"b\\\"¦c\" d",
+   "keys": "di\""
+  },
+  {
+   "name": "obj da\" trailing space",
+   "text": "a \"b¦c\" d",
+   "keys": "da\""
+  },
+  {
+   "name": "obj da\" at end",
+   "text": "a \"b¦c\"",
+   "keys": "da\""
+  },
+  {
+   "name": "obj ip",
+   "text": "a\n¦b\nc\n\nd",
+   "keys": "dip"
+  },
+  {
+   "name": "obj ap",
+   "text": "a\n¦b\nc\n\nd",
+   "keys": "dap"
+  },
+  {
+   "name": "obj ap last",
+   "text": "a\n\n¦b\nc",
+   "keys": "dap"
+  },
+  {
+   "name": "obj ip blank",
+   "text": "a\n\n¦\n\nb",
+   "keys": "dip"
+  },
+  {
+   "name": "obj ap blank",
+   "text": "a\n\n¦\n\nb",
+   "keys": "dap"
+  },
+  {
+   "name": "obj 2ap",
+   "text": "¦a\n\nb\n\nc",
+   "keys": "d2ap"
+  },
+  {
+   "name": "obj is",
+   "text": "One two. Th¦ree four. Five.",
+   "keys": "dis"
+  },
+  {
+   "name": "obj as",
+   "text": "One two. Th¦ree four. Five.",
+   "keys": "das"
+  },
+  {
+   "name": "obj as last",
+   "text": "One two. Three ¦four.",
+   "keys": "das"
+  },
+  {
+   "name": "obj cis",
+   "text": "One. T¦wo. Three.",
+   "keys": "cisX.<Esc>"
+  },
+  {
+   "name": "obj it ignored",
+   "text": "<a>x¦y</a>",
+   "keys": "dit"
+  },
+  {
+   "name": "count 3dw",
+   "text": "¦a b c d e",
+   "keys": "3dw"
+  },
+  {
+   "name": "count d3w",
+   "text": "¦a b c d e",
+   "keys": "d3w"
+  },
+  {
+   "name": "count 2d2w",
+   "text": "¦a b c d e f",
+   "keys": "2d2w"
+  },
+  {
+   "name": "count 3j",
+   "text": "¦a\nb\nc\nd\ne",
+   "keys": "3jx"
+  },
+  {
+   "name": "count 3x",
+   "text": "¦abcdef",
+   "keys": "3x"
+  },
+  {
+   "name": "count 2p",
+   "text": "¦ab",
+   "keys": "yl2p"
+  },
+  {
+   "name": "count 3ia",
+   "text": "¦x",
+   "keys": "3ia<Esc>"
+  },
+  {
+   "name": "count 3oab",
+   "text": "¦x\ny",
+   "keys": "3oab<Esc>"
+  },
+  {
+   "name": "count 2Oab",
+   "text": "x\n¦y",
+   "keys": "2Oab<Esc>"
+  },
+  {
+   "name": "count 2Aab",
+   "text": "¦x",
+   "keys": "2Aab<Esc>"
+  },
+  {
+   "name": "count 3rx",
+   "text": "¦abcd",
+   "keys": "3rx"
+  },
+  {
+   "name": "count 5rx fail",
+   "text": "¦abcd",
+   "keys": "5rx"
+  },
+  {
+   "name": "count 3~",
+   "text": "¦abcd",
+   "keys": "3~"
+  },
+  {
+   "name": "count 10~",
+   "text": "¦ab",
+   "keys": "10~"
+  },
+  {
+   "name": "count 2J",
+   "text": "¦a\nb\nc",
+   "keys": "2J"
+  },
+  {
+   "name": "count 2>>",
+   "text": "¦a\nb\nc",
+   "keys": "2>>"
+  },
+  {
+   "name": "count 3G",
+   "text": "a\nb\nc\nd\n¦e",
+   "keys": "3Gx"
+  },
+  {
+   "name": "count 2fx",
+   "text": "¦axbxcx",
+   "keys": "2fxx"
+  },
+  {
+   "name": "count 3w past end",
+   "text": "¦a b",
+   "keys": "3wx"
+  },
+  {
+   "name": "count 2$",
+   "text": "¦ab\ncd\nef",
+   "keys": "2$x"
+  },
+  {
+   "name": "count 3yy",
+   "text": "¦a\nb\nc\nd",
+   "keys": "3yyGp"
+  },
+  {
+   "name": "count 2u",
+   "text": "¦abcd",
+   "keys": "xxx2u"
+  },
+  {
+   "name": "count 2<C-r>",
+   "text": "¦abcd",
+   "keys": "xxx3u2<C-r>"
+  },
+  {
+   "name": "r",
+   "text": "¦abc",
+   "keys": "rz"
+  },
+  {
+   "name": "r enter",
+   "text": "  a¦bc",
+   "keys": "r<CR>"
+  },
+  {
+   "name": "r 2 enter",
+   "text": "  a¦bcd",
+   "keys": "2r<CR>"
+  },
+  {
+   "name": "~",
+   "text": "¦aBc",
+   "keys": "~~~"
+  },
+  {
+   "name": "~ empty",
+   "text": "a\n¦\nb",
+   "keys": "~"
+  },
+  {
+   "name": "p charwise",
+   "text": "¦abc",
+   "keys": "ylp"
+  },
+  {
+   "name": "P charwise",
+   "text": "a¦bc",
+   "keys": "ylP"
+  },
+  {
+   "name": "p linewise",
+   "text": "¦one\ntwo",
+   "keys": "yyp"
+  },
+  {
+   "name": "P linewise",
+   "text": "one\n¦two",
+   "keys": "yyP"
+  },
+  {
+   "name": "p last line",
+   "text": "one\n¦two",
+   "keys": "yyp"
+  },
+  {
+   "name": "p empty line",
+   "text": "¦x\n\ny",
+   "keys": "ylj0p"
+  },
+  {
+   "name": "gp linewise",
+   "text": "¦one\ntwo\nthree",
+   "keys": "yygp"
+  },
+  {
+   "name": "gP linewise",
+   "text": "one\n¦two",
+   "keys": "yygP"
+  },
+  {
+   "name": "gp charwise",
+   "text": "¦abc",
+   "keys": "yl2gp"
+  },
+  {
+   "name": "p multiline charwise",
+   "text": "¦ab\ncd\nef",
+   "keys": "vjyGp"
+  },
+  {
+   "name": "P multiline charwise",
+   "text": "¦ab\ncd\nef",
+   "keys": "vjyGP"
+  },
+  {
+   "name": "]p indent",
+   "text": "    ¦x\ny",
+   "keys": "jyykk]p"
+  },
+  {
+   "name": "]p indent more",
+   "text": "¦x\n        y",
+   "keys": "yyj]p"
+  },
+  {
+   "name": "[p indent",
+   "text": "    ¦x\ny",
+   "keys": "jyyk[p"
+  },
+  {
+   "name": "p count linewise",
+   "text": "¦a\nb",
+   "keys": "yy3p"
+  },
+  {
+   "name": "xp swap",
+   "text": "¦ab",
+   "keys": "xp"
+  },
+  {
+   "name": "ddp swap",
+   "text": "¦one\ntwo\nthree",
+   "keys": "ddp"
+  },
+  {
+   "name": "deep",
+   "text": "¦one two",
+   "keys": "dwwP"
+  },
+  {
+   "name": "<C-a>",
+   "text": "x ¦5 y",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> before",
+   "text": "¦x 5 y",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> count",
+   "text": "x ¦5 y",
+   "keys": "10<C-a>"
+  },
+  {
+   "name": "<C-x>",
+   "text": "x ¦5 y",
+   "keys": "<C-x>"
+  },
+  {
+   "name": "<C-x> negative",
+   "text": "x ¦0 y",
+   "keys": "3<C-x>"
+  },
+  {
+   "name": "<C-a> negative",
+   "text": "x -¦3 y",
+   "keys": "5<C-a>"
+  },
+  {
+   "name": "<C-a> hex",
+   "text": "x ¦0x0f",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> hex upper",
+   "text": "x 0x¦FF",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> bin",
+   "text": "x ¦0b101",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> leading zero",
+   "text": "¦007",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> word-1",
+   "text": "word-¦1",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> none",
+   "text": "¦abc",
+   "keys": "<C-a>"
+  },
+  {
+   "name": "<C-a> dot",
+   "text": "¦1 2",
+   "keys": "<C-a>w."
+  },
+  {
+   "name": "i",
+   "text": "a¦bc",
+   "keys": "iXY<Esc>"
+  },
+  {
+   "name": "a",
+   "text": "a¦bc",
+   "keys": "aXY<Esc>"
+  },
+  {
+   "name": "a empty",
+   "text": "¦",
+   "keys": "aXY<Esc>"
+  },
+  {
+   "name": "I",
+   "text": "  a¦bc",
+   "keys": "IX<Esc>"
+  },
+  {
+   "name": "gI",
+   "text": "  a¦bc",
+   "keys": "gIX<Esc>"
+  },
+  {
+   "name": "A",
+   "text": "a¦bc",
+   "keys": "AX<Esc>"
+  },
+  {
+   "name": "o autoindent",
+   "text": "  a¦bc\nd",
+   "keys": "oX<Esc>"
+  },
+  {
+   "name": "O autoindent",
+   "text": "  a¦bc\nd",
+   "keys": "OX<Esc>"
+  },
+  {
+   "name": "o empty esc",
+   "text": "  a¦bc\nd",
+   "keys": "o<Esc>"
+  },
+  {
+   "name": "o enter enter",
+   "text": "  a¦bc",
+   "keys": "ox<CR><CR>y<Esc>"
+  },
+  {
+   "name": "i enter split",
+   "text": "ab¦  cd",
+   "keys": "i<CR><Esc>"
+  },
+  {
+   "name": "i enter indent",
+   "text": "  ab¦cd",
+   "keys": "i<CR><Esc>"
+  },
+  {
+   "name": "i bs",
+   "text": "ab¦c",
+   "keys": "i<BS><BS>X<Esc>"
+  },
+  {
+   "name": "i bs join",
+   "text": "ab\n¦c",
+   "keys": "i<BS>X<Esc>"
+  },
+  {
+   "name": "i c-w",
+   "text": "foo bar¦ baz",
+   "keys": "i<C-w>X<Esc>"
+  },
+  {
+   "name": "i c-w typed",
+   "text": "foo ¦baz",
+   "keys": "ibar qux<C-w><C-w>X<Esc>"
+  },
+  {
+   "name": "i c-w punct",
+   "text": "foo.bar¦",
+   "keys": "a<C-w><Esc>"
+  },
+  {
+   "name": "i c-u",
+   "text": "foo bar¦ baz",
+   "keys": "a<C-u>X<Esc>"
+  },
+  {
+   "name": "i c-u typed",
+   "text": "foo ¦baz",
+   "keys": "ibar<C-u>X<Esc>"
+  },
+  {
+   "name": "i c-r",
+   "text": "¦abc",
+   "keys": "yiwA <C-r>\"<Esc>"
+  },
+  {
+   "name": "i c-r named",
+   "text": "¦abc",
+   "keys": "\"ayiwA <C-r>a!<Esc>"
+  },
+  {
+   "name": "gi",
+   "text": "abc ¦def\nx",
+   "keys": "iX<Esc>jgiY<Esc>"
+  },
+  {
+   "name": "c-o",
+   "text": "abc¦",
+   "keys": "A<C-o>0X<Esc>"
+  },
+  {
+   "name": "esc at col 0",
+   "text": "¦abc",
+   "keys": "i<Esc>"
+  },
+  {
+   "name": "insert dot register",
+   "text": "¦abc",
+   "keys": "iXY<Esc>\".p"
+  },
+  {
+   "name": "cc autoindent",
+   "text": "    a¦bc\nd",
+   "keys": "ccX<Esc>"
+  },
+  {
+   "name": "cc autoindent esc",
+   "text": "    a¦bc\nd",
+   "keys": "cc<Esc>"
+  },
+  {
+   "name": "S autoindent",
+   "text": "    a¦bc\nd",
+   "keys": "SX<Esc>"
+  },
+  {
+   "name": "c count lines",
+   "text": "¦a\nb\nc",
+   "keys": "2ccX<Esc>"
+  },
+  {
+   "name": "visual vd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vd"
+  },
+  {
+   "name": "visual vlld",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vlld"
+  },
+  {
+   "name": "visual vjd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjd"
+  },
+  {
+   "name": "visual vjy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjy"
+  },
+  {
+   "name": "visual vjyP",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjyP"
+  },
+  {
+   "name": "visual vecQ<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vecQ<Esc>"
+  },
+  {
+   "name": "visual v$d",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v$d"
+  },
+  {
+   "name": "visual v$y",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v$y"
+  },
+  {
+   "name": "visual vjjd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjjd"
+  },
+  {
+   "name": "visual vkd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vkd"
+  },
+  {
+   "name": "visual Vd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vd"
+  },
+  {
+   "name": "visual Vjd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjd"
+  },
+  {
+   "name": "visual Vjy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjy"
+  },
+  {
+   "name": "visual VkyP",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "VkyP"
+  },
+  {
+   "name": "visual V>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "V>"
+  },
+  {
+   "name": "visual Vj>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vj>"
+  },
+  {
+   "name": "visual Vj<",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vj<"
+  },
+  {
+   "name": "visual v~",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v~"
+  },
+  {
+   "name": "visual vwU",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vwU"
+  },
+  {
+   "name": "visual Vu",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vu"
+  },
+  {
+   "name": "visual vwJ",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vwJ"
+  },
+  {
+   "name": "visual VjJ",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "VjJ"
+  },
+  {
+   "name": "visual vlrX",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vlrX"
+  },
+  {
+   "name": "visual vlo<Esc>x",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vlo<Esc>x"
+  },
+  {
+   "name": "visual vjohd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjohd"
+  },
+  {
+   "name": "visual vwgv<Esc>x",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vwgv<Esc>x"
+  },
+  {
+   "name": "visual viwd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "viwd"
+  },
+  {
+   "name": "visual vawd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vawd"
+  },
+  {
+   "name": "visual vipd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vipd"
+  },
+  {
+   "name": "visual v3ld",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v3ld"
+  },
+  {
+   "name": "visual vjgJ",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjgJ"
+  },
+  {
+   "name": "visual Vjjd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjjd"
+  },
+  {
+   "name": "visual Vy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vy"
+  },
+  {
+   "name": "visual vy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vy"
+  },
+  {
+   "name": "visual v<Esc>x",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v<Esc>x"
+  },
+  {
+   "name": "visual vVd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vVd"
+  },
+  {
+   "name": "visual Vvd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vvd"
+  },
+  {
+   "name": "visual v0d",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v0d"
+  },
+  {
+   "name": "visual v^d",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v^d"
+  },
+  {
+   "name": "visual vbd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vbd"
+  },
+  {
+   "name": "visual vGd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vGd"
+  },
+  {
+   "name": "visual vggd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vggd"
+  },
+  {
+   "name": "visual vfgd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vfgd"
+  },
+  {
+   "name": "visual vj$d",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vj$d"
+  },
+  {
+   "name": "visual Vj>.",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vj>."
+  },
+  {
+   "name": "visual vl>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vl>"
+  },
+  {
+   "name": "visual Vjr*",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjr*"
+  },
+  {
+   "name": "visual vlylvlp",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vlylvlp"
+  },
+  {
+   "name": "visual Vjp",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjp"
+  },
+  {
+   "name": "visual vlyjVp",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vlyjVp"
+  },
+  {
+   "name": "visual VyjVp",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "VyjVp"
+  },
+  {
+   "name": "visual vjc!<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjc!<Esc>"
+  },
+  {
+   "name": "visual Vc!<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vc!<Esc>"
+  },
+  {
+   "name": "visual Vjc!<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "Vjc!<Esc>"
+  },
+  {
+   "name": "visual vC!<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vC!<Esc>"
+  },
+  {
+   "name": "visual vS!<Esc>",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vS!<Esc>"
+  },
+  {
+   "name": "visual vX",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vX"
+  },
+  {
+   "name": "visual vD",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vD"
+  },
+  {
+   "name": "visual vjY",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjY"
+  },
+  {
+   "name": "visual viwy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "viwy"
+  },
+  {
+   "name": "visual vawy",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vawy"
+  },
+  {
+   "name": "visual vi(d",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vi(d"
+  },
+  {
+   "name": "visual v2iwd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v2iwd"
+  },
+  {
+   "name": "visual vjwd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vjwd"
+  },
+  {
+   "name": "visual v$hd",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "v$hd"
+  },
+  {
+   "name": "visual vw\"ay\"aP",
+   "text": "abc ¦def ghi\njkl mno pqr\nstu vwx yz",
+   "keys": "vw\"ay\"aP"
+  },
+  {
+   "name": "block <C-v>jld",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jld"
+  },
+  {
+   "name": "block <C-v>jly",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jly"
+  },
+  {
+   "name": "block <C-v>jjlld",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jjlld"
+  },
+  {
+   "name": "block <C-v>jjjd",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jjjd"
+  },
+  {
+   "name": "block <C-v>j$d",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>j$d"
+  },
+  {
+   "name": "block <C-v>jIXY<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jIXY<Esc>"
+  },
+  {
+   "name": "block <C-v>jAXY<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jAXY<Esc>"
+  },
+  {
+   "name": "block <C-v>jjAXY<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jjAXY<Esc>"
+  },
+  {
+   "name": "block <C-v>j$AXY<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>j$AXY<Esc>"
+  },
+  {
+   "name": "block <C-v>jcQ<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jcQ<Esc>"
+  },
+  {
+   "name": "block <C-v>jjIQ<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jjIQ<Esc>"
+  },
+  {
+   "name": "block <C-v>jlrX",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlrX"
+  },
+  {
+   "name": "block <C-v>jl~",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jl~"
+  },
+  {
+   "name": "block <C-v>jlU",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlU"
+  },
+  {
+   "name": "block <C-v>jlyP",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlyP"
+  },
+  {
+   "name": "block <C-v>jlyGp",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlyGp"
+  },
+  {
+   "name": "block <C-v>jl>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jl>"
+  },
+  {
+   "name": "block <C-v>jlo<Esc>x",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlo<Esc>x"
+  },
+  {
+   "name": "block <C-v>jlOd",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jlOd"
+  },
+  {
+   "name": "block <C-v>jjlld.",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jjlld."
+  },
+  {
+   "name": "block <C-v>jD",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jD"
+  },
+  {
+   "name": "block <C-v>jC!<Esc>",
+   "text": "ab¦cdef\nghijkl\nmn\nopqrst",
+   "keys": "<C-v>jC!<Esc>"
+  },
+  {
+   "name": "undo xu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xu"
+  },
+  {
+   "name": "undo xxu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxu"
+  },
+  {
+   "name": "undo xxuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxuu"
+  },
+  {
+   "name": "undo xxuuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxuuu"
+  },
+  {
+   "name": "undo xxu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxu<C-r>"
+  },
+  {
+   "name": "undo xxuu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxuu<C-r>"
+  },
+  {
+   "name": "undo xxuu<C-r><C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxuu<C-r><C-r>"
+  },
+  {
+   "name": "undo xxuu<C-r><C-r><C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xxuu<C-r><C-r><C-r>"
+  },
+  {
+   "name": "undo ddu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddu"
+  },
+  {
+   "name": "undo ddjddu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddjddu"
+  },
+  {
+   "name": "undo ddjdduu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddjdduu"
+  },
+  {
+   "name": "undo ddjdduu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddjdduu<C-r>"
+  },
+  {
+   "name": "undo dduu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dduu"
+  },
+  {
+   "name": "undo dd<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dd<C-r>"
+  },
+  {
+   "name": "undo ifoo<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>u"
+  },
+  {
+   "name": "undo ifoo<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>u<C-r>"
+  },
+  {
+   "name": "undo ifoo<Esc>jlu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>jlu"
+  },
+  {
+   "name": "undo ifoo<Esc>ibar<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>ibar<Esc>u"
+  },
+  {
+   "name": "undo ifoo<Esc>ibar<Esc>uu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>ibar<Esc>uu"
+  },
+  {
+   "name": "undo ifoo<CR>bar<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<CR>bar<Esc>u"
+  },
+  {
+   "name": "undo ifoo<CR>bar<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<CR>bar<Esc>u<C-r>"
+  },
+  {
+   "name": "undo Afoo<Esc>0u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Afoo<Esc>0u"
+  },
+  {
+   "name": "undo ofoo<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ofoo<Esc>u"
+  },
+  {
+   "name": "undo ofoo<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ofoo<Esc>u<C-r>"
+  },
+  {
+   "name": "undo Ofoo<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Ofoo<Esc>u"
+  },
+  {
+   "name": "undo Ofoo<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Ofoo<Esc>u<C-r>"
+  },
+  {
+   "name": "undo ofoo<Esc>ubar",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ofoo<Esc>ubar"
+  },
+  {
+   "name": "undo dwu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dwu"
+  },
+  {
+   "name": "undo dwwu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dwwu"
+  },
+  {
+   "name": "undo dw.u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dw.u"
+  },
+  {
+   "name": "undo dw..uu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dw..uu"
+  },
+  {
+   "name": "undo dw..uuu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dw..uuu<C-r>"
+  },
+  {
+   "name": "undo dw..3u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dw..3u"
+  },
+  {
+   "name": "undo dw..3u2<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dw..3u2<C-r>"
+  },
+  {
+   "name": "undo cwX<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "cwX<Esc>u"
+  },
+  {
+   "name": "undo cwX<Esc>w.u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "cwX<Esc>w.u"
+  },
+  {
+   "name": "undo cwX<Esc>w.uu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "cwX<Esc>w.uu"
+  },
+  {
+   "name": "undo yyPu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "yyPu"
+  },
+  {
+   "name": "undo yyp<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "yyp<C-r>"
+  },
+  {
+   "name": "undo yypu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "yypu<C-r>"
+  },
+  {
+   "name": "undo Ju",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Ju"
+  },
+  {
+   "name": "undo JJuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "JJuu"
+  },
+  {
+   "name": "undo JJuu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "JJuu<C-r>"
+  },
+  {
+   "name": "undo >>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ">>u"
+  },
+  {
+   "name": "undo >>j.uu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ">>j.uu"
+  },
+  {
+   "name": "undo guuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "guuu"
+  },
+  {
+   "name": "undo gUiwu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "gUiwu"
+  },
+  {
+   "name": "undo ~~~u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "~~~u"
+  },
+  {
+   "name": "undo 3~u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "3~u"
+  },
+  {
+   "name": "undo rXu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "rXu"
+  },
+  {
+   "name": "undo 3rXu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "3rXu"
+  },
+  {
+   "name": "undo xpu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xpu"
+  },
+  {
+   "name": "undo ddpu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddpu"
+  },
+  {
+   "name": "undo ddpuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ddpuu"
+  },
+  {
+   "name": "undo p<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "p<C-r>"
+  },
+  {
+   "name": "undo uu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "uu"
+  },
+  {
+   "name": "undo <C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "<C-r>"
+  },
+  {
+   "name": "undo Gdggu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Gdggu"
+  },
+  {
+   "name": "undo dGu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dGu"
+  },
+  {
+   "name": "undo dGu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dGu<C-r>"
+  },
+  {
+   "name": "undo ifoo<BS>x<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<BS>x<Esc>u"
+  },
+  {
+   "name": "undo ia<Esc>ib<Esc>ic<Esc>uuu<C-r><C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ia<Esc>ib<Esc>ic<Esc>uuu<C-r><C-r>"
+  },
+  {
+   "name": "undo ia<Esc>ib<Esc>uic<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ia<Esc>ib<Esc>uic<Esc>u"
+  },
+  {
+   "name": "undo ia<Esc>ib<Esc>uic<Esc><C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ia<Esc>ib<Esc>uic<Esc><C-r>"
+  },
+  {
+   "name": "undo 3ia<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "3ia<Esc>u"
+  },
+  {
+   "name": "undo 3ofoo<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "3ofoo<Esc>u"
+  },
+  {
+   "name": "undo 3ofoo<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "3ofoo<Esc>u<C-r>"
+  },
+  {
+   "name": "undo 5xu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "5xu"
+  },
+  {
+   "name": "undo 2ddu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "2ddu"
+  },
+  {
+   "name": "undo jVjdu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "jVjdu"
+  },
+  {
+   "name": "undo vjdu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "vjdu"
+  },
+  {
+   "name": "undo vjdu<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "vjdu<C-r>"
+  },
+  {
+   "name": "undo <C-v>jldu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "<C-v>jldu"
+  },
+  {
+   "name": "undo <C-v>jIX<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "<C-v>jIX<Esc>u"
+  },
+  {
+   "name": "undo <C-v>jIX<Esc>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "<C-v>jIX<Esc>u<C-r>"
+  },
+  {
+   "name": "undo Vj>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Vj>u"
+  },
+  {
+   "name": "undo vj~u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "vj~u"
+  },
+  {
+   "name": "undo :s/line/LINE/<CR>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ":s/line/LINE/<CR>u"
+  },
+  {
+   "name": "undo :%s/line/X/g<CR>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ":%s/line/X/g<CR>u"
+  },
+  {
+   "name": "undo :%s/line/X/g<CR>u<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ":%s/line/X/g<CR>u<C-r>"
+  },
+  {
+   "name": "undo :2,3d<CR>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": ":2,3d<CR>u"
+  },
+  {
+   "name": "undo S<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "S<Esc>u"
+  },
+  {
+   "name": "undo ccnew<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ccnew<Esc>u"
+  },
+  {
+   "name": "undo C<Esc>u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "C<Esc>u"
+  },
+  {
+   "name": "undo xjxkxuuu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xjxkxuuu"
+  },
+  {
+   "name": "undo xjxkxuuu<C-r><C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "xjxkxuuu<C-r><C-r>"
+  },
+  {
+   "name": "undo Gx1Gu",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "Gx1Gu"
+  },
+  {
+   "name": "undo dd3u",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "dd3u"
+  },
+  {
+   "name": "undo x5<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "x5<C-r>"
+  },
+  {
+   "name": "undo ifoo<Esc>u3<C-r>",
+   "text": "  ¦first line here\nsecond line\nthird line\nfourth",
+   "keys": "ifoo<Esc>u3<C-r>"
+  },
+  {
+   "name": "undo o on last line",
+   "text": "a\n¦b",
+   "keys": "ofoo<Esc>u"
+  },
+  {
+   "name": "undo O on first line",
+   "text": "¦a\nb",
+   "keys": "Ofoo<Esc>u"
+  },
+  {
+   "name": "undo dd last line",
+   "text": "a\nb\n¦c",
+   "keys": "ddu"
+  },
+  {
+   "name": "undo dG from first",
+   "text": "¦a\nb",
+   "keys": "dGu"
+  },
+  {
+   "name": "undo p linewise at end",
+   "text": "¦a\nb",
+   "keys": "yyGpu"
+  },
+  {
+   "name": "undo after macro",
+   "text": "¦a1\na2\na3",
+   "keys": "qqxjq2@qu"
+  },
+  {
+   "name": "undo after macro redo",
+   "text": "¦a1\na2\na3",
+   "keys": "qqxjq2@qu<C-r>"
+  },
+  {
+   "name": "undo after macro twice",
+   "text": "¦a1\na2\na3\na4",
+   "keys": "qqxjq@q@quu"
+  },
+  {
+   "name": "undo macro with insert",
+   "text": "¦a\nb\nc",
+   "keys": "qqA!<Esc>jq@qu"
+  },
+  {
+   "name": "undo macro with insert dot",
+   "text": "¦a\nb\nc",
+   "keys": "qqA!<Esc>jq@q.u"
+  },
+  {
+   "name": "undo dot of insert",
+   "text": "¦a\nb",
+   "keys": "A!<Esc>j.u"
+  },
+  {
+   "name": "undo dot of insert redo",
+   "text": "¦a\nb",
+   "keys": "A!<Esc>j.u<C-r>"
+  },
+  {
+   "name": "undo dot of change",
+   "text": "¦ab cd",
+   "keys": "cwX<Esc>w.u"
+  },
+  {
+   "name": "undo count dot",
+   "text": "¦abcdef",
+   "keys": "x3.u"
+  },
+  {
+   "name": "undo insert with arrows",
+   "text": "¦abc",
+   "keys": "ix<Left>y<Esc>u"
+  },
+  {
+   "name": "undo insert with arrows twice",
+   "text": "¦abc",
+   "keys": "ix<Left>y<Esc>uu"
+  },
+  {
+   "name": "undo after search move",
+   "text": "¦foo bar foo",
+   "keys": "x/foo<CR>xu"
+  },
+  {
+   "name": "undo cursor middle line",
+   "text": "abc\nde¦f ghi\njkl",
+   "keys": "wdwbbu"
+  },
+  {
+   "name": "undo cursor other line",
+   "text": "abc\nde¦f ghi\njkl",
+   "keys": "dwggu"
+  },
+  {
+   "name": "undo indented line cursor",
+   "text": "x\n    in¦dented\ny",
+   "keys": "dwggu"
+  },
+  {
+   "name": "undo J cursor",
+   "text": "  a¦b\n  cd",
+   "keys": "J0u"
+  },
+  {
+   "name": "undo two lines change",
+   "text": "a¦a\nbb\ncc",
+   "keys": "xjjxu"
+  },
+  {
+   "name": "undo <C-a>",
+   "text": "x ¦5 y",
+   "keys": "<C-a>u"
+  },
+  {
+   "name": "undo then new change",
+   "text": "¦abc",
+   "keys": "xuX"
+  },
+  {
+   "name": "undo redo lost",
+   "text": "¦abc",
+   "keys": "xuX<C-r>"
+  },
+  {
+   "name": "undo empty buffer",
+   "text": "¦",
+   "keys": "ifoo<Esc>u"
+  },
+  {
+   "name": "undo all lines deleted",
+   "text": "¦a\nb",
+   "keys": "dGu"
+  },
+  {
+   "name": "undo past start",
+   "text": "¦abc",
+   "keys": "u"
+  },
+  {
+   "name": "redo past end",
+   "text": "¦abc",
+   "keys": "x<C-r>"
+  },
+  {
+   "name": "reg \"ayw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayw"
+  },
+  {
+   "name": "reg \"ayw\"bywP",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayw\"bywP"
+  },
+  {
+   "name": "reg \"aywj\"ap",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"aywj\"ap"
+  },
+  {
+   "name": "reg \"Ayw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"Ayw"
+  },
+  {
+   "name": "reg \"ayw\"Ayw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayw\"Ayw"
+  },
+  {
+   "name": "reg \"ayy\"Ayy",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayy\"Ayy"
+  },
+  {
+   "name": "reg \"ayw\"Ayy",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayw\"Ayy"
+  },
+  {
+   "name": "reg \"_dw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"_dw"
+  },
+  {
+   "name": "reg \"_ddp",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"_ddp"
+  },
+  {
+   "name": "reg yw\"0P",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "yw\"0P"
+  },
+  {
+   "name": "reg ywdw\"0P",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "ywdw\"0P"
+  },
+  {
+   "name": "reg dw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dw"
+  },
+  {
+   "name": "reg dd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dd"
+  },
+  {
+   "name": "reg dddd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddd"
+  },
+  {
+   "name": "reg dddd\"2p",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddd\"2p"
+  },
+  {
+   "name": "reg dd\"1p..",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dd\"1p.."
+  },
+  {
+   "name": "reg dddddd\"1pu.u.u.",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddddd\"1pu.u.u."
+  },
+  {
+   "name": "reg dddd\"1pu.",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddd\"1pu."
+  },
+  {
+   "name": "reg ddx",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "ddx"
+  },
+  {
+   "name": "reg xdd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "xdd"
+  },
+  {
+   "name": "reg d)",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "d)"
+  },
+  {
+   "name": "reg df ",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "df "
+  },
+  {
+   "name": "reg dfe",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dfe"
+  },
+  {
+   "name": "reg \"adw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"adw"
+  },
+  {
+   "name": "reg \"add",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"add"
+  },
+  {
+   "name": "reg \"Add",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"Add"
+  },
+  {
+   "name": "reg \"add\"Add",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"add\"Add"
+  },
+  {
+   "name": "reg yyddp",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "yyddp"
+  },
+  {
+   "name": "reg ywjdw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "ywjdw"
+  },
+  {
+   "name": "reg v$y",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "v$y"
+  },
+  {
+   "name": "reg Vy",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "Vy"
+  },
+  {
+   "name": "reg yiw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "yiw"
+  },
+  {
+   "name": "reg \"ayiw\"byiw\"cyiw",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"ayiw\"byiw\"cyiw"
+  },
+  {
+   "name": "reg diwP",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "diwP"
+  },
+  {
+   "name": "reg cwX<Esc>",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "cwX<Esc>"
+  },
+  {
+   "name": "reg ccX<Esc>",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "ccX<Esc>"
+  },
+  {
+   "name": "reg dwyy",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dwyy"
+  },
+  {
+   "name": "reg \"-p",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"-p"
+  },
+  {
+   "name": "reg x\"-p",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "x\"-p"
+  },
+  {
+   "name": "reg dd\"-p",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dd\"-p"
+  },
+  {
+   "name": "reg 2dd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "2dd"
+  },
+  {
+   "name": "reg dj",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dj"
+  },
+  {
+   "name": "reg d2j",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "d2j"
+  },
+  {
+   "name": "reg dw..",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dw.."
+  },
+  {
+   "name": "reg dddddd\"3p",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "dddddd\"3p"
+  },
+  {
+   "name": "reg \"1yy",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"1yy"
+  },
+  {
+   "name": "reg vjd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "vjd"
+  },
+  {
+   "name": "reg vd",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "vd"
+  },
+  {
+   "name": "reg /five<CR>",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "/five<CR>"
+  },
+  {
+   "name": "reg d/five<CR>",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "d/five<CR>"
+  },
+  {
+   "name": "reg *",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "*"
+  },
+  {
+   "name": "reg yy\"ap",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "yy\"ap"
+  },
+  {
+   "name": "reg \"Ap",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "\"Ap"
+  },
+  {
+   "name": "reg qaxq",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "qaxq"
+  },
+  {
+   "name": "reg qaxq\"ap",
+   "text": "¦one two three\nfour five\nsix",
+   "keys": "qaxq\"ap"
+  },
+  {
+   "name": "dot dw.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dw."
+  },
+  {
+   "name": "dot dw..",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dw.."
+  },
+  {
+   "name": "dot dw3.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dw3."
+  },
+  {
+   "name": "dot 3dw.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "3dw."
+  },
+  {
+   "name": "dot 3dw2.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "3dw2."
+  },
+  {
+   "name": "dot x.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "x."
+  },
+  {
+   "name": "dot x3.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "x3."
+  },
+  {
+   "name": "dot dd.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dd."
+  },
+  {
+   "name": "dot 2dd.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "2dd."
+  },
+  {
+   "name": "dot cwX<Esc>w.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "cwX<Esc>w."
+  },
+  {
+   "name": "dot ciwY<Esc>w.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "ciwY<Esc>w."
+  },
+  {
+   "name": "dot A!<Esc>j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "A!<Esc>j."
+  },
+  {
+   "name": "dot I-<Esc>j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "I-<Esc>j."
+  },
+  {
+   "name": "dot ofoo<Esc>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "ofoo<Esc>."
+  },
+  {
+   "name": "dot Ofoo<Esc>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "Ofoo<Esc>."
+  },
+  {
+   "name": "dot 3ix<Esc>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "3ix<Esc>."
+  },
+  {
+   "name": "dot ix<Esc>3.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "ix<Esc>3."
+  },
+  {
+   "name": "dot >>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": ">>."
+  },
+  {
+   "name": "dot >>j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": ">>j."
+  },
+  {
+   "name": "dot J.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "J."
+  },
+  {
+   "name": "dot rX.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "rX."
+  },
+  {
+   "name": "dot rXw.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "rXw."
+  },
+  {
+   "name": "dot 3rXw.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "3rXw."
+  },
+  {
+   "name": "dot ~.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "~."
+  },
+  {
+   "name": "dot ~2.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "~2."
+  },
+  {
+   "name": "dot p.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "p."
+  },
+  {
+   "name": "dot ylp.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "ylp."
+  },
+  {
+   "name": "dot yyp.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "yyp."
+  },
+  {
+   "name": "dot dfc.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dfc."
+  },
+  {
+   "name": "dot dtc;.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dtc;."
+  },
+  {
+   "name": "dot d/c<CR>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "d/c<CR>."
+  },
+  {
+   "name": "dot gUiw.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "gUiw."
+  },
+  {
+   "name": "dot gUiww.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "gUiww."
+  },
+  {
+   "name": "dot Vjd.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "Vjd."
+  },
+  {
+   "name": "dot vld.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "vld."
+  },
+  {
+   "name": "dot vlld.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "vlld."
+  },
+  {
+   "name": "dot VjJ.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "VjJ."
+  },
+  {
+   "name": "dot <C-a>.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "<C-a>."
+  },
+  {
+   "name": "dot xp.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "xp."
+  },
+  {
+   "name": "dot s!<Esc>w.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "s!<Esc>w."
+  },
+  {
+   "name": "dot S!<Esc>j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "S!<Esc>j."
+  },
+  {
+   "name": "dot C!<Esc>j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "C!<Esc>j."
+  },
+  {
+   "name": "dot D.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "D."
+  },
+  {
+   "name": "dot D.j.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "D.j."
+  },
+  {
+   "name": "dot cw<C-r>\"<Esc>w.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "cw<C-r>\"<Esc>w."
+  },
+  {
+   "name": "dot da(",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "da("
+  },
+  {
+   "name": "dot u.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "u."
+  },
+  {
+   "name": "dot yy.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "yy."
+  },
+  {
+   "name": "dot dwy.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "dwy."
+  },
+  {
+   "name": "dot Vy.",
+   "text": "¦a b c d e f\ng h i j k l\nm n",
+   "keys": "Vy."
+  },
+  {
+   "name": "macro qaA!<Esc>jq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaA!<Esc>jq@a"
+  },
+  {
+   "name": "macro qaA!<Esc>jq2@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaA!<Esc>jq2@a"
+  },
+  {
+   "name": "macro qaA!<Esc>jq@a@@",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaA!<Esc>jq@a@@"
+  },
+  {
+   "name": "macro qaA!<Esc>jq3@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaA!<Esc>jq3@a"
+  },
+  {
+   "name": "macro qa0<C-a>jq3@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qa0<C-a>jq3@a"
+  },
+  {
+   "name": "macro qaxjq@a@@@@",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaxjq@a@@@@"
+  },
+  {
+   "name": "macro qaddq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaddq@a"
+  },
+  {
+   "name": "macro qa0wx<Esc>q@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qa0wx<Esc>q@a"
+  },
+  {
+   "name": "macro qajq@a5@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qajq@a5@a"
+  },
+  {
+   "name": "macro qaAx<Esc>q@au",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaAx<Esc>q@au"
+  },
+  {
+   "name": "macro qayyp<C-a>q3@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qayyp<C-a>q3@a"
+  },
+  {
+   "name": "macro qaqqaxjq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaqqaxjq@a"
+  },
+  {
+   "name": "macro qa0xjq10@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qa0xjq10@a"
+  },
+  {
+   "name": "macro qaA.<Esc>jqj@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaA.<Esc>jqj@a"
+  },
+  {
+   "name": "macro qadwq\"ap",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qadwq\"ap"
+  },
+  {
+   "name": "macro qbAb<Esc>qqaAa<Esc>@bq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qbAb<Esc>qqaAa<Esc>@bq@a"
+  },
+  {
+   "name": "macro qAxq",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qAxq"
+  },
+  {
+   "name": "macro qaxqqAxq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qaxqqAxq@a"
+  },
+  {
+   "name": "macro qa/item<CR>q@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qa/item<CR>q@a"
+  },
+  {
+   "name": "macro qacwnew<Esc>jq@a",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qacwnew<Esc>jq@a"
+  },
+  {
+   "name": "macro qa0xq\"ayy",
+   "text": "¦item 1\nitem 2\nitem 3\nitem 4\nitem 5",
+   "keys": "qa0xq\"ayy"
+  },
+  {
+   "name": "macro recursive",
+   "text": "¦a1\na2\na3\nb",
+   "keys": "qaqqa0xj@aq@a"
+  },
+  {
+   "name": "macro fails stops",
+   "text": "¦a1\na2\nb3\na4",
+   "keys": "qa0xjq5@a"
+  },
+  {
+   "name": "macro fails stops undo",
+   "text": "¦a1\na2\nb3\na4",
+   "keys": "qa0xjq5@au"
+  },
+  {
+   "name": "macro search fails stops",
+   "text": "¦a1\na2\nb3",
+   "keys": "qa/a<CR>xq5@a"
+  },
+  {
+   "name": "mark majjd'a",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "majjd'a"
+  },
+  {
+   "name": "mark majjd`a",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "majjd`a"
+  },
+  {
+   "name": "mark jmaGy'aP",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "jmaGy'aP"
+  },
+  {
+   "name": "mark llmajj`ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "llmajj`ax"
+  },
+  {
+   "name": "mark llmajj'ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "llmajj'ax"
+  },
+  {
+   "name": "mark Gma'ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "Gma'ax"
+  },
+  {
+   "name": "mark G''x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "G''x"
+  },
+  {
+   "name": "mark G``x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "G``x"
+  },
+  {
+   "name": "mark 3G5G''x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "3G5G''x"
+  },
+  {
+   "name": "mark Gggx<C-o>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "Gggx<C-o>x"
+  },
+  {
+   "name": "mark Ggg<C-o><C-o>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "Ggg<C-o><C-o>x"
+  },
+  {
+   "name": "mark Ggg<C-o><Tab>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "Ggg<C-o><Tab>x"
+  },
+  {
+   "name": "mark 3G5G<C-o><C-o>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "3G5G<C-o><C-o>x"
+  },
+  {
+   "name": "mark 3G5G<C-o><C-o><Tab>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "3G5G<C-o><C-o><Tab>x"
+  },
+  {
+   "name": "mark /four<CR><C-o>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "/four<CR><C-o>x"
+  },
+  {
+   "name": "mark majjdd'ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "majjdd'ax"
+  },
+  {
+   "name": "mark jmakdd'ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "jmakdd'ax"
+  },
+  {
+   "name": "mark majjdd`ax",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "majjdd`ax"
+  },
+  {
+   "name": "mark jddk'[x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "jddk'[x"
+  },
+  {
+   "name": "mark jyyGp'[x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "jyyGp'[x"
+  },
+  {
+   "name": "mark jyyGp']x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "jyyGp']x"
+  },
+  {
+   "name": "mark vjy`>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "vjy`>x"
+  },
+  {
+   "name": "mark vjy'<x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "vjy'<x"
+  },
+  {
+   "name": "mark vjy`<x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "vjy`<x"
+  },
+  {
+   "name": "mark lvjy`>x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "lvjy`>x"
+  },
+  {
+   "name": "mark ifoo<Esc>gg`.x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "ifoo<Esc>gg`.x"
+  },
+  {
+   "name": "mark ifoo<Esc>gg`^x",
+   "text": "¦one\ntwo\nthree\nfour\nfive",
+   "keys": "ifoo<Esc>gg`^x"
+  },
+  {
+   "name": "search /foo<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>x"
+  },
+  {
+   "name": "search /Foo<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/Foo<CR>x"
+  },
+  {
+   "name": "search /FOO<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/FOO<CR>x"
+  },
+  {
+   "name": "search /foo<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>nx"
+  },
+  {
+   "name": "search /foo<CR>nnx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>nnx"
+  },
+  {
+   "name": "search /foo<CR>Nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>Nx"
+  },
+  {
+   "name": "search /foo<CR>nnnnx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>nnnnx"
+  },
+  {
+   "name": "search ?foo<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "?foo<CR>x"
+  },
+  {
+   "name": "search ?bar<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "?bar<CR>nx"
+  },
+  {
+   "name": "search *x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "*x"
+  },
+  {
+   "name": "search **x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "**x"
+  },
+  {
+   "name": "search #x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "#x"
+  },
+  {
+   "name": "search w*x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "w*x"
+  },
+  {
+   "name": "search w#x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "w#x"
+  },
+  {
+   "name": "search g*x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "g*x"
+  },
+  {
+   "name": "search /ba[rz]<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/ba[rz]<CR>nx"
+  },
+  {
+   "name": "search /\\<foo\\><CR>nnx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/\\<foo\\><CR>nnx"
+  },
+  {
+   "name": "search /o\\+<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/o\\+<CR>x"
+  },
+  {
+   "name": "search /b.r<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/b.r<CR>nx"
+  },
+  {
+   "name": "search /foo\\|baz<CR>nnx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo\\|baz<CR>nnx"
+  },
+  {
+   "name": "search /^bar<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/^bar<CR>x"
+  },
+  {
+   "name": "search /bar$<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/bar$<CR>x"
+  },
+  {
+   "name": "search /\\vf(o)+<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/\\vf(o)+<CR>x"
+  },
+  {
+   "name": "search /x\\{2}<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/x\\{2}<CR>x"
+  },
+  {
+   "name": "search /qqq<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/qqq<CR>x"
+  },
+  {
+   "name": "search 2/foo<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "2/foo<CR>x"
+  },
+  {
+   "name": "search /foo<CR>/<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>/<CR>x"
+  },
+  {
+   "name": "search /foo\\c<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo\\c<CR>x"
+  },
+  {
+   "name": "search /Foo\\C<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/Foo\\C<CR>nx"
+  },
+  {
+   "name": "search d/bar<CR>",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "d/bar<CR>"
+  },
+  {
+   "name": "search c/baz<CR>X<Esc>",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "c/baz<CR>X<Esc>"
+  },
+  {
+   "name": "search y/bar<CR>P",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "y/bar<CR>P"
+  },
+  {
+   "name": "search /o/e<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/o/e<CR>x"
+  },
+  {
+   "name": "search /foo<CR>:noh<CR>nx",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/foo<CR>:noh<CR>nx"
+  },
+  {
+   "name": "search 3*x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "3*x"
+  },
+  {
+   "name": "search /\\d<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/\\d<CR>x"
+  },
+  {
+   "name": "search /(<CR>x",
+   "text": "¦Foo foo bar FOO\nbar baz foo\nfoobar Foo",
+   "keys": "/(<CR>x"
+  },
+  {
+   "name": "search number",
+   "text": "a1 b22 c333\n¦",
+   "keys": "gg/\\d\\+<CR>nx"
+  },
+  {
+   "name": "search wrap",
+   "text": "foo\n¦bar\nfoo x",
+   "keys": "G$/foo<CR>x"
+  },
+  {
+   "name": "ex :s/alpha/A/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/<CR>"
+  },
+  {
+   "name": "ex :s/alpha/A/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/g<CR>"
+  },
+  {
+   "name": "ex :%s/alpha/A/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha/A/<CR>"
+  },
+  {
+   "name": "ex :%s/alpha/A/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha/A/g<CR>"
+  },
+  {
+   "name": "ex :2,3s/alpha/A/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2,3s/alpha/A/g<CR>"
+  },
+  {
+   "name": "ex :%s/a\\(l\\)p/[\\1]/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/a\\(l\\)p/[\\1]/g<CR>"
+  },
+  {
+   "name": "ex :%s/alpha/&-&/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha/&-&/<CR>"
+  },
+  {
+   "name": "ex :%s/beta/\\U&/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/beta/\\U&/g<CR>"
+  },
+  {
+   "name": "ex :%s/beta/\\u&/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/beta/\\u&/g<CR>"
+  },
+  {
+   "name": "ex :%s/\\<a/X/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/\\<a/X/g<CR>"
+  },
+  {
+   "name": "ex :%s/alpha/x\\ry/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha/x\\ry/<CR>"
+  },
+  {
+   "name": "ex :s/zzz/y/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/zzz/y/<CR>"
+  },
+  {
+   "name": "ex :%s/ALPHA/q/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/ALPHA/q/g<CR>"
+  },
+  {
+   "name": "ex :%s/ALPHA/q/gi<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/ALPHA/q/gi<CR>"
+  },
+  {
+   "name": "ex :%s/Alpha/q/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/Alpha/q/g<CR>"
+  },
+  {
+   "name": "ex :%s/alpha//g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha//g<CR>"
+  },
+  {
+   "name": "ex :%s/a/b/g3<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/a/b/g3<CR>"
+  },
+  {
+   "name": "ex :.,$s/alpha/Z/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":.,$s/alpha/Z/<CR>"
+  },
+  {
+   "name": "ex :.,+1s/alpha/Z/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":.,+1s/alpha/Z/<CR>"
+  },
+  {
+   "name": "ex :s/alpha/A/<CR>j:s<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/<CR>j:s<CR>"
+  },
+  {
+   "name": "ex :s/alpha/A/<CR>j&",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/<CR>j&"
+  },
+  {
+   "name": "ex :s/alpha/A/g<CR>j&",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/g<CR>j&"
+  },
+  {
+   "name": "ex :s/alpha/A/<CR>jg&",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/<CR>jg&"
+  },
+  {
+   "name": "ex :%s#alpha#/#g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s#alpha#/#g<CR>"
+  },
+  {
+   "name": "ex :%s/alpha/~/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%s/alpha/~/<CR>"
+  },
+  {
+   "name": "ex :s/alpha/X/<CR>:%s//Y/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/X/<CR>:%s//Y/g<CR>"
+  },
+  {
+   "name": "ex /beta<CR>:s//B/<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": "/beta<CR>:s//B/<CR>"
+  },
+  {
+   "name": "ex Vj:s/a/X/g<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": "Vj:s/a/X/g<CR>"
+  },
+  {
+   "name": "ex :3<CR>x",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":3<CR>x"
+  },
+  {
+   "name": "ex :$<CR>x",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":$<CR>x"
+  },
+  {
+   "name": "ex :2d<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2d<CR>"
+  },
+  {
+   "name": "ex :2,3d<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2,3d<CR>"
+  },
+  {
+   "name": "ex :%d<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%d<CR>"
+  },
+  {
+   "name": "ex :2y<CR>P",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2y<CR>P"
+  },
+  {
+   "name": "ex :1,2y a<CR>G\"ap",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":1,2y a<CR>G\"ap"
+  },
+  {
+   "name": "ex :2d a<CR>\"aP",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2d a<CR>\"aP"
+  },
+  {
+   "name": "ex :1,2j<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":1,2j<CR>"
+  },
+  {
+   "name": "ex :j<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":j<CR>"
+  },
+  {
+   "name": "ex :2>><CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2>><CR>"
+  },
+  {
+   "name": "ex :%<<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%<<CR>"
+  },
+  {
+   "name": "ex :1m3<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":1m3<CR>"
+  },
+  {
+   "name": "ex :1m$<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":1m$<CR>"
+  },
+  {
+   "name": "ex :3m0<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":3m0<CR>"
+  },
+  {
+   "name": "ex :1t$<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":1t$<CR>"
+  },
+  {
+   "name": "ex :2co0<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2co0<CR>"
+  },
+  {
+   "name": "ex :2,3t1<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2,3t1<CR>"
+  },
+  {
+   "name": "ex :/gamma/d<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":/gamma/d<CR>"
+  },
+  {
+   "name": "ex jmajmbgg:'a,'bd<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": "jmajmbgg:'a,'bd<CR>"
+  },
+  {
+   "name": "ex :2;+1d<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2;+1d<CR>"
+  },
+  {
+   "name": "ex :%norm Ax<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":%norm Ax<CR>"
+  },
+  {
+   "name": "ex :2,3norm! I- <CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":2,3norm! I- <CR>"
+  },
+  {
+   "name": "ex :s/alpha/A/<CR>u",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": ":s/alpha/A/<CR>u"
+  },
+  {
+   "name": "ex dw:s/beta/B<CR>",
+   "text": "¦alpha beta alpha\nbeta alpha gamma\n  alpha alpha\nend",
+   "keys": "dw:s/beta/B<CR>"
+  },
+  {
+   "name": "differs R refine",
+   "text": "¦abc",
+   "keys": "Rxy<Esc>",
+   "vimKeys": "Rxy<Esc>",
+   "differs": "R",
+   "ours": {
+    "text": "¦bc"
+   }
+  },
+  {
+   "name": "differs gR is vim R",
+   "text": "¦abc",
+   "keys": "gRxy<Esc>",
+   "vimKeys": "Rxy<Esc>"
+  },
+  {
+   "name": "differs gR past end",
+   "text": "a¦b",
+   "keys": "gRxyz<Esc>",
+   "vimKeys": "Rxyz<Esc>"
+  },
+  {
+   "name": "differs gR backspace",
+   "text": "¦abcd",
+   "keys": "gRxyz<BS><BS><Esc>",
+   "vimKeys": "Rxyz<BS><BS><Esc>"
+  },
+  {
+   "name": "differs gR count",
+   "text": "¦abcd",
+   "keys": "2gRx<Esc>",
+   "vimKeys": "2Rx<Esc>"
+  },
+  {
+   "name": "differs U",
+   "text": "¦abc",
+   "keys": "xxU",
+   "differs": "U",
+   "ours": {
+    "text": "¦c"
+   }
+  },
+  {
+   "name": "differs il",
+   "text": "see [[Some ¦note|alias]] x",
+   "keys": "dil",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "see [[Some note|¦]] x"
+   }
+  },
+  {
+   "name": "differs al",
+   "text": "see [[Some ¦note|alias]] x",
+   "keys": "dal",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "see ¦ x"
+   }
+  },
+  {
+   "name": "differs i*",
+   "text": "a **bo¦ld** b",
+   "keys": "di*",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "a **¦** b"
+   }
+  },
+  {
+   "name": "differs ci*",
+   "text": "a *it¦al* b",
+   "keys": "ci*X<Esc>",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "a *¦X* b"
+   }
+  },
+  {
+   "name": "differs ic",
+   "text": "a `co¦de` b",
+   "keys": "dic",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "a `¦` b"
+   }
+  },
+  {
+   "name": "differs yac",
+   "text": "x\n```\nl¦et\n```\ny",
+   "keys": "yacGp",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "x\n```\nlet\n```\ny\n¦```\nlet\n```"
+   }
+  },
+  {
+   "name": "differs il md link",
+   "text": "go [te¦xt](http://x.y) z",
+   "keys": "cilnew<Esc>",
+   "differs": "il al i* a* ic ac",
+   "ours": {
+    "text": "go [ne¦w](http://x.y) z"
+   }
+  },
+  {
+   "name": "differs normal ctrl-z",
+   "text": "¦abc",
+   "keys": "xx<C-z>",
+   "differs": "Ctrl-Z",
+   "ours": {
+    "text": "¦bc"
+   }
+  }
+ ]
+}
