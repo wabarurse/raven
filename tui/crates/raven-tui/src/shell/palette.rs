@@ -1,6 +1,7 @@
-//! The two search popups: the quick switcher (W11, `QuickSwitcher.svelte`) and the spotlight
-//! (S4, `Spotlight.svelte`). Both are a text field over a list; they differ in where the list
-//! comes from and in what Enter does.
+//! ⌥Space search (S4, `Spotlight.svelte`), the same popup on every page (v2 §1): a text field
+//! over the notes and hnotes whose title holds it. Its choice replaces the page on top (the
+//! list stays: a choice from the list pushes the page). The quick switcher (W11) is gone; V5's
+//! `:e` takes its place.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -10,16 +11,14 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{Popup, close_popup, open_popup};
 use crate::app::App;
-use crate::event::{Command, StoreRequest};
+use crate::event::Command;
 use crate::screens::fit;
 
 /// Both popups show at most this many results (`.slice(0, 50)`).
 pub const LIMIT: usize = 50;
-pub const SWITCHER_PLACEHOLDER: &str = "find or create a note...";
 pub const SPOTLIGHT_PLACEHOLDER: &str = "search notes and handwritten notes...";
 pub const NO_MATCHES: &str = "no matches";
-const SWITCHER_HINTS: &str = "↑↓ to navigate  ↵ to open  shift ↵ to create  esc to dismiss";
-const SPOTLIGHT_HINTS: &str = "↑↓ to navigate  ↵ to open  esc to close";
+const SPOTLIGHT_HINTS: &str = "ctrl-n/p or ↑↓ to move  ↵ to open  esc to close";
 const MAX_ROWS: u16 = 12;
 const WIDTH: u16 = 64;
 
@@ -81,13 +80,7 @@ pub fn hnotes_changed(app: &mut App) {
     }
 }
 
-pub fn open_switcher(app: &mut App) -> Vec<Command> {
-    app.quick_switch.clear();
-    open_popup(app, Popup::Switcher(Palette::default()));
-    app.ask_quick_switch("")
-}
-
-/// ⌥Space / ⌘K: opens the spotlight, or closes it when it is open.
+/// ⌥Space: opens the search, or closes it when it is open.
 pub fn toggle_spotlight(app: &mut App) -> Vec<Command> {
     if matches!(app.shell.popup, Some(Popup::Spotlight(_))) {
         close_popup(app);
@@ -99,32 +92,9 @@ pub fn toggle_spotlight(app: &mut App) -> Vec<Command> {
     crate::hnotes::ensure_list(app)
 }
 
-/// The index thread answered the switcher's question. Says whether the popup changed.
-pub fn index_answered(app: &mut App) -> bool {
-    let Some(Popup::Switcher(palette)) = &mut app.shell.popup else { return false };
-    let Some(answer) = app.quick_switch.answer() else { return false };
-    palette.results = answer
-        .found
-        .iter()
-        .take(LIMIT)
-        .map(|&at| {
-            let note = answer.index.note(at);
-            Entry { id: note.id.clone(), title: shown(&note.title), hnote: false }
-        })
-        .collect();
-    palette.active = palette.active.min(palette.results.len().saturating_sub(1));
-    true
-}
-
 /// The query changed: the list is asked for again.
 fn query_changed(app: &mut App) -> Vec<Command> {
     match &mut app.shell.popup {
-        Some(Popup::Switcher(palette)) => {
-            palette.active = 0;
-            palette.offset = 0;
-            let query = palette.query.clone();
-            app.ask_quick_switch(&query)
-        }
         Some(Popup::Spotlight(palette)) => {
             let query = palette.query.clone();
             let results = spotlight_results(app, &query);
@@ -141,7 +111,7 @@ fn query_changed(app: &mut App) -> Vec<Command> {
 
 fn palette_mut(app: &mut App) -> Option<&mut Palette> {
     match &mut app.shell.popup {
-        Some(Popup::Switcher(palette) | Popup::Spotlight(palette)) => Some(palette),
+        Some(Popup::Spotlight(palette)) => Some(palette),
         _ => None,
     }
 }
@@ -166,35 +136,21 @@ pub fn step(app: &mut App, by: isize) {
     }
 }
 
-/// Enter. In the switcher, `create` (Shift-Enter) or no match makes a note titled as typed.
-pub fn accept(app: &mut App, create: bool) -> Vec<Command> {
-    let (switcher, palette) = match &app.shell.popup {
-        Some(Popup::Switcher(palette)) => (true, palette),
-        Some(Popup::Spotlight(palette)) => (false, palette),
-        _ => return Vec::new(),
+/// Enter: the highlighted note opens in the editor, an hnote in its viewer. On any page but
+/// the list the choice replaces the page on top.
+pub fn accept(app: &mut App) -> Vec<Command> {
+    let Some(Popup::Spotlight(palette)) = &app.shell.popup else { return Vec::new() };
+    let Some(chosen) = palette.results.get(palette.active).or(palette.results.first()).cloned() else {
+        return Vec::new();
     };
-    let chosen = palette.results.get(palette.active).or(palette.results.first());
-    let note = chosen.map(|entry| entry.id.clone());
-    let hnote = chosen.is_some_and(|entry| entry.hnote);
-    let query = palette.query.clone();
-    if switcher && (create || note.is_none()) && !query.trim().is_empty() {
-        close_popup(app);
-        let mut commands = app.flush_draft();
-        commands.push(Command::Store(StoreRequest::CreateTitled { title: query }));
-        return commands;
+    close_popup(app);
+    let mut commands = super::replace_top(app);
+    if chosen.hnote {
+        commands.extend(crate::hnotes::open(app, &chosen.id));
+    } else {
+        commands.extend(app.open_note(&chosen.id));
     }
-    match note {
-        // `app.openEntity('hnote', id)`: the handwritten view, with the note's tab.
-        Some(id) if hnote => {
-            close_popup(app);
-            crate::hnotes::open(app, &id)
-        }
-        Some(id) => {
-            close_popup(app);
-            app.open_note(&id)
-        }
-        None => Vec::new(),
-    }
+    commands
 }
 
 // --- drawing -------------------------------------------------------------------------------------
@@ -217,18 +173,14 @@ pub fn list_area(popup: Rect, rows: u16) -> Rect {
 pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
     let theme = app.theme.clone();
     let (popup, rows) = area(screen);
-    let (switcher, palette) = match &mut app.shell.popup {
-        Some(Popup::Switcher(palette)) => (true, palette),
-        Some(Popup::Spotlight(palette)) => (false, palette),
-        _ => return,
-    };
+    let Some(Popup::Spotlight(palette)) = &mut app.shell.popup else { return };
     if popup.width < 12 || popup.height < 5 {
         return;
     }
     let base = Style::new().fg(theme.text).bg(theme.panel);
     let muted = base.fg(theme.muted);
     frame.render_widget(Clear, popup);
-    let title = if switcher { " quick switcher " } else { " spotlight " };
+    let title = " search ";
     let block = Block::new()
         .borders(Borders::ALL)
         .border_style(base.fg(theme.muted))
@@ -250,8 +202,7 @@ pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
     let field_x = popup.x + 4;
     let field_room = inner.saturating_sub(4);
     let cursor_x = if palette.query.is_empty() {
-        let placeholder = if switcher { SWITCHER_PLACEHOLDER } else { SPOTLIGHT_PLACEHOLDER };
-        buffer.set_string(field_x, field_y, fit(placeholder, field_room), muted);
+        buffer.set_string(field_x, field_y, fit(SPOTLIGHT_PLACEHOLDER, field_room), muted);
         field_x
     } else {
         // The end of a long query stays in view.
@@ -266,28 +217,14 @@ pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
     };
     let list = list_area(popup, rows);
     if palette.results.is_empty() {
-        let empty = if !switcher {
-            Some((NO_MATCHES.to_owned(), muted))
-        } else if !palette.query.trim().is_empty() {
-            Some((format!("create “{}”", palette.query), base.bg(theme.hover)))
-        } else {
-            None
-        };
-        if let Some((text, style)) = empty {
-            buffer.set_style(Rect { height: 1, ..list }, style);
-            buffer.set_string(list.x + 1, list.y, fit(&text, inner.saturating_sub(2)), style);
-        }
+        buffer.set_string(list.x + 1, list.y, fit(NO_MATCHES, inner.saturating_sub(2)), muted);
     }
     for (row, entry) in palette.results.iter().enumerate().skip(palette.offset).take(rows_shown) {
         let y = list.y + (row - palette.offset) as u16;
         let style =
             if row == palette.active { base.bg(theme.hover).add_modifier(Modifier::BOLD) } else { base };
         buffer.set_style(Rect { y, height: 1, ..list }, style);
-        let kind = match (switcher, entry.hnote) {
-            (true, _) => "",
-            (false, true) => "handwritten",
-            (false, false) => "note",
-        };
+        let kind = if entry.hnote { "hnote" } else { "note" };
         let room = inner.saturating_sub(2 + kind.width() + usize::from(!kind.is_empty()));
         buffer.set_string(list.x + 1, y, fit(&entry.title, room), style);
         if !kind.is_empty() {
@@ -295,8 +232,7 @@ pub fn render(app: &mut App, frame: &mut Frame, screen: Rect) {
             buffer.set_string(x, y, kind, style.fg(theme.muted).remove_modifier(Modifier::BOLD));
         }
     }
-    let hints = if switcher { SWITCHER_HINTS } else { SPOTLIGHT_HINTS };
-    buffer.set_string(popup.x + 2, popup.bottom() - 2, fit(hints, inner.saturating_sub(2)), muted);
+    buffer.set_string(popup.x + 2, popup.bottom() - 2, fit(SPOTLIGHT_HINTS, inner.saturating_sub(2)), muted);
     frame.set_cursor_position((cursor_x.min(popup.right().saturating_sub(2)), field_y));
 }
 
@@ -311,8 +247,7 @@ pub fn click(app: &mut App, screen: Rect, column: u16, row: u16) -> Vec<Command>
     let at = palette.offset + usize::from(row - list.y);
     if at < palette.results.len() {
         palette.active = at;
-        return accept(app, false);
+        return accept(app);
     }
-    // The "create" row stands where the first result would.
-    if palette.results.is_empty() && row == list.y { accept(app, false) } else { Vec::new() }
+    Vec::new()
 }

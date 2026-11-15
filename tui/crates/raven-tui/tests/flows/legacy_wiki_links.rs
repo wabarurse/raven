@@ -106,6 +106,6 @@ fn preserves_note_text_with_related_items_from_delayed_sync_and_uses_a_dark_comp
         let at = "2026-09-14T09:00:00.000Z";
         api.seed(json!({ "id": id, "title": title, "content": content, "isPinned": false, "isDeleted": false, "createdAt": at, "updatedAt": at }));
     }
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     the_text_is_kept_and_the_list_is_dark(harness, &api);
 }

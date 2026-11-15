@@ -78,21 +78,9 @@ pub fn copy_link(app: &mut App) -> Vec<Command> {
     vec![Command::Copy(share_links::share_note_url(&id, &base))]
 }
 
-/// The note menu's switch shows the stored flag: a menu left open over the note is rebuilt
-/// when a new list arrives (the store's answer to the switch).
-pub fn after_update(app: &mut App) {
-    let open = matches!(&app.shell.popup, Some(crate::shell::Popup::Menu(menu)) if menu.kind == crate::shell::MenuKind::Note);
-    let list = std::sync::Arc::as_ptr(&app.notes) as usize;
-    if open && app.links.seen_notes != list {
-        crate::shell::menu::refresh(app);
-    }
-    app.links.seen_notes = list;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screens::explorer::Sort;
     use crate::screens::note::Open;
     use crate::theme::Theme;
     use raven_core::Note;
@@ -100,7 +88,7 @@ mod tests {
     use std::sync::Arc;
 
     fn app(public: bool) -> App {
-        let mut app = App::new(Theme::truecolor(), Sort::default(), (100, 30));
+        let mut app = App::new(Theme::truecolor(), (100, 30));
         let note = Note {
             id: "n1".into(),
             title: "Shared subject".into(),

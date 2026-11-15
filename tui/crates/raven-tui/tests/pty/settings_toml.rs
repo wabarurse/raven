@@ -127,7 +127,7 @@ fn settings_set_reads_a_secret_from_stdin_and_sync_uses_it() {
 
     let mut session = start_with(&data, 100, 30, &[("RAVEN_TEST_API_URL", &api.url())]);
     wait_for_pill(&session, "synced");
-    session.send("+");
+    session.send(crate::keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("token from stdin");
     api.wait_for("the note on the server", |api| {
@@ -270,7 +270,7 @@ fn a_dev_run_touches_only_dev_and_environment_secrets_reach_no_file() {
     env.extend(secrets);
     let mut session = start_with(&data, 100, 30, &env);
     wait_for_pill(&session, "synced");
-    session.send("+");
+    session.send(crate::keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("dev only");
     api.wait_for("the dev note", |api| api.notes().iter().any(|note| note.content() == "dev only"));
@@ -316,7 +316,7 @@ fn a_dev_run_with_the_v1_folder_present_never_moves_it_and_writes_only_dev() {
     );
     let mut session = start_with(&data, 100, 30, &dev_env);
     session.wait_for_text("no notes yet");
-    session.send("+");
+    session.send(crate::keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("a dev note");
     api.wait_for("the dev note", |api| api.notes().iter().any(|note| note.content() == "a dev note"));

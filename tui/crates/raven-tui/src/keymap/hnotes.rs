@@ -1,11 +1,10 @@
-//! Keys of phase 9: a handwritten note in the main pane and the handwritten list's search
-//! field. The list itself answers to the explorer's keys (`commands/explorer.rs` hands them to
-//! `hnotes::list` while the handwritten view is shown). The desktop's pane is pointer-only;
-//! these letters are free in their contexts.
+//! Keys of the hnote viewer page: the pages of a handwritten note, view-only (v2 §2). V6
+//! replaces this page with the attachment viewer's hnote column; until then these are the v1
+//! pane's keys, with `q` / `Esc` back to the list.
 
-use crossterm::event::KeyCode::{BackTab, Backspace, Down, End, Enter, Esc, Home, PageDown, PageUp, Tab, Up};
+use crossterm::event::KeyCode::{Down, End, Enter, Esc, Home, PageDown, PageUp, Up};
 
-use super::Context::{Hnote, HnoteSearch};
+use super::Context::Hnote;
 use super::Target::Command;
 use super::{Binding, Chord};
 
@@ -19,44 +18,17 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Hnote, key(Up), Command("hnote.scroll_up")),
     Binding::new(Hnote, Chord::char('k'), Command("hnote.scroll_up")),
     Binding::new(Hnote, key(PageDown), Command("hnote.next_page")),
+    Binding::new(Hnote, Chord::char(']'), Command("hnote.next_page")),
     Binding::new(Hnote, key(PageUp), Command("hnote.previous_page")),
+    Binding::new(Hnote, Chord::char('['), Command("hnote.previous_page")),
     Binding::new(Hnote, key(Home), Command("hnote.first_page")),
     Binding::new(Hnote, key(End), Command("hnote.last_page")),
-    Binding::new(Hnote, Chord::char('l'), Command("hnote.link")),
     Binding::new(Hnote, key(Enter), Command("hnote.view")),
     Binding::new(Hnote, Chord::char('p'), Command("hnote.view")),
     Binding::new(Hnote, Chord::char('o'), Command("hnote.open")),
     Binding::new(Hnote, Chord::char('r'), Command("hnote.retry")),
-    Binding::new(Hnote, key(Esc), Command("hnote.leave")),
-    Binding::new(HnoteSearch, key(Esc), Command("hnotes.leave_search")),
-    Binding::new(HnoteSearch, key(Enter), Command("hnotes.leave_search")),
-    Binding::new(HnoteSearch, key(Down), Command("hnotes.leave_search")),
-    Binding::new(HnoteSearch, key(Backspace), Command("hnotes.erase")),
-    Binding::new(HnoteSearch, key(Tab), Command("explorer.next_section")),
-    Binding::new(HnoteSearch, key(BackTab), Command("explorer.previous_section")),
+    Binding::new(Hnote, Chord::char('q'), Command("page.back")),
+    Binding::new(Hnote, Chord::char(':'), Command("row.command")),
+    Binding::new(Hnote, key(Esc), Command("page.back")),
+    Binding::new(Hnote, Chord::char('?'), Command("help.open")),
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::keymap::{Context, Target, resolve};
-
-    fn command(context: Context, chord: Chord) -> Option<&'static str> {
-        match resolve(&[context, Context::Global], chord.to_event()).map(|row| &row.target) {
-            Some(Target::Command(id)) => Some(id),
-            _ => None,
-        }
-    }
-
-    #[test]
-    fn the_pane_and_the_field_have_their_keys_and_leave_the_global_ones_alone() {
-        assert_eq!(command(Context::Hnote, Chord::char('l')), Some("hnote.link"));
-        assert_eq!(command(Context::Hnote, key(Enter)), Some("hnote.view"));
-        assert_eq!(command(Context::HnoteSearch, key(Backspace)), Some("hnotes.erase"));
-        // Typing in the field is text: no letter is a key there.
-        assert_eq!(command(Context::HnoteSearch, Chord::char('s')), None);
-        // The workspace's chords still work from the pane (Ctrl-J hides the explorer, as ⌘J).
-        assert_eq!(command(Context::Hnote, Chord::ctrl('j')), Some("explorer.toggle"));
-        assert_eq!(command(Context::Hnote, Chord::ctrl('k')), Some("spotlight.toggle"));
-    }
-}

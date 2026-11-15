@@ -33,7 +33,7 @@ fn picture_rows(harness: &mut Harness) -> usize {
 #[test]
 fn a_picture_keeps_its_rows_beside_an_embed_and_a_table_and_folds_with_its_section() {
     let mut harness = Harness::with_notes(120, 60, &[("Plan", "plan text\n\n![inner](pic.png)")]);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("# Top");
     harness.paste(&format!(
         "\n\n![photo|320]({})\n\n![[Plan]]\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n# Next\n\nafter",

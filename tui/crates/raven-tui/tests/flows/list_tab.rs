@@ -8,7 +8,7 @@ use crate::support::Harness;
 #[test]
 fn tab_nests_a_bullet_and_shift_tab_un_nests_it() {
     let mut harness = Harness::new(120, 40);
-    harness.key(KeyCode::Char('+'));
+    harness.new_note();
 
     harness.type_text("plain");
     harness.key(KeyCode::Home);

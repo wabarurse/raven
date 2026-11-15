@@ -1,22 +1,22 @@
 //! The command registry: everything the app can be told to do, by id.
 //!
-//! The key map names commands by id, and so will the spotlight's command list and the menus of
-//! later phases. A phase that adds commands adds a file with its own `COMMANDS` next to this
+//! The key map names commands by id; `:` commands (`ex`) are a registry of their own, by name. A phase that adds commands adds a file with its own `COMMANDS` next to this
 //! one and lists it in [`TABLES`].
 
 mod app;
 mod attach;
 mod editor;
-mod explorer;
+pub mod ex;
 mod graph;
 mod hnotes;
 mod links;
+mod list;
 mod notes;
+mod page;
 mod preview;
 mod refine;
 mod settings;
 mod share;
-mod workspace;
 
 use crate::app::App;
 use crate::event::Command;
@@ -33,12 +33,12 @@ pub struct CommandSpec {
 const TABLES: &[&[CommandSpec]] = &[
     app::COMMANDS,
     notes::COMMANDS,
-    explorer::COMMANDS,
+    list::COMMANDS,
     editor::COMMANDS,
     preview::COMMANDS,
     settings::COMMANDS,
     refine::COMMANDS,
-    workspace::COMMANDS,
+    page::COMMANDS,
     graph::COMMANDS,
     links::COMMANDS,
     attach::COMMANDS,

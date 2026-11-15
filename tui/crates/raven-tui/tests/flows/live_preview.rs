@@ -1,9 +1,9 @@
 //! Live preview end to end (W6, W8, E1–E4, E10, E11): the modes and their switch, the
-//! formatting keys and toolbar, code fences, and find — through the real `App`.
+//! formatting keys, code fences, and find — through the real `App`.
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use raven_core::editor::Mode;
-use raven_tui::screens::{FIND, NOTE, note, toolbar};
+use raven_tui::screens::{FIND, NOTE, note};
 use serde_json::json;
 
 use crate::support::Harness;
@@ -61,10 +61,10 @@ fn a_note_opens_in_live_preview_and_the_caret_line_shows_its_source() {
 }
 
 #[test]
-fn ctrl_e_toggles_reading_and_the_mode_is_kept_per_note() {
+fn reading_toggles_and_the_mode_is_kept_per_note() {
     let mut harness = Harness::with_notes(120, 40, &[("plans", NOTE_TEXT), ("other", "plain")]);
     harness.open("plans");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(mode(&harness), Mode::Reading);
     assert!(harness.screen().contains("reading"));
     assert_eq!(harness.editor_rows()[0], "Plans");
@@ -82,7 +82,7 @@ fn ctrl_e_toggles_reading_and_the_mode_is_kept_per_note() {
     harness.open("plans");
     assert_eq!(mode(&harness), Mode::Reading);
     // Ctrl-E again edits: back to live preview, and the default is not stored.
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(mode(&harness), Mode::Live);
     assert_eq!(harness.settings.last(), Some(&("twozero.notes.modes", json!({}))));
 
@@ -94,10 +94,10 @@ fn ctrl_e_toggles_reading_and_the_mode_is_kept_per_note() {
     harness.alt('e');
     assert_eq!(mode(&harness), Mode::Reading);
     // Ctrl-E from source goes to reading, from reading to live (never back to source).
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(mode(&harness), Mode::Live);
     harness.alt('e');
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     assert_eq!(mode(&harness), Mode::Reading);
 
     // What the settings file holds is what the next launch starts from.
@@ -114,7 +114,7 @@ fn ctrl_e_toggles_reading_and_the_mode_is_kept_per_note() {
 #[test]
 fn the_formatting_keys_wrap_the_selection_and_unwrap_it_again() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     harness.type_text("word");
     harness.chord(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
     for (key, modifiers, wrapped) in [
@@ -147,87 +147,10 @@ fn the_formatting_keys_wrap_the_selection_and_unwrap_it_again() {
     harness.advance(1000);
     assert_eq!(harness.stored("new note (1)").as_deref(), Some("word **more    **"));
 }
-
-#[test]
-fn the_toolbar_is_off_until_asked_for_and_its_buttons_run_the_commands() {
-    let mut harness = Harness::with_notes(120, 40, &[("plans", "one two")]);
-    harness.open("plans");
-    assert!(!harness.screen().contains("italic"));
-    let text_before = harness.text_area();
-    harness.alt('t');
-    let screen = harness.screen();
-    for (label, _, _) in toolbar::TOOLS {
-        assert!(screen.contains(label), "{label} is on the toolbar: {screen}");
-    }
-    // The toolbar takes the pane's first row; the text moves down by it.
-    let pane = harness.app.layout().note;
-    assert_eq!(harness.text_area().y, text_before.y + 1);
-    let press = |harness: &mut Harness, label: &str| {
-        let x = pane.x + toolbar::column_of(label).expect("a button");
-        harness.click(x, pane.y);
-    };
-    harness.chord(KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
-    press(&mut harness, "bold");
-    assert_eq!(harness.text(), "**one** two");
-    assert_eq!(harness.app.focus, NOTE, "the editor keeps the focus");
-    assert_eq!(harness.selected().as_deref(), Some("one"));
-    press(&mut harness, "strike");
-    assert_eq!(harness.text(), "**~~one~~** two");
-    press(&mut harness, "undo");
-    press(&mut harness, "undo");
-    assert_eq!(harness.text(), "one two");
-    press(&mut harness, "redo");
-    assert_eq!(harness.text(), "**one** two");
-    press(&mut harness, "undo");
-    for (label, expected) in [
-        ("task", "- [ ] one two"),
-        ("h2", "## - [ ] one two"),
-        ("quote", "> ## - [ ] one two"),
-        ("list", "- > ## - [ ] one two"),
-        ("1.", "1. - > ## - [ ] one two"),
-    ] {
-        press(&mut harness, label);
-        assert_eq!(harness.text(), expected, "{label}");
-    }
-    harness.ctrl('a');
-    harness.type_text("x");
-    harness.ctrl('a');
-    for (label, expected) in [
-        ("wiki", "[[x]]"),
-        ("mark", "[[==x==]]"),
-        ("code", "[[==`x`==]]"),
-        ("link", "[[==`[x](https://)`==]]"),
-        ("italic", "[[==`[*x*](https://)`==]]"),
-    ] {
-        press(&mut harness, label);
-        assert_eq!(harness.text(), expected, "{label}");
-    }
-    harness.ctrl('a');
-    harness.type_text("y");
-    harness.ctrl('a');
-    press(&mut harness, "fence");
-    assert_eq!(harness.text(), "```\ny\n```");
-    harness.ctrl('a');
-    harness.type_text("z");
-    press(&mut harness, "callout");
-    assert_eq!(harness.text(), "z> [!info] Note\n> text");
-    press(&mut harness, "find");
-    assert_eq!(harness.app.focus, FIND);
-    harness.key(KeyCode::Esc);
-    // Reading view has no toolbar; leaving it brings the toolbar back.
-    harness.ctrl('e');
-    assert!(!harness.screen().contains("strike"));
-    assert_eq!(harness.text_area().y, text_before.y);
-    harness.ctrl('e');
-    assert!(harness.screen().contains("strike"));
-    harness.alt('t');
-    assert!(!harness.screen().contains("strike"));
-}
-
 #[test]
 fn a_typed_fence_is_closed_and_escape_leaves_the_block() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     harness.type_text("before\n```");
     // The closing fence arrives with the third backtick; the caret stays behind the opening one.
     assert_eq!(harness.text(), "before\n```\n```");
@@ -254,9 +177,11 @@ fn a_typed_fence_is_closed_and_escape_leaves_the_block() {
     harness.chord(KeyCode::Enter, KeyModifiers::CONTROL);
     harness.type_text("!");
     assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```\n!after");
-    // Outside a block Escape does nothing.
+    // Outside a block Escape goes back to the list (the modeless editor's way out until V5),
+    // the text saved.
     harness.key(KeyCode::Esc);
-    assert_eq!(harness.text(), "before\n```rust\nlet x = 1;\n```\n!after");
+    assert_eq!(harness.pages(), ["list"]);
+    assert_eq!(harness.stored("new note (1)").as_deref(), Some("before\n```rust\nlet x = 1;\n```\n!after"));
 }
 
 #[test]
@@ -308,8 +233,9 @@ fn find_in_note_counts_walks_and_closes() {
     // The buttons at the right of the bar: ‹ › ✕.
     harness.key(KeyCode::Backspace);
     harness.type_text("a");
-    let (prev_x, _) = harness.cell_of("‹");
-    let (next_x, _) = harness.cell_of("›");
+    let bar = ratatui::layout::Rect { y: bar_y, height: 1, ..harness.app.layout().note };
+    let (prev_x, _) = harness.cell_in(bar, "‹");
+    let (next_x, _) = harness.cell_in(bar, "›");
     harness.click(next_x, bar_y);
     let after_next = harness.selected();
     harness.click(prev_x, bar_y);
@@ -332,7 +258,7 @@ fn find_in_note_counts_walks_and_closes() {
 #[test]
 fn enter_and_backspace_work_the_list_markup() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     harness.type_text("1. one\ntwo\nthree");
     assert_eq!(harness.text(), "1. one\n2. two\n3. three");
     // Enter on an empty item ends the list.
@@ -384,16 +310,15 @@ fn screens_for_a_person_to_look_at() {
         harness.key(KeyCode::Down);
     }
     keep(&mut harness, "live-preview-caret-in-code-block");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     keep(&mut harness, "reading");
-    harness.ctrl('e');
+    harness.run_command("note.toggle_reading");
     harness.alt('e');
     keep(&mut harness, "source-mode");
     harness.alt('e');
     harness.alt('e');
-    harness.alt('t');
     harness.ctrl('f');
     harness.type_text("tickets");
     harness.key(KeyCode::Enter);
-    keep(&mut harness, "toolbar-and-find");
+    keep(&mut harness, "find");
 }

@@ -11,8 +11,7 @@ use raven_tui::graph::canvas::Viewport;
 use raven_tui::graph::pane::{PART_COLOR, PART_OPEN, PART_REMOVE, Row, Slider, Toggle};
 use raven_tui::graph::worker::{GraphEvent, GraphRequest};
 use raven_tui::graph::{CANNOT_OPEN, NO_MATCH};
-use raven_tui::screens::{EXPLORER, GRAPH, GRAPH_PANE, NOTE};
-use raven_tui::shell::{View, current_view};
+use raven_tui::screens::{GRAPH, GRAPH_PANE, LIST, NOTE};
 use raven_tui::{Event, app::AUTOSAVE_MS};
 use serde_json::json;
 
@@ -32,7 +31,7 @@ const NOTES: &[(&str, &str)] = &[
 
 fn graph() -> Harness {
     let mut harness = Harness::with_notes(120, 40, NOTES);
-    harness.alt('3');
+    harness.show_graph();
     assert_eq!(harness.app.focus, GRAPH);
     harness
 }
@@ -50,8 +49,7 @@ fn fitted(harness: &mut Harness) -> Viewport {
 #[test]
 fn the_graph_tab_shows_the_linked_notes_and_their_count() {
     let mut harness = graph();
-    assert_eq!(current_view(&harness.app), View::Graph);
-    assert_eq!(harness.tabs(), ["graph"]);
+    assert_eq!(harness.pages(), ["list", "graph"]);
     let mut nodes = harness.graph_nodes();
     nodes.sort();
     // Everything linked, the unresolved target included; the unlinked note is left out.
@@ -140,17 +138,26 @@ fn tab_and_shift_arrows_move_a_focus_that_lights_like_hover_and_enter_opens_the_
     harness.key(KeyCode::Esc);
     harness.key(KeyCode::Tab);
 
-    // Enter opens the note in a tab of its own; the rail follows.
+    // Enter opens the note in the editor page, over the graph (v2 §1).
     harness.key(KeyCode::Enter);
-    assert_eq!(harness.tabs(), ["graph", "Hub"]);
+    assert_eq!(harness.pages(), ["list", "graph", "Hub"]);
     assert_eq!(harness.app.focus, NOTE);
-    assert_eq!(current_view(&harness.app), View::Notes);
     assert!(matches!(harness.graph_sent.last(), Some(GraphRequest::Pause)), "a hidden graph is paused");
-    // Back on the graph tab the focus is still on the hub and nothing is laid out again.
-    harness.chord(KeyCode::Tab, KeyModifiers::CONTROL);
+    // Back (Esc in the editor) on the graph the focus is still on the hub and nothing is laid
+    // out again; Esc there lets go of the node, Esc again goes back to the list.
+    harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, GRAPH);
     assert_eq!(harness.app.graph.lit(), Some(harness.graph_node("Hub")));
     assert!(!harness.app.graph.settling);
+    harness.key(KeyCode::Esc);
+    assert_eq!(harness.app.graph.lit(), None);
+    harness.key(KeyCode::Esc);
+    assert_eq!(harness.pages(), ["list"]);
+    assert_eq!(harness.app.focus, LIST);
+    // `q` goes back too.
+    harness.show_graph();
+    harness.key(KeyCode::Char('q'));
+    assert_eq!(harness.pages(), ["list"]);
 }
 
 #[test]
@@ -217,7 +224,7 @@ fn the_pointer_hovers_pans_zooms_and_clicks() {
     // A click on a node opens it.
     let far = harness.graph_cell("Far");
     harness.click(far.0, far.1);
-    assert_eq!(harness.tabs(), ["graph", "Far"]);
+    assert_eq!(harness.pages(), ["list", "graph", "Far"]);
     assert_eq!(harness.app.focus, NOTE);
 }
 
@@ -232,11 +239,11 @@ fn a_dragged_node_follows_the_pointer_and_goes_back_to_the_simulation_on_release
     assert!(matches!(harness.graph_sent.last(), Some(GraphRequest::Drag { .. })));
     assert_eq!(harness.graph_cell("Far"), to, "the node is where the pointer is");
     assert!(harness.app.graph.settling, "the layout stays warm around a held node");
-    assert_eq!(harness.tabs(), ["graph"], "a drag is not a click");
+    assert_eq!(harness.pages(), ["list", "graph"], "a drag is not a click");
     harness.mouse(MouseEventKind::Up(MouseButton::Left), to.0, to.1);
     assert!(matches!(harness.graph_sent.last(), Some(GraphRequest::Release)));
     assert!(!harness.app.graph.settling, "released, it settles again");
-    assert_eq!(harness.tabs(), ["graph"]);
+    assert_eq!(harness.pages(), ["list", "graph"]);
 }
 
 #[test]
@@ -253,7 +260,7 @@ fn a_tag_node_filters_by_it_and_a_missing_target_becomes_a_note() {
     let (column, row) = harness.graph_cell("#topic");
     harness.click(column, row);
     assert_eq!(harness.app.graph.settings.query, "tag:topic");
-    assert_eq!(harness.tabs(), ["graph"]);
+    assert_eq!(harness.pages(), ["list", "graph"]);
     let mut nodes = harness.graph_nodes();
     nodes.sort();
     assert_eq!(nodes, ["North", "South"], "the two notes that carry the tag");
@@ -270,71 +277,12 @@ fn a_tag_node_filters_by_it_and_a_missing_target_becomes_a_note() {
     let (column, row) = harness.graph_cell("Nowhere");
     harness.click(column, row);
     assert!(harness.titles().contains(&"Nowhere".to_owned()), "{:?}", harness.titles());
-    assert_eq!(harness.tabs(), ["graph", "Nowhere"]);
+    assert_eq!(harness.pages(), ["list", "graph", "Nowhere"]);
     assert_eq!(harness.app.focus, NOTE);
     // It is a note now, not a missing target.
-    harness.chord(KeyCode::Tab, KeyModifiers::CONTROL);
+    harness.key(KeyCode::Esc);
     let node = harness.graph_node("Nowhere");
     assert!(!harness.app.graph.model.graph.nodes[node].missing);
-}
-
-#[test]
-fn local_graph_from_the_note_menu_shows_the_notes_around_the_open_one() {
-    let mut harness = Harness::with_notes(120, 40, NOTES);
-    harness.open("East");
-    harness.alt('m');
-    assert!(harness.menu().iter().any(|item| item.contains("local graph")), "{:?}", harness.menu());
-    harness.choose("local graph");
-    assert_eq!(harness.tabs(), ["East", "graph"]);
-    assert_eq!(current_view(&harness.app), View::Graph);
-    assert_eq!(harness.app.focus, GRAPH);
-    let settings = harness.app.graph.settings.clone();
-    let east = harness.app.notes.iter().find(|note| note.title == "East").unwrap().id.clone();
-    // `patch({ scope: 'notes', focus, orphans: true, query: '' })`
-    assert_eq!(
-        (settings.scope, settings.focus.as_str(), settings.orphans),
-        (Scope::Notes, format!("note:{east}").as_str(), true)
-    );
-    let screen = harness.screen();
-    assert!(screen.contains("local graph") && !screen.contains("graph view"), "{screen}");
-    let mut nodes = harness.graph_nodes();
-    nodes.sort();
-    assert_eq!(nodes, ["East", "Far", "Hub"], "depth 1: what East links to and what links to it");
-    assert_eq!(harness.app.graph.lit(), Some(harness.graph_node("East")), "the note itself is lit");
-
-    // The pane shows the local options; depth 2 reaches the hub's other notes.
-    harness.key(KeyCode::Char('s'));
-    let screen = harness.screen();
-    assert!(
-        screen.contains("around: East") && screen.contains("depth") && screen.contains("neighbor links"),
-        "{screen}"
-    );
-    harness.pane_go(Row::Slider(Slider::Depth));
-    harness.key(KeyCode::Right);
-    assert_eq!(harness.app.graph.settings.depth, 2);
-    assert_eq!(harness.graph_nodes().len(), 6, "{:?}", harness.graph_nodes());
-    // Without incoming links only what East points at is left, one step on.
-    harness.key(KeyCode::Left);
-    harness.pane_go(Row::Toggle(Toggle::Incoming));
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.app.graph.model.graph.links.len(), 2, "East → Hub and East → Far");
-
-    // Back to the whole graph from the focus row: the local options go.
-    harness.pane_go(Row::Focus);
-    harness.key(KeyCode::Left);
-    while !harness.app.graph.settings.focus.is_empty() {
-        harness.key(KeyCode::Left);
-    }
-    let screen = harness.screen();
-    assert!(
-        screen.contains("global graph") && screen.contains("graph view") && !screen.contains("depth"),
-        "{screen}"
-    );
-    // Typing on the focus row finds a note by its title.
-    harness.type_text("sou");
-    let south = harness.app.notes.iter().find(|note| note.title == "South").unwrap().id.clone();
-    assert_eq!(harness.app.graph.settings.focus, format!("note:{south}"));
-    assert!(harness.screen().contains("around: South"));
 }
 
 #[test]
@@ -459,7 +407,7 @@ fn the_pane_edits_every_setting_within_the_desktops_ranges_and_they_persist() {
     assert_eq!(harness.app.graph.settings, expected);
 
     // "restore default settings" keeps the scope and nothing else.
-    harness.alt('3');
+    harness.show_graph();
     harness.key(KeyCode::Char('s'));
     harness.pane_go(Row::Scope);
     harness.key(KeyCode::Right);
@@ -526,7 +474,7 @@ fn saved_views_keep_their_settings_follow_edits_and_can_be_opened_and_removed() 
     assert_eq!(harness.app.graph.active_view, None, "no view is being edited after a relaunch");
 
     // Removing one.
-    harness.alt('3');
+    harness.show_graph();
     harness.key(KeyCode::Char('s'));
     harness.pane_go(Row::View(1));
     harness.key(KeyCode::Right);
@@ -607,15 +555,15 @@ fn a_settled_graph_asks_for_nothing_and_a_hidden_one_is_paused() {
     assert!(!harness.app.needs_draw());
     assert_eq!(harness.graph_sent.len(), 1);
 
-    // Another tab: one pause, and edits to notes are not laid out while nobody looks.
+    // Another page: one pause, and edits to notes are not laid out while nobody looks.
     harness.open("Alone");
     assert!(matches!(harness.graph_sent.last(), Some(GraphRequest::Pause)));
     let sent = harness.graph_sent.len();
     harness.paste("[[Hub]] ");
     harness.advance(AUTOSAVE_MS);
     assert_eq!(harness.graph_sent.len(), sent);
-    // Back: one load, with the new link in it.
-    harness.chord(KeyCode::Tab, KeyModifiers::CONTROL);
+    // Back to the graph: one load, with the new link in it.
+    harness.show_graph();
     assert_eq!(harness.graph_sent.len(), sent + 1);
     assert!(harness.graph_nodes().contains(&"Alone".to_owned()));
     assert!(!harness.app.graph.settling);
@@ -637,43 +585,6 @@ fn a_settled_graph_asks_for_nothing_and_a_hidden_one_is_paused() {
     let commands = harness.app.quit();
     assert!(commands.contains(&Command::Quit));
     assert!(!commands.iter().any(|command| matches!(command, Command::Graph(GraphRequest::Load { .. }))));
-}
-
-#[test]
-fn the_graph_shares_the_window_with_a_split_note_and_f6_goes_round() {
-    let mut harness = graph();
-    harness.open("Hub");
-    harness.open("Far");
-    // Far beside the graph: its tab's menu, "split right".
-    harness.chord(KeyCode::Tab, KeyModifiers::CONTROL);
-    assert_eq!(harness.app.focus, GRAPH);
-    let (column, row) = harness.cell_in(harness.app.layout().tabs.unwrap(), "Far");
-    harness.right_click(column, row);
-    harness.choose("split right");
-    assert!(harness.app.shell.split.is_some());
-    let screen = harness.screen();
-    assert!(screen.contains("graph view") && screen.contains("[[East]]"), "{screen}");
-
-    // F6: graph → the split's note → explorer → graph. The graph stays drawn throughout.
-    harness.app.set_focus(GRAPH);
-    harness.key(KeyCode::F(6));
-    assert_eq!(harness.app.focus, NOTE);
-    assert!(harness.app.shell.in_split);
-    assert!(harness.screen().contains("graph view"), "the graph stays while the keyboard is in the split");
-    harness.graph_cell("Hub");
-    harness.key(KeyCode::F(6));
-    assert_eq!(harness.app.focus, EXPLORER);
-    harness.key(KeyCode::F(6));
-    assert_eq!(harness.app.focus, GRAPH);
-    assert!(!harness.app.shell.in_split);
-
-    // A press on the graph while the keyboard is in the split brings it back.
-    harness.key(KeyCode::F(6));
-    assert!(harness.app.shell.in_split);
-    let canvas = harness.app.graph.canvas.area;
-    harness.click(canvas.x + 1, canvas.y + 1);
-    assert_eq!(harness.app.focus, GRAPH);
-    assert!(!harness.app.shell.in_split);
 }
 
 #[test]
@@ -718,10 +629,10 @@ fn the_graph_fits_whatever_room_it_is_given() {
 }
 
 #[test]
-fn a_handwritten_node_opens_its_tab() {
+fn a_handwritten_node_opens_its_page() {
     // Phase 9: `app.openEntity('hnote', id)` — before it, this node said it could not be opened.
     let mut harness = Harness::with_notes(120, 40, &[("A", "[[hnote:page-1]] [[B]]"), ("B", "[[A]]")]);
-    harness.alt('3');
+    harness.show_graph();
     let nodes = harness.graph_nodes();
     let Some(other) = nodes.iter().find(|label| !["A", "B"].contains(&label.as_str())).cloned() else {
         // The index does not turn this reference into a handwritten-note node: nothing to open.
@@ -730,5 +641,5 @@ fn a_handwritten_node_opens_its_tab() {
     let (column, row) = harness.graph_cell(&other);
     harness.click(column, row);
     assert_ne!(harness.last_toast().as_deref(), Some(CANNOT_OPEN));
-    assert_eq!(harness.app.shell.workspace.active.as_deref(), Some("hnote:page-1"));
+    assert_eq!(harness.pages(), ["list", "graph", "hnote"]);
 }

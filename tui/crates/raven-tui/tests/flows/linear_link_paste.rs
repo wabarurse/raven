@@ -26,7 +26,7 @@ fn connected(api: &FakeApi) -> Harness {
 fn a_pasted_linear_issue_url_becomes_a_link_and_renders_as_an_issue_tag_without_asking_the_server() {
     let api = FakeApi::start();
     let mut harness = connected(&api);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("wab217 ticket ");
     harness.paste(URL);
 

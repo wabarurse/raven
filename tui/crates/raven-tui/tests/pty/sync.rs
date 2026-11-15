@@ -1,5 +1,5 @@
 //! Phase 3's acceptance, on the real binary against the fake API: `sync-conflict.spec.ts`
-//! (typing while an upload is in flight), a rejected token fixed through `:settings` (F2 and an
+//! (typing while an upload is in flight), a rejected token fixed through `:settings` (and an
 //! `$EDITOR` script) with the pill following, a dev run kept to `~/.raven/dev/`, and the proof that a run reaches this machine only — the process's sockets are
 //! read from the OS, not from the app.
 
@@ -11,6 +11,7 @@ use raven_testkit::pty::Session;
 use raven_testkit::{FakeApi, TempData};
 use serde_json::json;
 
+use crate::Keys as _;
 use crate::{keys, start, start_with};
 
 const TOKEN: &str = "pty-terminal-token";
@@ -42,18 +43,16 @@ pub(crate) fn until(what: &str, ready: impl Fn() -> bool) {
     }
 }
 
-/// The ribbon and the explorer pane of a 100-column terminal end here (`App::layout`: 3 + 24
-/// columns); the pill is in them. The settings screen's list is as wide as the two together.
-const EXPLORER_CELLS: usize = 27;
-
-/// The sync pill's words: the last rows of the explorer pane, from its mark on, unwrapped.
+/// The sync status's words, as the page header shows them.
 pub(crate) fn pill(screen: &str) -> String {
-    let rows: Vec<String> = screen.lines().map(|line| line.chars().take(EXPLORER_CELLS).collect()).collect();
-    let Some(at) = rows.iter().rposition(|row| row.contains(['●', '!', '↻'])) else {
-        return String::new();
-    };
-    let words: Vec<&str> = rows[at..].iter().flat_map(|row| row.split_whitespace()).skip(1).collect();
-    words.join(" ")
+    // The sync text is at the right of the page's header row (the list's, the editor's).
+    let header = screen.lines().next().unwrap_or_default();
+    ["synced", "syncing", "saved locally", "waiting to sync", "api token rejected"]
+        .iter()
+        .filter_map(|label| header.find(label))
+        .min()
+        .map(|at| header[at..].trim().to_owned())
+        .unwrap_or_default()
 }
 
 pub(crate) fn wait_for_pill(session: &Session, starts_with: &str) -> String {
@@ -68,7 +67,7 @@ fn local_content(data: &TempData, id: &str) -> String {
 }
 
 pub(crate) fn quit(mut session: Session) {
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -138,7 +137,7 @@ fn typing_while_an_upload_is_in_flight_does_not_create_a_conflict_copy() {
     quit(session);
 }
 
-/// An `$EDITOR` for `:settings` (F2): a script that sets `key` to `value` in the file it is
+/// An `$EDITOR` for `:settings`: a script that sets `key` to `value` in the file it is
 /// given, writing it in place (as an editor saving keeps the file's mode).
 #[cfg(unix)]
 pub(crate) fn editor_script(data: &TempData, name: &str, key: &str, value: &str) -> String {
@@ -152,9 +151,9 @@ pub(crate) fn editor_script(data: &TempData, name: &str, key: &str, value: &str)
     path.to_string_lossy().into_owned()
 }
 
-/// The plan's real-pty check for `:settings`: `EDITOR=<script>` is run on settings.toml (F2
-/// until V3's command row), the app takes the terminal back, reloads, and the next sync
-/// carries the token the script wrote.
+/// The plan's real-pty check for `:settings`: `EDITOR=<script>` is run on settings.toml from
+/// the command row, the app takes the terminal back, reloads, and the next sync carries the
+/// token the script wrote.
 #[cfg(unix)]
 #[test]
 fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
@@ -176,8 +175,9 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
     );
     wait_for_pill(&session, "api token rejected · check settings");
 
-    // F2: the editor runs on settings.toml (the app gives it the terminal, then takes it back).
-    session.send(keys::F2);
+    // `:settings`: the editor runs on settings.toml (the app gives it the terminal, then takes it
+    // back).
+    session.ex("settings");
     // Saving it is enough: no restart, the next run carries it.
     wait_for_pill(&session, "synced");
     assert!(session.modes().alternate_screen, "the app has the terminal back");
@@ -198,7 +198,7 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
     assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml"]);
 
     // A note written now reaches the server, with the token on the request.
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("from the terminal");
     api.wait_for("the note on the server", |api| {
@@ -231,7 +231,7 @@ fn an_unreachable_server_keeps_the_note_here_and_sync_now_uploads_it_later() {
     let data = TempData::new();
     let mut session = start_with(&data, 100, 30, &[("RAVEN_TEST_API_URL", &api.url())]);
     wait_for_pill(&session, "saved locally · retry sync");
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("written offline");
     until("the note to be saved", || {
@@ -241,7 +241,7 @@ fn an_unreachable_server_keeps_the_note_here_and_sync_now_uploads_it_later() {
     assert_eq!(api.notes().len(), 0);
 
     api.set_down(false);
-    session.send(keys::F5);
+    session.editor_ex("sync");
     api.wait_for("the note on the server", |api| {
         api.notes().iter().any(|note| note.content() == "written offline")
     });
@@ -256,8 +256,8 @@ fn without_a_pinned_server_a_guarded_run_sends_nothing_at_all() {
     let data = TempData::new();
     let mut session = start(&data, 100, 30);
     wait_for_pill(&session, "saved locally · retry sync");
-    session.send(keys::F5);
-    session.wait_for_text("no file is open");
+    session.ex("sync");
+    session.wait_for_text("NORMAL");
     wait_for_pill(&session, "saved locally · retry sync");
     assert_eq!(internet_sockets(session.pid()), [] as [&str; 0], "the app holds no internet socket");
     quit(session);
@@ -284,7 +284,7 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
     let editor = editor_script(&data, "editor", "server_url", &other.url());
     let mut session = start_with(&data, 100, 30, &[("IS_DEV", "true"), ("EDITOR", &editor)]);
     wait_for_pill(&session, "synced");
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send("a dev note");
     dev.wait_for("the dev note on the dev server", |api| {
@@ -295,7 +295,7 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
     assert!(dev.calls().iter().all(|call| call.authorization.is_none()), "{:?}", dev.calls());
 
     // `:settings` in a dev run edits the dev run's file, and sync follows it at once.
-    session.send(keys::F2);
+    session.editor_ex("settings");
     other.wait_for("a sync with the server the dev settings now name", |api| {
         api.api_calls().iter().any(|call| call.path() == "/api/sync/pull")
     });

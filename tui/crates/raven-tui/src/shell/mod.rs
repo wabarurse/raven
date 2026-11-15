@@ -1,18 +1,22 @@
-//! The workspace shell (phase 5): tabs, history and the split pane on the ported workspace
-//! model (`raven_core::workspace`), the ribbon's view, popups, toasts, pane sizes and where
-//! each note was left.
+//! The page shell (v2 V3): one page has the screen at a time, on a back stack instead of tabs
+//! (plan v2 §1). The list is the root; Enter on a note pushes the editor, `M` the graph, Enter
+//! on an hnote its pages, Enter on an embed the attachment viewer. `q` / `Esc` (the editor:
+//! `Esc` until V5 makes it modal) go back. The stack is at most list → graph → note → viewer.
 //!
-//! `App::note` stays what every editor command works on: it is the note of the pane that has
-//! the keyboard. The other pane's note waits in [`State::other`]; giving it the keyboard swaps
-//! the two ([`focus_pane`]), so nothing that edits `App::note` needs to know about panes.
-//! `app.rs` calls in here at a few fixed points (layout, the end of `update`, a new note list,
-//! the pointer); everything else is this module's own.
+//! Every page has the same two bottom rows: the status row (mode, position, hints) and the
+//! command row (`:` and `/`, messages — the toasts of v1 are its messages now, [`toast`]).
+//! Over a page there can be one popup: ⌥Space search ([`palette`]) or the page's keys
+//! ([`help`]).
+//!
+//! `App::note` is the editor page's note. It exists while the editor page is on the stack; going
+//! back saves it, remembers where it was left (W10) and parks its undo history (per note, for
+//! this run), so opening it again carries on.
 
 pub mod help;
 pub mod layout;
-pub mod menu;
 pub mod overlay;
 pub mod palette;
+pub mod row;
 pub mod toast;
 
 use std::collections::BTreeMap;
@@ -20,54 +24,60 @@ use std::sync::Arc;
 
 use raven_core::Note;
 use raven_core::editor::{Selection, UndoHistory};
-use raven_core::workspace::{self, Direction, Side, TabKind, Workspace};
 use raven_store::State as Saved;
 use raven_store::state::keys;
 use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::event::{Command, StoreEvent, StoreRequest};
+use crate::keymap::Chord;
 use crate::screens::note::Open;
-use crate::screens::{self, EXPLORER, FIND, NOTE, POPUP, ScreenId};
+use crate::screens::{self, ATTACH_VIEWER, GRAPH, HNOTE, LIST, NOTE, POPUP, ScreenId};
 
-pub use menu::{Menu, MenuKind};
 pub use palette::Palette;
 pub use toast::{Toast, ToastKind};
 
-/// The explorer's width in columns (S9: the desktop's 220–480 px).
-pub const EXPLORER_MIN: u16 = 24;
-pub const EXPLORER_MAX: u16 = 56;
-/// The split pane's share of the note area, in percent.
-pub const SPLIT_MIN: u16 = 25;
-pub const SPLIT_MAX: u16 = 75;
-/// One column is about this many of the desktop's pixels: what `twozero.notes.filesWidth` holds.
-const COLUMN_PX: u16 = 9;
-
-/// The ribbon's views (S2, `VIEW_TABS` of `AppSidebar.svelte`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Notes,
-    Hnotes,
+/// A page of the stack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// The note list (the root): notes, hnotes, trash.
+    List,
+    /// The note in `App::note`.
+    Editor,
+    /// The graph, view only.
     Graph,
-    Settings,
+    /// The pages of a handwritten note, by id.
+    Hnote(String),
+    /// The attachment viewer (`App::attach.viewer`).
+    Viewer,
 }
 
-impl View {
-    pub const ALL: [View; 4] = [View::Notes, View::Hnotes, View::Graph, View::Settings];
-
-    pub const fn label(self) -> &'static str {
+impl Page {
+    /// The screen that draws the page and takes its keys.
+    pub const fn screen(&self) -> ScreenId {
         match self {
-            View::Notes => "notes",
-            View::Hnotes => "handwritten",
-            View::Graph => "graph",
-            View::Settings => "settings",
+            Page::List => LIST,
+            Page::Editor => NOTE,
+            Page::Graph => GRAPH,
+            Page::Hnote(_) => HNOTE,
+            Page::Viewer => ATTACH_VIEWER,
+        }
+    }
+
+    /// The page's name, as `?` and the back link say it.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Page::List => "notes",
+            Page::Editor => "editor",
+            Page::Graph => "graph",
+            Page::Hnote(_) => "hnote",
+            Page::Viewer => "viewer",
         }
     }
 }
 
-/// The wall clock, for the explorer's date groups. The app's own clock is monotonic; this says
-/// where its zero is and how local time differs from UTC.
+/// The wall clock, for the list's times. The app's own clock is monotonic; this says where its
+/// zero is and how local time differs from UTC.
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     /// Unix milliseconds when the app clock read zero.
@@ -86,6 +96,11 @@ impl Clock {
     /// The system's clock and zone, read when the app starts.
     pub fn system(wall_base: i64) -> Self {
         Self { wall_base, zone: system_offset_ms }
+    }
+
+    /// Now, in Unix milliseconds, at the app's time `now`.
+    pub fn wall(&self, now: u64) -> i64 {
+        self.wall_base + now as i64
     }
 }
 
@@ -106,76 +121,104 @@ pub struct Position {
     pub scroll_top: usize,
 }
 
-/// What the pointer is dragging.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Drag {
-    /// The explorer's right edge.
-    Explorer,
-    /// The border between the two panes.
-    Split,
-    /// A tab; `moved` once the pointer has left the cell it was pressed on.
-    Tab { id: String, from: (u16, u16), moved: bool },
-}
-
 pub enum Popup {
-    /// The quick switcher (W11).
-    Switcher(Palette),
-    /// The spotlight (S4).
+    /// ⌥Space search (S4): notes and hnotes.
     Spotlight(Palette),
-    Menu(Menu),
-    /// The key overlay (S13); `scroll` is its first shown line.
-    Help {
-        scroll: usize,
-    },
-    /// The link picker (H3, phase 9).
-    LinkPicker(crate::links::Picker),
+    /// The page's keys (`?`); `scroll` is its first shown line, `page` the page it lists.
+    Help { scroll: usize, page: ScreenId },
 }
 
-#[derive(Default)]
+/// What a normal-mode key is waiting on: a count (`5`), the first key of a sequence (`g`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pending {
+    pub count: Option<usize>,
+    pub key: Option<Chord>,
+}
+
+impl Pending {
+    /// What the status row shows of it, as vim's `showcmd`.
+    pub fn shown(&self) -> String {
+        let mut out = self.count.map(|count| count.to_string()).unwrap_or_default();
+        if let Some(Chord { code: crossterm::event::KeyCode::Char(c), .. }) = self.key {
+            out.push(c);
+        }
+        out
+    }
+}
+
+/// A question on the command row, answered with `y` (anything else is no).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Confirm {
+    /// `dd` in `:trash`: delete the note forever.
+    DeleteForever { id: String, title: String },
+}
+
+impl Confirm {
+    pub fn question(&self) -> String {
+        match self {
+            Confirm::DeleteForever { title, .. } => format!("delete “{title}” forever? y/n"),
+        }
+    }
+}
+
 pub struct State {
-    /// Tabs and history (W1, W3). The active tab is the main pane's.
-    pub workspace: Workspace,
-    /// The workspace as `state.json` has it.
-    saved_workspace: Workspace,
-    /// The note in the second pane (W5). Never the active tab's note.
-    pub split: Option<String>,
-    /// The editor of the pane that does not have the keyboard.
-    pub other: Option<Open>,
-    /// The keyboard is in the split pane: `App::note` is its note and `other` the main pane's.
-    pub in_split: bool,
-    /// The split pane's share of the width; 50 until it is dragged, as on the desktop.
-    pub split_percent: Option<u16>,
-    /// The explorer's width, once the user has set one.
-    pub explorer_width: Option<u16>,
-    pub view: View,
-    /// The notes in the trash (X8).
+    /// The pages, root first. Never empty: the list is always at the bottom.
+    pub stack: Vec<Page>,
+    /// The notes in the trash (X8, `:trash`).
     pub trash: Arc<Vec<Note>>,
     pub popup: Option<Popup>,
     /// Where the keyboard goes back to when the popup closes.
     return_focus: Option<ScreenId>,
+    /// The command row's messages (v1's toasts); the newest is shown.
     pub toasts: Vec<Toast>,
     pub positions: BTreeMap<String, Position>,
     positions_dirty: bool,
-    /// The undo history of each open tab whose note is in no pane (W1): a tab switched away
-    /// from and back keeps its undo and redo, as a desktop tab keeps its editor state. Dropped
-    /// when the tab closes; never written to disk (the desktop's is not either).
+    /// The undo history of each note that left the editor during this run: opening it again
+    /// carries on with its undo and redo. Never written to disk (V5 adds undo files).
     pub histories: BTreeMap<String, UndoHistory>,
     pub clock: Clock,
-    /// The note list could not be read (S7): the explorer shows this with "try again".
+    /// The note list could not be read (S7): the list says so, Enter tries again.
     pub load_error: Option<String>,
-    pub drag: Option<Drag>,
-    /// The first tab the strip shows when they do not all fit.
-    pub tab_offset: usize,
+    /// The command row while `:` or `/` is typed, and its history.
+    pub row: row::State,
+    /// A count or the first key of a sequence, on the list.
+    pub pending: Pending,
+    /// A `y/n` question on the command row.
+    pub confirm: Option<Confirm>,
+    /// Editors that left the page while their last save was still on its way to the store:
+    /// their text is kept as a conflict copy if the note is deleted (a pull) before it lands.
+    pub leaving: Vec<Open>,
+    /// Conflict copies of left notes still to come back from the store: they are listed, not
+    /// opened.
+    pub quiet_copies: usize,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            stack: vec![Page::List],
+            trash: Arc::default(),
+            popup: None,
+            return_focus: None,
+            toasts: Vec::new(),
+            positions: BTreeMap::new(),
+            positions_dirty: false,
+            histories: BTreeMap::new(),
+            clock: Clock::default(),
+            load_error: None,
+            row: row::State::default(),
+            pending: Pending::default(),
+            confirm: None,
+            leaving: Vec::new(),
+            quiet_copies: 0,
+        }
+    }
 }
 
 // --- launch ----------------------------------------------------------------------------------
 
-/// Takes what `state.json` holds for the shell. The tabs open once the notes have arrived.
+/// Takes what `state.json` holds for the shell: where each note was left, the graph's settings.
 pub fn restore(app: &mut App, settings: &Saved) {
-    let raw = settings.get(keys::NOTES_WORKSPACE).map(Value::to_string);
-    app.shell.workspace = workspace::parse_workspace(raw.as_deref());
-    app.shell.saved_workspace = app.shell.workspace.clone();
-    app.shell.explorer_width = settings.get(keys::NOTES_FILES_WIDTH).and_then(width_from_setting);
     if let Some(Value::Object(entries)) = settings.get(keys::NOTES_POSITIONS) {
         let number = |value: &Value, key: &str| value.get(key).and_then(Value::as_u64).map(|n| n as usize);
         app.shell.positions = entries
@@ -190,20 +233,7 @@ pub fn restore(app: &mut App, settings: &Saved) {
             })
             .collect();
     }
-    // Phase 7: the graph's settings and saved views.
     crate::graph::restore(app, settings);
-    // Phase 9: the handwritten list's order.
-    crate::hnotes::restore(app, settings);
-}
-
-/// The desktop writes the width as a string of pixels; a number is read too.
-fn width_from_setting(value: &Value) -> Option<u16> {
-    let px = match value {
-        Value::String(text) => text.trim().parse::<f64>().ok()?,
-        other => other.as_f64()?,
-    };
-    (px.is_finite() && px > 0.0)
-        .then(|| ((px / f64::from(COLUMN_PX)).round() as u16).clamp(EXPLORER_MIN, EXPLORER_MAX))
 }
 
 fn positions_setting(positions: &BTreeMap<String, Position>) -> Value {
@@ -217,141 +247,83 @@ fn positions_setting(positions: &BTreeMap<String, Position>) -> Value {
     )
 }
 
-// --- the hooks `app.rs` calls ------------------------------------------------------------------
+// --- the stack -------------------------------------------------------------------------------
 
-/// The end of every `App::update`: expired toasts go, and what changed in the shell's stored
-/// state is written. Anything added goes before a `Quit`, which ends the run.
-pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
-    // A popup has the keyboard or it is closed: a command that took the focus elsewhere
-    // (a new note from under the quick switcher) ends it.
-    if app.shell.popup.is_some() && app.focus != POPUP {
-        let focus = app.focus;
-        close_popup(app);
-        app.focus = focus;
+/// The page on top.
+pub fn top(app: &App) -> &Page {
+    app.shell.stack.last().unwrap_or(&Page::List)
+}
+
+/// The attachment viewer is the page on top.
+pub fn viewer_open(app: &App) -> bool {
+    *top(app) == Page::Viewer
+}
+
+/// Whether `page` is anywhere on the stack.
+pub fn has(app: &App, page: &Page) -> bool {
+    app.shell.stack.contains(page)
+}
+
+/// The keyboard goes to the page on top.
+fn focus_top(app: &mut App) {
+    app.focus = top(app).screen();
+}
+
+/// Puts `page` on top of the stack and gives it the keyboard. The same page twice in a row is
+/// one page.
+pub fn push(app: &mut App, page: Page) {
+    if *top(app) == Page::List && page != Page::List {
+        // The list keeps its order while a page is over it (v1 X9 "held order").
+        crate::screens::list::hold(app, true);
     }
-    let now = app.now;
-    let before = app.shell.toasts.len();
-    app.shell.toasts.retain(|toast| toast.until > now);
-    if app.shell.toasts.len() != before {
-        app.request_draw();
+    if *top(app) != page {
+        app.shell.stack.push(page);
     }
-    if app.quitting {
-        remember_position(app);
-        if let Some(open) = app.shell.other.take() {
-            remember(&mut app.shell, &open);
-            app.shell.other = Some(open);
+    app.shell.pending = Pending::default();
+    focus_top(app);
+}
+
+/// Takes the page on top off the stack (never the list) and says goodbye to what it showed.
+fn pop(app: &mut App) -> Vec<Command> {
+    if app.shell.stack.len() <= 1 {
+        return Vec::new();
+    }
+    let page = app.shell.stack.pop().unwrap_or(Page::List);
+    let commands = match page {
+        Page::Editor => close_note(app),
+        Page::Hnote(_) => {
+            app.hnotes.pane = None;
+            Vec::new()
         }
-    }
-    let mut extra = Vec::new();
-    if app.shell.workspace != app.shell.saved_workspace {
-        app.shell.saved_workspace = app.shell.workspace.clone();
-        let value = serde_json::to_value(&app.shell.workspace).unwrap_or(Value::Null);
-        extra.push(Command::SaveSetting { key: keys::NOTES_WORKSPACE, value });
-    }
-    if std::mem::take(&mut app.shell.positions_dirty) {
-        let value = positions_setting(&app.shell.positions);
-        extra.push(Command::SaveSetting { key: keys::NOTES_POSITIONS, value });
-    }
-    if !extra.is_empty() {
-        let at = commands.iter().position(|command| *command == Command::Quit).unwrap_or(commands.len());
-        commands.splice(at..at, extra);
-    }
-}
-
-/// When the shell next needs a tick: the first toast to expire.
-pub fn next_deadline(app: &App) -> Option<u64> {
-    app.shell.toasts.iter().map(|toast| toast.until).min()
-}
-
-/// A store event, before the app handles it: the pane without the keyboard hears about its
-/// saves too, and a list that cannot be read becomes the error view.
-pub fn store_event(app: &mut App, event: &StoreEvent) {
-    match event {
-        StoreEvent::Saved { id, seq } => {
-            if let Some(open) = &mut app.shell.other
-                && open.id == *id
-                && let Some((sent, revision)) = open.in_flight
-                && sent == *seq
-            {
-                open.saved_revision = revision;
-                open.in_flight = None;
-            }
+        Page::Viewer => {
+            app.attach.viewer = None;
+            app.attach.dialog = None;
+            Vec::new()
         }
-        StoreEvent::SaveFailed { id, seq, .. } => {
-            if let Some(open) = &mut app.shell.other
-                && open.id == *id
-                && open.in_flight.is_some_and(|(sent, _)| sent == *seq)
-            {
-                open.in_flight = None;
-            }
-        }
-        StoreEvent::Failed(error) => {
-            if app.loaded {
-                toast::error(app, error);
-            } else {
-                app.shell.load_error = Some(error.clone());
-            }
-        }
-        StoreEvent::Notes(_) => app.shell.load_error = None,
-        _ => {}
+        Page::Graph | Page::List => Vec::new(),
+    };
+    app.shell.pending = Pending::default();
+    commands
+}
+
+/// Back: the page on top goes, the one under it has the keyboard again.
+pub fn back(app: &mut App) -> Vec<Command> {
+    let commands = pop(app);
+    focus_top(app);
+    commands
+}
+
+/// Makes room for a page that replaces the one on top (a choice of ⌥Space search on any page
+/// but the list, or a note opened from the viewer / an hnote): the top page goes unless it is
+/// the list or the editor (whose note is swapped in place).
+pub fn replace_top(app: &mut App) -> Vec<Command> {
+    match top(app) {
+        Page::List | Page::Editor => Vec::new(),
+        _ => pop(app),
     }
 }
 
-/// The trash changed.
-pub fn set_trash(app: &mut App, notes: Arc<Vec<Note>>) {
-    app.shell.trash = notes;
-    screens::explorer::rebuild(app, None, false);
-}
-
-/// A new note list has been taken: tabs of notes that are gone close, and the panes follow.
-pub fn notes_changed(app: &mut App) -> Vec<Command> {
-    let exists = |app: &App, id: &str| app.notes.iter().any(|note| note.id == id);
-    let gone: Vec<String> = app
-        .shell
-        .workspace
-        .tabs
-        .iter()
-        .filter(|tab| workspace::tab_kind(tab) == TabKind::Note && !exists(app, tab))
-        .cloned()
-        .collect();
-    for id in gone {
-        app.shell.workspace = workspace::close_note(&app.shell.workspace, &id);
-        app.shell.positions_dirty |= app.shell.positions.remove(&id).is_some();
-    }
-    // The other pane's note follows its stored title and text, as the focused one does.
-    let mut other = app.shell.other.take();
-    if let Some(open) = &mut other {
-        match app.notes.iter().find(|note| note.id == open.id) {
-            Some(note) => {
-                open.title.clone_from(&note.title);
-                let settled = open.dirty_at.is_none() && open.in_flight.is_none() && !open.is_unsaved();
-                if settled && open.editor.text() != note.content {
-                    let mode = open.editor.mode();
-                    *open = Open::new(note);
-                    open.editor.set_mode(mode);
-                }
-            }
-            None => other = None,
-        }
-    }
-    app.shell.other = other;
-    reconcile(app, false)
-}
-
-// --- panes -------------------------------------------------------------------------------------
-
-/// The note the main pane should show: the active tab's, when it is a note that exists.
-fn active_note(app: &App) -> Option<String> {
-    let id = app.shell.workspace.active.as_deref().filter(|id| !id.is_empty())?;
-    if workspace::tab_kind(id) != TabKind::Note {
-        return None;
-    }
-    let open_here = |open: &Option<Open>| open.as_ref().is_some_and(|open| open.id == id);
-    // A note the store has just made is open before the list that holds it arrives.
-    let known =
-        app.notes.iter().any(|note| note.id == id) || open_here(&app.note) || open_here(&app.shell.other);
-    known.then(|| id.to_owned())
-}
+// --- the editor page -------------------------------------------------------------------------
 
 /// A fresh editor for a listed note, in its mode and where it was left.
 fn make_open(app: &mut App, id: &str) -> Option<Open> {
@@ -365,7 +337,7 @@ fn make_open(app: &mut App, id: &str) -> Option<Open> {
     Some(open)
 }
 
-/// A note leaves its pane: its undo history is kept for when its tab is shown again.
+/// A note leaves the editor: its undo history is kept for when it is opened again.
 /// A note with nothing to undo copies nothing (copying its text on every open measurably
 /// fragmented the heap: the 5 000-note memory budget read ~89 MB instead of ~64 MB).
 pub fn park(shell: &mut State, open: &mut Open) {
@@ -374,18 +346,6 @@ pub fn park(shell: &mut State, open: &mut Open) {
     } else if !shell.histories.is_empty() {
         shell.histories.remove(&open.id);
     }
-}
-
-/// Histories of notes that are no longer a tab (or the split pane's note) go.
-fn prune_histories(app: &mut App) {
-    // Nothing kept, nothing to do.
-    if app.shell.histories.is_empty() {
-        return;
-    }
-    let shell = &mut app.shell;
-    let tabs = &shell.workspace.tabs;
-    let split = shell.split.as_deref();
-    shell.histories.retain(|id, _| tabs.iter().any(|tab| tab == id) || split == Some(id.as_str()));
 }
 
 fn remember(shell: &mut State, open: &Open) {
@@ -398,7 +358,7 @@ fn remember(shell: &mut State, open: &Open) {
     }
 }
 
-/// Notes where the focused pane's note is (W10), before it is left.
+/// Notes where the editor's note is (W10), before it is left.
 pub fn remember_position(app: &mut App) {
     if let Some(open) = app.note.take() {
         remember(&mut app.shell, &open);
@@ -406,7 +366,7 @@ pub fn remember_position(app: &mut App) {
     }
 }
 
-/// Puts the focused pane's note back where it was left. The pane's size must be known first.
+/// Puts the editor's note back where it was left. The pane's size must be known first.
 pub fn restore_position(app: &mut App) {
     let Some(open) = &mut app.note else { return };
     if let Some(at) = app.shell.positions.get(&open.id) {
@@ -415,260 +375,197 @@ pub fn restore_position(app: &mut App) {
     }
 }
 
-/// Gives the keyboard to the main pane (`split: false`) or the split pane. The pane that loses
-/// it is saved first.
-pub fn focus_pane(app: &mut App, split: bool) -> Vec<Command> {
-    if app.shell.in_split == split || (split && app.shell.split.is_none()) {
-        return Vec::new();
-    }
+/// The editor's note is saved, remembered and closed.
+fn close_note(app: &mut App) -> Vec<Command> {
     let commands = app.flush_draft();
-    std::mem::swap(&mut app.note, &mut app.shell.other);
-    app.shell.in_split = split;
-    if app.focus == FIND {
-        app.focus = NOTE;
+    remember_position(app);
+    if let Some(mut open) = app.note.take() {
+        park(&mut app.shell, &mut open);
+        // A save still on its way: the editor waits for its answer (`leaving`).
+        if open.in_flight.is_some() {
+            app.shell.leaving.push(open);
+        }
     }
-    app.sync_viewport();
     commands
 }
 
-/// Makes the panes show what the workspace says: the main pane the active tab, the split pane
-/// its note while that differs from the active one. `take_focus` puts the keyboard in the main
-/// pane's note.
-pub fn reconcile(app: &mut App, take_focus: bool) -> Vec<Command> {
-    let mut commands = Vec::new();
-    let active = active_note(app);
-    let main_id = |app: &App| {
-        let open = if app.shell.in_split { &app.shell.other } else { &app.note };
-        open.as_ref().map(|open| open.id.clone())
-    };
-    if main_id(app) != active {
-        commands.extend(focus_pane(app, false));
-        commands.extend(app.flush_draft());
-        remember_position(app);
-        if let Some(open) = app.note.as_mut() {
-            park(&mut app.shell, open);
-        }
-        app.note = active.as_deref().and_then(|id| make_open(app, id));
-        app.sync_viewport();
-        restore_position(app);
-        if app.note.is_some() {
-            app.notice = None;
-        }
-    }
-    // The split pane never shows the main pane's note, or one that is gone.
-    let listed = |app: &App, id: &String| app.notes.iter().any(|note| note.id == *id);
-    let keeps = app.shell.split.as_ref().is_some_and(|id| Some(id) != active.as_ref() && listed(app, id));
-    if !keeps && app.shell.split.is_some() {
-        // With the keyboard in the main pane, `other` is the split's editor.
-        commands.extend(focus_pane(app, false));
-        if let Some(mut open) = app.shell.other.take() {
-            remember(&mut app.shell, &open);
-            park(&mut app.shell, &mut open);
-        }
-        app.shell.split = None;
-    }
-    match app.shell.split.clone() {
-        Some(id) => {
-            let shown = if app.shell.in_split { &app.note } else { &app.shell.other };
-            if shown.as_ref().is_none_or(|open| open.id != id) {
-                commands.extend(focus_pane(app, false));
-                if let Some(mut open) = app.shell.other.take() {
-                    remember(&mut app.shell, &open);
-                    park(&mut app.shell, &mut open);
-                }
-                let mut open = make_open(app, &id);
-                if let (Some(open), Some(at)) = (&mut open, app.shell.positions.get(&id)) {
-                    open.editor.set_selection(Selection { anchor: at.anchor, head: at.head });
-                    open.editor.set_scroll_line(at.scroll_top);
-                }
-                app.shell.other = open;
+/// The editor page is on top, with the keyboard (its note is in `App::note`).
+fn show_editor(app: &mut App) {
+    match top(app) {
+        Page::Editor => {}
+        Page::Hnote(_) | Page::Viewer => {
+            let _ = pop(app);
+            if *top(app) != Page::Editor {
+                push(app, Page::Editor);
             }
         }
-        None => app.shell.other = None,
+        Page::List | Page::Graph => push(app, Page::Editor),
     }
-    // The rail follows the active tab's kind.
-    match app.shell.workspace.active.as_deref().map(workspace::tab_kind) {
-        Some(TabKind::Graph) => app.shell.view = View::Graph,
-        Some(TabKind::Note) if app.shell.view == View::Graph => app.shell.view = View::Notes,
-        _ => {}
-    }
-    prune_histories(app);
-    if take_focus && app.note.is_some() {
-        app.set_focus(NOTE);
-    } else if app.note.is_none() && (app.focus == NOTE || app.focus == FIND) {
-        app.focus = if app.layout().explorer.is_some() { EXPLORER } else { NOTE };
-    }
-    commands
+    app.set_focus(NOTE);
 }
 
-/// Replaces the workspace and brings the panes in line.
-pub fn set_workspace(app: &mut App, next: Workspace, take_focus: bool) -> Vec<Command> {
-    app.shell.workspace = next;
-    reconcile(app, take_focus)
-}
-
-/// Opens a note in the main pane, as a tab (`navigate` in `NoteScreen.svelte`).
+/// Opens a note in the editor page (Enter on the list, a link followed, search, the graph).
+/// The note it replaces is saved first.
 pub fn open(app: &mut App, id: &str) -> Vec<Command> {
-    let next = workspace::open_note(&app.shell.workspace, id);
-    let mut commands = set_workspace(app, next, true);
-    if app.shell.in_split && app.shell.workspace.active.as_deref() == Some(id) {
-        commands.extend(focus_pane(app, false));
-        app.set_focus(NOTE);
+    if app.note.as_ref().is_some_and(|open| open.id == id) {
+        show_editor(app);
+        return Vec::new();
     }
+    if !app.notes.iter().any(|note| note.id == id) {
+        return Vec::new();
+    }
+    let commands = close_note(app);
+    app.note = make_open(app, id);
+    show_editor(app);
+    app.sync_viewport();
+    restore_position(app);
+    app.notice = None;
     commands
 }
 
-/// `App::show` is about to put a note in the main pane: the keyboard goes there and the note
-/// it replaces is remembered. (The caller has saved it.)
+/// `App::show` is about to put a note the store has just made in the editor: the note it
+/// replaces is remembered. (The caller has saved it.)
 pub fn before_show(app: &mut App) {
-    if app.shell.in_split {
-        std::mem::swap(&mut app.note, &mut app.shell.other);
-        app.shell.in_split = false;
-    }
     remember_position(app);
     if let Some(open) = app.note.as_mut() {
         park(&mut app.shell, open);
     }
 }
 
-/// `App::show` has put a note in the main pane: it becomes the active tab.
+/// `App::show` has put a note in the editor: the editor page is on top.
 pub fn after_show(app: &mut App) {
-    let Some(id) = app.note.as_ref().map(|open| open.id.clone()) else { return };
-    app.shell.workspace = workspace::open_note(&app.shell.workspace, &id);
+    show_editor(app);
     restore_position(app);
-    if app.shell.split.as_deref() == Some(id.as_str()) {
-        app.shell.split = None;
-        app.shell.other = None;
-    }
-    if app.shell.view == View::Graph {
-        app.shell.view = View::Notes;
-    }
 }
 
-// --- tabs --------------------------------------------------------------------------------------
-
-/// A tab's label: the note's title, or what the tab is.
-pub fn tab_title(app: &App, id: &str) -> String {
-    match workspace::tab_kind(id) {
-        TabKind::Graph => "graph".to_owned(),
-        TabKind::Hnote => crate::hnotes::title(app, workspace::tab_entity_id(id)),
-        TabKind::Note => {
-            let open = [&app.note, &app.shell.other].into_iter().flatten().find(|open| open.id == id);
-            let title = match open {
-                Some(open) => Some(open.title.as_str()),
-                None => app.notes.iter().find(|note| note.id == id).map(|note| note.title.as_str()),
-            };
-            match title {
-                Some("") | None => "untitled".to_owned(),
-                Some(title) => title.to_owned(),
-            }
+/// Moves a note to the trash. The editor closes first when it is that note (which saves it).
+pub fn trash(app: &mut App, id: &str) -> Vec<Command> {
+    let mut commands = Vec::new();
+    if app.note.as_ref().is_some_and(|open| open.id == id) {
+        while has(app, &Page::Editor) {
+            commands.extend(back(app));
         }
     }
-}
-
-pub fn close_tab(app: &mut App, id: &str) -> Vec<Command> {
-    let next = workspace::close_note(&app.shell.workspace, id);
-    let focus = app.focus == NOTE || app.focus == FIND;
-    set_workspace(app, next, focus)
-}
-
-pub fn travel(app: &mut App, direction: Direction) -> Vec<Command> {
-    let next = workspace::travel_note(&app.shell.workspace, direction);
-    set_workspace(app, next, true)
-}
-
-/// Ctrl-Tab: the next (or previous) tab, around the ends.
-pub fn cycle(app: &mut App, by: isize) -> Vec<Command> {
-    let tabs = &app.shell.workspace.tabs;
-    if tabs.is_empty() {
-        return Vec::new();
-    }
-    let count = tabs.len() as isize;
-    let at = app.shell.workspace.active.as_ref().and_then(|id| tabs.iter().position(|tab| tab == id));
-    let at = at.map_or(0, |at| at as isize);
-    let id = tabs[(at + by).rem_euclid(count) as usize].clone();
-    open(app, &id)
-}
-
-/// Moves a tab one place left or right in the strip (the keyboard's tab drag, W4).
-pub fn move_tab(app: &mut App, id: &str, by: isize) -> Vec<Command> {
-    let tabs = &app.shell.workspace.tabs;
-    let Some(at) = tabs.iter().position(|tab| tab == id) else { return Vec::new() };
-    let target = at as isize + by;
-    if target < 0 || target >= tabs.len() as isize {
-        return Vec::new();
-    }
-    let target = tabs[target as usize].clone();
-    let side = if by < 0 { Side::Before } else { Side::After };
-    app.shell.workspace = workspace::reorder_tab(&app.shell.workspace, id, &target, side);
-    Vec::new()
-}
-
-/// A tab dropped onto the editor: it opens in the split pane (`splitFromTab`).
-pub fn split_tab(app: &mut App, id: &str) -> Vec<Command> {
-    if workspace::tab_kind(id) != TabKind::Note {
-        return Vec::new();
-    }
-    let (next, split) = workspace::split_from_tab(&app.shell.workspace, id, app.shell.split.as_deref());
-    set_split(app, split, Some(next))
-}
-
-/// Shows `split` in the second pane (or closes it), optionally with a new workspace.
-pub fn set_split(app: &mut App, split: Option<String>, workspace: Option<Workspace>) -> Vec<Command> {
-    let mut commands = focus_pane(app, false);
-    if app.shell.split != split
-        && let Some(mut open) = app.shell.other.take()
-    {
-        remember(&mut app.shell, &open);
-        park(&mut app.shell, &mut open);
-    }
-    app.shell.split = split;
-    if let Some(next) = workspace {
-        app.shell.workspace = next;
-    }
-    commands.extend(reconcile(app, false));
+    commands.push(Command::Store(StoreRequest::Trash { id: id.to_owned() }));
     commands
 }
 
-/// The note menu's "split right": the first other note opens beside this one; again closes it.
-pub fn toggle_split(app: &mut App) -> Vec<Command> {
-    if app.shell.split.is_some() {
-        return set_split(app, None, None);
-    }
-    let active = app.shell.workspace.active.clone();
-    let first = app.notes.iter().find(|note| Some(&note.id) != active.as_ref()).map(|note| note.id.clone());
-    match first {
-        Some(id) if app.notes.len() >= 2 => set_split(app, Some(id), None),
-        _ => Vec::new(),
-    }
-}
+// --- the hooks `app.rs` calls ------------------------------------------------------------------
 
-// --- views -------------------------------------------------------------------------------------
-
-/// The ribbon (`app.setActiveView`).
-pub fn set_view(app: &mut App, view: View) -> Vec<Command> {
-    match view {
-        View::Notes | View::Hnotes => {
-            app.shell.view = view;
-            app.explorer.hidden = false;
-            app.set_focus(EXPLORER);
-            Vec::new()
-        }
-        // There is no graph sidebar: the rail's graph is the graph tab.
-        View::Graph => {
-            let next = workspace::open_note(&app.shell.workspace, workspace::GRAPH_TAB);
-            let commands = set_workspace(app, next, false);
-            app.shell.view = View::Graph;
-            commands
-        }
-        // There is no settings screen any more (v2 V1): the button opens settings.toml.
-        View::Settings => vec![Command::EditSettings],
+/// The end of every `App::update`: expired messages go, the keyboard is on a page that is
+/// shown, and where notes were left is written.
+pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
+    // A popup has the keyboard or it is closed: a command that took the focus elsewhere ends it.
+    if app.shell.popup.is_some() && app.focus != POPUP {
+        let focus = app.focus;
+        close_popup(app);
+        app.focus = focus;
+    }
+    // The editor page without a note (it left the store) goes.
+    if *top(app) == Page::Editor && app.note.is_none() {
+        let _ = pop(app);
+        focus_top(app);
+    }
+    let now = app.now;
+    let before = app.shell.toasts.len();
+    app.shell.toasts.retain(|toast| toast.until > now);
+    if app.shell.toasts.len() != before {
+        app.request_draw();
+    }
+    if app.quitting {
+        remember_position(app);
+    }
+    if std::mem::take(&mut app.shell.positions_dirty) {
+        let value = positions_setting(&app.shell.positions);
+        let at = commands.iter().position(|command| *command == Command::Quit).unwrap_or(commands.len());
+        commands.insert(at, Command::SaveSetting { key: keys::NOTES_POSITIONS, value });
     }
 }
 
-/// The view the ribbon marks.
-pub fn current_view(app: &App) -> View {
-    app.shell.view
+/// When the shell next needs a tick: the first message to expire.
+pub fn next_deadline(app: &App) -> Option<u64> {
+    app.shell.toasts.iter().map(|toast| toast.until).min()
+}
+
+/// A store event, before the app handles it: a list that cannot be read becomes the list's
+/// error, any other failure a message. Returns a left editor whose note is gone before its last
+/// save landed: its text must be kept as a copy (`App::on_store`).
+pub fn store_event(app: &mut App, event: &StoreEvent) -> Option<Open> {
+    match event {
+        StoreEvent::Failed(error) => {
+            if app.loaded {
+                toast::error(app, error);
+            } else {
+                app.shell.load_error = Some(error.clone());
+            }
+        }
+        StoreEvent::Notes(_) => app.shell.load_error = None,
+        StoreEvent::Saved { id, seq } => {
+            app.shell
+                .leaving
+                .retain(|open| !(open.id == *id && open.in_flight.is_some_and(|(sent, _)| sent == *seq)));
+        }
+        // A left note's save failed while the note is still there: it is said; a deletion that
+        // caused it has made the copy already (`notes_changed`).
+        StoreEvent::SaveFailed { id, seq, error } => {
+            let at = app
+                .shell
+                .leaving
+                .iter()
+                .position(|open| open.id == *id && open.in_flight.is_some_and(|(sent, _)| sent == *seq));
+            if let Some(at) = at {
+                let open = app.shell.leaving.remove(at);
+                let gone =
+                    error.contains("no longer exists") || !app.notes.iter().any(|note| note.id == open.id);
+                if !gone {
+                    toast::error(app, &format!("could not save {}: {error}", open.title));
+                }
+                return gone.then_some(open);
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
+/// The trash changed.
+pub fn set_trash(app: &mut App, notes: Arc<Vec<Note>>) {
+    app.shell.trash = notes;
+    screens::list::rebuild(app, None, false);
+}
+
+/// A new note list has been taken: positions of notes that are gone are forgotten, and a left
+/// note deleted before its last save landed keeps that text as a conflict copy (P11).
+pub fn notes_changed(app: &mut App) -> Vec<Command> {
+    let mut commands = Vec::new();
+    let (gone, kept): (Vec<Open>, Vec<Open>) = std::mem::take(&mut app.shell.leaving)
+        .into_iter()
+        .partition(|open| !app.notes.iter().any(|note| note.id == open.id));
+    app.shell.leaving = kept;
+    for open in gone {
+        let text = open.editor.text();
+        if !text.is_empty() {
+            app.shell.quiet_copies += 1;
+            commands.push(Command::Store(StoreRequest::KeepCopy {
+                title: open.title.clone(),
+                content: text.into(),
+            }));
+        }
+    }
+    let gone: Vec<String> = app
+        .shell
+        .positions
+        .keys()
+        .filter(|id| !app.notes.iter().any(|note| note.id == **id))
+        .cloned()
+        .collect();
+    // A note in the trash keeps its place for when it comes back.
+    let trashed = |id: &str| app.shell.trash.iter().any(|note| note.id == id);
+    let gone: Vec<String> = gone.into_iter().filter(|id| !trashed(id)).collect();
+    for id in gone {
+        app.shell.positions_dirty |= app.shell.positions.remove(&id).is_some();
+    }
+    commands
 }
 
 // --- popups ------------------------------------------------------------------------------------
@@ -677,89 +574,17 @@ pub fn open_popup(app: &mut App, popup: Popup) {
     if app.shell.popup.is_none() {
         app.shell.return_focus = Some(app.focus);
     }
-    let menu = matches!(popup, Popup::Menu(_));
     app.shell.popup = Some(popup);
-    app.set_focus(POPUP);
-    // Rows do not move under an open menu (`hold` in `NotesList.svelte`).
-    if menu && !app.explorer.hold {
-        app.explorer.hold = true;
-        screens::explorer::rebuild(app, None, false);
-    }
+    app.focus = POPUP;
 }
 
 pub fn close_popup(app: &mut App) {
     if app.shell.popup.take().is_none() {
         return;
     }
-    if app.explorer.hold {
-        app.explorer.hold = false;
-        screens::explorer::rebuild(app, None, false);
+    let back = app.shell.return_focus.take().unwrap_or_else(|| top(app).screen());
+    app.set_focus(back);
+    if app.focus == POPUP {
+        focus_top(app);
     }
-    let back = app.shell.return_focus.take().unwrap_or(EXPLORER);
-    for screen in [back, NOTE, EXPLORER] {
-        app.set_focus(screen);
-        if app.focus != POPUP {
-            return;
-        }
-    }
-    app.focus = NOTE;
-}
-
-/// Whether an answer from the index thread changes what is on screen.
-pub fn wants_index(app: &App) -> bool {
-    matches!(app.shell.popup, Some(Popup::Switcher(_)))
-}
-
-// --- sizes -------------------------------------------------------------------------------------
-
-/// Sets the explorer's width in columns and keeps it (`twozero.notes.filesWidth`, in pixels).
-pub fn set_explorer_width(app: &mut App, columns: u16) -> Vec<Command> {
-    let columns = columns.clamp(EXPLORER_MIN, EXPLORER_MAX);
-    if app.layout().explorer.is_some_and(|area| area.width == columns) {
-        return Vec::new();
-    }
-    app.shell.explorer_width = Some(columns);
-    app.sync_viewport();
-    vec![Command::SaveSetting {
-        key: keys::NOTES_FILES_WIDTH,
-        value: Value::from((columns * COLUMN_PX).to_string()),
-    }]
-}
-
-pub fn set_split_percent(app: &mut App, percent: u16) {
-    app.shell.split_percent = Some(percent.clamp(SPLIT_MIN, SPLIT_MAX));
-    app.sync_viewport();
-}
-
-/// Ctrl-Shift-←/→: the explorer's edge while the list has the keyboard, the split's otherwise.
-pub fn resize(app: &mut App, by: i16) -> Vec<Command> {
-    if app.focus == EXPLORER {
-        let Some(area) = app.layout().explorer else { return Vec::new() };
-        return set_explorer_width(app, area.width.saturating_add_signed(by * 2));
-    }
-    if app.shell.split.is_some() {
-        // The border moves with the arrow: right gives the main pane more.
-        let percent = app.shell.split_percent.unwrap_or(50);
-        set_split_percent(app, percent.saturating_add_signed(-by * 5));
-    }
-    Vec::new()
-}
-
-// --- row actions (X7, X8) ------------------------------------------------------------------------
-
-pub fn bookmark(id: &str, on: bool) -> Vec<Command> {
-    vec![Command::Store(StoreRequest::Bookmark { id: id.to_owned(), on })]
-}
-
-/// Moves a note to the trash. Its tab closes first, which saves it.
-pub fn trash(app: &mut App, id: &str) -> Vec<Command> {
-    let mut commands = Vec::new();
-    if app.shell.split.as_deref() == Some(id) {
-        commands.extend(set_split(app, None, None));
-    }
-    if app.shell.workspace.tabs.iter().any(|tab| tab == id) {
-        commands.extend(close_tab(app, id));
-    }
-    commands.push(Command::Store(StoreRequest::Trash { id: id.to_owned() }));
-    commands
 }

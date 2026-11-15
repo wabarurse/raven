@@ -18,7 +18,6 @@ use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
 use crate::screens::{GRAPH, GRAPH_PANE, ScreenSpec, fit, no_mouse, no_text};
-use crate::shell;
 
 pub const SCREEN: ScreenSpec =
     ScreenSpec { id: GRAPH, context: Some(Context::Graph), render, mouse, text: no_text };
@@ -194,7 +193,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 /// The pointer moved without a button: the node under it is lit (G6). Says whether the screen
 /// changed. Called for every movement, so it does nothing unless the graph is under the pointer.
 pub fn hover(app: &mut App, event: MouseEvent) -> bool {
-    if !app.graph.shown || app.shell.popup.is_some() || app.full_screen.is_some() {
+    if !app.graph.shown || app.shell.popup.is_some() || crate::shell::viewer_open(app) {
         return false;
     }
     let at = app.graph.canvas.node_at(event.column, event.row);
@@ -216,7 +215,8 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     match event.kind {
         MouseEventKind::Down(button) => {
             // A press gives the graph the keyboard, wherever it was.
-            let mut commands = shell::focus_pane(app, false);
+            let mut commands = Vec::new();
+            app.set_focus(crate::screens::GRAPH);
             if let Some(pane_area) = in_pane {
                 if button == MouseButton::Left {
                     commands.extend(pane::click(app, event.column, event.row, pane_area));
@@ -247,7 +247,6 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
                     app.graph.drag =
                         Some(Drag::Pan { from: (event.column, event.row), origin: app.graph.view });
                 }
-                (MouseButton::Right, Some(node)) => super::node_menu(app, node, (event.column, event.row)),
                 _ => {}
             }
             commands

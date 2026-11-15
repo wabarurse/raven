@@ -1,18 +1,17 @@
 //! `desktop/e2e/video-attachments.spec.ts`: "video uses the image import, resize, reuse and
-//! rename flow offline", with the spec's fixture (`tests/fixtures/video.mp4`).
+//! rename flow offline", with the spec's fixture (`tests/fixtures/video.mp4`). The rename step
+//! went with the list's attachments section (v2 §6: attachments live in their notes).
 //!
 //! What differs in a terminal: nothing plays (plan M9). The embed and the preview are the
 //! video's card, and `o` hands the original to the system player — which a test records
 //! instead of starting.
 
 use crossterm::event::{KeyCode, KeyModifiers};
-use raven_core::attachments::Kind;
-use raven_tui::attach::catalog;
 use raven_tui::attach::embed::VIDEO_HINT;
 use raven_tui::attach::viewer::VIDEO_CARD;
-use raven_tui::screens::{ATTACH_VIEWER, CATALOG, EXPLORER};
+use raven_tui::screens::{ATTACH_VIEWER, NOTE};
+use raven_tui::shell::viewer_open;
 
-use super::attachments::clear_field;
 use crate::support::Harness;
 
 fn video() -> String {
@@ -23,10 +22,9 @@ fn video() -> String {
 #[test]
 fn video_uses_the_image_import_resize_reuse_and_rename_flow_offline() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("Video note\n\n");
-    harness.alt('m');
-    harness.choose("attach files…");
+    harness.ex("attach");
     harness.type_text(&video());
     harness.key(KeyCode::Enter);
     let text = harness.text();
@@ -54,60 +52,38 @@ fn video_uses_the_image_import_resize_reuse_and_rename_flow_offline() {
 
     // Reuse: the video is in the note twice.
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
-    harness.alt('m');
-    harness.choose("reuse attachment…");
+    harness.ex("reuse");
     assert!(harness.screen().contains("video.mp4"), "{}", harness.screen());
     harness.key(KeyCode::Enter);
     assert_eq!(harness.text().matches("\"video\")").count(), 2);
     assert_eq!(harness.screen().matches(VIDEO_HINT).count(), 2, "{}", harness.screen());
 
-    // The catalog marks the row as a video; rename it.
-    harness.app.set_focus(EXPLORER);
-    harness.key(KeyCode::Char('a'));
-    assert_eq!(harness.app.focus, CATALOG);
-    let pane = harness.app.layout().explorer.expect("the explorer is shown");
-    let explorer = harness.region(pane);
-    let row = explorer.lines().find(|line| line.contains("video.mp4")).expect("the row").trim().to_owned();
-    assert!(row.starts_with(catalog::mark(Kind::Video)) && row.ends_with("video"), "{row}");
-    harness.key(KeyCode::Char('r'));
-    assert!(harness.screen().contains("rename attachment"), "{}", harness.screen());
-    clear_field(&mut harness);
-    harness.type_text("Renamed clip");
-    harness.key(KeyCode::Enter);
-    assert!(harness.app.attach.dialog.is_none());
-    assert_eq!(harness.app.attach.files[0].name, "Renamed clip");
-
-    // "open attachment Renamed clip": the preview is the card; `o` plays it elsewhere.
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.app.full_screen, Some(ATTACH_VIEWER));
+    // "open attachment": the preview is the card; `o` plays it elsewhere.
+    harness.key(KeyCode::Up);
+    harness.alt('o');
+    assert!(viewer_open(&harness.app));
+    assert_eq!(harness.app.focus, ATTACH_VIEWER);
     let screen = harness.screen();
-    assert!(screen.contains("Renamed clip · video") && screen.contains(VIDEO_CARD), "{screen}");
+    assert!(screen.contains("video.mp4 · video") && screen.contains(VIDEO_CARD), "{screen}");
     harness.key(KeyCode::Char('o'));
     let opened = harness.files.opened.last().expect("the original was handed to the player");
     assert!(opened.ends_with(format!("files/{id}/original.mp4")), "{}", opened.display());
     assert!(opened.is_file());
     harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.focus, CATALOG);
-    // A name with a slash is refused, and said in the dialog.
-    harness.key(KeyCode::Char('r'));
-    harness.type_text("/x");
-    harness.key(KeyCode::Enter);
-    assert!(harness.app.attach.dialog.is_some(), "the dialog stays open");
-    assert!(harness.screen().contains(raven_core::attachments::BAD_FILE_NAME), "{}", harness.screen());
-    harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.attach.files[0].name, "Renamed clip");
+    assert_eq!(harness.app.focus, NOTE);
     assert!(harness.sync_sent.is_empty(), "offline: {:?}", harness.sync_sent);
 }
 
 #[test]
 fn save_as_writes_the_original_and_asks_before_replacing() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.paste(&video());
     let id = harness.app.attach.files[0].id.clone();
-    // The catalog's "save original": offered in the home folder, under the file's name.
-    harness.app.set_focus(EXPLORER);
-    harness.key(KeyCode::Char('a'));
+    // The viewer's "save as…": offered in the home folder, under the file's name.
+    harness.key(KeyCode::Up);
+    harness.alt('o');
+    assert!(viewer_open(&harness.app));
     harness.key(KeyCode::Char('s'));
     assert_eq!(super::attachments::field(&harness).as_deref(), Some("~/video.mp4"));
     harness.key(KeyCode::Enter);
@@ -123,13 +99,6 @@ fn save_as_writes_the_original_and_asks_before_replacing() {
     harness.key(KeyCode::Enter);
     assert_eq!(std::fs::read(&saved).expect("replaced").len(), 15_128);
     assert!(harness.app.attach.dialog.is_none());
-    // Deleting from the row's actions takes the file out of the list.
-    harness.key(KeyCode::Char('m'));
-    for _ in 0..3 {
-        harness.key(KeyCode::Down);
-    }
-    harness.key(KeyCode::Enter);
-    assert!(harness.app.attach.files.is_empty());
-    assert!(harness.store.get_file(&id).expect("the store answers").is_none());
-    assert_eq!(harness.app.focus, EXPLORER, "the section went with its last file");
+    assert_eq!(harness.app.focus, ATTACH_VIEWER, "the viewer is back with the keyboard");
+    let _ = id;
 }

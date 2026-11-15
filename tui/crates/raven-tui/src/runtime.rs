@@ -27,7 +27,6 @@ use crate::export_worker::{self, Printer};
 use crate::graph::worker::{self as graph_worker, GraphRequest};
 use crate::index_worker::{self, IndexRequest};
 use crate::refine_worker;
-use crate::screens::explorer::Sort;
 use crate::store_worker;
 use crate::sync::Setup;
 use crate::sync_worker;
@@ -302,7 +301,6 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         Ok(state) => (state, None),
         Err(error) => (State::in_memory(), Some(format!("state.json was not read: {error}"))),
     };
-    let sort = Sort::from_setting(settings.get_str(keys::NOTES_SORT));
 
     // What the owner set (settings.toml), with the environment applied (plan §4).
     let net = &config.net;
@@ -412,7 +410,6 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             .or_else(|| probe::cell_from_window().map(|cell| probe::Probe { cell, ..Default::default() })),
         terminal: config.graphics.id.clone(),
         cache: graphics_cache,
-        collapsed: settings.get_str(crate::attach::COLLAPSED_KEY).map(str::to_owned),
         save_dir: export_dir.clone(),
     };
     let export_tx = export_worker::spawn(config.printer.clone(), events_tx.clone());
@@ -430,7 +427,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     terminal::install_panic_hook();
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
-    let mut app = App::new(config.theme.clone(), sort, size);
+    let mut app = App::new(config.theme.clone(), size);
     let notices: Vec<String> =
         config.notice.clone().into_iter().chain(settings_notices).chain(state_error).collect();
     app.notice = crate::settings::notice(&notices);

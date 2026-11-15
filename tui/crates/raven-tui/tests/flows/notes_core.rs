@@ -11,10 +11,10 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
     let mut harness = Harness::new(120, 40);
     assert!(harness.screen().contains("no notes yet"));
 
-    harness.key(KeyCode::Char('+'));
+    harness.new_note();
     assert_eq!(harness.titles(), ["new note (1)"]);
     harness.type_text("Kept across a relaunch.\nSecond line.");
-    harness.ctrl('q');
+    harness.ex("qa");
     assert!(harness.quit);
     assert_eq!(harness.saves(), ["Kept across a relaunch.\nSecond line."]);
 
@@ -24,13 +24,13 @@ fn create_type_quit_relaunch_and_the_text_is_there() {
     assert_eq!(harness.text(), "Kept across a relaunch.\nSecond line.");
     let screen = harness.screen();
     assert!(screen.contains("Kept across a relaunch."), "{screen}");
-    assert!(screen.contains("live preview   6 words   36 characters"), "{screen}");
+    assert!(screen.contains("live preview  6 words"), "{screen}");
 }
 
 #[test]
 fn autosave_waits_for_a_pause_in_typing() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("a");
     harness.advance(AUTOSAVE_MS - 1);
     assert_eq!(harness.saves(), [] as [&str; 0], "nothing is written while the pause is shorter");
@@ -71,7 +71,7 @@ fn opening_another_note_saves_the_one_being_left() {
 
     // And a new note saves the open one first.
     harness.type_text("x");
-    harness.ctrl('n');
+    harness.new_note();
     assert_eq!(harness.saves(), ["1 more", "x2"]);
     assert_eq!(harness.stored("second").as_deref(), Some("x2"));
 }
@@ -79,7 +79,7 @@ fn opening_another_note_saves_the_one_being_left() {
 #[test]
 fn a_failed_save_is_shown_and_tried_again_on_quit() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("kept");
     let id = harness.app.note.as_ref().expect("a note is open").id.clone();
     // The app asks for a save; the store answers that it failed.
@@ -91,7 +91,7 @@ fn a_failed_save_is_shown_and_tried_again_on_quit() {
     assert!(harness.screen().contains("could not save: disk full"));
     assert!(harness.app.note.as_ref().is_some_and(|open| open.is_unsaved()));
 
-    harness.ctrl('q');
+    harness.ex("qa");
     assert_eq!(harness.saves(), ["kept"], "quitting sends the text again");
     assert_eq!(harness.stored("new note (1)").as_deref(), Some("kept"));
 }
@@ -99,7 +99,7 @@ fn a_failed_save_is_shown_and_tried_again_on_quit() {
 #[test]
 fn undo_and_redo() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("one");
     harness.advance(2000);
     harness.type_text(" two");
@@ -118,7 +118,7 @@ fn undo_and_redo() {
 #[test]
 fn copy_cut_and_paste() {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text("alpha beta");
     harness.chord(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
     harness.ctrl('c');
@@ -143,9 +143,10 @@ fn copy_cut_and_paste() {
 fn text_typed_at_the_list_does_not_reach_the_note() {
     let mut harness = Harness::with_notes(120, 40, &[("a", "body")]);
     harness.open("a");
-    harness.key(KeyCode::F(6));
+    harness.key(KeyCode::Esc);
     harness.type_text("xyz");
     harness.paste("pasted");
+    harness.key(KeyCode::Enter);
     assert_eq!(harness.text(), "body");
     harness.advance(10 * AUTOSAVE_MS);
     assert_eq!(harness.saves(), [] as [&str; 0]);

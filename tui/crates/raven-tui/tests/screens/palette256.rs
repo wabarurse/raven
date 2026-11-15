@@ -5,7 +5,6 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
-use raven_tui::screens::EXPLORER;
 use raven_tui::theme::Theme;
 
 use crate::support::Harness;
@@ -54,7 +53,6 @@ fn a_256_colour_terminal_gets_a_half_block_picture_as_palette_entries() {
     let mut harness = Harness::new(120, 40);
     indexed(&mut harness);
     crate::attachments::with_attachments(&mut harness);
-    harness.app.set_focus(EXPLORER);
     let buffer = harness.buffer();
     assert_eq!(rgb_cells(&buffer), [], "{}", harness.screen());
     // The picture's red quarter (220, 40, 40) is drawn as its nearest entry, 160.
@@ -75,7 +73,7 @@ fn a_256_colour_terminal_gets_no_rgb_in_the_graph() {
         notes.iter().map(|(title, text)| (title.as_str(), text.as_str())).collect();
     let mut harness = Harness::with_notes(120, 40, &notes);
     indexed(&mut harness);
-    harness.alt('3');
+    harness.show_graph();
     harness.key(crossterm::event::KeyCode::Tab);
     harness.key(crossterm::event::KeyCode::Char('s'));
     assert_eq!(rgb_cells(&harness.buffer()), [], "{}", harness.screen());

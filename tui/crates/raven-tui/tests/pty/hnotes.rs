@@ -1,8 +1,8 @@
-//! Phase 9 on the real binary, in a legacy terminal, against the fake API with an api token:
-//! the handwritten list, a note's page drawn in half-blocks, the link picker POSTing
-//! `/api/links`, the focus coming back refreshing the pages, and a note published from its menu
-//! and opened in the browser (recorded in `RAVEN_TUI_OPEN_LOG`, never opened). Google connect
-//! went with the settings screen (v2 V1).
+//! Phase 9 on the v2 pages, on the real binary in a legacy terminal, against the fake API with an
+//! api token: `Tab` to the hnotes, an hnote's page drawn in half-blocks (view only: the link
+//! picker went with the v2 redesign), the focus coming back refreshing the pages, and a note
+//! published with `:share` and opened with `:open` (recorded in `RAVEN_TUI_OPEN_LOG`, never
+//! opened).
 //!
 //! With `RAVEN_TUI_EVIDENCE_DIR` set, each screen the test looks at is also written there as text
 //! and as an HTML page with its colours, plus the session's raw output.
@@ -14,12 +14,9 @@ use raven_testkit::pty::Session;
 use raven_testkit::{FakeApi, TempData};
 use serde_json::json;
 
+use crate::Keys as _;
 use crate::{keys, start_with};
 
-const ALT_1: &str = "\x1b1";
-const ALT_2: &str = "\x1b2";
-const ALT_M: &str = "\x1bm";
-const DOWN: &str = "\x1b[B";
 const FOCUS_IN: &str = "\x1b[I";
 const TOKEN: &str = "pty-p9-token";
 const PREVIEW: &str = "/api/hnotes/hn-a/pages/p1/blobs/preview";
@@ -85,21 +82,6 @@ fn serve(api: &FakeApi) {
     });
 }
 
-/// The cell where `needle` starts on screen.
-fn cell(screen: &str, needle: &str, from_column: usize) -> (u16, u16) {
-    screen
-        .lines()
-        .enumerate()
-        .find_map(|(row, line)| {
-            let chars: Vec<char> = line.chars().collect();
-            let wanted: Vec<char> = needle.chars().collect();
-            (from_column..chars.len().saturating_sub(wanted.len() - 1))
-                .find(|&column| chars[column..column + wanted.len()] == wanted[..])
-                .map(|column| (column as u16, row as u16))
-        })
-        .unwrap_or_else(|| panic!("{needle:?} is not on screen:\n{screen}"))
-}
-
 #[test]
 fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     let api = FakeApi::start();
@@ -121,61 +103,39 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     let mut session = start_with(&data, 120, 36, &env);
     session.wait_for_text("Linked note");
 
-    // 1. Alt-2: the handwritten list, from the server.
-    session.send(ALT_2);
-    let screen =
-        session.wait_for("the list", |screen| screen.contains("Whiteboard") && screen.contains("untitled"));
-    assert!(screen.contains("select a handwritten note"), "{screen}");
-    evidence.keep("list", "Alt-2: the handwritten list from GET /api/hnotes", &session);
+    // 1. Tab: the hnotes, from the server, newest first.
+    session.send("\t");
+    let screen = session
+        .wait_for("the list", |screen| screen.contains("✎ Whiteboard") && screen.contains("✎ untitled"));
+    assert!(screen.starts_with(" raven   notes  [hnotes]"), "{screen}");
+    evidence.keep("list", "Tab: the hnotes from GET /api/hnotes", &session);
 
-    // 2. A click on the row: the note's tab, its title with "link...", page 1 in half-blocks.
-    let (x, y) = cell(&screen, "Whiteboard", 3);
-    session.send(&keys::click(x, y));
-    let screen = session.wait_for("the page", |screen| {
-        screen.contains("link...") && screen.contains("2 pages") && screen.contains('▀')
-    });
-    evidence.keep(
-        "pane",
-        "Whiteboard open: page 1 drawn with half-blocks (the fallback of phase 8)",
-        &session,
-    );
-    assert!(screen.contains("2 handwritten notes"), "{screen}");
-
-    // 3. `l`: the link picker; typing and Enter POSTs the link.
-    session.send("l");
-    session.wait_for_text("link picker");
-    session.send("Linked");
-    session.wait_for_text("Linked note");
-    evidence.keep("picker", "l: the link picker, filtered", &session);
+    // 2. `j`, Enter: Whiteboard's pages, page 1 in half-blocks. View only: no "link...".
+    session.send("j");
     session.send(keys::ENTER);
-    api.wait_for("the link", |api| api.remote(|remote| !remote.links().is_empty()));
-    session.wait_for_text("linked");
-    session.send(keys::ESC);
-    session.wait_for("the picker closed", |screen| !screen.contains("link picker"));
+    let screen = session.wait_for("the page", |screen| screen.contains("2 pages") && screen.contains('▀'));
+    assert!(!screen.contains("link..."), "{screen}");
+    evidence.keep("pages", "Whiteboard: page 1 drawn with half-blocks (the fallback of phase 8)", &session);
 
-    // 4. The window gets the focus back: the pages are asked for again.
+    // 3. The window gets the focus back: the pages are asked for again.
     let pages =
         |api: &FakeApi| api.api_calls().iter().filter(|call| call.path() == "/api/hnotes/hn-a/pages").count();
     let before = pages(&api);
     session.send(FOCUS_IN);
     api.wait_for("a refresh", |api| pages(api) > before);
 
-    // 5. A note published from its menu, then opened in the browser (recorded).
-    session.send(ALT_1);
+    // 4. `q`: back to the list; Tab: the notes; Enter: the note. `:share` publishes it, `:open`
+    //    opens its page in the browser (recorded).
+    session.send("q");
+    session.wait_for("the hnotes", |screen| screen.starts_with(" raven   notes  [hnotes]"));
+    session.send("\t");
     session.wait_for_text("Linked note");
     session.send(keys::ENTER);
     session.wait_for_text("live preview");
-    // Walk to "public link" by its place in the menu: from "live", seven items down.
-    session.send(ALT_M);
-    session.wait_for_text("public link");
-    for _ in 0..7 {
-        session.send(DOWN);
-    }
-    session.send(keys::ENTER);
-    session.wait_for_text("✓ public link");
-    evidence.keep("published", "public link: on (the menu stays open)", &session);
-    session.send(DOWN);
-    session.send(keys::ENTER);
+    session.editor_ex("share");
+    session.wait_for_text("the note is public");
+    evidence.keep("published", ":share: the note is public", &session);
+    session.editor_ex("open");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let log = loop {
         let log = std::fs::read_to_string(&opened).unwrap_or_default();
@@ -191,12 +151,14 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
         "{log}"
     );
 
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     evidence.keep_raw(&session);
-    // Every request reached the fake API on loopback with the token, the preview included.
+    // Every request reached the fake API on loopback with the token, the preview included; none
+    // wrote a link.
     let calls = api.api_calls();
     assert!(calls.iter().any(|call| call.path() == PREVIEW));
+    assert!(!calls.iter().any(|call| call.path() == "/api/links" && call.method == "POST"));
     for call in &calls {
         assert_eq!(call.authorization.as_deref(), Some("Bearer pty-p9-token"), "{}", call.url);
     }

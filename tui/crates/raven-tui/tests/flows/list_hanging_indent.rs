@@ -34,7 +34,7 @@ fn wrapped_rows(harness: &mut Harness, token: &str) -> (u16, Vec<u16>) {
 #[test]
 fn enter_continues_a_nested_bullet_at_the_same_indentation() {
     let mut harness = Harness::new(120, 40);
-    harness.type_text("+");
+    harness.new_note();
     harness.type_text("- outer tok");
     harness.key(KeyCode::Enter);
     harness.key(KeyCode::Tab);
@@ -61,7 +61,7 @@ fn enter_continues_a_nested_bullet_at_the_same_indentation() {
 #[test]
 fn wrapped_rows_of_a_bullet_start_under_its_text_not_under_the_marker() {
     let mut harness = Harness::new(100, 60);
-    harness.type_text("+");
+    harness.new_note();
     let lines = [
         format!("- first-x {LONG}"),
         format!("  - nested-x {LONG}"),

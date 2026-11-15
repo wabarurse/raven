@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use raven_core::Note;
@@ -19,11 +19,11 @@ use raven_core::knowledge::{NoteIndex, SearchHit};
 use crate::commands;
 use crate::event::{Command, Event, StoreEvent, StoreRequest};
 use crate::index_worker::{Asked, IndexEvent, IndexRequest};
-use crate::keymap::{self, Context, Target};
-use crate::screens::explorer::{self, Sort};
+use crate::keymap::{self, Context, Mode as KeyMode, Resolved, Target};
+use crate::screens::list;
 use crate::screens::note::Open;
-use crate::screens::{self, EXPLORER, NOTE, STATUS_BAR, ScreenId};
-use crate::shell;
+use crate::screens::{self, COMMAND_ROW, LIST, NOTE, PAGE_HEADER, STATUS_ROW, ScreenId};
+use crate::shell::{self, Page};
 use crate::sync::{self, Setup, SyncState};
 use crate::theme::Theme;
 use crate::{attach, export, refine};
@@ -43,13 +43,12 @@ pub struct App {
     pub notes: Arc<Vec<Note>>,
     /// The first snapshot has arrived (so an empty list really is empty).
     pub loaded: bool,
-    pub sort: Sort,
-    pub explorer: explorer::State,
+    /// The list page (v2 §1.2).
+    pub list: list::State,
+    /// The editor page's note; `None` while the editor is not on the page stack.
     pub note: Option<Open>,
     /// The view mode of every note that is not in live preview (W6, `twozero.notes.modes`).
     pub modes: HashMap<String, Mode>,
-    /// The formatting toolbar is shown (W8). Off at launch, as on the desktop.
-    pub toolbar: bool,
     /// The knowledge index of the note list (links, backlinks, headings, embeds), made on the
     /// index thread. It follows `notes` one event behind: `index.snapshot()` is the list it
     /// was made from. Empty until the first answer.
@@ -77,18 +76,13 @@ pub struct App {
     /// The editor of a note that left the store with unsaved text in it, until the copy that
     /// keeps the text exists and it opens again on that.
     orphan: Option<Open>,
-    /// The same for the pane without the keyboard, and whether it was the split pane.
-    orphan_other: Option<(Open, bool)>,
     /// Sync as the UI sees it: the pill's status, the timers, the server and token in use.
     pub sync: SyncState,
     /// The note's title while it is being edited (E13).
     pub title: screens::title::State,
-    /// A screen that covers the whole terminal while it is open (the attachment viewer); the panes
-    /// underneath are neither drawn nor given the pointer.
-    pub full_screen: Option<ScreenId>,
     /// Sync starts once the store has answered: the launch configuration waits here until then.
     pending_sync: Option<Setup>,
-    /// The workspace shell (phase 5): tabs, the split pane, popups, toasts, pane sizes.
+    /// The page shell (v2 V3): the page stack, the popup, the command row, messages.
     pub shell: shell::State,
     /// ✦ refine (phase 10): the queue of refines and whether the OpenAI key is set up.
     pub refine: refine::State,
@@ -104,74 +98,51 @@ pub struct App {
     pub links: crate::links::State,
 }
 
-/// Where each screen goes for a terminal size.
+/// Where each screen goes for a terminal size (v2 §1): the page on top, the two rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    pub explorer: Option<Rect>,
+    /// The whole page, above the status row.
+    pub page: Rect,
+    /// The editor page's header (`‹ notes`, the title), when the editor is on top.
+    pub header: Option<Rect>,
+    /// Where the page's screen draws: the page, under the header if there is one.
     pub note: Rect,
-    pub status_bar: Rect,
-    /// Rows of the explorer's footer (the sync pill wraps when the pane is narrow).
-    pub explorer_footer: u16,
-    /// The ribbon (S2), when the terminal is wide enough for it.
-    pub ribbon: Option<Rect>,
-    /// The tab strip (W1), above the panes.
-    pub tabs: Option<Rect>,
-    /// The pane that does not have the keyboard, while the split is open (W5). `note` is
-    /// always the pane that has it.
-    pub other: Option<Rect>,
-    /// The split pane's header row.
-    pub split_bar: Option<Rect>,
-    /// The border between the two panes.
-    pub divider: Option<Rect>,
-    /// What fills `note`: the note screen, or the stand-in for a tab that is not a note.
+    /// The screen of the page on top.
     pub content: ScreenId,
-    /// What fills `other`: the pane without the keyboard, or the graph when it is the main
-    /// pane's tab and the keyboard is in the split pane.
-    pub other_content: ScreenId,
+    /// The status row, with the rule above it when there is room.
+    pub status_row: Option<Rect>,
+    pub command_row: Option<Rect>,
 }
 
 impl Layout {
     pub fn regions(&self) -> impl Iterator<Item = (ScreenId, Rect)> {
         [
-            self.explorer.map(|area| (EXPLORER, area)),
+            self.header.map(|area| (PAGE_HEADER, area)),
             Some((self.content, self.note)),
-            Some((STATUS_BAR, self.status_bar)),
-            self.ribbon.map(|area| (screens::RIBBON, area)),
-            self.tabs.map(|area| (screens::TABS, area)),
-            self.other.map(|area| (self.other_content, area)),
-            self.split_bar.map(|area| (screens::SPLIT_BAR, area)),
-            self.divider.map(|area| (screens::DIVIDER, area)),
+            self.status_row.map(|area| (STATUS_ROW, area)),
+            self.command_row.map(|area| (COMMAND_ROW, area)),
         ]
         .into_iter()
         .flatten()
     }
-
-    /// How many notes the list shows at once.
-    pub fn explorer_rows(&self) -> usize {
-        self.explorer.map_or(0, |area| {
-            usize::from(area.height.saturating_sub(explorer::HEADER_ROWS + self.explorer_footer))
-        })
-    }
 }
 
 impl App {
-    pub fn new(theme: Theme, sort: Sort, size: (u16, u16)) -> Self {
+    pub fn new(theme: Theme, size: (u16, u16)) -> Self {
         Self {
             theme,
             size,
             now: 0,
             notes: Arc::new(Vec::new()),
             loaded: false,
-            sort,
-            explorer: explorer::State::default(),
+            list: list::State::default(),
             note: None,
             modes: HashMap::new(),
-            toolbar: false,
             index: Arc::default(),
             index_generation: 0,
             search: Asked::default(),
             quick_switch: Asked::default(),
-            focus: EXPLORER,
+            focus: LIST,
             notice: None,
             fatal: None,
             quitting: false,
@@ -181,10 +152,8 @@ impl App {
             pointer_owner: None,
             select_when_listed: None,
             orphan: None,
-            orphan_other: None,
             sync: SyncState::default(),
             title: screens::title::State::default(),
-            full_screen: None,
             pending_sync: None,
             shell: shell::State::default(),
             refine: refine::State::default(),
@@ -222,15 +191,21 @@ impl App {
     pub fn view(&mut self, frame: &mut Frame) {
         let area = frame.area();
         self.size = (area.width, area.height);
-        if let Some(id) = self.full_screen {
-            (screens::find(id).render)(self, frame, area);
+        if shell::viewer_open(self) {
+            // The attachment viewer draws the whole terminal until V6 gives it the shared rows.
+            (screens::find(screens::ATTACH_VIEWER).render)(self, frame, area);
+            attach::dialog::render(self, frame, area);
+            // `:` typed there is drawn on its last row.
+            if self.shell.row.input.is_some() && area.height > 0 {
+                let row = Rect { y: area.bottom() - 1, height: 1, ..area };
+                (screens::find(COMMAND_ROW).render)(self, frame, row);
+            }
         } else {
             let layout = self.layout();
-            self.explorer.reveal(layout.explorer_rows(), self.list_len());
             for (id, area) in layout.regions() {
                 (screens::find(id).render)(self, frame, area);
             }
-            shell::overlay::render(self, frame, area);
+            shell::overlay::render(self, frame, layout.page);
             attach::dialog::render(self, frame, area);
         }
         // A 256-colour terminal gets no RGB, whatever drew it (S11).
@@ -238,12 +213,41 @@ impl App {
         self.needs_draw = false;
     }
 
-    /// The terminal's title (S10): the active tab's name, then the app's.
+    /// The terminal's title (S10): the page's subject, then the app's.
     pub fn window_title(&self) -> String {
-        match self.shell.workspace.active.as_deref() {
-            Some(id) => format!("{} — raven", shell::tab_title(self, id)),
+        let subject = match shell::top(self) {
+            Page::List => None,
+            Page::Editor => self
+                .note
+                .as_ref()
+                .map(|open| if open.title.is_empty() { "untitled".to_owned() } else { open.title.clone() }),
+            Page::Graph => Some("graph".to_owned()),
+            Page::Hnote(id) => Some(crate::hnotes::title(self, id)),
+            Page::Viewer => self.attach.viewer.as_ref().map(|viewer| viewer.name.clone()),
+        };
+        match subject {
+            Some(subject) => format!("{subject} — raven"),
             None => "raven".to_owned(),
         }
+    }
+
+    /// The vim mode the keyboard is in: normal everywhere but the (modeless, until V5) editor.
+    pub fn mode(&self) -> KeyMode {
+        if *shell::top(self) == Page::Editor && self.focus != LIST {
+            KeyMode::Insert
+        } else {
+            KeyMode::Normal
+        }
+    }
+
+    /// The count typed before a list key (`5j`), taken once.
+    pub fn take_count(&mut self) -> Option<usize> {
+        self.shell.pending.count.take()
+    }
+
+    /// Selects the note `id` in the list once a snapshot holding it arrives.
+    pub(crate) fn select_when_listed(&mut self, id: &str) {
+        self.select_when_listed = Some(id.to_owned());
     }
 
     /// Whether anything changed since the last frame. Nothing is drawn while this is false.
@@ -281,14 +285,14 @@ impl App {
 
     // --- the note list -----------------------------------------------------------------------
 
-    /// The rows of the list: notes, and the headings of their date groups.
+    /// The rows of the list page.
     pub fn list_len(&self) -> usize {
-        self.explorer.rows.len()
+        self.list.rows.len()
     }
 
-    /// The note on row `index` of the list; `None` on a heading.
+    /// The note on row `index` of the list (notes or trash).
     pub fn listed(&self, index: usize) -> Option<&Note> {
-        explorer::note_at(self, index)
+        list::note_at(self, index)
     }
 
     /// Takes the store's new list and asks the index thread for its index.
@@ -296,14 +300,16 @@ impl App {
         self.index_generation += 1;
         let request = IndexRequest::Notes { generation: self.index_generation, notes: notes.clone() };
         let created = self.select_when_listed.take();
-        let kept = (self.explorer.section != explorer::Section::Trash)
-            .then(|| self.listed(self.explorer.selected).map(|note| note.id.clone()))
-            .flatten();
+        let kept = list::selected_id(self);
         self.notes = notes;
         self.loaded = true;
         // The list follows the selection to its new row; a snapshot that moves nothing
         // leaves a list the wheel has scrolled where it is.
-        explorer::rebuild(self, created.as_deref().or(kept.as_deref()), created.is_some());
+        let to_notes = created.is_some() && self.list.mode == list::ListMode::Trash;
+        if to_notes {
+            list::set_mode(self, list::ListMode::Notes);
+        }
+        list::rebuild(self, created.as_deref().or(kept.as_deref()), created.is_some());
         // The open note follows its stored title; it closes if it is gone from the store.
         let mut replaced = false;
         let mut commands = Vec::new();
@@ -335,27 +341,8 @@ impl App {
                         commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
                         self.orphan = closed;
                     }
-                    if self.focus == NOTE
-                        || self.focus == screens::FIND
-                        || self.focus == screens::title::TITLE
-                    {
-                        self.focus = EXPLORER;
-                    }
+                    // The editor page goes with its note (`shell::after_update`).
                 }
-            }
-        }
-        // The pane without the keyboard (P11): it has no autosave timer — leaving it saved it —
-        // but that save can still be on its way when the deletion lands. Its text is kept the
-        // same way; the copy comes back into the pane it was typed in.
-        let gone = |open: &Open| !self.notes.iter().any(|note| note.id == open.id);
-        if let Some(other) = self.shell.other.as_ref().filter(|open| gone(open)) {
-            let unsaved = other.dirty_at.is_some() || other.in_flight.is_some() || other.is_unsaved();
-            let text = other.editor.text();
-            if unsaved && !text.is_empty() {
-                let title = other.title.clone();
-                commands.push(Command::Store(StoreRequest::KeepCopy { title, content: text.into() }));
-                let was_split = !self.shell.in_split;
-                self.orphan_other = self.shell.other.take().map(|open| (open, was_split));
             }
         }
         if replaced {
@@ -388,8 +375,9 @@ impl App {
             IndexEvent::Indexed { generation, index, .. } => {
                 if generation == self.index_generation {
                     self.index = index;
-                    // An open note reads it: its links (K1) and its backlink count (K9).
-                    shown = self.note.is_some();
+                    // An open note reads it: its links (K1) and its backlink count (K9); so does
+                    // the list (each row's tags).
+                    shown = self.note.is_some() || *shell::top(self) == Page::List;
                 }
             }
             IndexEvent::Found { generation, index, hits } => {
@@ -399,9 +387,9 @@ impl App {
                 self.quick_switch.accept(generation, index, positions);
             }
         }
-        // A frame is owed only when something on screen reads the answer: the quick switcher
-        // does, and so does an open note (K9, the backlink count).
-        let answered = shell::palette::index_answered(self);
+        // A frame is owed only when something on screen reads the answer: the list's `/`
+        // search does, and so do the list's tags and an open note (K9, the backlink count).
+        let answered = list::search_answered(self);
         if !answered && !shown {
             self.nothing_changed();
         }
@@ -413,24 +401,21 @@ impl App {
     pub fn set_focus(&mut self, screen: ScreenId) {
         let reachable = match screen {
             NOTE => self.note.is_some(),
-            EXPLORER => self.layout().explorer.is_some(),
+            LIST => *shell::top(self) == Page::List,
             _ => screens::find(screen).context.is_some(),
         };
         if reachable {
-            // Going to a pane leaves the screen that covers it.
-            if self.full_screen.is_some_and(|open| open != screen) {
-                self.full_screen = None;
-            }
             self.focus = screen;
         }
     }
 
-    /// Opens a note in the main pane, as a tab (W1), saving the one it replaces.
+    /// Opens a note in the editor page (pushed over the list or the graph), saving the one it
+    /// replaces.
     pub fn open_note(&mut self, id: &str) -> Vec<Command> {
         shell::open(self, id)
     }
 
-    /// Puts a note the store has just made in the main pane. The caller has saved the one it
+    /// Puts a note the store has just made in the editor page. The caller has saved the one it
     /// replaces.
     pub(crate) fn show(&mut self, mut open: Open) {
         shell::before_show(self);
@@ -525,9 +510,6 @@ impl App {
             },
             Event::Resize(width, height) => {
                 self.size = (width, height);
-                if self.layout().explorer.is_none() && self.focus == EXPLORER {
-                    self.set_focus(NOTE);
-                }
                 self.sync_viewport();
                 Vec::new()
             }
@@ -584,6 +566,14 @@ impl App {
             self.nothing_changed();
             return Vec::new();
         }
+        // A `y/n` question takes the next key: `y` is yes, anything else no.
+        if let Some(confirm) = self.shell.confirm.take() {
+            let yes = matches!(key.code, KeyCode::Char('y' | 'Y'))
+                && !key.modifiers.contains(KeyModifiers::CONTROL);
+            return if yes { list::confirmed(self, confirm) } else { Vec::new() };
+        }
+        // A key typed after a message clears it, as vim's command line does.
+        self.shell.toasts.clear();
         let focused = screens::find(self.focus);
         // An open completion list takes its keys before the editor does (K2); then the refine
         // bar's keys, while the note with the keyboard has one.
@@ -594,14 +584,46 @@ impl App {
         }
         contexts.extend(refine::key_context(self));
         contexts.extend([own, Context::Global]);
-        if let Some(binding) = keymap::resolve(&contexts, key) {
-            return match &binding.target {
-                Target::Command(id) => self.run_command(id),
-                Target::Edit(action) => self.edit(action.clone()),
-            };
+        let mode = self.mode();
+        // Normal mode reads a count first (`5j`, `12G`); `0` only once one has begun.
+        let chord = keymap::Chord::from_event(key);
+        if own == Context::List
+            && self.shell.pending.key.is_none()
+            && !chord.ctrl
+            && !chord.alt
+            && let KeyCode::Char(digit @ '0'..='9') = chord.code
+            && (digit != '0' || self.shell.pending.count.is_some())
+        {
+            let count = self.shell.pending.count.unwrap_or(0);
+            let next = count.saturating_mul(10).saturating_add(digit as usize - '0' as usize);
+            self.shell.pending.count = Some(next.min(99_999));
+            return Vec::new();
+        }
+        let pending = self.shell.pending.key.take();
+        match keymap::resolve_in(&contexts, mode, pending, key) {
+            Resolved::Row(binding) => {
+                let commands = match &binding.target {
+                    Target::Command(id) => self.run_command(id),
+                    Target::Edit(action) => self.edit(action.clone()),
+                };
+                self.shell.pending.count = None;
+                return commands;
+            }
+            Resolved::Pending(first) => {
+                self.shell.pending.key = Some(first);
+                return Vec::new();
+            }
+            Resolved::None if pending.is_some() || own == Context::List => {
+                // A broken sequence, or a key the list has no use for: forget the count.
+                if pending.is_none() && self.shell.pending.count.is_none() {
+                    self.nothing_changed();
+                }
+                self.shell.pending = shell::Pending::default();
+                return Vec::new();
+            }
+            Resolved::None => {}
         }
         // Not a chord: a printable key is text for the focused screen.
-        let chord = keymap::Chord::from_event(key);
         match chord.code {
             KeyCode::Char(c) if !chord.ctrl && !chord.alt => {
                 let mut utf8 = [0u8; 4];
@@ -615,13 +637,13 @@ impl App {
     }
 
     fn on_mouse(&mut self, mouse: MouseEvent) -> Vec<Command> {
-        if let Some(id) = self.full_screen {
+        if shell::viewer_open(self) {
             if mouse.kind == MouseEventKind::Moved {
                 self.nothing_changed();
                 return Vec::new();
             }
             let area = Rect::new(0, 0, self.size.0, self.size.1);
-            return (screens::find(id).mouse)(self, mouse, area);
+            return (screens::find(screens::ATTACH_VIEWER).mouse)(self, mouse, area);
         }
         // A dialog of attachments is modal.
         if mouse.kind != MouseEventKind::Moved
@@ -629,7 +651,7 @@ impl App {
         {
             return commands;
         }
-        // A popup takes every press while it is open, and the pane borders drag.
+        // A popup takes every press while it is open.
         if mouse.kind != MouseEventKind::Moved
             && let Some(commands) = shell::overlay::mouse(self, mouse)
         {
@@ -665,7 +687,11 @@ impl App {
     }
 
     fn on_store(&mut self, event: StoreEvent) -> Vec<Command> {
-        shell::store_event(self, &event);
+        if let Some(open) = shell::store_event(self, &event) {
+            self.shell.quiet_copies += 1;
+            let content = open.editor.text().into();
+            return vec![Command::Store(StoreRequest::KeepCopy { title: open.title, content })];
+        }
         match event {
             StoreEvent::Trashed(notes) => shell::set_trash(self, notes),
             StoreEvent::Notes(notes) => {
@@ -681,38 +707,15 @@ impl App {
                 self.show(Open::new(&note));
                 self.sync.local_write(self.now);
             }
-            StoreEvent::Kept(note)
-                if self
-                    .orphan_other
-                    .as_ref()
-                    .is_some_and(|(open, split)| *split && open.editor.text() == note.content) =>
-            {
-                // Typed in the split pane: the copy opens there, as the editor was (caret, mode,
-                // undo); the main pane and the keyboard stay where they are.
-                let Some((mut open, _)) = self.orphan_other.take() else { return Vec::new() };
-                open.id.clone_from(&note.id);
-                open.title.clone_from(&note.title);
-                open.saved_revision = open.editor.revision();
-                open.dirty_at = None;
-                open.in_flight = None;
-                // Set straight in: the store's list with the copy comes after this answer, and
-                // the split is kept by the shell once the copy is listed.
-                open.editor.set_index(self.index.clone(), &note.id);
-                self.shell.split = Some(note.id.clone());
-                self.shell.other = Some(open);
-                self.sync_viewport();
+            // The copy of a note left before its save landed: listed, not opened.
+            StoreEvent::Kept(note) if self.shell.quiet_copies > 0 => {
+                self.shell.quiet_copies -= 1;
+                self.select_when_listed = Some(note.id.clone());
                 shell::toast::info(self, DELETED_ELSEWHERE);
                 self.sync.local_write(self.now);
-                return Vec::new();
             }
             StoreEvent::Kept(note) => {
                 let commands = self.flush_draft();
-                // The main pane's note, when the keyboard was in the split pane.
-                if self.orphan.is_none()
-                    && let Some((open, false)) = self.orphan_other.take()
-                {
-                    self.orphan = Some(open);
-                }
                 // The editor that held the text opens again as it was (caret, mode, undo), now
                 // on the copy, so typing carries on where it stopped.
                 let held = self.orphan.take().filter(|open| open.editor.text() == note.content);
@@ -754,12 +757,13 @@ impl App {
             StoreEvent::SaveFailed { id, seq, error } => {
                 if let Some(open) = &mut self.note
                     && open.id == id
-                    && open.in_flight.is_some_and(|(sent, _)| sent == seq)
                 {
-                    // The text stays pending: the next change, or quitting, sends it again.
-                    open.in_flight = None;
+                    if open.in_flight.is_some_and(|(sent, _)| sent == seq) {
+                        // The text stays pending: the next change, or quitting, sends it again.
+                        open.in_flight = None;
+                    }
+                    self.notice = Some(format!("could not save: {error}"));
                 }
-                self.notice = Some(format!("could not save: {error}"));
             }
             // A toast, or the explorer's error view when the list never arrived: `shell::store_event`.
             StoreEvent::Failed(_) => {}

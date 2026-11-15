@@ -1,5 +1,6 @@
-//! The key overlay (S13): the desktop shows a shortcut in a tooltip; a terminal has no hover,
-//! so `?` / F1 list every key. The list is read from the key map, so it cannot go stale.
+//! The page's keys (`?`, `:help`; v2 §1): the keys of the page on top and of the rows every
+//! page shares, read from the key map so they cannot go stale; on the list, the `:` commands
+//! too (from `commands::ex`).
 
 use crossterm::event::KeyCode;
 use ratatui::Frame;
@@ -13,9 +14,19 @@ use super::Popup;
 use crate::app::App;
 use crate::commands;
 use crate::keymap::{self, Chord, Context, Legacy, Target};
-use crate::screens::fit;
+use crate::screens::{self, ScreenId, fit};
 
-const HINTS: &str = "↑↓ to scroll   esc to close";
+const HINTS: &str = "j/k or ↑↓ to scroll   esc, q or ? to close";
+
+fn page_name(page: ScreenId) -> &'static str {
+    match page {
+        screens::LIST => "list",
+        screens::NOTE => "editor",
+        screens::GRAPH | screens::GRAPH_PANE => "graph",
+        screens::HNOTE => "hnote",
+        _ => "viewer",
+    }
+}
 const WIDTH: u16 = 76;
 /// The column the descriptions start in.
 const KEYS_WIDTH: usize = 30;
@@ -34,6 +45,8 @@ pub fn chord_label(chord: Chord) -> String {
     }
     match chord.code {
         KeyCode::Char(' ') => out.push_str("space"),
+        // What Apple Terminal sends for ⌥Space with "Use Option as Meta key" off.
+        KeyCode::Char('\u{a0}') => out.push_str("u+00a0 (⌥space, meta off)"),
         KeyCode::Char(c) => out.push(c),
         KeyCode::Left => out.push('←'),
         KeyCode::Right => out.push('→'),
@@ -78,24 +91,32 @@ fn describe(action: &Action) -> Option<String> {
     })
 }
 
-const SECTIONS: [(Context, &str); 16] = [
-    (Context::Global, "everywhere"),
-    (Context::Explorer, "note list"),
-    (Context::Editor, "editor"),
-    (Context::Title, "note title"),
-    (Context::Completion, "link completion"),
-    (Context::Find, "find in note"),
-    (Context::Popup, "popups and menus"),
-    (Context::Refine, "refine bar"),
-    (Context::Prompt, "export path"),
-    (Context::Viewer, "attachment viewer"),
-    (Context::Catalog, "attachments list"),
-    (Context::Dialog, "attachment dialogs"),
-    (Context::Graph, "graph"),
-    (Context::GraphPane, "graph settings"),
-    (Context::Hnote, "handwritten note"),
-    (Context::HnoteSearch, "handwritten search"),
-];
+/// The sections a page lists, its own first.
+fn sections(page: ScreenId) -> Vec<(Context, &'static str)> {
+    let mut out = match page {
+        screens::LIST => vec![(Context::List, "list (normal mode)")],
+        screens::NOTE => vec![
+            (Context::Editor, "editor (modeless until the vim editor lands)"),
+            (Context::Title, "note title"),
+            (Context::Completion, "link completion"),
+            (Context::Find, "find in note"),
+            (Context::Refine, "refine bar"),
+            (Context::Prompt, "export path"),
+            (Context::Dialog, "attachment dialogs"),
+        ],
+        screens::GRAPH | screens::GRAPH_PANE => {
+            vec![(Context::Graph, "graph"), (Context::GraphPane, "graph settings")]
+        }
+        screens::HNOTE => vec![(Context::Hnote, "hnote pages")],
+        _ => vec![(Context::Viewer, "attachment viewer")],
+    };
+    out.extend([
+        (Context::Global, "every page"),
+        (Context::Popup, "search popup"),
+        (Context::CommandRow, "command row"),
+    ]);
+    out
+}
 
 /// One line of the overlay: a section heading, or keys and what they do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,10 +126,10 @@ pub enum Line {
     Blank,
 }
 
-/// Every key the app answers to, by where it applies. Rows that do the same thing share a line.
-pub fn lines() -> Vec<Line> {
+/// The keys of `page`, by where they apply. Rows that do the same thing share a line.
+pub fn lines(page: ScreenId) -> Vec<Line> {
     let mut out = Vec::new();
-    for (context, title) in SECTIONS {
+    for (context, title) in sections(page) {
         let mut rows: Vec<(String, String)> = Vec::new();
         for row in keymap::bindings().filter(|row| row.context == context) {
             let does = match &row.target {
@@ -116,7 +137,10 @@ pub fn lines() -> Vec<Line> {
                 Target::Edit(action) => describe(action),
             };
             let Some(does) = does else { continue };
-            let mut keys = chord_label(row.chord);
+            let mut keys = match row.after {
+                Some(first) => format!("{}{}", chord_label(first), chord_label(row.chord)),
+                None => chord_label(row.chord),
+            };
             match row.legacy {
                 Legacy::Chord(chord) => keys = format!("{keys} ({})", chord_label(chord)),
                 Legacy::Unreachable => keys.push(KITTY_ONLY),
@@ -138,6 +162,15 @@ pub fn lines() -> Vec<Line> {
         }
         out.push(Line::Heading(title));
         out.extend(rows.into_iter().map(|(keys, does)| Line::Keys { keys, does }));
+        if context == Context::List {
+            out.push(Line::Blank);
+            out.push(Line::Heading("commands (:)"));
+            out.extend(
+                crate::commands::ex::all()
+                    .map(|spec| Line::Keys { keys: format!(":{}", spec.name), does: spec.title.to_owned() }),
+            );
+            out.push(Line::Keys { keys: ":{n}".to_owned(), does: "row n".to_owned() });
+        }
         if context == Context::Editor {
             out.push(Line::Blank);
             out.push(Line::Heading("terminal keys"));
@@ -176,14 +209,18 @@ pub fn area(screen: Rect) -> Rect {
 /// Scrolls the overlay, stopping at its last line.
 pub fn scroll(app: &mut App, by: isize) {
     let rows = usize::from(area(Rect::new(0, 0, app.size.0, app.size.1)).height.saturating_sub(3));
-    let last = lines().len().saturating_sub(rows);
-    if let Some(Popup::Help { scroll }) = &mut app.shell.popup {
+    let page = match &app.shell.popup {
+        Some(Popup::Help { page, .. }) => *page,
+        _ => return,
+    };
+    let last = lines(page).len().saturating_sub(rows);
+    if let Some(Popup::Help { scroll, .. }) = &mut app.shell.popup {
         *scroll = (*scroll as isize + by).clamp(0, last as isize) as usize;
     }
 }
 
 pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
-    let Some(Popup::Help { scroll }) = &app.shell.popup else { return };
+    let Some(Popup::Help { scroll, page }) = &app.shell.popup else { return };
     let theme = &app.theme;
     let area = area(screen);
     if area.width < 16 || area.height < 4 {
@@ -195,7 +232,7 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     let block = Block::new()
         .borders(Borders::ALL)
         .border_style(base.fg(theme.muted))
-        .title(" keys ")
+        .title(format!(" keys · {} ", page_name(*page)))
         .title_style(muted)
         .style(base);
     frame.render_widget(block, area);
@@ -203,7 +240,7 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     let rows = usize::from(area.height - 3);
     let buffer = frame.buffer_mut();
     let keys_width = KEYS_WIDTH.min(width / 2);
-    for (row, line) in lines().iter().skip(*scroll).take(rows).enumerate() {
+    for (row, line) in lines(*page).iter().skip(*scroll).take(rows).enumerate() {
         let y = area.y + 1 + row as u16;
         match line {
             Line::Blank => {}

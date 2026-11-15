@@ -32,7 +32,7 @@ fn unlinked_groups_settle_beside_the_rest_of_the_graph_instead_of_off_canvas() {
     saved.save().expect("settings.json is written");
     let mut harness = harness.relaunch();
 
-    harness.alt('3');
+    harness.show_graph();
     // The settings pane starts closed, so the whole canvas is visible.
     assert!(!harness.app.graph.pane.open);
     assert!(!harness.app.graph.settling, "the layout has settled");

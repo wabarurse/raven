@@ -8,14 +8,13 @@ mod support;
 
 mod attachments;
 mod blocks;
-mod explorer;
 mod graph;
 mod hnotes;
+mod list;
 mod note;
 mod palette256;
 mod preview;
 mod refine;
-mod shell;
 mod status_bar;
 mod sync_pill;
 

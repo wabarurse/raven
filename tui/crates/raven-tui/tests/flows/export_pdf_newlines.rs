@@ -36,7 +36,7 @@ fn script(harness: &Harness, name: &str, body: &str) -> PathBuf {
 /// A new note holding the two typed lines, saved.
 fn two_lines() -> Harness {
     let mut harness = Harness::new(120, 40);
-    harness.ctrl('n');
+    harness.new_note();
     harness.type_text(&format!("{LINE1}\n{LINE2}"));
     // The note autosaves (debounced) as two lines.
     harness.advance(800);
@@ -44,11 +44,9 @@ fn two_lines() -> Harness {
     harness
 }
 
-/// Note options → "export pdf…".
+/// `:export` (the note menu's "export pdf…" before v2).
 fn choose_export(harness: &mut Harness) {
-    harness.alt('m');
-    assert!(harness.menu().iter().any(|item| item == "export pdf…"), "{:?}", harness.menu());
-    harness.choose("export pdf…");
+    harness.ex("export");
     assert_eq!(harness.app.focus, EXPORT_PROMPT);
 }
 

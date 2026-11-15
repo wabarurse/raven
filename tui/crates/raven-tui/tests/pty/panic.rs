@@ -1,6 +1,7 @@
 use raven_testkit::TempData;
 use raven_testkit::pty::Modes;
 
+use crate::Keys as _;
 use crate::{keys, relaunch_and_read, start_and_write};
 
 #[test]
@@ -33,6 +34,6 @@ fn f12_is_an_ordinary_key_without_the_switch() {
     session.send(keys::F12);
     session.send("!");
     session.wait_for_text("still here!");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

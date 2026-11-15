@@ -1,0 +1,240 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                                                                                       12 notes
+──────────────────────┌ keys · list ─────────────────────────────────────────────────────────────┐──────────────────────
+  meeting notes 2026-1│ list (normal mode)                                                       │                02:02
+▌ budget              │ j, ↓                            next row                                 │                01:40
+  raven tui v2 ideas  │ k, ↑                            previous row                             │            yesterday
+  reading list        │ gg, home                        first row (a count: that row)            │            yesterday
+  sam 1:1             │ G, end                          last row (a count: that row)             │                  mon
+  trip to lisbon      │ ctrl-d                          half a page down                         │                  sun
+  physics: waves recap│ ctrl-u                          half a page up                           │                  sat
+  recipes             │ ctrl-f, pgdn                    a page down                              │                nov 2
+  books 2026          │ ctrl-b, pgup                    a page up                                │               oct 30
+  garden plan         │ zz                              selected row to the middle               │               oct 21
+  quotes              │ zt                              selected row to the top                  │               oct 12
+  new note (3)        │ zb                              selected row to the bottom               │                oct 3
+                      │ enter, l, →                     open (trash: restore)                    │
+                      │ tab                             notes ↔ hnotes                           │
+                      │ /                               search this list (/)                     │
+                      │ n                               next match                               │
+                      │ N                               previous match                           │
+                      │ A                               new note                                 │
+                      │ dd                              move to trash (trash: delete forever)    │
+                      │ u                               restore the last note trashed            │
+                      │ yy                              copy [[title]]                           │
+                      │ M                               the graph                                │
+                      │ :                               command row (:)                          │
+                      │ q, ZZ                           quit (trash: back to notes)              │
+                      │ esc                             clear the search                         │
+                      │ ?                               keys of this page                        │
+                      │                                                                          │
+                      │ commands (:)                                                             │
+                      │ :quit                           back a page; on the list, quit           │
+                      │ :qall                           quit raven                               │
+                      │ :wq                             save and go back (on the list, quit)     │
+                      │ :xit                            save and go back (on the list, quit)     │
+                      │ j/k or ↑↓ to scroll   esc, q or ? to close                               │
+                      └──────────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ HELP                                                                                              ↑↓ scroll  Esc close
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on #1e1e1e bold
+  0    9..16   #a88bfa on #1e1e1e bold
+  0   18..24   #999999 on #1e1e1e
+  0  111..119  #999999 on #1e1e1e
+  1    0..22   #303030 on #1e1e1e
+  1   22..98   #999999 on #262626
+  1   98..120  #303030 on #1e1e1e
+  2   22..23   #999999 on #262626
+  2   23..24   #dadada on #262626
+  2   24..42   #999999 on #262626 bold
+  2   42..97   #dadada on #262626
+  2   97..98   #999999 on #262626
+  2  114..119  #999999 on #1e1e1e
+  3    0..1    #a88bfa on #333333
+  3    1..2    #dadada on #333333
+  3    2..8    #dadada on #333333 bold
+  3    8..22   #dadada on #333333
+  3   22..23   #999999 on #262626
+  3   23..24   #dadada on #262626
+  3   24..28   #a88bfa on #262626
+  3   28..97   #dadada on #262626
+  3   97..98   #999999 on #262626
+  3   98..114  #dadada on #333333
+  3  114..119  #999999 on #333333
+  3  119..120  #dadada on #333333
+  4   22..23   #999999 on #262626
+  4   23..24   #dadada on #262626
+  4   24..28   #a88bfa on #262626
+  4   28..97   #dadada on #262626
+  4   97..98   #999999 on #262626
+  4  110..119  #999999 on #1e1e1e
+  5   22..23   #999999 on #262626
+  5   23..24   #dadada on #262626
+  5   24..32   #a88bfa on #262626
+  5   32..97   #dadada on #262626
+  5   97..98   #999999 on #262626
+  5  110..119  #999999 on #1e1e1e
+  6   22..23   #999999 on #262626
+  6   23..24   #dadada on #262626
+  6   24..30   #a88bfa on #262626
+  6   30..97   #dadada on #262626
+  6   97..98   #999999 on #262626
+  6  116..119  #999999 on #1e1e1e
+  7   22..23   #999999 on #262626
+  7   23..24   #dadada on #262626
+  7   24..30   #a88bfa on #262626
+  7   30..97   #dadada on #262626
+  7   97..98   #999999 on #262626
+  7  116..119  #999999 on #1e1e1e
+  8   22..23   #999999 on #262626
+  8   23..24   #dadada on #262626
+  8   24..30   #a88bfa on #262626
+  8   30..97   #dadada on #262626
+  8   97..98   #999999 on #262626
+  8  116..119  #999999 on #1e1e1e
+  9   22..23   #999999 on #262626
+  9   23..24   #dadada on #262626
+  9   24..36   #a88bfa on #262626
+  9   36..97   #dadada on #262626
+  9   97..98   #999999 on #262626
+  9  114..119  #999999 on #1e1e1e
+ 10   22..23   #999999 on #262626
+ 10   23..24   #dadada on #262626
+ 10   24..36   #a88bfa on #262626
+ 10   36..97   #dadada on #262626
+ 10   97..98   #999999 on #262626
+ 10  113..119  #999999 on #1e1e1e
+ 11   22..23   #999999 on #262626
+ 11   23..24   #dadada on #262626
+ 11   24..26   #a88bfa on #262626
+ 11   26..97   #dadada on #262626
+ 11   97..98   #999999 on #262626
+ 11  113..119  #999999 on #1e1e1e
+ 12   22..23   #999999 on #262626
+ 12   23..24   #dadada on #262626
+ 12   24..26   #a88bfa on #262626
+ 12   26..97   #dadada on #262626
+ 12   97..98   #999999 on #262626
+ 12  113..119  #999999 on #1e1e1e
+ 13   22..23   #999999 on #262626
+ 13   23..24   #dadada on #262626
+ 13   24..26   #a88bfa on #262626
+ 13   26..97   #dadada on #262626
+ 13   97..98   #999999 on #262626
+ 13  114..119  #999999 on #1e1e1e
+ 14   22..23   #999999 on #262626
+ 14   23..24   #dadada on #262626
+ 14   24..35   #a88bfa on #262626
+ 14   35..97   #dadada on #262626
+ 14   97..98   #999999 on #262626
+ 15   22..23   #999999 on #262626
+ 15   23..24   #dadada on #262626
+ 15   24..27   #a88bfa on #262626
+ 15   27..97   #dadada on #262626
+ 15   97..98   #999999 on #262626
+ 16   22..23   #999999 on #262626
+ 16   23..24   #dadada on #262626
+ 16   24..25   #a88bfa on #262626
+ 16   25..97   #dadada on #262626
+ 16   97..98   #999999 on #262626
+ 17   22..23   #999999 on #262626
+ 17   23..24   #dadada on #262626
+ 17   24..25   #a88bfa on #262626
+ 17   25..97   #dadada on #262626
+ 17   97..98   #999999 on #262626
+ 18   22..23   #999999 on #262626
+ 18   23..24   #dadada on #262626
+ 18   24..25   #a88bfa on #262626
+ 18   25..97   #dadada on #262626
+ 18   97..98   #999999 on #262626
+ 19   22..23   #999999 on #262626
+ 19   23..24   #dadada on #262626
+ 19   24..25   #a88bfa on #262626
+ 19   25..97   #dadada on #262626
+ 19   97..98   #999999 on #262626
+ 20   22..23   #999999 on #262626
+ 20   23..24   #dadada on #262626
+ 20   24..26   #a88bfa on #262626
+ 20   26..97   #dadada on #262626
+ 20   97..98   #999999 on #262626
+ 21   22..23   #999999 on #262626
+ 21   23..24   #dadada on #262626
+ 21   24..25   #a88bfa on #262626
+ 21   25..97   #dadada on #262626
+ 21   97..98   #999999 on #262626
+ 22   22..23   #999999 on #262626
+ 22   23..24   #dadada on #262626
+ 22   24..26   #a88bfa on #262626
+ 22   26..97   #dadada on #262626
+ 22   97..98   #999999 on #262626
+ 23   22..23   #999999 on #262626
+ 23   23..24   #dadada on #262626
+ 23   24..25   #a88bfa on #262626
+ 23   25..97   #dadada on #262626
+ 23   97..98   #999999 on #262626
+ 24   22..23   #999999 on #262626
+ 24   23..24   #dadada on #262626
+ 24   24..25   #a88bfa on #262626
+ 24   25..97   #dadada on #262626
+ 24   97..98   #999999 on #262626
+ 25   22..23   #999999 on #262626
+ 25   23..24   #dadada on #262626
+ 25   24..29   #a88bfa on #262626
+ 25   29..97   #dadada on #262626
+ 25   97..98   #999999 on #262626
+ 26   22..23   #999999 on #262626
+ 26   23..24   #dadada on #262626
+ 26   24..27   #a88bfa on #262626
+ 26   27..97   #dadada on #262626
+ 26   97..98   #999999 on #262626
+ 27   22..23   #999999 on #262626
+ 27   23..24   #dadada on #262626
+ 27   24..25   #a88bfa on #262626
+ 27   25..97   #dadada on #262626
+ 27   97..98   #999999 on #262626
+ 28   22..23   #999999 on #262626
+ 28   23..97   #dadada on #262626
+ 28   97..98   #999999 on #262626
+ 29   22..23   #999999 on #262626
+ 29   23..24   #dadada on #262626
+ 29   24..36   #999999 on #262626 bold
+ 29   36..97   #dadada on #262626
+ 29   97..98   #999999 on #262626
+ 30   22..23   #999999 on #262626
+ 30   23..24   #dadada on #262626
+ 30   24..29   #a88bfa on #262626
+ 30   29..97   #dadada on #262626
+ 30   97..98   #999999 on #262626
+ 31   22..23   #999999 on #262626
+ 31   23..24   #dadada on #262626
+ 31   24..29   #a88bfa on #262626
+ 31   29..97   #dadada on #262626
+ 31   97..98   #999999 on #262626
+ 32   22..23   #999999 on #262626
+ 32   23..24   #dadada on #262626
+ 32   24..27   #a88bfa on #262626
+ 32   27..97   #dadada on #262626
+ 32   97..98   #999999 on #262626
+ 33   22..23   #999999 on #262626
+ 33   23..24   #dadada on #262626
+ 33   24..28   #a88bfa on #262626
+ 33   28..97   #dadada on #262626
+ 33   97..98   #999999 on #262626
+ 34   22..23   #999999 on #262626
+ 34   23..24   #dadada on #262626
+ 34   24..66   #999999 on #262626
+ 34   66..97   #dadada on #262626
+ 34   97..98   #999999 on #262626
+ 35   22..98   #999999 on #262626
+ 37    0..120  #303030 on #1e1e1e
+ 38    0..1    #999999 on #1e1e1e
+ 38    1..5    #dadada on #1e1e1e bold
+ 38    5..120  #999999 on #1e1e1e

@@ -176,7 +176,7 @@ fn launch_to_first_frame_with_1_000_notes() {
             std::thread::sleep(Duration::from_micros(200));
         }
         seen.push(ms(spawned.elapsed()));
-        session.send("\x11");
+        crate::quit(&mut session);
         assert_eq!(session.wait_exit(), 0);
         let stats: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&stats_path).expect("the stats were written"))
@@ -225,7 +225,7 @@ fn frames_of_the_real_binary_typing_in_a_10_000_line_note() {
         session.send(if n % 20 == 19 { "\x1b[6~" } else { "x" });
         std::thread::sleep(Duration::from_millis(3));
     }
-    session.send("\x11");
+    crate::quit(&mut session);
     assert_eq!(session.wait_exit(), 0);
     let stats: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&stats_path).expect("the stats were written"))
@@ -402,4 +402,17 @@ fn a_full_frame_in_each_mode() {
         report(name, &timings);
         assert!(timings.average() <= 2.0 * HEADROOM, "{name}");
     }
+}
+
+/// Esc on its own (a lone ESC in one read is Esc, v2 §1.6): back a page.
+pub fn back(session: &mut raven_testkit::pty::Session) {
+    session.send("\x1b");
+    std::thread::sleep(std::time::Duration::from_millis(80));
+}
+
+/// Back to the list and `:qa` there: quits from any page (Ctrl-Q went with the desktop key map).
+pub fn quit(session: &mut raven_testkit::pty::Session) {
+    back(session);
+    back(session);
+    session.send(":qa\r");
 }

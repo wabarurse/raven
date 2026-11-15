@@ -1,7 +1,8 @@
-//! `desktop/e2e/hnotes.spec.ts` (H1–H3): the handwritten notes are a view-only mirror of the
-//! iPad — list, selection, page previews in position order, the empty states, ⌘J (Ctrl-J)
-//! hiding the list, "link…" opening the link picker, which POSTs `/api/links`; bookmarks and
-//! search on their own list; the preview refreshing while open and retrying a failed image.
+//! `desktop/e2e/hnotes.spec.ts` (H1, H2) on the v2 pages: the handwritten notes are a view-only
+//! mirror of the iPad — `Tab` on the list shows them newest first, Enter opens their pages
+//! (previews in position order), `q` / `Esc` come back, `/` filters them by title; the preview
+//! refreshes while open and retries a failed image. Nothing writes `/api/links` any more (the
+//! link picker, H3, went with the v2 redesign).
 //! Everything is served by the fake API on loopback; the previews are drawn by phase 8's
 //! picture path (half-blocks in this harness).
 
@@ -9,9 +10,9 @@ use crossterm::event::KeyCode;
 use raven_testkit::FakeApi;
 use raven_testkit::fake_api::{Call, Reply};
 use raven_tui::Event;
-use raven_tui::hnotes::{Row, Section};
-use raven_tui::screens::{EXPLORER, HNOTE, HNOTE_SEARCH};
-use raven_tui::shell::{Popup, View};
+use raven_tui::screens::list::ListMode;
+use raven_tui::screens::{ATTACH_VIEWER, HNOTE, LIST};
+use raven_tui::shell::{self, Page};
 use serde_json::{Value, json};
 
 use crate::support::{Env, Harness};
@@ -75,20 +76,40 @@ pub fn launch(api: &FakeApi, notes: &[(&str, &str)]) -> Harness {
     harness
 }
 
-/// The handwritten notes the list shows, top to bottom (headings left out).
+/// The handwritten notes the list shows, top to bottom.
 pub fn rows(harness: &Harness) -> Vec<String> {
-    let state = &harness.app.hnotes;
-    (0..state.rows.len())
-        .filter(|&row| matches!(state.rows[row], Row::Hnote(_)))
-        .filter_map(|row| state.at(row).map(|h| h.label().to_owned()))
+    (0..harness.app.list_len())
+        .filter_map(|row| raven_tui::screens::list::hnote_at(&harness.app, row).map(|h| h.label().to_owned()))
         .collect()
 }
 
-/// Clicks the row of the handwritten note labelled `label`.
-pub fn click_row(harness: &mut Harness, label: &str) {
-    let area = harness.app.layout().explorer.expect("the explorer is shown");
-    let (x, y) = harness.cell_in(area, label);
-    harness.click(x, y);
+/// `Tab` on the list: the hnotes.
+pub fn show_hnotes(harness: &mut Harness) {
+    harness.back_to_list();
+    if harness.app.list.mode != ListMode::Hnotes {
+        harness.key(KeyCode::Tab);
+    }
+    assert_eq!(harness.app.list.mode, ListMode::Hnotes);
+}
+
+/// Opens the hnote labelled `label` from the list with the keyboard.
+pub fn open_hnote(harness: &mut Harness, label: &str) {
+    show_hnotes(harness);
+    harness.key(KeyCode::Char('g'));
+    harness.key(KeyCode::Char('g'));
+    for _ in 0..rows(harness).len() {
+        let at = harness.app.list.selected;
+        if raven_tui::screens::list::hnote_at(&harness.app, at).is_some_and(|h| h.label() == label) {
+            break;
+        }
+        harness.key(KeyCode::Char('j'));
+    }
+    harness.key(KeyCode::Enter);
+    assert_eq!(*shell::top(&harness.app), Page::Hnote(id_of(harness, label)));
+}
+
+fn id_of(harness: &Harness, label: &str) -> String {
+    harness.app.hnotes.listed().iter().find(|h| h.label() == label).map(|h| h.id.clone()).expect("listed")
 }
 
 fn calls(api: &FakeApi, method: &str, path: &str) -> Vec<Call> {
@@ -96,37 +117,30 @@ fn calls(api: &FakeApi, method: &str, path: &str) -> Vec<Call> {
 }
 
 #[test]
-fn list_select_pages_ctrl_j_and_the_link_picker() {
+fn tab_lists_the_hnotes_newest_first_and_enter_opens_their_pages() {
     let api = FakeApi::start();
     seed(&api);
     let mut harness = launch(&api, &[("Linked note", "body")]);
-    let note_id = harness.app.notes[0].id.clone();
 
-    // The ribbon's "handwritten".
-    let (x, y) = harness.cell_of("✎");
-    harness.click(x, y);
-    assert_eq!(harness.app.shell.view, View::Hnotes);
-    assert_eq!(rows(&harness), ["untitled", "Whiteboard"]);
+    harness.key(KeyCode::Tab);
+    assert_eq!(rows(&harness), ["untitled", "Whiteboard"], "newest first");
+    let header = harness.region(ratatui::layout::Rect { height: 1, ..harness.app.layout().page });
+    assert!(header.contains("notes  [hnotes]") && header.contains("2 hnotes"), "{header}");
     let list = harness.explorer_text();
-    assert!(list.contains("Whiteboard") && list.contains("untitled"), "{list}");
-    assert!(harness.screen().contains("select a handwritten note"));
+    assert!(list.contains("✎ Whiteboard") && list.contains("✎ untitled"), "{list}");
 
-    click_row(&mut harness, "Whiteboard");
-    // It opens as a tab in the shared strip, the same strip notes and the graph use.
-    assert_eq!(harness.tabs(), ["Whiteboard"]);
-    assert_eq!(harness.active_tab().as_deref(), Some("Whiteboard"));
+    open_hnote(&mut harness, "Whiteboard");
+    assert_eq!(harness.app.focus, HNOTE);
     let pane = harness.app.layout().note;
     let title_row = harness.region(ratatui::layout::Rect { height: 1, ..pane });
-    assert!(title_row.contains("Whiteboard") && title_row.contains("link..."), "{title_row}");
-    // Page 1 is drawn (its paper's colour is on screen) and fills the pane, as a page fills
-    // the desktop's column.
+    assert!(title_row.contains("‹ notes") && title_row.contains("Whiteboard"), "{title_row}");
+    assert!(!title_row.contains("link"), "hnotes are view only: {title_row}");
+    // Page 1 is drawn and fills the page, as a page fills the desktop's column; the writing
+    // shows in half-blocks.
     assert!(!harness.coloured(PAPER).is_empty(), "the preview is on screen");
-    // The writing shows in half-blocks: ink on many rows, and on none as a full-width band.
-    assert_writing(&mut harness, "the pane");
-    let screen = harness.screen();
-    assert!(screen.contains("2 pages") && screen.contains("2 handwritten notes"), "{screen}");
-    // Further down the column, page 2 has no preview yet. Pages are in position order: page
-    // 1's caption comes first.
+    assert_writing(&mut harness, "the hnote page");
+    assert!(harness.screen().contains("2 pages"));
+    // Further down the column, page 2 has no preview yet. Pages are in position order.
     harness.key(KeyCode::End);
     let screen = harness.screen();
     assert!(screen.contains("page 2 — no preview yet"), "{screen}");
@@ -135,34 +149,26 @@ fn list_select_pages_ctrl_j_and_the_link_picker() {
     assert!(caption < second, "{screen}");
     harness.key(KeyCode::Home);
 
-    click_row(&mut harness, "untitled");
+    // `q` goes back to the list, still on the hnotes, the row kept; the pages now known.
+    harness.key(KeyCode::Char('q'));
+    assert_eq!(*shell::top(&harness.app), Page::List);
+    assert_eq!(harness.app.focus, LIST);
+    assert_eq!(harness.app.list.mode, ListMode::Hnotes);
+    assert!(harness.explorer_text().contains("2 pages"), "{}", harness.explorer_text());
+
+    open_hnote(&mut harness, "untitled");
     assert!(harness.screen().contains("no drawing yet"));
     assert!(harness.screen().contains("open this note on your ipad to add a drawing."));
-
-    // ⌘J is Ctrl-J (with the kitty protocol; Ctrl-\ everywhere).
-    harness.ctrl('j');
-    assert!(harness.app.layout().explorer.is_none());
-    assert_eq!(harness.app.focus, HNOTE);
-    harness.ctrl('j');
-    assert!(harness.app.layout().explorer.is_some());
-
-    click_row(&mut harness, "Whiteboard");
-    let (x, y) = harness.cell_of("link...");
+    // A click on `‹ notes` goes back too.
+    let (x, y) = harness.cell_in(harness.app.layout().note, "‹ notes");
     harness.click(x, y);
-    assert!(matches!(harness.app.shell.popup, Some(Popup::LinkPicker(_))));
-    assert!(harness.screen().contains("link picker"));
-    harness.type_text("Linked");
-    let (x, y) = harness.cell_of("Linked note");
-    harness.click(x, y);
-    let posted: Vec<Value> = calls(&api, "POST", "/api/links").iter().map(Call::json).collect();
-    assert_eq!(
-        posted,
-        [
-            json!({ "entity_a_type": "hnote", "entity_a_id": "hn-a", "entity_b_type": "note", "entity_b_id": note_id })
-        ]
-    );
-    harness.key(KeyCode::Esc);
-    assert!(harness.app.shell.popup.is_none());
+    assert_eq!(*shell::top(&harness.app), Page::List);
+
+    // Tab again: the notes.
+    harness.key(KeyCode::Tab);
+    let notes = harness.explorer_text();
+    assert!(notes.contains("Linked note") && !notes.contains("Whiteboard"), "{notes}");
+    assert!(calls(&api, "POST", "/api/links").is_empty(), "nothing writes links");
     assert!(harness.blocked().is_empty(), "nothing left the machine");
 }
 
@@ -170,52 +176,29 @@ fn list_select_pages_ctrl_j_and_the_link_picker() {
 fn an_empty_mirror_says_where_handwritten_notes_come_from() {
     let api = FakeApi::start();
     let mut harness = launch(&api, &[]);
-    harness.alt('2');
-    assert!(harness.explorer_text().contains("no handwritten notes yet. create one on your ipad."));
+    harness.key(KeyCode::Tab);
+    assert!(harness.explorer_text().contains(raven_tui::screens::list::EMPTY_HNOTES));
 }
 
 #[test]
-fn handwritten_bookmarks_and_search_use_their_own_list_separate_from_notes() {
+fn slash_filters_the_hnotes_by_title_and_hnotes_are_view_only() {
     let api = FakeApi::start();
     seed(&api);
     let mut harness = launch(&api, &[("Text notebook", "body")]);
-    harness.alt('2');
-    // "actions for Whiteboard" → "bookmark".
-    let area = harness.app.layout().explorer.expect("shown");
-    let (x, y) = harness.cell_in(area, "Whiteboard");
-    harness.mouse(crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right), x, y);
-    assert_eq!(harness.menu(), ["bookmark"]);
-    harness.choose("bookmark");
-    assert_eq!(calls(&api, "PATCH", "/api/hnotes/hn-a")[0].json(), json!({ "is_pinned": true }));
-    // The list is asked for again and the row wears its mark.
-    assert!(harness.app.hnotes.find("hn-a").is_some_and(|h| h.is_pinned));
-    assert!(harness.explorer_text().contains("★"));
-
-    // The bookmarks tab.
-    harness.app.set_focus(EXPLORER);
     harness.key(KeyCode::Tab);
-    assert_eq!(harness.app.hnotes.section, Section::Bookmarks);
-    assert_eq!(rows(&harness), ["Whiteboard"]);
-    // The search tab: the keyboard is in its field.
-    harness.key(KeyCode::Tab);
-    assert_eq!(harness.app.hnotes.section, Section::Search);
-    assert_eq!(harness.app.focus, HNOTE_SEARCH);
-    harness.type_text("Text notebook");
-    assert!(rows(&harness).is_empty());
-    assert!(harness.explorer_text().contains("no handwritten notes match that search."));
-    for _ in 0.."Text notebook".len() {
-        harness.key(KeyCode::Backspace);
-    }
+    harness.key(KeyCode::Char('/'));
     harness.type_text("white");
     assert_eq!(rows(&harness), ["Whiteboard"]);
-    // Letters are text in the field, not the list's keys (`s` sort, `m` menu).
-    assert!(harness.app.shell.popup.is_none());
-
-    // The notes view lists notes only.
-    harness.alt('1');
-    let notes = harness.explorer_text();
-    assert!(notes.contains("Text notebook") && !notes.contains("Whiteboard"), "{notes}");
-    assert!(harness.blocked().is_empty());
+    harness.key(KeyCode::Enter);
+    assert_eq!(rows(&harness), ["Whiteboard"], "Enter keeps the filter");
+    assert!(harness.screen().contains("/white"));
+    harness.key(KeyCode::Esc);
+    assert_eq!(rows(&harness), ["untitled", "Whiteboard"], "Esc clears it");
+    // `dd` does not touch an hnote.
+    harness.key(KeyCode::Char('d'));
+    harness.key(KeyCode::Char('d'));
+    assert!(harness.screen().contains("hnotes are view only"));
+    assert!(api.api_calls().iter().all(|call| call.method == "GET" || call.path().starts_with("/api/sync")));
 }
 
 #[test]
@@ -230,8 +213,7 @@ fn the_preview_refreshes_while_open_and_retries_a_failed_image() {
         (call.path() == PREVIEW_PATH && left.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1)
             .then(|| Reply::error(500, "INTERNAL", "boom"))
     });
-    harness.alt('2');
-    click_row(&mut harness, "Whiteboard");
+    open_hnote(&mut harness, "Whiteboard");
     let screen = harness.screen();
     assert!(screen.contains("page 1 — preview could not load"), "{screen}");
     assert!(screen.contains("[ retry page 1 ]"));
@@ -250,44 +232,38 @@ fn the_preview_refreshes_while_open_and_retries_a_failed_image() {
     // And every 15 s while the note is shown.
     harness.advance(15_000);
     assert_eq!(pages(&api), before + 2);
-    // Not once it is no longer shown: polling stops with its screen.
-    harness.alt('1');
-    harness.ctrl('w');
+    // Not once it is no longer shown: polling stops with its page.
+    harness.key(KeyCode::Esc);
     harness.advance(60_000);
     assert_eq!(pages(&api), before + 2);
     assert!(harness.app.hnotes.pane.is_none(), "no note is shown, so none is polled");
 }
 
 #[test]
-fn the_keyboard_walks_the_list_and_the_pages() {
+fn the_keyboard_walks_the_pages_and_the_viewer_stacks_on_top() {
     let api = FakeApi::start();
     seed(&api);
     let mut harness = launch(&api, &[]);
-    harness.alt('2');
-    assert_eq!(harness.app.focus, EXPLORER);
-    // Down to the Whiteboard row (headings are rows too), Enter opens it with the keyboard there.
-    while harness.app.hnotes.at(harness.app.hnotes.selected).map(|h| h.label().to_owned()).as_deref()
-        != Some("Whiteboard")
-    {
-        harness.key(KeyCode::Down);
-    }
-    harness.key(KeyCode::Enter);
+    open_hnote(&mut harness, "Whiteboard");
     assert_eq!(harness.app.focus, HNOTE);
-    assert_eq!(harness.active_tab().as_deref(), Some("Whiteboard"));
-    // PageDown brings page 2 to the top; Home goes back.
+    // PageDown (or `]`) brings page 2 to the top; Home goes back.
     harness.key(KeyCode::PageDown);
     assert!(harness.app.hnotes.pane.as_ref().is_some_and(|pane| pane.scroll > 0));
     harness.key(KeyCode::Home);
     assert_eq!(harness.app.hnotes.pane.as_ref().map(|pane| pane.scroll), Some(0));
-    // Enter (or `p`) previews page 1 full-screen in the attachment viewer, the writing bigger
-    // than the column; Esc comes back.
+    harness.key(KeyCode::Char(']'));
+    assert!(harness.app.hnotes.pane.as_ref().is_some_and(|pane| pane.scroll > 0));
+    harness.key(KeyCode::Home);
+    // Enter (or `p`) previews page 1 in the attachment viewer, stacked over the hnote page;
+    // Esc comes back to the pages.
     harness.key(KeyCode::Enter);
-    assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    assert_eq!(harness.app.shell.stack, [Page::List, Page::Hnote("hn-a".into()), Page::Viewer]);
+    assert_eq!(harness.app.focus, ATTACH_VIEWER);
     assert_writing(&mut harness, "the preview");
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, HNOTE);
     harness.key(KeyCode::Char('p'));
-    assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    assert!(shell::viewer_open(&harness.app));
     harness.key(KeyCode::Esc);
     // `o` writes the page to a temp .png and hands that to the system viewer (recorded by the
     // files thread here, never run).
@@ -297,32 +273,14 @@ fn the_keyboard_walks_the_list_and_the_pages() {
     assert!(opened.extension().is_some_and(|ext| ext == "png"), "{opened:?}");
     assert!(opened.starts_with(std::env::temp_dir()), "{opened:?}");
     assert_eq!(std::fs::read(&opened).ok(), Some(page_png()), "the copy is the page's picture");
-    // The note menu (Alt-M) of a handwritten tab: preview, open externally, link, retry.
-    harness.alt('m');
-    assert_eq!(harness.menu(), ["preview page", "open page externally", "link...", "retry page"]);
-    harness.choose("preview page");
-    assert_eq!(harness.app.full_screen, Some(raven_tui::screens::ATTACH_VIEWER));
+    // ⌥Space search over the hnote page: a note chosen replaces the page.
     harness.key(KeyCode::Esc);
-    harness.alt('m');
-    harness.choose("open page externally");
-    assert_eq!(harness.files.opened.len(), 2);
-    assert_eq!(harness.app.focus, HNOTE);
-    // `l` is "link…".
-    harness.key(KeyCode::Char('l'));
-    assert!(matches!(harness.app.shell.popup, Some(Popup::LinkPicker(_))));
-    harness.key(KeyCode::Esc);
-    // F6 goes to the list and back; Esc from the pane goes to the list.
-    harness.key(KeyCode::F(6));
-    assert_eq!(harness.app.focus, EXPLORER);
-    harness.key(KeyCode::F(6));
-    assert_eq!(harness.app.focus, HNOTE);
-    harness.key(KeyCode::Esc);
-    assert_eq!(harness.app.focus, EXPLORER);
+    assert_eq!(harness.app.focus, LIST);
 }
 
 /// Plan P7 → P9: in the graph's "everything" scope the handwritten notes are nodes and the
-/// authored links (`/api/links`) are edges, as `GraphPane.svelte` builds them; "notes only"
-/// leaves both out. A handwritten node opens its tab.
+/// authored links (`/api/links`) are edges, as `GraphPane.svelte` builds them. A handwritten
+/// node opens its pages over the graph (list → graph → hnote); back returns to the graph.
 #[test]
 fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
     let api = FakeApi::start();
@@ -336,7 +294,8 @@ fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
             "entityBId": note_id, "createdAt": "2026-09-05T00:00:00Z" }),
         );
     });
-    harness.alt('3');
+    harness.chord(KeyCode::Char('M'), crossterm::event::KeyModifiers::SHIFT);
+    assert_eq!(*shell::top(&harness.app), Page::Graph);
     assert!(calls(&api, "GET", "/api/links").len() == 1, "the links are asked for in everything");
     let nodes = harness.graph_nodes();
     assert!(
@@ -350,80 +309,12 @@ fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
     });
     assert!(linked, "the authored link is an edge: {:?}", model.links);
 
-    // A click on the handwritten node opens it.
+    // A click on the handwritten node opens its pages.
     let (column, row) = harness.graph_cell("Whiteboard");
     harness.click(column, row);
-    assert_eq!(harness.active_tab().as_deref(), Some("Whiteboard"));
-    assert_eq!(harness.app.shell.view, View::Hnotes);
+    assert_eq!(harness.app.shell.stack, [Page::List, Page::Graph, Page::Hnote("hn-a".into())]);
+    harness.key(KeyCode::Char('q'));
+    assert_eq!(*shell::top(&harness.app), Page::Graph);
     assert!(harness.blocked().is_empty());
-}
-
-/// `LinkPicker.svelte` beyond the spec: the links the note has, each with its remove button;
-/// suggestions without the note itself and without what is linked already, the most linked
-/// first; a pick clears the query and keeps the picker open.
-#[test]
-fn the_link_picker_lists_removes_and_orders_by_degree() {
-    let api = FakeApi::start();
-    seed(&api);
-    let mut harness = launch(&api, &[("Alpha", ""), ("Beta", ""), ("Gamma", "")]);
-    let id = |harness: &Harness, title: &str| {
-        harness.app.notes.iter().find(|note| note.title == title).expect("seeded").id.clone()
-    };
-    let (alpha, gamma) = (id(&harness, "Alpha"), id(&harness, "Gamma"));
-    api.remote(|remote| {
-        // Gamma is the most linked; the Whiteboard is already linked to Alpha.
-        for (n, (a, b)) in [("hn-b", gamma.as_str()), ("hn-a", alpha.as_str())].into_iter().enumerate() {
-            remote.add_link(json!({ "id": format!("seed-{n}"), "entityAType": "hnote", "entityAId": a,
-                "entityBType": "note", "entityBId": b, "createdAt": "2026-09-05T00:00:00Z" }));
-        }
-    });
-    harness.alt('2');
-    click_row(&mut harness, "Whiteboard");
-    harness.key(KeyCode::Char('l'));
-    let rows = |harness: &Harness| match &harness.app.shell.popup {
-        Some(Popup::LinkPicker(picker)) => raven_tui::links::rows(&harness.app, picker),
-        _ => panic!("the picker is not open"),
-    };
-    let screen = harness.screen();
-    assert!(screen.contains("linked") && screen.contains("add a link"), "{screen}");
-    let shown: Vec<String> = rows(&harness)
-        .iter()
-        .map(|row| match row {
-            raven_tui::links::Row::Linked { label, .. } => format!("linked {label}"),
-            raven_tui::links::Row::Suggestion { label, kind, .. } => format!("{kind} {label}"),
-        })
-        .collect();
-    // The note itself is not offered; Alpha is linked; Gamma and the untitled note (one link
-    // each, notes first) before Beta (none).
-    assert_eq!(shown, ["linked Alpha", "note Gamma", "hnote untitled", "note Beta"]);
-
-    // Enter on a suggestion links it, clears the query and keeps the picker open.
-    harness.type_text("bet");
-    harness.key(KeyCode::Enter);
-    assert!(matches!(harness.app.shell.popup, Some(Popup::LinkPicker(_))));
-    assert_eq!(calls(&api, "POST", "/api/links").len(), 1);
-    assert!(
-        rows(&harness)
-            .iter()
-            .any(|row| matches!(row, raven_tui::links::Row::Linked { label, .. } if label == "Beta"))
-    );
-
-    // Enter on a linked row removes that link (the desktop's `×`): the arrows go up to it.
-    let first = rows(&harness).into_iter().next();
-    assert!(matches!(first, Some(raven_tui::links::Row::Linked { .. })));
-    for _ in 0..8 {
-        harness.key(KeyCode::Up);
-    }
-    assert!(matches!(&harness.app.shell.popup, Some(Popup::LinkPicker(picker)) if picker.active == 0));
-    harness.key(KeyCode::Enter);
-    assert_eq!(
-        calls(&api, "DELETE", "/api/links/seed-1").len() + calls(&api, "DELETE", "/api/links/link-1").len(),
-        1
-    );
-    assert_eq!(
-        rows(&harness).iter().filter(|row| matches!(row, raven_tui::links::Row::Linked { .. })).count(),
-        1
-    );
-    harness.key(KeyCode::Esc);
-    assert!(harness.app.shell.popup.is_none());
+    let _ = Value::Null;
 }

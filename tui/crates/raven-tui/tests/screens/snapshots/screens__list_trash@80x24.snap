@@ -1,0 +1,49 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   notes  hnotes  [trash]                                2 notes in trash
+────────────────────────────────────────────────────────────────────────────────
+▌ raven tui v2 ideas                                                      02:13
+  budget                                                                  02:13
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  1/2                                            y yes  any other key no
+ delete “raven tui v2 ideas” forever? y/n
+--
+cursor: hidden
+--
+  0    1..6    #dadada on #1e1e1e bold
+  0    9..14   #999999 on #1e1e1e
+  0   16..22   #999999 on #1e1e1e
+  0   24..31   #a88bfa on #1e1e1e bold
+  0   63..79   #999999 on #1e1e1e
+  1    0..80   #303030 on #1e1e1e
+  2    0..1    #a88bfa on #333333
+  2    1..2    #dadada on #333333
+  2    2..20   #dadada on #333333 bold
+  2   20..74   #dadada on #333333
+  2   74..79   #999999 on #333333
+  2   79..80   #dadada on #333333
+  3   74..79   #999999 on #1e1e1e
+ 21    0..80   #303030 on #1e1e1e
+ 22    0..1    #999999 on #1e1e1e
+ 22    1..12   #dadada on #1e1e1e bold
+ 22   12..80   #999999 on #1e1e1e
+ 23    1..41   #a88bfa on #1e1e1e

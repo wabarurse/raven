@@ -1,4 +1,4 @@
-//! Commands of phase 4: the view modes (W6), the formatting toolbar (W8) and find in note (E11).
+//! Commands of phase 4: the view modes (W6) and find in note (E11).
 //! The formatting commands themselves are edits (`keymap::Target::Edit`).
 
 use raven_core::editor::Mode;
@@ -22,7 +22,6 @@ pub const COMMANDS: &[CommandSpec] = &[
         title: "reading view",
         run: |app| note::set_mode(app, Mode::Reading),
     },
-    CommandSpec { id: "editor.toggle_toolbar", title: "formatting toolbar", run: toggle_toolbar },
     CommandSpec { id: "editor.find", title: "find in note", run: find_bar::open },
     CommandSpec { id: "find.next", title: "next match", run: |app| find_bar::step(app, true) },
     CommandSpec { id: "find.previous", title: "previous match", run: |app| find_bar::step(app, false) },
@@ -52,12 +51,6 @@ fn cycle_mode(app: &mut App) -> Vec<Command> {
         Some(Mode::Reading) => note::set_mode(app, Mode::Live),
         None => Vec::new(),
     }
-}
-
-fn toggle_toolbar(app: &mut App) -> Vec<Command> {
-    app.toolbar = !app.toolbar;
-    app.sync_viewport();
-    Vec::new()
 }
 
 /// Mod-a in the find field selects its text, not the note (E9's scope rule).

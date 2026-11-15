@@ -2,7 +2,6 @@
 //! API, whose address is not on the explorer; the offline one from a loopback address nothing
 //! listens on.
 
-use crossterm::event::KeyCode;
 use raven_testkit::FakeApi;
 
 use crate::support::{Env, Harness};
@@ -34,7 +33,7 @@ fn the_pill_with_changes_waiting() {
     let api = FakeApi::start();
     snapshot("pill_waiting", |harness| {
         harness.connect(&Env::pinned(&api));
-        harness.key(KeyCode::Char('+'));
+        harness.new_note();
         harness.type_text("x");
         // Saved (800 ms), then waiting long enough for the transient state to show.
         harness.advance(800 + 600);

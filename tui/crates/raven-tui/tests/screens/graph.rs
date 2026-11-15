@@ -62,7 +62,7 @@ fn snapshot(name: &str, arrange: impl Fn(&mut Harness)) {
     let notes: Vec<(&str, &str)> =
         notes.iter().map(|(title, text)| (title.as_str(), text.as_str())).collect();
     snapshot_at_both_sizes(name, &notes, |harness| {
-        harness.alt('3');
+        harness.show_graph();
         arrange(harness);
     });
 }
@@ -94,18 +94,5 @@ fn the_settings_pane_with_tags_arrows_and_a_group() {
         harness.pane_go(Row::AddGroup);
         harness.key(KeyCode::Enter);
         harness.type_text("tag:project");
-    });
-}
-
-#[test]
-fn a_local_graph() {
-    let notes = sixty();
-    let notes: Vec<(&str, &str)> =
-        notes.iter().map(|(title, text)| (title.as_str(), text.as_str())).collect();
-    snapshot_at_both_sizes("graph_local", &notes, |harness| {
-        harness.open(&title(2));
-        harness.alt('m');
-        harness.choose("local graph");
-        harness.key(KeyCode::Char('s'));
     });
 }

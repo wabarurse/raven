@@ -84,11 +84,13 @@ fn memory_with_5_000_notes_open() {
     session.send("\r");
     at_rest(&session, Duration::from_millis(1500));
     let (editing, editing_rss) = (footprint_mb(session.pid()), resident_mb(session.pid()));
-    session.send("\x1b3");
+    // Back to the list, `M`: the graph page.
+    crate::back(&mut session);
+    session.send("M");
     session.wait_for("the graph", |screen| screen.contains(" items · "));
     at_rest(&session, Duration::from_millis(500));
     let (graph, graph_rss) = (footprint_mb(session.pid()), resident_mb(session.pid()));
-    session.send("\x11");
+    crate::quit(&mut session);
     assert_eq!(session.wait_exit(), 0);
     println!(
         "memory, 5 000 notes listed and indexed (budget 80 MB):\n  \
@@ -121,7 +123,7 @@ fn an_idle_app_uses_no_cpu() {
     std::thread::sleep(Duration::from_secs(5));
     let used = cpu_seconds(session.pid()) - from;
     assert_eq!(session.raw().len(), written, "an idle app writes nothing");
-    session.send("\x11");
+    crate::quit(&mut session);
     assert_eq!(session.wait_exit(), 0);
     println!(
         "idle app, a note open in live preview, 5 s watched: {used:.2} s of CPU, 0 bytes written (budget 0 %)"
@@ -156,7 +158,7 @@ fn the_first_launch_of_a_binary_never_run_before() {
                 std::thread::sleep(Duration::from_micros(200));
             }
             let took = ms(spawned.elapsed());
-            session.send("\x11");
+            crate::quit(&mut session);
             assert_eq!(session.wait_exit(), 0);
             if run == 0 { first.push(took) } else { later.push(took) }
         }

@@ -125,7 +125,7 @@ pub fn settle(app: &mut App) -> Vec<Command> {
     let Some(draft) = app.title.draft.take() else { return Vec::new() };
     if app.focus == TITLE {
         // The note went away underneath the field.
-        app.focus = super::EXPLORER;
+        app.focus = crate::shell::top(app).screen();
     }
     let Some(current) = app.notes.iter().find(|note| note.id == draft.id) else { return Vec::new() };
     if draft.text == current.title {

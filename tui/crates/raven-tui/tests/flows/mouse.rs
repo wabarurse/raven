@@ -1,7 +1,7 @@
 //! The pointer in the note: click, drag, double and triple click, wheel (E17).
 
 use crossterm::event::MouseEventKind;
-use raven_tui::screens::{EXPLORER, NOTE, note};
+use raven_tui::screens::{NOTE, note};
 
 use crate::support::Harness;
 
@@ -19,8 +19,9 @@ fn selected(harness: &Harness) -> Option<String> {
 fn a_click_places_the_cursor_and_takes_the_focus() {
     let mut harness = Harness::with_notes(120, 40, &[("a", "hello world\nsecond line")]);
     harness.open("a");
-    harness.key(crossterm::event::KeyCode::F(6));
-    assert_eq!(harness.app.focus, EXPLORER);
+    // The keyboard is somewhere else (the title field); a click in the text takes it back.
+    harness.alt('n');
+    assert_ne!(harness.app.focus, NOTE);
     let (x, y) = text_origin(&harness);
     harness.click(x + 6, y);
     assert_eq!(harness.app.focus, NOTE);

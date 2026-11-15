@@ -4,7 +4,6 @@
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use raven_tui::app::AUTOSAVE_MS;
-use raven_tui::shell::Popup;
 
 use crate::support::Harness;
 
@@ -49,13 +48,21 @@ fn right_click(harness: &mut Harness, row: usize, column: usize) {
     harness.mouse(MouseEventKind::Up(MouseButton::Right), x, y);
 }
 
-/// The open menu's items, ` (off)` after one that cannot be chosen.
+/// The right-clicked cell's operations (`:table …`), ` (off)` after one that cannot be chosen.
 fn menu_items(harness: &Harness) -> Vec<String> {
-    let Some(Popup::Menu(menu)) = &harness.app.shell.popup else { return Vec::new() };
-    menu.items
-        .iter()
-        .map(|item| format!("{}{}", item.label, if item.enabled { "" } else { " (off)" }))
-        .collect()
+    let Some(menu) = harness.app.note.as_ref().and_then(|open| open.table_menu.as_ref()) else {
+        return Vec::new();
+    };
+    menu.items.iter().map(|(label, on)| format!("{label}{}", if *on { "" } else { " (off)" })).collect()
+}
+
+/// Finishes the `:table ` line a right click opened.
+fn choose(harness: &mut Harness, action: &str) {
+    assert_eq!(harness.app.focus, raven_tui::screens::COMMAND_ROW);
+    for c in action.chars() {
+        harness.key(KeyCode::Char(c));
+    }
+    harness.key(KeyCode::Enter);
 }
 
 fn stored(harness: &mut Harness) -> String {
@@ -134,7 +141,7 @@ fn a_table_is_edited_in_place() {
             "align right",
         ]
     );
-    harness.choose("insert column right");
+    choose(&mut harness, "insert column right");
     assert_eq!(harness.editor_rows()[3].matches('│').count(), 4, "three columns");
     assert_eq!(
         stored(&mut harness),
@@ -142,11 +149,11 @@ fn a_table_is_edited_in_place() {
     );
     right_click(&mut harness, 2, 0);
     assert!(menu_items(&harness).contains(&"delete row".to_owned()));
-    harness.choose("delete row");
+    choose(&mut harness, "delete row");
     assert_eq!(table_rows(&mut harness), 2);
     right_click(&mut harness, 1, 1);
     assert!(menu_items(&harness).contains(&"align right".to_owned()));
-    harness.choose("align right");
+    choose(&mut harness, "align right");
     assert_eq!(
         stored(&mut harness),
         "intro\n\n| Name | Value |  |\n| --- | ---: | --- |\n| **bold** | plain text |  |\n\noutro"

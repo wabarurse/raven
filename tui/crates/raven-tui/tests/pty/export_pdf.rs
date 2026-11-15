@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use raven_testkit::TempData;
 
+use crate::Keys as _;
 use crate::keys;
 use crate::refine::{ALT_P, Evidence, start_with_note};
 
@@ -40,7 +41,7 @@ fn without_a_desktop_app_export_saves_the_page_as_html() {
         std::fs::copy(&page, dir.join("new note (1).html")).expect("the page is kept");
     }
     evidence.finish(&session, "facts: RAVEN_DESKTOP_BIN=none, RAVEN_TUI_OPENER=none");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -106,6 +107,6 @@ fn export_pdf_keeps_each_typed_line_on_its_own_line() {
         &session,
         &format!("facts: printed with {desktop} in {took:.1?}; lines read back by pdf.js: {printed:?}"),
     );
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

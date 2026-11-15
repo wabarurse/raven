@@ -17,15 +17,14 @@ fn select_all_stays_inside_the_current_note() {
     harness.ctrl('c');
     assert_eq!(harness.copied, [body]);
 
-    // With the list focused the chord does nothing to the note.
-    harness.key(KeyCode::F(6));
-    harness.key(KeyCode::Down);
+    // On the list the chord does nothing to the note (and the note is saved and closed).
+    harness.key(KeyCode::Esc);
     harness.ctrl('a');
     harness.type_text("x");
+    harness.open("current");
     assert_eq!(harness.text(), body);
 
     // Back in the note, typing replaces the selection; the other note is untouched.
-    harness.key(KeyCode::F(6));
     harness.ctrl('a');
     harness.type_text("replaced");
     assert_eq!(harness.text(), "replaced");

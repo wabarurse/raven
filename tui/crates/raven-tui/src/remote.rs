@@ -5,7 +5,7 @@
 use crate::app::App;
 use crate::event::Command;
 use crate::remote_worker::RemoteEvent;
-use crate::{hnotes, links, share};
+use crate::{hnotes, links};
 
 /// An answer from the remote thread.
 pub fn on_event(app: &mut App, event: RemoteEvent) -> Vec<Command> {
@@ -37,8 +37,6 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
         crate::graph::files_changed(app);
     }
     hnotes::after_update(app, commands);
-    links::after_update(app);
-    share::after_update(app);
 }
 
 /// The next poll that is due, if any is planned.

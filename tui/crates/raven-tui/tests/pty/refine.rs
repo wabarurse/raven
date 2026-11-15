@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use raven_testkit::pty::Session;
 use raven_testkit::{FakeOpenAi, TempData};
 
+use crate::Keys as _;
 use crate::settings_toml::cli;
 use crate::sync::{internet_sockets, is_loopback_socket};
 use crate::{keys, start_with};
@@ -71,7 +72,7 @@ impl Evidence {
 pub(crate) fn start_with_note(data: &TempData, env: &[(&str, &str)], lines: [&str; 2]) -> Session {
     let mut session = start_with(data, 110, 32, env);
     session.wait_for_text("no notes yet");
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send(lines[0]);
     session.send(keys::ENTER);
@@ -81,7 +82,7 @@ pub(crate) fn start_with_note(data: &TempData, env: &[(&str, &str)], lines: [&st
 }
 
 fn quit(mut session: Session) {
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 

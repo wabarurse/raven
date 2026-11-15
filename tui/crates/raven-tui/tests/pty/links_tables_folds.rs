@@ -11,12 +11,12 @@ use std::path::PathBuf;
 use raven_store::{NoteWrite, Store};
 use raven_testkit::TempData;
 
+use crate::Keys as _;
 use crate::{keys, start};
 
 const TRIP: &str = "# Trip\n\nintro with [[Plan]] link\n\n| item | count |\n| --- | --- |\n| socks | 2 |\n\n![[Plan]]\n\n## Later\n\nlater text\n";
 const PLAN: &str = "plan text\n\n- one\n- two";
 
-const CTRL_O: &str = "\x0f";
 const ALT_OPEN_BRACE: &str = "\x1b{";
 const ALT_CLOSE_BRACE: &str = "\x1b}";
 
@@ -63,8 +63,9 @@ fn a_section_folds_a_cell_is_edited_and_a_link_is_followed() {
     let mut evidence = Evidence::new();
     let mut session = start(&data, 110, 40);
     session.wait_for_text("Trip");
-    session.send(CTRL_O);
-    session.wait_for_text("quick switcher");
+    // ⌥Space search (ESC SP, Apple Terminal with Option as Meta), the quick switcher's place.
+    session.send(keys::OPT_SPACE_META);
+    session.wait_for_text("┌ search");
     session.send("Trip");
     session.send(keys::ENTER);
 
@@ -104,7 +105,7 @@ fn a_section_folds_a_cell_is_edited_and_a_link_is_followed() {
     if let Some(dir) = &evidence.0 {
         std::fs::write(dir.join("session.ansi"), session.raw()).expect("the raw output is written");
     }
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     let store = Store::open(&data.db_path()).expect("the database opens");
     let notes = store.list_notes().expect("the notes can be read");

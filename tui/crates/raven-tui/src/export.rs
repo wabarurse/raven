@@ -139,7 +139,8 @@ pub fn on_event(app: &mut App, event: ExportEvent) -> Vec<Command> {
         }
         ExportEvent::Exists { request, path } => {
             // Ask again, on the note it was asked for; Enter on the same path replaces the file.
-            if app.note.as_ref().is_some_and(|open| open.id == request.id) && app.full_screen.is_none() {
+            if app.note.as_ref().is_some_and(|open| open.id == request.id) && !crate::shell::viewer_open(app)
+            {
                 app.export.prompt = Some(Prompt {
                     note_id: request.id,
                     path: request.path.clone(),

@@ -28,7 +28,7 @@ use super::worker::{FilesRequest, Graphics, Info, PdfText, PictureKey, ZOOM_ONE,
 use crate::app::App;
 use crate::event::Command;
 use crate::keymap::Context;
-use crate::screens::{ATTACH_DIALOG, ATTACH_VIEWER, EXPLORER, NOTE, ScreenId, ScreenSpec, fit, no_text};
+use crate::screens::{ATTACH_DIALOG, ATTACH_VIEWER, ScreenId, ScreenSpec, fit, no_text};
 use crate::shell::toast;
 
 pub const SCREEN: ScreenSpec =
@@ -141,13 +141,14 @@ pub fn open(
         lines_shown: Vec::new(),
         body: Rect::default(),
     });
-    app.full_screen = Some(ATTACH_VIEWER);
+    // The viewer page goes on the stack (over the editor, or an hnote's pages).
+    crate::shell::push(app, crate::shell::Page::Viewer);
     app.focus = ATTACH_VIEWER;
     info_arrived(app, &src);
     Vec::new()
 }
 
-/// Opens a file row (the catalog's "open attachment").
+/// Opens a stored file by id (the graph's file nodes).
 pub fn open_file(app: &mut App, id: &str) -> Vec<Command> {
     let Some(file) = app.attach.file(id) else { return Vec::new() };
     let (name, kind) = (file.name.clone(), kind_of(file));
@@ -155,14 +156,15 @@ pub fn open_file(app: &mut App, id: &str) -> Vec<Command> {
 }
 
 fn leave(app: &mut App) {
-    let Some(viewer) = app.attach.viewer.take() else { return };
-    app.attach.dialog = None;
-    app.full_screen = None;
-    app.focus = EXPLORER;
-    app.set_focus(viewer.return_to);
-    if app.focus == EXPLORER && app.layout().explorer.is_none() {
-        app.set_focus(NOTE);
+    if app.attach.viewer.is_none() {
+        return;
     }
+    if crate::shell::viewer_open(app) {
+        // Back: the page under the viewer has the keyboard again (`shell::back` lets go of it).
+        let _ = crate::shell::back(app);
+    }
+    app.attach.viewer = None;
+    app.attach.dialog = None;
 }
 
 /// Esc: closes the outline, then the search, then the selection, then the viewer.

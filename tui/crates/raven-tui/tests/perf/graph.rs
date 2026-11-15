@@ -17,7 +17,6 @@ use raven_testkit::pty::Session;
 use raven_tui::graph::sim::{SETTLE_STEPS, Sim};
 use raven_tui::graph::worker::{self as graph_worker, GraphEvent, GraphRequest};
 use raven_tui::index_worker;
-use raven_tui::screens::explorer::Sort;
 use raven_tui::theme::Theme;
 use raven_tui::{App, Command, Event, StoreEvent};
 
@@ -151,7 +150,7 @@ fn notes(nodes: usize) -> Arc<Vec<Note>> {
     )
 }
 
-/// The app with the graph tab open on `nodes` notes, the index and graph threads run inline.
+/// The app with the graph page open on `nodes` notes, the index and graph threads run inline.
 struct Bench {
     app: App,
     index: index_worker::Worker,
@@ -166,7 +165,7 @@ struct Bench {
 impl Bench {
     fn new(nodes: usize) -> Self {
         let mut bench = Self {
-            app: App::new(Theme::truecolor(), Sort::default(), SIZE),
+            app: App::new(Theme::truecolor(), SIZE),
             index: index_worker::Worker::new(),
             graph: graph_worker::Worker::new(),
             terminal: Terminal::new(TestBackend::new(SIZE.0, SIZE.1)).expect("a test terminal"),
@@ -175,7 +174,8 @@ impl Bench {
             last_frame: None,
         };
         bench.event(Event::Store(StoreEvent::Notes(notes(nodes))));
-        bench.event(Event::Key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::ALT)));
+        // `M` on the list: the graph page.
+        bench.event(Event::Key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT)));
         bench.draw();
         bench
     }
@@ -242,7 +242,7 @@ fn line(what: &str, timings: &Timings, budget: &str) {
     );
 }
 
-/// "Any full frame at 200×60 ≤ 2 ms": the whole app with the graph tab open — fitted (every
+/// "Any full frame at 200×60 ≤ 2 ms": the whole app with the graph page open — fitted (every
 /// node on the canvas), zoomed in, with a node lit, and with the settings pane.
 #[test]
 #[ignore = "perf: npm run test:tui:perf"]
@@ -346,7 +346,8 @@ fn an_idle_graph_uses_no_cpu() {
         session.wait_for("the list", |screen| screen.contains(&format!("{nodes} notes")));
         let before_graph = cpu_seconds(session.pid());
         let opened = Instant::now();
-        session.send("\x1b3");
+        // `M` on the list: the graph page.
+        session.send("M");
         session.wait_for("the graph", |screen| screen.contains(" items · "));
         // At rest: nothing has been written to the terminal for half a second.
         let (mut written, mut last_change) = (session.raw().len(), Instant::now());
@@ -367,7 +368,7 @@ fn an_idle_graph_uses_no_cpu() {
         let idle_cpu = cpu_seconds(session.pid()) - idle_from;
         assert_eq!(session.raw().len(), written, "an idle graph writes nothing");
 
-        session.send("\x11");
+        crate::quit(&mut session);
         assert_eq!(session.wait_exit(), 0);
         let stats: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&stats_path).expect("the stats were written"))

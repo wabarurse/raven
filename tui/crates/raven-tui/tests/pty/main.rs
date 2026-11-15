@@ -13,6 +13,7 @@ mod hnotes;
 mod images;
 mod install;
 mod links_tables_folds;
+mod list_page;
 mod live_preview;
 mod panic;
 mod refine;
@@ -24,7 +25,6 @@ mod signals;
 mod start_quit;
 mod sync;
 mod undo_redo;
-mod workspace;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
@@ -34,8 +34,13 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_raven-tui");
 
 /// What a legacy (xterm) terminal sends for the keys the suite presses.
 pub mod keys {
-    pub const CTRL_N: &str = "\x0e";
-    pub const CTRL_Q: &str = "\x11";
+    /// `A` on the list: a new note.
+    pub const NEW: &str = "A";
+    /// ⌥Space as Apple Terminal sends it: ESC SP with "Use Option as Meta key" on, U+00A0 off.
+    pub const OPT_SPACE_META: &str = "\x1b ";
+    pub const OPT_SPACE_NBSP: &str = "\u{a0}";
+    /// Alt-x: the command row from the (modeless, until V5) editor.
+    pub const ALT_X: &str = "\x1bx";
     pub const CTRL_A: &str = "\x01";
     pub const ENTER: &str = "\r";
     pub const ESC: &str = "\x1b";
@@ -57,6 +62,38 @@ pub mod keys {
     }
 }
 
+/// What a test does on any page, in bytes a terminal sends.
+pub trait Keys {
+    /// Back to the list (Esc) and `:qa` there: quits from any page.
+    fn quit(&mut self);
+    /// A `:` command on the list (Esc first, so from the editor too: it goes back to the list).
+    fn ex(&mut self, line: &str);
+    /// A `:` command from the editor, which stays (Alt-x opens the command row there).
+    fn editor_ex(&mut self, line: &str);
+}
+
+impl Keys for Session {
+    fn quit(&mut self) {
+        self.ex("qa");
+    }
+
+    fn ex(&mut self, line: &str) {
+        // Twice: the first may only close a bar or a popup. A lone ESC in its own read is Esc;
+        // with the next byte in the same read it would be Alt + that key (v2 §1.6).
+        for _ in 0..2 {
+            self.send(keys::ESC);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        self.send(&format!(":{line}\r"));
+    }
+
+    fn editor_ex(&mut self, line: &str) {
+        self.send(keys::ALT_X);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        self.send(&format!("{line}\r"));
+    }
+}
+
 pub fn start(data: &TempData, cols: u16, rows: u16) -> Session {
     start_with(data, cols, rows, &[])
 }
@@ -69,7 +106,7 @@ pub fn start_with(data: &TempData, cols: u16, rows: u16, env: &[(&str, &str)]) -
 pub fn start_and_write(data: &TempData, text: &str, env: &[(&str, &str)]) -> Session {
     let mut session = start_with(data, 100, 30, env);
     session.wait_for_text("no notes yet");
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for_text("new note (1)");
     session.send(text);
     session.wait_for_text(text);
@@ -82,7 +119,7 @@ pub fn relaunch_and_read(data: &TempData, expect: &str) -> String {
     session.wait_for_text("new note (1)");
     session.send(keys::ENTER);
     let screen = session.wait_for_text(expect);
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     screen
 }

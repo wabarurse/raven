@@ -1,10 +1,11 @@
 use raven_testkit::TempData;
 
-use crate::{keys, start_and_write};
+use crate::Keys as _;
+use crate::start_and_write;
 
-/// The row the status bar is on, if it is on screen.
+/// The row the status row is on (the editor's: INSERT, until V5), if it is on screen.
 fn status_row(screen: &str) -> Option<usize> {
-    screen.lines().position(|line| line.contains("live preview"))
+    screen.lines().position(|line| line.starts_with(" INSERT"))
 }
 
 #[test]
@@ -12,28 +13,28 @@ fn the_screen_follows_the_terminal_size() {
     let data = TempData::new();
     let text = "a line that wraps once the terminal gets narrow";
     let mut session = start_and_write(&data, text, &[]);
-    assert_eq!(status_row(&session.screen()), Some(29));
+    // The status row is the last but one: the command row is under it.
+    assert_eq!(status_row(&session.screen()), Some(28));
 
-    // Smaller: the status bar moves to the new last row and the line wraps.
+    // Smaller: the status row moves with the bottom.
     session.resize(60, 16);
-    let screen = session.wait_for("the status bar on row 15", |screen| status_row(screen) == Some(15));
-    assert!(screen.contains("new note (1)") && !screen.contains(text), "{screen}");
+    let screen = session.wait_for("the status row on row 14", |screen| status_row(screen) == Some(14));
+    assert!(screen.contains("new note (1)"), "{screen}");
     assert!(screen.lines().all(|line| line.chars().count() <= 60), "{screen}");
 
-    // Too narrow for the explorer: the note takes the whole width.
+    // Tiny: no room for the page header; the note's title is the first text.
     session.resize(30, 10);
-    let screen = session.wait_for("the status bar on row 9", |screen| status_row(screen) == Some(9));
-    // The tab strip is the first row (phase 5); the note's title is the first text under it.
-    let title = screen.lines().skip(1).find(|line| !line.trim().is_empty()).unwrap_or_default();
-    assert_eq!(title.trim_end(), " new note (1)", "{screen}");
+    let screen = session.wait_for("the status row on row 8", |screen| status_row(screen) == Some(8));
+    let title = screen.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+    assert_eq!(title.trim(), "new note (1)", "{screen}");
 
     // Typing still works at this size, and growing again shows the whole line.
     session.send("!");
     session.resize(140, 40);
-    let screen = session.wait_for("the status bar on row 39", |screen| status_row(screen) == Some(39));
+    let screen = session.wait_for("the status row on row 38", |screen| status_row(screen) == Some(38));
     assert!(screen.contains(&format!("{text}!")), "{screen}");
 
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }
 
@@ -48,6 +49,6 @@ fn a_tiny_terminal_does_not_crash_it() {
     }
     session.resize(100, 30);
     session.wait_for_text("tinyxxxx");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

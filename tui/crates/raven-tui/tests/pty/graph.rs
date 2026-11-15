@@ -16,10 +16,11 @@ use raven_store::{NoteWrite, Store};
 use raven_testkit::pty::Session;
 use raven_testkit::{FakeApi, TempData};
 
+use crate::Keys as _;
 use crate::{keys, start_with};
 
-const ALT_3: &str = "\x1b3";
-const ALT_M: &str = "\x1bm";
+/// `M` on the list: the graph page.
+const GRAPH: &str = "M";
 const TAB: &str = "\t";
 const DOWN: &str = "\x1b[B";
 const RIGHT: &str = "\x1b[C";
@@ -30,9 +31,6 @@ fn motion(column: u16, row: u16) -> String {
 }
 fn wheel_up(column: u16, row: u16) -> String {
     format!("\x1b[<64;{};{}M", column + 1, row + 1)
-}
-fn right_click(column: u16, row: u16) -> String {
-    format!("\x1b[<2;{0};{1}M\x1b[<2;{0};{1}m", column + 1, row + 1)
 }
 fn drag(from: (u16, u16), to: (u16, u16)) -> String {
     format!("\x1b[<0;{};{}M\x1b[<32;{};{}M\x1b[<0;{2};{3}m", from.0 + 1, from.1 + 1, to.0 + 1, to.1 + 1)
@@ -121,9 +119,9 @@ fn find_cell(screen: &str, glyphs: &[char], left: usize, top: usize, bottom: usi
     })
 }
 
-/// The screen right of the explorer: the graph tab.
+/// The graph page's canvas: under its header, the whole width.
 fn canvas(screen: &str) -> String {
-    let lines = screen.lines().skip(2).map(|line| line.chars().skip(31).collect::<String>());
+    let lines = screen.lines().skip(2).map(|line| line.chars().collect::<String>());
     lines.collect::<Vec<_>>().join("\n")
 }
 
@@ -152,9 +150,9 @@ fn the_graph_works_in_a_real_terminal() {
     let mut session = start_with(&data, 120, 36, &env);
     session.wait_for("the notes", |screen| screen.contains("Hub") && screen.contains("11 notes"));
 
-    // 1. Alt-3: the graph tab. The layout moves for about a second, then rests — and then
+    // 1. `M`: the graph page. The layout moves for about a second, then rests — and then
     //    nothing more is written to the terminal.
-    session.send(ALT_3);
+    session.send(GRAPH);
     let screen = session.wait_for("the graph", |screen| footer(screen).contains("12 items · 19 links"));
     assert!(screen.contains("graph view") && screen.contains("⌖ recenter"), "{screen}");
     let mut written = session.raw().len();
@@ -179,7 +177,7 @@ fn the_graph_works_in_a_real_terminal() {
     assert!(!drawn.contains("not written yet"), "one link is not enough for a name:\n{screen}");
     evidence.keep(
         "graph",
-        "Alt-3: the graph tab, settled — braille links, glyph nodes, names on nodes with two links or more",
+        "M: the graph page, settled — braille links, glyph nodes, names on nodes with two links or more",
         &session,
     );
     std::thread::sleep(Duration::from_millis(700));
@@ -227,7 +225,7 @@ fn the_graph_works_in_a_real_terminal() {
     session.wait_for("the toast gone", |screen| !screen.contains("link copied"));
     session.wait_for("no focus", |screen| !footer(screen).contains(" · note · "));
     let screen = session.screen();
-    let canvas_left = 32;
+    let canvas_left = 1;
     let (column, row) = find_cell(&screen, &['●', '•'], canvas_left, 2, 34).expect("a node on the canvas");
     session.send(&motion(column, row));
     let lit =
@@ -250,20 +248,6 @@ fn the_graph_works_in_a_real_terminal() {
     session.send("0");
     std::thread::sleep(Duration::from_millis(1800));
 
-    // 7. Right-click on the hub: a menu with "copy link".
-    let screen = session.screen();
-    let hub_cell = screen.lines().enumerate().find_map(|(row, line)| {
-        let at = line.find("● Hub")?;
-        Some((line[..at].chars().count() as u16, row as u16))
-    });
-    if let Some((column, row)) = hub_cell {
-        session.send(&right_click(column, row));
-        session.wait_for("the node menu", |screen| screen.contains("copy link") && screen.contains("y"));
-        evidence.keep("node-menu", "right-click on the hub: the menu with `copy link`", &session);
-        session.send(keys::ESC);
-        session.wait_for("the menu closed", |screen| !screen.contains("copy link"));
-    }
-
     // 8. `s`: the settings pane. Tags on (five rows down), then a saved view.
     session.send("s");
     session.wait_for_text("graph settings");
@@ -285,35 +269,25 @@ fn the_graph_works_in_a_real_terminal() {
     session.wait_for("the address in the log", |_| opened.exists());
     assert_eq!(std::fs::read_to_string(&opened).expect("the log"), format!("{}/share/graph\n", api.url()));
 
-    // 10. Enter on the focused node opens the note; its menu has "local graph".
-    session.send(keys::ESC);
-    session.wait_for("no focus", |screen| !footer(screen).contains(" · note · "));
+    // 10. Enter on the focused node opens the note over the graph; Esc comes back to the graph,
+    //     `q` to the list (v2 §1: list → graph → note). (No node has the focus here: Esc would
+    //     go back to the list.)
     session.send(TAB);
     session.wait_for("the focus", |screen| footer(screen).contains("Hub · note"));
     session.send(keys::ENTER);
-    let screen = session.wait_for("the note's tab", |screen| {
-        screen.lines().next().is_some_and(|strip| strip.contains("Hub ×"))
+    let screen = session.wait_for("the note's page", |screen| {
+        screen.lines().next().is_some_and(|header| header.contains("‹ notes  Hub"))
     });
     assert!(screen.contains("[[Ada]]") || screen.contains("Ada"), "{screen}");
-    session.send(ALT_M);
-    let screen = session.wait_for_text("local graph");
-    let (column, row) = screen
-        .lines()
-        .enumerate()
-        .find_map(|(row, line)| {
-            line.find("local graph").map(|at| (line[..at].chars().count() as u16, row as u16))
-        })
-        .expect("the menu item");
-    session.send(&keys::click(column, row));
-    let screen = session.wait_for("the local graph", |screen| {
-        screen.contains("local graph") && footer(screen).contains("7 items")
-    });
-    assert!(footer(&screen).contains("7 items · 12 links"), "only the notes around the hub:\n{screen}");
-    std::thread::sleep(Duration::from_millis(1500));
-    evidence.keep("local-graph", "note menu → local graph: the notes around Hub", &session);
+    evidence.keep("note", "Enter on the hub: its note, over the graph", &session);
+    std::thread::sleep(Duration::from_millis(80));
+    session.send(keys::ESC);
+    session.wait_for("the graph again", |screen| footer(screen).contains(" items · "));
+    session.send("q");
+    session.wait_for("the list", |screen| screen.starts_with(" raven   [notes]"));
     evidence.keep_raw("session.ansi", &session);
 
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 
     // The settings and the view are in state.json under the desktop's keys (until V7 moves the
@@ -321,8 +295,7 @@ fn the_graph_works_in_a_real_terminal() {
     let settings = std::fs::read_to_string(data.path().join("state.json")).expect("state.json");
     let settings: serde_json::Value = serde_json::from_str(&settings).expect("json");
     assert_eq!(settings["twozero.saved-graphs"][0]["name"], "untitled graph of people");
-    assert_eq!(settings["twozero.graph.settings"]["scope"], "notes");
-    assert_eq!(settings["twozero.graph.settings"]["focus"], format!("note:{hub}"));
+    assert_eq!(settings["twozero.graph.settings"]["tags"], true);
     // The layout animated (frames while it moved) and did not spin (not thousands of them).
     let stats: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&stats).expect("stats")).expect("json");
@@ -335,7 +308,7 @@ fn a_dev_run_keeps_its_graph_settings_in_the_dev_state_file() {
     let data = TempData::new();
     let mut session = start_with(&data, 110, 34, &[("IS_DEV", "true")]);
     session.wait_for_text("no notes yet");
-    session.send(ALT_3);
+    session.send(GRAPH);
     session.wait_for_text("0 items · 0 links");
     session.send("s");
     session.wait_for_text("graph settings");
@@ -345,7 +318,7 @@ fn a_dev_run_keeps_its_graph_settings_in_the_dev_state_file() {
     session.wait_for_text("untitled graph");
     session.send(" dev");
     session.wait_for_text("untitled graph dev");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
     let dev = std::fs::read_to_string(data.path().join("dev/state.json")).expect("dev/state.json");
     let dev: serde_json::Value = serde_json::from_str(&dev).expect("json");

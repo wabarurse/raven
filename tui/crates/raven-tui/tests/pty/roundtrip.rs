@@ -11,6 +11,7 @@ use raven_testkit::TempData;
 use raven_testkit::dev_stack::{DevStack, by_id};
 use serde_json::{Value, json};
 
+use crate::Keys as _;
 use crate::{keys, start_with};
 
 /// The internet sockets a process holds, by name (`lsof -i`'s NAME column).
@@ -84,7 +85,7 @@ fn a_note_typed_in_the_terminal_reaches_the_server_and_a_second_device_and_comes
 
     // Typed here …
     let marker = format!("typed in the terminal {}", std::process::id());
-    session.send("+");
+    session.send(keys::NEW);
     session.wait_for("a new note to open", |screen| screen.contains("new note ("));
     session.send(&marker);
     session.wait_for_text(&marker);
@@ -110,7 +111,7 @@ fn a_note_typed_in_the_terminal_reaches_the_server_and_a_second_device_and_comes
     let back = format!("{marker} — and back from the second device");
     let state = second.run(json!([{ "op": "update", "id": id, "content": back }, { "op": "sync" }]));
     assert_eq!(state["pending"], json!(0));
-    session.send(keys::F5);
+    session.editor_ex("sync");
     session.wait_for_text("and back from the second device");
 
     // Both ends agree, nothing is queued, and the text exists once on each: no copy was made.
@@ -140,6 +141,6 @@ fn a_note_typed_in_the_terminal_reaches_the_server_and_a_second_device_and_comes
     // The token went to the terminal as bullets only.
     let written = String::from_utf8_lossy(&session.raw()).into_owned();
     assert!(!written.contains(stack.token()), "the token was written to the terminal");
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 }

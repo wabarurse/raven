@@ -10,7 +10,6 @@
 //! never drawn, `RAVEN_API_TOKEN` / `RAVEN_API_URL` supply values for a run without being
 //! written, and a file that does not parse keeps the last good values and says where it broke.
 
-use crossterm::event::KeyCode;
 use raven_testkit::FakeApi;
 use raven_testkit::fake_api::Call;
 
@@ -80,7 +79,7 @@ fn a_401_reads_as_api_token_rejected_and_saving_the_right_token_recovers_the_syn
 
     // F2 (`:settings`): the editor writes the token, the app reads the file again.
     editor_sets(&mut harness, "api_token", TOKEN.to_owned());
-    harness.key(KeyCode::F(2));
+    harness.ex("settings");
     assert_eq!(harness.edits, 1);
     assert_eq!(harness.stored_token().expose(), TOKEN);
     // Saving it is enough: the run that follows carries it.
@@ -88,7 +87,7 @@ fn a_401_reads_as_api_token_rejected_and_saving_the_right_token_recovers_the_syn
     assert!(!harness.screen().contains(TOKEN));
 
     let before = api_calls(&api).len();
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert!(harness.pill().starts_with("synced"), "{}", harness.pill());
     let after = api_calls(&api)[before..].to_vec();
     assert!(!after.is_empty(), "sync now sent a request");
@@ -114,7 +113,7 @@ fn a_new_server_in_settings_toml_moves_sync_there_without_a_restart() {
     assert_eq!(harness.app.sync.server, first.url());
 
     editor_sets(&mut harness, "server_url", second.url());
-    harness.key(KeyCode::F(2));
+    harness.ex("settings");
     assert_eq!(harness.app.sync.server, second.url());
     assert!(pulled(&second), "the run after the save went to the new server");
     assert!(harness.pill().starts_with("synced"), "{}", harness.pill());
@@ -138,8 +137,8 @@ fn the_environment_wins_is_never_written_and_a_save_does_not_override_it() {
 
     // Saving the file changes neither for this run.
     editor_sets(&mut harness, "api_token", "also-wrong".to_owned());
-    harness.key(KeyCode::F(2));
-    harness.key(KeyCode::F(5));
+    harness.ex("settings");
+    harness.ex("sync");
     assert!(api_calls(&api).iter().all(|call| call.authorization == bearer()));
     let text = std::fs::read_to_string(harness.settings_path()).expect("settings.toml");
     assert!(!text.contains(TOKEN), "the environment's token was written");
@@ -159,12 +158,12 @@ fn a_broken_save_keeps_the_last_good_values_and_says_where() {
         let text = std::fs::read_to_string(path).expect("reads");
         std::fs::write(path, text.replace("server_url = \"\"", "server_url = 7")).expect("writes");
     }));
-    harness.key(KeyCode::F(2));
+    harness.ex("settings");
     let screen = harness.flat();
     assert!(screen.contains("settings.toml:2: server_url: expected a string"), "{}", harness.screen());
     // The token in force is still the good one.
     let before = api_calls(&api).len();
-    harness.key(KeyCode::F(5));
+    harness.ex("sync");
     assert!(api_calls(&api)[before..].iter().all(|call| call.authorization == bearer()));
     assert_eq!(harness.pill(), "synced · just now");
 
@@ -173,7 +172,7 @@ fn a_broken_save_keeps_the_last_good_values_and_says_where() {
         let text = std::fs::read_to_string(path).expect("reads");
         std::fs::write(path, text.replace("server_url = 7", "server_url = \"\"")).expect("writes");
     }));
-    harness.key(KeyCode::F(2));
+    harness.ex("settings");
     assert!(!harness.flat().contains("settings.toml:2"), "{}", harness.screen());
 }
 
@@ -187,18 +186,22 @@ fn a_settings_file_readable_by_others_is_tightened_and_the_owner_is_told() {
     harness.editor = Some(Box::new(|path: &std::path::Path| {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
     }));
-    harness.key(KeyCode::F(2));
+    harness.ex("settings");
     assert!(harness.flat().contains("settings.toml was readable by others; it is owner-only (0600) again"));
     assert_eq!(raven_store::fsx::mode(&harness.settings_path()), Some(0o600));
 }
 
 #[test]
-fn the_ribbon_and_alt_4_open_settings_toml_too() {
+fn colon_settings_opens_settings_toml_from_any_page() {
     let mut harness = Harness::new(100, 30);
-    harness.alt('4');
+    harness.ex("settings");
     assert_eq!(harness.edits, 1);
-    harness.run_command("settings.edit");
+    harness.new_note();
+    harness.ex("settings");
     assert_eq!(harness.edits, 2);
+    assert_eq!(harness.pages(), ["list", "new note (1)"], "the editor is where it was");
+    harness.run_command("settings.edit");
+    assert_eq!(harness.edits, 3);
     assert!(raven_tui::commands::find("settings.open").is_none(), "there is no settings screen");
 }
 
@@ -214,7 +217,7 @@ mod previews {
     use serde_json::json;
 
     use super::{TOKEN, bearer};
-    use crate::hnotes::{PAPER, click_row, page_png};
+    use crate::hnotes::{PAPER, open_hnote, page_png};
     use crate::support::{Env, Harness};
 
     const PREVIEW_PATH: &str = "/api/hnotes/hn-a/pages/p1/blobs/preview?v=2026-09-03";
@@ -242,8 +245,7 @@ mod previews {
         });
         let mut harness = Harness::with_notes(120, 40, &[]);
         harness.connect(&Env { api_token: token.map(str::to_owned), ..Env::pinned(&api) });
-        harness.alt('2');
-        click_row(&mut harness, "Whiteboard");
+        open_hnote(&mut harness, "Whiteboard");
         (api, harness)
     }
 

@@ -11,6 +11,7 @@ use raven_store::{NoteWrite, Store};
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;
 
+use crate::Keys as _;
 use crate::{keys, start};
 
 const NOTE: &str = "# Trip plan\n\
@@ -35,12 +36,10 @@ last line\n";
 const DOWN: &str = "\x1b[B";
 const UP: &str = "\x1b[A";
 const END: &str = "\x1b[F";
-const CTRL_E: &str = "\x05";
 const CTRL_B: &str = "\x02";
 const CTRL_F: &str = "\x06";
 const CTRL_L: &str = "\x0c";
 const ALT_E: &str = "\x1be";
-const ALT_T: &str = "\x1bt";
 const ESC: &str = "\x1b";
 const SHIFT_LEFT: &str = "\x1b[1;2D";
 
@@ -160,11 +159,12 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     assert!(!screen.contains("## Before"), "{screen}");
 
     // 3. Edit on the revealed line, leave it, and it renders with the edit.
-    // (End stops at the end of the visual row first; the line wraps, so twice.)
+    // (End stops at the end of the visual row first; twice, for a line that wraps.)
     session.send(END);
     session.send(END);
     session.send(" **now**");
-    session.wait_for_text("and the **now**");
+    // The edit makes the line wrap: `**now**` goes onto a row of its own.
+    session.wait_for_text("**now**");
     // Up through the line's own first row and the blank line, onto the heading.
     session.send(UP);
     session.send(UP);
@@ -219,17 +219,20 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
         &screen,
     );
 
-    // 7. The modes: Ctrl-E reading, Ctrl-E back, Alt-e source.
-    session.send(CTRL_E);
+    // 7. The modes: Alt-e walks live → source → reading → live (Ctrl-E went with the desktop key
+    //    map, v2 §6; V5 brings `:set raw`).
+    session.send(ALT_E);
+    session.wait_for_text("source mode");
+    session.send(ALT_E);
     let screen = session.wait_for_text("reading");
-    evidence.keep("reading", "Ctrl-E: reading view — everything rendered, no caret", &screen);
+    evidence.keep("reading", "Alt-e twice: reading view — everything rendered, no caret", &screen);
     assert!(session.modes().cursor_hidden, "a note being read shows no caret");
     assert!(
         screen.contains("Trip plan") && !screen.contains("# Trip plan") && !screen.contains("**"),
         "{screen}"
     );
     session.send("typed while reading");
-    session.send(CTRL_E);
+    session.send(ALT_E);
     let screen = session.wait_for_text("live preview");
     assert!(!screen.contains("typed while reading"), "reading view is read-only:\n{screen}");
     session.send(ALT_E);
@@ -251,10 +254,7 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     session.send(ALT_E);
     session.wait_for_text("live preview");
 
-    // 8. The toolbar and find.
-    session.send(ALT_T);
-    let screen = session.wait_for_text("strike");
-    evidence.keep("toolbar", "Alt-t: the formatting toolbar", &screen);
+    // 8. Find (the toolbar went with the page shell, v2 V3).
     session.send(CTRL_F);
     session.wait_for_text("find in note…");
     session.send("tickets");
@@ -265,10 +265,9 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     evidence.keep("find", "Ctrl-F, `tickets`, Enter: three matches, the first one selected", &screen);
     session.send(ESC);
     session.wait_for("the find bar closed", |screen| !screen.contains("find:"));
-    session.send(ALT_T);
 
     evidence.keep_raw(&session);
-    session.send(keys::CTRL_Q);
+    session.quit();
     assert_eq!(session.wait_exit(), 0);
 
     // What the store holds is the note with exactly the edits made above.

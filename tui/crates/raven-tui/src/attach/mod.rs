@@ -1,4 +1,4 @@
-//! Attachments and images (phase 8, M1–M11): attaching files, the reuse picker, the catalog,
+//! Attachments and images (phase 8, M1–M11): attaching files, the reuse picker,
 //! pictures in the note, embed sizes, the viewer and the PDF text reader.
 //!
 //! - [`worker`]: the files thread — imports, decoding, scaling, PDF text, saving, the clipboard.
@@ -6,12 +6,10 @@
 //! - [`embed`]: an embed in the note: the rows it takes and what is painted on them.
 //! - [`dialog`]: the path prompts, the rename dialog, the reuse picker, the actions list.
 //! - [`viewer`]: the full-screen viewer — a picture, a video's card, a PDF's text.
-//! - [`catalog`]: the "attachments" section at the bottom of the explorer.
 //!
 //! The UI thread never reads a file: `update` returns [`FilesRequest`]s, drawing notes down
 //! what it lacked ([`State::want`]) and the runtime sends that after the frame.
 
-pub mod catalog;
 pub mod dialog;
 pub mod embed;
 pub mod ink;
@@ -34,13 +32,11 @@ use serde_json::Value;
 use crate::app::App;
 use crate::event::{Command, SyncEvent, SyncRequest};
 use crate::screens::note::Open;
-use crate::screens::{ATTACH_DIALOG, ATTACH_VIEWER, CATALOG, EXPLORER, NOTE, ScreenId};
+use crate::screens::{ATTACH_DIALOG, NOTE, ScreenId};
 use crate::shell::toast;
 use probe::{ImagesMode, Probe};
 use worker::{FilesEvent, FilesRequest, Graphics, Info, Picture, PictureKey, source_key};
 
-/// `twozero.attachments.collapsed`, the desktop's key: the catalog is collapsed unless it says `false`.
-pub const COLLAPSED_KEY: &str = "twozero.attachments.collapsed";
 /// `importFiles` in `NoteScreen.svelte`.
 pub const IMPORT_FAILED: &str = "could not import: ";
 pub const IMPORT_RETRY: &str = ". use attach files to retry.";
@@ -62,8 +58,6 @@ pub struct Setup {
     pub terminal: String,
     /// `twozero.tui.graphics` as saved.
     pub cache: Option<Value>,
-    /// `twozero.attachments.collapsed` as saved.
-    pub collapsed: Option<String>,
     /// Where "save as" offers to put a file.
     pub save_dir: String,
 }
@@ -91,7 +85,6 @@ pub struct State {
     /// Where the keyboard goes when the dialog closes.
     pub dialog_return: ScreenId,
     pub viewer: Option<viewer::Viewer>,
-    pub catalog: catalog::State,
     /// The page each PDF embed shows in the note.
     pub pdf_pages: HashMap<Arc<str>, u32>,
     /// The folder the next "attach files…" and "save as" start in.
@@ -121,7 +114,6 @@ impl Default for State {
             dialog: None,
             dialog_return: NOTE,
             viewer: None,
-            catalog: catalog::State::default(),
             pdf_pages: HashMap::new(),
             attach_dir: "~/".to_owned(),
             save_dir: "~".to_owned(),
@@ -207,15 +199,14 @@ pub fn start(app: &mut App, setup: Setup) {
     attach.terminal = setup.terminal;
     attach.cache = setup.cache;
     attach.set_graphics(probe.graphics, probe.cell);
-    attach.catalog.collapsed = setup.collapsed.as_deref() != Some("false");
     if !setup.save_dir.is_empty() {
         attach.save_dir = setup.save_dir;
     }
 }
 
-/// Every editor on screen: the note with the keyboard and the split pane's.
+/// Every editor on screen: the editor page's note.
 fn editors(app: &mut App) -> impl Iterator<Item = &mut Open> {
-    app.note.iter_mut().chain(app.shell.other.iter_mut())
+    app.note.iter_mut()
 }
 
 fn relayout(app: &mut App) {
@@ -252,17 +243,9 @@ pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
         app.attach.dialog = None;
         app.request_draw();
     }
-    if app.attach.viewer.is_some() && app.full_screen != Some(ATTACH_VIEWER) {
+    if app.attach.viewer.is_some() && !crate::shell::viewer_open(app) {
         app.attach.viewer = None;
         app.request_draw();
-    }
-    // The catalog has the keyboard only while it is on screen (it goes with its last file).
-    let explorer_width = app.layout().explorer.map_or(0, |area| area.width);
-    if app.focus == CATALOG && catalog::rows(app, explorer_width) == 0 {
-        app.focus = EXPLORER;
-        if explorer_width == 0 {
-            app.set_focus(NOTE);
-        }
     }
     if app.attach.pictures.len() > PICTURES_KEPT {
         app.attach.pictures.clear();
@@ -315,7 +298,6 @@ pub fn on_event(app: &mut App, event: FilesEvent) -> Vec<Command> {
     match event {
         FilesEvent::Files(files) => {
             app.attach.files = files;
-            catalog::clamp(app);
         }
         FilesEvent::Attached { note, markdown, failed } => {
             let mut commands = Vec::new();
@@ -504,7 +486,7 @@ pub fn paste_image(app: &mut App) -> Vec<Command> {
 /// A paste into the note that is nothing but paths of attachable files (a file dropped on the
 /// terminal) attaches them. `None`: an ordinary paste.
 pub fn paste(app: &mut App, text: &str) -> Option<Vec<Command>> {
-    if app.focus != NOTE || app.full_screen.is_some() {
+    if app.focus != NOTE || crate::shell::viewer_open(app) {
         return None;
     }
     let open = app.note.as_ref().filter(|open| open.editor.mode() != Mode::Reading)?;
