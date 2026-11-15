@@ -180,7 +180,14 @@ fn a_crash_at_any_step_leaves_the_v1_dir_intact_and_the_next_start_completes() {
     for step in Step::ALL {
         let case = case();
         let error = migrate::migrate(&case.legacy.dir, &case.base, &mut crash_at(step)).expect_err("crashed");
-        assert!(matches!(error, StoreError::Migration(_)), "{step:?}: {error}");
+        // What the owner is told matches where it stopped.
+        if step == Step::Committed {
+            assert!(matches!(error, StoreError::MigrationUnfinished(_)), "{step:?}: {error}");
+            assert!(error.to_string().starts_with("the notes are in ~/.raven now"), "{error}");
+        } else {
+            assert!(matches!(error, StoreError::Migration(_)), "{step:?}: {error}");
+            assert!(error.to_string().contains("the old folder was not changed"), "{error}");
+        }
         if step == Step::Committed {
             // The staging dir became ~/.raven; the v1 dir is not renamed yet, and untouched.
             assert!(case.base.join("raven.db").exists());
@@ -256,4 +263,91 @@ fn nothing_happens_without_a_v1_dir_or_with_a_database_already_there() {
     let before = legacy::snapshot(&legacy_dir);
     assert_eq!(migrate::migrate(&legacy_dir, &base, &mut no_hook()).expect("runs"), Outcome::NotNeeded);
     assert_eq!(legacy::snapshot(&legacy_dir), before, "a v1 dir next to a live ~/.raven is left alone");
+}
+
+/// A dev run (`IS_DEV=true`, `make tui`) never moves the owner's real notes, nor writes outside
+/// `dev/`: the next normal start does the move.
+#[test]
+fn a_dev_run_never_moves_anything() {
+    let case = case();
+    let env =
+        raven_store::RunEnv { is_dev: true, legacy_dir: Some(case.legacy.dir.clone()), ..Default::default() };
+    let outcome = migrate::migrate_if_needed(&env, &case.base, &mut no_hook()).expect("runs");
+    assert_eq!(outcome, Outcome::NotNeeded);
+    assert_eq!(legacy::snapshot(&case.legacy.dir), case.before);
+    assert!(!case.base.exists());
+    // A dev run then makes ~/.raven/dev/; the normal start after it still moves everything.
+    std::fs::create_dir_all(case.base.join("dev")).expect("dev/");
+    let env = raven_store::RunEnv { is_dev: false, ..env };
+    let outcome = migrate::migrate_if_needed(&env, &case.base, &mut no_hook()).expect("runs");
+    assert!(matches!(outcome, Outcome::Migrated(_)), "{outcome:?}");
+    for (table, rows) in &case.expected {
+        assert_eq!(&legacy::rows(&case.base.join("raven.db"), table), rows, "{table}");
+    }
+}
+
+/// The owner's real v1 folder: a 4 KB `twozero.db` and a 1.2 MB `-wal` that was never
+/// checkpointed, so the schema and every note live in the log, and no `-shm`.
+#[test]
+fn a_database_that_lives_almost_entirely_in_its_wal_arrives_complete() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let old = dir.path().join("com.twozero.tui");
+    let fixture = legacy::build_wal_only(&old, 400);
+    let db_len = std::fs::metadata(old.join("twozero.db")).expect("db").len();
+    let wal_len = std::fs::metadata(old.join("twozero.db-wal")).expect("wal").len();
+    assert_eq!(db_len, 4096, "the main file is the header page only");
+    assert!(wal_len > 1_000_000, "{wal_len} bytes of -wal");
+    assert!(!old.join("twozero.db-shm").exists());
+    assert_eq!(legacy::notes_without_wal(&old.join("twozero.db")), 0, "nothing is in the main file");
+    let before = legacy::snapshot(&old);
+    let expected: Vec<_> = TABLES.iter().map(|table| legacy::rows(&old.join("twozero.db"), table)).collect();
+    assert_eq!(expected[0].len(), fixture.notes);
+
+    let base = dir.path().join(".raven");
+    let outcome = migrate::migrate(&old, &base, &mut no_hook()).expect("migrates");
+    let Outcome::Migrated(report) = outcome else { panic!("{outcome:?}") };
+    assert_eq!(report.counts.map(|counts| counts.notes), Some(400));
+    for (table, rows) in TABLES.iter().zip(&expected) {
+        assert_eq!(&legacy::rows(&base.join("raven.db"), table), rows, "{table}");
+    }
+    let kept = std::fs::read_dir(dir.path())
+        .expect("lists")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().contains(".migrated-"))
+        .expect("the v1 folder, renamed");
+    assert_eq!(legacy::snapshot(&kept), before, "byte for byte");
+}
+
+/// Two starts at the same moment: one moves, the other finds nothing left to do (or is told the
+/// v1 folder is in use); either way no marker is left and every row arrives.
+#[test]
+fn two_starts_at_once_move_the_folder_once() {
+    for _ in 0..12 {
+        let case = case();
+        let (old, base) = (case.legacy.dir.clone(), case.base.clone());
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let (old, base) = (old.clone(), base.clone());
+                std::thread::spawn(move || migrate::migrate(&old, &base, &mut |_| Ok(())))
+            })
+            .collect();
+        let outcomes: Vec<_> = threads.into_iter().map(|thread| thread.join().expect("joins")).collect();
+        let moved = outcomes.iter().filter(|outcome| matches!(outcome, Ok(Outcome::Migrated(_)))).count();
+        assert!(moved <= 1, "{outcomes:?}");
+        for outcome in &outcomes {
+            assert!(
+                matches!(
+                    outcome,
+                    Ok(Outcome::Migrated(_) | Outcome::NotNeeded) | Err(StoreError::LegacyInUse(_))
+                ),
+                "{outcome:?}"
+            );
+        }
+        if moved == 0 {
+            // Both refused each other: the next start moves it.
+            migrate::migrate(&old, &base, &mut no_hook()).expect("migrates");
+        }
+        assert_moved(&case);
+    }
 }

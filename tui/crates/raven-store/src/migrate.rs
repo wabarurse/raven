@@ -120,11 +120,18 @@ pub enum Outcome {
 
 /// Moves the v1 data dir into `base` when it should (see the module docs). `hook` is called at
 /// each [`Step`]; an error from it stops the move there, as a crash would.
+///
+/// A dev run (`IS_DEV=true`, `make tui`) never moves anything: the v1 folder holds the owner's
+/// real notes, and a dev run touches only `~/.raven/dev/`. The next normal start does the move
+/// (its v1 dev files included).
 pub fn migrate_if_needed(
     env: &RunEnv,
     base: &Path,
     hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
 ) -> Result<Outcome> {
+    if env.is_dev {
+        return Ok(Outcome::NotNeeded);
+    }
     let Some(legacy) = env.legacy_dir() else { return Ok(Outcome::NotNeeded) };
     migrate(&legacy, base, hook)
 }
@@ -144,14 +151,58 @@ pub fn migrate(
         let from = std::fs::read_to_string(&marker).ok();
         if from.as_deref().map(str::trim) == Some(&*legacy.to_string_lossy()) {
             let _locks = lock_legacy(legacy)?;
-            let kept_as = rename_legacy(legacy)?;
-            std::fs::remove_file(&marker).map_err(io_error(&marker))?;
+            // Another start may have finished it while this one waited for nothing.
+            if !legacy.is_dir() || !marker.exists() {
+                return Ok(Outcome::NotNeeded);
+            }
+            let kept_as = rename_legacy(legacy).map_err(unfinished)?;
+            std::fs::remove_file(&marker).map_err(io_error(&marker)).map_err(unfinished)?;
             return Ok(Outcome::Finished(kept_as));
         }
         return Ok(Outcome::NotNeeded);
     }
 
     let _locks = lock_legacy(legacy)?;
+    // Checked again with the locks held: a start that began at the same moment may have done
+    // the whole move meanwhile (and renamed the v1 dir, so there was no lock left to take).
+    if !legacy.is_dir() || base.join("raven.db").exists() {
+        return Ok(Outcome::NotNeeded);
+    }
+    let staged = stage(legacy, base, hook).map_err(not_moved)?;
+    let (staging, mut report) = staged;
+    commit(&staging, base).map_err(not_moved)?;
+    // From here ~/.raven holds the notes: a failure only leaves the v1 dir to rename, which the
+    // next start does (the marker names it).
+    hook(Step::Committed)
+        .map_err(|error| unfinished(migration(format!("stopped at {}: {error}", Step::Committed.name()))))?;
+    report.kept_as = rename_legacy(legacy).map_err(unfinished)?;
+    let marker = base.join(MARKER);
+    std::fs::remove_file(&marker).map_err(io_error(&marker)).map_err(unfinished)?;
+    Ok(Outcome::Migrated(report))
+}
+
+/// Any failure before the commit: the v1 dir is as it was, and the next start tries again.
+fn not_moved(error: StoreError) -> StoreError {
+    match error {
+        StoreError::Migration(_) | StoreError::LegacyInUse(_) => error,
+        other => StoreError::Migration(other.to_string()),
+    }
+}
+
+/// A failure after the commit: the notes are in ~/.raven, the v1 dir is not renamed yet.
+fn unfinished(error: StoreError) -> StoreError {
+    match error {
+        StoreError::Migration(message) => StoreError::MigrationUnfinished(message),
+        other => StoreError::MigrationUnfinished(other.to_string()),
+    }
+}
+
+/// Steps 2–4: everything built in the staging dir, the marker last. Nothing outside it is written.
+fn stage(
+    legacy: &Path,
+    base: &Path,
+    hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
+) -> Result<(PathBuf, Report)> {
     let parent =
         base.parent().ok_or_else(|| migration(format!("{} has no parent folder", base.display())))?;
     let base_name = base.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -186,12 +237,7 @@ pub fn migrate(
 
     let marker = staging.join(MARKER);
     crate::fsx::write_owner_only(&marker, legacy.to_string_lossy().as_bytes())?;
-    commit(&staging, base)?;
-    step(hook, Step::Committed)?;
-    report.kept_as = rename_legacy(legacy)?;
-    let marker = base.join(MARKER);
-    std::fs::remove_file(&marker).map_err(io_error(&marker))?;
-    Ok(Outcome::Migrated(report))
+    Ok((staging, report))
 }
 
 fn migration(message: String) -> StoreError {

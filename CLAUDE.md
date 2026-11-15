@@ -362,8 +362,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   runs the editor, comes back and `settings::reload` applies a changed server / token (sync restarts)
   or images mode. There is no settings screen and no connections (Google connect, the Linear title
   lookup) any more.
-- **The move from v1** (`raven-store` `migrate.rs`, D3): on the first start of anything (app,
-  `settings …`, `--self-test`) when `~/.raven/raven.db` is missing and
+- **The move from v1** (`raven-store` `migrate.rs`, D3): on the first normal start of anything (app,
+  `settings …`, `--self-test`; **never a dev run** — `IS_DEV=true` touches only `~/.raven/dev/`) when
+  `~/.raven/raven.db` is missing and
   `~/Library/Application Support/com.twozero.tui` (`$XDG_DATA_HOME/raven-tui`; `RAVEN_TUI_LEGACY_DIR`
   in tests; never looked for when `RAVEN_USER_DATA_DIR` is set) exists: takes the v1 locks (a running
   v1 app refuses it), builds `~/.raven.migrating-<pid>/` (database copied raw with its `-wal` into a

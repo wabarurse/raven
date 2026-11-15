@@ -289,3 +289,54 @@ fn a_dev_run_touches_only_dev_and_environment_secrets_reach_no_file() {
     let bearer = Some("Bearer env-token-never-written".to_owned());
     assert!(api.api_calls().iter().all(|call| call.authorization == bearer));
 }
+
+/// `make tui` on the owner's first launch: a dev run with the v1 folder present and no data-dir
+/// override never moves it and writes only `~/.raven/dev/`. The normal start after it moves it.
+#[test]
+fn a_dev_run_with_the_v1_folder_present_never_moves_it_and_writes_only_dev() {
+    let data = TempData::new();
+    let (home, old, before) = v1_home(&data);
+    let api = FakeApi::start();
+    let url = api.url();
+    let home_text = home.to_string_lossy().into_owned();
+    let old_text = old.to_string_lossy().into_owned();
+    let dev_env = [
+        ("HOME", home_text.as_str()),
+        ("RAVEN_USER_DATA_DIR", ""),
+        ("RAVEN_TUI_LEGACY_DIR", old_text.as_str()),
+        ("IS_DEV", "true"),
+        ("RAVEN_TEST_API_URL", url.as_str()),
+    ];
+    // The CLI first, then the app on a pty.
+    let output = cli(&home, &["settings", "path"], &dev_env[2..], None);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        home.join(".raven/dev/settings.toml").display().to_string()
+    );
+    let mut session = start_with(&data, 100, 30, &dev_env);
+    session.wait_for_text("no notes yet");
+    session.send("+");
+    session.wait_for_text("new note (1)");
+    session.send("a dev note");
+    api.wait_for("the dev note", |api| api.notes().iter().any(|note| note.content() == "a dev note"));
+    let screen = session.screen();
+    assert!(!screen.contains("moved raven-tui"), "{screen}");
+    quit(session);
+
+    assert_eq!(legacy::snapshot(&old), before, "the v1 folder is byte for byte what it was");
+    let mut top: Vec<String> = std::fs::read_dir(home.join(".raven"))
+        .expect("~/.raven")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    top.sort();
+    assert_eq!(top, ["dev"], "a dev run wrote outside ~/.raven/dev/");
+    assert!(home.join(".raven/dev/raven.db").exists());
+
+    // The normal start that follows moves the v1 folder in, next to the dev run's dev/.
+    let output = cli(&home, &["settings", "path"], &dev_env[2..3], None);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.contains("the old folder is kept as"), "{stderr}");
+    assert_moved(&home, &old, &before);
+}

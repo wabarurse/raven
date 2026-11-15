@@ -53,8 +53,14 @@ pub enum StoreError {
         "raven-tui is still running from the old folder ({0}); quit it, then start again to move the notes to ~/.raven"
     )]
     LegacyInUse(std::path::PathBuf),
-    #[error("the notes were not moved to ~/.raven: {0}. nothing was changed in the old folder.")]
+    #[error(
+        "the notes were not moved to ~/.raven yet: {0}. the old folder was not changed; the next start tries again (set RAVEN_USER_DATA_DIR to another folder to start without them meanwhile)."
+    )]
     Migration(String),
+    #[error(
+        "the notes are in ~/.raven now, but the old folder was not renamed yet: {0}. nothing was lost; the next start finishes it."
+    )]
+    MigrationUnfinished(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;

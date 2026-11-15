@@ -180,3 +180,33 @@ pub fn rows(db: &Path, table: &str) -> Vec<Vec<String>> {
         .collect::<Result<Vec<_>, _>>()
         .expect("reads")
 }
+
+/// A v1 dir shaped like the owner's: `twozero.db` is the 4 KB header page, and the schema and
+/// all `notes` notes (about 3 KB each) are in a `-wal` that was never checkpointed; no `-shm`.
+pub fn build_wal_only(dir: &Path, notes: usize) -> Legacy {
+    use raven_store::rusqlite::{Connection, params};
+    std::fs::create_dir_all(dir).expect("the v1 dir");
+    let build = tempfile::tempdir().expect("a build dir");
+    let path = build.path().join("v1.db");
+    let mut conn = Connection::open(&path).expect("opens");
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;").expect("wal");
+    raven_store::schema::migrate(&mut conn).expect("the v1 schema");
+    let body = "lorem ipsum dolor sit amet ".repeat(110);
+    for n in 0..notes {
+        conn.execute(
+            "INSERT INTO notes (id, content, title, created_at, updated_at, dirty) VALUES (?1, ?2, ?3, ?4, ?4, 1)",
+            params![format!("n{n:04}"), format!("note {n}\n\n{body}"), format!("note {n}"), "2026-11-01T00:00:00.000Z"],
+        )
+        .expect("a note");
+    }
+    conn.execute("INSERT INTO sync_state (key, value) VALUES ('revision_cursor', ?1)", [CURSOR])
+        .expect("cursor");
+    for suffix in ["", "-wal"] {
+        let from = PathBuf::from(format!("{}{suffix}", path.display()));
+        std::fs::copy(&from, dir.join(format!("twozero.db{suffix}"))).expect("copied while open");
+    }
+    // The connection is dropped without the files above ever seeing a checkpoint.
+    drop(conn);
+    std::fs::write(dir.join("lock"), "").expect("the lock file");
+    Legacy { dir: dir.to_path_buf(), notes, notes_in_wal: notes, dev_notes: 0, blobs: BTreeMap::new() }
+}
