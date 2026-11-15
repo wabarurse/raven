@@ -1,13 +1,18 @@
-//! The local store of raven-tui: its own data dir, its own SQLite file with the same schema the
-//! TypeScript clients use (v1–v4), the note repo, the blob cache, `settings.json` and the token
-//! file. Nothing here opens a socket.
+//! The local store of raven-tui: `~/.raven` (v2 plan §4), its own SQLite file with the same
+//! schema the TypeScript clients use (v1–v4), the note repo, the blob cache, `settings.toml`,
+//! `state.json`, and the move from the v1 data dir. Nothing here opens a socket.
+
+pub use rusqlite;
 
 pub mod blobs;
 pub mod files;
+pub mod fsx;
+pub mod migrate;
 pub mod paths;
 pub mod repo;
 pub mod schema;
 pub mod settings;
+pub mod state;
 pub mod sync_state;
 pub mod token;
 
@@ -15,7 +20,8 @@ pub use blobs::BlobDir;
 pub use files::FileAsset;
 pub use paths::{DataDir, InstanceLock, RunEnv};
 pub use repo::{NoteWrite, Store};
-pub use settings::Settings;
+pub use settings::{Settings, SettingsFile};
+pub use state::State;
 pub use token::{ApiToken, FileTokenStore, Secret, TokenStore};
 
 /// Everything that can go wrong in the store. Messages are shown to the user as they are.
@@ -43,6 +49,12 @@ pub enum StoreError {
     NewerSchema { found: i64, known: i64 },
     #[error("another raven-tui is already running on {0} (one app a data dir; its lock is held)")]
     AlreadyRunning(std::path::PathBuf),
+    #[error(
+        "raven-tui is still running from the old folder ({0}); quit it, then start again to move the notes to ~/.raven"
+    )]
+    LegacyInUse(std::path::PathBuf),
+    #[error("the notes were not moved to ~/.raven: {0}. nothing was changed in the old folder.")]
+    Migration(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;

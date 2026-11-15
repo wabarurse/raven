@@ -1,15 +1,11 @@
-//! The API token of this device (plan §3, owner decision 6): the server's `RAVEN_API_TOKEN`,
-//! kept in an owner-only file (`api-token`, mode 0600) in the data dir — never in
-//! `settings.json`, never in the database.
-//!
-//! Everything goes through [`TokenStore`], so a keychain backend can replace the file without
-//! touching a caller. `RAVEN_API_TOKEN` in the environment wins for that run and is never
-//! written to disk ([`resolve`]).
+//! Secrets. The server's API token and the OpenAI key now live in `settings.toml` (v2 plan §4,
+//! `settings.rs`); what stays here is the [`Secret`] they are carried in, and the owner-only key
+//! file behind [`TokenStore`] that ✦ refine's Anthropic key still uses until V2 moves refine to
+//! OpenAI. A value from the environment wins for its run and is never written ([`resolve`]).
 //!
 //! A token is carried as a [`Secret`]: its `Debug` output is redacted, so it cannot reach a
 //! log, a panic message or a test failure by accident.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::{Result, io_error};
@@ -52,7 +48,7 @@ pub trait TokenStore: Send {
     fn save(&self, token: &Secret) -> Result<()>;
 }
 
-/// The `api-token` file: the token and a newline, readable and writable by the owner only.
+/// A key file: the key and a newline, readable and writable by the owner only.
 #[derive(Clone, Debug)]
 pub struct FileTokenStore {
     path: PathBuf,
@@ -68,36 +64,11 @@ impl FileTokenStore {
     }
 }
 
-#[cfg(unix)]
-fn owner_only(options: &mut std::fs::OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    options.mode(0o600);
-}
-
-#[cfg(not(unix))]
-fn owner_only(_: &mut std::fs::OpenOptions) {}
-
-/// Narrows a file someone widened (a restore from backup, a careless `chmod`) back to 0600.
-#[cfg(unix)]
-fn tighten(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = std::fs::metadata(path)?.permissions().mode();
-    if mode & 0o077 != 0 {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn tighten(_: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 impl TokenStore for FileTokenStore {
     fn load(&self) -> Result<Secret> {
         match std::fs::read_to_string(&self.path) {
             Ok(text) => {
-                tighten(&self.path).map_err(io_error(&self.path))?;
+                crate::fsx::tighten(&self.path, false).map_err(io_error(&self.path))?;
                 Ok(Secret::new(text))
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Secret::default()),
@@ -114,18 +85,8 @@ impl TokenStore for FileTokenStore {
                 _ => Ok(()),
             };
         }
-        // Written to an owner-only sibling and renamed over the old file: the token is never
-        // on disk with wider permissions, and a crash mid-write leaves the previous one.
-        let temp = self.path.with_extension("tmp");
-        let _ = std::fs::remove_file(&temp);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        owner_only(&mut options);
-        let mut file = options.open(&temp).map_err(io_error(&temp))?;
-        file.write_all(format!("{}\n", token.expose()).as_bytes()).map_err(io_error(&temp))?;
-        file.sync_all().map_err(io_error(&temp))?;
-        drop(file);
-        std::fs::rename(&temp, &self.path).map_err(io_error(&self.path))
+        // Never on disk with wider permissions; a crash mid-write leaves the previous one.
+        crate::fsx::write_owner_only(&self.path, format!("{}\n", token.expose()).as_bytes())
     }
 }
 
@@ -163,7 +124,7 @@ mod tests {
         store.save(&Secret::new("  s3cret-token \n")).expect("saves");
         assert_eq!(std::fs::read_to_string(store.path()).expect("reads"), "s3cret-token\n");
         assert_eq!(store.load().expect("loads").expose(), "s3cret-token");
-        assert!(!store.path().with_extension("tmp").exists());
+        assert_eq!(std::fs::read_dir(_dir.path()).expect("lists").count(), 1, "no temp file left");
 
         store.save(&Secret::new("replaced")).expect("saves again");
         assert_eq!(store.load().expect("loads").expose(), "replaced");
