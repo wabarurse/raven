@@ -615,7 +615,9 @@ pub struct Worker {
     decoded: Option<(Arc<str>, Arc<DynamicImage>)>,
     /// The PDF read last.
     pdf: Option<(Arc<str>, Arc<PdfText>)>,
-    renderers: Vec<Box<dyn PageRenderer>>,
+    /// Made on the first PDF (`RAVEN_TUI_PDF_RENDERER` or every renderer of the platform).
+    renderers: Option<Vec<Box<dyn PageRenderer>>>,
+    only: Option<String>,
     /// The PDF open in a renderer, and which.
     document: Option<(Arc<str>, &'static str, Box<dyn Document>)>,
     /// Rendered pages, oldest first, and their bytes in total.
@@ -655,7 +657,8 @@ impl Worker {
             pictures,
             decoded: None,
             pdf: None,
-            renderers: raven_pages::chain(only.as_deref()),
+            renderers: None,
+            only,
             document: None,
             pages: VecDeque::new(),
             pages_bytes: 0,
@@ -674,7 +677,8 @@ impl Worker {
 
     /// Only the renderer named (or none at all, `"none"`), as `RAVEN_TUI_PDF_RENDERER` does.
     pub fn use_renderers(&mut self, only: Option<&str>) {
-        self.renderers = raven_pages::chain(only);
+        self.only = Some(only.unwrap_or_default().to_owned()).filter(|name| !name.is_empty());
+        self.renderers = None;
         self.document = None;
         self.pdf = None;
         self.pages.clear();
@@ -767,7 +771,9 @@ impl Worker {
             if !loaded.bytes.windows(5).take(1024).any(|window| window == b"%PDF-") {
                 return Err("this pdf could not be read".to_owned());
             }
-            let (name, document) = raven_pages::open(&self.renderers, &loaded.bytes)?;
+            let only = self.only.clone();
+            let renderers = self.renderers.get_or_insert_with(|| raven_pages::chain(only.as_deref()));
+            let (name, document) = raven_pages::open(renderers, &loaded.bytes)?;
             self.document = Some((src.clone(), name, document));
         }
         let (_, name, document) = self.document.as_ref().expect("just opened");

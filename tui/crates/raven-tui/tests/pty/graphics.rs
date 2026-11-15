@@ -174,7 +174,11 @@ fn pictures_since(session: &Session, protocol: &str, from: usize) -> Vec<RgbaIma
     let screen = graphics::iterm2_screen(&raw);
     screen
         .keys()
-        .filter(|(row, col)| !screen.contains_key(&(row.wrapping_sub(1), *col)))
+        // A picture starts where the row above has none, or one of another width.
+        .filter(|(row, col)| {
+            let width = screen.get(&(*row, *col)).map(|image| image.width());
+            screen.get(&(row.wrapping_sub(1), *col)).map(|image| image.width()) != width
+        })
         .filter_map(|(row, col)| graphics::iterm2_picture_at(&screen, *col, *row))
         .collect()
 }
@@ -294,8 +298,10 @@ fn run(terminal: &Terminal) {
     let off = graphics::mean_difference(&picture, &quarters());
     evidence(name, "note-picture", &picture);
     assert!(off < 14.0, "{name}: the picture in the note is {off:.1} off its source");
-    // Down to the end of the note: the PDF's first page, beside its caption.
+    // Down to the PDF's line (up from the empty last line, past "end" and the blank line):
+    // its first page, beside its caption.
     session.send(keys::CTRL_END);
+    session.send("\x1b[A\x1b[A\x1b[A");
     session.wait_for_text("pages.pdf · page 1 of 3");
     let first = wait_picture(&session, protocol, 0, "page 1 in the note", |image| {
         (aspect(image) - 0.75).abs() < 0.08
@@ -304,8 +310,6 @@ fn run(terminal: &Terminal) {
     assert_page(&first, 1, &format!("{name}: the note's pdf embed"));
 
     // 2. The viewer on the PDF (Alt-o on its line), the whole page (`0`), then page 2 (`]`).
-    // Up from the empty last line, past "end" and the blank line, to the PDF's line.
-    session.send("\x1b[A\x1b[A\x1b[A");
     std::thread::sleep(Duration::from_millis(80));
     let mark = session.raw().len();
     session.send("\x1bo");
