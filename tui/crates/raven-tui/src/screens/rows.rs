@@ -59,6 +59,7 @@ pub fn status_left(app: &App) -> String {
     if let Some(popup) = &app.shell.popup {
         return match popup {
             Popup::Help { .. } => "HELP".to_owned(),
+            Popup::Share(_) => "SHARE".to_owned(),
             Popup::Peek { title, .. } => format!("PEEK{GAP}{title}"),
         };
     }
@@ -117,6 +118,9 @@ pub fn hints(app: &App) -> Vec<String> {
     }
     match &app.shell.popup {
         Some(Popup::Help { .. }) => return owned(&["↑↓ scroll", "Esc close"]),
+        Some(Popup::Share(_)) => {
+            return owned(&["j/k move", "⏎ choose", "p public/private", "o open", "e export", "Esc close"]);
+        }
         Some(Popup::Peek { .. }) => return owned(&["j/k scroll", "Esc close"]),
         None => {}
     }
@@ -270,6 +274,15 @@ fn render_header(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let title = app.note.as_ref().map(|open| open.title.as_str()).unwrap_or_default();
     let title = if title.is_empty() { "untitled" } else { title };
+    // The editor's note: a lock when private, a globe when public (owner 2026-11-16).
+    let title = match (crate::shell::top(app), &app.note) {
+        (crate::shell::Page::Editor, Some(open)) => {
+            let public = app.notes.iter().any(|note| note.id == open.id && note.is_public);
+            format!("{} {title}", crate::share::mark(public))
+        }
+        _ => title.to_owned(),
+    };
+    let title = title.as_str();
     let room = usize::from(area.right().saturating_sub(title_x + sync.width() as u16 + 3));
     buffer.set_string(title_x, area.y, fit(title, room), base.add_modifier(Modifier::BOLD));
     if area.height >= 2 {

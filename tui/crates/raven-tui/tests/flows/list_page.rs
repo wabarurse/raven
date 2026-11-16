@@ -47,8 +47,11 @@ fn the_list_is_the_first_page_with_its_header_and_two_rows() {
     assert!(lines[1].chars().all(|c| c == '─'), "{screen}");
     // Under the desktop's date groups (owner 2026-11-16): both were written today.
     assert!(lines[2].starts_with("  today  2 notes"), "the group's header: {screen}");
-    assert!(lines[3].starts_with("▌ reading list"), "the newest first, selected: {screen}");
-    assert!(lines[4].starts_with("  budget") && lines[4].contains("#money"), "tags at 120 columns: {screen}");
+    assert!(lines[3].starts_with("▌ 🔒 reading list"), "the newest first, selected: {screen}");
+    assert!(
+        lines[4].starts_with("  🔒 budget") && lines[4].contains("#money"),
+        "tags at 120 columns: {screen}"
+    );
     assert!(lines[38].starts_with(" NORMAL  1/2"), "{screen}");
     assert!(lines[38].contains("⏎ open") && lines[38].contains("? help"), "{screen}");
     // At 80 columns the tags give their room to the title.
@@ -128,7 +131,7 @@ fn enter_l_and_right_open_the_note_and_q_comes_back() {
     // The editor page: `‹ notes` and the title above the note, NORMAL in the status row (the
     // vim editor opens in Normal mode, v2 §1.2); Esc there never leaves the page, `Q` does.
     let screen = harness.screen();
-    assert!(screen.lines().next().is_some_and(|line| line.starts_with(" ‹ notes  b")), "{screen}");
+    assert!(screen.lines().next().is_some_and(|line| line.starts_with(" ‹ notes  🔒 b")), "{screen}");
     assert!(screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     harness.key(KeyCode::Esc);
     assert_eq!(harness.pages(), ["list", "b"]);

@@ -46,6 +46,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::normal(List, c('u'), Command("list.undo_trash")),
     Binding::normal(List, c('y'), Command("list.copy_link")).after(c('y')),
     Binding::normal(List, c('M'), Command("graph.open")),
+    Binding::normal(List, c('S'), Command("note.share")),
     Binding::normal(List, c(':'), Command("row.command")),
     Binding::normal(List, c('q'), Command("list.quit")),
     Binding::normal(List, c('Z'), Command("list.quit")).after(c('Z')),

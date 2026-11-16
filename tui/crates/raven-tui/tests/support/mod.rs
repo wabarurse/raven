@@ -253,6 +253,7 @@ impl Harness {
                 terminal: "test".to_owned(),
                 cache: None,
                 save_dir: printer.default_dir(),
+                text_sizing: None,
             },
         );
         // At launch: the model, and whether settings.toml holds an OpenAI key.

@@ -120,6 +120,8 @@ pub struct Position {
 }
 
 pub enum Popup {
+    /// `S` / `:share`: a note's share settings (owner 2026-11-16).
+    Share(crate::share::Menu),
     /// The page's keys (`?`); `scroll` is its first shown line, `page` the page it lists.
     Help { scroll: usize, page: ScreenId },
     /// `K` in the editor (v2 V5): the note the link under the cursor leads to.

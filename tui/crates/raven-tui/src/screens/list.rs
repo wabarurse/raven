@@ -816,7 +816,13 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 } else {
                     Vec::new()
                 };
-                (shown_title(&note.title), note.updated_at.as_str(), String::new(), tags)
+                // A lock on a private note, a globe on a public one (owner 2026-11-16).
+                let title = if app.list.mode == ListMode::Notes {
+                    format!("{} {}", crate::share::mark(note.is_public), shown_title(&note.title))
+                } else {
+                    shown_title(&note.title)
+                };
+                (title, note.updated_at.as_str(), String::new(), tags)
             }
         };
         let time = when(updated, now_ms, &zone);

@@ -902,6 +902,7 @@ fn app_key(app: &mut App, key: AppKey) -> Vec<Command> {
             screens::note::fold(app, which)
         }
         AppKey::Help => app.run_command("help.open"),
+        AppKey::Share => app.run_command("note.share"),
     }
 }
 

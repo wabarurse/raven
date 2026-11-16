@@ -13,6 +13,7 @@ use crate::event::Command;
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     match &app.shell.popup {
         Some(Popup::Help { .. }) => help::render(app, frame, area),
+        Some(Popup::Share(_)) => crate::share::render(app, frame, area),
         Some(Popup::Peek { .. }) => render_peek(app, frame, area),
         None => {}
     }
@@ -58,6 +59,7 @@ fn scroll_peek(app: &mut App, by: isize) {
 /// Typed or pasted text while a popup has the keyboard.
 pub fn text(app: &mut App, text: &str) -> Vec<Command> {
     match &app.shell.popup {
+        Some(Popup::Share(_)) => crate::share::typed(app, text),
         // `?`, `q` closed what `?` opened; `j` / `k` scroll it.
         Some(Popup::Help { .. }) => {
             match text {
@@ -85,6 +87,7 @@ pub fn text(app: &mut App, text: &str) -> Vec<Command> {
 pub fn step(app: &mut App, by: isize) -> Vec<Command> {
     match &app.shell.popup {
         Some(Popup::Help { .. }) => help::scroll(app, by),
+        Some(Popup::Share(_)) => crate::share::step(app, by),
         Some(Popup::Peek { .. }) => scroll_peek(app, by),
         None => {}
     }
@@ -93,6 +96,7 @@ pub fn step(app: &mut App, by: isize) -> Vec<Command> {
 
 pub fn accept(app: &mut App) -> Vec<Command> {
     match &app.shell.popup {
+        Some(Popup::Share(_)) => crate::share::accept(app),
         Some(Popup::Help { .. } | Popup::Peek { .. }) => {
             close_popup(app);
             Vec::new()
@@ -107,12 +111,15 @@ pub fn mouse(app: &mut App, event: MouseEvent) -> Option<Vec<Command>> {
     let screen = app.layout().page;
     let (column, row) = (event.column, event.row);
     let commands = match event.kind {
-        MouseEventKind::Down(MouseButton::Left) => {
-            if !help::area(screen).contains(Position::new(column, row)) {
-                close_popup(app);
+        MouseEventKind::Down(MouseButton::Left) => match &app.shell.popup {
+            Some(Popup::Share(_)) => crate::share::click(app, screen, column, row),
+            _ => {
+                if !help::area(screen).contains(Position::new(column, row)) {
+                    close_popup(app);
+                }
+                Vec::new()
             }
-            Vec::new()
-        }
+        },
         MouseEventKind::Down(_) => {
             close_popup(app);
             Vec::new()

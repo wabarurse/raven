@@ -181,7 +181,12 @@ const CORE: &[ExSpec] = &[
         run: |app, _, _| on_note(app, "note.refine"),
     },
     ExSpec { name: "export", min: 3, title: "export the note as pdf (`:export path` at once)", run: export },
-    ExSpec { name: "share", min: 2, title: "make the note public", run: |app, _, _| share(app, true) },
+    ExSpec {
+        name: "share",
+        min: 2,
+        title: "the share settings: public / private, open in browser, export pdf",
+        run: |app, _, _| app.run_command("note.share"),
+    },
     ExSpec { name: "unshare", min: 3, title: "make the note private", run: |app, _, _| share(app, false) },
     ExSpec {
         name: "link",
@@ -380,14 +385,7 @@ fn share(app: &mut App, on: bool) -> Vec<Command> {
         toast::error(app, "open a note first");
         return Vec::new();
     };
-    let public = app.notes.iter().any(|note| note.id == id && note.is_public);
-    if public == on {
-        toast::info(app, if on { "the note is public already" } else { "the note is private already" });
-        return Vec::new();
-    }
-    app.sync.local_write(app.now);
-    toast::success(app, if on { "the note is public" } else { "the note is private" });
-    vec![Command::Store(StoreRequest::SetPublic { id, on })]
+    crate::share::set_public(app, &id, on)
 }
 
 /// `:table {action}` (E14): the operation on the cell last right-clicked, else the cell the

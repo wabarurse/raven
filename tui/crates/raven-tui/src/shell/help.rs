@@ -202,6 +202,7 @@ const VIM_KEYS: &[(&str, &[(&str, &str)])] = &[
         "raven commands (shift+key)",
         &[
             ("R", "refine the note (visual: the selection)"),
+            ("S", "share: public / private, open in browser, export pdf (vim's S is cc)"),
             ("K", "peek at the linked note"),
             ("Q  -", "back to the page the editor came from"),
             ("gR", "vim's replace mode"),

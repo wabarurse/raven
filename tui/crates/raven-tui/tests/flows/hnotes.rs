@@ -318,3 +318,43 @@ fn the_graph_shows_handwritten_notes_and_authored_links_in_everything() {
     assert!(harness.blocked().is_empty());
     let _ = Value::Null;
 }
+
+/// Owner 2026-11-16: the hnotes list folds under the desktop's date groups too (`HnoteList.svelte`
+/// groups by `updatedAt`), and `j` / `k` step over the headers.
+#[test]
+fn the_hnotes_list_is_grouped_by_date_like_the_desktop() {
+    let api = FakeApi::start();
+    api.remote(|remote| {
+        remote.set_hnotes(vec![
+            hnote("hn-1", Some("Fresh sketch"), "2025-11-01T00:00:00Z", "2025-11-13T01:00:00Z"),
+            hnote("hn-2", Some("Last week sketch"), "2025-11-01T00:00:00Z", "2025-11-04T10:00:00Z"),
+            hnote("hn-3", Some("Old sketch"), "2024-03-01T00:00:00Z", "2024-03-02T00:00:00Z"),
+        ]);
+    });
+    let mut harness = launch(&api, &[("n", "x")]);
+    show_hnotes(&mut harness);
+    harness.key(KeyCode::Char('g'));
+    harness.key(KeyCode::Char('g'));
+    let screen = harness.screen();
+    let lines: Vec<&str> = screen.lines().map(str::trim).collect();
+    let at = |needle: &str| {
+        lines.iter().position(|line| line.starts_with(needle)).unwrap_or_else(|| panic!("{needle}: {screen}"))
+    };
+    assert_eq!(lines[at("today")], "today  1 note");
+    assert_eq!(lines[at("last week")], "last week  1 note");
+    assert_eq!(lines[at("2024")], "2024  1 note");
+    let row = |needle: &str| {
+        lines.iter().position(|line| line.contains(needle)).unwrap_or_else(|| panic!("{needle}: {screen}"))
+    };
+    assert!(at("today") < row("✎ Fresh sketch") && row("✎ Fresh sketch") < at("last week"), "{screen}");
+    assert!(
+        at("last week") < row("✎ Last week sketch") && row("✎ Last week sketch") < at("2024"),
+        "{screen}"
+    );
+    // The keys step over the headers.
+    assert_eq!(rows(&harness)[harness.app.list.selected], "Fresh sketch");
+    harness.key(KeyCode::Char('j'));
+    assert_eq!(rows(&harness)[harness.app.list.selected], "Last week sketch");
+    harness.key(KeyCode::Char('j'));
+    assert_eq!(rows(&harness)[harness.app.list.selected], "Old sketch");
+}

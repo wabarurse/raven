@@ -1183,17 +1183,20 @@
   {
    "name": "op S<Esc>",
    "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
-   "keys": "S<Esc>"
+   "keys": "cc<Esc>",
+   "vimKeys": "S<Esc>"
   },
   {
    "name": "op Snew<Esc>",
    "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
-   "keys": "Snew<Esc>"
+   "keys": "ccnew<Esc>",
+   "vimKeys": "Snew<Esc>"
   },
   {
    "name": "op 2SN<Esc>",
    "text": "alpha beta ¦gamma delta\n  second line, with words\nthird (paren [nested] text) end\n\nfifth line",
-   "keys": "2SN<Esc>"
+   "keys": "2ccN<Esc>",
+   "vimKeys": "2SN<Esc>"
   },
   {
    "name": "op d%",
@@ -2213,7 +2216,8 @@
   {
    "name": "S autoindent",
    "text": "    a¦bc\nd",
-   "keys": "SX<Esc>"
+   "keys": "ccX<Esc>",
+   "vimKeys": "SX<Esc>"
   },
   {
    "name": "c count lines",
@@ -3068,7 +3072,8 @@
   {
    "name": "undo S<Esc>u",
    "text": "  ¦first line here\nsecond line\nthird line\nfourth",
-   "keys": "S<Esc>u"
+   "keys": "cc<Esc>u",
+   "vimKeys": "S<Esc>u"
   },
   {
    "name": "undo ccnew<Esc>u",
@@ -3733,7 +3738,8 @@
   {
    "name": "dot S!<Esc>j.",
    "text": "¦a b c d e f\ng h i j k l\nm n",
-   "keys": "S!<Esc>j."
+   "keys": "cc!<Esc>j.",
+   "vimKeys": "S!<Esc>j."
   },
   {
    "name": "dot C!<Esc>j.",
