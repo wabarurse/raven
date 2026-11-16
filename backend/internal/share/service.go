@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/notes"
 	"github.com/wabarurse/raven/internal/shared"
 )
@@ -45,6 +46,12 @@ func (s *service) NotePage(ctx context.Context, id string) (string, error) {
 	if !note.IsPublic {
 		return "", shared.NotFound("note " + id + " is not shared")
 	}
+	// An end-to-end encrypted note can't be rendered by the server. Its
+	// in-browser page (fragment key) is phase E7; until then say so plainly
+	// rather than show ciphertext.
+	if encrypted(note) {
+		return encryptedPage(), nil
+	}
 	// A missing or failing list only costs link resolution, never the page:
 	// the note itself is what the reader followed the link for.
 	all, err := s.notes.List(ctx)
@@ -57,6 +64,9 @@ func (s *service) NotePage(ctx context.Context, id string) (string, error) {
 	documents := make([]Document, 0, len(all)+1)
 	seen := false
 	for _, n := range all {
+		if encrypted(n) {
+			continue
+		}
 		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 		seen = seen || n.ID == note.ID
 	}
@@ -77,6 +87,9 @@ func (s *service) GraphPage(ctx context.Context) (string, error) {
 	// shows the whole shape, public notes and private alike.
 	documents := make([]Document, 0, len(all))
 	for _, n := range all {
+		if encrypted(n) {
+			continue
+		}
 		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 	}
 	return renderGraphPage(documents), nil
@@ -93,6 +106,9 @@ func (s *service) SubgraphPage(ctx context.Context, id string, depth int) (strin
 	if !note.IsPublic {
 		return "", shared.NotFound("note " + id + " is not shared")
 	}
+	if encrypted(note) {
+		return encryptedPage(), nil
+	}
 	all, err := s.notes.List(ctx)
 	if err != nil {
 		return "", err
@@ -100,6 +116,9 @@ func (s *service) SubgraphPage(ctx context.Context, id string, depth int) (strin
 	documents := make([]Document, 0, len(all)+1)
 	seen := false
 	for _, n := range all {
+		if encrypted(n) {
+			continue
+		}
 		documents = append(documents, Document{ID: n.ID, Title: n.Title, Content: n.Content, IsPublic: n.IsPublic})
 		seen = seen || n.ID == note.ID
 	}
@@ -107,6 +126,27 @@ func (s *service) SubgraphPage(ctx context.Context, id string, depth int) (strin
 		documents = append(documents, Document{ID: note.ID, Title: note.Title, Content: note.Content, IsPublic: true})
 	}
 	return renderSubgraphPage(documents, note.ID, depth), nil
+}
+
+// encrypted reports whether a note carries end-to-end ciphertext (SPEC §6.4).
+// Such notes never enter the share index or the graphs: the server can't read
+// their links, headings or aliases, and must never parse ciphertext as Markdown.
+func encrypted(n notes.Note) bool {
+	return keyset.AnyEnvelope(n.Title, n.Content)
+}
+
+// encryptedPage stands in for a published end-to-end encrypted note until
+// phase E7 renders it in the reader's browser.
+func encryptedPage() string {
+	return "<!doctype html>\n<html lang=\"en\">\n<head>" +
+		`<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />` +
+		`<meta name="robots" content="noindex, nofollow" /><title>encrypted note</title>` +
+		"<style>" + pageCSS + "</style></head>\n<body>" +
+		`<div class="share-navigation"><span class="share-badge">read-only</span>` +
+		`<span class="share-breadcrumb">encrypted note</span><span class="share-badge">raven</span></div>` +
+		`<div class="share-scroll"><h1 class="share-title">encrypted note</h1>` +
+		`<main><p class="share-empty">this note is end-to-end encrypted, so the server can't show it. open it in raven.</p></main></div>` +
+		"</body>\n</html>"
 }
 
 // renderNotePage builds the whole HTML document for one note.

@@ -9,8 +9,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/raven/internal/files"
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
+
+// generateThumbnail renders a PDF's first page (pdftoppm); a variable so tests
+// can see whether the server tried to render.
+var generateThumbnail = files.GenerateThumbnail
 
 // Handler wires the generic delta-sync routes for notes and files.
 type Handler struct {
@@ -59,7 +64,7 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return shared.Validation("invalid JSON body")
 	}
-	resp, err := h.svc.Push(r.Context(), req)
+	resp, err := h.svc.Push(r.Context(), req, PushOptions{Reencrypt: keyset.IsReencrypt(r)})
 	if err != nil {
 		return err
 	}
@@ -68,6 +73,10 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) error {
 
 // putFileBlob stores raw file bytes at the canonical key files/{id}/original.{ext}
 // and, for PDFs, renders + stores the thumbnail. Query params: ext, mime.
+//
+// E2E (plan §3.3, D6): the server never renders ciphertext. No thumbnail once
+// the account has left plaintext or when the bytes are an RVB1 blob, and in
+// state "encrypted" a non-RVB1 upload is refused (422).
 func (h *Handler) putFileBlob(w http.ResponseWriter, r *http.Request) error {
 	id := chi.URLParam(r, "id")
 	ext := r.URL.Query().Get("ext")
@@ -84,14 +93,19 @@ func (h *Handler) putFileBlob(w http.ResponseWriter, r *http.Request) error {
 		return shared.Validation("blob body is empty")
 	}
 
+	ks := keyset.FromContext(r.Context())
+	if err := ks.CheckBlob(data); err != nil {
+		return err
+	}
+
 	key := fileStorageKey(id, ext)
 	if err := h.storage.PutObject(r.Context(), key, data, mime); err != nil {
 		return err
 	}
 
 	resp := map[string]any{"key": key, "hasThumbnail": false}
-	if mime == "application/pdf" {
-		thumb, terr := files.GenerateThumbnail(r.Context(), data)
+	if mime == "application/pdf" && !ks.Encrypting() && !keyset.IsBlob(data) {
+		thumb, terr := generateThumbnail(r.Context(), data)
 		if terr == nil {
 			if perr := h.storage.PutObject(r.Context(), fileThumbnailKey(id), thumb, "image/png"); perr == nil {
 				resp["hasThumbnail"] = true

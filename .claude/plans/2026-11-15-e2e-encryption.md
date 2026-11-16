@@ -446,3 +446,65 @@ until E8's button is pressed, so E1–E7 can merge to `main` safely.
 8. **iOS memory** with large blobs. Mitigation: native chunked streaming, never base64 through the WebView.
 9. **Share page trust**: the server serves the decrypting JS, so a compromised server could steal the key of a link someone opens. This is inherent to web E2E and limited to that one public note.
 10. **Rollout ordering**: turning encryption on before every device runs the new version locks the stragglers out (426) until they update. No data is lost, but sync stops on those devices.
+
+## 9. Phase notes
+
+### E3 (backend), 2026-11-16
+
+Built in `backend/internal/keyset` (envelope/RVB1 syntax, keyset store + routes, the gate) plus the
+sync, hnote sync, files and share packages; migration `0020_keyset` (+down). The exact contracts, for
+E4–E8 to code against:
+
+- **`GET /api/keyset`** → `{"data": <keyset>}` with `ETag: "<revision>"`, or `{"data": null}` with
+  `ETag: "0"` while there is no keyset. **`PUT /api/keyset`** needs `If-Match: <revision>` (`7`, `"7"`
+  or `W/"7"`; `0` creates the first keyset): 428 `PRECONDITION_REQUIRED` without it, 409
+  `KEYSET_CONFLICT` when it isn't the stored revision, 400 `VALIDATION` for a body the server can't
+  read. The server owns the counter: it stores the body with `revision = If-Match + 1` (the first
+  stored keyset is revision 1) and returns what it stored. It reads only `format` (= 1), `state`,
+  `minClient` (≥ 1), `activeKid` (listed, not retired) and the `vaultKeys[].kid`/`retired` pairs (kids
+  unique, 1…65535). Everything else, unknown fields included, is kept as sent. Both routes sit behind
+  `RAVEN_API_TOKEN` and are never 426-gated (an old client must be able to learn it is old).
+- **426 gate**: `/api/sync/*` and `/api/hnotes*` need `X-Raven-Crypto: <n>` with n ≥ max(1, `minClient`)
+  once `state` ≠ `plaintext`; otherwise 426 `CLIENT_TOO_OLD`. No keyset or `state: plaintext` changes
+  nothing (proved by `TestS0ResponsesIdenticalToPreE3`: the same old-client script against the pre-E3
+  wiring, the E3 wiring with no keyset, and with a plaintext keyset gives identical responses). Not
+  gated, as the plan lists only sync/hnote: `/api/notes`, `/api/files…`, `/api/links`, `/api/keyset`.
+  CORS now allows `If-Match`, `X-Raven-Crypto`, `X-Raven-Reencrypt` and exposes `ETag`.
+- **409 `ENCRYPTED_VAULT`** once `state` ≠ `plaintext`: `POST /api/notes`, `POST /api/files`, and every hnote
+  REST write except a PATCH whose body is only `is_pinned` (S16 read literally: also `POST /api/hnotes`,
+  `DELETE /api/hnotes/{id}`, page create/delete, drawing PUT, import-pdf, image create/patch/delete).
+  Clients today make only the bookmark PATCH.
+- **Server conflict copy (S3)**: a push whose `baseUpdatedAt` is set and ≠ the stored `updated_at` is
+  **not applied** when any of stored title/content or pushed title/content is an envelope; the response
+  carries the canonical server row and `applied.notes` doesn't count it (§4.4). This holds in every
+  state, not only migrating/encrypted, so ciphertext is never copied even after a state rollback, while
+  an account whose rows are all plaintext keeps today's server copy byte for byte. Trashed rows are
+  included (a stale base against a trashed envelope row is refused too).
+- **`X-Raven-Reencrypt: 1`** (notes, files, hnotes): replaces a row only when the pushed `updatedAt`
+  equals the stored one **at millisecond precision** (JS clients drop Postgres' µs, §2.4) and the
+  pushed row's kid > the stored row's kid. A row's kid is the lowest of its fields, with plaintext (and
+  text that merely starts with `rv1:`) = 0. Pushed fields must be valid envelopes in every state (422),
+  a note needs its title (400), rows the server lacks are skipped (never created). Only the encrypted
+  fields change; flags, trash and `updated_at` stay; `sync_revision` bumps. A file re-encrypt also
+  moves `storage_key` to `files/{id}/original.{ext}` (`.rvb`) and rewrites `mime_type`, `thumbnail_key`
+  and `size_bytes` from the push. An hnote re-encrypt manifest may carry hnote rows only (400 with
+  pages/images/deletes). Hnotes have no `sync_revision`, so other devices don't re-pull a re-encrypted
+  title through the delta pull; harmless, since their local copy is plaintext (D3).
+- **Strict mode** (`state: encrypted`): note title/content, file name and hnote title must be envelopes
+  under a listed, **non-retired** kid (SPEC §5.7.2's SHOULD), and blob PUTs must start with `RVB1`;
+  otherwise the whole batch gets 422 `ENCRYPTION_REQUIRED` before anything is written. A `null` title
+  (keep the server's) passes.
+- **Server rendering**: no `pdftoppm` on sync file blobs once `state` ≠ `plaintext` or when the bytes
+  start with `RVB1` (`hasThumbnail: false`); REST file create skips it for `RVB1`; import-pdf refuses
+  `RVB1` bytes in any state.
+- **Share pages** (deviation, by the owner's E3 brief: share-page changes belong to E7): instead of the
+  E3 row's "embed ciphertext + static script" and "graph pages not available", E3 only keeps envelope
+  notes out of the share index (links, aliases, headings, embeds) and both graphs, and a public envelope
+  note shows a plain "encrypted note, open it in raven" page. Plaintext notes render exactly as before.
+
+Open for later phases:
+1. **Rollback (§5.3, E8)**: the plan's re-encrypt rule only moves to a *newer* kid, so "decrypt my notes"
+   (kid 0) can't use it as written. E8 needs a rule, e.g. allow kid-0 replacement only while `state` is
+   `plaintext`/`migrating` with an explicit header value. Not built.
+2. **Staged blob upload + commit** (SPEC §5.7.3 step 4 says "E3 provides" it for the lost-device re-key)
+   isn't in the plan's E3 list and wasn't built. Needed before E8's re-key; today a blob PUT overwrites.

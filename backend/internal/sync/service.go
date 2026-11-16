@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
 
@@ -19,7 +20,7 @@ type Storage interface {
 // Service is the generic delta-sync engine for notes and files.
 type Service interface {
 	Pull(ctx context.Context, since time.Time, cursor ...int64) (PullResponse, error)
-	Push(ctx context.Context, req PushRequest) (PushResponse, error)
+	Push(ctx context.Context, req PushRequest, opts ...PushOptions) (PushResponse, error)
 }
 
 type service struct {
@@ -136,12 +137,33 @@ func deletedAtArg(isDeleted bool, updatedAt time.Time) *time.Time {
 	return nil
 }
 
+// PushOptions carries the request headers that change how a push applies.
+type PushOptions struct {
+	// Reencrypt is X-Raven-Reencrypt: 1 — replace encrypted fields in place
+	// (compare-and-swap on updated_at) instead of a normal LWW upsert.
+	Reencrypt bool
+}
+
 // Push upserts client rows with Last-Write-Wins. The whole batch runs in one
 // transaction with `SET LOCAL twozero.sync_write = 'on'` so the BEFORE UPDATE
 // trigger yields and the client-authored updated_at lands verbatim. The
 // ON CONFLICT ... WHERE excluded.updated_at > <table>.updated_at guard makes a
 // stale incoming row a no-op. Idempotent: a retried push converges.
-func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, error) {
+//
+// End-to-end encryption (plan 2026-11-15-e2e-encryption §3.2–§4.4):
+//   - the keyset is read FOR SHARE inside the transaction; in state
+//     "encrypted" every pushed title/content/name must be an envelope under a
+//     listed, non-retired kid, or the whole batch is refused (422);
+//   - the server never builds a conflict copy out of ciphertext: a stale-base
+//     push that involves an envelope (incoming or stored) is not applied and
+//     the canonical row comes back, so the client compares decrypted text and
+//     makes the copy itself. All-plaintext rows keep today's server copy;
+//   - opts.Reencrypt switches to pushReencrypt.
+func (s *service) Push(ctx context.Context, req PushRequest, opts ...PushOptions) (PushResponse, error) {
+	var opt PushOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return PushResponse{}, shared.DBError(err)
@@ -150,6 +172,16 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 
 	if _, err := tx.Exec(ctx, `SET LOCAL twozero.sync_write = 'on'`); err != nil {
 		return PushResponse{}, shared.DBError(err)
+	}
+	ks, err := keyset.Load(ctx, tx, true)
+	if err != nil {
+		return PushResponse{}, err
+	}
+	if err := checkStrict(ks, req, opt.Reencrypt); err != nil {
+		return PushResponse{}, err
+	}
+	if opt.Reencrypt {
+		return s.pushReencrypt(ctx, tx, req)
 	}
 
 	applied := Applied{}
@@ -166,7 +198,25 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 		if err != nil && err != pgx.ErrNoRows {
 			return PushResponse{}, shared.DBError(err)
 		}
-		if err == nil && n.BaseUpdatedAt != nil && !n.BaseUpdatedAt.Equal(oldUpdated) && n.UpdatedAt.After(oldUpdated) && oldDeleted == nil && (oldContent != n.Content || (n.Title != nil && oldTitle != *n.Title) || n.IsDeleted) {
+		exists := err == nil
+		staleBase := exists && n.BaseUpdatedAt != nil && !n.BaseUpdatedAt.Equal(oldUpdated)
+		incomingTitle := ""
+		if n.Title != nil {
+			incomingTitle = *n.Title
+		}
+		if staleBase && keyset.AnyEnvelope(oldTitle, oldContent, n.Content, incomingTitle) {
+			// Encrypted conflict (plan §4.4): ciphertext can't be compared or
+			// copied (random nonces; the AAD binds the item id), so the edit is
+			// not applied. The canonical row below lets the client decrypt the
+			// server's version, compare plaintext and make its own copy.
+			saved, err := canonicalNote(ctx, tx, n.ID)
+			if err != nil {
+				return PushResponse{}, err
+			}
+			canonical = append(canonical, saved)
+			continue
+		}
+		if staleBase && n.UpdatedAt.After(oldUpdated) && oldDeleted == nil && (oldContent != n.Content || (n.Title != nil && oldTitle != *n.Title) || n.IsDeleted) {
 			if _, err := tx.Exec(ctx, `INSERT INTO notes (title, content) VALUES ($1, $2)`, oldTitle+" (conflict copy "+time.Now().UTC().Format("2006-01-02 15-04-05.000")+")", oldContent); err != nil {
 				return PushResponse{}, shared.DBError(err)
 			}
@@ -188,12 +238,10 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 			return PushResponse{}, shared.DBError(err)
 		}
 		applied.Notes += int(tag.RowsAffected())
-		var saved SyncNote
-		var deletedAt *time.Time
-		if err := tx.QueryRow(ctx, `SELECT id, title, content, is_pinned, is_public, deleted_at, created_at, updated_at FROM notes WHERE id = $1`, n.ID).Scan(&saved.ID, &saved.Title, &saved.Content, &saved.IsPinned, &saved.IsPublic, &deletedAt, &saved.CreatedAt, &saved.UpdatedAt); err != nil {
-			return PushResponse{}, shared.DBError(err)
+		saved, err := canonicalNote(ctx, tx, n.ID)
+		if err != nil {
+			return PushResponse{}, err
 		}
-		saved.IsDeleted = deletedAt != nil
 		canonical = append(canonical, saved)
 	}
 
@@ -231,4 +279,134 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 	}
 
 	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied, Notes: canonical}, nil
+}
+
+// checkStrict validates a push before anything is written. In state
+// "encrypted" every text field must be an envelope (keyset.Info.CheckField); a
+// nil title (an older client keeping the server's) writes no text. A
+// re-encrypt push must carry envelopes in every state: it exists only to put
+// ciphertext in place.
+func checkStrict(ks keyset.Info, req PushRequest, reencrypt bool) error {
+	check := func(what, value string) error {
+		if err := ks.CheckField(what, value); err != nil {
+			return err
+		}
+		if reencrypt {
+			if _, err := keyset.EnvelopeKid(value); err != nil {
+				return keyset.EncryptionRequired("re-encrypt: " + what + " is not a valid encrypted envelope")
+			}
+		}
+		return nil
+	}
+	for _, n := range req.Notes {
+		if n.Title != nil {
+			if err := check("note "+n.ID+" title", *n.Title); err != nil {
+				return err
+			}
+		} else if reencrypt {
+			return shared.Validation("re-encrypt: note " + n.ID + " needs a title")
+		}
+		if err := check("note "+n.ID+" content", n.Content); err != nil {
+			return err
+		}
+	}
+	for _, f := range req.Files {
+		if err := check("file "+f.ID+" name", f.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sameInstant compares edit clocks at millisecond precision: Postgres keeps
+// microseconds, JavaScript clients only milliseconds (plan §2.4), so a client
+// echoing a server timestamp may have dropped the last three digits.
+func sameInstant(a, b time.Time) bool {
+	return a.Truncate(time.Millisecond).Equal(b.Truncate(time.Millisecond))
+}
+
+// pushReencrypt applies X-Raven-Reencrypt (plan §3.2): the migration and the
+// lost-device re-key replace a row's encrypted fields WITHOUT changing
+// updated_at, so offline devices keep a matching base and make no spurious
+// conflict copies (§5.4). A row is replaced only when its updated_at equals
+// the pushed one AND the stored fields are plaintext or under an older kid
+// than the pushed envelopes — a compare-and-swap, so a concurrent real edit
+// (new updated_at) always wins and a retry is a no-op. Only the encrypted
+// fields change: flags, trash state and timestamps stay. sync_revision is
+// bumped by its trigger so other devices pull the new ciphertext. Rows the
+// server doesn't have are skipped (re-encryption never creates rows).
+func (s *service) pushReencrypt(ctx context.Context, tx pgx.Tx, req PushRequest) (PushResponse, error) {
+	applied := Applied{}
+	canonical := []SyncNote{}
+	for _, n := range req.Notes {
+		var oldTitle, oldContent string
+		var oldUpdated time.Time
+		err := tx.QueryRow(ctx, `SELECT title, content, updated_at FROM notes WHERE id = $1 FOR UPDATE`, n.ID).Scan(&oldTitle, &oldContent, &oldUpdated)
+		if err == pgx.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return PushResponse{}, shared.DBError(err)
+		}
+		if sameInstant(n.UpdatedAt, oldUpdated) && keyset.RowKid(*n.Title, n.Content) > keyset.RowKid(oldTitle, oldContent) {
+			tag, err := tx.Exec(ctx, `UPDATE notes SET title = $2, content = $3 WHERE id = $1`, n.ID, *n.Title, n.Content)
+			if err != nil {
+				return PushResponse{}, shared.DBError(err)
+			}
+			applied.Notes += int(tag.RowsAffected())
+		}
+		saved, err := canonicalNote(ctx, tx, n.ID)
+		if err != nil {
+			return PushResponse{}, err
+		}
+		canonical = append(canonical, saved)
+	}
+	for _, f := range req.Files {
+		var oldName string
+		var oldUpdated time.Time
+		err := tx.QueryRow(ctx, `SELECT name, updated_at FROM files WHERE id = $1 FOR UPDATE`, f.ID).Scan(&oldName, &oldUpdated)
+		if err == pgx.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return PushResponse{}, shared.DBError(err)
+		}
+		if !sameInstant(f.UpdatedAt, oldUpdated) || keyset.RowKid(f.Name) <= keyset.RowKid(oldName) {
+			continue
+		}
+		// The encrypted blob was uploaded to the key its new ext names
+		// (files/{id}/original.rvb, plan §5.2 step 5); the plaintext object
+		// stays where it was until cleanup. No server thumbnail for ciphertext.
+		var thumbnailKey *string
+		if f.HasThumbnail {
+			k := fileThumbnailKey(f.ID)
+			thumbnailKey = &k
+		}
+		mime := f.MimeType
+		if mime == "" {
+			mime = "application/octet-stream"
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE files SET name = $2, storage_key = $3, thumbnail_key = $4, mime_type = $5, size_bytes = $6
+			WHERE id = $1`,
+			f.ID, f.Name, fileStorageKey(f.ID, f.Ext), thumbnailKey, mime, f.SizeBytes)
+		if err != nil {
+			return PushResponse{}, shared.DBError(err)
+		}
+		applied.Files += int(tag.RowsAffected())
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return PushResponse{}, shared.DBError(err)
+	}
+	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied, Notes: canonical}, nil
+}
+
+func canonicalNote(ctx context.Context, tx pgx.Tx, id string) (SyncNote, error) {
+	var saved SyncNote
+	var deletedAt *time.Time
+	if err := tx.QueryRow(ctx, `SELECT id, title, content, is_pinned, is_public, deleted_at, created_at, updated_at FROM notes WHERE id = $1`, id).Scan(&saved.ID, &saved.Title, &saved.Content, &saved.IsPinned, &saved.IsPublic, &deletedAt, &saved.CreatedAt, &saved.UpdatedAt); err != nil {
+		return SyncNote{}, shared.DBError(err)
+	}
+	saved.IsDeleted = deletedAt != nil
+	return saved, nil
 }

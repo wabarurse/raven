@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
 
@@ -400,6 +401,10 @@ func (s *service) ImportPDF(ctx context.Context, hnoteID string, pdfData []byte)
 	}
 	if len(pdfData) == 0 {
 		return nil, shared.Validation("pdf is required")
+	}
+	// An encrypted blob is not a PDF the server may render (E2E plan S17).
+	if keyset.IsBlob(pdfData) {
+		return nil, shared.Validation("an encrypted blob can't be imported on the server")
 	}
 
 	pageImages, err := rasterizeAllPages(ctx, pdfData)

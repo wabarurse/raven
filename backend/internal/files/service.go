@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
 
@@ -126,7 +127,9 @@ func (s *service) Create(ctx context.Context, name string, isPinned bool, data [
 		return File{}, fmt.Errorf("files.Create upload original: %w", err)
 	}
 
-	if mimeType == "application/pdf" {
+	// Never hand ciphertext to pdftoppm (E2E plan D6); an encrypted account
+	// can't reach this path at all (409 ENCRYPTED_VAULT in keyset.Gate).
+	if mimeType == "application/pdf" && !keyset.IsBlob(data) {
 		thumb, err := GenerateThumbnail(ctx, data)
 		if err != nil {
 			slog.Error("pdf thumbnail generation failed", "err", err, "file_id", row.ID)

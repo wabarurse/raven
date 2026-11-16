@@ -16,6 +16,7 @@ import (
 	"github.com/wabarurse/raven/internal/connections"
 	"github.com/wabarurse/raven/internal/files"
 	"github.com/wabarurse/raven/internal/hnotes"
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/links"
 	"github.com/wabarurse/raven/internal/notes"
 	sharepkg "github.com/wabarurse/raven/internal/share"
@@ -72,7 +73,10 @@ func main() {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization"},
+		// If-Match + the two E2E headers (plan 2026-11-15-e2e-encryption §3.2);
+		// ETag is exposed so a browser client can read the keyset revision.
+		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization", "If-Match", keyset.CryptoHeader, keyset.ReencryptHeader},
+		ExposedHeaders: []string{"ETag"},
 		MaxAge:         300,
 	}))
 	// Shared bearer token for every /api route (RAVEN_API_TOKEN); /health, the
@@ -90,7 +94,14 @@ func main() {
 	// Outside /api because it answers with HTML, not the JSON envelope.
 	sharepkg.NewHandler(sharepkg.NewService(notesService, cfg.APIPublicBaseURL)).RegisterRoutes(r)
 
+	keysets := keyset.NewStore(pool)
+
 	r.Route("/api", func(api chi.Router) {
+		// E2E: the 426 gate for old clients and the 409 refusals of REST
+		// content writes once the account has left plaintext. With no keyset
+		// it changes nothing (keyset.Gate).
+		api.Use(keyset.Gate(keysets.Info))
+		keyset.NewHandler(keysets).RegisterRoutes(api)
 		notes.NewHandler(notesService).RegisterRoutes(api)
 		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
 		hnotes.NewHandler(hnoteService).RegisterRoutes(api)

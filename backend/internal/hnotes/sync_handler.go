@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
 
@@ -52,6 +53,9 @@ func (h *SyncHandler) putBlob(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := keyset.FromContext(r.Context()).CheckBlob(data); err != nil {
+		return err
+	}
 	key := kind.key(chi.URLParam(r, "id"), chi.URLParam(r, "pageId"))
 	if err := h.storage.PutObject(r.Context(), key, data, kind.contentType); err != nil {
 		return err
@@ -62,6 +66,9 @@ func (h *SyncHandler) putBlob(w http.ResponseWriter, r *http.Request) error {
 func (h *SyncHandler) putImageBlob(w http.ResponseWriter, r *http.Request) error {
 	data, err := readBlobBody(w, r)
 	if err != nil {
+		return err
+	}
+	if err := keyset.FromContext(r.Context()).CheckBlob(data); err != nil {
 		return err
 	}
 	key := pageImageKey(chi.URLParam(r, "id"), chi.URLParam(r, "pageId"), chi.URLParam(r, "imageId"))
@@ -89,7 +96,7 @@ func (h *SyncHandler) push(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return shared.Validation("invalid JSON body")
 	}
-	resp, err := h.sync.Push(r.Context(), req)
+	resp, err := h.sync.Push(r.Context(), req, SyncPushOptions{Reencrypt: keyset.IsReencrypt(r)})
 	if err != nil {
 		return err
 	}

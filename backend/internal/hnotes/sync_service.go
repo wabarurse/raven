@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/wabarurse/raven/internal/keyset"
 	"github.com/wabarurse/raven/internal/shared"
 )
 
@@ -135,7 +137,7 @@ func hnoteCoverKey(h SyncHnote, pages []SyncPage) *string {
 
 // SyncService applies device sync manifests and serves hydration snapshots.
 type SyncService interface {
-	Push(ctx context.Context, req SyncPushRequest) (SyncPushResponse, error)
+	Push(ctx context.Context, req SyncPushRequest, opts ...SyncPushOptions) (SyncPushResponse, error)
 	Snapshot(ctx context.Context) (SnapshotResponse, error)
 	// PullDelta returns live hnotes whose updated_at is newer than `since`,
 	// same shape as Snapshot. A zero `since` is equivalent to Snapshot.
@@ -160,12 +162,45 @@ func NewSyncService(pool *pgxpool.Pool, svc Service) SyncService {
 // Timestamps: client createdAt/updatedAt land on INSERT; on UPDATE the
 // BEFORE UPDATE triggers stamp NOW() (a deliberate global invariant —
 // updated_at is never application-controlled).
-func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushResponse, error) {
+//
+// E2E (plan §3.2–§3.3): the keyset is read FOR SHARE in the transaction. In
+// state "encrypted" every pushed hnote title must be an envelope under a
+// listed, non-retired kid (422 otherwise; a nil title keeps the server's).
+// opts.Reencrypt (X-Raven-Reencrypt: 1) switches to pushReencrypt.
+func (s *syncService) Push(ctx context.Context, req SyncPushRequest, opts ...SyncPushOptions) (SyncPushResponse, error) {
+	var opt SyncPushOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return SyncPushResponse{}, shared.DBError(err)
 	}
 	defer tx.Rollback(ctx)
+
+	ks, err := keyset.Load(ctx, tx, true)
+	if err != nil {
+		return SyncPushResponse{}, err
+	}
+	for _, h := range req.Hnotes {
+		if h.Title == nil {
+			if opt.Reencrypt {
+				return SyncPushResponse{}, shared.Validation("re-encrypt: hnote " + h.ID + " needs a title")
+			}
+			continue
+		}
+		if err := ks.CheckField("hnote "+h.ID+" title", *h.Title); err != nil {
+			return SyncPushResponse{}, err
+		}
+		if opt.Reencrypt {
+			if _, err := keyset.EnvelopeKid(*h.Title); err != nil {
+				return SyncPushResponse{}, keyset.EncryptionRequired("re-encrypt: hnote " + h.ID + " title is not a valid encrypted envelope")
+			}
+		}
+	}
+	if opt.Reencrypt {
+		return s.pushReencrypt(ctx, tx, req)
+	}
 
 	applied := SyncApplied{}
 
@@ -270,6 +305,52 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest) (SyncPushRe
 		applied.Deletes++
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return SyncPushResponse{}, shared.DBError(err)
+	}
+	return SyncPushResponse{Applied: applied, ServerTime: time.Now().UTC()}, nil
+}
+
+// SyncPushOptions carries the request headers that change how a push applies.
+type SyncPushOptions struct {
+	// Reencrypt is X-Raven-Reencrypt: 1.
+	Reencrypt bool
+}
+
+// pushReencrypt replaces hnote titles in place for the migration / re-key
+// (plan §3.2): only when the stored updated_at equals the pushed one and the
+// stored title is plaintext or under an older kid than the pushed envelope.
+// updated_at is kept (the trigger yields to twozero.sync_write), so the
+// notebook doesn't look edited. A re-encrypt manifest carries hnote rows only:
+// page/image layout is plaintext by design (D7) and blobs are re-uploaded
+// through the blob PUTs, so pages, images and deletes are refused here.
+func (s *syncService) pushReencrypt(ctx context.Context, tx pgx.Tx, req SyncPushRequest) (SyncPushResponse, error) {
+	if len(req.Pages) > 0 || len(req.Images) > 0 || len(req.Deletes.Hnotes) > 0 || len(req.Deletes.Pages) > 0 || len(req.Deletes.Images) > 0 {
+		return SyncPushResponse{}, shared.Validation("re-encrypt: a manifest may carry hnote rows only")
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL twozero.sync_write = 'on'`); err != nil {
+		return SyncPushResponse{}, shared.DBError(err)
+	}
+	applied := SyncApplied{}
+	for _, h := range req.Hnotes {
+		var oldTitle string
+		var oldUpdated time.Time
+		err := tx.QueryRow(ctx, `SELECT title, updated_at FROM hnotes WHERE id = $1 FOR UPDATE`, h.ID).Scan(&oldTitle, &oldUpdated)
+		if err == pgx.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return SyncPushResponse{}, shared.DBError(err)
+		}
+		if !h.UpdatedAt.Truncate(time.Millisecond).Equal(oldUpdated.Truncate(time.Millisecond)) || keyset.RowKid(*h.Title) <= keyset.RowKid(oldTitle) {
+			continue
+		}
+		tag, err := tx.Exec(ctx, `UPDATE hnotes SET title = $2 WHERE id = $1`, h.ID, *h.Title)
+		if err != nil {
+			return SyncPushResponse{}, shared.DBError(err)
+		}
+		applied.Hnotes += int(tag.RowsAffected())
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return SyncPushResponse{}, shared.DBError(err)
 	}
