@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 standup                                 saved locally · retry sync
+ ‹ notes   standup                                  saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────
 
     standup
@@ -22,7 +22,7 @@ expression: harness.snapshot()
 
 
 
- ✦ add openai_api_key to ~/.raven/settings.toml (:settings).   close esc
+  add openai_api_key to ~/.raven/settings.toml (:settings).   close esc
 ────────────────────────────────────────────────────────────────────────────────
  NORMAL  ln 1, col 1    0 backlinks  live preview  8 words  R refine  gd follow
 
@@ -30,7 +30,7 @@ expression: harness.snapshot()
 cursor: column 4, row 5
 --
   0    1..8    #a88bfa on -
-  0   10..20   #dadada on - bold
+  0   10..19   #dadada on - bold
   0   53..79   #dc2626 on -
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold

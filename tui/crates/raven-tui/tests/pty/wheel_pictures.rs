@@ -81,7 +81,9 @@ fn setup() -> (TempData, usize) {
     text.push_str(&format!("![quarters.png](/api/files/{picture}/content)\n"));
     text.extend((1..=80).map(|n| format!("below {n}\n")));
     let pdf_line = ABOVE + 81;
-    text.push_str(&format!("![📄 pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n"));
+    text.push_str(&format!(
+        "![\u{1f4c4} pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n"
+    ));
     store
         .create_note(&NoteWrite { title: Some("pictures".to_owned()), ..NoteWrite::content(text) })
         .expect("a note");
@@ -141,7 +143,7 @@ fn open(terminal: &Terminal, data: &TempData) -> Session {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !session.screen().contains("above 1") {
         assert!(Instant::now() < deadline, "{}: the note never opened:\n{}", terminal.name, session.screen());
-        if session.screen().contains("▌ 🔒 pictures") {
+        if session.screen().contains("▌ \u{f023} pictures") {
             session.send(keys::ENTER);
         }
         // Long enough for an Enter that was taken to have opened the note.

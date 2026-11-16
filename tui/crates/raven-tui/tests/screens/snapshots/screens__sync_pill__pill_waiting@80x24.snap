@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 new note (1)                                       waiting to sync
+ ‹ notes   new note (1)                                        waiting to sync
 ────────────────────────────────────────────────────────────────────────────────
 
     new note (1)
@@ -30,7 +30,7 @@ expression: harness.snapshot()
 cursor: column 5, row 5
 --
   0    1..8    #a88bfa on -
-  0   10..25   #dadada on - bold
+  0   10..24   #dadada on - bold
   0   64..79   #999999 on -
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold

@@ -54,14 +54,36 @@ once and remembers the answer) `#` is three times the normal size and `##` twice
 else (Ghostty, WezTerm, iTerm2, Apple Terminal today) `#` is bold, coloured and underlined, `##`
 bold and coloured, `###` bold. `RAVEN_TUI_TEXT_SIZING=on|off` overrides the answer for one run.
 
+## Icons
+
+raven draws its icons with **[Nerd Font](https://www.nerdfonts.com) symbols**, never emoji: a
+lock / globe for a private / public note, a pencil for a handwritten note, a picture / PDF /
+video file for an attachment, a sparkle for refine, and the callout icons. All of them are
+monochrome, take one cell and follow your text colour. **Ghostty, kitty and WezTerm ship these
+symbols built in**, so they work without installing anything. In iTerm2, Apple Terminal and
+other terminals, either install a Nerd Font (or "Symbols Nerd Font Mono" as a fallback font)
+or switch to plain ASCII:
+
+```sh
+raven-tui settings set icons ascii          # - private, @ public, ~ handwritten, # picture, = pdf, > video, * refine
+raven-tui settings set icons nerd           # back to the symbols (the default)
+```
+
+That is `[display] icons` in settings.toml. It applies at the next launch, or straight away when
+you change it through `:settings` inside the app. If you see
+empty boxes or question marks where the lock should be, your terminal font lacks the symbols.
+raven can't ask a terminal which glyphs its font has, so it doesn't guess: `nerd` is the default.
+The codepoints come from the upstream Nerd Fonts set (`raven-core/src/icons.rs` lists each one
+by its Nerd Fonts name).
+
 ## Keys (`?` on any page shows that page's keys)
 
 | page | keys |
 |---|---|
 | **everywhere** | `/` search (the list: all notes, as you type) · `?` keys · `:` command (`:sync` `:settings` `:trash` `:help` `:q`) · the mouse wheel scrolls exactly like `Ctrl-E` / `Ctrl-Y` (3 lines; 3 rows in the viewer) |
-| **list** | grouped by date like the desktop (today, yesterday, this week, …) · `j k` `gg G` `Ctrl-d Ctrl-u` move (headers are skipped) · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `S` share · `M` graph · `Space` Quick Look (handwritten) · `q` quit · 🔒 private, 🌐 public |
+| **list** | grouped by date like the desktop (today, yesterday, this week, …) · `j k` `gg G` `Ctrl-d Ctrl-u` move (headers are skipped) · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `S` share · `M` graph · `Space` Quick Look (handwritten) · `q` quit · every note row starts with a lock (private) or a globe (public) |
 | **note** (vim) | everything vim: `i a o` insert, `Esc` normal, `v V Ctrl-V` visual, `u` / `Ctrl-R` undo / redo (kept across relaunches), `/` search, `q` `@` macros, `"+` clipboard · `gd` / `Enter` follow link · `gr` backlinks · `gx` open URL · `K` peek · `Ctrl-L` task · `za zo zc` folds · `Ctrl-O Ctrl-I` jump back / forward across notes · `R` refine (in visual: the selection), `u` reverts it · `gR` vim Replace · `S` share (vim's `S` is `cc`) · `Q` / `-` / `:q` back · `:w` `:e title` `:rename` `:attach path` `:set raw` `:export` `:share` `:link` |
-| **share** (`S` on a note row or in a note, `:share`) | `p` make public / make private · `o` open in browser (public notes only) · `e` export as pdf · `j k` + `Enter` · `Esc` close — the 🔒 / 🌐 beside the note follows; `:link` copies the public link |
+| **share** (`S` on a note row or in a note, `:share`) | `p` make public / make private · `o` open in browser (public notes only) · `e` export as pdf · `j k` + `Enter` · `Esc` close. The lock / globe beside the note follows; `:link` copies the public link |
 | **note, insert** | `Ctrl-B` bold · `Ctrl-K` link · `Ctrl-I` / `Alt-i` italic · `Ctrl-/` comment · `[[` link completion (`Ctrl-N Ctrl-P`, `Enter`) · `Tab` nest / next cell |
 | **graph** | `h j k l` pan (`H J K L` faster) · `+ -` zoom · `0` recentre · `Tab` / `n N` next node · `/` filter · `Enter` open · `q` back |
 | **viewer** (picture, PDF, handwritten) | `j k` scroll · `] [` page · `+ - 0 w` zoom, fit, fit width · `h l` pan · `/ n N` find in PDF · `yy` copy · `Space` Quick Look · `o` open · `F` reveal in Finder · `q` back |

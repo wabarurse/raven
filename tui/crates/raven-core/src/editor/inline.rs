@@ -11,9 +11,13 @@
 //! that per line and drops or keeps the markers accordingly. Phase 6 adds links' targets, embeds
 //! and tables on the same spans ([`Role`] is where a new kind of rendered markup goes).
 
+use std::borrow::Cow;
+
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use super::scan::LineKind;
+use crate::attachments::Kind;
+use crate::icons::Icon;
 
 /// How a run of text looks. The terminal widget turns this into colours and SGR attributes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
@@ -83,8 +87,9 @@ pub enum Glyph {
     QuoteBar,
     /// `---`: drawn across the whole text column.
     Rule,
-    /// The `![` of an image or attachment embed (M5): the card's mark, before its label.
-    Embed,
+    /// The `![` of an image or attachment embed (M5): the card's mark (the icon of its kind),
+    /// before its label.
+    Embed { kind: Kind },
     /// The `> [!type]` of a callout's first line: its icon, and the type's default title when
     /// the line has no title of its own.
     Callout { kind: Callout, titled: bool },
@@ -151,56 +156,71 @@ impl Callout {
         })
     }
 
-    /// The icon, then the default title (`defaultTitle`), for a header without a title.
-    const fn untitled(self) -> &'static str {
+    /// The header's icon (`crate::icons`).
+    const fn icon_kind(self) -> Icon {
         match self {
-            Self::Note => "✎ Note",
-            Self::Info => "ⓘ Info",
-            Self::Tip => "☼ Tip",
-            Self::Warning => "△ Warning",
-            Self::Danger => "⊘ Danger",
-            Self::Success => "✓ Success",
-            Self::Question => "? Question",
-            Self::Quote => "❝ Quote",
-            Self::Example => "≡ Example",
-            Self::Bug => "✱ Bug",
-            Self::Important => "△ Important",
-            Self::Caution => "△ Caution",
-            Self::Abstract => "✎ Abstract",
-            Self::Other => "ⓘ ",
+            Self::Note | Self::Abstract => Icon::Note,
+            Self::Info | Self::Other => Icon::Info,
+            Self::Tip => Icon::Tip,
+            Self::Warning | Self::Important | Self::Caution => Icon::Warning,
+            Self::Danger => Icon::Danger,
+            Self::Success => Icon::Success,
+            Self::Question => Icon::Question,
+            Self::Quote => Icon::Quote,
+            Self::Example => Icon::Example,
+            Self::Bug => Icon::Bug,
         }
     }
 
-    /// The icon alone, before a title of the line's own.
-    const fn icon(self) -> &'static str {
+    /// The default title (`defaultTitle`), after the icon of a header without a title.
+    const fn default_title(self) -> &'static str {
         match self {
-            Self::Note | Self::Abstract => "✎ ",
-            Self::Info | Self::Other => "ⓘ ",
-            Self::Tip => "☼ ",
-            Self::Warning | Self::Important | Self::Caution => "△ ",
-            Self::Danger => "⊘ ",
-            Self::Success => "✓ ",
-            Self::Question => "? ",
-            Self::Quote => "❝ ",
-            Self::Example => "≡ ",
-            Self::Bug => "✱ ",
+            Self::Note => "Note",
+            Self::Info => "Info",
+            Self::Tip => "Tip",
+            Self::Warning => "Warning",
+            Self::Danger => "Danger",
+            Self::Success => "Success",
+            Self::Question => "Question",
+            Self::Quote => "Quote",
+            Self::Example => "Example",
+            Self::Bug => "Bug",
+            Self::Important => "Important",
+            Self::Caution => "Caution",
+            Self::Abstract => "Abstract",
+            Self::Other => "",
         }
     }
 }
 
 impl Glyph {
-    pub const fn text(self) -> &'static str {
-        match self {
+    /// What the glyph is drawn as. Icons (embeds, callouts) come from [`crate::icons`] in the
+    /// set this thread draws with; the rest are typography.
+    pub fn text(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Glyph::Bullet { hollow: false } => "•",
             Glyph::Bullet { hollow: true } => "◦",
             Glyph::Checkbox { checked: false } => "☐",
             Glyph::Checkbox { checked: true } => "☑",
             Glyph::QuoteBar => "▎",
             Glyph::Rule => "─",
-            Glyph::Embed => "▣ ",
-            Glyph::Callout { kind, titled: true } => kind.icon(),
-            Glyph::Callout { kind, titled: false } => kind.untitled(),
-        }
+            Glyph::Embed { kind } => return Cow::Owned(format!("{} ", embed_icon(kind).glyph())),
+            Glyph::Callout { kind, titled: true } => {
+                return Cow::Owned(format!("{} ", kind.icon_kind().glyph()));
+            }
+            Glyph::Callout { kind, titled: false } => {
+                return Cow::Owned(format!("{} {}", kind.icon_kind().glyph(), kind.default_title()));
+            }
+        })
+    }
+}
+
+/// The icon on the card of an embed of this kind.
+pub const fn embed_icon(kind: Kind) -> Icon {
+    match kind {
+        Kind::Image => Icon::Picture,
+        Kind::Pdf => Icon::Pdf,
+        Kind::Video => Icon::Video,
     }
 }
 
@@ -724,7 +744,18 @@ fn inline(rest: &str, base: usize, canvas: &mut Canvas) {
                 {
                     let alt = &source[2..close];
                     let label = crate::attachments::parse_embed_alt(alt).label;
-                    canvas.glyph(from, from + 2, Glyph::Embed, 0);
+                    let kind = crate::attachments::embeds_in(source)
+                        .first()
+                        .map_or(Kind::Image, crate::attachments::Embed::kind);
+                    canvas.glyph(from, from + 2, Glyph::Embed { kind }, 0);
+                    // A PDF's label starts with the desktop's `PDF_MARK` (`attachments.ts`): the
+                    // card's icon says it already, and no emoji is drawn (as the desktop's
+                    // preview strips it, `fileEmbedPreviewExtension.ts`).
+                    if let Some(after) = label.strip_prefix(crate::attachments::PDF_MARK) {
+                        let shown = after.trim_start();
+                        let hidden = label.len() - shown.len();
+                        canvas.mark(from + 2, at(range.start + 2 + hidden));
+                    }
                     // The size after the label (`|640`, `|640x400`) and the address are syntax.
                     canvas.mark(at(range.start + 2 + label.len()), to);
                 }
@@ -1021,7 +1052,7 @@ mod tests {
             .iter()
             .filter_map(|span| match span.role {
                 Role::Mark => None,
-                Role::Glyph(glyph) => Some(glyph.text().to_owned()),
+                Role::Glyph(glyph) => Some(glyph.text().into_owned()),
                 Role::Text => Some(chars[span.start as usize..span.end as usize].iter().collect::<String>()),
             })
             .collect()
@@ -1066,10 +1097,11 @@ mod tests {
     #[test]
     fn a_callouts_first_line_is_its_icon_and_title() {
         let q = LineKind::Quote;
-        assert_eq!(rendered("> [!info]", q), "ⓘ Info");
-        assert_eq!(rendered("> [!WARNING]- careful now", q), "△ careful now");
-        assert_eq!(rendered("> [!tip] a **bold** tip", q), "☼ a bold tip");
-        assert_eq!(rendered("> [!custom] own words", q), "ⓘ own words");
+        // Icons are Nerd Font symbols (`crate::icons`), ASCII with `icons = "ascii"`.
+        assert_eq!(rendered("> [!info]", q), "\u{f05a} Info");
+        assert_eq!(rendered("> [!WARNING]- careful now", q), "\u{f071} careful now");
+        assert_eq!(rendered("> [!tip] a **bold** tip", q), "\u{f0eb} a bold tip");
+        assert_eq!(rendered("> [!custom] own words", q), "\u{f05a} own words");
         let face = face_of("> [!danger] hot", q, "hot");
         assert!(face.has(Face::CALLOUT));
         assert_eq!(face.color, Some((0xd0, 0x88, 0x88)));
@@ -1077,7 +1109,11 @@ mod tests {
         // The body is a quote as before; a `[!x]` that is not at the start is text.
         assert_eq!(rendered("> the body", q), "▎ the body");
         assert_eq!(rendered("> see [!info] later", q), "▎ see [!info] later");
-        assert_eq!(rendered(">[!note]", q), "✎ Note");
+        assert_eq!(rendered(">[!note]", q), "\u{f044} Note");
+        crate::icons::set(crate::icons::Set::Ascii);
+        assert_eq!(rendered("> [!info]", q), "i Info");
+        assert_eq!(rendered("> [!WARNING]- careful now", q), "! careful now");
+        crate::icons::set(crate::icons::Set::Nerd);
     }
 
     #[test]
@@ -1121,11 +1157,18 @@ mod tests {
 
     #[test]
     fn an_embed_shows_as_a_card_with_its_label() {
-        assert_eq!(rendered("![alt](pic.png) after", P), "▣ alt after");
+        // The card's icon says the kind: a picture, a PDF (`"open:…"`), a video (`"video"`).
+        assert_eq!(rendered("![alt](pic.png) after", P), "\u{f1c5} alt after");
         // The size kept in the alt text and the title are syntax.
-        assert_eq!(rendered("![cat|640](http://h/api/files/f1/content)", P), "▣ cat");
-        assert_eq!(rendered("![📄 report.pdf|640x400](u \"open:u\")", P), "▣ 📄 report.pdf");
-        assert_eq!(rendered("![a|b](u)", P), "▣ a|b");
+        assert_eq!(rendered("![cat|640](http://h/api/files/f1/content)", P), "\u{f1c5} cat");
+        // The desktop's emoji before a PDF's name is never drawn.
+        assert_eq!(rendered("![\u{1f4c4} report.pdf|640x400](u \"open:u\")", P), "\u{f1c1} report.pdf");
+        assert_eq!(rendered("![clip](v.mp4 \"video\")", P), "\u{f1c8} clip");
+        assert_eq!(rendered("![a|b](u)", P), "\u{f1c5} a|b");
+        crate::icons::set(crate::icons::Set::Ascii);
+        assert_eq!(rendered("![\u{1f4c4} report.pdf](u \"open:u\")", P), "= report.pdf");
+        assert_eq!(rendered("![alt](pic.png)", P), "# alt");
+        crate::icons::set(crate::icons::Set::Nerd);
         assert!(face_of("![alt](pic.png)", P, "alt").has(Face::LINK));
         // Written by reference there is no address to hide.
         assert_eq!(rendered("![alt][ref]", P), "![alt][ref]");

@@ -33,7 +33,7 @@ fn video_uses_the_image_import_resize_reuse_and_rename_flow_offline() {
     assert_eq!(harness.app.attach.files[0].mime_type, "video/mp4");
     // The embed is the video's card: its name, and how to play it.
     let screen = harness.screen();
-    assert!(screen.contains("▣ video.mp4") && screen.contains(VIDEO_HINT), "{screen}");
+    assert!(screen.contains("\u{f1c8} video.mp4") && screen.contains(VIDEO_HINT), "{screen}");
 
     // Resize: the width is written into the markdown, the title stays.
     harness.key(KeyCode::Up);

@@ -23,6 +23,7 @@ mod resize;
 mod roundtrip;
 mod self_test;
 mod settings_toml;
+mod share_marks;
 mod signals;
 mod start_quit;
 mod sync;

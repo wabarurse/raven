@@ -33,6 +33,7 @@ images = "auto"            # auto | kitty | iterm2 | sixel | blocks | off
 enter_on_attachment = "auto"   # auto | viewer | quicklook   (D7)
 inline_max_rows = 24
 line_numbers = "off"       # off | absolute | relative
+icons = "nerd"             # nerd (Nerd Font symbols) | ascii (no symbol font needed)
 
 [graph]                    # what the view-only graph shows (v1 G10–G13 defaults)
 tags = true
@@ -48,6 +49,8 @@ pub const EFFORTS: &[&str] = &["none", "low", "medium", "high"];
 pub const IMAGES: &[&str] = &["auto", "kitty", "iterm2", "sixel", "blocks", "off"];
 pub const ENTER_ON_ATTACHMENT: &[&str] = &["auto", "viewer", "quicklook"];
 pub const LINE_NUMBERS: &[&str] = &["off", "absolute", "relative"];
+/// `[display] icons`: `raven_core::icons::Set::NAMES`.
+pub const ICONS: &[&str] = &["nerd", "ascii"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refine {
@@ -61,6 +64,8 @@ pub struct Display {
     pub enter_on_attachment: String,
     pub inline_max_rows: u16,
     pub line_numbers: String,
+    /// `nerd` or `ascii` (`raven_core::icons`).
+    pub icons: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +101,7 @@ impl Default for Settings {
                 enter_on_attachment: "auto".to_owned(),
                 inline_max_rows: 24,
                 line_numbers: "off".to_owned(),
+                icons: "nerd".to_owned(),
             },
             graph: Graph { tags: true, attachments: false, orphans: true, labels: 1 },
         }
@@ -281,10 +287,11 @@ pub fn parse(text: &str) -> Result2<Parsed> {
             LINE_NUMBERS,
             &mut display_settings.line_numbers,
         )?;
+        reader.choice(display, "display.icons", "icons", ICONS, &mut display_settings.icons)?;
         reader.note_unknown(
             display,
             "display.",
-            &["images", "enter_on_attachment", "inline_max_rows", "line_numbers"],
+            &["images", "enter_on_attachment", "inline_max_rows", "line_numbers", "icons"],
         );
     }
     if let Some(graph) = reader.table(root, "graph")? {
@@ -331,6 +338,7 @@ pub const KEYS: &[&str] = &[
     "display.enter_on_attachment",
     "display.inline_max_rows",
     "display.line_numbers",
+    "display.icons",
     "graph.tags",
     "graph.attachments",
     "graph.orphans",
@@ -348,6 +356,15 @@ fn kind_of(key: &str) -> Option<Kind> {
     })
 }
 
+/// A key as [`KEYS`] names it: `icons` is short for `display.icons` (`raven-tui settings set
+/// icons ascii`); every other key is taken as written.
+pub fn canonical_key(key: &str) -> &str {
+    match key {
+        "icons" => "display.icons",
+        other => other,
+    }
+}
+
 /// The keys whose values are secrets: never echoed.
 pub fn is_secret(key: &str) -> bool {
     matches!(key, "api_token" | "openai_api_key")
@@ -356,6 +373,7 @@ pub fn is_secret(key: &str) -> bool {
 /// `text` with `key` set to `value`, every comment and every other line kept. The result is
 /// parsed before it is returned, so a value that would break the file is refused.
 pub fn set_in_text(text: &str, key: &str, value: &str) -> std::result::Result<String, String> {
+    let key = canonical_key(key);
     let kind =
         kind_of(key).ok_or_else(|| format!("unknown setting {key:?} (one of: {})", KEYS.join(", ")))?;
     let value = value.trim();
@@ -538,7 +556,7 @@ mod tests {
         let range = TEMPLATE.replace("labels = 1", "labels = 7");
         assert_eq!(
             parse(&range).expect_err("refused").to_string(),
-            "settings.toml:20: graph.labels: expected a whole number from 0 to 2"
+            "settings.toml:21: graph.labels: expected a whole number from 0 to 2"
         );
         let url = TEMPLATE.replace("server_url = \"\"", "server_url = \"ftp://x\"");
         assert_eq!(
@@ -551,7 +569,7 @@ mod tests {
     fn unknown_keys_are_listed_with_their_line() {
         let text = format!("{TEMPLATE}colour = \"red\"\n").replace("[display]\n", "[display]\nfont = 3\n");
         let parsed = parse(&text).expect("parses");
-        assert_eq!(parsed.unknown, [(11, "display.font".to_owned()), (22, "graph.colour".to_owned())]);
+        assert_eq!(parsed.unknown, [(11, "display.font".to_owned()), (23, "graph.colour".to_owned())]);
     }
 
     #[test]
@@ -571,6 +589,24 @@ mod tests {
         let without = TEMPLATE.replace("line_numbers = \"off\"       # off | absolute | relative\n", "");
         let added = set_in_text(&without, "display.line_numbers", "relative").expect("adds");
         assert_eq!(parse(&added).expect("parses").settings.display.line_numbers, "relative");
+    }
+
+    #[test]
+    fn icons_are_nerd_or_ascii_and_set_by_their_short_name() {
+        assert_eq!(parse(TEMPLATE).expect("parses").settings.display.icons, "nerd");
+        // The owner's file from before the key existed: the default.
+        let without = TEMPLATE.replace(
+            "icons = \"nerd\"             # nerd (Nerd Font symbols) | ascii (no symbol font needed)\n",
+            "",
+        );
+        assert!(!without.contains("icons"));
+        assert_eq!(parse(&without).expect("parses").settings.display.icons, "nerd");
+        let added = set_in_text(&without, "icons", "ascii").expect("adds");
+        assert!(added.contains("[display]") && added.contains("icons = \"ascii\""), "{added}");
+        assert_eq!(parse(&added).expect("parses").settings.display.icons, "ascii");
+        let kept = set_in_text(TEMPLATE, "display.icons", "ascii").expect("sets");
+        assert!(kept.contains("icons = \"ascii\"             # nerd (Nerd Font symbols)"), "{kept}");
+        assert!(set_in_text(TEMPLATE, "icons", "emoji").expect_err("refused").contains("nerd | ascii"));
     }
 
     #[cfg(unix)]
@@ -603,7 +639,7 @@ mod tests {
             loaded.notices,
             [
                 "settings.toml was readable by others; it is owner-only (0600) again".to_owned(),
-                "settings.toml:21: unknown setting graph.odd (ignored)".to_owned(),
+                "settings.toml:22: unknown setting graph.odd (ignored)".to_owned(),
             ]
         );
         assert_eq!(crate::fsx::mode(&path), Some(0o600));

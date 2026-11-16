@@ -41,7 +41,10 @@ const WHEEL_ROWS: usize = 3;
 const DOUBLE_CLICK_MS: u64 = 400;
 pub const NAME: &str = "raven";
 pub const SELECTED_MARK: &str = "▌";
-pub const HNOTE_MARK: &str = "✎";
+/// Before a handwritten note's title (`raven_core::icons::Icon::Handwritten`).
+pub fn hnote_mark() -> &'static str {
+    raven_core::icons::Icon::Handwritten.glyph()
+}
 pub const EMPTY: &str = "no notes yet. press A to write one.";
 pub const EMPTY_HNOTES: &str = "no handwritten notes yet. they are written on the ipad (ravenh).";
 pub const EMPTY_TRASH: &str = "nothing in trash.";
@@ -806,7 +809,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     Some(Ok(pages)) => format!("{} pages", pages.len()),
                     _ => String::new(),
                 };
-                (format!("{HNOTE_MARK} {}", h.label()), h.updated_at.as_str(), pages, Vec::new())
+                (format!("{} {}", hnote_mark(), h.label()), h.updated_at.as_str(), pages, Vec::new())
             }
             _ => {
                 let source = if app.list.mode == ListMode::Trash { &app.shell.trash } else { &app.notes };

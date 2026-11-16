@@ -105,8 +105,9 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
 
     // 1. Tab: the hnotes, from the server, newest first.
     session.send("\t");
-    let screen = session
-        .wait_for("the list", |screen| screen.contains("✎ Whiteboard") && screen.contains("✎ untitled"));
+    let screen = session.wait_for("the list", |screen| {
+        screen.contains("\u{f040} Whiteboard") && screen.contains("\u{f040} untitled")
+    });
     assert!(screen.starts_with(" raven   notes  [hnotes]"), "{screen}");
     evidence.keep("list", "Tab: the hnotes from GET /api/hnotes", &session);
 

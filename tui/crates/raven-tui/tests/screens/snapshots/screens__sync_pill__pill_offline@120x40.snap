@@ -5,9 +5,9 @@ expression: harness.snapshot()
  raven   [notes]  hnotes                                                           3 notes · saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   today  3 notes
-▌ 🔒 standup                                                                                                      02:13
-  🔒 reading list                                                                                                 02:13
-  🔒 groceries                                                                                                    02:13
+▌  standup                                                                                                       02:13
+   reading list                                                                                                  02:13
+   groceries                                                                                                     02:13
 
 
 
@@ -54,8 +54,8 @@ cursor: hidden
   2    9..16   #999999 on -
   3    0..1    #a88bfa on #333333
   3    1..2    #dadada on #333333
-  3    2..12   #dadada on #333333 bold
-  3   12..114  #dadada on #333333
+  3    2..11   #dadada on #333333 bold
+  3   11..114  #dadada on #333333
   3  114..119  #999999 on #333333
   3  119..120  #dadada on #333333
   4  114..119  #999999 on -

@@ -132,7 +132,7 @@ fn setup() -> (TempData, FakeApi) {
         .expect("cached");
     let text = format!(
         "intro\n\n![quarters.png](/api/files/{picture}/content)\n\n\
-         ![📄 pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n\nend\n"
+         ![\u{1f4c4} pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n\nend\n"
     );
     store
         .create_note(&NoteWrite { title: Some(TITLE.to_owned()), ..NoteWrite::content(text) })

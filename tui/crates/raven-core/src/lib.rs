@@ -8,6 +8,7 @@ pub mod date_groups;
 pub mod editor;
 pub mod export;
 pub mod graph;
+pub mod icons;
 pub mod ident;
 pub mod knowledge;
 pub mod refine;

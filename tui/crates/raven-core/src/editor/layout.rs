@@ -298,7 +298,7 @@ impl Layout {
                 }
                 let shown = glyph.text();
                 let count = shown.chars().count() as u32;
-                display.push_str(shown);
+                display.push_str(&shown);
                 pieces.push(Piece {
                     d_start: d,
                     d_end: d + count,
@@ -317,7 +317,7 @@ impl Layout {
                     Glyph::Rule
                     | Glyph::QuoteBar
                     | Glyph::Checkbox { .. }
-                    | Glyph::Embed
+                    | Glyph::Embed { .. }
                     | Glyph::Callout { .. },
                 ) => span.face.with(Face::MARK),
                 _ => span.face,
@@ -355,7 +355,7 @@ impl Layout {
                 if let Some(glyph) = piece.glyph {
                     let shown = glyph.text();
                     hang += shown.width();
-                    lead_text.push_str(if glyph == Glyph::QuoteBar { shown } else { " " });
+                    lead_text.push_str(if glyph == Glyph::QuoteBar { &shown } else { " " });
                     continue;
                 }
                 let take = (piece.s_end.min(prefix) - piece.s_start) as usize;
@@ -366,7 +366,7 @@ impl Layout {
                     hang += w;
                     let bar = grapheme == ">" && info.kind == LineKind::Quote;
                     if bar {
-                        lead_text.push_str(Glyph::QuoteBar.text());
+                        lead_text.push_str(&Glyph::QuoteBar.text());
                     } else {
                         lead_text.extend(std::iter::repeat_n(' ', w));
                     }
@@ -695,7 +695,7 @@ impl Layout {
             return self.table_row_text(row);
         }
         if info.rule {
-            return Glyph::Rule.text().to_owned();
+            return Glyph::Rule.text().into_owned();
         }
         if info.lead > 0 {
             text.push_str(&self.lead_text);

@@ -144,8 +144,8 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     let screen = harness.screen();
     let row =
         |screen: &str, title: &str| screen.lines().find(|line| line.contains(title)).unwrap_or("").to_owned();
-    assert!(row(&screen, "Shared subject").contains("🔒 Shared subject"), "{screen}");
-    assert!(row(&screen, "Other").contains("🔒 Other"), "{screen}");
+    assert!(row(&screen, "Shared subject").contains("\u{f023} Shared subject"), "{screen}");
+    assert!(row(&screen, "Other").contains("\u{f023} Other"), "{screen}");
 
     // `S` on a note row: its share settings — private, so no "open in browser".
     harness.select_row("Shared subject");
@@ -153,14 +153,14 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     let id = harness.app.notes.iter().find(|n| n.title == "Shared subject").expect("listed").id.clone();
     assert_eq!(share_popup(&harness), Some((id.clone(), 0)));
     let screen = harness.screen();
-    assert!(screen.contains("share · Shared subject") && screen.contains("🔒 private"), "{screen}");
+    assert!(screen.contains("share · Shared subject") && screen.contains("\u{f023} private"), "{screen}");
     assert!(screen.contains("p  make public") && screen.contains("e  export as pdf"), "{screen}");
     assert!(!screen.contains("open in browser"), "only a public note opens: {screen}");
     // Enter on the first item: public. The popup stays and now offers "open in browser".
     harness.key(KeyCode::Enter);
     assert_eq!(is_public(&harness, "Shared subject"), 1);
     let screen = harness.screen();
-    assert!(screen.contains("🌐 public") && screen.contains("p  make private"), "{screen}");
+    assert!(screen.contains("\u{f0ac} public") && screen.contains("p  make private"), "{screen}");
     assert!(screen.contains("o  open in browser"), "{screen}");
     // `j` to "open in browser", Enter: the page on the server in use, the popup gone.
     harness.key(KeyCode::Char('j'));
@@ -169,8 +169,8 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     assert_eq!(harness.opened, [format!("{}/share/note/{id}", api.url())]);
     // The row's mark follows.
     let screen = harness.screen();
-    assert!(row(&screen, "Shared subject").contains("🌐 Shared subject"), "{screen}");
-    assert!(row(&screen, "Other").contains("🔒 Other"), "{screen}");
+    assert!(row(&screen, "Shared subject").contains("\u{f0ac} Shared subject"), "{screen}");
+    assert!(row(&screen, "Other").contains("\u{f023} Other"), "{screen}");
 
     // The flag is a local write: the next push takes it up, with the token.
     harness.advance(2_000);
@@ -182,7 +182,7 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     // The editor: the globe in its header; `S` there, `p`: private again, the lock back.
     harness.open("Shared subject");
     let header = harness.screen().lines().next().unwrap_or("").to_owned();
-    assert!(header.contains("‹ notes  🌐 Shared subject"), "{header}");
+    assert!(header.contains("‹ notes  \u{f0ac} Shared subject"), "{header}");
     harness.vim("S");
     assert_eq!(share_popup(&harness).map(|(open, _)| open), Some(id.clone()));
     assert_eq!(harness.text(), "body", "vim's S did not change the line");
@@ -190,7 +190,7 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     assert_eq!(is_public(&harness, "Shared subject"), 0);
     harness.key(KeyCode::Esc);
     let header = harness.screen().lines().next().unwrap_or("").to_owned();
-    assert!(header.contains("‹ notes  🔒 Shared subject"), "{header}");
+    assert!(header.contains("‹ notes  \u{f023} Shared subject"), "{header}");
     // "export as pdf…" from the popup: the export's path prompt, as `:export` opens it.
     harness.vim("S");
     harness.key(KeyCode::Char('e'));

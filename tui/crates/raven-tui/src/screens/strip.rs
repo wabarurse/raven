@@ -32,7 +32,10 @@ pub const PROMPT: ScreenSpec = ScreenSpec {
     text: export::type_text,
 };
 
-pub const MARK: &str = "✦";
+/// The refine bar's mark (`raven_core::icons::Icon::Refine`).
+pub fn mark() -> &'static str {
+    raven_core::icons::Icon::Refine.glyph()
+}
 pub const QUEUED: &str = "waiting for another refine to finish…";
 pub const REFINED: &str = "refined";
 pub const EXPORT_LABEL: &str = "export pdf to: ";
@@ -197,7 +200,7 @@ pub fn render(app: &mut App, frame: &mut Frame, row: Rect) {
     let Some(bar) = bar(app, open) else { return };
     let (room, placed) = layout(row, &bar);
     let buffer = frame.buffer_mut();
-    buffer.set_stringn(row.x + 1, row.y, MARK, 1, base.fg(theme.accent));
+    buffer.set_stringn(row.x + 1, row.y, mark(), 1, base.fg(theme.accent));
     let style = if bar.error {
         base.fg(theme.danger)
     } else if bar.warning {

@@ -5,23 +5,23 @@ expression: harness.snapshot()
  raven   [notes]  hnotes                                                                                       12 notes
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   today  2 notes
-  🔒 meeting notes 2026-11-14                 #work #q4                                                           02:02
-▌ 🔒 budget                                   #money                                                              01:40
+   meeting notes 2026-11-14                  #work #q4                                                           02:02
+▌  budget                                    #money                                                              01:40
   yesterday  2 notes
-  🔒 raven tui v2 ideas                       #raven                                                          yesterday
-  🔒 reading list                                                                                             yesterday
+   raven tui v2 ideas                        #raven                                                          yesterday
+   reading list                                                                                              yesterday
   this week  1 note
-  🔒 sam 1:1                                  #work                                                                 mon
+   sam 1:1                                   #work                                                                 mon
   last week  2 notes
-  🔒 trip to lisbon                           #travel                                                               sun
-  🔒 physics: waves recap                     #school                                                               sat
+   trip to lisbon                            #travel                                                               sun
+   physics: waves recap                      #school                                                               sat
   this month  1 note
-  🔒 recipes                                                                                                      nov 2
+   recipes                                                                                                       nov 2
   october  4 notes
-  🔒 books 2026                               #reading                                                           oct 30
-  🔒 garden plan                                                                                                 oct 21
-  🔒 quotes                                                                                                      oct 12
-  🔒 new note (3)                                                                                                 oct 3
+   books 2026                                #reading                                                           oct 30
+   garden plan                                                                                                  oct 21
+   quotes                                                                                                       oct 12
+   new note (3)                                                                                                  oct 3
 
 
 
@@ -56,8 +56,8 @@ cursor: hidden
   3  114..119  #999999 on -
   4    0..1    #a88bfa on #333333
   4    1..2    #dadada on #333333
-  4    2..11   #dadada on #333333 bold
-  4   11..46   #dadada on #333333
+  4    2..10   #dadada on #333333 bold
+  4   10..46   #dadada on #333333
   4   46..52   #a88bfa on #333333
   4   52..114  #dadada on #333333
   4  114..119  #999999 on #333333

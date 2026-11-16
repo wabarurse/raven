@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 reading list                                                                    saved locally · retry sync
+ ‹ notes   reading list                                                                     saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 reading list
@@ -46,7 +46,7 @@ expression: harness.snapshot()
 cursor: column 34, row 36
 --
   0    1..8    #a88bfa on -
-  0   10..25   #dadada on - bold
+  0   10..24   #dadada on - bold
   0   93..119  #dc2626 on -
   1    0..120  #303030 on -
   3   16..104  #dadada on - bold

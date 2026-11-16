@@ -44,10 +44,10 @@ fn a_picture_keeps_its_rows_beside_an_embed_and_a_table_and_folds_with_its_secti
     let rows = picture_rows(&mut harness);
     assert!(rows > 0, "the picture is drawn:\n{}", harness.screen());
     let screen = harness.screen();
-    assert!(screen.contains("▣ photo"), "the picture's card: {screen}");
+    assert!(screen.contains("\u{f1c5} photo"), "the picture's card: {screen}");
     assert!(screen.contains("│ Plan") && screen.contains("│ plan text"), "the embed's block: {screen}");
     // Inside the embed the picture of the embedded note is its card only.
-    assert!(screen.contains("│ ▣ inner"), "{screen}");
+    assert!(screen.contains("│ \u{f1c5} inner"), "{screen}");
     assert!(screen.contains("┌─────┬─────┐"), "the table: {screen}");
 
     // Fold "# Top": the picture, the block and the table go with the section.

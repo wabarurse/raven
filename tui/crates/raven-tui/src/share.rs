@@ -28,14 +28,10 @@ use crate::shell::{self, Popup, toast};
 /// Said instead of copying the link of a note that has not been published (the desktop has no
 /// "copy link" for a note; the words follow its `NOTE_NOT_PUBLIC`).
 pub const COPY_NOT_PUBLIC: &str = "this note is private. make it public to copy its link.";
-/// Beside a private note (list rows, the editor's header, the popup).
-pub const LOCK: &str = "🔒";
-/// Beside a public one.
-pub const GLOBE: &str = "🌐";
-
-/// The mark of a note that is public or not.
-pub const fn mark(public: bool) -> &'static str {
-    if public { GLOBE } else { LOCK }
+/// The mark of a note that is public or not, beside it on its list row, in the editor's header
+/// and in the popup: a lock or a globe (`raven_core::icons`, Nerd Font symbols or ASCII).
+pub fn mark(public: bool) -> &'static str {
+    raven_core::icons::share(public)
 }
 
 /// The share popup: the note it is for, and the item the keyboard is on.
@@ -182,7 +178,8 @@ pub fn set_public(app: &mut App, id: &str, on: bool) -> Vec<Command> {
         return Vec::new();
     }
     app.sync.local_write(app.now);
-    toast::success(app, if on { "the note is public · 🌐" } else { "the note is private · 🔒" });
+    let said = if on { "the note is public" } else { "the note is private" };
+    toast::success(app, &format!("{said} · {}", mark(on)));
     vec![Command::Store(StoreRequest::SetPublic { id: id.to_owned(), on })]
 }
 
@@ -304,9 +301,9 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     let width = usize::from(area.width - 4);
     let buffer = frame.buffer_mut();
     let state = if public {
-        format!("{GLOBE} public · anyone with the link can read it")
+        format!("{} public · anyone with the link can read it", mark(true))
     } else {
-        format!("{LOCK} private · only your devices")
+        format!("{} private · only your devices", mark(false))
     };
     buffer.set_string(area.x + 2, area.y + 1, fit(&state, width), base);
     for (index, item) in list.iter().enumerate() {

@@ -47,6 +47,8 @@ pub struct Effective {
     pub refine_key_from_env: bool,
     /// `[display] line_numbers`: `off`, `absolute` or `relative` (the editor's `:set nu` / `rnu`).
     pub line_numbers: String,
+    /// `[display] icons`: Nerd Font symbols or ASCII (`raven_core::icons`).
+    pub icons: raven_core::icons::Set,
 }
 
 /// `[display] images` as the attachments module names its modes.
@@ -85,6 +87,7 @@ impl SettingsEnv {
             },
             refine_key_from_env,
             line_numbers: settings.display.line_numbers.clone(),
+            icons: raven_core::icons::Set::named(&settings.display.icons).unwrap_or_default(),
         }
     }
 }
@@ -130,8 +133,21 @@ pub fn reload(app: &mut App, file: &mut SettingsFile, env: &SettingsEnv) -> Vec<
     crate::graph::after_update(app, &mut commands);
     crate::attach::apply_display(app, &file.current().display);
     crate::vim_editor::set_line_numbers(app, &effective.line_numbers);
+    set_icons(app, effective.icons);
     app.request_draw();
     commands
+}
+
+/// `[display] icons`: what this (the UI) thread draws icons with from the next frame. A note's
+/// layout holds the glyphs it was laid out with, so the open one is laid out again.
+pub fn set_icons(app: &mut App, set: raven_core::icons::Set) {
+    if raven_core::icons::current() == set {
+        return;
+    }
+    raven_core::icons::set(set);
+    if let Some(open) = app.note.as_mut() {
+        open.editor.embeds_changed();
+    }
 }
 
 pub fn read_failed(error: &StoreError) -> String {

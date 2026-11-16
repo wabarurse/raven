@@ -398,6 +398,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   something changed. A new page, command group or key table is a new file under `src/screens`,
   `src/commands` or `src/keymap` plus one line in that directory's `mod.rs`; every non-vim binding
   lives in `src/keymap`, every `:` command in `commands/ex.rs`'s `TABLES`.
+- Icons (owner 2026-11-16: no emoji): every icon the terminal app draws (share lock / globe,
+  handwritten pencil, embed cards by kind, refine, callouts) comes from `raven-core/src/icons.rs`.
+  It has Nerd Font symbols (BMP `nf-fa-*` / `nf-cod-*` codepoints copied from upstream
+  `glyphnames.json`; Ghostty, kitty and WezTerm ship them built in) and an ASCII set, both one
+  cell and monochrome. `[display] icons = "nerd" | "ascii"` picks the set (`raven-tui settings
+  set icons ascii`), default nerd, no detection. The set is thread-local to the drawing thread
+  (`icons::set`, set by `runtime.rs` and `settings::reload`), so each test thread starts on nerd.
+  The desktop's `📄` before a PDF's name stays in the markdown (shared format, `PDF_MARK`) but is
+  never drawn. Don't add emoji to chrome; add an `Icon`.
 - Rust reuses TypeScript by copy, with drift tests: `tui/golden/generate.ts` runs the TypeScript
   module over `tui/golden/cases`, the output is committed under `tui/golden/expected`, the Rust
   tests read it, and `npm run test:tui:golden` fails when a fresh run differs. A change to a ported

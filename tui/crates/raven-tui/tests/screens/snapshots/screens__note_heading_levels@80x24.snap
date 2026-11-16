@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 levels
+ ‹ notes   levels
 ────────────────────────────────────────────────────────────────────────────────
 
     levels
@@ -30,7 +30,7 @@ expression: harness.snapshot()
 cursor: column 4, row 9
 --
   0    1..8    #a88bfa on -
-  0   10..19   #dadada on - bold
+  0   10..18   #dadada on - bold
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold
   5    4..7    #a88bfa on - bold underline

@@ -35,7 +35,7 @@ fn with_pdf(harness: &mut Harness, pages: u32) -> String {
         harness.store.create_file_from_bytes(&blobs, "green.png", "image/png", &png).expect("cached");
     harness.new_note();
     harness.paste(&format!(
-        "intro\n\n![📄 pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n\n\
+        "intro\n\n![\u{1f4c4} pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n\n\
          ![green.png](/api/files/{picture}/content)\n\nend"
     ));
     harness.run(vec![raven_tui::Command::Files(FilesRequest::List)]);
@@ -229,7 +229,7 @@ fn space_opens_quick_look_and_space_esc_or_q_close_it_before_going_back() {
 fn enter_on_an_attachment_opens_quick_look_on_half_blocks_and_the_viewer_on_pixels() {
     let mut harness = Harness::new(120, 40);
     with_pdf(&mut harness, 2);
-    let line = harness.text().lines().find(|line| line.contains("![📄")).expect("the line").to_owned();
+    let line = harness.text().lines().find(|line| line.contains("![\u{1f4c4}")).expect("the line").to_owned();
     assert!(raven_tui::attach::enter_line(&mut harness.app, "plain words").is_none(), "not an attachment");
     // Half-blocks (Apple Terminal, tmux without passthrough): Quick Look, on a Mac (D7).
     let commands = raven_tui::attach::enter_line(&mut harness.app, &line).expect("an attachment");

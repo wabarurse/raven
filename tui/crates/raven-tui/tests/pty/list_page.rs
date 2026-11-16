@@ -53,7 +53,7 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
     session.send(keys::ENTER);
     // Each wait names the frame's last rows too (the status row is drawn after the header).
     let screen = session.wait_for("the editor", |screen| {
-        header(screen).contains("‹ notes  🔒 beta") && screen.contains("NORMAL  ln 1, col 1")
+        header(screen).contains("‹ notes  \u{f023} beta") && screen.contains("NORMAL  ln 1, col 1")
     });
     assert!(screen.contains("second") && screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     keep(&format!("{name}-editor"), &screen);
@@ -62,7 +62,7 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
     nap();
     session.send(esc);
     let screen = session.wait_for_text("NORMAL  ln 1, col 1");
-    assert!(header(&screen).contains("‹ notes  🔒 beta"), "{screen}");
+    assert!(header(&screen).contains("‹ notes  \u{f023} beta"), "{screen}");
     session.send(keys::BACK);
     let screen = session.wait_for("the list again", |screen| {
         header(screen).contains("[notes]  hnotes") && screen.contains("NORMAL  2/3")
@@ -83,10 +83,10 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     // The frame is read once its last row is out: the header ("3 notes") comes first in a frame,
     // so waiting on it alone could read the screen with the rows still on their way.
     let screen = session.wait_for("the list drawn", |screen| {
-        screen.contains("3 notes") && screen.contains("🔒 alpha") && screen.contains("NORMAL  1/3")
+        screen.contains("3 notes") && screen.contains("\u{f023} alpha") && screen.contains("NORMAL  1/3")
     });
     assert!(header(&screen).starts_with(" raven   [notes]  hnotes"), "{screen}");
-    assert!(screen.contains("▌ 🔒 gamma"), "newest first, selected: {screen}");
+    assert!(screen.contains("▌ \u{f023} gamma"), "newest first, selected: {screen}");
     keep("apple-list", &screen);
 
     // ⌥Space with Option as Meta (ESC SP) and without (U+00A0, the bytes C2 A0): nothing opens.
@@ -106,7 +106,7 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     session.send(keys::ENTER);
     nap();
     session.send(keys::ENTER);
-    session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  🔒 alpha"));
+    session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  \u{f023} alpha"));
     session.send(keys::BACK);
     session.wait_for("the list", |screen| header(screen).contains("[notes]  hnotes"));
     nap();

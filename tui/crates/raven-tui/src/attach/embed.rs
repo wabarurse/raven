@@ -22,7 +22,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use raven_core::attachments::{Embed, Kind, MIN_EMBED_PX, embeds_in, parse_embed_alt};
-use raven_core::editor::{Mode, View};
+use raven_core::editor::{Glyph, Mode, View};
 
 use super::worker::{FilesRequest, Graphics, Info, PictureKey, source_key};
 use super::{State, file_links, line_text};
@@ -353,7 +353,7 @@ pub fn paint(attach: &mut State, open: &Open, view: &View, buffer: &mut Buffer, 
         let row = &view.rows[y];
         let Some(first) = row.embed_row() else {
             // A card: what it shows is asked for here, where its line has no rows yet.
-            if row.row == 0 && row.segs().iter().any(|seg| seg.text.starts_with('▣')) {
+            if row.row == 0 && row.segs().iter().any(|seg| matches!(seg.glyph, Some(Glyph::Embed { .. }))) {
                 card(attach, &line_text(open, row.line), row.layout.row_width(0), y, buffer, text, theme);
             }
             y += 1;
@@ -371,8 +371,8 @@ pub fn paint(attach: &mut State, open: &Open, view: &View, buffer: &mut Buffer, 
     }
 }
 
-/// The card of an embed (`▣ name`): asks what the embed is, and with images switched off says
-/// the picture's size after the name — `▣ name · 1200×800`.
+/// The card of an embed (its kind's icon, then its name): asks what the embed is, and with
+/// images switched off says the picture's size after the name — `<icon> name · 1200×800`.
 fn card(
     attach: &mut State,
     line: &str,

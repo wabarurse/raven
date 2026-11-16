@@ -15,6 +15,11 @@ pub const FILE_GONE: &str = "this attachment is unavailable.";
 /// What stands in for bytes that are not in the blob cache (M11).
 pub const UNAVAILABLE: &str = "attachment unavailable. retry when connected.";
 
+/// What the desktop puts before a PDF's name in its embed (U+1F4C4, `![<it> r.pdf](u "open:u")`,
+/// `attachments.ts`). It is the notes' shared markdown, so raven writes it too; on screen it is
+/// never drawn (the card's icon, `crate::icons::Icon::Pdf`, says what the file is).
+pub const PDF_MARK: &str = "\u{1f4c4}";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Image,
@@ -322,7 +327,7 @@ pub fn attachment_markdown(name: &str, url: &str, mime: &str) -> String {
     }
     let is_pdf = mime == "application/pdf" || name.to_ascii_lowercase().ends_with(".pdf");
     if is_pdf {
-        format!("![📄 {label}]({encoded} \"open:{encoded}\")")
+        format!("![{PDF_MARK} {label}]({encoded} \"open:{encoded}\")")
     } else {
         format!("![{label}]({encoded})")
     }
@@ -372,7 +377,7 @@ impl Embed {
         attachment_id(&self.src)
     }
 
-    /// What the source says the file is: a `"video"` title, a `📄` PDF, else an image.
+    /// What the source says the file is: a `"video"` title, an `"open:…"` one a PDF, else an image.
     pub fn kind(&self) -> Kind {
         if self.title.as_deref() == Some("video") {
             Kind::Video
@@ -383,10 +388,10 @@ impl Embed {
         }
     }
 
-    /// The label without the size and without the PDF's `📄`.
+    /// The label without the size and without the PDF's [`PDF_MARK`].
     pub fn name(&self) -> String {
         let label = parse_embed_alt(&self.alt).label;
-        label.strip_prefix("📄").map_or(label.as_str(), str::trim_start).to_owned()
+        label.strip_prefix(PDF_MARK).map_or(label.as_str(), str::trim_start).to_owned()
     }
 }
 

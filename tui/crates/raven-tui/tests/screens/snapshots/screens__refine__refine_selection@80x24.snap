@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 reading list                            saved locally · retry sync
+ ‹ notes   reading list                             saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────
 
     reading list
@@ -22,7 +22,7 @@ expression: harness.snapshot()
 
 
 
- ✦ checking your api key…   cancel esc
+  checking your api key…   cancel esc
 ────────────────────────────────────────────────────────────────────────────────
  NORMAL  ln 3, col 1              0 backlinks  live preview  47 words  R refine
 
@@ -30,7 +30,7 @@ expression: harness.snapshot()
 cursor: column 4, row 8
 --
   0    1..8    #a88bfa on -
-  0   10..25   #dadada on - bold
+  0   10..24   #dadada on - bold
   0   53..79   #dc2626 on -
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold

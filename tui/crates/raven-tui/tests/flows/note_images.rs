@@ -87,7 +87,7 @@ fn an_attached_image_is_text_width_resizes_into_the_markdown_survives_the_cursor
     // 4:3 at the text's width, in cells of 8×16 px (82 cells: 656×492 px, 31 rows).
     assert_eq!(green_rows(&mut harness), (text_width * 8 * 300).div_ceil(400 * 16));
     let screen = harness.screen();
-    assert!(screen.contains("▣ cat") && !screen.contains("![cat"), "{screen}");
+    assert!(screen.contains("\u{f1c5} cat") && !screen.contains("![cat"), "{screen}");
     assert!(screen.contains("after"), "{screen}");
 
     // 2. Clicking the image opens a zoomable preview; the markdown stays hidden.
@@ -167,7 +167,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     let id = harness.app.attach.files[0].id.clone();
     assert!(
         text.contains(&format!(
-            "![📄 attachment.pdf](/api/files/{id}/content \"open:/api/files/{id}/content\")"
+            "![\u{1f4c4} attachment.pdf](/api/files/{id}/content \"open:/api/files/{id}/content\")"
         )),
         "{text}"
     );
@@ -177,7 +177,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     harness.key(KeyCode::Up);
     harness.draw();
     let text_width = harness.text_area().width;
-    let line = text.lines().find(|line| line.contains("![📄")).expect("the embed's line");
+    let line = text.lines().find(|line| line.contains("![\u{1f4c4}")).expect("the embed's line");
     let first = raven_core::attachments::embeds_in(line).remove(0);
     let block = harness.app.attach.sizer.block(&first, text_width);
     assert_eq!(block.cols, text_width / 2);
@@ -185,7 +185,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     harness.chord(KeyCode::End, KeyModifiers::CONTROL);
     let screen = harness.screen();
     assert!(
-        screen.contains("▣ 📄 attachment.pdf") && screen.contains("attachment.pdf · page 1 of 2"),
+        screen.contains("\u{f1c1} attachment.pdf") && screen.contains("attachment.pdf · page 1 of 2"),
         "{screen}"
     );
     assert!(screen.contains(embed::PDF_PICTURE_HINT), "{screen}");
@@ -194,19 +194,27 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     // A size written as `|WxH` is honoured: 600 px are 75 cells, 96 px are 6 rows.
     harness.vim("<Esc>ggdGi");
     harness.paste(&format!(
-        "{TOKEN} pdf\n\n![📄 report.pdf|600x96](/api/files/{id}/content \"open:/api/files/{id}/content\")\n"
+        "{TOKEN} pdf\n\n![\u{1f4c4} report.pdf|600x96](/api/files/{id}/content \"open:/api/files/{id}/content\")\n"
     ));
-    let line =
-        harness.text().lines().find(|line| line.contains("![📄")).expect("the embed's line").to_owned();
+    let line = harness
+        .text()
+        .lines()
+        .find(|line| line.contains("![\u{1f4c4}"))
+        .expect("the embed's line")
+        .to_owned();
     let sized = raven_core::attachments::embeds_in(&line).remove(0);
     let block = harness.app.attach.sizer.block(&sized, text_width);
     assert_eq!((block.cols, block.rows), (75, 6));
     // A resize keeps the height and writes both: `|WxH`.
     harness.key(KeyCode::Up);
     harness.alt('-');
-    assert!(harness.text().contains("![📄 report.pdf|536x96]("), "{}", harness.text());
+    assert!(harness.text().contains("![\u{1f4c4} report.pdf|536x96]("), "{}", harness.text());
     harness.advance(800);
-    assert!(harness.stored("new note (1)").is_some_and(|stored| stored.contains("![📄 report.pdf|536x96](")));
+    assert!(
+        harness
+            .stored("new note (1)")
+            .is_some_and(|stored| stored.contains("![\u{1f4c4} report.pdf|536x96]("))
+    );
 
     // "open preview": the reader, with the source hidden; Esc closes it.
     harness.alt('o');
@@ -214,7 +222,7 @@ fn a_pdf_embed_gets_the_same_treatment_text_width_wxh_persisted_preview() {
     assert_eq!(harness.app.attach.viewer.as_ref().map(|viewer| viewer.kind), Some(Kind::Pdf));
     let screen = harness.screen();
     assert!(
-        screen.contains("attachment.pdf") && screen.contains("page 1 / 2") && !screen.contains("![📄"),
+        screen.contains("attachment.pdf") && screen.contains("page 1 / 2") && !screen.contains("![\u{1f4c4}"),
         "{screen}"
     );
     assert!(
@@ -323,7 +331,7 @@ fn images_switched_off_leave_a_card_with_the_picture_size() {
     let commands = harness.app.run_command("images.cycle");
     harness.run(commands);
     assert_eq!(green_rows(&mut harness), 0, "{}", harness.screen());
-    assert!(harness.screen().contains("▣ cat · 400×300"), "{}", harness.screen());
+    assert!(harness.screen().contains("\u{f1c5} cat · 400×300"), "{}", harness.screen());
     assert_eq!(harness.settings.last(), Some(&("twozero.tui.images", serde_json::Value::from("off"))));
     // The viewer says so too, and still opens the file elsewhere.
     harness.key(KeyCode::Up);
@@ -336,5 +344,5 @@ fn images_switched_off_leave_a_card_with_the_picture_size() {
     let mut harness = harness.relaunch();
     harness.open("new note (1)");
     assert_eq!(green_rows(&mut harness), 0);
-    assert!(harness.screen().contains("▣ cat · 400×300"), "{}", harness.screen());
+    assert!(harness.screen().contains("\u{f1c5} cat · 400×300"), "{}", harness.screen());
 }

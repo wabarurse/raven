@@ -2,21 +2,21 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 new note (1)
+ ‹ notes   new note (1)
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 new note (1)
 
                 A picture, then a report.
 
-                ▣ quarters.png
+                 quarters.png
 
 
                 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
 
 
-                ▣ 📄 report.pdf
+                 report.pdf
                 ▄▄▄▄▄                                                                        report.pdf…
                 ▀▀▄▄▄▄▄▄                                                                     ⏎ open · a…
                 ▀▀▀▀▀▀▀▀
@@ -46,7 +46,7 @@ expression: harness.snapshot()
 cursor: column 21, row 21
 --
   0    1..8    #a88bfa on -
-  0   10..25   #dadada on - bold
+  0   10..24   #dadada on - bold
   1    0..120  #303030 on -
   3   16..104  #dadada on - bold
   7   16..30   #a88bfa on - underline
@@ -70,7 +70,7 @@ cursor: column 21, row 21
  12   25..26   #3b5cca on #3b5cca
  12   26..27   #d3bc3a on #d3bc3a
  12   27..36   #e6c828 on #e6c828
- 14   16..31   #a88bfa on - underline
+ 14   16..28   #a88bfa on - underline
  15   16..17   #293448 on #202a41
  15   17..18   #374153 on #263049
  15   18..19   #374254 on #273049

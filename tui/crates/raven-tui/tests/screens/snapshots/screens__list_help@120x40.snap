@@ -5,23 +5,23 @@ expression: harness.snapshot()
  raven   [notes]  hnotes                                                                                       12 notes
 ──────────────────────┌ keys · list ─────────────────────────────────────────────────────────────┐──────────────────────
   today  2 notes      │ list (normal mode)                                                       │
-  🔒 meeting notes 202│ j, ↓                            next row                                 │                02:02
-▌ 🔒 budget           │ k, ↑                            previous row                             │                01:40
+   meeting notes 2026│ j, ↓                            next row                                 │                02:02
+▌  budget            │ k, ↑                            previous row                             │                01:40
   yesterday  2 notes  │ gg, home                        first row (a count: that row)            │
-  🔒 raven tui v2 idea│ G, end                          last row (a count: that row)             │            yesterday
-  🔒 reading list     │ ctrl-d                          half a page down                         │            yesterday
+   raven tui v2 ideas│ G, end                          last row (a count: that row)             │            yesterday
+   reading list      │ ctrl-d                          half a page down                         │            yesterday
   this week  1 note   │ ctrl-u                          half a page up                           │
-  🔒 sam 1:1          │ ctrl-f, pgdn                    a page down                              │                  mon
+   sam 1:1           │ ctrl-f, pgdn                    a page down                              │                  mon
   last week  2 notes  │ ctrl-b, pgup                    a page up                                │
-  🔒 trip to lisbon   │ zz                              selected row to the middle               │                  sun
-  🔒 physics: waves re│ zt                              selected row to the top                  │                  sat
+   trip to lisbon    │ zz                              selected row to the middle               │                  sun
+   physics: waves rec│ zt                              selected row to the top                  │                  sat
   this month  1 note  │ zb                              selected row to the bottom               │
-  🔒 recipes          │ enter, l, →                     open (trash: restore)                    │                nov 2
+   recipes           │ enter, l, →                     open (trash: restore)                    │                nov 2
   october  4 notes    │ space                           quick look of the hnote's pages          │
-  🔒 books 2026       │ tab                             notes ↔ hnotes                           │               oct 30
-  🔒 garden plan      │ /                               search this list (/)                     │               oct 21
-  🔒 quotes           │ n                               next match                               │               oct 12
-  🔒 new note (3)     │ N                               previous match                           │                oct 3
+   books 2026        │ tab                             notes ↔ hnotes                           │               oct 30
+   garden plan       │ /                               search this list (/)                     │               oct 21
+   quotes            │ n                               next match                               │               oct 12
+   new note (3)      │ N                               previous match                           │                oct 3
                       │ A                               new note                                 │
                       │ dd                              move to trash (trash: delete forever)    │
                       │ u                               restore the last note trashed            │
@@ -63,8 +63,8 @@ cursor: hidden
   3  114..119  #999999 on -
   4    0..1    #a88bfa on #333333
   4    1..2    #dadada on #333333
-  4    2..11   #dadada on #333333 bold
-  4   11..22   #dadada on #333333
+  4    2..10   #dadada on #333333 bold
+  4   10..22   #dadada on #333333
   4   22..23   #999999 on -
   4   24..28   #a88bfa on -
   4   97..98   #999999 on -

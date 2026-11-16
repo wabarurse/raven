@@ -59,7 +59,7 @@ fn imports_cached_originals_navigates_pdf_pages_reuses_and_renames_stable_attach
     harness.paste(&fixture("pdf"));
     let text = harness.text();
     assert!(text.contains("\n![attachment.png](/api/files/"), "{text}");
-    assert!(text.contains("\n![📄 attachment.pdf](/api/files/"), "{text}");
+    assert!(text.contains("\n![\u{1f4c4} attachment.pdf](/api/files/"), "{text}");
     assert!(!text.contains("desktop/e2e"), "the pasted path is not text: {text}");
 
     // The image is ready from the cache at once, at its natural size (`naturalWidth` 1200).

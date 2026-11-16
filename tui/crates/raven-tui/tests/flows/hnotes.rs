@@ -127,7 +127,7 @@ fn tab_lists_the_hnotes_newest_first_and_enter_opens_their_pages() {
     let header = harness.region(ratatui::layout::Rect { height: 1, ..harness.app.layout().page });
     assert!(header.contains("notes  [hnotes]") && header.contains("2 hnotes"), "{header}");
     let list = harness.explorer_text();
-    assert!(list.contains("✎ Whiteboard") && list.contains("✎ untitled"), "{list}");
+    assert!(list.contains("\u{f040} Whiteboard") && list.contains("\u{f040} untitled"), "{list}");
 
     open_hnote(&mut harness, "Whiteboard");
     assert_eq!(harness.app.focus, HNOTE);
@@ -346,9 +346,12 @@ fn the_hnotes_list_is_grouped_by_date_like_the_desktop() {
     let row = |needle: &str| {
         lines.iter().position(|line| line.contains(needle)).unwrap_or_else(|| panic!("{needle}: {screen}"))
     };
-    assert!(at("today") < row("✎ Fresh sketch") && row("✎ Fresh sketch") < at("last week"), "{screen}");
     assert!(
-        at("last week") < row("✎ Last week sketch") && row("✎ Last week sketch") < at("2024"),
+        at("today") < row("\u{f040} Fresh sketch") && row("\u{f040} Fresh sketch") < at("last week"),
+        "{screen}"
+    );
+    assert!(
+        at("last week") < row("\u{f040} Last week sketch") && row("\u{f040} Last week sketch") < at("2024"),
         "{screen}"
     );
     // The keys step over the headers.

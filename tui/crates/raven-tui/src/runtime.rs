@@ -320,6 +320,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     };
     let effective = settings_env.effective(settings_file.current());
     let line_numbers = effective.line_numbers.clone();
+    let icons = effective.icons;
     let setup = Setup {
         server: effective.server.clone(),
         default_server: effective.default_server.clone(),
@@ -445,6 +446,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     app.notice = crate::settings::notice(&notices);
     crate::refine::start(&mut app, refine_setup);
     crate::vim_editor::set_line_numbers(&mut app, &line_numbers);
+    // This is the thread that draws: the icons are its own (`raven_core::icons`).
+    crate::settings::set_icons(&mut app, icons);
     app.export.dir = export_dir;
     crate::attach::start(&mut app, attach_setup);
     crate::attach::set_passthrough(&mut app, config.graphics.passthrough);

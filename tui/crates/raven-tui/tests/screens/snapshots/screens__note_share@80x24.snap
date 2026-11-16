@@ -2,12 +2,12 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  🔒 reading list
+ ‹ notes   reading list
 ────────────────────────────────────────────────────────────────────────────────
 
     reading list
                   ┌ share · reading list ────────────────────┐
-    # reading list│ 🔒 private · only your devices           │
+    # reading list│  private · only your devices            │
     ──────────────│▌p  make public                           │──────────────
                   │ e  export as pdf…                        │
     A long line th│                                          │ge of the
@@ -30,7 +30,7 @@ expression: harness.snapshot()
 cursor: hidden
 --
   0    1..8    #a88bfa on -
-  0   10..25   #dadada on - bold
+  0   10..24   #dadada on - bold
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold
   4   18..62   #999999 on -
