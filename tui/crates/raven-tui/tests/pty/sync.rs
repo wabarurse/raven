@@ -195,7 +195,7 @@ fn a_rejected_token_is_fixed_through_settings_and_the_pill_follows() {
         .filter(|name| name != "stats.json")
         .collect();
     files.sort();
-    assert_eq!(files, ["blobs", "lock", "raven.db", "settings.toml"]);
+    assert_eq!(files, ["blobs", "lock", "logs", "raven.db", "settings.toml"]);
 
     // A note written now reaches the server, with the token on the request.
     session.send(keys::NEW);
@@ -329,9 +329,9 @@ fn a_dev_run_uses_none_of_what_a_normal_run_saved_and_saves_nothing_a_normal_run
         files.sort();
         files
     };
-    assert_eq!(list(data.path()), ["blobs", "dev", "lock", "raven.db", "settings.toml"]);
+    assert_eq!(list(data.path()), ["blobs", "dev", "lock", "logs", "raven.db", "settings.toml"]);
     assert_eq!(
         list(&data.path().join("dev")),
-        ["blobs", "lock", "raven.db", "settings.toml", "state.json", "undo"]
+        ["blobs", "lock", "logs", "raven.db", "settings.toml", "state.json", "undo"]
     );
 }

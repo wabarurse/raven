@@ -35,6 +35,8 @@ pub enum Event {
     Clipboard(Option<String>),
     /// Something the user should know that is not an answer to a request (the clipboard is unreachable).
     Notice(String),
+    /// A copy reached no clipboard: "couldn't copy" replaces "copied".
+    CopyFailed,
     /// News from the refine thread, or the answer to a key being saved or removed (phase 10).
     Refine(RefineEvent),
     /// What became of a [`Command::Export`] (phase 10).

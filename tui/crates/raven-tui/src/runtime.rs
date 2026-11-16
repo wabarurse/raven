@@ -287,6 +287,10 @@ fn signal_thread(events: Sender<Event>) -> io::Result<()> {
 }
 
 /// Runs the app until it quits. The terminal is restored before this returns, whatever happens.
+/// `RAVEN_TUI_STDERR_PROBE=<text>`: written to stderr from another thread shortly after start
+/// (the pty test that stderr never reaches the screen).
+pub const STDERR_PROBE_ENV: &str = "RAVEN_TUI_STDERR_PROBE";
+
 pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
     // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
@@ -437,7 +441,16 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     );
 
     terminal::install_panic_hook();
+    terminal::set_stderr_log(config.data.stderr_log_path());
     let guard = terminal::enter(config.enhanced_keys).context("could not take over the terminal")?;
+    // Tests: something written to stderr from another thread while the app runs (what AppKit's
+    // NSLog does from the clipboard) must land in the log, never on the screen.
+    if let Some(probe) = std::env::var_os(STDERR_PROBE_ENV) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            eprintln!("{}", probe.to_string_lossy());
+        });
+    }
     let size = crossterm::terminal::size().unwrap_or((80, 24));
     let mut app = App::new(config.theme.clone(), size);
     crate::graph::configure(&mut app, &settings_file.current().graph);
@@ -462,7 +475,12 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     if ask_terminal.is_none() {
         input_thread(events_tx.clone(), None, input_control.clone());
     }
-    clipboard::spawn(clipboard_rx, events_tx.clone());
+    clipboard::spawn(
+        clipboard_rx,
+        events_tx.clone(),
+        clipboard::Backend::detect(std::env::var_os("PATH")),
+        clipboard::terminal_takes_osc52(|name| std::env::var(name).ok()),
+    );
     // The code-block grammars are read while the first screens are drawn, not on the frame
     // that first shows a code block.
     std::thread::spawn(raven_core::editor::highlight::warm);

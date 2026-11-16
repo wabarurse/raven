@@ -69,31 +69,119 @@ pub enum Request {
     Refresh,
 }
 
-/// The thread that owns the platform clipboard. It ends when the request sender is dropped.
-pub fn spawn(requests: Receiver<Request>, events: Sender<Event>) -> JoinHandle<()> {
+/// Said when a copy reached no clipboard (never the platform's raw error).
+pub const COPY_FAILED: &str = "couldn't copy";
+
+/// How the system clipboard is written and read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// macOS: `pbcopy` / `pbpaste` (owner 2026-11-16: arboard's NSPasteboard write from a
+    /// process without an app failed — "NSPasteboard#writeObjects: returned false" — when the
+    /// terminal set the pasteboard from raven's OSC 52 at the same moment, and AppKit logged it
+    /// over the screen). A child process per copy has its own pasteboard session and its
+    /// stderr goes nowhere.
+    Commands { copy: std::path::PathBuf, paste: std::path::PathBuf },
+    /// Elsewhere: the `arboard` crate.
+    Library,
+}
+
+impl Backend {
+    /// `pbcopy` / `pbpaste` from `PATH` (the system's in `/usr/bin` otherwise) on macOS.
+    pub fn detect(path: Option<std::ffi::OsString>) -> Self {
+        if !cfg!(target_os = "macos") {
+            return Self::Library;
+        }
+        let find = |name: &str| {
+            path.as_ref()
+                .and_then(|path| {
+                    std::env::split_paths(path).map(|dir| dir.join(name)).find(|at| at.is_file())
+                })
+                .unwrap_or_else(|| std::path::Path::new("/usr/bin").join(name))
+        };
+        Self::Commands { copy: find("pbcopy"), paste: find("pbpaste") }
+    }
+}
+
+/// Whether the terminal is one that takes OSC 52 (so a copy that the system clipboard refused
+/// still arrives): Ghostty, kitty, WezTerm, iTerm2.
+pub fn terminal_takes_osc52(var: impl Fn(&str) -> Option<String>) -> bool {
+    let term = var("TERM").unwrap_or_default();
+    let program = var("TERM_PROGRAM").unwrap_or_default();
+    var("KITTY_WINDOW_ID").is_some()
+        || var("GHOSTTY_RESOURCES_DIR").is_some()
+        || var("WEZTERM_EXECUTABLE").is_some()
+        || ["xterm-ghostty", "xterm-kitty"].contains(&term.as_str())
+        || ["ghostty", "WezTerm", "iTerm.app", "kitty"].contains(&program.as_str())
+}
+
+fn run_copy(program: &std::path::Path, text: &str) -> bool {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) =
+        Command::new(program).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    else {
+        return false;
+    };
+    let wrote = child.stdin.take().is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|status| status.success()) && wrote
+}
+
+fn run_paste(program: &std::path::Path) -> Option<String> {
+    use std::process::{Command, Stdio};
+    let out = Command::new(program).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The thread that owns the system clipboard. It ends when the request sender is dropped. A
+/// copy that fails says [`COPY_FAILED`], unless `osc52_backup` (the terminal takes the OSC 52
+/// copy that went out with it).
+pub fn spawn(
+    requests: Receiver<Request>,
+    events: Sender<Event>,
+    backend: Backend,
+    osc52_backup: bool,
+) -> JoinHandle<()> {
     std::thread::Builder::new()
         .name("clipboard".to_owned())
         .spawn(move || {
             // Opened on first use: most runs never touch it, and it must not delay the first frame.
-            let mut clipboard: Option<arboard::Clipboard> = None;
+            let mut library: Option<arboard::Clipboard> = None;
             for request in requests {
-                if clipboard.is_none() {
-                    clipboard = arboard::Clipboard::new().ok();
-                }
                 let quiet = request == Request::Refresh;
-                let result = match (&mut clipboard, request) {
-                    (Some(clipboard), Request::Copy(text)) => clipboard.set_text(text).map(|()| None),
-                    (Some(clipboard), Request::Read | Request::Refresh) => {
-                        clipboard.get_text().map(|text| Some(Event::Clipboard(Some(text))))
+                let event = match (&backend, request) {
+                    (Backend::Commands { copy, .. }, Request::Copy(text)) => {
+                        (!run_copy(copy, &text) && !osc52_backup).then_some(Event::CopyFailed)
                     }
-                    (None, _) => Err(arboard::Error::ClipboardNotSupported),
-                };
-                let event = match result {
-                    Ok(event) => event,
-                    // An empty clipboard is not worth a message.
-                    Err(arboard::Error::ContentNotAvailable) => Some(Event::Clipboard(None)),
-                    Err(_) if quiet => None,
-                    Err(error) => Some(Event::Notice(format!("the clipboard is not available: {error}"))),
+                    (Backend::Commands { paste, .. }, Request::Read | Request::Refresh) => {
+                        match run_paste(paste) {
+                            Some(text) if !text.is_empty() => Some(Event::Clipboard(Some(text))),
+                            Some(_) => Some(Event::Clipboard(None)),
+                            None if quiet => None,
+                            None => Some(Event::Notice("the clipboard could not be read".to_owned())),
+                        }
+                    }
+                    (Backend::Library, request) => {
+                        if library.is_none() {
+                            library = arboard::Clipboard::new().ok();
+                        }
+                        let copying = matches!(request, Request::Copy(_));
+                        let result = match (&mut library, request) {
+                            (Some(clipboard), Request::Copy(text)) => clipboard.set_text(text).map(|()| None),
+                            (Some(clipboard), Request::Read | Request::Refresh) => {
+                                clipboard.get_text().map(|text| Some(Event::Clipboard(Some(text))))
+                            }
+                            (None, _) => Err(arboard::Error::ClipboardNotSupported),
+                        };
+                        match result {
+                            Ok(event) => event,
+                            // An empty clipboard is not worth a message.
+                            Err(arboard::Error::ContentNotAvailable) => Some(Event::Clipboard(None)),
+                            Err(_) if quiet => None,
+                            Err(_) if copying && osc52_backup => None,
+                            Err(_) if copying => Some(Event::CopyFailed),
+                            Err(_) => Some(Event::Notice("the clipboard could not be read".to_owned())),
+                        }
+                    }
                 };
                 if let Some(event) = event
                     && events.send(event).is_err()

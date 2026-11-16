@@ -6,6 +6,9 @@
 //! and the panic hook.
 
 use std::io::{self, Write};
+use std::os::fd::{AsFd as _, OwnedFd};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::event::{
@@ -17,6 +20,49 @@ use crossterm::{cursor, execute, queue};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static ENHANCED_KEYS: AtomicBool = AtomicBool::new(false);
+/// Where stderr goes while raven has the terminal (`~/.raven/logs/raven-tui.log`).
+static STDERR_LOG: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The terminal's own stderr, kept while fd 2 points at the log.
+static SAVED_STDERR: Mutex<Option<OwnedFd>> = Mutex::new(None);
+
+/// While raven has the terminal, fd 2 (stderr) goes to `path` instead (owner 2026-11-16: AppKit's
+/// NSLog wrote "-[NSPasteboard _setData:…] returns false" over the note). Anything a library or
+/// the system logs lands there and never on the screen; [`restore`] gives fd 2 back, so a panic
+/// message still reaches the terminal.
+pub fn set_stderr_log(path: PathBuf) {
+    if let Ok(mut log) = STDERR_LOG.lock() {
+        *log = Some(path);
+    }
+}
+
+fn redirect_stderr() {
+    let Some(path) = STDERR_LOG.lock().ok().and_then(|log| log.clone()) else { return };
+    let Ok(mut saved) = SAVED_STDERR.lock() else { return };
+    if saved.is_some() {
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path)
+    };
+    let Ok(file) = file else { return };
+    let Ok(original) = rustix::io::dup(io::stderr().as_fd()) else { return };
+    if rustix::stdio::dup2_stderr(&file).is_ok() {
+        *saved = Some(original);
+    }
+}
+
+fn restore_stderr() {
+    // `try_lock`: the panic hook may run while this thread holds it.
+    if let Ok(mut saved) = SAVED_STDERR.try_lock()
+        && let Some(original) = saved.take()
+    {
+        let _ = rustix::stdio::dup2_stderr(&original);
+    }
+}
 
 /// Restores the terminal when dropped.
 pub struct Guard(());
@@ -40,6 +86,7 @@ pub fn speaks_kitty_keys(var: impl Fn(&str) -> Option<String>) -> bool {
 }
 
 pub fn enter(enhanced_keys: bool) -> io::Result<Guard> {
+    redirect_stderr();
     enable_raw_mode()?;
     ACTIVE.store(true, Ordering::SeqCst);
     let guard = Guard(());
@@ -69,6 +116,7 @@ pub fn suspended<T>(enhanced_keys: bool, run: impl FnOnce() -> T) -> io::Result<
 /// Gives the terminal back. Best effort: the terminal may already be gone (SIGHUP).
 pub fn restore() {
     if !ACTIVE.swap(false, Ordering::SeqCst) {
+        restore_stderr();
         return;
     }
     let mut out = io::stdout();
@@ -87,6 +135,7 @@ pub fn restore() {
     let _ = out.write_all(b"\x1b[0 q");
     let _ = out.write_all(POP_TITLE.as_bytes()).and_then(|()| out.flush());
     let _ = disable_raw_mode();
+    restore_stderr();
 }
 
 const PUSH_TITLE: &str = "\x1b[22;0t";

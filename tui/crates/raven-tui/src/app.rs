@@ -609,6 +609,11 @@ impl App {
                 self.notice = Some(message);
                 Vec::new()
             }
+            Event::CopyFailed => {
+                self.shell.toasts.clear();
+                crate::shell::toast::error(self, crate::clipboard::COPY_FAILED);
+                Vec::new()
+            }
             Event::Refine(event) => refine::on_event(self, event),
             Event::Export(event) => export::on_event(self, event),
             Event::Files(event) => attach::on_event(self, event),

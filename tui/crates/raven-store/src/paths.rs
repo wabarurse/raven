@@ -110,6 +110,11 @@ impl DataDir {
         self.root().join("blobs")
     }
 
+    /// Where stderr goes while the app has the terminal (library and system logging).
+    pub fn stderr_log_path(&self) -> PathBuf {
+        self.root().join("logs").join("raven-tui.log")
+    }
+
     /// What the owner edits (`settings.rs`).
     pub fn settings_path(&self) -> PathBuf {
         self.root().join("settings.toml")
