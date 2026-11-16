@@ -804,6 +804,7 @@ fn any_line_lays_out_in_every_form_and_width_without_losing_a_character() {
             lang: None,
             links: &[],
             embed_rows: (round % 5) as u16,
+            scale: 1,
         };
         for form in [Form::Source, Form::Revealed, Form::Rendered] {
             for width in [1usize, 2, 3, 7, 16, 40] {
@@ -842,4 +843,71 @@ fn any_line_lays_out_in_every_form_and_width_without_losing_a_character() {
             }
         }
     }
+}
+
+/// Owner 2026-11-16: in a terminal that sizes text, `#` is three times the base size, `##`
+/// twice, `###` the base size; the cursor, typing, motions and the pointer go through the same
+/// layout, so each character of a sized heading is `scale` cells wide and the line `scale` rows
+/// tall (its text row, then rows its characters cover).
+#[test]
+fn sized_headings_keep_the_cursor_and_the_pointer_on_their_characters() {
+    let mut editor = editor("# Big\n## Mid\n### Small\nbody", 40, 20);
+    editor.set_heading_scales([3, 2, 1, 1, 1, 1]);
+    // Put the caret on the body line, so the headings are rendered (markers hidden).
+    editor.set_selection(Selection::caret(at(&editor, "body")));
+    let view = editor.view();
+    let shape: Vec<(usize, usize, bool, u8)> =
+        view.rows.iter().map(|row| (row.line, row.row, row.is_virtual(), row.layout.scale)).collect();
+    // `# Big`: its row, two rows its characters cover, the rule under a first heading; `## Mid`:
+    // its row and one more; `### Small` and the body: a row each.
+    assert_eq!(
+        shape[..8],
+        [
+            (0, 0, false, 3),
+            (0, 1, true, 3),
+            (0, 2, true, 3),
+            (0, 3, true, 3),
+            (1, 0, false, 2),
+            (1, 1, true, 2),
+            (2, 0, false, 1),
+            (3, 0, false, 1),
+        ]
+    );
+    // Every character of "Big" is three cells: B at 0, i at 3, g at 6.
+    let segs = view.rows[0].segs();
+    assert_eq!((segs[0].x, segs[0].width, &*segs[0].text), (0, 9, "Big"));
+    // A click on the `i` (cells 3–5) puts the caret before it; on its right half, after it.
+    click(&mut editor, 3, 0);
+    assert_eq!(caret(&editor), at(&editor, "ig"));
+    // Revealed now (the caret is on it): `# Big` at three times, the caret after `# B`.
+    assert_eq!(editor.view().cursor, Some((9, 0)));
+    // `# Big` revealed: `#` 0–2, the blank 3–5, `B` 6–8, `i` 9–11, `g` 12–14. The right
+    // half of `i` is after it.
+    click(&mut editor, 11, 0);
+    assert_eq!(caret(&editor), at(&editor, "g\n"));
+    // Typing on it: the caret moves three cells a character, and the line stays sized.
+    editor.apply(Action::Insert('s'), 0);
+    let view = editor.view();
+    assert_eq!(view.rows[0].layout.scale, 3);
+    assert_eq!(view.cursor, Some((15, 0)), "after `# Bis` of `# Bisg`");
+    // On `## Mid`: two cells a character, its row is the fifth screen row (after 3 + the rule).
+    editor.set_selection(Selection::caret(at(&editor, "Mid") + 1));
+    assert_eq!(editor.view().cursor, Some((2 * 4, 4)), "after `## M`");
+    // Too long to fit at three times in 40 cells (14 × 3 > 39): twice; and past that, once.
+    let mut long = editor_with_scales("# Fourteen chars\nx", 40);
+    assert_eq!(long.view().rows[0].layout.scale, 2);
+    let mut longer = editor_with_scales("# Twenty-five characters!\nx", 40);
+    assert_eq!(longer.view().rows[0].layout.scale, 1);
+    // Source mode shows every heading at the base size.
+    editor.set_mode(Mode::Source);
+    assert!(editor.view().rows.iter().all(|row| row.layout.scale == 1));
+    assert_fresh(&mut editor);
+}
+
+fn editor_with_scales(text: &str, width: u16) -> Editor {
+    let mut editor = editor(text, width, 10);
+    editor.set_heading_scales([3, 2, 1, 1, 1, 1]);
+    let end = editor.len_chars();
+    editor.set_selection(Selection::caret(end));
+    editor
 }

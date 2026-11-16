@@ -238,7 +238,8 @@ impl SixelBands {
     /// Splits an encoded sixel (`ESC P … q "1;1;W;H #… bands ESC \`), anything before the
     /// `ESC P` dropped (the encoder's own clearing).
     fn parse(data: &str, size: Size, cell_height: u16, tmux: bool) -> Result<Self, String> {
-        let bad = || "this picture could not be drawn: the sixel encoder said something unexpected".to_owned();
+        let bad =
+            || "this picture could not be drawn: the sixel encoder said something unexpected".to_owned();
         let start = data.find("\x1bP").ok_or_else(bad)?;
         let data = &data[start..];
         let q = data.find('q').ok_or_else(bad)?;

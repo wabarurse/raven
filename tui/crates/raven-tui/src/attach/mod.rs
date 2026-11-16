@@ -69,6 +69,8 @@ pub struct Setup {
     pub cache: Option<Value>,
     /// Where "save as" offers to put a file.
     pub save_dir: String,
+    /// `RAVEN_TUI_TEXT_SIZING`: sized headings on or off whatever the terminal answered.
+    pub text_sizing: Option<bool>,
 }
 
 pub struct State {
@@ -81,6 +83,10 @@ pub struct State {
     pub cell: (u16, u16),
     pub terminal: String,
     cache: Option<Value>,
+    /// The terminal sizes text (OSC 66): headings are drawn larger (`crate::headings`).
+    pub text_sizing: bool,
+    /// What `RAVEN_TUI_TEXT_SIZING` forces, if anything.
+    text_sizing_forced: Option<bool>,
     /// What is known of each source, or why it cannot be shown.
     pub info: HashMap<Arc<str>, Result<Info, String>>,
     asked_info: HashSet<Arc<str>>,
@@ -122,6 +128,8 @@ impl Default for State {
             cell: probe.cell,
             terminal: String::new(),
             cache: None,
+            text_sizing: false,
+            text_sizing_forced: None,
             info: HashMap::new(),
             asked_info: HashSet::new(),
             pictures: HashMap::new(),
@@ -237,7 +245,8 @@ pub fn kind_of(file: &FileAsset) -> Kind {
 pub fn start(app: &mut App, setup: Setup) {
     let probe = match setup.mode {
         ImagesMode::Force(graphics) => {
-            Probe { graphics, cell: setup.probe.map_or(probe::DEFAULT_CELL, |probe| probe.cell) }
+            Probe { cell: setup.probe.map_or(probe::DEFAULT_CELL, |probe| probe.cell), ..Probe::default() }
+                .with(graphics)
         }
         ImagesMode::Auto => setup.probe.unwrap_or_default(),
     };
@@ -246,6 +255,9 @@ pub fn start(app: &mut App, setup: Setup) {
     attach.terminal = setup.terminal;
     attach.cache = setup.cache;
     attach.set_graphics(probe.graphics, probe.cell);
+    attach.text_sizing_forced = setup.text_sizing;
+    attach.text_sizing =
+        setup.text_sizing.unwrap_or_else(|| setup.probe.is_some_and(|probe| probe.text_sizing));
     if !setup.save_dir.is_empty() {
         attach.save_dir = setup.save_dir;
     }
@@ -425,6 +437,12 @@ pub fn on_event(app: &mut App, event: FilesEvent) -> Vec<Command> {
                 app.attach.set_graphics(probe.graphics, probe.cell);
                 relayout(app);
             }
+            if app.attach.text_sizing_forced.is_none() {
+                app.attach.text_sizing = probe.text_sizing;
+            }
+            // The text-sizing question drew on the screen: everything is drawn again.
+            app.clear_screen = true;
+            app.request_draw();
             return vec![Command::SaveSetting { key: probe::CACHE_KEY, value: cache }];
         }
         FilesEvent::Failed(why) => toast::error(app, &why),
@@ -740,7 +758,7 @@ pub fn cycle_images(app: &mut App) -> Vec<Command> {
 pub fn set_images(app: &mut App, mode: ImagesMode) {
     app.attach.mode = mode;
     let probe = match mode {
-        ImagesMode::Force(graphics) => Probe { graphics, cell: app.attach.cell },
+        ImagesMode::Force(graphics) => Probe { cell: app.attach.cell, ..Probe::default() }.with(graphics),
         ImagesMode::Auto => {
             probe::cached(app.attach.cache.as_ref(), &app.attach.terminal).unwrap_or_default()
         }

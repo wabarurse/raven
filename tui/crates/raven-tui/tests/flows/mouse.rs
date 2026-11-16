@@ -133,7 +133,11 @@ fn the_wheel_past_a_picture_is_three_ctrl_e() {
     for step in 0..24 {
         let down = step < 12;
         let before = top(&mut by_wheel);
-        by_wheel.mouse(if down { MouseEventKind::ScrollDown } else { MouseEventKind::ScrollUp }, x + 2, y + 2);
+        by_wheel.mouse(
+            if down { MouseEventKind::ScrollDown } else { MouseEventKind::ScrollUp },
+            x + 2,
+            y + 2,
+        );
         by_keys.vim(if down { "3<C-e>" } else { "3<C-y>" });
         assert_eq!(top(&mut by_wheel), top(&mut by_keys), "step {step}: the view");
         assert_eq!(by_wheel.cursor_line(), by_keys.cursor_line(), "step {step}: the cursor");

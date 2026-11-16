@@ -284,6 +284,7 @@ impl Editor {
             lang: None,
             links: &decor,
             embed_rows: 0,
+            scale: 1,
         };
         Layout::build(text, &info, form, width)
     }

@@ -82,7 +82,9 @@ fn setup() -> (TempData, usize) {
     text.extend((1..=80).map(|n| format!("below {n}\n")));
     let pdf_line = ABOVE + 81;
     text.push_str(&format!("![📄 pages.pdf](/api/files/{pdf}/content \"open:/api/files/{pdf}/content\")\n"));
-    store.create_note(&NoteWrite { title: Some("pictures".to_owned()), ..NoteWrite::content(text) }).expect("a note");
+    store
+        .create_note(&NoteWrite { title: Some("pictures".to_owned()), ..NoteWrite::content(text) })
+        .expect("a note");
     (data, pdf_line)
 }
 
@@ -141,7 +143,8 @@ fn open(terminal: &Terminal, data: &TempData) -> Session {
 }
 
 fn evidence(terminal: &str, page: &str, step: usize, screen: &Screen) {
-    if let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(|dir| PathBuf::from(dir).join("wheel")) {
+    if let Some(dir) = std::env::var_os("RAVEN_TUI_EVIDENCE_DIR").map(|dir| PathBuf::from(dir).join("wheel"))
+    {
         std::fs::create_dir_all(&dir).expect("the evidence dir can be made");
         let stem = format!("{terminal}-{page}-{step:02}");
         std::fs::write(dir.join(format!("{stem}.txt")), screen.text()).expect("written");
@@ -168,12 +171,22 @@ fn assert_picture_in_place(name: &str, step: usize, screen: &Screen) {
     let Some((&first, &last)) = rows.first().zip(rows.last()) else { return };
     assert_eq!(rows.len() as u32, last - first + 1, "{name} step {step}: the picture is one run: {rows:?}");
     // Never on the header (rows 0–1) or the status and command rows.
-    assert!(first >= 2 && last < u32::from(ROWS) - 3, "{name} step {step}: picture rows {rows:?}:\n{}", screen.text());
+    assert!(
+        first >= 2 && last < u32::from(ROWS) - 3,
+        "{name} step {step}: picture rows {rows:?}:\n{}",
+        screen.text()
+    );
     // What shows is the top of the picture at the text's width (it leaves by whole lines, so
     // it is only ever cut at the bottom of the page), exactly as the source scaled.
     let got = screen.picture_in_rows(first, last + 1).expect("pixels");
-    let full = image::imageops::resize(&quarters(), got.width(), got.width() / 2, image::imageops::FilterType::Triangle);
-    let want = image::imageops::crop_imm(&full, 0, 0, got.width(), got.height().min(full.height())).to_image();
+    let full = image::imageops::resize(
+        &quarters(),
+        got.width(),
+        got.width() / 2,
+        image::imageops::FilterType::Triangle,
+    );
+    let want =
+        image::imageops::crop_imm(&full, 0, 0, got.width(), got.height().min(full.height())).to_image();
     let off = mean_difference(&got, &want);
     assert!(off < 6.0, "{name} step {step}: the picture is {off:.1} off its source");
 }
@@ -198,7 +211,11 @@ fn note(terminal: &Terminal) {
         settle(&keys_run);
         let (by_wheel, by_keys) = (screen(&wheel), screen(&keys_run));
         evidence(name, "note", step, &by_wheel);
-        assert_eq!(masked(&by_wheel), masked(&by_keys), "{name} step {step}: the wheel's screen is the keys'");
+        assert_eq!(
+            masked(&by_wheel),
+            masked(&by_keys),
+            "{name} step {step}: the wheel's screen is the keys'"
+        );
         assert!(
             by_wheel.pixels() == by_keys.pixels(),
             "{name} step {step}: the wheel's pixels are the keys' (rows {:?} vs {:?})",
@@ -215,7 +232,11 @@ fn note(terminal: &Terminal) {
     assert!(saw_whole, "{name}: the picture was on screen whole");
     assert!(saw_gone_after, "{name}: the wheel scrolled past the picture");
     // Back at the top, as it opened.
-    assert!(row_of(&screen(&wheel), "above 1").is_some(), "{name}: back at the top:\n{}", screen(&wheel).text());
+    assert!(
+        row_of(&screen(&wheel), "above 1").is_some(),
+        "{name}: back at the top:\n{}",
+        screen(&wheel).text()
+    );
     wheel.send(":qa\r");
     keys_run.send(":qa\r");
     assert_eq!(wheel.wait_exit(), 0);
@@ -249,10 +270,18 @@ fn viewer(terminal: &Terminal) -> Vec<RgbaImage> {
         settle(&keys_run);
         let (by_wheel, by_keys) = (screen(&wheel), screen(&keys_run));
         evidence(name, "viewer", step, &by_wheel);
-        assert_eq!(by_wheel.text(), by_keys.text(), "{name} viewer step {step}: the wheel's screen is the keys'");
+        assert_eq!(
+            by_wheel.text(),
+            by_keys.text(),
+            "{name} viewer step {step}: the wheel's screen is the keys'"
+        );
         if by_wheel.pixels() != by_keys.pixels() {
             evidence(name, "viewer-keys", step, &by_keys);
-            panic!("{name} viewer step {step}: the wheel's pixels are the keys' ({:?} vs {:?})", by_wheel.picture_rows(), by_keys.picture_rows());
+            panic!(
+                "{name} viewer step {step}: the wheel's pixels are the keys' ({:?} vs {:?})",
+                by_wheel.picture_rows(),
+                by_keys.picture_rows()
+            );
         }
         let rows = by_wheel.picture_rows();
         assert!(!by_wheel.overflowed, "{name} viewer step {step}: a sixel ran past the last row");

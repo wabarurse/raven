@@ -360,15 +360,7 @@ fn question_mark_lists_the_keys_of_the_page_from_the_key_table() {
             _ => None,
         })
         .collect();
-    for row in [
-        "dd ",
-        "yy ",
-        "zz ",
-        "tab notes ↔ hnotes",
-        ":trash ",
-        ":settings ",
-        "/ search this list",
-    ] {
+    for row in ["dd ", "yy ", "zz ", "tab notes ↔ hnotes", ":trash ", ":settings ", "/ search this list"] {
         assert!(lines.iter().any(|line| line.contains(row)), "{row}: {lines:?}");
     }
     assert!(!lines.iter().any(|line| line.contains("alt-space")), "⌥Space search went: {lines:?}");

@@ -417,6 +417,11 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         terminal: config.graphics.id.clone(),
         cache: graphics_cache,
         save_dir: export_dir.clone(),
+        text_sizing: std::env::var(probe::TEXT_SIZING_ENV).ok().and_then(|value| match value.as_str() {
+            "on" | "1" => Some(true),
+            "off" | "0" => Some(false),
+            _ => None,
+        }),
     };
     let export_tx = export_worker::spawn(config.printer.clone(), events_tx.clone());
     // The graph thread (phase 7): builds and lays out the graph; asleep unless the tab moves.
@@ -578,6 +583,9 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         }
 
         if attached && app.needs_draw() {
+            if std::mem::take(&mut app.clear_screen) {
+                let _ = screen.clear();
+            }
             let began = Instant::now();
             if screen.draw(|frame| app.view(frame)).is_err() {
                 // The terminal went away under us: save and leave.

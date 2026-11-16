@@ -169,7 +169,8 @@ impl State {
         let count = self.line_count();
         if std::mem::take(&mut self.follow) {
             let line = self.line_of(self.selected);
-            let header = line.checked_sub(1).filter(|above| matches!(self.line(*above), Some(Line::Group { .. })));
+            let header =
+                line.checked_sub(1).filter(|above| matches!(self.line(*above), Some(Line::Group { .. })));
             let top = header.unwrap_or(line);
             if top < self.offset {
                 self.offset = top;
@@ -294,8 +295,12 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
             app.list.rows.iter().filter_map(|&at| app.notes.get(at).map(|note| note.id.clone())).collect()
         });
         if app.list.held.is_none() {
-            app.list.held_times =
-                app.notes.iter().filter(|note| held.contains(&note.id)).map(|n| (n.id.clone(), n.updated_at.clone())).collect();
+            app.list.held_times = app
+                .notes
+                .iter()
+                .filter(|note| held.contains(&note.id))
+                .map(|n| (n.id.clone(), n.updated_at.clone()))
+                .collect();
         }
         let place: HashMap<&str, usize> = items.iter().map(|item| (item.1.as_str(), item.0)).collect();
         order = held_order(ids, &held).iter().filter_map(|id| place.get(id.as_str()).copied()).collect();
@@ -771,7 +776,12 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             Some(Line::Row(index)) => index,
             Some(Line::Group { label, count }) => {
                 // A date group's header: its name, and how many notes are under it.
-                buffer.set_string(list.x + 2, y, fit(&label, usize::from(list.width.saturating_sub(4))), quiet.add_modifier(Modifier::BOLD));
+                buffer.set_string(
+                    list.x + 2,
+                    y,
+                    fit(&label, usize::from(list.width.saturating_sub(4))),
+                    quiet.add_modifier(Modifier::BOLD),
+                );
                 let n = raven_core::date_groups::plural(count, "note");
                 let x = list.x + 2 + label.width() as u16 + 2;
                 if x + (n.width() as u16) < list.right() {
@@ -896,7 +906,8 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
                 return Vec::new();
             }
             // A header is not a row: a press on it does nothing.
-            let Some(Line::Row(row)) = app.list.line(app.list.offset + usize::from(event.row - list.y)) else {
+            let Some(Line::Row(row)) = app.list.line(app.list.offset + usize::from(event.row - list.y))
+            else {
                 return Vec::new();
             };
             if row >= count {

@@ -84,13 +84,19 @@ fn the_list_is_last_modified_first_under_date_groups_with_times_on_the_right() {
     assert_eq!(lines[at("yesterday  ")].trim(), "yesterday  1 note", "{screen}");
     assert_eq!(lines[at("september")].trim(), "september  2 notes", "{screen}");
     assert!(at("today") < at(" Fresh ") && at(" Also fresh ") < at("yesterday  "), "{screen}");
-    assert!(at("yesterday  ") < at(" From yesterday ") && at(" From yesterday ") < at("september"), "{screen}");
+    assert!(
+        at("yesterday  ") < at(" From yesterday ") && at(" From yesterday ") < at("september"),
+        "{screen}"
+    );
     assert!(at("september") < at(" Older "), "{screen}");
     // The keys step over the headers: `j` from the last of today is the first of yesterday.
     for c in ['g', 'g', 'j', 'j'] {
         harness.key(KeyCode::Char(c));
     }
-    assert_eq!(harness.app.listed(harness.app.list.selected).map(|n| n.title.as_str()), Some("From yesterday"));
+    assert_eq!(
+        harness.app.listed(harness.app.list.selected).map(|n| n.title.as_str()),
+        Some("From yesterday")
+    );
     harness.key(KeyCode::Char('k'));
     assert_eq!(harness.app.listed(harness.app.list.selected).map(|n| n.title.as_str()), Some("Also fresh"));
     // No sort menu: `s` does nothing.

@@ -23,6 +23,7 @@ pub mod event;
 pub mod export;
 pub mod export_worker;
 pub mod graph;
+pub mod headings;
 pub mod hnotes;
 pub mod index_worker;
 pub mod keymap;

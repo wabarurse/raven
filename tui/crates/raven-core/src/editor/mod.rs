@@ -226,6 +226,9 @@ pub struct Editor {
     /// Where the terminal's cursor is drawn when that is not the selection's head (vim's Visual
     /// mode: the cursor sits on a char inside the selection, v2 V5).
     cursor_at: Option<usize>,
+    /// The text size of each heading level, `# ` first (owner 2026-11-16): all 1 unless the
+    /// app found a terminal that sizes text. See [`Editor::set_heading_scales`].
+    heading_scales: [u8; 6],
 }
 
 /// See [`Editor::set_embed_rows`].
@@ -264,6 +267,7 @@ impl Editor {
             folds: Vec::new(),
             cell_editing: true,
             cursor_at: None,
+            heading_scales: [1; 6],
         };
         editor.rescan(0, count);
         editor
@@ -400,6 +404,23 @@ impl Editor {
         self.sel = Selection { anchor: sel.anchor.min(len), head: sel.head.min(len) };
         self.after_motion(false);
         self.ensure_caret_visible();
+    }
+
+    /// The text size of each heading level (`# ` to `###### `), for a terminal that sizes text
+    /// (the kitty text-sizing protocol): a heading is laid out that many times wider and taller
+    /// when it fits on one row so (else the next size down), and cursor, selection and mouse
+    /// go through the same layout. `[1; 6]` (the default) turns it off.
+    pub fn set_heading_scales(&mut self, scales: [u8; 6]) {
+        let scales = scales.map(|s| s.clamp(1, 7));
+        if self.heading_scales != scales {
+            self.heading_scales = scales;
+            self.layouts.fill(None);
+            self.clamp_top();
+        }
+    }
+
+    pub fn heading_scales(&self) -> [u8; 6] {
+        self.heading_scales
     }
 
     /// Says how many rows each line's embed takes (M5). The answers are kept with the line
@@ -557,7 +578,14 @@ impl Editor {
             }
             _ => 0,
         };
-        let info = LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor, embed_rows };
+        let scale = match record.kind {
+            LineKind::Heading(level) if form != Form::Source => {
+                self.heading_scales[usize::from(level.clamp(1, 6)) - 1]
+            }
+            _ => 1,
+        };
+        let info =
+            LineInfo { kind: record.kind, spans: &spans, prefix, lang, links: &decor, embed_rows, scale };
         let mut layout = Layout::build(&text, &info, form, self.wrap_width());
         if let Some(target) = note_embed {
             self.embed_block(&mut layout, &target);

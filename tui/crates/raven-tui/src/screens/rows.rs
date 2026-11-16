@@ -129,9 +129,7 @@ pub fn hints(app: &App) -> Vec<String> {
     }
     match top(app) {
         Page::List => match app.list.mode {
-            ListMode::Notes => {
-                owned(&["/ search", "⏎ open", "A new", "M graph", "Tab hnotes", "? help"])
-            }
+            ListMode::Notes => owned(&["/ search", "⏎ open", "A new", "M graph", "Tab hnotes", "? help"]),
             ListMode::Hnotes => owned(&["/ search", "⏎ pages", "Tab notes", "? help"]),
             ListMode::Trash => owned(&["⏎ restore", "dd delete forever", "q back"]),
         },
