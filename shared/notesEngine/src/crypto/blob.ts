@@ -60,7 +60,12 @@ async function blobKey(ik: Uint8Array, salt: Uint8Array, ref: BlobRef): Promise<
  * Encrypt a blob under its item's key. Goes through the vault like `sealField`
  * so a retired item key (SPEC.md §5.7.1) is refused with `retired_item_key`.
  */
-export async function encryptBlob(vault: Vault, ik: Uint8Array, ref: BlobRef, plain: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
+export async function encryptBlob(vault: Vault, ik: Uint8Array, ref: BlobRef, plain: Uint8Array): Promise<Uint8Array> {
+  return encryptBlobWith(vault, ik, ref, plain, {})
+}
+
+/** @internal vectors only (fixed salt); not in the package index. */
+export async function encryptBlobWith(vault: Vault, ik: Uint8Array, ref: BlobRef, plain: Uint8Array, opts: { salt?: Uint8Array }): Promise<Uint8Array> {
   blobInfo(ref)
   if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
   if (vault.isRetiredItemKey(await itemKeyFingerprint(ik))) fail('retired_item_key', 'this item key predates a lost-device re-key')
@@ -105,8 +110,13 @@ export async function decryptBlob(ik: Uint8Array, ref: BlobRef, data: Uint8Array
  * encrypt under the new one with a fresh salt. Whole-buffer here; the apps
  * stream it natively.
  */
-export async function rekeyBlob(vault: Vault, oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
-  return encryptBlob(vault, newIk, ref, await decryptBlob(oldIk, ref, data), opts)
+export async function rekeyBlob(vault: Vault, oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array): Promise<Uint8Array> {
+  return rekeyBlobWith(vault, oldIk, newIk, ref, data, {})
+}
+
+/** @internal vectors only (fixed salt); not in the package index. */
+export async function rekeyBlobWith(vault: Vault, oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array, opts: { salt?: Uint8Array }): Promise<Uint8Array> {
+  return encryptBlobWith(vault, newIk, ref, await decryptBlob(oldIk, ref, data), opts)
 }
 
 /** How many leading bytes `checkBlobKey` needs: the header plus the first chunk (or the whole blob if shorter). */

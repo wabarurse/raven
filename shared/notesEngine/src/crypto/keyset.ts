@@ -13,6 +13,8 @@ import { aesKey, KEY_LEN, NONCE_LEN, open, seal, TAG_LEN } from './primitives'
 import { randomBytes } from './provider'
 import { deriveAuk, KDF_ALG, KDF_SALT_LEN, PBKDF2_ITERATIONS, PBKDF2_MAX_ITERATIONS, PBKDF2_MIN_ITERATIONS } from './kdf'
 import { isAccountId, type SecretKey } from './secretKey'
+import { isIssuedCompletion, type RekeyCompletion } from './completion'
+import { parseStrictJson } from './json'
 
 export const KEYSET_FORMAT = 1
 export const METHOD_2SKD = '2skd'
@@ -114,7 +116,9 @@ function b64Len(v: unknown, len: number, what: string): Uint8Array {
 }
 
 /** Validate keyset JSON (already parsed). Checks run in the order SPEC.md §5.3 lists. */
-export function parseKeyset(json: unknown): Keyset {
+export function parseKeyset(input: unknown): Keyset {
+  // Keysets travel as JSON text; parse it strictly (§1: duplicate members → bad_keyset).
+  const json = typeof input === 'string' ? parseStrictJson(input, 'bad_keyset') : input
   if (!isObj(json)) fail('bad_keyset', 'not an object')
   if (!Number.isInteger(json.format)) fail('bad_keyset', 'format')
   if (json.format !== KEYSET_FORMAT) fail('unsupported_version', `keyset format ${json.format}`)
@@ -175,7 +179,7 @@ export const effectiveRetiredKids = (ks: Keyset, seen: KeysetProgress): number[]
  * the Keychain. Only the re-keying device keeps retired keys, in memory, for
  * the length of the re-key.
  */
-export function kidsToForget(ks: Keyset, seen: KeysetProgress, vault: Vault, keychainKids: Iterable<number> = []): number[] {
+export function kidsToForget(ks: Keyset, seen: KeysetProgress, vault: Vault, keychainKids: Iterable<number>): number[] {
   if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return []
   const listed = new Set(ks.vaultKeys.map((e) => e.kid))
   const retired = new Set(effectiveRetiredKids(ks, seen))
@@ -205,7 +209,7 @@ export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
  * dropped by `ks`, still becomes a sticky retired kid, e.g. on re-enrolment
  * by password, whose vault holds only the keyset's kids.
  */
-export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault, keychainKids: Iterable<number> = []): KeysetProgress {
+export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault, keychainKids: Iterable<number>): KeysetProgress {
   if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return seen
   checkKeysetProgress(ks, seen) // only a keyset that passes §5.8 is accepted at all
   const listed = new Set(ks.vaultKeys.map((e) => e.kid))
@@ -245,23 +249,30 @@ async function unwrapAll(ks: Keyset, auk: Uint8Array, retired?: number[]): Promi
 
 /**
  * Password + Secret Key → vault (SPEC.md §5.4). `unlock_failed` when either
- * secret is wrong (they're indistinguishable). Pass the device's persisted
- * `progress` so a rolled-back keyset is refused (§5.8).
+ * secret is wrong (they're indistinguishable). `progress` is the device's
+ * persisted §5.8 state and is required: pass `NO_PROGRESS` only on a device
+ * that has never accepted a keyset. A rolled-back keyset is refused.
  */
-export async function unlockKeyset(json: unknown, password: string, sk: SecretKey, opts: { progress?: KeysetProgress } = {}): Promise<UnlockResult> {
+export async function unlockKeyset(json: unknown, password: string, sk: SecretKey, progress: KeysetProgress): Promise<UnlockResult> {
   const ks = parseKeyset(json)
-  checkKeysetProgress(ks, opts.progress ?? NO_PROGRESS)
+  checkKeysetProgress(ks, progress)
   if (sk.accountId !== ks.accountId) fail('wrong_account', 'this Secret Key belongs to another account')
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
   try {
-    return await unwrapAll(ks, auk, effectiveRetiredKids(ks, opts.progress ?? NO_PROGRESS))
+    return await unwrapAll(ks, auk, effectiveRetiredKids(ks, progress))
   } finally {
     auk.fill(0)
   }
 }
 
 // --- writers -----------------------------------------------------------------------
+//
+// Each writer has a public form (all randomness from the CSPRNG) and a
+// `…With` form that also takes fixed nonces / salts / keys. The `…With` forms
+// exist for the test vectors only: they are exported from this module for the
+// tests and NOT from the package index (crypto/index.ts). Passing a fixed
+// nonce in an app would reuse it.
 
 /** §5.5: a writer refuses a keyset that carries an unlock method (or wrap) it doesn't implement. */
 export function assertWritable(ks: Keyset): void {
@@ -269,10 +280,9 @@ export function assertWritable(ks: Keyset): void {
   for (const e of ks.vaultKeys) for (const m of Object.keys(e.wrapped)) if (m !== METHOD_2SKD) fail('unknown_unlock_method', m)
 }
 
-export type CreateOptions = {
-  state?: KeysetState
+/** Vectors only (see above). */
+export type CreateFixed = {
   createdAt?: string
-  /** Vectors only: fixed randomness. */
   salt?: Uint8Array
   vaultKey?: Uint8Array
   nonce?: Uint8Array
@@ -286,10 +296,15 @@ async function wrap(auk: CryptoKey, accountId: string, kid: number, vk: Uint8Arr
 const kdfParams = (iterations: number, salt: Uint8Array): { kdf: Pbkdf2Params } => ({ kdf: { alg: KDF_ALG, iterations, salt: toBase64(salt) } })
 
 /** First-device setup: new kdf salt, new vault key `kid 1`. */
-export async function createKeyset(password: string, sk: SecretKey, opts: CreateOptions = {}): Promise<{ keyset: Keyset } & UnlockResult> {
-  const salt = opts.salt ?? randomBytes(KDF_SALT_LEN)
-  const iterations = opts.iterations ?? PBKDF2_ITERATIONS
-  const vk = opts.vaultKey ?? randomBytes(KEY_LEN)
+export async function createKeyset(password: string, sk: SecretKey, state: KeysetState = 'migrating'): Promise<{ keyset: Keyset } & UnlockResult> {
+  return createKeysetWith(password, sk, state, {})
+}
+
+/** @internal vectors only; not in the package index. */
+export async function createKeysetWith(password: string, sk: SecretKey, state: KeysetState, fixed: CreateFixed): Promise<{ keyset: Keyset } & UnlockResult> {
+  const salt = fixed.salt ?? randomBytes(KDF_SALT_LEN)
+  const iterations = fixed.iterations ?? PBKDF2_ITERATIONS
+  const vk = fixed.vaultKey ?? randomBytes(KEY_LEN)
   if (vk.length !== KEY_LEN) fail('invalid_argument', 'vault key length')
   const auk = await deriveAuk(password, sk, salt, iterations)
   const aukKey = await aesKey(auk)
@@ -301,12 +316,12 @@ export async function createKeyset(password: string, sk: SecretKey, opts: Create
     vaultKeys: [
       {
         kid: 1,
-        createdAt: opts.createdAt ?? new Date().toISOString(),
-        wrapped: { [METHOD_2SKD]: await wrap(aukKey, sk.accountId, 1, vk, opts.nonce ?? randomBytes(NONCE_LEN)) },
+        createdAt: fixed.createdAt ?? new Date().toISOString(),
+        wrapped: { [METHOD_2SKD]: await wrap(aukKey, sk.accountId, 1, vk, fixed.nonce ?? randomBytes(NONCE_LEN)) },
       },
     ],
     activeKid: 1,
-    state: opts.state ?? 'migrating',
+    state,
     minClient: 1,
     revision: 0,
   }
@@ -314,12 +329,21 @@ export async function createKeyset(password: string, sk: SecretKey, opts: Create
   return { keyset, vault, rawKeys: new Map([[1, vk]]) }
 }
 
-type RewrapOptions = { salt?: Uint8Array; nonces?: Uint8Array[] }
+/** Vectors only. */
+export type RewrapFixed = { salt?: Uint8Array; nonces?: Uint8Array[] }
+/** Vectors only. */
+export type AddKeyFixed = { vaultKey?: Uint8Array; nonce?: Uint8Array; createdAt?: string }
+/** Vectors only. */
+export type RekeyFixed = RewrapFixed & AddKeyFixed
 
-/** Re-wrap every vault key of `ks` under a new AUK (fresh salt). Returns the new entries and kdf params. */
-async function rewrapAll(ks: Keyset, unlocked: UnlockResult, newPassword: string, newSk: SecretKey, opts: RewrapOptions, retire: boolean) {
+/**
+ * Re-wrap every vault key of `ks` under a new AUK (fresh salt). Entries in
+ * `retired` (the keyset's flags ∪ the device's sticky set, §5.8) and, for a
+ * re-key, every entry come out with `retired: true`.
+ */
+async function rewrapAll(ks: Keyset, unlocked: UnlockResult, newPassword: string, newSk: SecretKey, fixed: RewrapFixed, retireAll: boolean, retired: Set<number>) {
   if (newSk.accountId !== ks.accountId) fail('invalid_argument', 'a new Secret Key keeps the account id')
-  const salt = opts.salt ?? randomBytes(KDF_SALT_LEN)
+  const salt = fixed.salt ?? randomBytes(KDF_SALT_LEN)
   const iterations = Math.max(PBKDF2_ITERATIONS, ks.unlock[METHOD_2SKD].kdf.iterations)
   const auk = await deriveAuk(newPassword, newSk, salt, iterations)
   const aukKey = await aesKey(auk)
@@ -330,13 +354,17 @@ async function rewrapAll(ks: Keyset, unlocked: UnlockResult, newPassword: string
     const entry: VaultKeyEntry = {
       kid: e.kid,
       createdAt: e.createdAt,
-      wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, e.kid, vk, opts.nonces?.[i] ?? randomBytes(NONCE_LEN)) },
+      wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, e.kid, vk, fixed.nonces?.[i] ?? randomBytes(NONCE_LEN)) },
     }
-    if (retire || e.retired) entry.retired = true
+    if (retireAll || retired.has(e.kid)) entry.retired = true
     vaultKeys.push(entry)
   }
   return { aukKey, vaultKeys, unlock: { [METHOD_2SKD]: kdfParams(iterations, salt) } }
 }
+
+/** §5.8: an entry the device knows is retired but the keyset doesn't flag gets the flag back. */
+const carryRetired = (entries: VaultKeyEntry[], retired: Set<number>): VaultKeyEntry[] =>
+  entries.map((e) => (retired.has(e.kid) && e.retired !== true ? { ...e, retired: true } : e))
 
 /**
  * Re-wrap every vault key under a new password and/or Secret Key with a fresh
@@ -349,16 +377,28 @@ export async function changeSecrets(
   sk: SecretKey,
   newPassword: string,
   newSk: SecretKey,
-  opts: RewrapOptions & { progress?: KeysetProgress } = {},
+  progress: KeysetProgress,
+): Promise<{ keyset: Keyset } & UnlockResult> {
+  return changeSecretsWith(json, password, sk, newPassword, newSk, progress, {})
+}
+
+/** @internal vectors only; not in the package index. */
+export async function changeSecretsWith(
+  json: unknown,
+  password: string,
+  sk: SecretKey,
+  newPassword: string,
+  newSk: SecretKey,
+  progress: KeysetProgress,
+  fixed: RewrapFixed,
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
   assertWritable(ks)
-  const unlocked = await unlockKeyset(ks, password, sk, opts)
-  const { vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, opts, false)
+  const unlocked = await unlockKeyset(ks, password, sk, progress)
+  const retired = new Set(effectiveRetiredKids(ks, progress))
+  const { vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, fixed, false, retired)
   return { keyset: { ...ks, unlock, vaultKeys }, ...unlocked }
 }
-
-type AddKeyOptions = { vaultKey?: Uint8Array; nonce?: Uint8Array; createdAt?: string }
 
 /** §5.5: kids only grow. 65535 used (any key, retired or not) → `kid_exhausted`; no wrap-around. */
 function nextKid(vaultKeys: VaultKeyEntry[]): number {
@@ -373,49 +413,55 @@ async function addVaultKey(
   unlock: Keyset['unlock'],
   unlocked: UnlockResult,
   aukKey: CryptoKey,
-  opts: AddKeyOptions,
+  fixed: AddKeyFixed,
+  retired: Set<number>,
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const kid = nextKid(vaultKeys)
-  const vk = opts.vaultKey ?? randomBytes(KEY_LEN)
+  const vk = fixed.vaultKey ?? randomBytes(KEY_LEN)
   if (vk.length !== KEY_LEN) fail('invalid_argument', 'vault key length')
   const entry: VaultKeyEntry = {
     kid,
-    createdAt: opts.createdAt ?? new Date().toISOString(),
-    wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, kid, vk, opts.nonce ?? randomBytes(NONCE_LEN)) },
+    createdAt: fixed.createdAt ?? new Date().toISOString(),
+    wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, kid, vk, fixed.nonce ?? randomBytes(NONCE_LEN)) },
   }
-  const keyset: Keyset = { ...ks, unlock, vaultKeys: [...vaultKeys, entry], activeKid: kid }
+  const keyset: Keyset = { ...ks, unlock, vaultKeys: [...carryRetired(vaultKeys, retired), entry], activeKid: kid }
   const rawKeys = new Map(unlocked.rawKeys).set(kid, vk)
-  return { keyset, rawKeys, vault: await vaultFromRawKeys(ks.accountId, kid, rawKeys, retiredKids(keyset)) }
+  return { keyset, rawKeys, vault: await vaultFromRawKeys(ks.accountId, kid, rawKeys, union(retiredKids(keyset), retired)) }
 }
 
 /**
  * Routine rotation (SPEC.md §5.5): add vault key `max(kid)+1` and make it
  * active. Items move over by re-wrapping their existing item keys. This does
- * NOT revoke a device that already holds an old vault key; that is
- * `rekeyKeyset` + `rekeyItem` + `rekeyBlob` (§5.7).
+ * NOT revoke a device that already holds an old vault key; that is the
+ * lost-device re-key (§5.7). Sticky retired kids (§5.8) stay retired.
  */
-export async function rotateVaultKey(
+export async function rotateVaultKey(json: unknown, password: string, sk: SecretKey, progress: KeysetProgress): Promise<{ keyset: Keyset } & UnlockResult> {
+  return rotateVaultKeyWith(json, password, sk, progress, {})
+}
+
+/** @internal vectors only; not in the package index. */
+export async function rotateVaultKeyWith(
   json: unknown,
   password: string,
   sk: SecretKey,
-  opts: AddKeyOptions & { progress?: KeysetProgress } = {},
+  progress: KeysetProgress,
+  fixed: AddKeyFixed,
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
   assertWritable(ks)
   nextKid(ks.vaultKeys)
-  checkKeysetProgress(ks, opts.progress ?? NO_PROGRESS)
+  checkKeysetProgress(ks, progress)
   if (sk.accountId !== ks.accountId) fail('wrong_account')
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
   try {
-    const unlocked = await unwrapAll(ks, auk, effectiveRetiredKids(ks, opts.progress ?? NO_PROGRESS))
-    return await addVaultKey(ks, ks.vaultKeys, ks.unlock, unlocked, await aesKey(auk), opts)
+    const retired = new Set(effectiveRetiredKids(ks, progress))
+    const unlocked = await unwrapAll(ks, auk, [...retired])
+    return await addVaultKey(ks, ks.vaultKeys, ks.unlock, unlocked, await aesKey(auk), fixed, retired)
   } finally {
     auk.fill(0)
   }
 }
-
-export type RekeyOptions = RewrapOptions & AddKeyOptions & { progress?: KeysetProgress }
 
 /**
  * "Lost a device", keyset step (SPEC.md §5.7): a new Secret Key (same account
@@ -430,28 +476,45 @@ export async function rekeyKeyset(
   sk: SecretKey,
   newPassword: string,
   newSk: SecretKey,
-  opts: RekeyOptions = {},
+  progress: KeysetProgress,
+): Promise<{ keyset: Keyset } & UnlockResult> {
+  return rekeyKeysetWith(json, password, sk, newPassword, newSk, progress, {})
+}
+
+/** @internal vectors only; not in the package index. */
+export async function rekeyKeysetWith(
+  json: unknown,
+  password: string,
+  sk: SecretKey,
+  newPassword: string,
+  newSk: SecretKey,
+  progress: KeysetProgress,
+  fixed: RekeyFixed,
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
   assertWritable(ks)
   nextKid(ks.vaultKeys)
-  const unlocked = await unlockKeyset(ks, password, sk, opts)
-  const { aukKey, vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, opts, true)
-  return addVaultKey(ks, vaultKeys, unlock, unlocked, aukKey, opts)
+  const unlocked = await unlockKeyset(ks, password, sk, progress)
+  const retired = new Set(effectiveRetiredKids(ks, progress))
+  const { aukKey, vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, fixed, true, retired)
+  return addVaultKey(ks, vaultKeys, unlock, unlocked, aukKey, fixed, retired)
 }
 
-/** The outcome of `verifyRekeyComplete` (rekey.ts) that `dropRetiredKeys` requires. */
-export type RekeyCompletion = { rekeyKid: number; complete: boolean; problems: string[] }
+export type { RekeyCompletion } from './completion'
 
 /**
- * "Lost a device", final step (§5.7): remove every retired vault key. Only
- * with a completion report for THIS re-key that found every item re-keyed
- * to a fresh item key; otherwise `rekey_incomplete`.
+ * "Lost a device", final step (§5.7): remove every retired vault key (the
+ * keyset's flags ∪ the device's sticky set). Only with a report that
+ * `verifyRekeyComplete` issued in this process, for THIS re-key, that found
+ * everything re-keyed; a hand-built object is refused (`rekey_incomplete`).
  */
-export function dropRetiredKeys(json: unknown, completion: RekeyCompletion): Keyset {
+export function dropRetiredKeys(json: unknown, completion: RekeyCompletion, progress: KeysetProgress): Keyset {
   const ks = parseKeyset(json)
   assertWritable(ks)
+  if (!isIssuedCompletion(completion)) fail('rekey_incomplete', 'not a report issued by verifyRekeyComplete')
   if (!completion.complete || completion.problems.length > 0 || completion.rekeyKid !== ks.activeKid)
     fail('rekey_incomplete', completion.problems.slice(0, 3).join('; ') || 'completion report is for another re-key')
-  return { ...ks, vaultKeys: ks.vaultKeys.filter((e) => e.retired !== true) }
+  checkKeysetProgress(ks, progress)
+  const retired = new Set(effectiveRetiredKids(ks, progress))
+  return { ...ks, vaultKeys: ks.vaultKeys.filter((e) => !retired.has(e.kid)) }
 }

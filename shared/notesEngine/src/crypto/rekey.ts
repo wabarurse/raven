@@ -12,8 +12,10 @@
  * Per blob:   pending ──blobStep (upload)──▶ uploaded ──confirmBlob──▶ confirmed (old ciphertext may now be deleted)
  */
 import { fail } from './errors'
-import { checkBlobKey, decryptBlob, encryptBlob, type BlobRef } from './blob'
-import { canonicalId, itemKeyFingerprint, openField, rekeyItem, sealField, type FieldName, type ItemRef } from './envelope'
+import { checkBlobKey, decryptBlob, encryptBlobWith, type BlobRef } from './blob'
+import { canonicalId, itemKeyFingerprint, openField, rekeyItemWith, sealFieldWith, type FieldName, type ItemRef, type RekeyItemFixed } from './envelope'
+import { issueCompletion, type RekeyCompletion } from './completion'
+import { parseStrictJson } from './json'
 import { equalBytes } from './bytes'
 import type { Keyset, Vault } from './keyset'
 import { retiredKids } from './keyset'
@@ -62,10 +64,51 @@ export function beginRekey(keyset: Keyset, snapshot: { item: ItemRef; blobs: Blo
   return { format: 1, rekeyKid: keyset.activeKid, retiredKids: retired, items }
 }
 
-/** After a restart: teach a fresh vault every old item key the ledger has recorded, so `sealField` keeps refusing them. */
-export function restoreLedger(vault: Vault, ledger: RekeyLedger): void {
-  if (ledger.format !== 1) fail('unsupported_version', 'ledger format')
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const ITEM_STATES = ['pending', 'sealed', 'pushed', 'done', 'gone']
+const BLOB_STATES = ['pending', 'uploaded', 'confirmed']
+
+/**
+ * Read a persisted ledger (SPEC.md §5.7.3, normative shape). Text is parsed
+ * strictly (§1: a duplicate member → `malformed`); a format other than 1 →
+ * `unsupported_version`; any other shape error → `malformed`.
+ */
+export function parseLedger(input: string | unknown): RekeyLedger {
+  const l = typeof input === 'string' ? parseStrictJson(input, 'malformed') : input
+  if (!isObj(l)) fail('malformed', 'ledger is not an object')
+  if (l.format !== 1) fail(Number.isInteger(l.format) ? 'unsupported_version' : 'malformed', 'ledger format')
+  const ints = (v: unknown) => Array.isArray(v) && v.every((x) => Number.isInteger(x))
+  const envs = (v: unknown) => isObj(v) && Object.values(v).every((x) => typeof x === 'string')
+  if (!Number.isInteger(l.rekeyKid) || !ints(l.retiredKids) || !isObj(l.items)) fail('malformed', 'ledger header')
+  for (const [k, j] of Object.entries(l.items)) {
+    const ok =
+      isObj(j) &&
+      typeof j.type === 'string' &&
+      typeof j.id === 'string' &&
+      k === `${j.type}:${j.id}` &&
+      ITEM_STATES.includes(j.state as string) &&
+      Array.isArray(j.keySources) &&
+      j.keySources.every(envs) &&
+      (j.newEnvelopes === undefined || envs(j.newEnvelopes)) &&
+      Array.isArray(j.oldIkFps) &&
+      j.oldIkFps.every((x) => typeof x === 'string') &&
+      (j.newIkFp === undefined || typeof j.newIkFp === 'string') &&
+      Array.isArray(j.blobs) &&
+      j.blobs.every((b) => isObj(b) && isObj(b.ref) && BLOB_STATES.includes(b.state as string))
+    if (!ok) fail('malformed', `ledger item ${k}`)
+  }
+  return l as unknown as RekeyLedger
+}
+
+/**
+ * After a restart: read the persisted ledger (text or object) and teach a
+ * fresh vault every old item key it recorded, so `sealField` and
+ * `encryptBlob` keep refusing them. Returns the ledger to continue with.
+ */
+export function restoreLedger(vault: Vault, persisted: RekeyLedger | string): RekeyLedger {
+  const ledger = parseLedger(persisted)
   for (const j of Object.values(ledger.items)) for (const fp of j.oldIkFps) vault.markRetiredItemKey(fp)
+  return ledger
 }
 
 async function fpOf(vault: Vault, item: ItemRef, envelopes: Partial<Record<FieldName, string>>): Promise<{ fp: string; ik: Uint8Array; kids: number[] }> {
@@ -102,16 +145,21 @@ async function jobOldIks(vault: Vault, item: ItemRef, j: ItemJob): Promise<Uint8
  * caught here too). Persist the ledger and write `newEnvelopes` to the local
  * database BEFORE pushing them.
  */
-export async function prepareItem(
+export async function prepareItem(vault: Vault, ledger: RekeyLedger, item: ItemRef, serverEnvelopes: Partial<Record<FieldName, string>>): Promise<ItemJob> {
+  return prepareItemWith(vault, ledger, item, serverEnvelopes, {})
+}
+
+/** @internal vectors only (fixed new item key and nonces); not in the package index. */
+export async function prepareItemWith(
   vault: Vault,
   ledger: RekeyLedger,
   item: ItemRef,
   serverEnvelopes: Partial<Record<FieldName, string>>,
-  opts: Parameters<typeof rekeyItem>[3] = {},
+  opts: RekeyItemFixed,
 ): Promise<ItemJob> {
   const j = job(ledger, item)
   if (j.state !== 'pending') fail('invalid_argument', `${key(item)} is already ${j.state}`)
-  const r = await rekeyItem(vault, item, serverEnvelopes, opts)
+  const r = await rekeyItemWith(vault, item, serverEnvelopes, opts)
   const oldFp = await itemKeyFingerprint(r.oldIk)
   Object.assign(j, {
     state: 'sealed',
@@ -154,12 +202,17 @@ export function onFieldsPushed(ledger: RekeyLedger, item: ItemRef): ItemJob {
  * the SAME new item key. The new key is never dropped, so blobs that may
  * already sit under it stay readable. Persist, then push `newEnvelopes` again.
  */
-export async function onFieldsConflict(
+export async function onFieldsConflict(vault: Vault, ledger: RekeyLedger, item: ItemRef, serverEnvelopes: Partial<Record<FieldName, string>>): Promise<ItemJob> {
+  return onFieldsConflictWith(vault, ledger, item, serverEnvelopes, {})
+}
+
+/** @internal vectors only (fixed nonces); not in the package index. */
+export async function onFieldsConflictWith(
   vault: Vault,
   ledger: RekeyLedger,
   item: ItemRef,
   serverEnvelopes: Partial<Record<FieldName, string>>,
-  opts: { nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> } = {},
+  opts: { nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> },
 ): Promise<ItemJob> {
   const j = job(ledger, item)
   if (j.state !== 'sealed' && j.state !== 'pushed') fail('invalid_argument', `${key(item)} is ${j.state}`)
@@ -173,7 +226,7 @@ export async function onFieldsConflict(
   const resealed: Partial<Record<FieldName, string>> = {}
   for (const [field, env] of Object.entries(serverEnvelopes) as [FieldName, string][]) {
     const { plaintext } = await openField(vault, item, field, env)
-    resealed[field] = await sealField(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
+    resealed[field] = await sealFieldWith(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
   }
   j.newEnvelopes = { ...j.newEnvelopes, ...resealed } // a field the server row didn't carry keeps our re-keyed value
   j.state = 'sealed'
@@ -193,7 +246,12 @@ function blobJob(j: ItemJob, ref: BlobRef): BlobJob {
  * (resume after an upload that wasn't confirmed). The upload MUST NOT
  * overwrite the old ciphertext; it is deleted only after `confirmBlob`.
  */
-export async function blobStep(vault: Vault, ledger: RekeyLedger, item: ItemRef, ref: BlobRef, serverBytes: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array | null> {
+export async function blobStep(vault: Vault, ledger: RekeyLedger, item: ItemRef, ref: BlobRef, serverBytes: Uint8Array): Promise<Uint8Array | null> {
+  return blobStepWith(vault, ledger, item, ref, serverBytes, {})
+}
+
+/** @internal vectors only (fixed salt); not in the package index. */
+export async function blobStepWith(vault: Vault, ledger: RekeyLedger, item: ItemRef, ref: BlobRef, serverBytes: Uint8Array, opts: { salt?: Uint8Array }): Promise<Uint8Array | null> {
   const j = job(ledger, item)
   if (j.state !== 'pushed') fail('invalid_argument', `${key(item)}: push the re-keyed fields before its blobs (state ${j.state})`)
   const b = blobJob(j, ref)
@@ -213,7 +271,7 @@ export async function blobStep(vault: Vault, ledger: RekeyLedger, item: ItemRef,
       continue
     }
     b.state = 'uploaded'
-    return encryptBlob(vault, newIk, ref, plain, opts)
+    return encryptBlobWith(vault, newIk, ref, plain, opts)
   }
   return fail('decrypt_failed', `${key(item)}: the blob opens under none of the item's known keys`)
 }
@@ -277,7 +335,7 @@ export async function verifyRekeyComplete(
   vault: Vault,
   ledger: RekeyLedger,
   serverItems: { item: ItemRef; envelopes: Partial<Record<FieldName, string>>; blobs?: ServerBlob[] }[],
-): Promise<{ rekeyKid: number; complete: boolean; problems: string[] }> {
+): Promise<RekeyCompletion> {
   const problems: string[] = []
   const oldFps = new Set(Object.values(ledger.items).flatMap((j) => j.oldIkFps))
   const seen = new Set<string>()
@@ -306,5 +364,5 @@ export async function verifyRekeyComplete(
     }
   }
   for (const [k, j] of Object.entries(ledger.items)) if (!seen.has(k) && j.state !== 'gone') problems.push(`${k}: missing from the pull`)
-  return { rekeyKid: ledger.rekeyKid, complete: problems.length === 0, problems }
+  return issueCompletion(ledger.rekeyKid, problems)
 }

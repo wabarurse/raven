@@ -10,8 +10,10 @@ The keywords MUST, MUST NOT and SHOULD follow RFC 2119.
 
 ## 0. Primitives
 
-Only these primitives are used, each taken from the platform's audited library (WebCrypto `crypto.subtle`,
-CryptoKit + CommonCrypto, RustCrypto). Nothing is home-made.
+Only these primitives are used, each taken from the platform's audited library: WebCrypto `crypto.subtle`
+(TypeScript), CryptoKit + CommonCrypto `CCKeyDerivationPBKDF` + `SecRandomCopyBytes` (Swift), and **ring
+0.17.14** (Rust, the version already locked in `tui/` and `desktop/src-tauri`; the plan's RustCrypto was
+an alternative). Nothing is home-made.
 
 | use | primitive |
 |---|---|
@@ -35,6 +37,14 @@ CryptoKit + CommonCrypto, RustCrypto). Nothing is home-made.
   That breaks the U+FEFF password vector and would change decrypted file names, note titles and carried-over
   keyset fields. Swift clients (ravenh, the Capacitor plugin) MUST NOT run decrypted data through
   `JSONSerialization`.
+- **Duplicate members are refused.** In any JSON object this spec reads (a keyset, decrypted file meta, a
+  ledger, any nested object in them), a member name that appears twice is an error. Names are compared after
+  unescaping, so `"state"` and `"\u0073tate"` are the same name. Parsers disagree on duplicates
+  (`JSON.parse` and serde keep the last, Apple's JSONDecoder the first), so the same keyset could otherwise
+  read differently on each port. The error is `bad_keyset` for a keyset and `malformed` for file meta and
+  ledgers. The setup QR isn't JSON, but its query fields follow the same rule (§8). Readers MUST parse the
+  JSON text themselves with a parser that detects duplicates, not a parsed object from a lenient parser.
+  Trailing commas and trailing characters are errors too.
 - **Sealed box**: `nonce[12] ‖ ciphertext ‖ tag[16]`. The nonce is 12 fresh random bytes per encryption.
 - **base64**: RFC 4648 §4 with `=` padding (keyset JSON). **base64url**: RFC 4648 §5 without padding
   (envelopes). Decoders MUST reject characters outside the alphabet, wrong lengths (`len % 4 == 1` for
@@ -66,15 +76,19 @@ old envelopes, but nothing new is ever sealed under it.
 
 ### 2.1 Password preparation
 
+0. If the password contains a code point whose General_Category is `Cn` (unassigned, noncharacters
+   included) or `Cs` (a lone surrogate, where the platform's strings can hold one), the error is `bad_password`.
 1. Remove leading and trailing White_Space (§1).
 2. Unicode NFKD.
 3. UTF-8. If the result is empty, the error is `bad_password`.
 
-**Unicode version.** Implementations MUST use Unicode 15.1 or later normalization data. Characters assigned
-in Unicode never change their decomposition, so every such version prepares an assigned code point the same
-way. A code point that is unassigned in one platform's tables but assigned in another's could still prepare
-differently, so the password UI (E4–E6, not this library) MUST reject a new password that contains unassigned
-code points (General_Category `Cn`) when it is set or changed.
+**Unicode version.** Implementations MUST use Unicode 15.1 or later data for both step 0 and NFKD. Characters
+assigned in Unicode never change their decomposition, so every such version prepares an assigned code point
+the same way. Step 0 covers the rest: a code point that is unassigned in one platform's tables but assigned in
+another's could normalise differently, so the library itself refuses it on every unlock and every write,
+rather than relying on the UI. A platform with older data than another refuses a newly assigned character
+with `bad_password`; it never derives a different key. (The password UI should also refuse such passwords
+when they're chosen, so the owner never sets one that some device can't type.)
 
 This is 1Password's order (trim, then NFKD). A compatibility character that decomposes to a space at
 the edge stays: `U+00A8 ¨` becomes `U+0020 U+0308`, so `"¨pw"` prepares to `20 cc 88 70 77`. The
@@ -214,9 +228,13 @@ The two cases can't be told apart, so the message is "password or Secret Key is 
 ### 5.5 Changing secrets and routine rotation
 
 - **Password and/or Secret Key change**: unlock, pick a fresh 16-byte salt, derive the new AUK, and
-  re-wrap every VK with fresh nonces. kids, `createdAt` and `retired` stay as they are. No item changes.
+  re-wrap every VK with fresh nonces. kids and `createdAt` stay as they are. An entry comes out with
+  `retired: true` if the keyset flags it or the device's sticky set (§5.8) holds its kid. No item changes.
   The new `iterations` is `max(650000, current iterations)`. The same rule applies to the lost-device re-key (§5.7.2 step 2).
 - **Routine rotation**: unlock, add VK `max(kid) + 1` wrapped under the same AUK, and set `activeKid` to it.
+  Existing entries are kept, except that an entry whose kid is in the device's sticky retired set (§5.8) but
+  isn't flagged gets `retired: true`. The returned vault treats the flags ∪ the sticky set as retired.
+  **Writers never drop sticky retired kids** (vector *rotation keeps a sticky retired kid*).
   Items move to the new kid through the plan's re-encrypt path by **re-wrapping their existing item
   key**. Old VKs stay until no envelope uses them.
 - **Routine rotation does NOT revoke anything.** A device that holds an old VK can still unwrap every
@@ -342,8 +360,10 @@ Its shape is **normative**, so any implementation can resume a ledger another on
   } } }
 ```
 
-`format` other than 1 → `unsupported_version` when restoring. Member order is not significant. Writers emit
-the members above and nothing else, and readers ignore unknown members.
+`format` other than 1 (an integer) → `unsupported_version` when restoring. A non-integer `format`, any other
+shape error, an item key that isn't `"<type>:<id>"` of its item, an unknown state, or a duplicate member (§1)
+→ `malformed`. Member order is not significant. Writers emit the members above and nothing else, and readers
+ignore unknown members. Vectors: `ledger.json`.
 Each item moves `pending → sealed → pushed → done` (or `gone`), and each of its blobs moves
 `pending → uploaded → confirmed`:
 
@@ -390,9 +410,17 @@ server lists for each item. A blob is given as its first `blobKeyCheckLength(len
 - **any blob, including blobs the snapshot never listed, that doesn't open under its item's key** (§7.4: the
   header and first chunk are enough).
 
-`complete` is true only with no problems. `dropRetiredKeys(keyset, report)` refuses (`rekey_incomplete`)
-unless the report is complete and its `rekeyKid` is the keyset's `activeKid`. The report MUST come from
-`verifyRekeyComplete` on the re-keying device, never from elsewhere. For a flagged item:
+`complete` is true only with no problems. `dropRetiredKeys(keyset, report, progress)` refuses
+(`rekey_incomplete`) unless the report is complete and its `rekeyKid` is the keyset's `activeKid`. It
+removes every entry whose kid is retired by flag or by the sticky set.
+
+The report MUST come from `verifyRekeyComplete` on the re-keying device. Implementations MUST make that
+structural: only the verifier can create a report, and `dropRetiredKeys` refuses anything else. A hand-built
+`{complete: true, problems: []}` gets `rekey_incomplete`. Rust makes the type opaque (private fields, no
+public constructor), Swift gives it an internal init, and TypeScript freezes each issued report and records it in a
+module-private registry that `dropRetiredKeys` checks.
+
+For a flagged item:
 
 - If it was done, `reopenItem` sends it back to `pending`: its last new key joins the retired list and its
   last new fields become a key source. It is then re-keyed again from the server's current fields.
@@ -480,6 +508,21 @@ can set `encrypted` early on a genuine keyset. That only turns strict mode on ea
 
 Vectors: in `keyset.json`, the `progress` entries (unlock checks, including a sticky retired kid and a retired
 `activeKid`) and `progress_advance` (when to advance; `vault_held_kids` is the vault, `keychain_kids` the extra Keychain-only kids; `retired_kids`, `forget_kids`).
+
+### 5.9 API rules every implementation follows
+
+- **No test hooks in the public API.** The vectors need fixed nonces, salts, item keys, vault keys,
+  `createdAt` values and a non-active `kid` (§6.1). Implementations expose those only to their tests, never
+  through the public package API: a fixed nonce passed by an app reuses a GCM nonce. TypeScript uses `…With`
+  functions that its package index (`crypto/index.ts`) doesn't export. Rust gates them behind a cargo
+  feature. Swift makes them internal or `@_spi` and reaches them through `@testable`. The public writers take
+  no nonce, salt, key or kid argument and always seal under `activeKid`.
+- **The §5.8 state is a required argument.** `unlockKeyset`, `changeSecrets`, `rotateVaultKey`,
+  `rekeyKeyset` and `dropRetiredKeys` take the device's progress, and `advanceProgress` and `kidsToForget`
+  take `keychainKids`. There is no default, so a caller can't skip the rollback check or forget the Keychain by
+  omission. A device that has never accepted a keyset passes the empty progress (`NO_PROGRESS`) and the
+  empty list explicitly.
+- **The step-5 report can't be forged** (§5.7.4).
 
 ## 6. Field envelopes
 
@@ -709,12 +752,13 @@ derivations agree). E2's Rust and Swift ports MUST run the negative vectors too,
 | file | covers |
 |---|---|
 | `primitives.json` | RFC 5869 A.1 (HKDF) and RFC 7914 §11 (PBKDF2-SHA256), with the published values written as literals |
-| `password.json` | §2.1: NFKD folding, the trim set, U+0085 trimmed, U+FEFF kept, U+00A8 (trim before NFKD), empty → `bad_password` |
+| `password.json` | §2.1: NFKD folding, the trim set, U+0085 trimmed, U+FEFF kept, U+00A8 (trim before NFKD), empty → `bad_password`; unassigned U+0378 / U+E0080 and noncharacters U+FFFF / U+10FFFF → `bad_password` |
 | `secret-key.json` | §3 formatting and parsing; separators; bad checksum, length, alphabet, padding, version; dotless ı; U+FEFF |
-| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`; wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
-| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid |
+| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`, rotation carrying a sticky retired kid into the keyset; `keyset_text` (keyset JSON text: duplicate members at the top level, inside kdf, inside a vaultKeys entry and via an escape, a trailing comma, trailing characters → `bad_keyset`); wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
+| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid; `file_meta` (member order, extras, escapes and U+FEFF kept; duplicate members incl. via an escape, non-objects → `malformed`) |
 | `blob.json` | §7 at 0 B, 1 B, short, an upper-case id, exactly 1 MiB, 1 MiB + 1 and 5 MiB; flipped tag / byte / salt, truncation inside and at a chunk boundary, last chunk cut to empty, short final chunk, header only, 3 bytes, reordered chunks, missing last flag, wrong kind, wrong blob id, legacy PNG, `type note`, unknown kind; lost-device blob re-key; `key_check` (header + first chunk) under the right and a wrong key; encrypting with a retired item key |
-| `setup-qr.json` | §8 format and parse; https only, loopback http; unknown fields, `+`, lower-case hex; duplicate, missing, bad or non-UTF-8 percent-encoding, user info, non-http(s), remote http, bad / empty Secret Key |
+| `ledger.json` | §5.7.3 normative ledger: one ledger to read and restore; duplicate members (top level, inside an item, a duplicate item key), format 2, a string format, an item key that doesn't match, an unknown state |
+| `setup-qr.json` | §8 format and parse; https only, loopback http; unknown fields, `+`, lower-case hex; duplicate (also of `sk` and of an unknown field), missing, bad or non-UTF-8 percent-encoding, user info, non-http(s), remote http, bad / empty Secret Key |
 
 The `seal` vectors and the keyset `create`, `rotate` and `rekey` entries list every random input, so
 implementations can reproduce the exact output. Ports expose a test-only way to pass nonces and salts in.
@@ -786,6 +830,13 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
     - any blob kind with either type (§7.1);
     - streaming error order (§7.2);
     - `raven-setup:v01?` → `unsupported_version` (§8).
+16. **From the E2 review** (PR #140):
+    - duplicate JSON members are refused (§1);
+    - unassigned and surrogate code points are refused by the library itself (§2.1 step 0), not only by the UI;
+    - writers carry sticky retired kids (§5.5);
+    - §0 names ring;
+    - the API rules (§5.9) say that test hooks aren't public, the step-5 report can't be forged, and the
+      §5.8 progress and `keychainKids` are required.
 
 ## 13. Not covered (stated plainly)
 

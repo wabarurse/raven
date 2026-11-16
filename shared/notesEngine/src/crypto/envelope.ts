@@ -11,6 +11,7 @@ import { concat, equalBytes, fromBase64Url, fromUtf8, toBase64Url, toHex, utf8 }
 import { aesKey, KEY_LEN, NONCE_LEN, open, seal, sha256, TAG_LEN } from './primitives'
 import { randomBytes } from './provider'
 import { MAX_KID, type Vault } from './keyset'
+import { parseStrictJson } from './json'
 
 export const ENVELOPE_PREFIX = 'rv1:'
 export const ENVELOPE_VERSION = 0x01
@@ -86,10 +87,10 @@ function parse(envelope: string): Parsed {
 /** The kid an envelope was sealed under, without decrypting (re-encrypt path: "carries an older kid"). */
 export const envelopeKid = (envelope: string): number => parse(envelope).kid
 
-export type SealOptions = {
-  /** Default: the vault's active kid. */
+/** Vectors only (`sealFieldWith`): a non-active kid and fixed nonces. Not in the package index. */
+export type SealFixed = {
+  /** Default: the vault's active kid. Any held, non-retired kid (§6.1); apps never pass it. */
   kid?: number
-  /** Vectors only: fixed nonces. */
   ikNonce?: Uint8Array
   nonce?: Uint8Array
 }
@@ -100,7 +101,12 @@ export type SealOptions = {
  * a retired kid or replaced by a re-key (`retired_item_key`, SPEC.md §5.7):
  * such an item can only be re-sealed through `rekeyItem`, which draws a fresh key.
  */
-export async function sealField(vault: Vault, item: ItemRef, field: FieldName, plaintext: string, ik: Uint8Array, opts: SealOptions = {}): Promise<string> {
+export async function sealField(vault: Vault, item: ItemRef, field: FieldName, plaintext: string, ik: Uint8Array): Promise<string> {
+  return sealFieldWith(vault, item, field, plaintext, ik, {})
+}
+
+/** @internal vectors only; not in the package index. A fixed nonce in an app would reuse it. */
+export async function sealFieldWith(vault: Vault, item: ItemRef, field: FieldName, plaintext: string, ik: Uint8Array, opts: SealFixed): Promise<string> {
   const id = checkItem(item, field)
   if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
   const kid = opts.kid ?? vault.activeKid
@@ -153,12 +159,7 @@ export type FileMeta = { name: string; mime: string; ext: string }
 export const encodeFileMeta = (m: FileMeta): string => JSON.stringify({ name: m.name, mime: m.mime, ext: m.ext })
 
 export function decodeFileMeta(s: string): FileMeta {
-  let v: unknown
-  try {
-    v = JSON.parse(s)
-  } catch {
-    return fail('malformed', 'file meta is not JSON')
-  }
+  const v = parseStrictJson(s, 'malformed') // §1: duplicate members (e.g. two "name"s) → malformed
   const o = v as Record<string, unknown>
   if (typeof o !== 'object' || o === null || typeof o.name !== 'string' || typeof o.mime !== 'string' || typeof o.ext !== 'string')
     fail('malformed', 'file meta needs string name, mime, ext')
@@ -194,7 +195,19 @@ export async function rekeyItem(
   vault: Vault,
   item: ItemRef,
   envelopes: Partial<Record<FieldName, string>>,
-  opts: { newIk?: Uint8Array; nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> } = {},
+): Promise<{ oldIk: Uint8Array; newIk: Uint8Array; envelopes: Partial<Record<FieldName, string>> }> {
+  return rekeyItemWith(vault, item, envelopes, {})
+}
+
+/** Vectors only (`rekeyItemWith`, `prepareItemWith`). */
+export type RekeyItemFixed = { newIk?: Uint8Array; nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> }
+
+/** @internal vectors only; not in the package index. */
+export async function rekeyItemWith(
+  vault: Vault,
+  item: ItemRef,
+  envelopes: Partial<Record<FieldName, string>>,
+  opts: RekeyItemFixed,
 ): Promise<{ oldIk: Uint8Array; newIk: Uint8Array; envelopes: Partial<Record<FieldName, string>> }> {
   const entries = Object.entries(envelopes) as [FieldName, string][]
   if (entries.length === 0) fail('invalid_argument', 'no fields to re-key')
@@ -210,7 +223,7 @@ export async function rekeyItem(
   if (equalBytes(newIk, oldIk!)) fail('invalid_argument', 'the new item key must differ from the old one')
   vault.markRetiredItemKey(await itemKeyFingerprint(oldIk!))
   const out: Partial<Record<FieldName, string>> = {}
-  for (const [field, plaintext] of opened) out[field] = await sealField(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
+  for (const [field, plaintext] of opened) out[field] = await sealFieldWith(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
   return { oldIk: oldIk!, newIk, envelopes: out }
 }
 

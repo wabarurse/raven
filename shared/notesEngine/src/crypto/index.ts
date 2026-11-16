@@ -50,6 +50,7 @@ export type { RekeyLedger, ItemJob, BlobJob, ServerBlob } from './rekey'
 export {
   beginRekey,
   restoreLedger,
+  parseLedger,
   prepareItem,
   reopenItem,
   onFieldsPushed,

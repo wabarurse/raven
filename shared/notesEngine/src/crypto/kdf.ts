@@ -40,11 +40,16 @@ export function trimWhiteSpace(s: string): string {
   return cps.slice(a, b).join('')
 }
 
+const UNSTABLE = /[\p{Cn}\p{Cs}]/u
+
 /**
- * Trim Unicode White_Space at both ends, then NFKD, then UTF-8 (SPEC.md §2.1;
+ * Refuse unassigned code points and lone surrogates, trim Unicode White_Space at both ends, then NFKD, then UTF-8 (SPEC.md §2.1;
  * the order 1Password uses). Empty → `bad_password`.
  */
 export function preparePassword(password: string): Uint8Array {
+  // §2.1 step 0: an unassigned code point (Cn, noncharacters included) or a lone surrogate (Cs) could
+  // normalise differently on a platform with newer Unicode data, so it is refused, never derived.
+  if (UNSTABLE.test(password)) fail('bad_password', 'unassigned code point or lone surrogate')
   const p = trimWhiteSpace(password).normalize('NFKD')
   if (p.length === 0) fail('bad_password', 'empty password')
   return utf8(p)

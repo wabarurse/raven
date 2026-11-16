@@ -111,6 +111,61 @@ const pattern = (n) => {
   return b
 }
 
+// ---- §1 strict JSON: tokens first, then a builder that refuses duplicate member names ----
+function strictJson(text, code) {
+  const re = /(?:([{}\[\],:])|("(?:[^"\\\u0000-\u001f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|null))/y
+  const toks = []
+  let pos = 0
+  while (true) {
+    const ws = /[ \t\n\r]*/y
+    ws.lastIndex = pos
+    ws.exec(text)
+    pos = ws.lastIndex
+    if (pos === text.length) break
+    re.lastIndex = pos
+    const m = re.exec(text)
+    if (!m) err(code)
+    toks.push(m[1] ? { p: m[1] } : m[2] ? { s: JSON.parse(m[2]) } : m[3] ? { n: Number(m[3]) } : { l: JSON.parse(m[4]) })
+    pos = re.lastIndex
+  }
+  let k = 0
+  const next = () => toks[k++] ?? err(code)
+  const build = () => {
+    const t = next()
+    if ('s' in t) return t.s
+    if ('n' in t) return t.n
+    if ('l' in t) return t.l
+    if (t.p === '[') {
+      const out = []
+      if (toks[k]?.p === ']') return k++, out
+      for (;;) {
+        out.push(build())
+        const d = next().p
+        if (d === ']') return out
+        if (d !== ',') err(code)
+      }
+    }
+    if (t.p === '{') {
+      const m = new Map()
+      if (toks[k]?.p === '}') return k++, {}
+      for (;;) {
+        const key = next()
+        if (!('s' in key)) err(code)
+        if (m.has(key.s)) err(code) // duplicate member name (after unescaping)
+        if (next().p !== ':') err(code)
+        m.set(key.s, build())
+        const d = next().p
+        if (d === '}') return Object.fromEntries(m)
+        if (d !== ',') err(code)
+      }
+    }
+    return err(code)
+  }
+  const v = build()
+  if (k !== toks.length) err(code)
+  return v
+}
+
 // ---- §2.1 password --------------------------------------------------------------
 // Unicode White_Space, typed from the list in SPEC §2.1.
 const WHITE_SPACE = new Set([9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288])
@@ -121,6 +176,8 @@ function trimWs(s) {
   return String.fromCodePoint(...cps)
 }
 function prep(pw) {
+  // §2.1 step 0: unassigned (Cn) or surrogate (Cs) code points are refused
+  for (const ch of pw) if (/^[\p{Cn}\p{Cs}]$/u.test(ch)) err('bad_password')
   const p = trimWs(pw).normalize('NFKD')
   if (p === '') err('bad_password')
   return Buffer.from(p, 'utf8')
@@ -223,7 +280,8 @@ function checkProgress(ks, progress) {
 const sortedSet = (xs) => [...new Set(xs)].sort((a, b) => a - b)
 /** §5.8: kids this device treats as retired = keyset flags ∪ every kid it ever saw retired. */
 const effectiveRetired = (ks, progress) => sortedSet([...ks.vaultKeys.filter((e) => e.retired === true).map((e) => e.kid), ...(progress?.retired_kids ?? [])])
-function unlock(ks, pw, skString, progress) {
+function unlock(ksIn, pw, skString, progress) {
+  const ks = typeof ksIn === 'string' ? strictJson(ksIn, 'bad_keyset') : ksIn
   validateKeyset(ks)
   checkProgress(ks, progress)
   const sk = parseSk(skString)
@@ -553,6 +611,10 @@ function password() {
       ok('emoji kept', 'raven \u{1f426}\u200d\u2b1b'),
       bad('empty', '', 'bad_password'),
       bad('only whitespace', ' \u2003\n', 'bad_password'),
+      bad('unassigned code point U+0378', 'pass\u0378word', 'bad_password'),
+      bad('noncharacter U+FFFF', 'pass\uffffword', 'bad_password'),
+      bad('noncharacter U+10FFFF', 'pass\u{10ffff}word', 'bad_password'),
+      bad('unassigned plane-14 code point U+E0080', 'pass\u{e0080}', 'bad_password'),
     ],
   }
 }
@@ -629,8 +691,12 @@ function keyset() {
   }
   const k1 = { kid: 1, vk: fixed('vault key 1', 32), nonce: fixed('keyset nonce 1', 12), createdAt: '2026-11-15T00:00:00.000Z' }
   const k2 = { kid: 2, vk: fixed('vault key 2', 32), nonce: fixed('keyset nonce 2', 12), createdAt: '2026-12-01T00:00:00.000Z' }
+  const k3s = { kid: 3, vk: fixed('vault key 3 sticky rotation', 32), nonce: fixed('keyset nonce 3 sticky rotation', 12), createdAt: '2027-01-01T00:00:00.000Z' }
+  const stickyProgress = { highest_active_kid: 2, saw_encrypted: true, retired_kids: [1] }
   const base = build({ keys: [k1], active: 1 })
   const rotated = build({ keys: [k1, k2], active: 2, state: 'encrypted' })
+  // §5.8: a writer carries the device's sticky retired kids into the keyset it writes
+  const stickyRotated = build({ keys: [{ ...k1, retired: true }, k2, k3s], active: 3, state: 'encrypted' })
   const forward = clone(base)
   forward.unlock.recovery = { kdf: { alg: 'future-kdf', salt: b64(fixed('recovery salt', 16)) } }
   forward.vaultKeys[0].wrapped.recovery = b64(fixed('recovery wrap 1', 60))
@@ -722,6 +788,11 @@ function keyset() {
         rotate_from: 'one vault key (setup)',
         rotate: { vault_key_hex: hex(k2.vk), nonce_hex: hex(k2.nonce), created_at: k2.createdAt, state: 'encrypted' },
       },
+      {
+        ...positive('rotation keeps a sticky retired kid: kid 1 comes out flagged retired', stickyRotated, PASSWORD, SK, { progress: stickyProgress }),
+        rotate_from: 'routine rotation: kid 2 active, kid 1 kept (does NOT revoke)',
+        rotate: { vault_key_hex: hex(k3s.vk), nonce_hex: hex(k3s.nonce), created_at: k3s.createdAt, state: 'encrypted' },
+      },
       positive('unknown unlock method and fields are ignored on read (room for a recovery code, D10)', forward, PASSWORD, SK),
       {
         ...positive('lost a device: new secrets, kid 1 retired, kid 2 active', rekeyed, NEW_PASSWORD, SK_NEW),
@@ -776,6 +847,24 @@ function keyset() {
       neg('rollback: state back to migrating after encrypted', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] } }),
       neg('rollback: activeKid is a kid this device saw retired', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: false, retired_kids: [1] } }),
     ],
+    keyset_text: (() => {
+      const text = JSON.stringify(base)
+      const dup = (name, t) => ({ name, text: t, password: PASSWORD, secret_key: SK, error: computeError('bad_keyset', () => unlock(t, PASSWORD, SK)) })
+      const pretty = JSON.stringify(base, null, 2)
+      const keys = unlock(pretty, PASSWORD, SK)
+      return {
+        ok: [{ name: 'pretty-printed keyset text', text: pretty, password: PASSWORD, secret_key: SK, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])) }],
+        errors: [
+          dup('duplicate top-level member "state"', text.slice(0, -1) + ',"state":"plaintext"}'),
+          dup('duplicate member written with an escape ("\\u0073tate")', text.slice(0, -1) + ',"\\u0073tate":"encrypted"}'),
+          dup('duplicate "iterations" inside kdf', text.replace('"iterations":650000', '"iterations":650000,"iterations":650000')),
+          dup('duplicate "kid" inside a vaultKeys entry', text.replace('"kid":1,', '"kid":1,"kid":1,')),
+          dup('duplicate "activeKid"', text.slice(0, -1) + ',"activeKid":1}'),
+          dup('trailing comma', text.slice(0, -1) + ',}'),
+          dup('trailing characters', text + 'x'),
+        ],
+      }
+    })(),
     write_refusals: [
       refuse('rotate refuses an unknown unlock method', 'rotate', forward, 'unknown_unlock_method'),
       refuse('change secrets refuses an unknown unlock method', 'change_secrets', forward, 'unknown_unlock_method'),
@@ -982,6 +1071,28 @@ function envelopes() {
         must_rekey: o.mustRekey,
       }
     })(),
+    file_meta: (() => {
+      const decodeMeta = (t) => {
+        const o = strictJson(t, 'malformed')
+        if (o === null || typeof o !== 'object' || Array.isArray(o) || typeof o.name !== 'string' || typeof o.mime !== 'string' || typeof o.ext !== 'string') err('malformed')
+        return { name: o.name, mime: o.mime, ext: o.ext }
+      }
+      const ok = (name, plaintext) => ({ name, plaintext, meta: decodeMeta(plaintext) })
+      const bad = (name, plaintext) => ({ name, plaintext, error: computeError('malformed', () => decodeMeta(plaintext)) })
+      return {
+        ok: [
+          ok('canonical', fileMeta),
+          ok('other member order, an extra member, escapes and a leading U+FEFF in the name', '{"ext":"pdf","extra":1,"mime":"application\\/pdf","name":"\ufeffr\\u00e9sum\u00e9.pdf"}'),
+        ],
+        errors: [
+          bad('duplicate "name"', '{"name":"a.pdf","mime":"application/pdf","ext":"pdf","name":"b.pdf"}'),
+          bad('duplicate "mime" written with an escape', '{"name":"a.pdf","mime":"application/pdf","ext":"pdf","\\u006dime":"text/html"}'),
+          bad('not an object', '["a.pdf"]'),
+          bad('name is not a string', '{"name":1,"mime":"application/pdf","ext":"pdf"}'),
+          bad('not JSON', 'a.pdf'),
+        ],
+      }
+    })(),
     rekey_errors: [mismatch],
     rekey_conflict: conflict,
     seal_errors: [
@@ -1129,6 +1240,8 @@ function setupQr() {
       bad('not a setup code', 'https://raven.example.com', 'malformed'),
       bad('missing token', `raven-setup:v1?server=${pctEnc(main.server)}&sk=${SK}`, 'malformed'),
       bad('duplicate field', main.qr + '&token=again', 'malformed'),
+      bad('duplicate sk', main.qr + '&sk=' + SK, 'malformed'),
+      bad('duplicate unknown field', main.qr + '&future=1&future=2', 'malformed'),
       bad('field without =', main.qr + '&junk', 'malformed'),
       bad('bad percent-encoding', `raven-setup:v1?server=${pctEnc(main.server)}&token=%zz&sk=${SK}`, 'malformed'),
       bad('percent-encoding that is not UTF-8', `raven-setup:v1?server=${pctEnc(main.server)}&token=%E9&sk=${SK}`, 'malformed'),
@@ -1144,6 +1257,60 @@ function setupQr() {
   }
 }
 
+function ledger() {
+  const env = envelopes()
+  const r = env.rekey
+  const ledgerObj = {
+    format: 1,
+    rekeyKid: 3,
+    retiredKids: [1],
+    items: {
+      [`note:${NOTE}`]: {
+        type: 'note',
+        id: NOTE,
+        state: 'sealed',
+        keySources: [r.input],
+        oldIkFps: [r.old_ik_fingerprint],
+        blobs: [{ ref: { type: 'file', itemId: FILE, blobId: FILE, kind: 'original' }, state: 'pending' }],
+        newEnvelopes: r.output,
+        newIkFp: r.new_ik_fingerprint,
+      },
+    },
+  }
+  const parseLedgerG = (t) => {
+    const l = strictJson(t, 'malformed')
+    if (l === null || typeof l !== 'object' || Array.isArray(l)) err('malformed')
+    if (l.format !== 1) err(isInt(l.format) ? 'unsupported_version' : 'malformed')
+    if (!isInt(l.rekeyKid) || !Array.isArray(l.retiredKids) || !l.retiredKids.every(isInt) || !isPlainObj(l.items)) err('malformed')
+    for (const [k, j] of Object.entries(l.items)) {
+      if (!isPlainObj(j) || k !== `${j.type}:${j.id}`) err('malformed')
+      if (!['pending', 'sealed', 'pushed', 'done', 'gone'].includes(j.state)) err('malformed')
+      if (!Array.isArray(j.keySources) || !Array.isArray(j.oldIkFps) || !Array.isArray(j.blobs)) err('malformed')
+      for (const b of j.blobs) if (!isPlainObj(b) || !isPlainObj(b.ref) || !['pending', 'uploaded', 'confirmed'].includes(b.state)) err('malformed')
+    }
+    return l
+  }
+  const text = JSON.stringify(ledgerObj)
+  parseLedgerG(text)
+  const bad = (name, t, expected) => ({ name, text: t, error: computeError(expected, () => parseLedgerG(t)) })
+  const itemKey = `"note:${NOTE}":{`
+  return {
+    ...meta,
+    description:
+      'SPEC.md §5.7.3 (normative ledger JSON) and §1 (strict JSON). `ok`: a ledger an implementation must read; restoring it marks `retired_fingerprints` as retired item keys in the vault. `errors`: ledgers it must refuse.',
+    ok: [{ name: 'a sealed note with a pending blob (the envelope.json rekey vector)', text, retired_fingerprints: [r.old_ik_fingerprint] }],
+    errors: [
+      bad('duplicate top-level member "format"', text.slice(0, -1) + ',"format":1}', 'malformed'),
+      bad('duplicate "state" inside an item', text.replace(itemKey, itemKey + '"state":"done",'), 'malformed'),
+      bad('duplicate item key', text.slice(0, -2) + ',' + JSON.stringify(`note:${NOTE}`) + ':' + JSON.stringify(ledgerObj.items[`note:${NOTE}`]) + '}}', 'malformed'),
+      bad('format 2', text.replace('"format":1', '"format":2'), 'unsupported_version'),
+      bad('format as a string', text.replace('"format":1', '"format":"1"'), 'malformed'),
+      bad('item key does not match type:id', text.replace(`"note:${NOTE}":`, `"note:${NOTE2}":`), 'malformed'),
+      bad('unknown item state', text.replace('"state":"sealed"', '"state":"finished"'), 'malformed'),
+    ],
+  }
+}
+
 export function buildVectors() {
   return {
     'primitives.json': primitives(),
@@ -1153,6 +1320,7 @@ export function buildVectors() {
     'envelope.json': envelopes(),
     'blob.json': blobs(),
     'setup-qr.json': setupQr(),
+    'ledger.json': ledger(),
   }
 }
 

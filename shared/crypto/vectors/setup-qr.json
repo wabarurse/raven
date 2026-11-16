@@ -126,6 +126,16 @@
       "error": "malformed"
     },
     {
+      "name": "duplicate sk",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "duplicate unknown field",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&future=1&future=2",
+      "error": "malformed"
+    },
+    {
       "name": "field without =",
       "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&junk",
       "error": "malformed"

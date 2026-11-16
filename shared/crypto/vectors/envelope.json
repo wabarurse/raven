@@ -450,6 +450,55 @@
     "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
     "must_rekey": true
   },
+  "file_meta": {
+    "ok": [
+      {
+        "name": "canonical",
+        "plaintext": "{\"name\":\"Grüße – plan.pdf\",\"mime\":\"application/pdf\",\"ext\":\"pdf\"}",
+        "meta": {
+          "name": "Grüße – plan.pdf",
+          "mime": "application/pdf",
+          "ext": "pdf"
+        }
+      },
+      {
+        "name": "other member order, an extra member, escapes and a leading U+FEFF in the name",
+        "plaintext": "{\"ext\":\"pdf\",\"extra\":1,\"mime\":\"application\\/pdf\",\"name\":\"﻿r\\u00e9sumé.pdf\"}",
+        "meta": {
+          "name": "﻿résumé.pdf",
+          "mime": "application/pdf",
+          "ext": "pdf"
+        }
+      }
+    ],
+    "errors": [
+      {
+        "name": "duplicate \"name\"",
+        "plaintext": "{\"name\":\"a.pdf\",\"mime\":\"application/pdf\",\"ext\":\"pdf\",\"name\":\"b.pdf\"}",
+        "error": "malformed"
+      },
+      {
+        "name": "duplicate \"mime\" written with an escape",
+        "plaintext": "{\"name\":\"a.pdf\",\"mime\":\"application/pdf\",\"ext\":\"pdf\",\"\\u006dime\":\"text/html\"}",
+        "error": "malformed"
+      },
+      {
+        "name": "not an object",
+        "plaintext": "[\"a.pdf\"]",
+        "error": "malformed"
+      },
+      {
+        "name": "name is not a string",
+        "plaintext": "{\"name\":1,\"mime\":\"application/pdf\",\"ext\":\"pdf\"}",
+        "error": "malformed"
+      },
+      {
+        "name": "not JSON",
+        "plaintext": "a.pdf",
+        "error": "malformed"
+      }
+    ]
+  },
   "rekey_errors": [
     {
       "name": "title and content carry different item keys",

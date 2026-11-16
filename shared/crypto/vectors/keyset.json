@@ -136,6 +136,75 @@
       }
     },
     {
+      "name": "rotation keeps a sticky retired kid: kid 1 comes out flagged retired",
+      "password": "correct horse battery staple",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "progress": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "retired": true,
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          },
+          {
+            "kid": 3,
+            "createdAt": "2027-01-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "BPi4iB7vkbfCAdp2PBjmGde/Rp6/5CASf/BFREADtg4s1mrwKMIoSPP3TwcMGIDfx2biUpeUTAItJM1A"
+            }
+          }
+        ],
+        "activeKid": 3,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_keys": {
+        "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f",
+        "2": "7dd6cbfb4ab0594cd69ba90e9ec80fc39d8d742b01b36ba5ee06f5f51a544f86",
+        "3": "dd3f90329f9f266ac4f0d1a947c651931ed9ce6e8d4cdedf4609a71d4be03709"
+      },
+      "active_kid": 3,
+      "retired_kids": [
+        1
+      ],
+      "rotate_from": "routine rotation: kid 2 active, kid 1 kept (does NOT revoke)",
+      "rotate": {
+        "vault_key_hex": "dd3f90329f9f266ac4f0d1a947c651931ed9ce6e8d4cdedf4609a71d4be03709",
+        "nonce_hex": "04f8b8881eef91b7c201da76",
+        "created_at": "2027-01-01T00:00:00.000Z",
+        "state": "encrypted"
+      }
+    },
+    {
       "name": "unknown unlock method and fields are ignored on read (room for a recovery code, D10)",
       "password": "correct horse battery staple",
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
@@ -1468,6 +1537,70 @@
       "error": "keyset_rollback"
     }
   ],
+  "keyset_text": {
+    "ok": [
+      {
+        "name": "pretty-printed keyset text",
+        "text": "{\n  \"format\": 1,\n  \"accountId\": \"B4VEN2\",\n  \"unlock\": {\n    \"2skd\": {\n      \"kdf\": {\n        \"alg\": \"pbkdf2-sha256\",\n        \"iterations\": 650000,\n        \"salt\": \"ahxYQaegUrOTL6Xp0L+JUg==\"\n      }\n    }\n  },\n  \"vaultKeys\": [\n    {\n      \"kid\": 1,\n      \"createdAt\": \"2026-11-15T00:00:00.000Z\",\n      \"wrapped\": {\n        \"2skd\": \"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"\n      }\n    }\n  ],\n  \"activeKid\": 1,\n  \"state\": \"migrating\",\n  \"minClient\": 1,\n  \"revision\": 0\n}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "vault_keys": {
+          "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f"
+        }
+      }
+    ],
+    "errors": [
+      {
+        "name": "duplicate top-level member \"state\"",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"state\":\"plaintext\"}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "duplicate member written with an escape (\"\\u0073tate\")",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"\\u0073tate\":\"encrypted\"}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "duplicate \"iterations\" inside kdf",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "duplicate \"kid\" inside a vaultKeys entry",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "duplicate \"activeKid\"",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"activeKid\":1}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "trailing comma",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "trailing characters",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}x",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      }
+    ]
+  },
   "write_refusals": [
     {
       "name": "rotate refuses an unknown unlock method",
