@@ -143,7 +143,7 @@ fn open(terminal: &Terminal, data: &TempData) -> Session {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !session.screen().contains("above 1") {
         assert!(Instant::now() < deadline, "{}: the note never opened:\n{}", terminal.name, session.screen());
-        if session.screen().contains("▌ \u{f023} pictures") {
+        if session.screen().contains("▌ pictures") {
             session.send(keys::ENTER);
         }
         // Long enough for an Enter that was taken to have opened the note.

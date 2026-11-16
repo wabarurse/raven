@@ -83,10 +83,10 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     // The frame is read once its last row is out: the header ("3 notes") comes first in a frame,
     // so waiting on it alone could read the screen with the rows still on their way.
     let screen = session.wait_for("the list drawn", |screen| {
-        screen.contains("3 notes") && screen.contains("\u{f023} alpha") && screen.contains("NORMAL  1/3")
+        screen.contains("3 notes") && screen.contains("  alpha") && screen.contains("NORMAL  1/3")
     });
     assert!(header(&screen).starts_with(" raven   [notes]  hnotes"), "{screen}");
-    assert!(screen.contains("▌ \u{f023} gamma"), "newest first, selected: {screen}");
+    assert!(screen.contains("▌ gamma"), "newest first, selected, no share mark on the row: {screen}");
     keep("apple-list", &screen);
 
     // ⌥Space with Option as Meta (ESC SP) and without (U+00A0, the bytes C2 A0): nothing opens.

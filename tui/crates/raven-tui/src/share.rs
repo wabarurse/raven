@@ -28,8 +28,10 @@ use crate::shell::{self, Popup, toast};
 /// Said instead of copying the link of a note that has not been published (the desktop has no
 /// "copy link" for a note; the words follow its `NOTE_NOT_PUBLIC`).
 pub const COPY_NOT_PUBLIC: &str = "this note is private. make it public to copy its link.";
-/// The mark of a note that is public or not, beside it on its list row, in the editor's header
-/// and in the popup: a lock or a globe (`raven_core::icons`, Nerd Font symbols or ASCII).
+/// The mark of a note that is public or not: a lock or a globe (`raven_core::icons`, Nerd Font
+/// symbols or ASCII). Drawn in the editor's header only (owner 2026-11-16: "dont show the icons on
+/// the list of notes, it should only show in the note editor page"): not on list rows, not in the
+/// popup or toasts, which say it in words.
 pub fn mark(public: bool) -> &'static str {
     raven_core::icons::share(public)
 }
@@ -178,8 +180,7 @@ pub fn set_public(app: &mut App, id: &str, on: bool) -> Vec<Command> {
         return Vec::new();
     }
     app.sync.local_write(app.now);
-    let said = if on { "the note is public" } else { "the note is private" };
-    toast::success(app, &format!("{said} · {}", mark(on)));
+    toast::success(app, if on { "the note is public" } else { "the note is private" });
     vec![Command::Store(StoreRequest::SetPublic { id: id.to_owned(), on })]
 }
 
@@ -300,12 +301,9 @@ pub fn render(app: &App, frame: &mut Frame, screen: Rect) {
     frame.render_widget(block, area);
     let width = usize::from(area.width - 4);
     let buffer = frame.buffer_mut();
-    let state = if public {
-        format!("{} public · anyone with the link can read it", mark(true))
-    } else {
-        format!("{} private · only your devices", mark(false))
-    };
-    buffer.set_string(area.x + 2, area.y + 1, fit(&state, width), base);
+    let state =
+        if public { "public · anyone with the link can read it" } else { "private · only your devices" };
+    buffer.set_string(area.x + 2, area.y + 1, fit(state, width), base);
     for (index, item) in list.iter().enumerate() {
         let y = area.y + 2 + index as u16;
         let selected = index == menu.selected.min(list.len() - 1);

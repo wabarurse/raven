@@ -398,7 +398,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   something changed. A new page, command group or key table is a new file under `src/screens`,
   `src/commands` or `src/keymap` plus one line in that directory's `mod.rs`; every non-vim binding
   lives in `src/keymap`, every `:` command in `commands/ex.rs`'s `TABLES`.
-- Icons (owner 2026-11-16: no emoji): every icon the terminal app draws (share lock / globe,
+- Icons (owner 2026-11-16: no emoji): every icon the terminal app draws (share lock / globe —
+  in the editor header only, never on list rows, the share popup or toasts, owner 2026-11-16 —
   handwritten pencil, embed cards by kind, refine, callouts) comes from `raven-core/src/icons.rs`.
   It has Nerd Font symbols (BMP `nf-fa-*` / `nf-cod-*` codepoints copied from upstream
   `glyphnames.json`; Ghostty, kitty and WezTerm ship them built in) and an ASCII set, both one

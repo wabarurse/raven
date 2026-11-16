@@ -819,13 +819,10 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 } else {
                     Vec::new()
                 };
-                // A lock on a private note, a globe on a public one (owner 2026-11-16).
-                let title = if app.list.mode == ListMode::Notes {
-                    format!("{} {}", crate::share::mark(note.is_public), shown_title(&note.title))
-                } else {
-                    shown_title(&note.title)
-                };
-                (title, note.updated_at.as_str(), String::new(), tags)
+                // No share mark on a row: the lock / globe is the editor header's only (owner
+                // 2026-11-16: "dont show the icons on the list of notes, it should only show in
+                // the note editor page").
+                (shown_title(&note.title), note.updated_at.as_str(), String::new(), tags)
             }
         };
         let time = when(updated, now_ms, &zone);

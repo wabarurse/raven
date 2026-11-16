@@ -47,11 +47,8 @@ fn the_list_is_the_first_page_with_its_header_and_two_rows() {
     assert!(lines[1].chars().all(|c| c == '─'), "{screen}");
     // Under the desktop's date groups (owner 2026-11-16): both were written today.
     assert!(lines[2].starts_with("  today  2 notes"), "the group's header: {screen}");
-    assert!(lines[3].starts_with("▌ \u{f023} reading list"), "the newest first, selected: {screen}");
-    assert!(
-        lines[4].starts_with("  \u{f023} budget") && lines[4].contains("#money"),
-        "tags at 120 columns: {screen}"
-    );
+    assert!(lines[3].starts_with("▌ reading list"), "the newest first, selected: {screen}");
+    assert!(lines[4].starts_with("  budget") && lines[4].contains("#money"), "tags at 120 columns: {screen}");
     assert!(lines[38].starts_with(" NORMAL  1/2"), "{screen}");
     assert!(lines[38].contains("⏎ open") && lines[38].contains("? help"), "{screen}");
     // At 80 columns the tags give their room to the title.
@@ -471,31 +468,39 @@ fn quitting_saves_the_open_note_first() {
     let _ = (shell::top(&harness.app) == &Page::List, Command::Quit);
 }
 
-/// The share mark of every note row (owner 2026-11-16: "the lock and globe are only shown when
-/// i enter the note"): each visible row, selected or not, scrolled or not, at both widths and
-/// with either icon set, has its note's mark in the same column, the title one blank after it.
-fn assert_every_row_marked(harness: &mut Harness, lock: char, globe: char, public: &[String]) {
+/// Share marks are the editor header's only (owner 2026-11-16: "dont show the icons on the list
+/// of notes, it should only show in the note editor page"): every visible note row, selected or
+/// not, scrolled or not, at both widths and with either icon set, starts with its title in
+/// column 2 and carries no lock or globe.
+fn assert_no_row_marked(harness: &mut Harness) {
     let screen = harness.screen();
+    let marks = ['\u{f023}', '\u{f0ac}'];
+    assert!(!screen.contains(marks), "no share mark on the list: {screen}");
     let mut rows = 0;
     for line in screen.lines().skip(2) {
         let chars: Vec<char> = line.chars().collect();
-        // A note row is `▌ ` or two blanks, the mark, a blank, the title (`row NN`).
-        let text: String = chars.iter().skip(4).collect();
+        // A note row is `▌ ` or two blanks, then the title (`row NN`).
+        let text: String = chars.iter().skip(2).collect();
         if !text.starts_with("row ") {
             continue;
         }
-        let name: String = text.split("  ").next().unwrap_or_default().trim_end().to_owned();
-        let want = if public.contains(&name) { globe } else { lock };
-        assert_eq!(chars.get(2), Some(&want), "{name}'s mark in column 2: {screen}");
-        assert_eq!(chars.get(3), Some(&' '), "{name}: one blank after the mark: {screen}");
-        assert!(matches!(chars.first(), Some('▌' | ' ')), "{screen}");
+        assert!(matches!(chars.first(), Some('▌' | ' ')) && chars.get(1) == Some(&' '), "{screen}");
         rows += 1;
     }
     assert!(rows >= 10, "only {rows} note rows on screen: {screen}");
 }
 
+/// The editor's header: `‹ notes  <mark> <title>`.
+fn assert_header_marked(harness: &mut Harness, title: &str, mark: char) {
+    harness.open(title);
+    let header = harness.screen().lines().next().unwrap_or("").to_owned();
+    assert!(header.contains(&format!("‹ notes  {mark} {title}")), "{header}");
+    harness.vim("Q");
+    assert_eq!(harness.pages(), ["list"]);
+}
+
 #[test]
-fn every_note_row_shows_its_share_mark_aligned() {
+fn share_marks_are_in_the_editor_header_and_never_on_list_rows() {
     let titles: Vec<String> = (1..=40).map(|n| format!("row {n:02}")).collect();
     let notes: Vec<(&str, &str)> = titles.iter().map(|title| (title.as_str(), "#tag text")).collect();
     let mut harness = Harness::with_notes(120, 40, &notes);
@@ -508,28 +513,29 @@ fn every_note_row_shows_its_share_mark_aligned() {
         }
     }
     harness.reload();
-    let (lock, globe) = ('\u{f023}', '\u{f0ac}');
-    assert_every_row_marked(&mut harness, lock, globe, &public);
-    // Selected further down, scrolled by the wheel, to the end and back: still every row.
+    assert_no_row_marked(&mut harness);
+    // Selected further down, scrolled by the wheel, to the end and back.
     keys(&mut harness, "7j");
-    assert_every_row_marked(&mut harness, lock, globe, &public);
+    assert_no_row_marked(&mut harness);
     harness.mouse(MouseEventKind::ScrollDown, 10, 10);
     harness.mouse(MouseEventKind::ScrollDown, 10, 10);
-    assert_every_row_marked(&mut harness, lock, globe, &public);
+    assert_no_row_marked(&mut harness);
     keys(&mut harness, "G");
-    assert_every_row_marked(&mut harness, lock, globe, &public);
-    // Into a note and back.
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.pages().len(), 2);
-    harness.vim("Q");
-    assert_every_row_marked(&mut harness, lock, globe, &public);
+    assert_no_row_marked(&mut harness);
+    // In the editor: the lock on a private note, the globe on a public one; back on the list,
+    // none again.
+    assert_header_marked(&mut harness, "row 02", '\u{f023}');
+    assert_header_marked(&mut harness, "row 06", '\u{f0ac}');
+    assert_no_row_marked(&mut harness);
     // At 80 columns (no tags) too.
     harness.resize(80, 24);
     keys(&mut harness, "gg");
-    assert_every_row_marked(&mut harness, lock, globe, &public);
-    // `icons = "ascii"`: the same column, ASCII marks.
+    assert_no_row_marked(&mut harness);
+    // `icons = "ascii"`: ASCII marks in the header, still nothing on the rows.
     raven_core::icons::set(raven_core::icons::Set::Ascii);
     harness.resize(120, 40);
-    assert_every_row_marked(&mut harness, '-', '@', &public);
+    assert_no_row_marked(&mut harness);
+    assert_header_marked(&mut harness, "row 02", '-');
+    assert_header_marked(&mut harness, "row 11", '@');
     raven_core::icons::set(raven_core::icons::Set::Nerd);
 }

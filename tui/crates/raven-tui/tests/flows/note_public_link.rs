@@ -140,12 +140,14 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     let mut env = Env::pinned(&api);
     env.api_token = Some("share-token".to_owned());
     harness.connect(&env);
-    // The list: both private, each with its lock.
+    // The list: no share mark on any row (owner 2026-11-16: the editor's header only).
     let screen = harness.screen();
     let row =
         |screen: &str, title: &str| screen.lines().find(|line| line.contains(title)).unwrap_or("").to_owned();
-    assert!(row(&screen, "Shared subject").contains("\u{f023} Shared subject"), "{screen}");
-    assert!(row(&screen, "Other").contains("\u{f023} Other"), "{screen}");
+    let title_at = |line: String| line.chars().skip(2).collect::<String>();
+    assert!(title_at(row(&screen, "Shared subject")).starts_with("Shared subject"), "{screen}");
+    assert!(title_at(row(&screen, "Other")).starts_with("Other"), "{screen}");
+    assert!(!screen.contains('\u{f023}') && !screen.contains('\u{f0ac}'), "{screen}");
 
     // `S` on a note row: its share settings — private, so no "open in browser".
     harness.select_row("Shared subject");
@@ -153,24 +155,30 @@ fn shift_s_shares_from_the_editor_and_the_list_and_the_marks_follow() {
     let id = harness.app.notes.iter().find(|n| n.title == "Shared subject").expect("listed").id.clone();
     assert_eq!(share_popup(&harness), Some((id.clone(), 0)));
     let screen = harness.screen();
-    assert!(screen.contains("share · Shared subject") && screen.contains("\u{f023} private"), "{screen}");
+    assert!(
+        screen.contains("share · Shared subject") && screen.contains("private · only your devices"),
+        "{screen}"
+    );
     assert!(screen.contains("p  make public") && screen.contains("e  export as pdf"), "{screen}");
     assert!(!screen.contains("open in browser"), "only a public note opens: {screen}");
     // Enter on the first item: public. The popup stays and now offers "open in browser".
     harness.key(KeyCode::Enter);
     assert_eq!(is_public(&harness, "Shared subject"), 1);
     let screen = harness.screen();
-    assert!(screen.contains("\u{f0ac} public") && screen.contains("p  make private"), "{screen}");
+    assert!(
+        screen.contains("public · anyone with the link") && screen.contains("p  make private"),
+        "{screen}"
+    );
     assert!(screen.contains("o  open in browser"), "{screen}");
     // `j` to "open in browser", Enter: the page on the server in use, the popup gone.
     harness.key(KeyCode::Char('j'));
     harness.key(KeyCode::Enter);
     assert!(harness.app.shell.popup.is_none());
     assert_eq!(harness.opened, [format!("{}/share/note/{id}", api.url())]);
-    // The row's mark follows.
+    // Public now, and still no mark on the list.
     let screen = harness.screen();
-    assert!(row(&screen, "Shared subject").contains("\u{f0ac} Shared subject"), "{screen}");
-    assert!(row(&screen, "Other").contains("\u{f023} Other"), "{screen}");
+    assert!(row(&screen, "Shared subject").contains(" Shared subject"), "{screen}");
+    assert!(!screen.contains('\u{f023}') && !screen.contains('\u{f0ac}'), "{screen}");
 
     // The flag is a local write: the next push takes it up, with the token.
     harness.advance(2_000);

@@ -1,10 +1,9 @@
-//! The share marks on the list, on the real binary, with data shaped like the owner's ~/.raven
-//! (owner 2026-11-16: "the lock and globe are only shown when i enter the note, also dont use
-//! emojis"): ~60 notes spread over four months (so the date groups split them), a few public,
-//! tags in the text. Every note row on screen, the selected one and the rest, has its mark in
-//! the same column with the title one blank after it: at launch, after the wheel, at the end of
-//! the list, after a note and back, at 80 columns. The marks are Nerd Font symbols, never
-//! emoji; `raven-tui settings set icons ascii` turns them into ASCII.
+//! The share marks on the real binary, with data shaped like the owner's ~/.raven: ~60 notes
+//! spread over four months (so the date groups split them), a few public, tags in the text.
+//! Owner 2026-11-16: "dont show the icons on the list of notes, it should only show in the note
+//! editor page" (and "dont use emojis"). No note row carries a lock or globe — at launch, after
+//! the wheel, at the end of the list, after a note and back, at 80 columns — and the editor's
+//! header does, as a Nerd Font symbol; `raven-tui settings set icons ascii` makes it ASCII.
 
 use raven_store::{NoteWrite, Store};
 use raven_testkit::TempData;
@@ -50,27 +49,25 @@ fn seed(data: &TempData) {
     }
 }
 
-/// Checks every note row on screen; returns how many there were.
-fn check(screen: &str, lock: char, globe: char) -> usize {
+/// Checks every note row on screen: the title right after `▌ ` / two blanks, no mark anywhere
+/// on the list. Returns how many rows there were.
+fn check(screen: &str) -> usize {
     assert!(!screen.contains('\u{1f512}') && !screen.contains('\u{1f310}'), "no emoji: {screen}");
+    assert!(!screen.contains([LOCK, GLOBE]), "no share mark on the list:\n{screen}");
     let mut rows = 0;
     for line in screen.lines().skip(2) {
         let chars: Vec<char> = line.chars().collect();
-        let text: String = chars.iter().skip(4).collect();
-        let Some(n) = text.strip_prefix("note ").and_then(|rest| rest.get(..2)).and_then(|n| n.parse().ok())
-        else {
+        let text: String = chars.iter().skip(2).collect();
+        if !text.starts_with("note ") || !text.contains("of the owner") {
             continue;
-        };
-        let want = if is_public(n) { globe } else { lock };
-        assert_eq!(chars.get(2), Some(&want), "note {n}'s mark in column 2:\n{screen}");
-        assert_eq!(chars.get(3), Some(&' '), "note {n}: a blank after the mark:\n{screen}");
-        assert!(matches!(chars.first(), Some('▌' | ' ')), "{screen}");
+        }
+        assert!(matches!(chars.first(), Some('▌' | ' ')) && chars.get(1) == Some(&' '), "{screen}");
         rows += 1;
     }
     rows
 }
 
-fn wait_rows(session: &Session, what: &str, lock: char, globe: char, at_least: usize) {
+fn wait_rows(session: &Session, what: &str, at_least: usize) {
     // The frame is complete once its status row is out (drawn after the rows).
     session.wait_for(what, |screen| {
         screen.contains("NORMAL  ")
@@ -78,7 +75,7 @@ fn wait_rows(session: &Session, what: &str, lock: char, globe: char, at_least: u
     });
     std::thread::sleep(std::time::Duration::from_millis(150));
     let screen = session.screen();
-    let rows = check(&screen, lock, globe);
+    let rows = check(&screen);
     assert!(rows >= at_least, "{what}: {rows} note rows:\n{screen}");
 }
 
@@ -86,35 +83,48 @@ fn wheel_down(session: &mut Session) {
     session.send("\x1b[<65;20;10M");
 }
 
-#[cfg(unix)]
-#[test]
-fn every_note_row_shows_its_mark_aligned_in_a_real_terminal_and_ascii_is_a_setting() {
-    let data = TempData::new();
-    seed(&data);
-    let mut session = start_with(&data, 120, 40, &[]);
-    session.wait_for_text(&format!("{COUNT} notes"));
-    wait_rows(&session, "the list", LOCK, GLOBE, 25);
-    session.send("5j");
-    wait_rows(&session, "a row further down selected", LOCK, GLOBE, 25);
-    for _ in 0..3 {
-        wheel_down(&mut session);
-    }
-    wait_rows(&session, "the wheel", LOCK, GLOBE, 25);
-    session.send("G");
-    session.wait_for_text(&format!("NORMAL  {COUNT}/{COUNT}"));
-    wait_rows(&session, "the end of the list", LOCK, GLOBE, 25);
+/// From the list: opens the selected row and checks the editor's header, `‹ notes  <mark> <title>`,
+/// then goes back to the list.
+fn header_shows(session: &mut Session, n: usize, mark: char) {
     session.send(keys::ENTER);
-    session
-        .wait_for("the editor", |screen| screen.lines().next().is_some_and(|line| line.contains("‹ notes")));
+    let want = format!("‹ notes  {mark} {}", title(n));
+    session.wait_for(&want, |screen| screen.lines().next().is_some_and(|line| line.contains(&want)));
     std::thread::sleep(std::time::Duration::from_millis(100));
     session.send(keys::ESC);
     std::thread::sleep(std::time::Duration::from_millis(80));
     session.send(keys::BACK);
     session.wait_for("the list again", |screen| screen.starts_with(" raven"));
-    wait_rows(&session, "back from the note", LOCK, GLOBE, 25);
+}
+
+#[cfg(unix)]
+#[test]
+fn share_marks_show_in_the_editor_header_only_and_ascii_is_a_setting() {
+    let data = TempData::new();
+    seed(&data);
+    let mut session = start_with(&data, 120, 40, &[]);
+    session.wait_for_text(&format!("{COUNT} notes"));
+    wait_rows(&session, "the list", 25);
+    session.send("5j");
+    wait_rows(&session, "a row further down selected", 25);
+    for _ in 0..3 {
+        wheel_down(&mut session);
+    }
+    wait_rows(&session, "the wheel", 25);
+    // The oldest (private): the lock in the editor's header, none on the list after.
+    session.send("G");
+    session.wait_for_text(&format!("NORMAL  {COUNT}/{COUNT}"));
+    wait_rows(&session, "the end of the list", 25);
+    assert!(!is_public(COUNT));
+    header_shows(&mut session, COUNT, LOCK);
+    wait_rows(&session, "back from the note", 25);
+    // The third newest (public): the globe.
+    assert!(is_public(3));
+    session.send("gg2j");
+    session.wait_for_text("NORMAL  3/");
+    header_shows(&mut session, 3, GLOBE);
     session.resize(80, 24);
     session.send("gg");
-    wait_rows(&session, "80 columns", LOCK, GLOBE, 10);
+    wait_rows(&session, "80 columns", 10);
     session.send("q");
     assert_eq!(session.wait_exit(), 0);
 
@@ -131,9 +141,16 @@ fn every_note_row_shows_its_mark_aligned_in_a_real_terminal_and_ascii_is_a_setti
     assert!(toml.contains("icons = \"ascii\""), "{toml}");
     let mut session = start_with(&data, 120, 40, &[]);
     session.wait_for_text(&format!("{COUNT} notes"));
-    wait_rows(&session, "the list in ascii", '-', '@', 25);
+    wait_rows(&session, "the list in ascii", 25);
     let screen = session.screen();
     assert!(!screen.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)), "no symbols: {screen}");
+    session.send("2j");
+    session.wait_for_text("NORMAL  3/");
+    header_shows(&mut session, 3, '@');
+    session.send("G");
+    session.wait_for_text(&format!("NORMAL  {COUNT}/{COUNT}"));
+    header_shows(&mut session, COUNT, '-');
+    wait_rows(&session, "back in ascii", 25);
     session.send("q");
     assert_eq!(session.wait_exit(), 0);
 }

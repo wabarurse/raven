@@ -7,7 +7,7 @@ expression: harness.snapshot()
 
     reading list
                   ┌ share · reading list ────────────────────┐
-    # reading list│  private · only your devices            │
+    # reading list│ private · only your devices              │
     ──────────────│▌p  make public                           │──────────────
                   │ e  export as pdf…                        │
     A long line th│                                          │ge of the

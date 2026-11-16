@@ -5,13 +5,13 @@ expression: harness.snapshot()
  raven   [notes]  hnotes                                          4 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────
   yesterday  1 note
-   reading list                                                      yesterday
+  reading list                                                        yesterday
   last week  1 note
-▌  physics: waves recap                                                    sat
+▌ physics: waves recap                                                      sat
   this month  1 note
-   recipes                                                               nov 2
+  recipes                                                                 nov 2
   october  1 note
-   books 2026                                                           oct 30
+  books 2026                                                             oct 30
 
 
 
@@ -41,8 +41,8 @@ cursor: hidden
   4   13..19   #999999 on -
   5    0..1    #a88bfa on #333333
   5    1..2    #dadada on #333333
-  5    2..24   #dadada on #333333 bold
-  5   24..76   #dadada on #333333
+  5    2..22   #dadada on #333333 bold
+  5   22..76   #dadada on #333333
   5   76..79   #999999 on #333333
   5   79..80   #dadada on #333333
   6    2..12   #999999 on - bold

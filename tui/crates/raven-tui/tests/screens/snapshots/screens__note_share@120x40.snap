@@ -13,7 +13,7 @@ expression: harness.snapshot()
                 A long line that has to wrap somewhere before the right edge of the pane, because a
                 note is prose and prose does not stop at eighty columns; it goes on, clause after
                 clause, until the sent┌ share · reading list ────────────────────┐
-                                      │  private · only your devices            │
+                                      │ private · only your devices              │
                                       │▌p  make public                           │                 rust
                 fn main() {}          │ e  export as pdf…                        │
                                       │                                          │

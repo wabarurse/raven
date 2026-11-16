@@ -59,8 +59,13 @@ fn open_row(session: &mut Session, title: &str) {
     let row = screen
         .lines()
         .skip(2)
-        // Note rows carry their lock or globe; the date groups' headers do not.
-        .filter(|line| line.contains('\u{f023}') || line.contains('\u{f0ac}'))
+        // Skip the date groups' headers (`  today  2 notes`): a note row ends with its time.
+        .filter(|line| {
+            let mut words = line.split_whitespace().rev();
+            !(matches!(words.next(), Some("note" | "notes"))
+                && words.next().is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())))
+        })
+        .take_while(|line| !line.starts_with('─'))
         .position(|line| line.contains(title))
         .unwrap_or_else(|| panic!("{title} is not listed:\n{screen}"));
     session.send(&format!("gg{}\r", "j".repeat(row)));
