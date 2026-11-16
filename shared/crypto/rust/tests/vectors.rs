@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 
 use common::*;
 use raven_crypto::bytes::{from_hex, to_hex};
-use raven_crypto::envelope::FieldNonces;
-use raven_crypto::keyset::WriteOptions;
 use raven_crypto::primitives::{hkdf_sha256, pbkdf2_sha256, sha256};
+use raven_crypto::test_vectors::*;
 use raven_crypto::*;
 use serde_json::Value;
 
@@ -125,6 +124,16 @@ fn progress_at(p: &Value) -> KeysetProgress {
     }
 }
 
+/// A report issued by `verify_rekey_complete` for a re-key whose active kid is `rekey_kid`:
+/// complete, or (with `pending`) incomplete because one item hasn't been re-keyed.
+fn issued_completion(rekey_kid: u16, pending: bool) -> RekeyCompletion {
+    let vault = Vault::from_raw_keys("B4VEN2", 1, [(1, *new_item_key().as_bytes())], []).unwrap();
+    let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> =
+        if pending { vec![(ItemType::Note, "pending-note", vec![])] } else { vec![] };
+    let ledger = begin_rekey_with(rekey_kid, &[1], &snapshot).unwrap();
+    verify_rekey_complete(&vault, &ledger, &[])
+}
+
 fn keyset_named<'a>(v: &'a Value, name: &str) -> &'a Value {
     &list(v, "keysets").iter().find(|k| s(k, "name") == name).unwrap()["keyset"]
 }
@@ -180,47 +189,61 @@ fn keyset_writers_reproduce_the_vectors() {
 
     let k = ks.iter().find(|k| k.get("create").is_some()).unwrap();
     let cr = &k["create"];
-    let out = create_keyset(
+    let out = create_keyset_with(
         s(k, "password"),
         &parse_secret_key(s(k, "secret_key")).unwrap(),
-        &WriteOptions {
+        KeysetState::parse(s(cr, "state")).unwrap(),
+        &VectorInputs {
             salt: Some(arr(cr, "salt_hex")),
             vault_key: Some(arr(cr, "vault_key_hex")),
             nonce: Some(arr(cr, "nonce_hex")),
             created_at: Some(s(cr, "created_at").to_owned()),
-            state: KeysetState::parse(s(cr, "state")),
             ..Default::default()
         },
     )
     .unwrap();
     c.eq("create", out.keyset.json().clone(), k["keyset"].clone());
 
-    let k = ks.iter().find(|k| k.get("rotate_from").is_some()).unwrap();
-    let r = &k["rotate"];
-    let out = rotate_vault_key(
-        keyset_named(&v, s(k, "rotate_from")),
-        s(k, "password"),
-        &parse_secret_key(s(k, "secret_key")).unwrap(),
-        &WriteOptions {
-            vault_key: Some(arr(r, "vault_key_hex")),
-            nonce: Some(arr(r, "nonce_hex")),
-            created_at: Some(s(r, "created_at").to_owned()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    c.eq("rotate", with_state(out.keyset.json(), s(r, "state")), k["keyset"].clone());
-    c.eq("rotate vault", (out.vault.active_kid(), out.vault.kids()), (2, vec![1, 2]));
+    // every rotation vector, including "rotation keeps a sticky retired kid" (with progress)
+    for k in ks.iter().filter(|k| k.get("rotate_from").is_some()) {
+        let r = &k["rotate"];
+        let out = rotate_vault_key_with(
+            keyset_named(&v, s(k, "rotate_from")),
+            s(k, "password"),
+            &parse_secret_key(s(k, "secret_key")).unwrap(),
+            &progress_of(k),
+            &VectorInputs {
+                vault_key: Some(arr(r, "vault_key_hex")),
+                nonce: Some(arr(r, "nonce_hex")),
+                created_at: Some(s(r, "created_at").to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        c.eq(
+            &format!("rotate: {}", s(k, "name")),
+            with_state(out.keyset.json(), s(r, "state")),
+            k["keyset"].clone(),
+        );
+        let want_retired: Vec<u16> =
+            list(k, "retired_kids").iter().map(|x| x.as_u64().unwrap() as u16).collect();
+        c.eq(
+            &format!("rotate vault: {}", s(k, "name")),
+            (out.vault.active_kid(), want_retired.iter().all(|kid| out.vault.is_retired(*kid))),
+            (k["active_kid"].as_u64().unwrap() as u16, true),
+        );
+    }
 
     let k = ks.iter().find(|k| k.get("rekey_from").is_some()).unwrap();
     let r = &k["rekey"];
-    let out = rekey_keyset(
+    let out = rekey_keyset_with(
         keyset_named(&v, s(k, "rekey_from")),
         s(r, "old_password"),
         &parse_secret_key(s(r, "old_secret_key")).unwrap(),
         s(k, "password"),
         &parse_secret_key(s(k, "secret_key")).unwrap(),
-        &WriteOptions {
+        &NO_PROGRESS,
+        &VectorInputs {
             salt: Some(arr(r, "salt_hex")),
             rewrap_nonces: list(r, "rewrap_nonces_hex")
                 .iter()
@@ -239,23 +262,27 @@ fn keyset_writers_reproduce_the_vectors() {
     let k = ks.iter().find(|k| k.get("drop_retired_from").is_some()).unwrap();
     let from = keyset_named(&v, s(k, "drop_retired_from"));
     let active = from["activeKid"].as_u64().unwrap() as u16;
-    let done = RekeyCompletion { rekey_kid: active, complete: true, problems: vec![] };
-    let out = drop_retired_keys(from, &done).unwrap();
-    // without a complete report for this re-key: rekey_incomplete
+    // a report can only come from verify_rekey_complete (no constructor, private fields)
+    let done = issued_completion(active, false);
+    let out = drop_retired_keys(from, &done, &NO_PROGRESS).unwrap();
     c.eq(
-        "drop refused: incomplete",
-        code(drop_retired_keys(from, &RekeyCompletion { complete: false, ..done.clone() })),
+        "drop refused: incomplete report",
+        code(drop_retired_keys(from, &issued_completion(active, true), &NO_PROGRESS)),
         "rekey_incomplete".into(),
     );
     c.eq(
-        "drop refused: problems",
-        code(drop_retired_keys(from, &RekeyCompletion { problems: vec!["x".into()], ..done.clone() })),
+        "drop refused: report for another re-key",
+        code(drop_retired_keys(from, &issued_completion(active + 1, false), &NO_PROGRESS)),
         "rekey_incomplete".into(),
     );
     c.eq(
-        "drop refused: other re-key",
-        code(drop_retired_keys(from, &RekeyCompletion { rekey_kid: active + 1, ..done.clone() })),
-        "rekey_incomplete".into(),
+        "drop refused: rolled-back keyset",
+        code(drop_retired_keys(
+            from,
+            &done,
+            &KeysetProgress { highest_active_kid: active + 1, saw_encrypted: false, retired_kids: vec![] },
+        )),
+        "keyset_rollback".into(),
     );
     c.eq("drop retired", out.json().clone(), k["keyset"].clone());
     c.done();
@@ -282,18 +309,15 @@ fn keyset_write_refusals() {
     let mut c = Cases::new("keyset write refusals");
     for k in list(&v, "write_refusals") {
         let sk = parse_secret_key(s(k, "secret_key")).unwrap();
-        let (ks, pw, o) = (&k["keyset"], s(k, "password"), WriteOptions::default());
+        let (ks, pw, o) = (&k["keyset"], s(k, "password"), NO_PROGRESS);
         let got = match s(k, "op") {
             "rotate" => code(rotate_vault_key(ks, pw, &sk, &o)),
             "change_secrets" => code(change_secrets(ks, pw, &sk, pw, &sk, &o)),
             "rekey" => code(rekey_keyset(ks, pw, &sk, pw, &sk, &o)),
             "drop_retired" => code(drop_retired_keys(
                 ks,
-                &RekeyCompletion {
-                    rekey_kid: ks["activeKid"].as_u64().unwrap() as u16,
-                    complete: true,
-                    problems: vec![],
-                },
+                &issued_completion(ks["activeKid"].as_u64().unwrap() as u16, false),
+                &NO_PROGRESS,
             )),
             op => panic!("unknown op {op}"),
         };
@@ -386,7 +410,7 @@ fn envelope_seal_and_open() {
     for k in list(&v, "seal") {
         let (t, f) = item(k).unwrap();
         let n = s(k, "name");
-        let env = seal_field(
+        let env = seal_field_with(
             &vault,
             t,
             s(k, "id"),
@@ -471,7 +495,7 @@ fn envelope_lost_device_rekey_and_seal_errors() {
             nonce: arr(n, "nonce_hex"),
         })
         .collect();
-    let out = rekey_item(&rvault, t, s(r, "id"), &input, Some(arr(r, "new_ik_hex")), &nonces).unwrap();
+    let out = rekey_item_with(&rvault, t, s(r, "id"), &input, Some(arr(r, "new_ik_hex")), &nonces).unwrap();
     for (f, env) in &out.envelopes {
         c.eq(&format!("rekey {}", f.as_str()), env.clone(), s(&r["output"], f.as_str()).to_owned());
         c.eq(
@@ -495,13 +519,13 @@ fn envelope_lost_device_rekey_and_seal_errors() {
     c.eq("old key retired by rekey_item", rvault.is_retired_item_key(s(r, "old_ik_fingerprint")), true);
     c.eq(
         "old key never seals again",
-        code(seal_field(&rvault, t, s(r, "id"), Field::Title, "x", &out.old_ik[..], &SealOptions::default())),
+        code(seal_field(&rvault, t, s(r, "id"), Field::Title, "x", &out.old_ik[..])),
         "retired_item_key".into(),
     );
     for k in list(&v, "seal_errors") {
         let ik = new_item_key();
         let got = code(item(k).and_then(|(t, f)| {
-            seal_field(
+            seal_field_with(
                 &rvault,
                 t,
                 s(k, "id"),
@@ -541,12 +565,12 @@ impl BlobVectors {
     fn ciphertext(&mut self, name: &str) -> Vec<u8> {
         if !self.cache.contains_key(name) {
             let k = self.named(name).clone();
-            let ct = encrypt_blob(
+            let ct = encrypt_blob_with_salt(
                 &any_vault(),
                 &self.ik,
                 &blob_ref(&k["ref"]).unwrap(),
                 &Self::plain(&k),
-                Some(arr(&k, "salt_hex")),
+                arr(&k, "salt_hex"),
             )
             .unwrap();
             self.cache.insert(name.to_owned(), ct);
@@ -644,8 +668,9 @@ fn blob_lost_device_rekey() {
     assert_eq!(to_hex(&b.ik), s(&r, "old_ik_hex"));
     let rf = blob_ref(&r["ref"]).unwrap();
     let base = b.ciphertext(s(&r, "base"));
-    let out = rekey_blob(&any_vault(), &b.ik, &hex(&r, "new_ik_hex"), &rf, &base, Some(arr(&r, "salt_hex")))
-        .unwrap();
+    let out =
+        rekey_blob_with_salt(&any_vault(), &b.ik, &hex(&r, "new_ik_hex"), &rf, &base, arr(&r, "salt_hex"))
+            .unwrap();
     assert_eq!(to_hex(&out), s(&r, "ciphertext_hex"));
     assert_eq!(code(decrypt_blob(&b.ik, &rf, &out)), s(&r, "old_key_error"));
     println!("[vectors] blob rekey: 2 cases");
@@ -734,7 +759,11 @@ fn every_vector_list_is_consumed() {
         ("primitives.json", vec!["hkdf_sha256", "pbkdf2_sha256"]),
         ("password.json", vec!["vectors"]),
         ("secret-key.json", vec!["format", "parse"]),
-        ("keyset.json", vec!["derivation", "keysets", "negative", "write_refusals", "progress_advance"]),
+        (
+            "keyset.json",
+            vec!["derivation", "keysets", "negative", "write_refusals", "progress_advance", "keyset_text"],
+        ),
+        ("ledger.json", vec!["ok", "errors"]),
         (
             "envelope.json",
             vec![
@@ -750,6 +779,7 @@ fn every_vector_list_is_consumed() {
                 "rekey_replay",
                 "rekey_conflict",
                 "sticky_retired",
+                "file_meta",
             ],
         ),
         ("blob.json", vec!["vectors", "negative", "rekey", "key_check", "encrypt_errors"]),
@@ -786,7 +816,7 @@ fn envelope_lost_device_replay_errors_and_ledger() {
     c.eq("replay must_rekey", o.must_rekey, r["must_rekey"].as_bool().unwrap());
     c.eq(
         "replay reseal",
-        code(seal_field(&vault, t, s(r, "id"), f, "edited", &o.ik[..], &SealOptions::default())),
+        code(seal_field(&vault, t, s(r, "id"), f, "edited", &o.ik[..])),
         s(r, "reseal_with_opened_key_error").to_owned(),
     );
     let keep: Vec<u16> =
@@ -815,7 +845,7 @@ fn envelope_lost_device_replay_errors_and_ledger() {
             .iter()
             .map(|(f, e)| (Field::parse(f).unwrap(), e.as_str().unwrap()))
             .collect();
-        let got = code(rekey_item(
+        let got = code(rekey_item_with(
             &vault,
             ItemType::parse(s(k, "type")).unwrap(),
             s(k, "id"),
@@ -852,7 +882,7 @@ fn envelope_lost_device_replay_errors_and_ledger() {
         .iter()
         .map(|(f, e)| (Field::parse(f).unwrap(), e.as_str().unwrap()))
         .collect();
-    let j = prepare_item(
+    let j = prepare_item_with(
         &vault,
         &mut ledger,
         t,
@@ -875,7 +905,8 @@ fn envelope_lost_device_replay_errors_and_ledger() {
         .iter()
         .map(|(f, e)| (Field::parse(f).unwrap(), e.as_str().unwrap()))
         .collect();
-    let j = on_fields_conflict(&vault, &mut ledger, t, s(cf, "id"), &server, &nonces(&cf["nonces"])).unwrap();
+    let j = on_fields_conflict_with(&vault, &mut ledger, t, s(cf, "id"), &server, &nonces(&cf["nonces"]))
+        .unwrap();
     let ne = j.new_envelopes.as_ref().unwrap();
     let get = |f: Field| ne.iter().find(|(x, _)| *x == f).map(|(_, e)| e.clone()).unwrap();
     c.eq("conflict title", get(Field::Title), s(&cf["output"], "title").to_owned());
@@ -912,17 +943,17 @@ fn blob_key_check_and_encrypt_errors() {
         }
         let r = blob_ref(&k["ref"]).unwrap();
         let ik = hex(&k, "ik_hex");
-        c.eq(s(&k, "name"), code(encrypt_blob(&vault, &ik, &r, b"x", None)), s(&k, "error").to_owned());
+        c.eq(s(&k, "name"), code(encrypt_blob(&vault, &ik, &r, b"x")), s(&k, "error").to_owned());
         c.eq(
             &format!("{} (stream)", s(&k, "name")),
             code(BlobEncryptor::new(&vault, &ik, &r)),
             s(&k, "error").to_owned(),
         );
         let other = new_item_key();
-        let old = encrypt_blob(&any_vault(), &other[..], &r, b"x", None).unwrap();
+        let old = encrypt_blob(&any_vault(), &other[..], &r, b"x").unwrap();
         c.eq(
             &format!("{} (rekey)", s(&k, "name")),
-            code(rekey_blob(&vault, &other[..], &ik, &r, &old, None)),
+            code(rekey_blob(&vault, &other[..], &ik, &r, &old)),
             s(&k, "error").to_owned(),
         );
     }
@@ -951,9 +982,98 @@ fn envelope_sticky_retired() {
     let (t, f) = item(k).unwrap();
     let o = open_field(&vault, t, s(k, "id"), f, s(k, "envelope")).unwrap();
     assert_eq!(o.must_rekey, k["must_rekey"].as_bool().unwrap());
-    assert_eq!(
-        code(seal_field(&vault, t, s(k, "id"), f, "x", &o.ik[..], &SealOptions::default())),
-        "retired_item_key"
-    );
+    assert_eq!(code(seal_field(&vault, t, s(k, "id"), f, "x", &o.ik[..])), "retired_item_key");
     println!("[vectors] envelope sticky_retired: 2 cases");
+}
+
+#[test]
+fn keyset_text_vectors_strict_json() {
+    let v = vectors("keyset.json");
+    let mut c = Cases::new("keyset_text");
+    for k in list(&v["keyset_text"], "ok") {
+        let sk = parse_secret_key(s(k, "secret_key")).unwrap();
+        match unlock_keyset(s(k, "text"), s(k, "password"), &sk, &NO_PROGRESS) {
+            Ok(vault) => {
+                let got: BTreeMap<String, String> = vault
+                    .kids()
+                    .into_iter()
+                    .map(|kid| (kid.to_string(), to_hex(vault.key(kid).unwrap())))
+                    .collect();
+                let want: BTreeMap<String, String> = k["vault_keys"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(a, b)| (a.clone(), b.as_str().unwrap().to_owned()))
+                    .collect();
+                c.eq(s(k, "name"), got, want);
+            }
+            Err(e) => c.check(s(k, "name"), false, || e.to_string()),
+        }
+    }
+    for k in list(&v["keyset_text"], "errors") {
+        let sk = parse_secret_key(s(k, "secret_key")).unwrap();
+        c.eq(
+            s(k, "name"),
+            code(unlock_keyset(s(k, "text"), s(k, "password"), &sk, &NO_PROGRESS)),
+            s(k, "error").to_owned(),
+        );
+        c.eq(
+            &format!("{} (parse)", s(k, "name")),
+            code(parse_keyset_str(s(k, "text"))),
+            s(k, "error").to_owned(),
+        );
+        c.eq(
+            &format!("{} (writer)", s(k, "name")),
+            code(rotate_vault_key(s(k, "text"), s(k, "password"), &sk, &NO_PROGRESS)),
+            s(k, "error").to_owned(),
+        );
+    }
+    c.done();
+}
+
+#[test]
+fn file_meta_vectors() {
+    let v = vectors("envelope.json");
+    let mut c = Cases::new("file_meta");
+    for k in list(&v["file_meta"], "ok") {
+        let m = &k["meta"];
+        c.eq(
+            s(k, "name"),
+            decode_file_meta(s(k, "plaintext")).map_err(|e| e.to_string()),
+            Ok(FileMeta { name: s(m, "name").into(), mime: s(m, "mime").into(), ext: s(m, "ext").into() }),
+        );
+    }
+    for k in list(&v["file_meta"], "errors") {
+        c.eq(s(k, "name"), code(decode_file_meta(s(k, "plaintext"))), s(k, "error").to_owned());
+    }
+    c.done();
+}
+
+#[test]
+fn ledger_vectors() {
+    let v = vectors("ledger.json");
+    let mut c = Cases::new("ledger");
+    for k in list(&v, "ok") {
+        match RekeyLedger::parse(s(k, "text")) {
+            Ok(l) => {
+                // what we write back reads as the same JSON (member order aside)
+                let back: Value = serde_json::from_str(s(k, "text")).unwrap();
+                c.eq(&format!("{} json", s(k, "name")), l.to_json(), back);
+                let vault = Vault::from_raw_keys("B4VEN2", 1, [(1, *new_item_key().as_bytes())], []).unwrap();
+                restore_ledger(&vault, &l);
+                for fp in list(k, "retired_fingerprints") {
+                    c.eq(
+                        &format!("{} restores {fp}", s(k, "name")),
+                        vault.is_retired_item_key(fp.as_str().unwrap()),
+                        true,
+                    );
+                }
+            }
+            Err(e) => c.check(s(k, "name"), false, || e.to_string()),
+        }
+    }
+    for k in list(&v, "errors") {
+        c.eq(s(k, "name"), code(RekeyLedger::parse(s(k, "text"))), s(k, "error").to_owned());
+    }
+    c.done();
 }

@@ -1,15 +1,7 @@
 // A small JSON value that keeps what the keyset rules need and Foundation's `Any` loses:
 // integers apart from floats (SPEC.md §1, `650000.5` → bad_keyset), booleans apart from 0/1,
-// and object member order for writing. Parsing is Foundation's JSONDecoder (members of a parsed
-// object come back sorted by key; `650000.0` reads as an integer, which SPEC.md §1 allows).
+// and object member order. Parsing is `StrictJSON` (duplicate member names are refused).
 import Foundation
-
-private struct AnyKey: CodingKey {
-    let stringValue: String
-    init(stringValue: String) { self.stringValue = stringValue }
-    var intValue: Int? { nil }
-    init?(intValue: Int) { nil }
-}
 
 public enum JSONValue: Equatable, Sendable, CustomStringConvertible {
     case null
@@ -20,16 +12,13 @@ public enum JSONValue: Equatable, Sendable, CustomStringConvertible {
     case array([JSONValue])
     case object([(String, JSONValue)])
 
-    /// Parse JSON text (any top-level value). Syntax errors throw `code`.
-    ///
-    /// This uses `JSONDecoder`, not `JSONSerialization`: on Apple platforms JSONSerialization drops
-    /// a leading U+FEFF inside string values (`"\ufeffpw"` → `"pw"`), which would change a
-    /// password vector, a file name or any carried-over keyset field.
+    /// Parse JSON text (any top-level value) with `StrictJSON`: RFC 8259, duplicate member names
+    /// refused, every code point kept, member order kept. Any failure throws `code`.
     public static func parse(_ data: Data, code: ErrorCode) throws -> JSONValue {
         do {
-            return try JSONDecoder().decode(JSONValue.self, from: data)
-        } catch {
-            throw fail(code, "not JSON")
+            return try StrictJSON.parse([UInt8](data))
+        } catch let e as StrictJSON.Failure {
+            throw fail(code, "JSON: \(e.message)")
         }
     }
 
@@ -90,29 +79,4 @@ public enum JSONValue: Equatable, Sendable, CustomStringConvertible {
     }
 
     public var description: String { jsonString }
-}
-
-extension JSONValue: Decodable {
-    public init(from decoder: Decoder) throws {
-        if let c = try? decoder.container(keyedBy: AnyKey.self) {
-            self = .object(try c.allKeys.sorted { $0.stringValue < $1.stringValue }.map { ($0.stringValue, try c.decode(JSONValue.self, forKey: $0)) })
-        } else if var a = try? decoder.unkeyedContainer() {
-            var out = [JSONValue]()
-            while !a.isAtEnd { out.append(try a.decode(JSONValue.self)) }
-            self = .array(out)
-        } else {
-            let c = try decoder.singleValueContainer()
-            if c.decodeNil() {
-                self = .null
-            } else if let b = try? c.decode(Bool.self) {
-                self = .bool(b)
-            } else if let i = try? c.decode(Int64.self) {
-                self = .int(i)
-            } else if let d = try? c.decode(Double.self) {
-                self = .double(d)
-            } else {
-                self = .string(try c.decode(String.self))
-            }
-        }
-    }
 }

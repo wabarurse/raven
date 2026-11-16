@@ -10,6 +10,15 @@ workspace and `desktop/src-tauri` will depend on it by path (E4a, E6).
   (constant-time compare) and `zeroize`. NFKD: `unicode-normalization`. Nothing home-made.
 - Secret types (`SecretKey`, `Vault`, `ItemKey`, `AukParts`, `SetupPayload`, the streaming
   encryptor/decryptor) redact `Debug`; key bytes are wiped on drop.
+- Misuse-resistant API (SPEC.md §5.9): the public functions always draw fresh randomness and seal
+  under the active kid. Fixed nonces, salts, keys, timestamps and an explicit kid exist only behind
+  the **`test-vectors`** cargo feature (off by default; `raven_crypto::test_vectors`), which this
+  crate's own tests enable through a self dev-dependency. The §5.8 progress and `keychain_kids` are
+  required arguments, a `RekeyCompletion` can only come from `verify_rekey_complete`, and
+  `BlobEncryptor::finish` consumes the encryptor. `tests/api_misuse.rs` proves each of these fails
+  to compile for a client without the feature.
+- JSON from the wire goes through `json::parse_strict_json` (duplicate members refused); keyset
+  functions accept text, a `serde_json::Value` or a `Keyset` (`KeysetJson`).
 - Modules mirror the TypeScript files: `secret_key`, `password`, `kdf`, `keyset` (incl. §5.8
   progress), `envelope`, `blob` (whole-buffer + streaming `BlobEncryptor` / `BlobDecryptor`,
   `encrypt_stream` / `decrypt_stream`, §7.4 `check_blob_key`), `setup_qr`, `rekey` (the §5.7
@@ -20,6 +29,7 @@ workspace and `desktop/src-tauri` will depend on it by path (E4a, E6).
 ```bash
 cargo test                       # tests/vectors.rs: every file in ../vectors, positive and negative
                                  # tests/roundtrip.rs: real randomness, lost device end to end, streaming
+                                 # tests/api_misuse.rs: misuse doesn't compile without `test-vectors`
 cargo clippy --all-targets -- -D warnings
 npm run test:crypto              # from the repo root: TS + Rust + Swift suites, then the cross-language test
 ```

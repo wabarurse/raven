@@ -5,6 +5,7 @@
 //! one method, `2skd`. Readers ignore unknown methods and fields; writers refuse
 //! a keyset carrying an unlock method or wrap they don't implement
 //! (`unknown_unlock_method`) and carry unknown top-level fields over unchanged.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Mutex;
@@ -14,11 +15,13 @@ use zeroize::Zeroizing;
 
 use crate::bytes::{from_base64, to_base64};
 use crate::error::{fail, CryptoError, ErrorCode, Result};
+use crate::json::parse_strict_json;
 use crate::kdf::{
     derive_auk, KDF_ALG, KDF_SALT_LEN, PBKDF2_ITERATIONS, PBKDF2_MAX_ITERATIONS, PBKDF2_MIN_ITERATIONS,
 };
 use crate::primitives::{open, random_array, seal, KEY_LEN, NONCE_LEN, TAG_LEN};
 use crate::secret_key::{is_account_id, SecretKey};
+use crate::vectors::VectorInputs;
 
 pub const KEYSET_FORMAT: u64 = 1;
 pub const METHOD_2SKD: &str = "2skd";
@@ -108,8 +111,43 @@ fn b64_len<const N: usize>(v: Option<&Value>, what: &'static str) -> Result<[u8;
     b.try_into().or_else(|_| bad(what))
 }
 
+/// Keyset JSON as the writers and `unlock_keyset` accept it: wire text (`str` / `String`, parsed
+/// strictly so a duplicate member is `bad_keyset`, §1), an already-parsed `Value`, or a `Keyset`.
+pub trait KeysetJson {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>>;
+}
+
+impl KeysetJson for Value {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>> {
+        Ok(Cow::Borrowed(self))
+    }
+}
+
+impl KeysetJson for str {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>> {
+        Ok(Cow::Owned(parse_strict_json(self, ErrorCode::BadKeyset)?))
+    }
+}
+
+impl KeysetJson for String {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>> {
+        self.as_str().keyset_value()
+    }
+}
+
+impl KeysetJson for Keyset {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>> {
+        Ok(Cow::Borrowed(&self.json))
+    }
+}
+
 /// Validate keyset JSON. Checks run in the order SPEC.md §5.3 lists, which decides the error.
-pub fn parse_keyset(json: &Value) -> Result<Keyset> {
+pub fn parse_keyset(json: &(impl KeysetJson + ?Sized)) -> Result<Keyset> {
+    let v = json.keyset_value()?;
+    parse_keyset_value(&v)
+}
+
+fn parse_keyset_value(json: &Value) -> Result<Keyset> {
     let Value::Object(o) = json else { return bad("not an object") };
     // 1. format
     let Some(format) = int_of(o.get("format")) else { return bad("format") };
@@ -211,9 +249,10 @@ pub fn parse_keyset(json: &Value) -> Result<Keyset> {
 }
 
 /// Parse keyset JSON text; a syntax error is `bad_keyset`.
+/// Parse keyset JSON text strictly (§1): a syntax error or a duplicate member is `bad_keyset`.
+/// Use this for anything that came off the wire; a duplicate is invisible once text is a `Value`.
 pub fn parse_keyset_str(text: &str) -> Result<Keyset> {
-    let v: Value = serde_json::from_str(text).or_else(|_| bad("not JSON"))?;
-    parse_keyset(&v)
+    parse_keyset(&parse_strict_json(text, ErrorCode::BadKeyset)?)
 }
 
 /// AAD of a vault-key wrap: `raven keyset v1|<method>|<accountId>|<kid>`.
@@ -437,7 +476,7 @@ fn unwrap_all(ks: &Keyset, auk: &[u8; KEY_LEN], retired: Vec<u16>) -> Result<Vau
 
 /// Password + Secret Key → vault (SPEC.md §5.4). Pass the device's persisted progress (§5.8).
 pub fn unlock_keyset(
-    json: &Value,
+    json: &(impl KeysetJson + ?Sized),
     password: &str,
     sk: &SecretKey,
     progress: &KeysetProgress,
@@ -473,28 +512,6 @@ pub fn assert_writable(ks: &Keyset) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Options for the keyset writers. Every `Option` defaults to fresh randomness / now;
-/// the fixed values exist for the vectors only (SPEC.md §10).
-#[derive(Clone, Debug, Default)]
-pub struct WriteOptions {
-    /// The device's persisted §5.8 progress (unlocking writers check it).
-    pub progress: KeysetProgress,
-    /// `createKeyset` only (default `migrating`).
-    pub state: Option<KeysetState>,
-    /// `createdAt` of a new vault key (default: now, ISO 8601 with milliseconds, UTC).
-    pub created_at: Option<String>,
-    /// `createKeyset` only (default 650000).
-    pub iterations: Option<u32>,
-    /// Vectors only: the new kdf salt.
-    pub salt: Option<[u8; KDF_SALT_LEN]>,
-    /// Vectors only: the new vault key.
-    pub vault_key: Option<[u8; KEY_LEN]>,
-    /// Vectors only: the nonce wrapping the new vault key.
-    pub nonce: Option<[u8; NONCE_LEN]>,
-    /// Vectors only: the nonces re-wrapping existing vault keys, in `vaultKeys` order.
-    pub rewrap_nonces: Vec<[u8; NONCE_LEN]>,
 }
 
 /// A writer's result: the new keyset plus the vault it unlocks.
@@ -561,8 +578,29 @@ fn with_fields(ks: &Keyset, fields: &[(&str, Value)]) -> Value {
     Value::Object(o)
 }
 
-/// First-device setup: a new kdf salt and vault key `kid 1`.
-pub fn create_keyset(password: &str, sk: &SecretKey, opts: &WriteOptions) -> Result<KeysetWrite> {
+/// First-device setup: a new kdf salt and vault key `kid 1`, 650000 iterations, the given
+/// `state` (the plan's migrator uses `migrating`).
+pub fn create_keyset(password: &str, sk: &SecretKey, state: KeysetState) -> Result<KeysetWrite> {
+    create_keyset_impl(password, sk, state, &VectorInputs::default())
+}
+
+/// [`create_keyset`] with fixed randomness, timestamp and iterations (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn create_keyset_with(
+    password: &str,
+    sk: &SecretKey,
+    state: KeysetState,
+    fixed: &VectorInputs,
+) -> Result<KeysetWrite> {
+    create_keyset_impl(password, sk, state, fixed)
+}
+
+fn create_keyset_impl(
+    password: &str,
+    sk: &SecretKey,
+    state: KeysetState,
+    opts: &VectorInputs,
+) -> Result<KeysetWrite> {
     let salt = opts.salt.unwrap_or_else(random_array);
     let iterations = opts.iterations.unwrap_or(PBKDF2_ITERATIONS);
     let vk = Zeroizing::new(opts.vault_key.unwrap_or_else(random_array));
@@ -575,7 +613,7 @@ pub fn create_keyset(password: &str, sk: &SecretKey, opts: &WriteOptions) -> Res
         "unlock": kdf_params(iterations, &salt),
         "vaultKeys": [entry_json(1, &created_at, false, wrapped)],
         "activeKid": 1,
-        "state": opts.state.unwrap_or(KeysetState::Migrating).as_str(),
+        "state": state.as_str(),
         "minClient": 1,
         "revision": 0,
     });
@@ -591,8 +629,9 @@ fn rewrap_all(
     vault: &Vault,
     new_password: &str,
     new_sk: &SecretKey,
-    opts: &WriteOptions,
-    retire: bool,
+    opts: &VectorInputs,
+    retire_all: bool,
+    retired: &[u16],
 ) -> Result<(Zeroizing<[u8; KEY_LEN]>, Vec<Value>, Value)> {
     if new_sk.account_id() != ks.account_id {
         return fail(ErrorCode::InvalidArgument, "a new Secret Key keeps the account id");
@@ -604,25 +643,54 @@ fn rewrap_all(
     for (i, e) in ks.vault_keys.iter().enumerate() {
         let nonce = opts.rewrap_nonces.get(i).copied().unwrap_or_else(random_array);
         let wrapped = wrap(&auk, &ks.account_id, e.kid, vault.key(e.kid)?, &nonce)?;
-        entries.push(entry_json(e.kid, &e.created_at, retire || e.retired, wrapped));
+        // §5.5: a kid the keyset flags or the device's sticky set holds stays retired
+        entries.push(entry_json(e.kid, &e.created_at, retire_all || retired.contains(&e.kid), wrapped));
     }
     Ok((auk, entries, kdf_params(iterations, &salt)))
 }
 
 /// Re-wrap every vault key under a new password and/or Secret Key (same account id) with a
-/// fresh kdf salt (SPEC.md §5.5). No item changes.
+/// fresh kdf salt (SPEC.md §5.5). No item changes. `progress` is the device's persisted §5.8
+/// state; there is no default, so the rollback check can't be skipped by accident.
 pub fn change_secrets(
-    json: &Value,
+    json: &(impl KeysetJson + ?Sized),
     password: &str,
     sk: &SecretKey,
     new_password: &str,
     new_sk: &SecretKey,
-    opts: &WriteOptions,
+    progress: &KeysetProgress,
+) -> Result<KeysetWrite> {
+    change_secrets_impl(json, password, sk, new_password, new_sk, progress, &VectorInputs::default())
+}
+
+/// [`change_secrets`] with fixed randomness (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn change_secrets_with(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    new_password: &str,
+    new_sk: &SecretKey,
+    progress: &KeysetProgress,
+    fixed: &VectorInputs,
+) -> Result<KeysetWrite> {
+    change_secrets_impl(json, password, sk, new_password, new_sk, progress, fixed)
+}
+
+fn change_secrets_impl(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    new_password: &str,
+    new_sk: &SecretKey,
+    progress: &KeysetProgress,
+    opts: &VectorInputs,
 ) -> Result<KeysetWrite> {
     let ks = parse_keyset(json)?;
     assert_writable(&ks)?;
-    let vault = unlock_parsed(&ks, password, sk, &opts.progress)?;
-    let (_auk, entries, unlock) = rewrap_all(&ks, &vault, new_password, new_sk, opts, false)?;
+    let vault = unlock_parsed(&ks, password, sk, progress)?;
+    let retired = effective_retired_kids(&ks, progress);
+    let (_auk, entries, unlock) = rewrap_all(&ks, &vault, new_password, new_sk, opts, false, &retired)?;
     let keyset =
         parse_keyset(&with_fields(&ks, &[("unlock", unlock), ("vaultKeys", Value::Array(entries))]))?;
     Ok(KeysetWrite { keyset, vault })
@@ -646,9 +714,20 @@ fn add_vault_key(
     unlock: Value,
     vault: &Vault,
     auk: &[u8; KEY_LEN],
-    opts: &WriteOptions,
+    progress: &KeysetProgress,
+    opts: &VectorInputs,
 ) -> Result<KeysetWrite> {
     let kid = next_kid(ks)?;
+    // §5.5: an existing entry whose kid is in the sticky set but isn't flagged gets `retired: true`
+    let sticky = effective_retired_kids(ks, progress);
+    for e in entries.iter_mut() {
+        let kid_of_entry = e.get("kid").and_then(Value::as_u64).map(|k| k as u16);
+        if let (Some(k), Value::Object(m)) = (kid_of_entry, e) {
+            if sticky.contains(&k) && m.get("retired") != Some(&Value::Bool(true)) {
+                m.insert("retired".into(), Value::Bool(true));
+            }
+        }
+    }
     let vk = Zeroizing::new(opts.vault_key.unwrap_or_else(random_array));
     let created_at = opts.created_at.clone().unwrap_or_else(now_iso8601);
     let wrapped = wrap(auk, &ks.account_id, kid, &vk, &opts.nonce.unwrap_or_else(random_array))?;
@@ -660,7 +739,9 @@ fn add_vault_key(
     let mut raw: Vec<(u16, [u8; KEY_LEN])> =
         vault.kids().into_iter().map(|k| (k, *vault.key(k).expect("own kid"))).collect();
     raw.push((kid, *vk));
-    let new_vault = Vault::from_raw_keys(&ks.account_id, kid, raw.iter().copied(), keyset.retired_kids());
+    // flags ∪ the device's sticky retired kids (§5.8), like every other vault
+    let retired = effective_retired_kids(&keyset, progress);
+    let new_vault = Vault::from_raw_keys(&ks.account_id, kid, raw.iter().copied(), retired);
     for (_, k) in raw.iter_mut() {
         zeroize::Zeroize::zeroize(k);
     }
@@ -670,56 +751,127 @@ fn add_vault_key(
 /// Routine rotation (SPEC.md §5.5): add vault key `max(kid)+1` under the same AUK and make it
 /// active. This does NOT revoke a device that holds an old vault key; that is §5.7.
 pub fn rotate_vault_key(
-    json: &Value,
+    json: &(impl KeysetJson + ?Sized),
     password: &str,
     sk: &SecretKey,
-    opts: &WriteOptions,
+    progress: &KeysetProgress,
+) -> Result<KeysetWrite> {
+    rotate_vault_key_impl(json, password, sk, progress, &VectorInputs::default())
+}
+
+/// [`rotate_vault_key`] with fixed randomness (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn rotate_vault_key_with(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    progress: &KeysetProgress,
+    fixed: &VectorInputs,
+) -> Result<KeysetWrite> {
+    rotate_vault_key_impl(json, password, sk, progress, fixed)
+}
+
+fn rotate_vault_key_impl(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    progress: &KeysetProgress,
+    opts: &VectorInputs,
 ) -> Result<KeysetWrite> {
     let ks = parse_keyset(json)?;
     assert_writable(&ks)?;
     next_kid(&ks)?;
-    check_keyset_progress(&ks, &opts.progress)?;
+    check_keyset_progress(&ks, progress)?;
     if sk.account_id() != ks.account_id {
         return fail(ErrorCode::WrongAccount, "this Secret Key belongs to another account");
     }
     let auk = derive_auk(password, sk, &ks.salt, ks.iterations)?;
-    let vault = unwrap_all(&ks, &auk, effective_retired_kids(&ks, &opts.progress))?;
+    let vault = unwrap_all(&ks, &auk, effective_retired_kids(&ks, progress))?;
     let entries = ks.json["vaultKeys"].as_array().expect("validated").clone();
     let unlock = ks.json["unlock"].clone();
-    add_vault_key(&ks, entries, unlock, &vault, &auk, opts)
+    add_vault_key(&ks, entries, unlock, &vault, &auk, progress, opts)
 }
 
 /// "Lost a device", keyset step (SPEC.md §5.7): a new Secret Key (same account id) and
 /// password, a fresh kdf salt, every existing vault key re-wrapped and marked `retired`, and a
 /// new active vault key.
 pub fn rekey_keyset(
-    json: &Value,
+    json: &(impl KeysetJson + ?Sized),
     password: &str,
     sk: &SecretKey,
     new_password: &str,
     new_sk: &SecretKey,
-    opts: &WriteOptions,
+    progress: &KeysetProgress,
+) -> Result<KeysetWrite> {
+    rekey_keyset_impl(json, password, sk, new_password, new_sk, progress, &VectorInputs::default())
+}
+
+/// [`rekey_keyset`] with fixed randomness (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn rekey_keyset_with(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    new_password: &str,
+    new_sk: &SecretKey,
+    progress: &KeysetProgress,
+    fixed: &VectorInputs,
+) -> Result<KeysetWrite> {
+    rekey_keyset_impl(json, password, sk, new_password, new_sk, progress, fixed)
+}
+
+fn rekey_keyset_impl(
+    json: &(impl KeysetJson + ?Sized),
+    password: &str,
+    sk: &SecretKey,
+    new_password: &str,
+    new_sk: &SecretKey,
+    progress: &KeysetProgress,
+    opts: &VectorInputs,
 ) -> Result<KeysetWrite> {
     let ks = parse_keyset(json)?;
     assert_writable(&ks)?;
     next_kid(&ks)?;
-    let vault = unlock_parsed(&ks, password, sk, &opts.progress)?;
-    let (auk, entries, unlock) = rewrap_all(&ks, &vault, new_password, new_sk, opts, true)?;
-    add_vault_key(&ks, entries, unlock, &vault, &auk, opts)
+    let vault = unlock_parsed(&ks, password, sk, progress)?;
+    let retired = effective_retired_kids(&ks, progress);
+    let (auk, entries, unlock) = rewrap_all(&ks, &vault, new_password, new_sk, opts, true, &retired)?;
+    add_vault_key(&ks, entries, unlock, &vault, &auk, progress, opts)
 }
 
-/// The outcome of `verify_rekey_complete` (rekey.rs) that [`drop_retired_keys`] requires.
+/// The report of `verify_rekey_complete` (step 5, §5.7.4) that [`drop_retired_keys`] requires.
+/// Its fields are private and the only constructor is that verification, so a caller can't hand
+/// `drop_retired_keys` a report it made up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RekeyCompletion {
-    pub rekey_kid: u16,
-    pub complete: bool,
-    pub problems: Vec<String>,
+    rekey_kid: u16,
+    complete: bool,
+    problems: Vec<String>,
 }
 
-/// "Lost a device", final step (§5.7.4): remove every retired vault key. Only with a completion
-/// report for THIS re-key that found every item re-keyed to a fresh item key; otherwise
-/// `rekey_incomplete`.
-pub fn drop_retired_keys(json: &Value, completion: &RekeyCompletion) -> Result<Keyset> {
+impl RekeyCompletion {
+    pub(crate) fn from_verification(rekey_kid: u16, problems: Vec<String>) -> RekeyCompletion {
+        RekeyCompletion { rekey_kid, complete: problems.is_empty(), problems }
+    }
+    /// The `activeKid` of the re-key the report verified.
+    pub fn rekey_kid(&self) -> u16 {
+        self.rekey_kid
+    }
+    pub fn complete(&self) -> bool {
+        self.complete
+    }
+    pub fn problems(&self) -> &[String] {
+        &self.problems
+    }
+}
+
+/// "Lost a device", final step (§5.7.4): remove every retired vault key (flagged or in the device's
+/// sticky set). Only with a completion report for THIS re-key that found every item re-keyed to a
+/// fresh item key (`rekey_incomplete` otherwise), and only for a keyset that passes §5.8.
+pub fn drop_retired_keys(
+    json: &(impl KeysetJson + ?Sized),
+    completion: &RekeyCompletion,
+    progress: &KeysetProgress,
+) -> Result<Keyset> {
     let ks = parse_keyset(json)?;
     assert_writable(&ks)?;
     if !completion.complete || !completion.problems.is_empty() || completion.rekey_kid != ks.active_kid {
@@ -730,11 +882,13 @@ pub fn drop_retired_keys(json: &Value, completion: &RekeyCompletion) -> Result<K
         };
         return fail(ErrorCode::RekeyIncomplete, msg);
     }
+    check_keyset_progress(&ks, progress)?;
+    let retired = effective_retired_kids(&ks, progress);
     let kept: Vec<Value> = ks.json["vaultKeys"]
         .as_array()
         .expect("validated")
         .iter()
-        .filter(|e| e.get("retired") != Some(&Value::Bool(true)))
+        .filter(|e| !e.get("kid").and_then(Value::as_u64).is_some_and(|k| retired.contains(&(k as u16))))
         .cloned()
         .collect();
     parse_keyset(&with_fields(&ks, &[("vaultKeys", Value::Array(kept))]))

@@ -72,8 +72,13 @@ public enum Blobs {
 
     /// Encrypt a whole buffer under its item's key. Goes through the vault like `seal`, so a
     /// retired item key (§5.7.1) is `retired_item_key`. `salt` is for the vectors only.
-    public static func encrypt(_ vault: Vault, ik: [UInt8], ref: BlobRef, plaintext: [UInt8], salt: [UInt8]? = nil) throws -> [UInt8] {
-        let e = try RVB1Encryptor(vault, ik: ik, ref: ref, salt: salt)
+    public static func encrypt(_ vault: Vault, ik: [UInt8], ref: BlobRef, plaintext: [UInt8]) throws -> [UInt8] {
+        try encryptFixed(vault, ik: ik, ref: ref, plaintext: plaintext, salt: nil)
+    }
+
+    /// `encrypt` with a fixed salt (test vectors only, internal).
+    static func encryptFixed(_ vault: Vault, ik: [UInt8], ref: BlobRef, plaintext: [UInt8], salt: [UInt8]?) throws -> [UInt8] {
+        let e = try RVB1Encryptor(vault, ik: ik, ref: ref, fixedSalt: salt)
         var out = try e.update(plaintext)
         out += try e.finish()
         return out
@@ -104,10 +109,15 @@ public enum Blobs {
 
     /// "Lost a device", blob step (SPEC.md §7.3): decrypt under the old item key, encrypt under
     /// the new one with a fresh salt.
-    public static func rekey(_ vault: Vault, oldIk: [UInt8], newIk: [UInt8], ref: BlobRef, data: [UInt8], salt: [UInt8]? = nil) throws -> [UInt8] {
+    public static func rekey(_ vault: Vault, oldIk: [UInt8], newIk: [UInt8], ref: BlobRef, data: [UInt8]) throws -> [UInt8] {
+        try rekeyFixed(vault, oldIk: oldIk, newIk: newIk, ref: ref, data: data, salt: nil)
+    }
+
+    /// `rekey` with a fixed salt (test vectors only, internal).
+    static func rekeyFixed(_ vault: Vault, oldIk: [UInt8], newIk: [UInt8], ref: BlobRef, data: [UInt8], salt: [UInt8]?) throws -> [UInt8] {
         var plain = try decrypt(ik: oldIk, ref: ref, data: data)
         defer { Primitives.wipe(&plain) }
-        return try encrypt(vault, ik: newIk, ref: ref, plaintext: plain, salt: salt)
+        return try encryptFixed(vault, ik: newIk, ref: ref, plaintext: plain, salt: salt)
     }
 
     /// How many leading bytes `checkKey` needs: the header plus the first chunk (or all of a shorter blob).
@@ -133,15 +143,23 @@ public enum Blobs {
     }
 }
 
-/// Streaming encryption: concatenating every returned buffer gives the blob.
+/// Streaming encryption: concatenating every returned buffer gives the blob. After `finish()` the
+/// encryptor is spent: any further `update` or `finish` throws `invalid_argument` instead of
+/// sealing under the final chunk's nonce a second time.
 public final class RVB1Encryptor {
     private let key: SymmetricKey
     private var header: [UInt8]?
     private var buf = [UInt8]()
     private var counter: UInt64 = 0
+    private var finished = false
 
-    /// A retired item key (§5.7.1) is `retired_item_key`. `salt` is for the vectors only.
-    public init(_ vault: Vault, ik: [UInt8], ref: BlobRef, salt: [UInt8]? = nil) throws {
+    /// A fresh random salt. A retired item key (§5.7.1) is `retired_item_key`.
+    public convenience init(_ vault: Vault, ik: [UInt8], ref: BlobRef) throws {
+        try self.init(vault, ik: ik, ref: ref, fixedSalt: nil)
+    }
+
+    /// A fixed salt (test vectors only, internal).
+    init(_ vault: Vault, ik: [UInt8], ref: BlobRef, fixedSalt salt: [UInt8]?) throws {
         let info = try Blobs.info(ref)
         try Blobs.checkIk(ik)
         if vault.isRetiredItemKey(Envelopes.fingerprint(ik)) {
@@ -154,6 +172,7 @@ public final class RVB1Encryptor {
 
     /// Emits the header and every full chunk known not to be the last.
     public func update(_ data: [UInt8]) throws -> [UInt8] {
+        guard !finished else { throw fail(.invalidArgument, "the encryptor is finished; start a new one") }
         var out = header ?? []
         header = nil
         buf += data
@@ -172,6 +191,8 @@ public final class RVB1Encryptor {
 
     /// Seals the final chunk (marked last).
     public func finish() throws -> [UInt8] {
+        guard !finished else { throw fail(.invalidArgument, "the encryptor is finished; start a new one") }
+        finished = true
         var out = header ?? []
         header = nil
         out += try Primitives.gcmEncrypt(key, nonce: Blobs.nonce(counter, last: true), plaintext: buf, aad: [])
@@ -230,9 +251,10 @@ public final class RVB1Decryptor {
         return out
     }
 
-    /// Verifies and returns the final chunk; fails if the input ended without one.
+    /// Verifies and returns the final chunk; fails if the input ended without one. Once.
     public func finish() throws -> [UInt8] {
         if let e = failed { throw e }
+        failed = fail(.invalidArgument, "the decryptor is finished")
         guard let k = key else { throw fail(.malformed, buf.count >= 4 ? "RVB1 blob too short" : "not an RVB1 blob") }
         if counter == 0 && buf.count < TAG_LEN { throw fail(.malformed, "RVB1 blob too short") }
         if buf.count < TAG_LEN { throw fail(.malformed, "final chunk shorter than a tag") }

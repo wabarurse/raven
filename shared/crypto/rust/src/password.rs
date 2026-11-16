@@ -1,4 +1,6 @@
 //! Password preparation (SPEC.md §2.1): trim White_Space (§1), then NFKD, then UTF-8.
+use icu_properties::props::GeneralCategory;
+use icu_properties::CodePointMapData;
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
@@ -21,8 +23,18 @@ pub fn trim_white_space(s: &str) -> &str {
     s.trim_matches(is_white_space)
 }
 
-/// Trim, NFKD, UTF-8. Empty → `bad_password`.
+/// §2.1 step 0: a code point whose General_Category is `Cn` (unassigned, noncharacters included).
+/// (`Cs`, a lone surrogate, can't occur in a Rust `str`.) ICU4X data, Unicode 16+.
+pub fn has_unassigned(s: &str) -> bool {
+    let gc = CodePointMapData::<GeneralCategory>::new();
+    s.chars().any(|c| gc.get(c) == GeneralCategory::Unassigned)
+}
+
+/// Refuse unassigned code points, trim, NFKD, UTF-8. Either failure is `bad_password`.
 pub fn prepare_password(password: &str) -> Result<Zeroizing<Vec<u8>>> {
+    if has_unassigned(password) {
+        return fail(ErrorCode::BadPassword, "unassigned code point");
+    }
     let prepared: Zeroizing<String> = Zeroizing::new(trim_white_space(password).nfkd().collect());
     if prepared.is_empty() {
         return fail(ErrorCode::BadPassword, "empty password");

@@ -8,9 +8,14 @@ ravenh (E5) and the raven iOS native plugin (E4b); not added to either Xcode pro
 - Primitives: **CryptoKit** (AES-256-GCM, HKDF-SHA256, SHA-256), **CommonCrypto**
   `CCKeyDerivationPBKDF` (PBKDF2-HMAC-SHA256), `SecRandomCopyBytes`, libc `timingsafe_bcmp`
   (constant-time compare), Foundation NFKD. No third-party dependencies, nothing home-made.
-- JSON goes through `JSONDecoder`, never `JSONSerialization`: on Apple platforms JSONSerialization
-  drops a leading U+FEFF inside string values, which breaks a password vector and would alter file
-  names and carried-over keyset fields.
+- JSON goes through `StrictJSON` (RFC 8259, duplicate members refused, every code point kept), never
+  `JSONSerialization` (drops a leading U+FEFF inside strings) or `JSONDecoder` (keeps the first of two
+  duplicate members where JS and Rust keep the last).
+- Misuse-resistant API (SPEC.md §5.9): fixed nonces, salts, keys and an explicit kid exist only in
+  internal `…Fixed` functions that the tests reach through `@testable import`; the §5.8 progress and
+  `keychainKids` are required; `RekeyCompletion`'s initializer is internal (only
+  `Rekey.verifyComplete` makes one); a finished `RVB1Encryptor` throws instead of sealing again.
+  `testProductionAPIRefusesMisuseAtCompileTime` type-checks each misuse against the public module.
 - Secret types redact `description`, `debugDescription` and mirrors. Key wiping is best effort
   (Swift arrays may be copied); CryptoKit's `SymmetricKey` zeroes its own storage.
 - Namespaces mirror the TypeScript files: `SecretKeys`, `Password`, `KDF`, `Keysets` (incl. §5.8

@@ -16,9 +16,22 @@ publish = false
 ring = "0.17.14"
 subtle = "2.6"
 zeroize = "1.8"
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 unicode-normalization = "0.1.26"
+# General_Category for §2.1 step 0 (Cn refused); ICU4X data, the same tables family as node/ICU.
+icu_properties = "2.1"
+
+[features]
+# Fixed nonces, salts, keys, timestamps and an explicit kid, for the test vectors only
+# (raven_crypto::test_vectors, BlobEncryptor::with_salt, RekeyCompletion::forged_for_vectors).
+# Apps never enable it.
+test-vectors = []
+
+[dev-dependencies]
+# The crate's own tests run the vectors, so they turn the feature on.
+raven-crypto = { path = ".", features = ["test-vectors"] }
 
 [lints.rust]
 unsafe_code = "forbid"

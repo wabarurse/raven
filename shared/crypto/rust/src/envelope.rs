@@ -13,6 +13,7 @@ use crate::bytes::{from_base64url, from_utf8, json_quote, to_base64url};
 use crate::error::{fail, ErrorCode, Result};
 use crate::keyset::{Vault, MAX_KID};
 use crate::primitives::{ct_eq, open, random_array, seal, sha256, KEY_LEN, NONCE_LEN, TAG_LEN};
+use crate::vectors::{FieldNonces, SealOptions};
 
 pub const ENVELOPE_PREFIX: &str = "rv1:";
 pub const ENVELOPE_VERSION: u8 = 0x01;
@@ -21,9 +22,17 @@ const HEADER_LEN: usize = 1 + 2 + WRAPPED_IK_LEN + NONCE_LEN; // 75
 /// 91 bytes → 122 base64url characters.
 pub const MIN_ENVELOPE_BYTES: usize = HEADER_LEN + TAG_LEN;
 
-/// An item key (32 bytes). Wiped on drop; `Debug` never prints it.
-#[derive(Clone, PartialEq, Eq)]
+/// An item key (32 bytes). Wiped on drop; `Debug` never prints it; `==` is constant-time.
+#[derive(Clone)]
 pub struct ItemKey(Zeroizing<[u8; KEY_LEN]>);
+
+impl PartialEq for ItemKey {
+    fn eq(&self, other: &ItemKey) -> bool {
+        ct_eq(&self.0[..], &other.0[..])
+    }
+}
+
+impl Eq for ItemKey {}
 
 impl ItemKey {
     pub fn from_bytes(b: [u8; KEY_LEN]) -> ItemKey {
@@ -213,20 +222,36 @@ pub fn envelope_kid(envelope: &str) -> Result<u16> {
     Ok(parse(envelope)?.kid)
 }
 
-/// Options for [`seal_field`]. `kid` defaults to the vault's active kid; the nonces are for
-/// the vectors only.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SealOptions {
-    pub kid: Option<i64>,
-    pub ik_nonce: Option<[u8; NONCE_LEN]>,
-    pub nonce: Option<[u8; NONCE_LEN]>,
+/// Encrypt one field of one item under its item key, always under the vault's active kid with
+/// fresh nonces. Refusals, in order (§6.1): `unknown_kid`, `retired_kid`, and an item key opened
+/// from a retired kid or replaced by a re-key (`retired_item_key`; such an item is only writable
+/// through [`rekey_item`]).
+pub fn seal_field(
+    vault: &Vault,
+    t: ItemType,
+    id: &str,
+    field: Field,
+    plaintext: &str,
+    ik: &[u8],
+) -> Result<String> {
+    seal_field_impl(vault, t, id, field, plaintext, ik, &SealOptions::default())
 }
 
-/// Encrypt one field of one item under its item key. Writers seal under the active kid.
-/// Refusals, in order (§6.1): a kid the vault doesn't have (`unknown_kid`), a retired kid
-/// (`retired_kid`), an item key opened from a retired kid or replaced by a re-key
-/// (`retired_item_key`; such an item is only writable through [`rekey_item`]).
-pub fn seal_field(
+/// [`seal_field`] with fixed nonces and an explicit kid (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn seal_field_with(
+    vault: &Vault,
+    t: ItemType,
+    id: &str,
+    field: Field,
+    plaintext: &str,
+    ik: &[u8],
+    opts: &SealOptions,
+) -> Result<String> {
+    seal_field_impl(vault, t, id, field, plaintext, ik, opts)
+}
+
+pub(crate) fn seal_field_impl(
     vault: &Vault,
     t: ItemType,
     id: &str,
@@ -400,20 +425,29 @@ impl std::fmt::Debug for RekeyedItem {
     }
 }
 
-/// Fixed nonces for one field of [`rekey_item`] (vectors only).
-#[derive(Clone, Copy, Debug)]
-pub struct FieldNonces {
-    pub field: Field,
-    pub ik_nonce: [u8; NONCE_LEN],
-    pub nonce: [u8; NONCE_LEN],
-}
-
 /// "Lost a device", item step (SPEC.md §5.7): open every field (any kid, retired included),
 /// require that they all carry the SAME item key (`item_key_mismatch` otherwise), then seal them
 /// all again under the active kid with a NEW item key. The old key is remembered as retired, so
 /// nothing can seal with it afterwards. Blobs follow only once these fields are durable on the
-/// server (rekey.rs).
-pub fn rekey_item(
+/// server (rekey.rs). The new key is drawn from the CSPRNG.
+pub fn rekey_item(vault: &Vault, t: ItemType, id: &str, envelopes: &[(Field, &str)]) -> Result<RekeyedItem> {
+    rekey_item_impl(vault, t, id, envelopes, None, &[])
+}
+
+/// [`rekey_item`] with a fixed new item key and nonces (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn rekey_item_with(
+    vault: &Vault,
+    t: ItemType,
+    id: &str,
+    envelopes: &[(Field, &str)],
+    new_ik: Option<[u8; KEY_LEN]>,
+    nonces: &[FieldNonces],
+) -> Result<RekeyedItem> {
+    rekey_item_impl(vault, t, id, envelopes, new_ik, nonces)
+}
+
+pub(crate) fn rekey_item_impl(
     vault: &Vault,
     t: ItemType,
     id: &str,
@@ -450,7 +484,7 @@ pub fn rekey_item(
     for (field, plaintext) in &opened {
         out.push((
             *field,
-            seal_field(vault, t, id, *field, plaintext, &new_ik[..], &nonce_opts(nonces, *field))?,
+            seal_field_impl(vault, t, id, *field, plaintext, &new_ik[..], &nonce_opts(nonces, *field))?,
         ));
     }
     Ok(RekeyedItem { old_ik, new_ik, envelopes: out })
@@ -481,8 +515,8 @@ pub fn encode_file_meta(m: &FileMeta) -> String {
 
 /// Any member order; extra members ignored; `malformed` unless name, mime and ext are strings.
 pub fn decode_file_meta(s: &str) -> Result<FileMeta> {
-    let v: Value =
-        serde_json::from_str(s).or_else(|_| fail(ErrorCode::Malformed, "file meta is not JSON"))?;
+    // §1: strict, so two "name" members are `malformed` rather than "the last one wins"
+    let v: Value = crate::json::parse_strict_json(s, ErrorCode::Malformed)?;
     let get = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     match (get("name"), get("mime"), get("ext")) {
         (Some(name), Some(mime), Some(ext)) => Ok(FileMeta { name, mime, ext }),

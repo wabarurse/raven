@@ -85,12 +85,12 @@ public struct ReadField: Equatable {
     public let encrypted: Bool
 }
 
-/// Fixed nonces for one field (vectors only).
-public struct FieldNonces: Sendable {
-    public let field: Field
-    public let ikNonce: [UInt8]
-    public let nonce: [UInt8]
-    public init(field: Field, ikNonce: [UInt8], nonce: [UInt8]) {
+/// Fixed nonces for one field (test vectors only; internal).
+struct FieldNonces: Sendable {
+    let field: Field
+    let ikNonce: [UInt8]
+    let nonce: [UInt8]
+    init(field: Field, ikNonce: [UInt8], nonce: [UInt8]) {
         self.field = field
         self.ikNonce = ikNonce
         self.nonce = nonce
@@ -187,11 +187,16 @@ public enum Envelopes {
     /// The kid an envelope was sealed under, without decrypting.
     public static func kid(_ envelope: String) throws -> UInt16 { try parse(envelope).kid }
 
-    /// Encrypt one field of one item under its item key, under the active kid unless `kid` says
-    /// otherwise. Refusals, in order (§6.1): `unknown_kid`, `retired_kid`, `retired_item_key`.
-    /// `ikNonce` / `nonce` are for the vectors only.
-    public static func seal(_ vault: Vault, _ t: ItemType, id: String, field: Field, plaintext: String, ik: [UInt8],
-                            kid kidOpt: Int? = nil, ikNonce: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> String {
+    /// Encrypt one field of one item under its item key, always under the vault's active kid with
+    /// fresh nonces. Refusals, in order (§6.1): `unknown_kid`, `retired_kid`, `retired_item_key`.
+    public static func seal(_ vault: Vault, _ t: ItemType, id: String, field: Field, plaintext: String, ik: [UInt8]) throws -> String {
+        try sealFixed(vault, t, id: id, field: field, plaintext: plaintext, ik: ik, kid: nil, ikNonce: nil, nonce: nil)
+    }
+
+    /// `seal` with an explicit kid and fixed nonces. Internal: the test vectors reach it through
+    /// `@testable import`; apps can't fix a nonce or pick a non-active kid.
+    static func sealFixed(_ vault: Vault, _ t: ItemType, id: String, field: Field, plaintext: String, ik: [UInt8],
+                          kid kidOpt: Int?, ikNonce: [UInt8]?, nonce: [UInt8]?) throws -> String {
         let cid = try checkItem(t, id, field)
         guard ik.count == KEY_LEN else { throw fail(.invalidArgument, "item key must be 32 bytes") }
         let k = kidOpt ?? Int(vault.activeKid)
@@ -246,8 +251,13 @@ public enum Envelopes {
     /// "Lost a device", item step (SPEC.md §5.7): open every field, require one item key
     /// (`item_key_mismatch`), seal them all under the active kid with a NEW item key, and
     /// remember the old key as retired.
-    public static func rekeyItem(_ vault: Vault, _ t: ItemType, id: String, envelopes: [(Field, String)],
-                                 newIk: [UInt8]? = nil, nonces: [FieldNonces] = []) throws -> RekeyedItem {
+    public static func rekeyItem(_ vault: Vault, _ t: ItemType, id: String, envelopes: [(Field, String)]) throws -> RekeyedItem {
+        try rekeyItemFixed(vault, t, id: id, envelopes: envelopes, newIk: nil, nonces: [])
+    }
+
+    /// `rekeyItem` with a fixed new item key and nonces (test vectors only, internal).
+    static func rekeyItemFixed(_ vault: Vault, _ t: ItemType, id: String, envelopes: [(Field, String)],
+                               newIk: [UInt8]?, nonces: [FieldNonces]) throws -> RekeyedItem {
         guard !envelopes.isEmpty else { throw fail(.invalidArgument, "no fields to re-key") }
         var oldIk: ItemKey?
         var opened = [(Field, String)]()
@@ -263,7 +273,7 @@ public enum Envelopes {
         var out = [(Field, String)]()
         for (field, plaintext) in opened {
             let n = nonces.first { $0.field == field }
-            out.append((field, try seal(vault, t, id: id, field: field, plaintext: plaintext, ik: new.bytes, ikNonce: n?.ikNonce, nonce: n?.nonce)))
+            out.append((field, try sealFixed(vault, t, id: id, field: field, plaintext: plaintext, ik: new.bytes, kid: nil, ikNonce: n?.ikNonce, nonce: n?.nonce)))
         }
         return RekeyedItem(oldIk: oldIk!, newIk: new, envelopes: out)
     }

@@ -16,14 +16,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-use crate::blob::{check_blob_key, decrypt_blob, encrypt_blob, BlobKind, BlobRef};
+use crate::blob::{check_blob_key, decrypt_blob, encrypt_blob_impl, BlobKind, BlobRef};
 use crate::envelope::{
-    canonical_id, item_key_fingerprint, nonce_opts, open_field, rekey_item, seal_field, Field, FieldNonces,
+    canonical_id, item_key_fingerprint, nonce_opts, open_field, rekey_item_impl, seal_field_impl, Field,
     ItemKey, ItemType,
 };
 use crate::error::{fail, CryptoError, ErrorCode, Result};
 use crate::keyset::{Keyset, RekeyCompletion, Vault};
 use crate::primitives::{ct_eq, KEY_LEN};
+use crate::vectors::FieldNonces;
 
 /// An item's fields as (field, envelope), in order.
 pub type Envelopes = Vec<(Field, String)>;
@@ -134,11 +135,20 @@ fn owned(e: &[(Field, &str)]) -> Envelopes {
 /// Start the item phase right after `rekey_keyset`. `snapshot` is every item on the server at
 /// this moment (a full pull) with its blobs. Items created later are born with fresh keys.
 pub fn begin_rekey(keyset: &Keyset, snapshot: &[(ItemType, &str, Vec<BlobRef>)]) -> Result<RekeyLedger> {
-    begin_rekey_with(keyset.active_kid, &keyset.retired_kids(), snapshot)
+    begin_rekey_impl(keyset.active_kid, &keyset.retired_kids(), snapshot)
 }
 
-/// [`begin_rekey`] from the re-key's active kid and retired kids.
+/// [`begin_rekey`] from a bare active kid and retired kids (test vectors only).
+#[cfg(feature = "test-vectors")]
 pub fn begin_rekey_with(
+    rekey_kid: u16,
+    retired_kids: &[u16],
+    snapshot: &[(ItemType, &str, Vec<BlobRef>)],
+) -> Result<RekeyLedger> {
+    begin_rekey_impl(rekey_kid, retired_kids, snapshot)
+}
+
+fn begin_rekey_impl(
     rekey_kid: u16,
     retired_kids: &[u16],
     snapshot: &[(ItemType, &str, Vec<BlobRef>)],
@@ -226,6 +236,30 @@ pub fn prepare_item(
     t: ItemType,
     id: &str,
     server: &[(Field, &str)],
+) -> Result<ItemJob> {
+    prepare_item_impl(vault, ledger, t, id, server, None, &[])
+}
+
+/// [`prepare_item`] with a fixed new item key and nonces (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn prepare_item_with(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    server: &[(Field, &str)],
+    new_ik: Option<[u8; KEY_LEN]>,
+    nonces: &[FieldNonces],
+) -> Result<ItemJob> {
+    prepare_item_impl(vault, ledger, t, id, server, new_ik, nonces)
+}
+
+fn prepare_item_impl(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    server: &[(Field, &str)],
     new_ik: Option<[u8; KEY_LEN]>,
     nonces: &[FieldNonces],
 ) -> Result<ItemJob> {
@@ -236,7 +270,7 @@ pub fn prepare_item(
             format!("{}:{} is already {}", t.as_str(), j.id, j.state.as_str()),
         );
     }
-    let r = rekey_item(vault, t, id, server, new_ik, nonces)?;
+    let r = rekey_item_impl(vault, t, id, server, new_ik, nonces)?;
     let old_fp = item_key_fingerprint(&r.old_ik[..]);
     j.state = ItemState::Sealed;
     j.key_sources.push(owned(server));
@@ -289,6 +323,29 @@ pub fn on_fields_conflict(
     t: ItemType,
     id: &str,
     server: &[(Field, &str)],
+) -> Result<ItemJob> {
+    on_fields_conflict_impl(vault, ledger, t, id, server, &[])
+}
+
+/// [`on_fields_conflict`] with fixed nonces (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn on_fields_conflict_with(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    server: &[(Field, &str)],
+    nonces: &[FieldNonces],
+) -> Result<ItemJob> {
+    on_fields_conflict_impl(vault, ledger, t, id, server, nonces)
+}
+
+fn on_fields_conflict_impl(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    server: &[(Field, &str)],
     nonces: &[FieldNonces],
 ) -> Result<ItemJob> {
     let j = job(ledger, t, id)?;
@@ -305,7 +362,8 @@ pub fn on_fields_conflict(
     let mut merged = j.new_envelopes.clone().unwrap_or_default();
     for &(field, env) in server {
         let plaintext = zeroize::Zeroizing::new(open_field(vault, t, id, field, env)?.plaintext);
-        let sealed = seal_field(vault, t, id, field, &plaintext, &new_ik[..], &nonce_opts(nonces, field))?;
+        let sealed =
+            seal_field_impl(vault, t, id, field, &plaintext, &new_ik[..], &nonce_opts(nonces, field))?;
         match merged.iter_mut().find(|(f, _)| *f == field) {
             Some(slot) => slot.1 = sealed,
             None => merged.push((field, sealed)),
@@ -337,6 +395,31 @@ pub fn blob_step(
     id: &str,
     r: &BlobRef,
     server_bytes: &[u8],
+) -> Result<Option<Vec<u8>>> {
+    blob_step_impl(vault, ledger, t, id, r, server_bytes, None)
+}
+
+/// [`blob_step`] with a fixed salt (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn blob_step_with_salt(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    r: &BlobRef,
+    server_bytes: &[u8],
+    salt: [u8; 32],
+) -> Result<Option<Vec<u8>>> {
+    blob_step_impl(vault, ledger, t, id, r, server_bytes, Some(salt))
+}
+
+fn blob_step_impl(
+    vault: &Vault,
+    ledger: &mut RekeyLedger,
+    t: ItemType,
+    id: &str,
+    r: &BlobRef,
+    server_bytes: &[u8],
     salt: Option<[u8; 32]>,
 ) -> Result<Option<Vec<u8>>> {
     let j = job(ledger, t, id)?;
@@ -361,7 +444,7 @@ pub fn blob_step(
         let old_ik = first_ik(vault, t, id, src)?;
         let Ok(plain) = decrypt_blob(&old_ik[..], r, server_bytes) else { continue };
         let plain = zeroize::Zeroizing::new(plain);
-        let out = encrypt_blob(vault, &new_ik[..], r, &plain, salt)?;
+        let out = encrypt_blob_impl(vault, &new_ik[..], r, &plain, salt)?;
         blob_job(j, r)?.state = BlobState::Uploaded;
         return Ok(Some(out));
     }
@@ -500,7 +583,7 @@ pub fn verify_rekey_complete(
             problems.push(format!("{k}: missing from the pull"));
         }
     }
-    RekeyCompletion { rekey_kid: ledger.rekey_kid, complete: problems.is_empty(), problems }
+    RekeyCompletion::from_verification(ledger.rekey_kid, problems)
 }
 
 // --- JSON (the TypeScript ledger's shape) ------------------------------------------------
@@ -572,10 +655,30 @@ impl RekeyLedger {
         json!({ "format": 1, "rekeyKid": self.rekey_kid, "retiredKids": self.retired_kids, "items": items })
     }
 
-    /// Reads a persisted ledger (any port's). A format other than 1 is `unsupported_version`.
+    /// Reads a persisted ledger as JSON text (any port's), strictly (§1, §5.7.3): a duplicate
+    /// member or a bad shape is `malformed`; an integer `format` other than 1 is
+    /// `unsupported_version`.
+    pub fn parse(text: &str) -> Result<RekeyLedger> {
+        RekeyLedger::from_json(&crate::json::parse_strict_json(text, ErrorCode::Malformed)?)
+    }
+
+    /// [`RekeyLedger::parse`] for an already-parsed value (a duplicate member is no longer visible).
     pub fn from_json(v: &Value) -> Result<RekeyLedger> {
-        if v.get("format").and_then(Value::as_u64) != Some(1) {
-            return fail(ErrorCode::UnsupportedVersion, "ledger format");
+        // every inner failure (an unknown type, field or kind included) is `malformed` here
+        RekeyLedger::from_json_inner(v).map_err(|e| match e.code() {
+            ErrorCode::UnsupportedVersion | ErrorCode::Malformed => e,
+            _ => CryptoError::new(ErrorCode::Malformed, format!("ledger: {}", e.message())),
+        })
+    }
+
+    fn from_json_inner(v: &Value) -> Result<RekeyLedger> {
+        let Some(o) = v.as_object() else { return bad_ledger("not an object") };
+        match o.get("format") {
+            Some(f) if f.as_u64() == Some(1) => {}
+            Some(f) if f.is_i64() || f.is_u64() => {
+                return fail(ErrorCode::UnsupportedVersion, "ledger format")
+            }
+            _ => return bad_ledger("format"),
         }
         let kid = |x: &Value| x.as_u64().filter(|k| (1..=65535).contains(k)).map(|k| k as u16);
         let Some(rekey_kid) = v.get("rekeyKid").and_then(kid) else { return bad_ledger("rekeyKid") };
@@ -590,6 +693,9 @@ impl RekeyLedger {
         let mut items = BTreeMap::new();
         for (k, j) in items_v {
             let item_type = ItemType::parse(str_of(j, "type")?)?;
+            if *k != format!("{}:{}", str_of(j, "type")?, str_of(j, "id")?) {
+                return bad_ledger("item key is not type:id");
+            }
             let key_sources = match j.get("keySources").and_then(Value::as_array) {
                 Some(a) => a.iter().map(envelopes_from).collect::<Result<Vec<_>>>()?,
                 None => return bad_ledger("keySources"),
@@ -602,7 +708,11 @@ impl RekeyLedger {
                     .collect::<Result<Vec<_>>>()?,
                 None => return bad_ledger("oldIkFps"),
             };
-            let new_ik_fp = j.get("newIkFp").and_then(Value::as_str).map(str::to_owned);
+            let new_ik_fp = match j.get("newIkFp") {
+                None => None,
+                Some(Value::String(s)) => Some(s.clone()),
+                Some(_) => return bad_ledger("newIkFp"),
+            };
             let blobs = match j.get("blobs").and_then(Value::as_array) {
                 Some(a) => a
                     .iter()

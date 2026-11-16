@@ -51,7 +51,9 @@ public final class Vault: CustomStringConvertible, CustomReflectable, @unchecked
     private let lock = NSLock()
 
     /// Rebuild a vault from raw vault keys (e.g. read back from the Keychain, plan D4).
-    public init(accountId: String, activeKid: UInt16, rawKeys: [UInt16: [UInt8]], retired: [UInt16] = []) throws {
+    /// `retired` is `Keysets.effectiveRetiredKids(keyset, progress)`: required, so a vault rebuilt
+    /// from the Keychain can't forget a sticky retired kid (§5.8).
+    public init(accountId: String, activeKid: UInt16, rawKeys: [UInt16: [UInt8]], retired: [UInt16]) throws {
         for (kid, k) in rawKeys {
             guard kid != 0, k.count == KEY_LEN else { throw fail(.invalidArgument, "kid or key length") }
         }
@@ -108,36 +110,53 @@ public struct KeysetProgress: Equatable, Sendable {
     public static let none = KeysetProgress(highestActiveKid: 0, sawEncrypted: false)
 }
 
-/// The outcome of `Rekey.verifyComplete` that `Keysets.dropRetiredKeys` requires.
+/// The report of `Rekey.verifyComplete` (step 5, §5.7.4) that `Keysets.dropRetiredKeys` requires.
+/// Its initializer is internal: only that verification makes one, so an app can't hand
+/// `dropRetiredKeys` a report it made up.
 public struct RekeyCompletion: Equatable, Sendable {
     public let rekeyKid: UInt16
     public let complete: Bool
     public let problems: [String]
-    public init(rekeyKid: UInt16, complete: Bool, problems: [String]) {
+    init(rekeyKid: UInt16, complete: Bool, problems: [String]) {
         self.rekeyKid = rekeyKid
         self.complete = complete
         self.problems = problems
     }
 }
 
-/// Options for the keyset writers. Every optional defaults to fresh randomness / now; the fixed
-/// values exist for the vectors only (SPEC.md §10).
-public struct WriteOptions {
-    public var progress: KeysetProgress = .none
-    public var state: KeysetState? = nil
-    public var createdAt: String? = nil
-    public var iterations: Int? = nil
-    public var salt: [UInt8]? = nil
-    public var vaultKey: [UInt8]? = nil
-    public var nonce: [UInt8]? = nil
-    public var rewrapNonces: [[UInt8]] = []
-    public init() {}
+/// Fixed inputs for the keyset writers (SPEC.md §10). Internal: the test vectors reach it through
+/// `@testable import`; the public writers always draw fresh randomness.
+struct VectorInputs {
+    var createdAt: String? = nil
+    var iterations: Int? = nil
+    var salt: [UInt8]? = nil
+    var vaultKey: [UInt8]? = nil
+    var nonce: [UInt8]? = nil
+    var rewrapNonces: [[UInt8]] = []
 }
 
 /// A writer's result: the new keyset plus the vault it unlocks.
 public struct KeysetWrite {
     public let keyset: Keyset
     public let vault: Vault
+}
+
+/// Keyset JSON as the keyset functions accept it: wire text (`String`, parsed strictly so a
+/// duplicate member is `bad_keyset`, §1), a `JSONValue`, or a parsed `Keyset`.
+public protocol KeysetJSON {
+    func keysetValue() throws -> JSONValue
+}
+
+extension JSONValue: KeysetJSON {
+    public func keysetValue() throws -> JSONValue { self }
+}
+
+extension String: KeysetJSON {
+    public func keysetValue() throws -> JSONValue { try JSONValue.parse(self, code: .badKeyset) }
+}
+
+extension Keyset: KeysetJSON {
+    public func keysetValue() throws -> JSONValue { json }
 }
 
 public enum Keysets {
@@ -156,7 +175,13 @@ public enum Keysets {
     }
 
     /// Validate keyset JSON. Checks run in the order SPEC.md §5.3 lists, which decides the error.
-    public static func parse(_ json: JSONValue) throws -> Keyset {
+    /// Validate keyset JSON given as wire text (parsed strictly: a duplicate member is
+    /// `bad_keyset`, §1), a `JSONValue` or an already-parsed `Keyset`.
+    public static func parse(_ input: some KeysetJSON) throws -> Keyset {
+        try parseValue(try input.keysetValue())
+    }
+
+    static func parseValue(_ json: JSONValue) throws -> Keyset {
         guard case .object = json else { throw bad("not an object") }
         // 1. format
         guard let format = json["format"]?.intValue else { throw bad("format") }
@@ -205,9 +230,7 @@ public enum Keysets {
     }
 
     /// Parse keyset JSON text; a syntax error is `bad_keyset`.
-    public static func parse(_ text: String) throws -> Keyset {
-        try parse(JSONValue.parse(text, code: .badKeyset))
-    }
+
 
     /// AAD of a vault-key wrap: `raven keyset v1|<method>|<accountId>|<kid>`.
     static func aad(_ method: String, _ accountId: String, _ kid: UInt16) -> [UInt8] {
@@ -239,7 +262,7 @@ public enum Keysets {
     /// must also pass `checkProgress` (`keyset_rollback`). Retired kids are sticky: the keyset's
     /// flags plus held kids (vault ∪ `keychainKids`) it no longer lists join `retiredKids`. A key
     /// only in the Keychain never verifies a keyset.
-    public static func advanceProgress(_ seen: KeysetProgress, _ ks: Keyset, _ vault: Vault, keychainKids: [UInt16] = []) throws -> KeysetProgress {
+    public static func advanceProgress(_ seen: KeysetProgress, _ ks: Keyset, _ vault: Vault, keychainKids: [UInt16]) throws -> KeysetProgress {
         guard verified(ks, vault) else { return seen }
         try checkProgress(ks, seen)
         let listed = Set(ks.vaultKeys.map(\.kid))
@@ -252,7 +275,7 @@ public enum Keysets {
     /// §5.8: vault keys to delete from the Keychain after accepting `ks` (pass the progress AFTER
     /// `advanceProgress`): every held kid (vault ∪ `keychainKids`) that is retired (flag or sticky)
     /// or no longer listed. Nothing for a keyset `vault` can't verify.
-    public static func kidsToForget(_ ks: Keyset, _ seen: KeysetProgress, _ vault: Vault, keychainKids: [UInt16] = []) -> [UInt16] {
+    public static func kidsToForget(_ ks: Keyset, _ seen: KeysetProgress, _ vault: Vault, keychainKids: [UInt16]) -> [UInt16] {
         guard verified(ks, vault) else { return [] }
         let listed = Set(ks.vaultKeys.map(\.kid))
         let retired = Set(effectiveRetiredKids(ks, seen))
@@ -277,7 +300,9 @@ public enum Keysets {
     }
 
     /// Password + Secret Key → vault (SPEC.md §5.4). Pass the device's persisted progress (§5.8).
-    public static func unlock(_ json: JSONValue, password: String, secretKey: SecretKey, progress: KeysetProgress = .none) throws -> Vault {
+    /// `progress` is the device's persisted §5.8 state (`.none` only on a device that has never
+    /// accepted a keyset); there is no default, so the rollback check can't be skipped by accident.
+    public static func unlock(_ json: some KeysetJSON, password: String, secretKey: SecretKey, progress: KeysetProgress) throws -> Vault {
         try unlockParsed(parse(json), password, secretKey, progress)
     }
 
@@ -343,8 +368,12 @@ public enum Keysets {
         return Primitives.randomBytes(n)
     }
 
-    /// First-device setup: a new kdf salt and vault key `kid 1`.
-    public static func create(password: String, secretKey sk: SecretKey, options o: WriteOptions = WriteOptions()) throws -> KeysetWrite {
+    /// First-device setup: a new kdf salt and vault key `kid 1`, 650000 iterations, the given state.
+    public static func create(password: String, secretKey sk: SecretKey, state: KeysetState) throws -> KeysetWrite {
+        try createFixed(password: password, secretKey: sk, state: state, fixed: VectorInputs())
+    }
+
+    static func createFixed(password: String, secretKey sk: SecretKey, state: KeysetState, fixed o: VectorInputs) throws -> KeysetWrite {
         let salt = try randomOr(o.salt, KDF_SALT_LEN)
         let iterations = o.iterations ?? PBKDF2_ITERATIONS
         let vk = try randomOr(o.vaultKey, KEY_LEN)
@@ -357,14 +386,15 @@ public enum Keysets {
             ("unlock", kdfParams(iterations, salt)),
             ("vaultKeys", .array([entryJSON(1, o.createdAt ?? nowISO8601(), false, wrapped)])),
             ("activeKid", .int(1)),
-            ("state", .string((o.state ?? .migrating).rawValue)),
+            ("state", .string(state.rawValue)),
             ("minClient", .int(1)),
             ("revision", .int(0)),
         ])
-        return KeysetWrite(keyset: try parse(json), vault: try Vault(accountId: sk.accountId, activeKid: 1, rawKeys: [1: vk]))
+        return KeysetWrite(keyset: try parse(json), vault: try Vault(accountId: sk.accountId, activeKid: 1, rawKeys: [1: vk], retired: []))
     }
 
-    static func rewrapAll(_ ks: Keyset, _ vault: Vault, _ newPassword: String, _ newSk: SecretKey, _ o: WriteOptions, retire: Bool)
+    static func rewrapAll(_ ks: Keyset, _ vault: Vault, _ newPassword: String, _ newSk: SecretKey, _ o: VectorInputs,
+                          retireAll: Bool, retired: [UInt16])
         throws -> (auk: [UInt8], entries: [JSONValue], unlock: JSONValue) {
         guard newSk.accountId == ks.accountId else { throw fail(.invalidArgument, "a new Secret Key keeps the account id") }
         let salt = try randomOr(o.salt, KDF_SALT_LEN)
@@ -373,29 +403,42 @@ public enum Keysets {
         var entries = [JSONValue]()
         for (i, e) in ks.vaultKeys.enumerated() {
             let nonce = try randomOr(i < o.rewrapNonces.count ? o.rewrapNonces[i] : nil, NONCE_LEN)
-            entries.append(entryJSON(e.kid, e.createdAt, retire || e.retired, try wrap(auk, ks.accountId, e.kid, vault.key(e.kid), nonce)))
+            entries.append(entryJSON(e.kid, e.createdAt, retireAll || retired.contains(e.kid), try wrap(auk, ks.accountId, e.kid, vault.key(e.kid), nonce)))
         }
         return (auk, entries, kdfParams(iterations, salt))
     }
 
     /// Re-wrap every vault key under a new password and/or Secret Key (same account id) with a
     /// fresh kdf salt (SPEC.md §5.5). No item changes.
-    public static func changeSecrets(_ json: JSONValue, password: String, secretKey: SecretKey, newPassword: String,
-                                     newSecretKey: SecretKey, options o: WriteOptions = WriteOptions()) throws -> KeysetWrite {
+    public static func changeSecrets(_ json: some KeysetJSON, password: String, secretKey: SecretKey, newPassword: String,
+                                     newSecretKey: SecretKey, progress: KeysetProgress) throws -> KeysetWrite {
+        try changeSecretsFixed(json, password: password, secretKey: secretKey, newPassword: newPassword, newSecretKey: newSecretKey,
+                               progress: progress, fixed: VectorInputs())
+    }
+
+    static func changeSecretsFixed(_ json: some KeysetJSON, password: String, secretKey: SecretKey, newPassword: String,
+                                   newSecretKey: SecretKey, progress: KeysetProgress, fixed o: VectorInputs) throws -> KeysetWrite {
         let ks = try parse(json)
         try assertWritable(ks)
-        let vault = try unlockParsed(ks, password, secretKey, o.progress)
-        var r = try rewrapAll(ks, vault, newPassword, newSecretKey, o, retire: false)
+        let vault = try unlockParsed(ks, password, secretKey, progress)
+        // §5.5: flags ∪ the device's sticky set stay retired
+        var r = try rewrapAll(ks, vault, newPassword, newSecretKey, o, retireAll: false, retired: effectiveRetiredKids(ks, progress))
         defer { Primitives.wipe(&r.auk) }
         let out = ks.json.setting("unlock", r.unlock).setting("vaultKeys", .array(r.entries))
         return KeysetWrite(keyset: try parse(out), vault: vault)
     }
 
     static func addVaultKey(_ ks: Keyset, _ entries: [JSONValue], _ unlock: JSONValue, _ vault: Vault, _ auk: [UInt8],
-                            _ o: WriteOptions) throws -> KeysetWrite {
+                            _ progress: KeysetProgress, _ o: VectorInputs) throws -> KeysetWrite {
         let kid = try nextKid(ks)
         let vk = try randomOr(o.vaultKey, KEY_LEN)
         let wrapped = try wrap(auk, ks.accountId, kid, vk, randomOr(o.nonce, NONCE_LEN))
+        // §5.5: an existing entry whose kid is in the sticky set but isn't flagged gets `retired: true`
+        let sticky = Set(effectiveRetiredKids(ks, progress))
+        let entries = entries.map { e -> JSONValue in
+            guard let k = e["kid"]?.intValue, sticky.contains(UInt16(clamping: k)), e["retired"]?.boolValue != true else { return e }
+            return e.setting("retired", .bool(true))
+        }
         let out = ks.json.setting("unlock", unlock)
             .setting("vaultKeys", .array(entries + [entryJSON(kid, o.createdAt ?? nowISO8601(), false, wrapped)]))
             .setting("activeKid", .int(Int64(kid)))
@@ -403,46 +446,63 @@ public enum Keysets {
         var raw = [UInt16: [UInt8]]()
         for k in vault.kids { raw[k] = try vault.key(k) }
         raw[kid] = vk
-        return KeysetWrite(keyset: keyset, vault: try Vault(accountId: ks.accountId, activeKid: kid, rawKeys: raw, retired: keyset.retiredKids))
+        // flags ∪ the device's sticky retired kids (§5.8), like every other vault
+        return KeysetWrite(keyset: keyset, vault: try Vault(accountId: ks.accountId, activeKid: kid, rawKeys: raw,
+                                                            retired: effectiveRetiredKids(keyset, progress)))
     }
 
     /// Routine rotation (SPEC.md §5.5): add vault key `max(kid)+1` under the same AUK and make it
     /// active. This does NOT revoke a device that holds an old vault key; that is §5.7.
-    public static func rotate(_ json: JSONValue, password: String, secretKey sk: SecretKey, options o: WriteOptions = WriteOptions()) throws -> KeysetWrite {
+    public static func rotate(_ json: some KeysetJSON, password: String, secretKey sk: SecretKey, progress: KeysetProgress) throws -> KeysetWrite {
+        try rotateFixed(json, password: password, secretKey: sk, progress: progress, fixed: VectorInputs())
+    }
+
+    static func rotateFixed(_ json: some KeysetJSON, password: String, secretKey sk: SecretKey, progress: KeysetProgress, fixed o: VectorInputs) throws -> KeysetWrite {
         let ks = try parse(json)
         try assertWritable(ks)
         _ = try nextKid(ks)
-        try checkProgress(ks, o.progress)
+        try checkProgress(ks, progress)
         guard sk.accountId == ks.accountId else { throw fail(.wrongAccount, "this Secret Key belongs to another account") }
         var auk = try KDF.deriveAuk(password: password, secretKey: sk, salt: ks.salt, iterations: ks.iterations)
         defer { Primitives.wipe(&auk) }
-        let vault = try unwrapAll(ks, auk, retired: effectiveRetiredKids(ks, o.progress))
-        return try addVaultKey(ks, ks.json["vaultKeys"]!.arrayValue!, ks.json["unlock"]!, vault, auk, o)
+        let vault = try unwrapAll(ks, auk, retired: effectiveRetiredKids(ks, progress))
+        return try addVaultKey(ks, ks.json["vaultKeys"]!.arrayValue!, ks.json["unlock"]!, vault, auk, progress, o)
     }
 
     /// "Lost a device", keyset step (SPEC.md §5.7.2): a new Secret Key (same account id) and
     /// password, a fresh kdf salt, every existing vault key re-wrapped and `retired`, and a new
     /// active vault key.
-    public static func rekey(_ json: JSONValue, password: String, secretKey: SecretKey, newPassword: String,
-                             newSecretKey: SecretKey, options o: WriteOptions = WriteOptions()) throws -> KeysetWrite {
+    public static func rekey(_ json: some KeysetJSON, password: String, secretKey: SecretKey, newPassword: String,
+                             newSecretKey: SecretKey, progress: KeysetProgress) throws -> KeysetWrite {
+        try rekeyFixed(json, password: password, secretKey: secretKey, newPassword: newPassword, newSecretKey: newSecretKey,
+                       progress: progress, fixed: VectorInputs())
+    }
+
+    static func rekeyFixed(_ json: some KeysetJSON, password: String, secretKey: SecretKey, newPassword: String,
+                           newSecretKey: SecretKey, progress: KeysetProgress, fixed o: VectorInputs) throws -> KeysetWrite {
         let ks = try parse(json)
         try assertWritable(ks)
         _ = try nextKid(ks)
-        let vault = try unlockParsed(ks, password, secretKey, o.progress)
-        var r = try rewrapAll(ks, vault, newPassword, newSecretKey, o, retire: true)
+        let vault = try unlockParsed(ks, password, secretKey, progress)
+        var r = try rewrapAll(ks, vault, newPassword, newSecretKey, o, retireAll: true, retired: effectiveRetiredKids(ks, progress))
         defer { Primitives.wipe(&r.auk) }
-        return try addVaultKey(ks, r.entries, r.unlock, vault, r.auk, o)
+        return try addVaultKey(ks, r.entries, r.unlock, vault, r.auk, progress, o)
     }
 
     /// "Lost a device", final step (§5.7.4): remove every retired vault key, only with a complete
     /// report for THIS re-key; otherwise `rekey_incomplete`.
-    public static func dropRetiredKeys(_ json: JSONValue, completion c: RekeyCompletion) throws -> Keyset {
+    public static func dropRetiredKeys(_ json: some KeysetJSON, completion c: RekeyCompletion, progress: KeysetProgress) throws -> Keyset {
         let ks = try parse(json)
         try assertWritable(ks)
         guard c.complete, c.problems.isEmpty, c.rekeyKid == ks.activeKid else {
             throw fail(.rekeyIncomplete, c.problems.isEmpty ? "completion report is for another re-key" : c.problems.prefix(3).joined(separator: "; "))
         }
-        let kept = (ks.json["vaultKeys"]?.arrayValue ?? []).filter { $0["retired"]?.boolValue != true }
+        try checkProgress(ks, progress)
+        let retired = Set(effectiveRetiredKids(ks, progress))
+        let kept = (ks.json["vaultKeys"]?.arrayValue ?? []).filter { e in
+            guard let k = e["kid"]?.intValue else { return true }
+            return !retired.contains(UInt16(clamping: k))
+        }
         return try parse(ks.json.setting("vaultKeys", .array(kept)))
     }
 }

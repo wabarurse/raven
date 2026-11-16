@@ -40,10 +40,8 @@ fn item_json(it: &Item) -> Value {
 fn produce() -> Result<Value> {
     let pw = format!("{PRODUCER} pässwörd 🐦‍⬛");
     let sk = generate_secret_key(None)?;
-    let setup =
-        create_keyset(&pw, &sk, &WriteOptions { state: Some(KeysetState::Encrypted), ..Default::default() })?;
-    let rot = rotate_vault_key(setup.keyset.json(), &pw, &sk, &WriteOptions::default())?;
-    let so = SealOptions::default();
+    let setup = create_keyset(&pw, &sk, KeysetState::Encrypted)?;
+    let rot = rotate_vault_key(setup.keyset.json(), &pw, &sk, &NO_PROGRESS)?;
     // a note under kid 1 (before the rotation), a file and a notebook under kid 2
     let (n, f, h) = (uuid(), uuid().to_uppercase(), uuid());
     let (ikn, ikf, ikh) = (new_item_key(), new_item_key(), new_item_key());
@@ -70,12 +68,12 @@ fn produce() -> Result<Value> {
                 (
                     Field::Title,
                     title.clone(),
-                    seal_field(&setup.vault, ItemType::Note, &n, Field::Title, &title, &ikn[..], &so)?,
+                    seal_field(&setup.vault, ItemType::Note, &n, Field::Title, &title, &ikn[..])?,
                 ),
                 (
                     Field::Content,
                     content.clone(),
-                    seal_field(&setup.vault, ItemType::Note, &n, Field::Content, &content, &ikn[..], &so)?,
+                    seal_field(&setup.vault, ItemType::Note, &n, Field::Content, &content, &ikn[..])?,
                 ),
             ],
             blobs: vec![],
@@ -86,9 +84,9 @@ fn produce() -> Result<Value> {
             fields: vec![(
                 Field::Meta,
                 meta.clone(),
-                seal_field(&rot.vault, ItemType::File, &f, Field::Meta, &meta, &ikf[..], &so)?,
+                seal_field(&rot.vault, ItemType::File, &f, Field::Meta, &meta, &ikf[..])?,
             )],
-            blobs: vec![(fref.clone(), encrypt_blob(&rot.vault, &ikf[..], &fref, &fplain, None)?, fplain)],
+            blobs: vec![(fref.clone(), encrypt_blob(&rot.vault, &ikf[..], &fref, &fplain)?, fplain)],
         },
         Item {
             t: ItemType::Hnote,
@@ -96,11 +94,11 @@ fn produce() -> Result<Value> {
             fields: vec![(
                 Field::Title,
                 "sketches ✏️".into(),
-                seal_field(&rot.vault, ItemType::Hnote, &h, Field::Title, "sketches ✏️", &ikh[..], &so)?,
+                seal_field(&rot.vault, ItemType::Hnote, &h, Field::Title, "sketches ✏️", &ikh[..])?,
             )],
             blobs: vec![
-                (dref.clone(), encrypt_blob(&rot.vault, &ikh[..], &dref, &dplain, None)?, dplain),
-                (pref.clone(), encrypt_blob(&rot.vault, &ikh[..], &pref, &[], None)?, vec![]),
+                (dref.clone(), encrypt_blob(&rot.vault, &ikh[..], &dref, &dplain)?, dplain),
+                (pref.clone(), encrypt_blob(&rot.vault, &ikh[..], &pref, &[])?, vec![]),
             ],
         },
     ];
@@ -115,7 +113,7 @@ fn produce() -> Result<Value> {
     // lost a device: re-key the keyset, then every item through the ledger
     let pw2 = format!("{PRODUCER} new password");
     let sk2 = generate_secret_key(Some(sk.account_id()))?;
-    let re = rekey_keyset(rot.keyset.json(), &pw, &sk, &pw2, &sk2, &WriteOptions::default())?;
+    let re = rekey_keyset(rot.keyset.json(), &pw, &sk, &pw2, &sk2, &NO_PROGRESS)?;
     let v = &re.vault;
     let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> = items
         .iter()
@@ -125,12 +123,12 @@ fn produce() -> Result<Value> {
     let mut new_items = vec![];
     for it in &mut items {
         let server: Vec<(Field, &str)> = it.fields.iter().map(|(f, _, e)| (*f, e.as_str())).collect();
-        let j = prepare_item(v, &mut ledger, it.t, &it.id, &server, None, &[])?;
+        let j = prepare_item(v, &mut ledger, it.t, &it.id, &server)?;
         on_fields_pushed(&mut ledger, it.t, &it.id)?;
         let ne = j.new_envelopes.unwrap();
         let mut blobs = vec![];
         for (r, c, p) in &it.blobs {
-            let up = blob_step(v, &mut ledger, it.t, &it.id, r, c, None)?.expect("an upload");
+            let up = blob_step(v, &mut ledger, it.t, &it.id, r, c)?.expect("an upload");
             confirm_blob(v, &mut ledger, it.t, &it.id, r, &up)?;
             blobs.push((r.clone(), up, p.clone()));
         }
@@ -275,13 +273,12 @@ fn consume(b: &Value) -> Checks {
     for (it, k) in b["items"].as_array().into_iter().flatten().zip(old_keys) {
         let Some(k) = k else { continue };
         let t = ItemType::parse(&s(it, "type")).unwrap();
-        let code = seal_field(&v, t, &s(it, "id"), t.fields()[0], "x", &k[..], &SealOptions::default())
-            .map_err(|e| e.code());
+        let code = seal_field(&v, t, &s(it, "id"), t.fields()[0], "x", &k[..]).map_err(|e| e.code());
         c.ok(format!("old key of {} refused", s(it, "id")), code == Err(ErrorCode::RetiredItemKey));
     }
     check_items(&mut c, &v, &r["items"], "rekeyed", false);
     // the ledger is portable: restore it, verify step 5 over the rekeyed items, drop the retired kids
-    let Some(ledger) = c.res("ledger json", RekeyLedger::from_json(&r["ledger"])) else { return c };
+    let Some(ledger) = c.res("ledger json", RekeyLedger::parse(&r["ledger"].to_string())) else { return c };
     let fresh = unlock_keyset(&r["keyset"], &s(r, "password"), &sk2, &NO_PROGRESS).unwrap();
     restore_ledger(&fresh, &ledger);
     let bodies: Vec<Vec<Vec<u8>>> = r["items"]
@@ -339,8 +336,8 @@ fn consume(b: &Value) -> Checks {
         })
         .collect();
     let report = verify_rekey_complete(&fresh, &ledger, &pull);
-    c.ok(format!("step 5 complete: {:?}", report.problems), report.complete);
-    if let Some(done) = c.res("drop retired", drop_retired_keys(&r["keyset"], &report)) {
+    c.ok(format!("step 5 complete: {:?}", report.problems()), report.complete());
+    if let Some(done) = c.res("drop retired", drop_retired_keys(&r["keyset"], &report, &NO_PROGRESS)) {
         let rk = parse_keyset(&r["keyset"]).unwrap();
         let p = advance_progress(&NO_PROGRESS, &rk, &fresh, &[]).unwrap();
         if let Some(after) =

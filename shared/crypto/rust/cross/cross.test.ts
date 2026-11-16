@@ -93,8 +93,8 @@ async function produceTs(): Promise<Any> {
   const P = 'typescript'
   const pw = `${P} pässwörd 🐦‍⬛`
   const sk = generateSecretKey()
-  const setup = await createKeyset(pw, sk, { state: 'encrypted' })
-  const rot = await rotateVaultKey(setup.keyset, pw, sk)
+  const setup = await createKeyset(pw, sk, 'encrypted')
+  const rot = await rotateVaultKey(setup.keyset, pw, sk, NO_PROGRESS)
   const n = crypto.randomUUID()
   const f = crypto.randomUUID()
   const h = crypto.randomUUID().toUpperCase()
@@ -136,7 +136,7 @@ async function produceTs(): Promise<Any> {
 
   const pw2 = `${P} new password`
   const sk2 = generateSecretKey(sk.accountId)
-  const re = await rekeyKeyset(rot.keyset, pw, sk, pw2, sk2)
+  const re = await rekeyKeyset(rot.keyset, pw, sk, pw2, sk2, NO_PROGRESS)
   const ledger = beginRekey(re.keyset, items.map((it) => ({ item: { type: it.type, id: it.id }, blobs: it.blobs.map((b) => b.ref) })))
   const newItems: Item[] = []
   for (const it of items) {
@@ -219,7 +219,7 @@ async function consumeTs(b: Any): Promise<{ ok: boolean; checks: number; failure
 
   const sk = await check('secret key', parseSecretKey(b.secret_key))
   if (!sk) return { ok: false, checks, failures }
-  const unlocked = await check('unlock', unlockKeyset(b.keyset, b.password, sk))
+  const unlocked = await check('unlock', unlockKeyset(b.keyset, b.password, sk, NO_PROGRESS))
   if (!unlocked) return { ok: false, checks, failures }
   await items(unlocked.vault, b.items, 'items', false)
   const p = await check('setup qr', parseSetupQr(b.setup_qr.qr))
@@ -231,8 +231,8 @@ async function consumeTs(b: Any): Promise<{ ok: boolean; checks: number; failure
   const r = b.rekey
   const sk2 = await check('rekey secret key', parseSecretKey(r.secret_key))
   if (!sk2) return { ok: false, checks, failures }
-  ok('old secrets no longer unlock', (await codeOf(unlockKeyset(r.keyset, b.password, sk))) !== 'no error')
-  const v = (await check('rekey unlock', unlockKeyset(r.keyset, r.password, sk2)))?.vault
+  ok('old secrets no longer unlock', (await codeOf(unlockKeyset(r.keyset, b.password, sk, NO_PROGRESS))) !== 'no error')
+  const v = (await check('rekey unlock', unlockKeyset(r.keyset, r.password, sk2, NO_PROGRESS)))?.vault
   if (!v) return { ok: false, checks, failures }
   const oldKeys = await items(v, b.items, 'old under rekey', true)
   for (const [i, it] of b.items.entries()) {
@@ -242,8 +242,8 @@ async function consumeTs(b: Any): Promise<{ ok: boolean; checks: number; failure
     ok(`old key of ${it.id} refused`, (await codeOf(sealField(v, { type: it.type, id: it.id }, field, 'x', k))) === 'retired_item_key')
   }
   await items(v, r.items, 'rekeyed', false)
-  const fresh = (await unlockKeyset(r.keyset, r.password, sk2)).vault
-  restoreLedger(fresh, r.ledger)
+  const fresh = (await unlockKeyset(r.keyset, r.password, sk2, NO_PROGRESS)).vault
+  const ledger = restoreLedger(fresh, JSON.stringify(r.ledger)) // from the persisted JSON text, strictly
   const pull = r.items.map((it: Any) => ({
     item: { type: it.type, id: it.id },
     envelopes: Object.fromEntries(it.fields.map((x: Any) => [x.field, x.envelope])),
@@ -252,17 +252,17 @@ async function consumeTs(b: Any): Promise<{ ok: boolean; checks: number; failure
       return { ref: bv.ref, head: d.subarray(0, blobKeyCheckLength(d.length)), length: d.length }
     }),
   }))
-  const report = await verifyRekeyComplete(fresh, r.ledger, pull)
+  const report = await verifyRekeyComplete(fresh, ledger, pull)
   ok(`step 5 complete: ${report.problems.join('; ')}`, report.complete)
-  const done = await check('drop retired', () => dropRetiredKeys(r.keyset, report))
+  const done = await check('drop retired', () => dropRetiredKeys(r.keyset, report, NO_PROGRESS))
   if (done) {
-    const prog = advanceProgress(NO_PROGRESS, parseKeyset(r.keyset), fresh)
-    const after = (await check('unlock after drop', unlockKeyset(done, r.password, sk2, { progress: prog })))?.vault
+    const prog = advanceProgress(NO_PROGRESS, parseKeyset(r.keyset), fresh, [])
+    const after = (await check('unlock after drop', unlockKeyset(done, r.password, sk2, prog)))?.vault
     if (after) {
       const it = b.items[0]
       ok('old envelope after the drop is unknown_kid', (await codeOf(openField(after, { type: it.type, id: it.id }, it.fields[0].field, it.fields[0].envelope))) === 'unknown_kid')
-      const p2 = advanceProgress(prog, parseKeyset(done), after)
-      ok('pre-re-key keyset is a rollback', (await codeOf(unlockKeyset(b.keyset, b.password, sk, { progress: p2 }))) === 'keyset_rollback')
+      const p2 = advanceProgress(prog, parseKeyset(done), after, [])
+      ok('pre-re-key keyset is a rollback', (await codeOf(unlockKeyset(b.keyset, b.password, sk, p2))) === 'keyset_rollback')
     }
   }
   return { ok: failures.length === 0, checks, failures }

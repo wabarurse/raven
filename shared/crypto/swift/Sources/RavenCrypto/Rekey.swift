@@ -86,7 +86,8 @@ public enum Rekey {
         try begin(rekeyKid: keyset.activeKid, retiredKids: keyset.retiredKids, snapshot: snapshot)
     }
 
-    public static func begin(rekeyKid: UInt16, retiredKids: [UInt16], snapshot: [(ItemType, String, [BlobRef])]) throws -> RekeyLedger {
+    /// `begin` from a bare kid and retired kids (test vectors only, internal).
+    static func begin(rekeyKid: UInt16, retiredKids: [UInt16], snapshot: [(ItemType, String, [BlobRef])]) throws -> RekeyLedger {
         guard !retiredKids.isEmpty else { throw fail(.invalidArgument, "the keyset has no retired kids: run Keysets.rekey first") }
         var items = [String: ItemJob]()
         for (t, id, blobs) in snapshot {
@@ -128,12 +129,18 @@ public enum Rekey {
     /// Step 3a: re-seal the item's current server fields under a fresh item key. Persist the
     /// ledger and write `newEnvelopes` to the local database BEFORE pushing them.
     @discardableResult
-    public static func prepareItem(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String, server: FieldEnvelopes,
-                                   newIk: [UInt8]? = nil, nonces: [FieldNonces] = []) throws -> ItemJob {
+    public static func prepareItem(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String, server: FieldEnvelopes) throws -> ItemJob {
+        try prepareItemFixed(vault, &ledger, t, id: id, server: server, newIk: nil, nonces: [])
+    }
+
+    /// `prepareItem` with a fixed new key and nonces (test vectors only, internal).
+    @discardableResult
+    static func prepareItemFixed(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String, server: FieldEnvelopes,
+                                 newIk: [UInt8]?, nonces: [FieldNonces]) throws -> ItemJob {
         let k = try jobKey(ledger, t, id)
         var j = ledger.items[k]!
         guard j.state == .pending else { throw fail(.invalidArgument, "\(k) is already \(j.state.rawValue)") }
-        let r = try Envelopes.rekeyItem(vault, t, id: id, envelopes: server, newIk: newIk, nonces: nonces)
+        let r = try Envelopes.rekeyItemFixed(vault, t, id: id, envelopes: server, newIk: newIk, nonces: nonces)
         let oldFp = Envelopes.fingerprint(r.oldIk.bytes)
         j.state = .sealed
         j.keySources.append(server)
@@ -171,7 +178,14 @@ public enum Rekey {
     /// `pushed`; otherwise its text is sealed with the SAME new key. Persist, then push again.
     @discardableResult
     public static func onFieldsConflict(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String,
-                                        server: FieldEnvelopes, nonces: [FieldNonces] = []) throws -> ItemJob {
+                                        server: FieldEnvelopes) throws -> ItemJob {
+        try onFieldsConflictFixed(vault, &ledger, t, id: id, server: server, nonces: [])
+    }
+
+    /// `onFieldsConflict` with fixed nonces (test vectors only, internal).
+    @discardableResult
+    static func onFieldsConflictFixed(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String,
+                                      server: FieldEnvelopes, nonces: [FieldNonces]) throws -> ItemJob {
         let k = try jobKey(ledger, t, id)
         var j = ledger.items[k]!
         guard j.state == .sealed || j.state == .pushed else { throw fail(.invalidArgument, "\(k) is \(j.state.rawValue)") }
@@ -187,7 +201,7 @@ public enum Rekey {
         for (field, env) in server {
             let plaintext = try Envelopes.open(vault, t, id: id, field: field, envelope: env).plaintext
             let n = nonces.first { $0.field == field }
-            let sealed = try Envelopes.seal(vault, t, id: id, field: field, plaintext: plaintext, ik: ik.bytes, ikNonce: n?.ikNonce, nonce: n?.nonce)
+            let sealed = try Envelopes.sealFixed(vault, t, id: id, field: field, plaintext: plaintext, ik: ik.bytes, kid: nil, ikNonce: n?.ikNonce, nonce: n?.nonce)
             if let i = merged.firstIndex(where: { $0.0 == field }) { merged[i].1 = sealed } else { merged.append((field, sealed)) }
         }
         j.newEnvelopes = merged  // a field the server row didn't carry keeps its re-keyed value
@@ -207,7 +221,13 @@ public enum Rekey {
     /// Step 4, only once the item is `pushed`. Returns the bytes to upload, or nil when the server
     /// already has the blob under the new key. The upload MUST NOT overwrite the old ciphertext.
     public static func blobStep(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String, ref: BlobRef,
-                                serverBytes: [UInt8], salt: [UInt8]? = nil) throws -> [UInt8]? {
+                                serverBytes: [UInt8]) throws -> [UInt8]? {
+        try blobStepFixed(vault, &ledger, t, id: id, ref: ref, serverBytes: serverBytes, salt: nil)
+    }
+
+    /// `blobStep` with a fixed salt (test vectors only, internal).
+    static func blobStepFixed(_ vault: Vault, _ ledger: inout RekeyLedger, _ t: ItemType, id: String, ref: BlobRef,
+                              serverBytes: [UInt8], salt: [UInt8]?) throws -> [UInt8]? {
         let k = try jobKey(ledger, t, id)
         let j = ledger.items[k]!
         guard j.state == .pushed else { throw fail(.invalidArgument, "\(k): push the re-keyed fields before its blobs (state \(j.state.rawValue))") }
@@ -220,7 +240,7 @@ public enum Rekey {
         for src in j.keySources.reversed() {
             let old = try firstIk(vault, t, id, src)
             guard let plain = try? Blobs.decrypt(ik: old.bytes, ref: ref, data: serverBytes) else { continue }
-            let out = try Blobs.encrypt(vault, ik: ik.bytes, ref: ref, plaintext: plain, salt: salt)
+            let out = try Blobs.encryptFixed(vault, ik: ik.bytes, ref: ref, plaintext: plain, salt: salt)
             ledger.items[k]!.blobs[bi].state = .uploaded
             return out
         }
@@ -351,9 +371,28 @@ extension RekeyLedger {
                         ("retiredKids", .array(retiredKids.map { .int(Int64($0)) })), ("items", .object(items))])
     }
 
-    /// Reads a persisted ledger (any port's). A format other than 1 is `unsupported_version`.
+    /// Reads a persisted ledger from its JSON text (any port's), strictly (§1, §5.7.3): a duplicate
+    /// member or a bad shape is `malformed`; an integer `format` other than 1 is `unsupported_version`.
+    public static func parse(_ text: String) throws -> RekeyLedger {
+        try RekeyLedger(json: try JSONValue.parse(text, code: .malformed))
+    }
+
+    /// `parse` for an already-parsed value.
     public init(json v: JSONValue) throws {
-        guard v["format"]?.intValue == 1 else { throw fail(.unsupportedVersion, "ledger format") }
+        do {
+            try self.init(validated: v)
+        } catch let e as CryptoError where e.code != .malformed && e.code != .unsupportedVersion {
+            throw fail(.malformed, "ledger: \(e.message)")
+        }
+    }
+
+    private init(validated v: JSONValue) throws {
+        guard case .object = v else { throw fail(.malformed, "ledger: not an object") }
+        switch v["format"] {
+        case .int(1)?: break
+        case .int?: throw fail(.unsupportedVersion, "ledger format")
+        default: throw fail(.malformed, "ledger: format")
+        }
         func kid(_ x: JSONValue?) throws -> UInt16 {
             guard let i = x?.intValue, i >= 1, i <= 65535 else { throw fail(.malformed, "ledger: kid") }
             return UInt16(i)
@@ -368,23 +407,27 @@ extension RekeyLedger {
         guard let itemsV = v["items"]?.objectValue else { throw fail(.malformed, "ledger: items") }
         var items = [String: ItemJob]()
         for (k, j) in itemsV {
-            guard let ks = j["keySources"]?.arrayValue, let fps = j["oldIkFps"]?.arrayValue, let bl = j["blobs"]?.arrayValue else {
-                throw fail(.malformed, "ledger: item")
-            }
+            guard case .object = j, let ks = j["keySources"]?.arrayValue, let fps = j["oldIkFps"]?.arrayValue,
+                  let bl = j["blobs"]?.arrayValue
+            else { throw fail(.malformed, "ledger: item \(k)") }
+            let type = try str(j["type"], "type"), id = try str(j["id"], "id")
+            guard k == "\(type):\(id)" else { throw fail(.malformed, "ledger: item key \(k) is not type:id") }
             guard let state = ItemState(rawValue: try str(j["state"], "state")) else { throw fail(.malformed, "ledger: state") }
+            var newIkFp: String?
+            if let x = j["newIkFp"] { newIkFp = try str(x, "newIkFp") }
             items[k] = ItemJob(
-                type: try ItemType.parse(try str(j["type"], "type")),
-                id: try Envelopes.canonicalId(try str(j["id"], "id")),
+                type: try ItemType.parse(type),
+                id: try Envelopes.canonicalId(id),
                 state: state,
                 keySources: try ks.map { try RekeyLedger.envelopes($0) },
                 newEnvelopes: try j["newEnvelopes"].map { try RekeyLedger.envelopes($0) },
                 oldIkFps: try fps.map { try str($0, "oldIkFps") },
-                newIkFp: j["newIkFp"]?.stringValue,
+                newIkFp: newIkFp,
                 blobs: try bl.map { b in
-                    let r = b["ref"]
+                    guard let r = b["ref"], case .object = r else { throw fail(.malformed, "ledger: blob ref") }
                     guard let st = BlobState(rawValue: try str(b["state"], "blob state")) else { throw fail(.malformed, "ledger: blob state") }
-                    return BlobJob(ref: BlobRef(type: try ItemType.parse(try str(r?["type"], "ref.type")), itemId: try str(r?["itemId"], "ref.itemId"),
-                                                blobId: try str(r?["blobId"], "ref.blobId"), kind: try BlobKind.parse(try str(r?["kind"], "ref.kind"))),
+                    return BlobJob(ref: BlobRef(type: try ItemType.parse(try str(r["type"], "ref.type")), itemId: try str(r["itemId"], "ref.itemId"),
+                                                blobId: try str(r["blobId"], "ref.blobId"), kind: try BlobKind.parse(try str(r["kind"], "ref.kind"))),
                                    state: st)
                 })
         }

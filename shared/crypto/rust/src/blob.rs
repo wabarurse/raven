@@ -117,15 +117,31 @@ pub fn encrypted_len(len: u64) -> u64 {
     RVB1_HEADER_LEN as u64 + len + TAG_LEN as u64 * n
 }
 
-/// Encrypt a whole buffer. `salt` is for the vectors only (default: 32 fresh random bytes).
-pub fn encrypt_blob(
+/// Encrypt a whole buffer with a fresh random salt. A retired item key is `retired_item_key`.
+pub fn encrypt_blob(vault: &Vault, ik: &[u8], r: &BlobRef, plain: &[u8]) -> Result<Vec<u8>> {
+    encrypt_blob_impl(vault, ik, r, plain, None)
+}
+
+/// [`encrypt_blob`] with a fixed salt (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn encrypt_blob_with_salt(
+    vault: &Vault,
+    ik: &[u8],
+    r: &BlobRef,
+    plain: &[u8],
+    salt: [u8; BLOB_SALT_LEN],
+) -> Result<Vec<u8>> {
+    encrypt_blob_impl(vault, ik, r, plain, Some(salt))
+}
+
+pub(crate) fn encrypt_blob_impl(
     vault: &Vault,
     ik: &[u8],
     r: &BlobRef,
     plain: &[u8],
     salt: Option<[u8; BLOB_SALT_LEN]>,
 ) -> Result<Vec<u8>> {
-    let mut e = BlobEncryptor::with_salt(vault, ik, r, salt.unwrap_or_else(random_array))?;
+    let mut e = BlobEncryptor::salted(vault, ik, r, salt.unwrap_or_else(random_array))?;
     let mut out = Vec::with_capacity(encrypted_len(plain.len() as u64) as usize);
     out.extend(e.update(plain)?);
     out.extend(e.finish()?);
@@ -163,8 +179,25 @@ pub fn decrypt_blob(ik: &[u8], r: &BlobRef, data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// "Lost a device", blob step (SPEC.md §7.3): decrypt under the old item key, encrypt under the
-/// new one with a fresh salt (`salt` for the vectors only).
-pub fn rekey_blob(
+/// new one with a fresh random salt.
+pub fn rekey_blob(vault: &Vault, old_ik: &[u8], new_ik: &[u8], r: &BlobRef, data: &[u8]) -> Result<Vec<u8>> {
+    rekey_blob_impl(vault, old_ik, new_ik, r, data, None)
+}
+
+/// [`rekey_blob`] with a fixed salt (test vectors only).
+#[cfg(feature = "test-vectors")]
+pub fn rekey_blob_with_salt(
+    vault: &Vault,
+    old_ik: &[u8],
+    new_ik: &[u8],
+    r: &BlobRef,
+    data: &[u8],
+    salt: [u8; BLOB_SALT_LEN],
+) -> Result<Vec<u8>> {
+    rekey_blob_impl(vault, old_ik, new_ik, r, data, Some(salt))
+}
+
+fn rekey_blob_impl(
     vault: &Vault,
     old_ik: &[u8],
     new_ik: &[u8],
@@ -173,7 +206,7 @@ pub fn rekey_blob(
     salt: Option<[u8; BLOB_SALT_LEN]>,
 ) -> Result<Vec<u8>> {
     let plain = zeroize::Zeroizing::new(decrypt_blob(old_ik, r, data)?);
-    encrypt_blob(vault, new_ik, r, &plain, salt)
+    encrypt_blob_impl(vault, new_ik, r, &plain, salt)
 }
 
 /// How many leading bytes [`check_blob_key`] needs: the header plus the first chunk (or the whole
@@ -208,7 +241,22 @@ pub fn check_blob_key(ik: &[u8], r: &BlobRef, head: &[u8], total_len: u64) -> Re
 }
 
 /// Streaming encryption. Feed plaintext with [`update`](Self::update), then call
-/// [`finish`](Self::finish); concatenating every returned buffer gives the blob.
+/// [`finish`](Self::finish); concatenating every returned buffer gives the blob. `finish` takes
+/// the encryptor by value, so it can't be fed or finished again (that would reuse the final
+/// chunk's nonce):
+///
+/// ```compile_fail,E0382
+/// # use raven_crypto::*;
+/// # let vault = Vault::from_raw_keys("B4VEN2", 1, [(1, [1u8; 32])], []).unwrap();
+/// # let ik = new_item_key();
+/// # let r = BlobRef::new(ItemType::File, "f", "f", BlobKind::Original);
+/// let mut e = BlobEncryptor::new(&vault, &ik[..], &r).unwrap();
+/// let _ = e.finish();
+/// let _ = e.update(b"more"); // error[E0382]: borrow of moved value: `e`
+/// ```
+///
+/// Each call costs time linear in its input: full chunks are sealed straight from `data`, and
+/// only the tail (at most one chunk) is buffered.
 pub struct BlobEncryptor {
     key: AeadKey,
     header: Option<[u8; RVB1_HEADER_LEN]>,
@@ -217,19 +265,23 @@ pub struct BlobEncryptor {
 }
 
 impl BlobEncryptor {
-    /// A fresh random salt (the normal case).
-    /// A retired item key (§5.7.1) is `retired_item_key`.
+    /// A fresh random salt. A retired item key (§5.7.1) is `retired_item_key`.
     pub fn new(vault: &Vault, ik: &[u8], r: &BlobRef) -> Result<BlobEncryptor> {
-        BlobEncryptor::with_salt(vault, ik, r, random_array())
+        BlobEncryptor::salted(vault, ik, r, random_array())
     }
 
-    /// Vectors only: a fixed salt.
+    /// A fixed salt (test vectors only).
+    #[cfg(feature = "test-vectors")]
     pub fn with_salt(
         vault: &Vault,
         ik: &[u8],
         r: &BlobRef,
         salt: [u8; BLOB_SALT_LEN],
     ) -> Result<BlobEncryptor> {
+        BlobEncryptor::salted(vault, ik, r, salt)
+    }
+
+    fn salted(vault: &Vault, ik: &[u8], r: &BlobRef, salt: [u8; BLOB_SALT_LEN]) -> Result<BlobEncryptor> {
         let info = blob_info(r)?;
         check_ik(ik)?;
         if vault.is_retired_item_key(&item_key_fingerprint(ik)) {
@@ -254,16 +306,30 @@ impl BlobEncryptor {
 
     /// Emits the header and every full chunk that is known not to be the last.
     pub fn update(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out =
+            Vec::with_capacity(data.len() + TAG_LEN * (data.len() / CHUNK_SIZE + 2) + RVB1_HEADER_LEN);
         self.take_header(&mut out);
-        self.buf.extend_from_slice(data);
         // A full chunk is only sealed once at least one more byte exists, so the final chunk
         // (marked last) is never empty unless the whole blob is.
-        while self.buf.len() > CHUNK_SIZE {
-            out.extend(self.key.encrypt(&chunk_nonce(self.counter, false), &self.buf[..CHUNK_SIZE], &[]));
-            self.buf.drain(..CHUNK_SIZE);
+        let mut data = data;
+        if !self.buf.is_empty() {
+            let take = (CHUNK_SIZE - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if data.is_empty() {
+                return Ok(out);
+            }
+            out.extend(self.key.encrypt(&chunk_nonce(self.counter, false), &self.buf, &[]));
+            zeroize::Zeroize::zeroize(&mut self.buf);
+            self.buf.clear();
             self.counter += 1;
         }
+        while data.len() > CHUNK_SIZE {
+            out.extend(self.key.encrypt(&chunk_nonce(self.counter, false), &data[..CHUNK_SIZE], &[]));
+            data = &data[CHUNK_SIZE..];
+            self.counter += 1;
+        }
+        self.buf.extend_from_slice(data);
         Ok(out)
     }
 
@@ -321,9 +387,12 @@ impl BlobDecryptor {
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
-        self.buf.extend_from_slice(data);
-        let mut out = Vec::new();
+        let mut data = data;
+        let mut out = Vec::with_capacity(data.len());
         if self.key.is_none() {
+            let take = (RVB1_HEADER_LEN - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
             if self.buf.len() >= 4 && &self.buf[..4] != RVB1_MAGIC {
                 return self.poison(CryptoError::new(ErrorCode::Malformed, "not an RVB1 blob"));
             }
@@ -335,18 +404,43 @@ impl BlobDecryptor {
                 Err(e) => return self.poison(e),
             };
             self.key = Some(key);
-            self.buf.drain(..RVB1_HEADER_LEN);
+            self.buf.clear();
         }
-        // Only a segment followed by at least one more byte is known not to be the last.
-        while self.buf.len() > SEGMENT {
-            let key = self.key.as_ref().expect("set above");
-            match key.decrypt(&chunk_nonce(self.counter, false), &self.buf[..SEGMENT], &[]) {
+        // Only a segment followed by at least one more byte is known not to be the last. Linear
+        // per call: whole segments are opened straight from `data`; only the tail is buffered.
+        if !self.buf.is_empty() {
+            let take = (SEGMENT - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if data.is_empty() {
+                return Ok(out);
+            }
+            let r = self.key.as_ref().expect("set above").decrypt(
+                &chunk_nonce(self.counter, false),
+                &self.buf,
+                &[],
+            );
+            match r {
                 Ok(p) => out.extend(p),
                 Err(e) => return self.poison(e),
             }
-            self.buf.drain(..SEGMENT);
+            self.buf.clear();
             self.counter += 1;
         }
+        while data.len() > SEGMENT {
+            let r = self.key.as_ref().expect("set above").decrypt(
+                &chunk_nonce(self.counter, false),
+                &data[..SEGMENT],
+                &[],
+            );
+            match r {
+                Ok(p) => out.extend(p),
+                Err(e) => return self.poison(e),
+            }
+            data = &data[SEGMENT..];
+            self.counter += 1;
+        }
+        self.buf.extend_from_slice(data);
         Ok(out)
     }
 

@@ -22,8 +22,15 @@ public enum Password {
         return String(out)
     }
 
-    /// Trim, NFKD, UTF-8. Empty → `bad_password`.
+    /// §2.1 step 0: a code point whose General_Category is `Cn` (unassigned, noncharacters
+    /// included). A lone surrogate (`Cs`) can't occur in a Swift `String`.
+    public static func hasUnassigned(_ s: String) -> Bool {
+        s.unicodeScalars.contains { $0.properties.generalCategory == .unassigned }
+    }
+
+    /// Refuse unassigned code points, trim, NFKD, UTF-8. Either failure is `bad_password`.
     public static func prepare(_ password: String) throws -> [UInt8] {
+        guard !hasUnassigned(password) else { throw fail(.badPassword, "unassigned code point") }
         let p = (trimWhiteSpace(password) as NSString).decomposedStringWithCompatibilityMapping
         let bytes = Array(p.utf8)
         guard !bytes.isEmpty else { throw fail(.badPassword, "empty password") }

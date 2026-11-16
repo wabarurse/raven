@@ -90,41 +90,52 @@ final class VectorTests: XCTestCase {
 
         let k = ks.first { $0["create"] != nil }!
         let cr = k["create"]!
-        var o = WriteOptions()
+        var o = VectorInputs()
         o.salt = cr.hex("salt_hex"); o.vaultKey = cr.hex("vault_key_hex"); o.nonce = cr.hex("nonce_hex")
-        o.createdAt = cr.s("created_at"); o.state = KeysetState(rawValue: cr.s("state"))
-        let created = try Keysets.create(password: k.s("password"), secretKey: try SecretKeys.parse(k.s("secret_key")), options: o)
+        o.createdAt = cr.s("created_at")
+        let created = try Keysets.createFixed(password: k.s("password"), secretKey: try SecretKeys.parse(k.s("secret_key")),
+                                              state: KeysetState(rawValue: cr.s("state"))!, fixed: o)
         c.eq("create", created.keyset.json, k["keyset"]!)
-        // what goes on the wire parses back to the same thing
         c.eq("create json text", try JSONValue.parse(created.keyset.jsonString, code: .badKeyset), k["keyset"]!)
 
-        let rk = ks.first { $0["rotate_from"] != nil }!
-        let r = rk["rotate"]!
-        o = WriteOptions()
-        o.vaultKey = r.hex("vault_key_hex"); o.nonce = r.hex("nonce_hex"); o.createdAt = r.s("created_at")
-        let rotated = try Keysets.rotate(Self.keysetNamed(v, rk.s("rotate_from")), password: rk.s("password"), secretKey: try SecretKeys.parse(rk.s("secret_key")), options: o)
-        c.eq("rotate", rotated.keyset.json.setting("state", .string(r.s("state"))), rk["keyset"]!)
-        c.eq("rotate vault", "\(rotated.vault.activeKid) \(rotated.vault.kids)", "2 [1, 2]")
+        // every rotation vector, including "rotation keeps a sticky retired kid" (with progress)
+        for rk in ks where rk["rotate_from"] != nil {
+            let r = rk["rotate"]!
+            o = VectorInputs()
+            o.vaultKey = r.hex("vault_key_hex"); o.nonce = r.hex("nonce_hex"); o.createdAt = r.s("created_at")
+            let rotated = try Keysets.rotateFixed(Self.keysetNamed(v, rk.s("rotate_from")), password: rk.s("password"),
+                                                  secretKey: try SecretKeys.parse(rk.s("secret_key")), progress: Self.progress(rk["progress"]), fixed: o)
+            c.eq("rotate: \(rk.s("name"))", rotated.keyset.json.setting("state", .string(r.s("state"))), rk["keyset"]!)
+            c.eq("rotate vault: \(rk.s("name"))", "\(rotated.vault.activeKid) \(rk.kids("retired_kids").allSatisfy(rotated.vault.isRetired))",
+                 "\(rk.int("active_kid")) true")
+        }
 
         let kk = ks.first { $0["rekey_from"] != nil }!
         let re = kk["rekey"]!
-        o = WriteOptions()
+        o = VectorInputs()
         o.salt = re.hex("salt_hex"); o.rewrapNonces = re.list("rewrap_nonces_hex").map { try! Bytes.fromHex($0.stringValue!) }
         o.vaultKey = re.hex("vault_key_hex"); o.nonce = re.hex("nonce_hex"); o.createdAt = re.s("created_at")
-        let rekeyed = try Keysets.rekey(Self.keysetNamed(v, kk.s("rekey_from")), password: re.s("old_password"), secretKey: try SecretKeys.parse(re.s("old_secret_key")),
-                                        newPassword: kk.s("password"), newSecretKey: try SecretKeys.parse(kk.s("secret_key")), options: o)
+        let rekeyed = try Keysets.rekeyFixed(Self.keysetNamed(v, kk.s("rekey_from")), password: re.s("old_password"), secretKey: try SecretKeys.parse(re.s("old_secret_key")),
+                                             newPassword: kk.s("password"), newSecretKey: try SecretKeys.parse(kk.s("secret_key")), progress: .none, fixed: o)
         c.eq("rekey", rekeyed.keyset.json.setting("state", .string(re.s("state"))), kk["keyset"]!)
         c.eq("rekey vault", "\(rekeyed.vault.isRetired(1)) \(rekeyed.vault.activeKid)", "true 2")
 
         let dk = ks.first { $0["drop_retired_from"] != nil }!
         let from = Self.keysetNamed(v, dk.s("drop_retired_from"))
         let active = UInt16(from["activeKid"]!.intValue!)
-        let done = RekeyCompletion(rekeyKid: active, complete: true, problems: [])
-        c.eq("drop retired", try Keysets.dropRetiredKeys(from, completion: done).json, dk["keyset"]!)
-        c.eq("drop refused: incomplete", code { try Keysets.dropRetiredKeys(from, completion: RekeyCompletion(rekeyKid: active, complete: false, problems: [])) }, "rekey_incomplete")
-        c.eq("drop refused: problems", code { try Keysets.dropRetiredKeys(from, completion: RekeyCompletion(rekeyKid: active, complete: true, problems: ["x"])) }, "rekey_incomplete")
-        c.eq("drop refused: other re-key", code { try Keysets.dropRetiredKeys(from, completion: RekeyCompletion(rekeyKid: active + 1, complete: true, problems: [])) }, "rekey_incomplete")
+        c.eq("drop retired", try Keysets.dropRetiredKeys(from, completion: try Self.issuedCompletion(active), progress: .none).json, dk["keyset"]!)
+        c.eq("drop refused: incomplete", code { try Keysets.dropRetiredKeys(from, completion: try Self.issuedCompletion(active, pending: true), progress: .none) }, "rekey_incomplete")
+        c.eq("drop refused: other re-key", code { try Keysets.dropRetiredKeys(from, completion: try Self.issuedCompletion(active + 1), progress: .none) }, "rekey_incomplete")
+        c.eq("drop refused: rolled-back keyset", code { try Keysets.dropRetiredKeys(from, completion: try Self.issuedCompletion(active), progress: KeysetProgress(highestActiveKid: active + 1, sawEncrypted: false)) }, "keyset_rollback")
         c.done()
+    }
+
+    /// A report issued by `Rekey.verifyComplete` (the only way to make one) for a re-key whose
+    /// active kid is `rekeyKid`: complete, or incomplete with one pending item.
+    static func issuedCompletion(_ rekeyKid: UInt16, pending: Bool = false) throws -> RekeyCompletion {
+        let vault = try Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: Envelopes.newItemKey().bytes], retired: [])
+        let ledger = try Rekey.begin(rekeyKid: rekeyKid, retiredKids: [1], snapshot: pending ? [(.note, "pending-note", [])] : [])
+        return Rekey.verifyComplete(vault, ledger, serverItems: [])
     }
 
     func testKeysetNegativeVectors() throws {
@@ -143,10 +154,10 @@ final class VectorTests: XCTestCase {
             let ks = k["keyset"]!, pw = k.s("password")
             let got: String
             switch k.s("op") {
-            case "rotate": got = code { try Keysets.rotate(ks, password: pw, secretKey: sk) }
-            case "change_secrets": got = code { try Keysets.changeSecrets(ks, password: pw, secretKey: sk, newPassword: pw, newSecretKey: sk) }
-            case "rekey": got = code { try Keysets.rekey(ks, password: pw, secretKey: sk, newPassword: pw, newSecretKey: sk) }
-            case "drop_retired": got = code { try Keysets.dropRetiredKeys(ks, completion: RekeyCompletion(rekeyKid: UInt16(ks["activeKid"]!.intValue!), complete: true, problems: [])) }
+            case "rotate": got = code { try Keysets.rotate(ks, password: pw, secretKey: sk, progress: .none) }
+            case "change_secrets": got = code { try Keysets.changeSecrets(ks, password: pw, secretKey: sk, newPassword: pw, newSecretKey: sk, progress: .none) }
+            case "rekey": got = code { try Keysets.rekey(ks, password: pw, secretKey: sk, newPassword: pw, newSecretKey: sk, progress: .none) }
+            case "drop_retired": got = code { try Keysets.dropRetiredKeys(ks, completion: try Self.issuedCompletion(UInt16(ks["activeKid"]!.intValue!)), progress: .none) }
             default: XCTFail("unknown op"); got = ""
             }
             c.eq(k.s("name"), got, k.s("error"))
@@ -160,7 +171,7 @@ final class VectorTests: XCTestCase {
             let held = k.kids("vault_held_kids")
             var raw = [UInt16: [UInt8]]()
             for kid in held { raw[kid] = Envelopes.newItemKey().bytes }
-            let vault = try Vault(accountId: k.s("vault_account_id"), activeKid: held.max()!, rawKeys: raw)
+            let vault = try Vault(accountId: k.s("vault_account_id"), activeKid: held.max()!, rawKeys: raw, retired: [])
             let ks = try Keysets.parse(k["keyset"]!)
             let kc = k.kids("keychain_kids")
             let r = try Keysets.advanceProgress(Self.progress(k["seen"]), ks, vault, keychainKids: kc)
@@ -175,13 +186,13 @@ final class VectorTests: XCTestCase {
         let rotatedV = ks.first { $0["rotate_from"] != nil }!, setupV = ks.first { $0["create"] != nil }!
         let rotated = try Keysets.parse(rotatedV["keyset"]!), setup = try Keysets.parse(setupV["keyset"]!)
         let sk = try SecretKeys.parse(rotatedV.s("secret_key"))
-        let v1 = try Keysets.unlock(setupV["keyset"]!, password: setupV.s("password"), secretKey: sk)
-        let v2 = try Keysets.unlock(rotatedV["keyset"]!, password: rotatedV.s("password"), secretKey: sk)
-        var p = try Keysets.advanceProgress(.none, setup, v1)
+        let v1 = try Keysets.unlock(setupV["keyset"]!, password: setupV.s("password"), secretKey: sk, progress: .none)
+        let v2 = try Keysets.unlock(rotatedV["keyset"]!, password: rotatedV.s("password"), secretKey: sk, progress: .none)
+        var p = try Keysets.advanceProgress(.none, setup, v1, keychainKids: [])
         XCTAssertEqual(p, KeysetProgress(highestActiveKid: 1, sawEncrypted: false))
-        p = try Keysets.advanceProgress(p, rotated, v2)
+        p = try Keysets.advanceProgress(p, rotated, v2, keychainKids: [])
         XCTAssertEqual(p, KeysetProgress(highestActiveKid: 2, sawEncrypted: true))
-        XCTAssertEqual(code { try Keysets.advanceProgress(p, setup, v2) }, "keyset_rollback")
+        XCTAssertEqual(code { try Keysets.advanceProgress(p, setup, v2, keychainKids: []) }, "keyset_rollback")
         XCTAssertEqual(code { try Keysets.checkProgress(setup, p) }, "keyset_rollback")
         XCTAssertNoThrow(try Keysets.checkProgress(rotated, p))
     }
@@ -201,7 +212,7 @@ final class VectorTests: XCTestCase {
         let c = Cases("envelope seal/open")
         for k in v.list("seal") {
             let t = try ItemType.parse(k.s("type")), f = try Field.parse(k.s("field")), n = k.s("name")
-            let env = try Envelopes.seal(vault, t, id: k.s("id"), field: f, plaintext: k.s("plaintext"), ik: k.hex("ik_hex"), kid: k.int("kid"), ikNonce: k.hex("ik_nonce_hex"), nonce: k.hex("nonce_hex"))
+            let env = try Envelopes.sealFixed(vault, t, id: k.s("id"), field: f, plaintext: k.s("plaintext"), ik: k.hex("ik_hex"), kid: k.int("kid"), ikNonce: k.hex("ik_nonce_hex"), nonce: k.hex("nonce_hex"))
             c.eq("seal: \(n)", env, k.s("envelope"))
             let o = try Envelopes.open(vault, t, id: k.s("id"), field: f, envelope: k.s("envelope"))
             c.eq("open: \(n)", "\(Array(o.plaintext.utf8)) \(Bytes.toHex(o.ik.bytes)) \(o.kid)", "\(Array(k.s("plaintext").utf8)) \(k.s("ik_hex")) \(k.int("kid"))")
@@ -251,7 +262,7 @@ final class VectorTests: XCTestCase {
         let c = Cases("envelope rekey + seal errors")
         let r = v["rekey"]!
         let t = try ItemType.parse(r.s("type"))
-        let out = try Envelopes.rekeyItem(rvault, t, id: r.s("id"), envelopes: Self.fields(r["input"]), newIk: r.hex("new_ik_hex"), nonces: Self.nonces(r["nonces"]))
+        let out = try Envelopes.rekeyItemFixed(rvault, t, id: r.s("id"), envelopes: Self.fields(r["input"]), newIk: r.hex("new_ik_hex"), nonces: Self.nonces(r["nonces"]))
         for (f, env) in out.envelopes {
             c.eq("rekey \(f.rawValue)", env, r["output"]![f.rawValue]!.stringValue!)
             c.eq("rekey kid \(f.rawValue)", Int(try Envelopes.kid(env)), v["rekey_vault"]!.int("active_kid"))
@@ -263,7 +274,7 @@ final class VectorTests: XCTestCase {
         c.eq("old key retired by rekeyItem", rvault.isRetiredItemKey(r.s("old_ik_fingerprint")), true)
         c.eq("old key never seals again", code { try Envelopes.seal(rvault, t, id: r.s("id"), field: .title, plaintext: "x", ik: out.oldIk.bytes) }, "retired_item_key")
         for k in v.list("seal_errors") {
-            c.eq(k.s("name"), code { try Envelopes.seal(rvault, try ItemType.parse(k.s("type")), id: k.s("id"), field: try Field.parse(k.s("field")), plaintext: k.s("plaintext"), ik: Envelopes.newItemKey().bytes, kid: k.int("kid")) }, k.s("error"))
+            c.eq(k.s("name"), code { try Envelopes.sealFixed(rvault, try ItemType.parse(k.s("type")), id: k.s("id"), field: try Field.parse(k.s("field")), plaintext: k.s("plaintext"), ik: Envelopes.newItemKey().bytes, kid: k.int("kid"), ikNonce: nil, nonce: nil) }, k.s("error"))
         }
         c.done()
     }
@@ -293,7 +304,7 @@ final class VectorTests: XCTestCase {
 
         for k in v.list("rekey_errors") {
             let vv = try Self.vault(rv)
-            c.eq(k.s("name"), code { try Envelopes.rekeyItem(vv, try ItemType.parse(k.s("type")), id: k.s("id"), envelopes: Self.fields(k["input"]), newIk: k.hex("new_ik_hex")) }, k.s("error"))
+            c.eq(k.s("name"), code { try Envelopes.rekeyItemFixed(vv, try ItemType.parse(k.s("type")), id: k.s("id"), envelopes: Self.fields(k["input"]), newIk: k.hex("new_ik_hex"), nonces: []) }, k.s("error"))
         }
 
         // the ledger reproduces the rekey and conflict vectors
@@ -303,12 +314,12 @@ final class VectorTests: XCTestCase {
         var ledger = try Rekey.begin(rekeyKid: UInt16(rv.int("active_kid")), retiredKids: rv.kids("retired_kids"), snapshot: [(lt, rk.s("id"), [])])
         // keep the input order title, content (JSON objects come back sorted)
         let input = Self.fields(rk["input"]).sorted { $0.0 == .title && $1.0 != .title }
-        let j = try Rekey.prepareItem(lv, &ledger, lt, id: rk.s("id"), server: input, newIk: rk.hex("new_ik_hex"), nonces: Self.nonces(rk["nonces"]))
+        let j = try Rekey.prepareItemFixed(lv, &ledger, lt, id: rk.s("id"), server: input, newIk: rk.hex("new_ik_hex"), nonces: Self.nonces(rk["nonces"]))
         c.eq("ledger new envelopes", RekeyLedger.envelopesJSON(j.newEnvelopes!), rk["output"]!)
         c.eq("ledger old fps", j.oldIkFps, [rk.s("old_ik_fingerprint")])
         c.eq("ledger new fp", j.newIkFp, rk.s("new_ik_fingerprint"))
         c.eq("conflict job key", cf.s("job_new_ik_hex"), rk.s("new_ik_hex"))
-        let j2 = try Rekey.onFieldsConflict(lv, &ledger, lt, id: cf.s("id"), server: Self.fields(cf["server"]), nonces: Self.nonces(cf["nonces"]))
+        let j2 = try Rekey.onFieldsConflictFixed(lv, &ledger, lt, id: cf.s("id"), server: Self.fields(cf["server"]), nonces: Self.nonces(cf["nonces"]))
         c.eq("conflict title", j2.newEnvelopes!.first { $0.0 == .title }!.1, cf["output"]!.s("title"))
         c.eq("conflict content untouched", j2.newEnvelopes!.first { $0.0 == .content }!.1, rk["output"]!.s("content"))
         c.eq("conflict state", j2.state, .sealed)
@@ -321,7 +332,7 @@ final class VectorTests: XCTestCase {
         let v = vectors("blob.json")
         lazy var ik = v.hex("item_key_hex")
         var cache = [String: [UInt8]]()
-        let vault = try! Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: [UInt8](repeating: 9, count: 32)])
+        let vault = try! Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: [UInt8](repeating: 9, count: 32)], retired: [])
         func named(_ n: String) -> JSONValue { v.list("vectors").first { $0.s("name") == n }! }
         static func plain(_ k: JSONValue) -> [UInt8] {
             let p = k["plaintext"]!
@@ -331,7 +342,7 @@ final class VectorTests: XCTestCase {
         func ciphertext(_ n: String) throws -> [UInt8] {
             if let c = cache[n] { return c }
             let k = named(n)
-            let ct = try Blobs.encrypt(vault, ik: ik, ref: try blobRef(k["ref"]!), plaintext: Self.plain(k), salt: k.hex("salt_hex"))
+            let ct = try Blobs.encryptFixed(vault, ik: ik, ref: try blobRef(k["ref"]!), plaintext: Self.plain(k), salt: k.hex("salt_hex"))
             cache[n] = ct
             return ct
         }
@@ -351,7 +362,7 @@ final class VectorTests: XCTestCase {
     }
 
     static func streamEncrypt(_ vault: Vault, _ ik: [UInt8], _ ref: BlobRef, _ plain: [UInt8], _ salt: [UInt8]) throws -> [UInt8] {
-        let e = try RVB1Encryptor(vault, ik: ik, ref: ref, salt: salt)
+        let e = try RVB1Encryptor(vault, ik: ik, ref: ref, fixedSalt: salt)
         var out = [UInt8]()
         var i = 0
         while i < plain.count {
@@ -387,7 +398,7 @@ final class VectorTests: XCTestCase {
         let r = b.v["rekey"]!
         XCTAssertEqual(Bytes.toHex(b.ik), r.s("old_ik_hex"))
         let ref = try blobRef(r["ref"]!)
-        let out = try Blobs.rekey(b.vault, oldIk: b.ik, newIk: r.hex("new_ik_hex"), ref: ref, data: try b.ciphertext(r.s("base")), salt: r.hex("salt_hex"))
+        let out = try Blobs.rekeyFixed(b.vault, oldIk: b.ik, newIk: r.hex("new_ik_hex"), ref: ref, data: try b.ciphertext(r.s("base")), salt: r.hex("salt_hex"))
         XCTAssertEqual(Bytes.toHex(out), r.s("ciphertext_hex"))
         XCTAssertEqual(code { try Blobs.decrypt(ik: b.ik, ref: ref, data: out) }, r.s("old_key_error"))
         print("[vectors] blob rekey: 2 cases")
@@ -430,7 +441,7 @@ final class VectorTests: XCTestCase {
             c.eq(k.s("name"), code { try Blobs.checkKey(ik: k.hex("ik_hex"), ref: try blobRef(k["ref"]!), head: Array(ct[0..<headLen]), totalLength: len) }, want)
         }
         for k in b.v.list("encrypt_errors") {
-            let vault = try Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: Envelopes.newItemKey().bytes])
+            let vault = try Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: Envelopes.newItemKey().bytes], retired: [])
             for fp in k.list("retired_fingerprints") { vault.markRetiredItemKey(fp.stringValue!) }
             let r = try blobRef(k["ref"]!), ik = k.hex("ik_hex")
             c.eq(k.s("name"), code { try Blobs.encrypt(vault, ik: ik, ref: r, plaintext: Array("x".utf8)) }, k.s("error"))
@@ -472,8 +483,9 @@ final class VectorTests: XCTestCase {
             "primitives.json": ["hkdf_sha256", "pbkdf2_sha256"],
             "password.json": ["vectors"],
             "secret-key.json": ["format", "parse"],
-            "keyset.json": ["derivation", "keysets", "negative", "write_refusals", "progress_advance"],
-            "envelope.json": ["seal", "open_errors", "detect", "classify", "seal_errors", "rekey_errors", "vault", "rekey_vault", "rekey", "rekey_replay", "rekey_conflict", "sticky_retired"],
+            "keyset.json": ["derivation", "keysets", "negative", "write_refusals", "progress_advance", "keyset_text"],
+            "ledger.json": ["ok", "errors"],
+            "envelope.json": ["seal", "open_errors", "detect", "classify", "seal_errors", "rekey_errors", "vault", "rekey_vault", "rekey", "rekey_replay", "rekey_conflict", "sticky_retired", "file_meta"],
             "blob.json": ["vectors", "negative", "rekey", "key_check", "encrypt_errors"],
             "setup-qr.json": ["format", "format_errors", "parse"],
         ]
@@ -485,5 +497,53 @@ final class VectorTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testKeysetTextVectorsStrictJSON() throws {
+        let k0 = vectors("keyset.json")["keyset_text"]!
+        let c = Cases("keyset_text")
+        for k in k0.list("ok") {
+            do {
+                let vault = try Keysets.unlock(k.s("text"), password: k.s("password"), secretKey: try SecretKeys.parse(k.s("secret_key")), progress: .none)
+                let want = k["vault_keys"]!.objectValue!.map { "\($0.0)=\($0.1.stringValue!)" }.sorted()
+                c.eq(k.s("name"), try vault.kids.map { "\($0)=\(Bytes.toHex(try vault.key($0)))" }.sorted(), want)
+            } catch { c.check(k.s("name"), false, "\(error)") }
+        }
+        for k in k0.list("errors") {
+            let sk = try SecretKeys.parse(k.s("secret_key"))
+            c.eq(k.s("name"), code { try Keysets.unlock(k.s("text"), password: k.s("password"), secretKey: sk, progress: .none) }, k.s("error"))
+            c.eq("\(k.s("name")) (parse)", code { try Keysets.parse(k.s("text")) }, k.s("error"))
+            c.eq("\(k.s("name")) (writer)", code { try Keysets.rotate(k.s("text"), password: k.s("password"), secretKey: sk, progress: .none) }, k.s("error"))
+        }
+        c.done()
+    }
+
+    func testFileMetaVectors() {
+        let f = vectors("envelope.json")["file_meta"]!
+        let c = Cases("file_meta")
+        for k in f.list("ok") {
+            let m = k["meta"]!
+            let got = try? Envelopes.decodeFileMeta(k.s("plaintext"))
+            c.eq(k.s("name"), got.map { [Array($0.name.unicodeScalars), Array($0.mime.unicodeScalars), Array($0.ext.unicodeScalars)] } ?? [],
+                 [Array(m.s("name").unicodeScalars), Array(m.s("mime").unicodeScalars), Array(m.s("ext").unicodeScalars)])
+        }
+        for k in f.list("errors") { c.eq(k.s("name"), code { try Envelopes.decodeFileMeta(k.s("plaintext")) }, k.s("error")) }
+        c.done()
+    }
+
+    func testLedgerVectors() throws {
+        let v = vectors("ledger.json")
+        let c = Cases("ledger")
+        for k in v.list("ok") {
+            do {
+                let l = try RekeyLedger.parse(k.s("text"))
+                c.eq("\(k.s("name")) json", l.json, try JSONValue.parse(k.s("text"), code: .malformed))
+                let vault = try Vault(accountId: "B4VEN2", activeKid: 1, rawKeys: [1: Envelopes.newItemKey().bytes], retired: [])
+                Rekey.restore(vault, l)
+                for fp in k.list("retired_fingerprints") { c.eq("\(k.s("name")) restores \(fp)", vault.isRetiredItemKey(fp.stringValue!), true) }
+            } catch { c.check(k.s("name"), false, "\(error)") }
+        }
+        for k in v.list("errors") { c.eq(k.s("name"), code { try RekeyLedger.parse(k.s("text")) }, k.s("error")) }
+        c.done()
     }
 }
