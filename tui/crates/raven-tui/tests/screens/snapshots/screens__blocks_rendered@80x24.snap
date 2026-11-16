@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  Trip
+ ‹ notes  🔒 Trip
 ────────────────────────────────────────────────────────────────────────────────
 
     Trip
@@ -29,25 +29,25 @@ expression: harness.snapshot()
 --
 cursor: column 4, row 20
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..14   #dadada on #1e1e1e bold
-  1    0..80   #303030 on #1e1e1e
-  3    4..76   #dadada on #1e1e1e bold
-  5    4..5    #a88bfa on #1e1e1e bold
-  5    6..10   #a88bfa on #1e1e1e bold
-  6    4..5    #a88bfa on #1e1e1e bold
-  6   23..32   #a88bfa on #1e1e1e underline
-  7    4..5    #a88bfa on #1e1e1e bold
-  8    4..5    #a88bfa on #1e1e1e bold
-  8    6..7    #999999 on #1e1e1e
-  9    4..5    #a88bfa on #1e1e1e bold
-  9    6..7    #999999 on #1e1e1e
- 11    4..11   #a88bfa on #1e1e1e bold
- 13    4..5    #999999 on #1e1e1e
- 14    8..9    #999999 on #1e1e1e
- 15    4..5    #999999 on #1e1e1e
- 17    4..9    #a88bfa on #1e1e1e bold
- 21    0..80   #303030 on #1e1e1e
- 22    0..1    #999999 on #1e1e1e
- 22    1..21   #dadada on #1e1e1e bold
- 22   21..80   #999999 on #1e1e1e
+  0    1..8    #a88bfa on -
+  0   10..17   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..5    #a88bfa on - bold
+  5    6..10   #a88bfa on - bold
+  6    4..5    #a88bfa on - bold
+  6   23..32   #a88bfa on - underline
+  7    4..5    #a88bfa on - bold
+  8    4..5    #a88bfa on - bold
+  8    6..7    #999999 on -
+  9    4..5    #a88bfa on - bold
+  9    6..7    #999999 on -
+ 11    4..11   #a88bfa on - bold
+ 13    4..5    #999999 on -
+ 14    8..9    #999999 on -
+ 15    4..5    #999999 on -
+ 17    4..9    #a88bfa on - bold
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..21   #dadada on - bold
+ 22   21..80   #999999 on -

@@ -1,6 +1,9 @@
 //! The list page (v2 §1.2): the root page, the sidebar of v1 as a whole page. `Tab` toggles
 //! **notes** (local, editable) and **hnotes** (the server's mirror, view only); `:trash` lists the
-//! trashed notes. Always newest first by `updated_at` — no sort menu, no date groups. The row
+//! trashed notes. Always newest first by `updated_at`, no sort menu. Notes and hnotes fold
+//! under the desktop's date groups (owner 2026-11-16; `shared/notesEngine/src/dateGroups.ts` as
+//! `raven_core::date_groups`: today, yesterday, this week, last week, this month, a month of the
+//! past year, a year), each with its header row (`today · 3 notes`) that the keys step over. The row
 //! the editor just came back from stays put while a page is over the list and after (v1 X9's
 //! held order) until the list is opened fresh (`Tab`, a search, `:trash`, a relaunch).
 //!
@@ -74,14 +77,26 @@ pub enum Scroll {
     Bottom,
 }
 
+/// A line of the list on screen: a date group's header, or row `n` of [`State::rows`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Group { label: String, count: usize },
+    Row(usize),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub mode: ListMode,
     /// The rows: positions in the mode's source (`App::notes`, the hnotes, the trash).
     pub rows: Vec<usize>,
+    /// What is drawn: the rows with their date groups' headers between them (notes and hnotes;
+    /// the trash has none). Empty means the rows alone.
+    pub lines: Vec<Line>,
+    /// The line each row is on.
+    line_of: Vec<usize>,
     /// The row the keyboard is on.
     pub selected: usize,
-    /// The first row shown.
+    /// The first line shown.
     pub offset: usize,
     /// The selection moved since the last frame, so the next one scrolls it into view. Unset,
     /// the wheel is free to scroll the selection out of sight.
@@ -91,6 +106,9 @@ pub struct State {
     /// Rows keep their order while this is set (a page is over the list, or was).
     pub hold: bool,
     held: Option<Vec<String>>,
+    /// While held, the time each held row was grouped by when the hold began: a note edited
+    /// meanwhile stays under its group, as it stays in its place.
+    held_times: HashMap<String, String>,
     /// The id each mode was on, for when it is shown again.
     remembered: HashMap<ListMode, String>,
     /// Notes `dd` moved to the trash, newest last: `u` brings them back.
@@ -123,17 +141,41 @@ impl State {
         self.follow = true;
     }
 
-    /// Keeps the scroll offset within `count` rows shown `rows` at a time, scrolling just
-    /// enough to show the selection if it moved.
-    pub fn reveal(&mut self, rows: usize, count: usize) {
+    /// The line row `row` is drawn on.
+    pub fn line_of(&self, row: usize) -> usize {
+        self.line_of.get(row).copied().unwrap_or(row)
+    }
+
+    /// How many lines there are to draw.
+    pub fn line_count(&self) -> usize {
+        if self.lines.is_empty() { self.rows.len() } else { self.lines.len() }
+    }
+
+    /// What is on line `line`.
+    pub fn line(&self, line: usize) -> Option<Line> {
+        if self.lines.is_empty() {
+            (line < self.rows.len()).then_some(Line::Row(line))
+        } else {
+            self.lines.get(line).cloned()
+        }
+    }
+
+    /// Keeps the scroll offset within the lines shown `rows` at a time, scrolling just enough to
+    /// show the selection if it moved (with its group's header when it is the group's first).
+    pub fn reveal(&mut self, rows: usize) {
         if rows == 0 {
             return;
         }
+        let count = self.line_count();
         if std::mem::take(&mut self.follow) {
-            if self.selected < self.offset {
-                self.offset = self.selected;
-            } else if self.selected >= self.offset + rows {
-                self.offset = self.selected + 1 - rows;
+            let line = self.line_of(self.selected);
+            let header =
+                line.checked_sub(1).filter(|above| matches!(self.line(*above), Some(Line::Group { .. })));
+            let top = header.unwrap_or(line);
+            if top < self.offset {
+                self.offset = top;
+            } else if line >= self.offset + rows {
+                self.offset = line + 1 - rows;
             }
         }
         self.offset = self.offset.min(count.saturating_sub(rows));
@@ -142,10 +184,11 @@ impl State {
     /// `zz` / `zt` / `zb`.
     pub fn scroll_to(&mut self, to: Scroll, rows: usize) {
         self.follow = false;
+        let line = self.line_of(self.selected);
         self.offset = match to {
-            Scroll::Top => self.selected,
-            Scroll::Center => self.selected.saturating_sub(rows / 2),
-            Scroll::Bottom => (self.selected + 1).saturating_sub(rows),
+            Scroll::Top => line,
+            Scroll::Center => line.saturating_sub(rows / 2),
+            Scroll::Bottom => (line + 1).saturating_sub(rows),
         };
     }
 }
@@ -251,12 +294,34 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
         let held = app.list.held.clone().unwrap_or_else(|| {
             app.list.rows.iter().filter_map(|&at| app.notes.get(at).map(|note| note.id.clone())).collect()
         });
+        if app.list.held.is_none() {
+            app.list.held_times = app
+                .notes
+                .iter()
+                .filter(|note| held.contains(&note.id))
+                .map(|n| (n.id.clone(), n.updated_at.clone()))
+                .collect();
+        }
         let place: HashMap<&str, usize> = items.iter().map(|item| (item.1.as_str(), item.0)).collect();
         order = held_order(ids, &held).iter().filter_map(|id| place.get(id.as_str()).copied()).collect();
         app.list.held = Some(held_order(items.iter().map(|item| item.1.clone()).collect(), &held));
     } else {
         app.list.held = None;
+        app.list.held_times.clear();
     }
+    let (lines, line_of) = if app.list.mode == ListMode::Trash {
+        (Vec::new(), Vec::new())
+    } else {
+        let times: HashMap<usize, &str> = items
+            .iter()
+            .map(|item| (item.0, app.list.held_times.get(&item.1).map_or(item.2.as_str(), String::as_str)))
+            .collect();
+        let now_ms = app.shell.clock.wall(app.now);
+        let zone = app.shell.clock.zone;
+        group_lines(&order, |at| times.get(&at).copied().unwrap_or(""), now_ms, &zone)
+    };
+    app.list.lines = lines;
+    app.list.line_of = line_of;
     let id_of = |at: usize| items.iter().find(|item| item.0 == at).map(|item| item.1.as_str());
     let found = keep.as_deref().and_then(|id| order.iter().position(|&at| id_of(at) == Some(id)));
     app.list.rows = order;
@@ -269,6 +334,35 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
     let count = app.list.rows.len();
     let selected = app.list.selected.min(count.saturating_sub(1));
     app.list.selected = selected;
+}
+
+/// The lines of rows in `order` (newest first) under their date groups' headers: a header
+/// wherever the group changes, as `groupByDate` folds a list already in time order. Returns the
+/// lines and the line of each row.
+pub fn group_lines<'a>(
+    order: &[usize],
+    time_of: impl Fn(usize) -> &'a str,
+    now_ms: i64,
+    zone: &dyn raven_core::time::Zone,
+) -> (Vec<Line>, Vec<usize>) {
+    let mut lines = Vec::with_capacity(order.len() + 8);
+    let mut line_of = Vec::with_capacity(order.len());
+    let mut current: Option<(String, usize)> = None;
+    for (row, &at) in order.iter().enumerate() {
+        let bucket = raven_core::date_groups::date_bucket(time_of(at), now_ms, zone);
+        if current.as_ref().is_none_or(|(key, _)| *key != bucket.key) {
+            current = Some((bucket.key, lines.len()));
+            lines.push(Line::Group { label: bucket.label, count: 0 });
+        }
+        if let Some((_, header)) = &current
+            && let Some(Line::Group { count, .. }) = lines.get_mut(*header)
+        {
+            *count += 1;
+        }
+        line_of.push(lines.len());
+        lines.push(Line::Row(row));
+    }
+    (lines, line_of)
 }
 
 /// Holds the order (a page goes over the list) or lets it go (the list is opened fresh).
@@ -653,7 +747,7 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let list = rows_area(area);
     let count = app.list.rows.len();
-    app.list.reveal(usize::from(list.height), count);
+    app.list.reveal(usize::from(list.height));
     let buffer = frame.buffer_mut();
     header(app, area, Some(buffer));
     let rule: String = "─".repeat(usize::from(area.width));
@@ -676,9 +770,28 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let now_ms = app.shell.clock.wall(app.now);
     let zone = app.shell.clock.zone;
     let tags_shown = area.width >= TAGS_FROM_WIDTH && app.list.mode != ListMode::Hnotes;
-    for (index, &at) in app.list.rows.iter().enumerate().skip(app.list.offset).take(usize::from(list.height))
-    {
-        let y = list.y + (index - app.list.offset) as u16;
+    for line in app.list.offset..(app.list.offset + usize::from(list.height)).min(app.list.line_count()) {
+        let y = list.y + (line - app.list.offset) as u16;
+        let index = match app.list.line(line) {
+            Some(Line::Row(index)) => index,
+            Some(Line::Group { label, count }) => {
+                // A date group's header: its name, and how many notes are under it.
+                buffer.set_string(
+                    list.x + 2,
+                    y,
+                    fit(&label, usize::from(list.width.saturating_sub(4))),
+                    quiet.add_modifier(Modifier::BOLD),
+                );
+                let n = raven_core::date_groups::plural(count, "note");
+                let x = list.x + 2 + label.width() as u16 + 2;
+                if x + (n.width() as u16) < list.right() {
+                    buffer.set_string(x, y, &n, quiet);
+                }
+                continue;
+            }
+            None => continue,
+        };
+        let Some(&at) = app.list.rows.get(index) else { continue };
         let selected = index == app.list.selected;
         let style = if selected { base.bg(theme.hover) } else { base };
         buffer.set_style(Rect { y, height: 1, ..list }, style);
@@ -703,7 +816,13 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 } else {
                     Vec::new()
                 };
-                (shown_title(&note.title), note.updated_at.as_str(), String::new(), tags)
+                // A lock on a private note, a globe on a public one (owner 2026-11-16).
+                let title = if app.list.mode == ListMode::Notes {
+                    format!("{} {}", crate::share::mark(note.is_public), shown_title(&note.title))
+                } else {
+                    shown_title(&note.title)
+                };
+                (title, note.updated_at.as_str(), String::new(), tags)
             }
         };
         let time = when(updated, now_ms, &zone);
@@ -761,7 +880,7 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
     match event.kind {
         MouseEventKind::ScrollDown => {
             let rows = usize::from(list.height);
-            app.list.offset = (app.list.offset + WHEEL_ROWS).min(count.saturating_sub(rows));
+            app.list.offset = (app.list.offset + WHEEL_ROWS).min(app.list.line_count().saturating_sub(rows));
             Vec::new()
         }
         MouseEventKind::ScrollUp => {
@@ -792,7 +911,11 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             if !list.contains(at) {
                 return Vec::new();
             }
-            let row = app.list.offset + usize::from(event.row - list.y);
+            // A header is not a row: a press on it does nothing.
+            let Some(Line::Row(row)) = app.list.line(app.list.offset + usize::from(event.row - list.y))
+            else {
+                return Vec::new();
+            };
             if row >= count {
                 return Vec::new();
             }

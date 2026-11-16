@@ -29,10 +29,10 @@ expression: harness.snapshot()
 --
 cursor: hidden
 --
-  0    1..15   #a88bfa on #1e1e1e
-  0   17..26   #dadada on #1e1e1e bold
-  0   57..79   #999999 on #1e1e1e
-  1    0..80   #303030 on #1e1e1e
+  0    1..15   #a88bfa on -
+  0   17..26   #dadada on - bold
+  0   57..79   #999999 on -
+  1    0..80   #303030 on -
   2    0..80   #ffffff on #ffffff
   3    0..80   #ffffff on #ffffff
   4    0..80   #ffffff on #ffffff
@@ -106,7 +106,7 @@ cursor: hidden
  18    0..80   #ffffff on #ffffff
  19    0..80   #ffffff on #ffffff
  20    0..80   #ffffff on #ffffff
- 21    0..80   #303030 on #1e1e1e
- 22    0..1    #999999 on #1e1e1e
- 22    1..5    #dadada on #1e1e1e bold
- 22    5..80   #999999 on #1e1e1e
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..5    #dadada on - bold
+ 22    5..80   #999999 on -

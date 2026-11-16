@@ -1,8 +1,8 @@
 //! The list page (v2 §1.1, §1.2) in every state at both sizes: notes (with tags from 100
 //! columns), hnotes (`screens/hnotes.rs`), a search, empty, offline, the trash, the page's keys,
-//! ⌥Space search over it and the command row.
+//! and the command row.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 use raven_testkit::FakeApi;
 use raven_tui::Event;
 use raven_tui::remote_worker::{RemoteError, RemoteEvent};
@@ -116,17 +116,6 @@ fn the_keys_of_the_page() {
     snapshot_at_both_sizes("list_help", &[], |harness| {
         sketch(harness);
         harness.key(KeyCode::Char('?'));
-    });
-}
-
-#[test]
-fn option_space_search_over_the_list() {
-    snapshot_at_both_sizes("list_find", &[], |harness| {
-        sketch(harness);
-        harness.chord(KeyCode::Char(' '), KeyModifiers::ALT);
-        for c in "re".chars() {
-            harness.key(KeyCode::Char(c));
-        }
     });
 }
 

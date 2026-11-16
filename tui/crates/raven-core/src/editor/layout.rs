@@ -120,6 +120,11 @@ pub struct Layout {
     pub embed_rows: u16,
     /// The block of a note embed (K8) on this line.
     pub embed: Option<EmbedBlock>,
+    /// Drawn `scale` times the base size (a heading in a terminal that sizes text): every
+    /// segment's cells are already multiplied by it, its one text row is followed by
+    /// `scale - 1` virtual rows the multicell characters cover, and a column inside a segment
+    /// is `scale` cells a character cell. 1 for any other line.
+    pub scale: u8,
 }
 
 /// Where a note embed's block is in a layout (K8).
@@ -187,6 +192,10 @@ pub struct LineInfo<'a> {
     pub links: &'a [LinkDecor],
     /// Rows to keep under the line for its embed (0 for none). Not kept in source mode.
     pub embed_rows: u16,
+    /// The text size a heading asks for (owner 2026-11-16; the kitty text-sizing protocol, OSC
+    /// 66): 1 is the base size. Honoured only for a line that fits on one row at that size —
+    /// else the next size down — and never in source form. See [`Layout::scale`].
+    pub scale: u8,
 }
 
 fn cells(grapheme: &str, col: usize) -> usize {
@@ -214,6 +223,7 @@ impl Layout {
             cells: Vec::new(),
             embed_rows: 0,
             embed: None,
+            scale: 1,
         };
         if info.kind == LineKind::FenceOpen
             && form != Form::Source
@@ -431,6 +441,31 @@ impl Layout {
             });
         }
 
+        // 3b. A heading in a terminal that sizes text: the largest size up to the one asked for
+        //     at which the line still fits on its one row.
+        if info.scale > 1 && form != Form::Source && layout.rows.len() == 1 && !is_fence {
+            let natural = layout.row_width(0);
+            if let Some(scale) = (2..=info.scale).rev().find(|s| natural * usize::from(*s) <= width) {
+                for seg in &mut layout.segs {
+                    seg.x *= u16::from(scale);
+                    seg.width *= u16::from(scale);
+                }
+                layout.scale = scale;
+                let at = layout.segs.len() as u32;
+                for _ in 1..scale {
+                    layout.rows.push(LayoutRow {
+                        first: at,
+                        last: at,
+                        start: len,
+                        end: len,
+                        lead: 0,
+                        virt: true,
+                        rule: false,
+                    });
+                }
+            }
+        }
+
         // 4. Rows that hold no source. E2: a first-level heading gets a rule under it.
         if info.kind == LineKind::Heading(1) && form != Form::Source {
             let at = layout.segs.len() as u32;
@@ -481,6 +516,7 @@ impl Layout {
             cells: Vec::new(),
             embed_rows: 0,
             embed: None,
+            scale: 1,
         };
         for row in rows {
             layout.push_row(row);
@@ -552,12 +588,12 @@ impl Layout {
         if !self.cells.is_empty() {
             let cell = self.cell_of_offset(at);
             let at = at.clamp(self.cells[cell].start, self.cells[cell].end);
-            return Self::col_in(self.cell_segs(row, cell), usize::from(self.cells[cell].x), at);
+            return Self::col_in(self.cell_segs(row, cell), usize::from(self.cells[cell].x), at, 1);
         }
-        Self::col_in(self.row_segs(row), usize::from(self.rows[row].lead), at)
+        Self::col_in(self.row_segs(row), usize::from(self.rows[row].lead), at, usize::from(self.scale.max(1)))
     }
 
-    fn col_in(segs: &[Seg], lead: usize, at: u32) -> usize {
+    fn col_in(segs: &[Seg], lead: usize, at: u32, scale: usize) -> usize {
         let mut col = lead;
         for seg in segs {
             if at <= seg.start {
@@ -573,7 +609,7 @@ impl Layout {
                     if pos >= at {
                         break;
                     }
-                    col += grapheme.width();
+                    col += grapheme.width() * scale;
                     pos += grapheme.chars().count() as u32;
                 }
                 return col;
@@ -608,14 +644,14 @@ impl Layout {
                 Some(seg) if !last => seg.end,
                 _ => self.cells[cell].end,
             };
-            return Self::offset_in(segs, col).unwrap_or((end, None));
+            return Self::offset_in(segs, col, 1).unwrap_or((end, None));
         }
         // Past the text: the end of the row; on the line's last row that is the end of the line,
         // behind any hidden closing markers.
-        Self::offset_in(self.row_segs(row), col).unwrap_or((info.end, None))
+        Self::offset_in(self.row_segs(row), col, usize::from(self.scale.max(1))).unwrap_or((info.end, None))
     }
 
-    fn offset_in(segs: &[Seg], col: usize) -> Option<(u32, Option<&Seg>)> {
+    fn offset_in(segs: &[Seg], col: usize, scale: usize) -> Option<(u32, Option<&Seg>)> {
         for seg in segs {
             let (x, w) = (usize::from(seg.x), usize::from(seg.width));
             if col >= x + w.max(1) {
@@ -631,7 +667,7 @@ impl Layout {
             let mut at = x;
             let mut pos = seg.start;
             for grapheme in seg.text.graphemes(true) {
-                let gw = grapheme.width();
+                let gw = grapheme.width() * scale;
                 let chars = grapheme.chars().count() as u32;
                 if col < at + gw.max(1) {
                     let past_middle = gw > 1 && col >= at + gw.div_ceil(2);
@@ -722,6 +758,7 @@ impl Layout {
             cells: Vec::with_capacity(cells.len()),
             embed_rows: 0,
             embed: None,
+            scale: 1,
         };
         let border = |layout: &mut Layout| {
             let at = layout.segs.len() as u32;
@@ -835,7 +872,7 @@ impl Layout {
             _ => place.end,
         };
         let col = col.max(usize::from(place.x));
-        Self::offset_in(segs, col).map_or(end, |(at, _)| at)
+        Self::offset_in(segs, col, 1).map_or(end, |(at, _)| at)
     }
 
     /// The border under a table's last line, if `row` is it (a click there leaves the table).
@@ -977,7 +1014,7 @@ mod tests {
         };
         Layout::build(
             text,
-            &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[], embed_rows: 0 },
+            &LineInfo { kind, spans: &spans, prefix, lang: None, links: &[], embed_rows: 0, scale: 1 },
             form,
             width,
         )

@@ -1,5 +1,5 @@
 //! The popup's place in the screen registry: it has the keyboard while one is open (the quick
-//! switcher, the spotlight, a menu, the key overlay). The shell draws it over the panes
+//! the key overlay, the peek). The shell draws it over the panes
 //! (`shell::overlay`), so there is nothing to draw here.
 
 use ratatui::Frame;

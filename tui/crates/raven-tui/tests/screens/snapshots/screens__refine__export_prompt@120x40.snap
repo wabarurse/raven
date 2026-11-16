@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes  reading list                                                                       saved locally · retry sync
+ ‹ notes  🔒 reading list                                                                    saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 reading list
@@ -45,30 +45,27 @@ expression: harness.snapshot()
 --
 cursor: column 34, row 36
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..22   #dadada on #1e1e1e bold
-  0   93..119  #dc2626 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
-  3   16..104  #dadada on #1e1e1e bold
-  5   16..18   #999999 on #1e1e1e bold
-  5   18..30   #dadada on #1e1e1e bold
-  6   16..104  #303030 on #1e1e1e
- 12   16..99   #cccccc on #262626
- 12   99..103  #999999 on #262626
- 12  103..104  #cccccc on #262626
- 13   16..18   #c678dd on #262626
- 13   18..19   #dcdfe4 on #262626
- 13   19..23   #61afef on #262626
- 13   23..28   #dcdfe4 on #262626
- 13   28..104  #cccccc on #262626
- 14   16..104  #cccccc on #262626
- 36    0..1    #dadada on #262626
- 36    1..16   #999999 on #262626
+  0    1..8    #a88bfa on -
+  0   10..25   #dadada on - bold
+  0   93..119  #dc2626 on -
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..18   #999999 on - bold
+  5   18..30   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+ 12   16..99   #cccccc on -
+ 12   99..103  #999999 on -
+ 12  103..104  #cccccc on -
+ 13   16..18   #c678dd on -
+ 13   18..19   #dcdfe4 on -
+ 13   19..23   #61afef on -
+ 13   23..28   #dcdfe4 on -
+ 13   28..104  #cccccc on -
+ 14   16..104  #cccccc on -
+ 36    1..16   #999999 on -
  36   16..34   #dadada on #473f60
- 36   34..95   #dadada on #262626
- 36   95..118  #999999 on #262626
- 36  118..120  #dadada on #262626
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..20   #dadada on #1e1e1e bold
- 38   20..120  #999999 on #1e1e1e
+ 36   95..118  #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -

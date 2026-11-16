@@ -40,18 +40,18 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- NORMAL                                                   / search  ⏎ open  A new  M graph  Tab hnotes  ⌥␣ find  ? help
+ NORMAL                                                            / search  ⏎ open  A new  M graph  Tab hnotes  ? help
 
 --
 cursor: hidden
 --
-  0    1..6    #dadada on #1e1e1e bold
-  0    9..16   #a88bfa on #1e1e1e bold
-  0   18..24   #999999 on #1e1e1e
-  0  112..119  #999999 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
-  3    2..37   #999999 on #1e1e1e
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..7    #dadada on #1e1e1e bold
- 38    7..120  #999999 on #1e1e1e
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0  112..119  #999999 on -
+  1    0..120  #303030 on -
+  3    2..37   #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..7    #dadada on - bold
+ 38    7..120  #999999 on -

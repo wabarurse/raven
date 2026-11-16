@@ -2645,6 +2645,7 @@ dependencies = [
  "raven-store",
  "serde_json",
  "tempfile",
+ "unicode-width",
  "vt100",
 ]
 
@@ -2674,6 +2675,7 @@ dependencies = [
  "signal-hook 0.4.6",
  "tempfile",
  "tokio",
+ "unicode-segmentation",
  "unicode-width",
 ]
 

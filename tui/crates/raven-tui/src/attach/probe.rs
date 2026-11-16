@@ -36,11 +36,25 @@ pub const KITTY_QUERY: &str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 /// answer marks the end. Both answers are control sequences: read late, they are dropped.
 pub const CELL_AND_DEVICE_QUERY: &str = "\x1b[16t\x1b[c";
 
+/// Whether the terminal sizes text (the kitty text-sizing protocol, OSC 66; owner 2026-11-16:
+/// real `#` / `##` sizes where the terminal can), asked as the protocol's own documentation
+/// says: three cursor position reports around a space drawn two cells wide (`w=2`) and one
+/// drawn at twice the size (`s=2`). A terminal that knows neither ignores both OSCs and its
+/// three reports agree; one that sizes text moves two cells each time. It is drawn at the
+/// top-left corner (cursor saved and restored around it) and the screen is drawn afresh
+/// afterwards (`App::clear_screen`), so nothing of it stays.
+pub const TEXT_SIZING_QUERY: &str =
+    "\x1b7\x1b[1;1H\x1b[6n\x1b]66;w=2; \x07\x1b[6n\x1b]66;s=2; \x07\x1b[6n\x1b8";
+
 /// The question for this terminal.
 pub fn query(env: &Env) -> String {
     let kitty = if env.kitty { KITTY_QUERY } else { "" };
-    format!("{kitty}{CELL_AND_DEVICE_QUERY}")
+    format!("{kitty}{TEXT_SIZING_QUERY}{CELL_AND_DEVICE_QUERY}")
 }
+
+/// `RAVEN_TUI_TEXT_SIZING`: `on` or `off` instead of what the terminal answered (tests, and a
+/// way out if a terminal answers wrongly).
+pub const TEXT_SIZING_ENV: &str = "RAVEN_TUI_TEXT_SIZING";
 
 /// A cell in pixels as the terminal driver reports it (no round trip), when it does.
 pub fn cell_from_window() -> Option<(u16, u16)> {
@@ -54,11 +68,20 @@ pub fn cell_from_window() -> Option<(u16, u16)> {
 pub struct Probe {
     pub graphics: Graphics,
     pub cell: (u16, u16),
+    /// It draws text at twice the size and more (OSC 66 `s=`), as [`TEXT_SIZING_QUERY`] found.
+    pub text_sizing: bool,
+}
+
+impl Probe {
+    /// The same, showing pictures `graphics`' way.
+    pub fn with(self, graphics: Graphics) -> Self {
+        Self { graphics, ..self }
+    }
 }
 
 impl Default for Probe {
     fn default() -> Self {
-        Self { graphics: Graphics::Halfblocks, cell: DEFAULT_CELL }
+        Self { graphics: Graphics::Halfblocks, cell: DEFAULT_CELL, text_sizing: false }
     }
 }
 
@@ -175,7 +198,7 @@ impl Env {
         } else {
             return None;
         };
-        Some(Probe { graphics, cell })
+        Some(Probe { graphics, cell, text_sizing: false })
     }
 }
 
@@ -200,6 +223,8 @@ pub struct Answers {
     pub kitty: bool,
     pub sixel: bool,
     pub cell: Option<(u16, u16)>,
+    /// The cursor position reports of [`TEXT_SIZING_QUERY`], `(row, column)`, in order.
+    pub positions: Vec<(u16, u16)>,
     /// The device attributes arrived: nothing more is coming.
     pub done: bool,
     /// Bytes that are not an answer: keys typed while the answers were on their way.
@@ -243,6 +268,12 @@ impl Answers {
                             self.sixel |= body[1..].split(';').any(|attribute| attribute == "4");
                             self.done = true;
                         }
+                        b'R' if body.contains(';') && self.positions.len() < 3 => {
+                            let mut numbers = body.split(';').map(|n| n.parse::<u16>().ok());
+                            if let (Some(Some(row)), Some(Some(column))) = (numbers.next(), numbers.next()) {
+                                self.positions.push((row, column));
+                            }
+                        }
                         b't' if body.starts_with("6;") => {
                             let mut numbers = body[2..].split(';').map(|n| n.parse::<u16>().ok());
                             if let (Some(Some(height)), Some(Some(width))) = (numbers.next(), numbers.next())
@@ -283,7 +314,15 @@ impl Answers {
         } else {
             Graphics::Halfblocks
         };
-        Probe { graphics, cell: self.cell.unwrap_or(DEFAULT_CELL) }
+        Probe { graphics, cell: self.cell.unwrap_or(DEFAULT_CELL), text_sizing: self.text_sizing() }
+    }
+
+    /// The three reports moved two cells for `w=2` and two more for `s=2`, on one row.
+    pub fn text_sizing(&self) -> bool {
+        match self.positions[..] {
+            [a, b, c, ..] => a.0 == b.0 && b.0 == c.0 && b.1 == a.1 + 2 && c.1 == b.1 + 2,
+            _ => false,
+        }
     }
 }
 
@@ -386,7 +425,9 @@ pub fn cached(cache: Option<&Value>, id: &str) -> Option<Probe> {
         let side = |at: usize| cell.get(at)?.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n > 0);
         Some((side(0)?, side(1)?))
     });
-    Some(Probe { graphics, cell: cell.unwrap_or(DEFAULT_CELL) })
+    // An answer from before the text-sizing question (2026-11-16) is asked again, once.
+    let text_sizing = entry.get("textSizing")?.as_bool()?;
+    Some(Probe { graphics, cell: cell.unwrap_or(DEFAULT_CELL), text_sizing })
 }
 
 /// The cache with this terminal's answer added.
@@ -394,7 +435,8 @@ pub fn with_cached(cache: Option<&Value>, id: &str, probe: Probe) -> Value {
     let mut entries = cache.and_then(Value::as_object).cloned().unwrap_or_else(Map::new);
     entries.insert(
         id.to_owned(),
-        json!({ "protocol": probe.graphics.name(), "cell": [probe.cell.0, probe.cell.1] }),
+        json!({ "protocol": probe.graphics.name(), "cell": [probe.cell.0, probe.cell.1],
+            "textSizing": probe.text_sizing }),
     );
     Value::Object(entries)
 }
@@ -423,7 +465,10 @@ mod tests {
         let answers = fed(b"\x1b_Gi=31;OK\x1b\\\x1b[6;20;10t\x1b[?62;c");
         assert!(answers.kitty && answers.done && !answers.sixel);
         assert_eq!(answers.cell, Some((10, 20)));
-        assert_eq!(answers.decide(&env(&[])), Probe { graphics: Graphics::Kitty, cell: (10, 20) });
+        assert_eq!(
+            answers.decide(&env(&[])),
+            Probe { graphics: Graphics::Kitty, cell: (10, 20), text_sizing: false }
+        );
         // WezTerm answers too, but its inline-image protocol is the one that works.
         assert_eq!(answers.decide(&env(&[("TERM_PROGRAM", "WezTerm")])).graphics, Graphics::Iterm2);
     }
@@ -432,7 +477,10 @@ mod tests {
     fn a_fourth_device_attribute_is_sixel() {
         let answers = fed(b"\x1b[?62;4;22c");
         assert!(answers.sixel && answers.done && !answers.kitty);
-        assert_eq!(answers.decide(&env(&[])), Probe { graphics: Graphics::Sixel, cell: DEFAULT_CELL });
+        assert_eq!(
+            answers.decide(&env(&[])),
+            Probe { graphics: Graphics::Sixel, cell: DEFAULT_CELL, text_sizing: false }
+        );
         // 14 and 41 are not 4.
         assert!(!fed(b"\x1b[?64;14;41c").sixel);
         // A kitty error is not support.
@@ -443,7 +491,7 @@ mod tests {
     fn iterm2_is_known_by_its_name_and_wins_over_its_sixel() {
         let answers = fed(b"\x1b[6;34;15t\x1b[?62;4c");
         let probe = answers.decide(&env(&[("TERM_PROGRAM", "iTerm.app")]));
-        assert_eq!(probe, Probe { graphics: Graphics::Iterm2, cell: (15, 34) });
+        assert_eq!(probe, Probe { graphics: Graphics::Iterm2, cell: (15, 34), text_sizing: false });
         assert_eq!(fed(b"").decide(&env(&[("LC_TERMINAL", "iTerm2")])).graphics, Graphics::Iterm2);
     }
 
@@ -502,7 +550,10 @@ mod tests {
             ("RAVEN_TUI_TMUX_PASSTHROUGH", "1"),
         ]);
         assert!(ghostty.passthrough && !ghostty.asks());
-        assert_eq!(ghostty.through_tmux((10, 20)), Some(Probe { graphics: Graphics::Kitty, cell: (10, 20) }));
+        assert_eq!(
+            ghostty.through_tmux((10, 20)),
+            Some(Probe { graphics: Graphics::Kitty, cell: (10, 20), text_sizing: false })
+        );
         // iTerm2 outside: its inline images.
         let iterm = env(&[
             ("TERM", "screen-256color"),
@@ -521,12 +572,15 @@ mod tests {
 
     #[test]
     fn the_answer_is_kept_per_terminal() {
-        let probe = Probe { graphics: Graphics::Sixel, cell: (9, 18) };
+        let probe = Probe { graphics: Graphics::Sixel, cell: (9, 18), text_sizing: false };
         let cache = with_cached(None, "foot", probe);
         assert_eq!(cached(Some(&cache), "foot"), Some(probe));
         assert_eq!(cached(Some(&cache), "xterm-kitty"), None);
-        let both =
-            with_cached(Some(&cache), "xterm-kitty", Probe { graphics: Graphics::Kitty, cell: (10, 20) });
+        let both = with_cached(
+            Some(&cache),
+            "xterm-kitty",
+            Probe { graphics: Graphics::Kitty, cell: (10, 20), text_sizing: false },
+        );
         assert_eq!(cached(Some(&both), "foot"), Some(probe));
         assert_eq!(cached(Some(&both), "xterm-kitty").map(|probe| probe.graphics), Some(Graphics::Kitty));
         // A hand-edited entry that names no protocol is asked again.
@@ -546,5 +600,26 @@ mod tests {
         assert_eq!(names, ["auto", "off", "halfblocks", "kitty", "iterm2", "sixel"]);
         assert_eq!(mode, ImagesMode::Auto);
         assert_eq!(ImagesMode::named("pixels"), None);
+    }
+
+    #[test]
+    fn three_position_reports_two_cells_apart_mean_the_terminal_sizes_text() {
+        // kitty 0.40+: `w=2` moves two cells, `s=2` two more.
+        let sized = fed(b"\x1b[1;1R\x1b[1;3R\x1b[1;5R\x1b[?62;c");
+        assert!(sized.text_sizing() && sized.done);
+        assert!(sized.decide(&env(&[])).text_sizing);
+        // Width only (`s=` ignored): not sized.
+        assert!(!fed(b"\x1b[1;1R\x1b[1;3R\x1b[1;3R\x1b[?62;c").text_sizing());
+        // Neither: the OSCs were ignored and nothing moved.
+        assert!(!fed(b"\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b[?62;c").text_sizing());
+        // No reports at all (a terminal that does not answer CPR in time).
+        assert!(!fed(b"\x1b[?62;c").text_sizing());
+        // The answer is kept with the terminal's, and an answer kept before the question
+        // existed is asked again.
+        let probe = Probe { graphics: Graphics::Kitty, cell: (10, 20), text_sizing: true };
+        assert_eq!(cached(Some(&with_cached(None, "kitty", probe)), "kitty"), Some(probe));
+        let old = json!({ "kitty": { "protocol": "kitty", "cell": [10, 20] } });
+        assert_eq!(cached(Some(&old), "kitty"), None);
+        assert!(query(&env(&[])).contains(TEXT_SIZING_QUERY));
     }
 }

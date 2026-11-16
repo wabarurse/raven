@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  Marks
+ ‹ notes  🔒 Marks
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 Marks
@@ -45,21 +45,21 @@ expression: harness.snapshot()
 --
 cursor: column 18, row 18
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..15   #dadada on #1e1e1e bold
-  1    0..120  #303030 on #1e1e1e
-  3   16..104  #dadada on #1e1e1e bold
+  0    1..8    #a88bfa on -
+  0   10..18   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
   5   26..34   #58a8b8 on #1a3038
   5   39..49   #58a8b8 on #1a3038
-  7   16..22   #448aff on #1e1e1e bold
-  8   16..39   #999999 on #1e1e1e
- 10   16..30   #d0b078 on #1e1e1e bold
- 11   16..39   #999999 on #1e1e1e
- 13   23..24   #9888c8 on #1e1e1e bold
- 13   33..36   #9888c8 on #1e1e1e bold
- 15   16..17   #9888c8 on #1e1e1e bold
- 16   16..19   #9888c8 on #1e1e1e bold
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..21   #dadada on #1e1e1e bold
- 38   21..120  #999999 on #1e1e1e
+  7   16..22   #448aff on - bold
+  8   16..39   #999999 on -
+ 10   16..30   #d0b078 on - bold
+ 11   16..39   #999999 on -
+ 13   23..24   #9888c8 on - bold
+ 13   33..36   #9888c8 on - bold
+ 15   16..17   #9888c8 on - bold
+ 16   16..19   #9888c8 on - bold
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..21   #dadada on - bold
+ 38   21..120  #999999 on -

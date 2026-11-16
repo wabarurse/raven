@@ -36,7 +36,7 @@ pub const FIND: ScreenId = ScreenId("find");
 pub const STATUS_ROW: ScreenId = ScreenId("status-row");
 /// The command row under it: `:` and `/`, messages, questions.
 pub const COMMAND_ROW: ScreenId = ScreenId("command-row");
-/// Whatever popup is open over the page: ⌥Space search, the page's keys.
+/// Whatever popup is open over the page: the page's keys, the peek.
 pub const POPUP: ScreenId = ScreenId("popup");
 /// The path prompt of "export pdf…": drawn by the note pane, a screen of its own for the focus
 /// and its keys.

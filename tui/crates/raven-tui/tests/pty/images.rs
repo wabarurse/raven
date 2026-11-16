@@ -117,7 +117,10 @@ fn kitty_gets_the_kitty_graphics_protocol_and_is_not_asked_twice() {
     assert!(position(&raw, b"\x1b]1337;File=").is_none());
     assert!(position(&raw, b"\x1bPq").is_none());
     quit(session);
-    assert_eq!(kept(&data, "xterm-kitty"), serde_json::json!({ "protocol": "kitty", "cell": [10, 20] }));
+    assert_eq!(
+        kept(&data, "xterm-kitty"),
+        serde_json::json!({ "protocol": "kitty", "cell": [10, 20], "textSizing": false })
+    );
 
     // The next launch in the same terminal asks nothing and draws the same way.
     let mut session = start_with(&data, 100, 30, &[("TERM", "xterm-kitty"), ("RAVEN_TUI_IMAGES", "auto")]);
@@ -149,7 +152,7 @@ fn iterm2_gets_inline_images() {
     quit(session);
     assert_eq!(
         kept(&data, "iTerm.app/xterm-256color"),
-        serde_json::json!({ "protocol": "iterm2", "cell": [10, 20] })
+        serde_json::json!({ "protocol": "iterm2", "cell": [10, 20], "textSizing": false })
     );
 }
 
@@ -173,7 +176,10 @@ fn a_sixel_terminal_gets_sixel() {
     assert!(position(&raw, b"\x1b]1337;File=").is_none());
     assert!(position(&raw, "\u{10EEEE}".as_bytes()).is_none());
     quit(session);
-    assert_eq!(kept(&data, "xterm-256color"), serde_json::json!({ "protocol": "sixel", "cell": [10, 20] }));
+    assert_eq!(
+        kept(&data, "xterm-256color"),
+        serde_json::json!({ "protocol": "sixel", "cell": [10, 20], "textSizing": false })
+    );
 }
 
 #[test]
@@ -211,7 +217,7 @@ fn a_silent_terminal_is_asked_after_the_first_frame_and_gets_half_blocks() {
     // The silence is kept too: this terminal is not waited on again.
     assert_eq!(
         kept(&data, "xterm-256color"),
-        serde_json::json!({ "protocol": "halfblocks", "cell": [8, 16] })
+        serde_json::json!({ "protocol": "halfblocks", "cell": [8, 16], "textSizing": false })
     );
     let timings: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&stats).expect("the stats file")).expect("json");

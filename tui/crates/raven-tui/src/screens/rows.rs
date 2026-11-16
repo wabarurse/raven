@@ -58,8 +58,8 @@ pub fn note_fields(app: &App) -> Vec<String> {
 pub fn status_left(app: &App) -> String {
     if let Some(popup) = &app.shell.popup {
         return match popup {
-            Popup::Spotlight(_) => "FIND".to_owned(),
             Popup::Help { .. } => "HELP".to_owned(),
+            Popup::Share(_) => "SHARE".to_owned(),
             Popup::Peek { title, .. } => format!("PEEK{GAP}{title}"),
         };
     }
@@ -117,8 +117,10 @@ pub fn hints(app: &App) -> Vec<String> {
         return owned(&["y yes", "any other key no"]);
     }
     match &app.shell.popup {
-        Some(Popup::Spotlight(_)) => return owned(&["Ctrl-N/P move", "⏎ open", "Esc close"]),
         Some(Popup::Help { .. }) => return owned(&["↑↓ scroll", "Esc close"]),
+        Some(Popup::Share(_)) => {
+            return owned(&["j/k move", "⏎ choose", "p public/private", "o open", "e export", "Esc close"]);
+        }
         Some(Popup::Peek { .. }) => return owned(&["j/k scroll", "Esc close"]),
         None => {}
     }
@@ -131,10 +133,8 @@ pub fn hints(app: &App) -> Vec<String> {
     }
     match top(app) {
         Page::List => match app.list.mode {
-            ListMode::Notes => {
-                owned(&["/ search", "⏎ open", "A new", "M graph", "Tab hnotes", "⌥␣ find", "? help"])
-            }
-            ListMode::Hnotes => owned(&["/ search", "⏎ pages", "Tab notes", "⌥␣ find", "? help"]),
+            ListMode::Notes => owned(&["/ search", "⏎ open", "A new", "M graph", "Tab hnotes", "? help"]),
+            ListMode::Hnotes => owned(&["/ search", "⏎ pages", "Tab notes", "? help"]),
             ListMode::Trash => owned(&["⏎ restore", "dd delete forever", "q back"]),
         },
         Page::Editor => {
@@ -274,6 +274,15 @@ fn render_header(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let title = app.note.as_ref().map(|open| open.title.as_str()).unwrap_or_default();
     let title = if title.is_empty() { "untitled" } else { title };
+    // The editor's note: a lock when private, a globe when public (owner 2026-11-16).
+    let title = match (crate::shell::top(app), &app.note) {
+        (crate::shell::Page::Editor, Some(open)) => {
+            let public = app.notes.iter().any(|note| note.id == open.id && note.is_public);
+            format!("{} {title}", crate::share::mark(public))
+        }
+        _ => title.to_owned(),
+    };
+    let title = title.as_str();
     let room = usize::from(area.right().saturating_sub(title_x + sync.width() as u16 + 3));
     buffer.set_string(title_x, area.y, fit(title, room), base.add_modifier(Modifier::BOLD));
     if area.height >= 2 {

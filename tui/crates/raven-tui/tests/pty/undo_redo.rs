@@ -59,6 +59,8 @@ fn open_row(session: &mut Session, title: &str) {
     let row = screen
         .lines()
         .skip(2)
+        // Note rows carry their lock or globe; the date groups' headers do not.
+        .filter(|line| line.contains('🔒') || line.contains('🌐'))
         .position(|line| line.contains(title))
         .unwrap_or_else(|| panic!("{title} is not listed:\n{screen}"));
     session.send(&format!("gg{}\r", "j".repeat(row)));

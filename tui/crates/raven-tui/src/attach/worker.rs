@@ -14,7 +14,6 @@ use std::sync::Arc;
 use base64::Engine as _;
 use crossbeam_channel::{Receiver, Sender};
 use image::DynamicImage;
-use ratatui_image::sliced::SlicedProtocol;
 use raven_core::attachments::{
     self as text, FILE_GONE, Kind, MAX_VIDEO_BYTES, UNAVAILABLE, VIDEO_TOO_LARGE, attachment_id,
     attachment_kind, attachment_markdown, inferred_mime, stable_file_url,
@@ -153,10 +152,10 @@ impl Strip {
     }
 }
 
-/// A picture ready to draw: ratatui-image's rows for one protocol.
+/// A picture ready to draw: its rows in one protocol.
 #[derive(Clone)]
 pub struct Picture {
-    pub rows: Arc<SlicedProtocol>,
+    pub rows: Arc<super::encode::Rows>,
     /// The size it takes, in cells.
     pub size: (u16, u16),
     /// A band of a strip: the row of the whole strip its first row is.

@@ -18,4 +18,5 @@ raven-core.workspace = true
 raven-store.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+unicode-width.workspace = true
 vt100.workspace = true

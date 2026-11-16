@@ -26,6 +26,7 @@ pub mod legacy;
 pub mod pages;
 pub mod pty;
 pub mod screen;
+pub mod term;
 
 use std::path::{Path, PathBuf};
 

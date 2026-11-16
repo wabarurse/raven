@@ -1,14 +1,19 @@
 //! The desktop's one dark token set (S11), as terminal colours. The values are the
 //! `--workspace-*` tokens of `shared/ui/src/styles/workspace.css`; a terminal without 24-bit
 //! colour gets the nearest entry of the 256-colour palette.
+//!
+//! No background of its own (owner 2026-11-16): every page, popup and row is on the terminal's
+//! own background (`Color::Reset`); only the selection (the selected row, selected text, a find
+//! match, `==highlight==`) paints one. `bg` and `panel` stay names for "the ground", so code
+//! reads the same, and are always `Reset`.
 
 use ratatui::style::{Color, Modifier, Style};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
-    /// `--workspace-bg`: behind the note.
+    /// Behind everything: the terminal's own background (`Color::Reset`).
     pub bg: Color,
-    /// `--workspace-panel`: behind the explorer.
+    /// Behind popups and code: the terminal's own background too.
     pub panel: Color,
     /// `--workspace-hover`: the selected row.
     pub hover: Color,
@@ -52,11 +57,11 @@ const TOKENS: [(u8, u8, u8); 12] = [
 
 impl Theme {
     fn with(truecolor: bool, color: impl Fn((u8, u8, u8)) -> Color) -> Self {
-        let [bg, panel, hover, text, muted, border, accent, danger, selection, code, highlight, find] =
+        let [_bg, _panel, hover, text, muted, border, accent, danger, selection, code, highlight, find] =
             TOKENS.map(color);
         Self {
-            bg,
-            panel,
+            bg: Color::Reset,
+            panel: Color::Reset,
             hover,
             text,
             muted,
@@ -167,10 +172,14 @@ mod tests {
             other => panic!("not a 24-bit colour: {other:?}"),
         };
         let theme = Theme::truecolor();
+        // The grounds are the terminal's (owner 2026-11-16); the desktop's are still the tokens.
+        assert_eq!((theme.bg, theme.panel), (Color::Reset, Color::Reset));
+        assert_eq!(Theme::indexed().bg, Color::Reset);
+        let token = |(r, g, b): (u8, u8, u8)| Color::Rgb(r, g, b);
         // `#333` and `#999` are written short in the stylesheet.
         for (token, color, short) in [
-            ("--workspace-bg", &theme.bg, None),
-            ("--workspace-panel", &theme.panel, None),
+            ("--workspace-bg", &token(TOKENS[0]), None),
+            ("--workspace-panel", &token(TOKENS[1]), None),
             ("--workspace-hover", &theme.hover, Some("#333")),
             ("--workspace-text", &theme.text, None),
             ("--workspace-muted", &theme.muted, Some("#999")),

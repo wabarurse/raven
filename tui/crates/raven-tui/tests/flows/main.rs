@@ -39,7 +39,6 @@ mod notes_core;
 mod picture_rows;
 mod scroll_areas;
 mod settings_toml;
-mod spotlight;
 mod sync;
 mod table_navigation;
 mod tables;

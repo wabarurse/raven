@@ -401,6 +401,29 @@ impl Vim {
         }
     }
 
+    /// The view scrolls `count` lines down (`down`) or up and the cursor stays in it — exactly
+    /// what `{count}Ctrl-E` / `{count}Ctrl-Y` do in Normal mode, whatever the mode, a pending
+    /// count or operator, or a macro being recorded (the mouse wheel, vim's
+    /// `<ScrollWheelDown>` / `<ScrollWheelUp>`). Call [`Vim::set_viewport`] first.
+    pub fn scroll_lines(&mut self, buf: &mut dyn Buffer, down: bool, count: usize) {
+        let s = if down { Scroll::LineDown } else { Scroll::LineUp };
+        self.scroll(buf, s, Some(count.max(1)));
+    }
+
+    /// After the host put the view where a scroll asked (lines `top..=bottom` are the ones it
+    /// really shows — a line with a picture is many rows, so fewer lines fit than the viewport
+    /// said), the cursor comes into it as vim's scrolls leave it: on the nearest line in view,
+    /// at the column it was aiming for.
+    pub fn keep_cursor_in(&mut self, buf: &dyn Buffer, top: usize, bottom: usize) {
+        let doc = Doc::new(buf.rope());
+        let line = self.cursor.line.clamp(top, bottom.max(top)).min(doc.last_line());
+        if line != self.cursor.line {
+            let insert = matches!(self.state, State::Insert | State::Replace);
+            self.cursor.line = line;
+            self.cursor.col = coladvance(&doc, line, self.curswant, insert);
+        }
+    }
+
     /// Visual mode from the host (a drag, a double or triple click): `anchor` to `cursor`, in
     /// `mode` (`Visual`, `VisualLine` or `VisualBlock`; anything else is charwise). Leaves
     /// Insert mode first, as a mouse selection does in vim.

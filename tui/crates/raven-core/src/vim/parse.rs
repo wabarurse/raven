@@ -255,11 +255,17 @@ pub enum AppKey {
     Fold(char),
     /// `?` in normal mode: the page's keys.
     Help,
+    /// `S` (Shift+S): the note's share settings (owner 2026-11-16).
+    Share,
 }
 
 /// Raven gives Shift+R to refine (plan D8, owner question 5); vim's Replace mode is `gR`.
 /// Flip this one constant to give `R` back to vim.
 pub const SHIFT_R_IS_REFINE: bool = true;
+
+/// Raven gives Shift+S to the share settings (owner 2026-11-16, as `R` refine and `M` the
+/// graph); vim's `S` is the same as `cc`, which stays. Flip this one constant to give `S` back.
+pub const SHIFT_S_IS_SHARE: bool = true;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cmd {
@@ -670,6 +676,7 @@ fn normal_action(r: &mut Reader) -> Option<Step<Action>> {
         Key::Char('C') => Action::ChangeToEnd,
         Key::Char('Y') => Action::YankLine,
         Key::Char('s') => Action::SubstChar,
+        Key::Char('S') if SHIFT_S_IS_SHARE => Action::App(AppKey::Share),
         Key::Char('S') => Action::SubstLine,
         Key::Char('p') => Action::Put { before: false, cursor_after: false, indent: false },
         Key::Char('P') => Action::Put { before: true, cursor_after: false, indent: false },

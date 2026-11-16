@@ -165,12 +165,8 @@ pub fn areas(area: Rect, chrome: Chrome) -> Areas {
 pub fn face_style(face: Face, theme: &Theme) -> Style {
     let mut style = Style::new().fg(theme.text).bg(theme.bg);
     if face.heading > 0 {
-        // One font size in a terminal: bold, and a colour per level.
-        style = style.add_modifier(Modifier::BOLD).fg(match face.heading {
-            1 | 3 => theme.text,
-            2 | 4 => theme.accent,
-            _ => theme.muted,
-        });
+        // Each level its own look (owner 2026-11-16), sized or not: `crate::headings`.
+        style = crate::headings::style(face.heading, style, theme);
     }
     if face.has(Face::QUOTE) {
         style = style.fg(theme.muted);
@@ -287,7 +283,10 @@ fn paint_row(buffer: &mut ratatui::buffer::Buffer, text: Rect, y: u16, row: &Vie
     if row.lead() > 0 && !block {
         buffer.set_stringn(text.x, y, &row.layout.lead_text, width, quiet);
     }
-    if fill != Fill::Rule {
+    let sized = fill != Fill::Rule
+        && !block
+        && crate::headings::paint_sized(buffer, text, y, row, |seg| face_style(seg.face, theme));
+    if fill != Fill::Rule && !sized {
         for seg in row.segs() {
             let x = usize::from(seg.x);
             if x >= width {

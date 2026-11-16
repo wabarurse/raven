@@ -44,8 +44,10 @@ fn a_256_colour_terminal_gets_no_rgb_in_the_note_with_code_and_highlights() {
     harness.open("colours");
     let buffer = harness.buffer();
     assert_eq!(rgb_cells(&buffer), [], "{}", harness.screen());
-    // The tokens are there, as palette entries.
-    assert!(buffer.content.iter().any(|cell| cell.bg == Color::Indexed(234)), "the note's background");
+    // The tokens are there, as palette entries: the text's colour; the ground is the
+    // terminal's own (owner 2026-11-16), so no cell paints `--workspace-bg` (234).
+    assert!(buffer.content.iter().any(|cell| cell.fg == Color::Indexed(253)), "the text's colour");
+    assert!(buffer.content.iter().all(|cell| cell.bg != Color::Indexed(234)), "no background of its own");
 }
 
 #[test]

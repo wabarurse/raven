@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  markup
+ ‹ notes  🔒 markup
 ────────────────────────────────────────────────────────────────────────────────
 
     markup
@@ -29,35 +29,35 @@ expression: harness.snapshot()
 --
 cursor: column 4, row 16
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..16   #dadada on #1e1e1e bold
-  1    0..80   #303030 on #1e1e1e
-  3    4..76   #dadada on #1e1e1e bold
-  5    4..6    #999999 on #1e1e1e
-  6    4..5    #a88bfa on #1e1e1e
-  7    4..5    #a88bfa on #1e1e1e
-  7    5..15   #999999 on #1e1e1e strike
-  9    4..47   #999999 on #1e1e1e
- 11    4..76   #999999 on #1e1e1e
- 13    4..11   #999999 on #262626
- 13   11..71   #cccccc on #262626
- 13   71..75   #999999 on #262626
- 13   75..76   #cccccc on #262626
- 14    4..6    #c678dd on #262626
- 14    6..7    #dcdfe4 on #262626
- 14    7..11   #61afef on #262626
- 14   11..15   #dcdfe4 on #262626
- 14   15..76   #cccccc on #262626
- 15    4..17   #dcdfe4 on #262626
- 15   17..21   #98c379 on #262626
- 15   21..24   #dcdfe4 on #262626
- 15   24..34   #5c6370 on #262626
- 15   34..76   #cccccc on #262626
- 16    4..5    #dcdfe4 on #262626
- 16    5..76   #cccccc on #262626
- 17    4..7    #999999 on #262626
- 17    7..76   #cccccc on #262626
- 21    0..80   #303030 on #1e1e1e
- 22    0..1    #999999 on #1e1e1e
- 22    1..21   #dadada on #1e1e1e bold
- 22   21..80   #999999 on #1e1e1e
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..6    #999999 on -
+  6    4..5    #a88bfa on -
+  7    4..5    #a88bfa on -
+  7    5..15   #999999 on - strike
+  9    4..47   #999999 on -
+ 11    4..76   #999999 on -
+ 13    4..11   #999999 on -
+ 13   11..71   #cccccc on -
+ 13   71..75   #999999 on -
+ 13   75..76   #cccccc on -
+ 14    4..6    #c678dd on -
+ 14    6..7    #dcdfe4 on -
+ 14    7..11   #61afef on -
+ 14   11..15   #dcdfe4 on -
+ 14   15..76   #cccccc on -
+ 15    4..17   #dcdfe4 on -
+ 15   17..21   #98c379 on -
+ 15   21..24   #dcdfe4 on -
+ 15   24..34   #5c6370 on -
+ 15   34..76   #cccccc on -
+ 16    4..5    #dcdfe4 on -
+ 16    5..76   #cccccc on -
+ 17    4..7    #999999 on -
+ 17    7..76   #cccccc on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..21   #dadada on - bold
+ 22   21..80   #999999 on -

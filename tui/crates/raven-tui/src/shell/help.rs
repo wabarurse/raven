@@ -45,8 +45,6 @@ pub fn chord_label(chord: Chord) -> String {
     }
     match chord.code {
         KeyCode::Char(' ') => out.push_str("space"),
-        // What Apple Terminal sends for ⌥Space with "Use Option as Meta key" off.
-        KeyCode::Char('\u{a0}') => out.push_str("u+00a0 (⌥space, meta off)"),
         KeyCode::Char(c) => out.push(c),
         KeyCode::Left => out.push('←'),
         KeyCode::Right => out.push('→'),
@@ -204,6 +202,7 @@ const VIM_KEYS: &[(&str, &[(&str, &str)])] = &[
         "raven commands (shift+key)",
         &[
             ("R", "refine the note (visual: the selection)"),
+            ("S", "share: public / private, open in browser, export pdf (vim's S is cc)"),
             ("K", "peek at the linked note"),
             ("Q  -", "back to the page the editor came from"),
             ("gR", "vim's replace mode"),

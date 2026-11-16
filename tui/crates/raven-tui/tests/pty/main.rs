@@ -9,6 +9,7 @@ mod clipboard;
 mod export_pdf;
 mod graph;
 mod graphics;
+mod headings;
 mod hnote_preview;
 mod hnotes;
 mod images;
@@ -26,6 +27,7 @@ mod signals;
 mod start_quit;
 mod sync;
 mod undo_redo;
+mod wheel_pictures;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;

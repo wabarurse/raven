@@ -2,7 +2,7 @@
 //! drives the note's [`Editor`](raven_core::editor::Editor).
 //!
 //! Every key the editor page gets comes here first ([`on_key`]). A few are the page's own (the
-//! rows of `keymap/editor.rs`: ⌥Space, the insert-mode formatting chords, Ctrl-Shift-Z, the `[[`
+//! rows of `keymap/editor.rs`: the insert-mode formatting chords, Ctrl-Shift-Z, the `[[`
 //! list's keys); everything else is a vim key and goes to the engine, which edits the editor
 //! through `vim::Buffer` (one history: vim's undo steps are the editor's), and hands back what
 //! only the page can do (`R` refine, `K` peek, `Q` back, `gd`, `gr`, `gx`, folds, `:w`, …).
@@ -55,10 +55,8 @@ impl Clipboard for SharedClip {
     }
 }
 
-/// How far the cursor stays from the top and bottom of the page when the wheel scrolls.
-const SCROLLOFF: usize = 3;
-/// Rows the wheel scrolls.
-const WHEEL_ROWS: i32 = 3;
+/// Lines one notch of the wheel scrolls: vim's `mousescroll=ver:3`, i.e. `3 Ctrl-E` / `3 Ctrl-Y`.
+pub const WHEEL_LINES: usize = 3;
 
 pub struct State {
     pub engine: Vim,
@@ -805,9 +803,7 @@ fn feed_effects(app: &mut App, key: Key) -> Vec<Effect> {
         open.dirty_at = Some(app.now);
     }
     // `zt`, `zz`, `zb`, Ctrl-E, Ctrl-Y moved the view.
-    if app.vim.engine.top() != top {
-        open.editor.set_scroll_line(app.vim.engine.top());
-    }
+    follow_view(&mut app.vim.engine, &mut open.editor, top);
     sync_editor(app);
     // The `[[` list follows the cursor, and goes with Insert mode.
     if app.note.as_ref().is_some_and(|open| open.completion.is_some()) {
@@ -906,6 +902,7 @@ fn app_key(app: &mut App, key: AppKey) -> Vec<Command> {
             screens::note::fold(app, which)
         }
         AppKey::Help => app.run_command("help.open"),
+        AppKey::Share => app.run_command("note.share"),
     }
 }
 
@@ -1067,32 +1064,38 @@ pub fn drag(app: &mut App) {
     sync_editor(app);
 }
 
-/// The wheel: the view scrolls and the cursor stays on screen, three lines from either edge.
+/// The view follows a scroll the engine made (its top line moved): the editor puts that line
+/// at the top, and the cursor comes into the lines the editor really shows. The one way the
+/// view of the editor page moves by lines — Ctrl-E / Ctrl-Y / Ctrl-D / `zt` … and the wheel —
+/// so a line that is many rows (a picture under it) scrolls the same by key and by wheel.
+fn follow_view(engine: &mut Vim, editor: &mut raven_core::editor::Editor, top: usize) {
+    if engine.top() == top {
+        return;
+    }
+    editor.set_scroll_line(engine.top());
+    let (first, last) = editor.visible_lines();
+    engine.keep_cursor_in(editor, first, last);
+}
+
+/// The wheel (owner 2026-11-16: it broke on notes with pictures): one notch is `3 Ctrl-E` /
+/// `3 Ctrl-Y`, through the engine, in any mode — never a scroll of its own. It used to scroll
+/// the editor by rows and then put the top back to the start of its line when it moved the
+/// cursor, so inside a picture (one line, many rows) a notch went nowhere or jumped the whole
+/// picture, and a cursor left on a picture's line with its text row out of sight pulled the
+/// view back on the next key.
 pub fn wheel(app: &mut App, down: bool) {
     let Some(open) = app.note.as_mut() else { return };
-    let _ = open.editor.apply(Action::Scroll(if down { WHEEL_ROWS } else { -WHEEL_ROWS }), app.now);
     let (top, bottom) = open.editor.visible_lines();
-    let rope = open.editor.rope();
-    let at = app.vim.engine.cursor_offset(&open.editor);
-    let line = rope.char_to_line(at);
-    let last = rope.len_lines() - 1;
-    let lo = if top == 0 { 0 } else { (top + SCROLLOFF).min(bottom) };
-    let hi = if bottom >= last { last } else { bottom.saturating_sub(SCROLLOFF).max(lo) };
-    let target = line.clamp(lo, hi.max(lo));
-    if target != line {
-        let col = at - rope.line_to_char(line);
-        let start = rope.line_to_char(target);
-        let len = rope.line(target).len_chars().saturating_sub(usize::from(target < last));
-        let offset = start + col.min(len);
-        app.vim.engine.cursor_moved(&open.editor, offset);
-        let at = app.vim.engine.cursor_offset(&open.editor);
-        open.editor.set_cursor_at(None);
-        let top_line = open.editor.scroll_line();
-        open.editor.set_selection(Selection::caret(at));
-        open.editor.set_scroll_line(top_line);
+    app.vim.engine.set_viewport(top, bottom - top + 1);
+    let before = app.vim.engine.cursor_offset(&open.editor);
+    app.vim.engine.scroll_lines(&mut open.editor, down, WHEEL_LINES);
+    follow_view(&mut app.vim.engine, &mut open.editor, top);
+    let after = app.vim.engine.cursor_offset(&open.editor);
+    // In Insert mode typing goes on where the cursor was carried, as a new insert.
+    if after != before && app.vim.engine.mode() == ModeView::Insert {
+        app.vim.engine.cursor_moved(&open.editor, after);
     }
-    let seen = (open.id.clone(), open.editor.revision(), open.editor.selection());
-    app.vim.last = Some(seen);
+    sync_editor(app);
 }
 
 /// `[display] line_numbers` of settings.toml: `off`, `absolute` or `relative`.

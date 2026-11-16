@@ -265,7 +265,7 @@ fn the_graph_works_in_a_real_terminal() {
     session.wait_for("the focus", |screen| status(screen).contains("◉ Hub"));
     session.send(keys::ENTER);
     let screen = session.wait_for("the note's page", |screen| {
-        screen.lines().next().is_some_and(|header| header.contains("‹ notes  Hub"))
+        screen.lines().next().is_some_and(|header| header.contains("‹ notes  ") && header.contains(" Hub"))
     });
     assert!(screen.contains("[[Ada]]") || screen.contains("Ada"), "{screen}");
     evidence.keep("note", "Enter on the hub: its note, over the graph", &session);

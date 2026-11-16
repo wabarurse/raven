@@ -1,15 +1,14 @@
-//! Commands of the page shell (v2 V3): back, ⌥Space search, the page's keys, the popups and the
+//! Commands of the page shell (v2 V3): back, the page's keys, the popups and the
 //! command row.
 
 use super::CommandSpec;
 use crate::app::App;
 use crate::event::Command;
 use crate::shell::row::{self, Kind};
-use crate::shell::{self, Popup, help, overlay, palette};
+use crate::shell::{self, Popup, help, overlay};
 
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "page.back", title: "back", run: shell::back },
-    CommandSpec { id: "search.open", title: "search notes and hnotes", run: palette::toggle_spotlight },
     CommandSpec { id: "help.open", title: "keys of this page", run: toggle_help },
     CommandSpec { id: "popup.up", title: "previous item", run: |app| overlay::step(app, -1) },
     CommandSpec { id: "popup.down", title: "next item", run: |app| overlay::step(app, 1) },
@@ -17,7 +16,6 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "popup.page_down", title: "a page down", run: |app| overlay::step(app, 8) },
     CommandSpec { id: "popup.accept", title: "open", run: overlay::accept },
     CommandSpec { id: "popup.close", title: "close", run: close_popup },
-    CommandSpec { id: "popup.erase", title: "erase", run: overlay::erase },
     CommandSpec { id: "row.command", title: "command row (:)", run: |app| row::open(app, Kind::Command) },
     CommandSpec { id: "row.search", title: "search this list (/)", run: |app| row::open(app, Kind::Search) },
     CommandSpec { id: "row.accept", title: "run / keep the search", run: row::accept },

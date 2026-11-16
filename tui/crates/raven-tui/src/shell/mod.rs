@@ -5,7 +5,7 @@
 //!
 //! Every page has the same two bottom rows: the status row (mode, position, hints) and the
 //! command row (`:` and `/`, messages — the toasts of v1 are its messages now, [`toast`]).
-//! Over a page there can be one popup: ⌥Space search ([`palette`]) or the page's keys
+//! Over a page there can be one popup: the page's keys
 //! ([`help`]).
 //!
 //! `App::note` is the editor page's note. It exists while the editor page is on the stack; going
@@ -15,7 +15,6 @@
 pub mod help;
 pub mod layout;
 pub mod overlay;
-pub mod palette;
 pub mod row;
 pub mod toast;
 
@@ -34,7 +33,6 @@ use crate::keymap::Chord;
 use crate::screens::note::Open;
 use crate::screens::{self, ATTACH_VIEWER, GRAPH, HNOTE, LIST, NOTE, POPUP, ScreenId};
 
-pub use palette::Palette;
 pub use toast::{Toast, ToastKind};
 
 /// A page of the stack.
@@ -122,8 +120,8 @@ pub struct Position {
 }
 
 pub enum Popup {
-    /// ⌥Space search (S4): notes and hnotes.
-    Spotlight(Palette),
+    /// `S` / `:share`: a note's share settings (owner 2026-11-16).
+    Share(crate::share::Menu),
     /// The page's keys (`?`); `scroll` is its first shown line, `page` the page it lists.
     Help { scroll: usize, page: ScreenId },
     /// `K` in the editor (v2 V5): the note the link under the cursor leads to.
@@ -318,8 +316,8 @@ pub fn back(app: &mut App) -> Vec<Command> {
     commands
 }
 
-/// Makes room for a page that replaces the one on top (a choice of ⌥Space search on any page
-/// but the list, or a note opened from the viewer / an hnote): the top page goes unless it is
+/// Makes room for a page that replaces the one on top (a note opened from the viewer / an
+/// hnote): the top page goes unless it is
 /// the list or the editor (whose note is swapped in place).
 pub fn replace_top(app: &mut App) -> Vec<Command> {
     match top(app) {

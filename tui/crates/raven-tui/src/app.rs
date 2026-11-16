@@ -66,6 +66,9 @@ pub struct App {
     /// Why the app cannot go on, shown after the terminal is restored.
     pub fatal: Option<String>,
     pub quitting: bool,
+    /// The next frame is drawn on a cleared screen (the runtime clears it): something was
+    /// written outside ratatui (the text-sizing question).
+    pub clear_screen: bool,
     needs_draw: bool,
     drew_before: bool,
     next_seq: u64,
@@ -183,6 +186,7 @@ impl App {
             notice: None,
             fatal: None,
             quitting: false,
+            clear_screen: false,
             needs_draw: true,
             drew_before: true,
             next_seq: 0,
@@ -619,6 +623,7 @@ impl App {
         crate::graph::after_update(self, &mut commands);
         screens::note::index_changed(self);
         attach::after_update(self, &mut commands);
+        crate::headings::after_update(self);
         crate::remote::after_update(self, &mut commands);
         crate::vim_editor::after_update(self, &mut commands);
         commands

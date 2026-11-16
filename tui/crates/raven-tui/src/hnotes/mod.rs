@@ -12,7 +12,7 @@
 //! `hnote:<cache path>`. There is no second image path.
 //!
 //! When things are asked for: the list when the list page shows hnotes, an hnote page is open
-//! or ⌥Space search needs it and the last answer is older than 30 s (`staleTime`); the open
+//! and the last answer is older than 30 s (`staleTime`); the open
 //! note and its pages when its page is shown, then every 15 s while it stays shown
 //! (`refetchInterval`), and again when the terminal gets the focus back (`refetchOnFocus`).
 //! A note that is not shown is not polled.
@@ -358,7 +358,6 @@ pub fn on_event(app: &mut App, event: &RemoteEvent) -> Option<Vec<Command>> {
             }
             list::rebuild(app, kept.as_deref(), false);
             crate::graph::hnotes_changed(app);
-            shell::palette::hnotes_changed(app);
             Some(Vec::new())
         }
         RemoteEvent::Hnote { id, answer } => {

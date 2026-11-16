@@ -1,10 +1,10 @@
 //! The list page (v2 §1.2) and the page stack (§1): every key of the list in vim's normal mode,
-//! counts, `/`, ⌥Space in both encodings, the command row, `?`, the trash, the mouse, and the
+//! counts, `/` (⌥Space opens nothing any more), the command row, `?`, the trash, the mouse, and the
 //! back stack (list → editor → back, list → graph → q, list → graph → note → back → back).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use raven_tui::screens::list::ListMode;
-use raven_tui::screens::{COMMAND_ROW, GRAPH, LIST, NOTE, POPUP};
+use raven_tui::screens::{COMMAND_ROW, GRAPH, LIST, NOTE};
 use raven_tui::shell::{self, Page, Popup};
 use raven_tui::{Command, Event};
 
@@ -45,8 +45,13 @@ fn the_list_is_the_first_page_with_its_header_and_two_rows() {
     assert!(lines[0].starts_with(" raven   [notes]  hnotes"), "{screen}");
     assert!(lines[0].trim_end().ends_with("2 notes"), "{screen}");
     assert!(lines[1].chars().all(|c| c == '─'), "{screen}");
-    assert!(lines[2].starts_with("▌ reading list"), "the newest first, selected: {screen}");
-    assert!(lines[3].starts_with("  budget") && lines[3].contains("#money"), "tags at 120 columns: {screen}");
+    // Under the desktop's date groups (owner 2026-11-16): both were written today.
+    assert!(lines[2].starts_with("  today  2 notes"), "the group's header: {screen}");
+    assert!(lines[3].starts_with("▌ 🔒 reading list"), "the newest first, selected: {screen}");
+    assert!(
+        lines[4].starts_with("  🔒 budget") && lines[4].contains("#money"),
+        "tags at 120 columns: {screen}"
+    );
     assert!(lines[38].starts_with(" NORMAL  1/2"), "{screen}");
     assert!(lines[38].contains("⏎ open") && lines[38].contains("? help"), "{screen}");
     // At 80 columns the tags give their room to the title.
@@ -100,13 +105,13 @@ fn vim_motions_walk_the_list_with_counts() {
     assert_eq!(harness.app.list.selected, 29);
     harness.key(KeyCode::Home);
     assert_eq!(harness.app.list.selected, 0);
-    // zt / zz / zb move the view, not the selection.
+    // zt / zz / zb move the view, not the selection (row 15 is on line 16, under "today").
     keys(&mut harness, "15G");
     harness.draw();
     keys(&mut harness, "zt");
-    assert_eq!(harness.app.list.offset, 14);
+    assert_eq!(harness.app.list.offset, 15);
     keys(&mut harness, "zz");
-    assert_eq!(harness.app.list.offset, 5);
+    assert_eq!(harness.app.list.offset, 6);
     keys(&mut harness, "zb");
     assert_eq!(harness.app.list.offset, 0);
     assert_eq!(harness.app.list.selected, 14);
@@ -126,7 +131,7 @@ fn enter_l_and_right_open_the_note_and_q_comes_back() {
     // The editor page: `‹ notes` and the title above the note, NORMAL in the status row (the
     // vim editor opens in Normal mode, v2 §1.2); Esc there never leaves the page, `Q` does.
     let screen = harness.screen();
-    assert!(screen.lines().next().is_some_and(|line| line.starts_with(" ‹ notes  b")), "{screen}");
+    assert!(screen.lines().next().is_some_and(|line| line.starts_with(" ‹ notes  🔒 b")), "{screen}");
     assert!(screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     harness.key(KeyCode::Esc);
     assert_eq!(harness.pages(), ["list", "b"]);
@@ -314,41 +319,33 @@ fn q_zz_and_colon_q_quit_from_the_list_and_go_back_elsewhere() {
     assert!(harness.quit, ":qa quits from any page");
 }
 
-/// ⌥Space as both Apple Terminal sends it (ESC SP with "Use Option as Meta key", U+00A0 without)
-/// and the kitty protocol does (Alt+Space): the same search popup on every page.
+/// ⌥Space search went (owner 2026-11-16: "/ will suffice"): neither encoding opens anything
+/// on any page, and in the editor's Insert mode U+00A0 is just typed.
 #[test]
-fn option_space_opens_search_on_every_page_in_both_encodings() {
+fn option_space_is_no_search_any_more() {
     let mut harness = Harness::with_notes(120, 40, &[("Alpha", "a"), ("Beta", "b")]);
     let meta = Event::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::ALT));
     let nbsp = Event::Key(KeyEvent::new(KeyCode::Char('\u{a0}'), KeyModifiers::NONE));
     for key in [meta.clone(), nbsp.clone()] {
         harness.event(key);
-        assert!(matches!(harness.app.shell.popup, Some(Popup::Spotlight(_))));
-        assert_eq!(harness.app.focus, POPUP);
-        assert!(harness.screen().contains(" search ") && harness.screen().contains("FIND"));
-        harness.key(KeyCode::Esc);
+        assert!(harness.app.shell.popup.is_none());
         assert_eq!(harness.app.focus, LIST);
     }
-    // Typing filters; Enter opens the note over the list.
-    harness.event(nbsp.clone());
+    assert_eq!(harness.pages(), ["list"]);
+    // `/` is the search: it filters the list as you type.
+    keys(&mut harness, "/");
     harness.type_text("bet");
-    harness.ctrl('n');
-    harness.ctrl('p');
     harness.key(KeyCode::Enter);
-    assert_eq!(harness.pages(), ["list", "Beta"]);
-    // In the editor (typing inserts there) U+00A0 is search too; the choice replaces the note.
-    harness.event(nbsp.clone());
-    assert!(matches!(harness.app.shell.popup, Some(Popup::Spotlight(_))));
-    harness.type_text("alp");
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.pages(), ["list", "Alpha"]);
-    assert_eq!(harness.text(), "a", "no space was typed into the note");
-    // From the graph, the choice replaces the graph.
-    harness.show_graph();
+    assert_eq!(harness.titles(), ["Beta"]);
+    harness.key(KeyCode::Esc);
+    // The editor: Normal mode ignores it, Insert mode types it.
+    harness.open("Alpha");
     harness.event(meta);
-    harness.type_text("beta");
-    harness.key(KeyCode::Enter);
-    assert_eq!(harness.pages(), ["list", "Beta"]);
+    assert!(harness.app.shell.popup.is_none());
+    assert_eq!(harness.pages(), ["list", "Alpha"]);
+    harness.vim("A");
+    harness.event(nbsp);
+    assert_eq!(harness.text(), "a\u{a0}");
 }
 
 #[test]
@@ -366,17 +363,10 @@ fn question_mark_lists_the_keys_of_the_page_from_the_key_table() {
             _ => None,
         })
         .collect();
-    for row in [
-        "dd ",
-        "yy ",
-        "zz ",
-        "tab notes ↔ hnotes",
-        ":trash ",
-        ":settings ",
-        "alt-space, u+00a0 (⌥space, meta off) search notes and hnotes",
-    ] {
+    for row in ["dd ", "yy ", "zz ", "tab notes ↔ hnotes", ":trash ", ":settings ", "/ search this list"] {
         assert!(lines.iter().any(|line| line.contains(row)), "{row}: {lines:?}");
     }
+    assert!(!lines.iter().any(|line| line.contains("alt-space")), "⌥Space search went: {lines:?}");
     // j / k scroll it.
     keys(&mut harness, "jjj");
     assert!(matches!(harness.app.shell.popup, Some(Popup::Help { scroll: 3, .. })));
@@ -467,7 +457,7 @@ fn the_mouse_selects_opens_toggles_and_scrolls() {
     assert_eq!(harness.app.list.offset, 9);
     keys(&mut harness, "j");
     harness.draw();
-    assert!(harness.app.list.offset <= harness.app.list.selected);
+    assert!(harness.app.list.offset <= harness.app.list.line_of(harness.app.list.selected));
 }
 
 #[test]

@@ -21,8 +21,6 @@ use crossterm::event::MouseButton;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::widgets::Widget;
-use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use raven_core::attachments::{Embed, Kind, MIN_EMBED_PX, embeds_in, parse_embed_alt};
 use raven_core::editor::{Mode, View};
 
@@ -256,7 +254,7 @@ pub fn draw_picture(
 ) {
     match attach.picture_of(key).cloned() {
         Some(Ok(picture)) => {
-            SlicedImage::new(&picture.rows, SignedPosition { x: 0, y: -(skip as i16) }).render(area, buffer);
+            picture.rows.render(area, skip, buffer);
         }
         Some(Err(why)) if skip == 0 => say(buffer, area, 0, &why, quiet),
         _ => {}

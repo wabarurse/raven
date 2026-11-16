@@ -132,8 +132,12 @@ fn handwritten_notes_links_connections_and_sharing_work_in_a_real_terminal() {
     session.wait_for_text("Linked note");
     session.send(keys::ENTER);
     session.wait_for_text("live preview");
+    // `:share` opens the share settings (owner 2026-11-16); `p` makes the note public.
     session.editor_ex("share");
+    session.wait_for_text("p  make public");
+    session.send("p");
     session.wait_for_text("the note is public");
+    session.send(keys::ESC);
     evidence.keep("published", ":share: the note is public", &session);
     session.editor_ex("open");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

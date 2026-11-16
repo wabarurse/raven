@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  markup
+ ‹ notes  🔒 markup
 ────────────────────────────────────────────────────────────────────────────────
 
     markup
@@ -29,47 +29,47 @@ expression: harness.snapshot()
 --
 cursor: column 4, row 5
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..16   #dadada on #1e1e1e bold
-  1    0..80   #303030 on #1e1e1e
-  3    4..76   #dadada on #1e1e1e bold
-  5    4..6    #999999 on #1e1e1e bold
-  5    6..19   #dadada on #1e1e1e bold
-  6    4..7    #999999 on #1e1e1e bold
-  6    7..21   #a88bfa on #1e1e1e bold
-  7    4..8    #999999 on #1e1e1e bold
-  7    8..13   #dadada on #1e1e1e bold
-  9   20..22   #999999 on #1e1e1e bold
-  9   22..26   #dadada on #1e1e1e bold
-  9   26..28   #999999 on #1e1e1e bold
-  9   30..31   #999999 on #1e1e1e italic
-  9   31..37   #dadada on #1e1e1e italic
-  9   37..38   #999999 on #1e1e1e italic
-  9   40..42   #999999 on #1e1e1e
-  9   42..48   #dadada on #1e1e1e strike
-  9   48..50   #999999 on #1e1e1e
-  9   52..53   #999999 on #262626
-  9   53..64   #cccccc on #262626
-  9   64..65   #999999 on #262626
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..6    #999999 on - bold
+  5    6..19   #a88bfa on - bold underline
+  6    4..7    #999999 on - bold
+  6    7..21   #a88bfa on - bold
+  7    4..8    #999999 on - bold
+  7    8..13   #dadada on - bold
+  9   20..22   #999999 on - bold
+  9   22..26   #dadada on - bold
+  9   26..28   #999999 on - bold
+  9   30..31   #999999 on - italic
+  9   31..37   #dadada on - italic
+  9   37..38   #999999 on - italic
+  9   40..42   #999999 on -
+  9   42..48   #dadada on - strike
+  9   48..50   #999999 on -
+  9   52..53   #999999 on -
+  9   53..64   #cccccc on -
+  9   64..65   #999999 on -
  10    4..6    #999999 on #4a401f
  10    6..15   #dadada on #4a401f
  10   15..17   #999999 on #4a401f
- 10   19..32   #999999 on #1e1e1e italic
- 10   39..40   #999999 on #1e1e1e
- 10   40..48   #a88bfa on #1e1e1e underline
- 10   48..70   #999999 on #1e1e1e
- 11    9..21   #999999 on #1e1e1e
- 11   21..29   #a88bfa on #1e1e1e underline
- 11   29..31   #999999 on #1e1e1e
- 13    4..5    #999999 on #1e1e1e
- 14    8..9    #999999 on #1e1e1e
- 15    4..10   #999999 on #1e1e1e
- 16   12..13   #999999 on #1e1e1e
- 17    4..6    #999999 on #1e1e1e
- 18    4..9    #999999 on #1e1e1e
- 19    4..9    #999999 on #1e1e1e
- 19    9..19   #999999 on #1e1e1e strike
- 21    0..80   #303030 on #1e1e1e
- 22    0..1    #999999 on #1e1e1e
- 22    1..20   #dadada on #1e1e1e bold
- 22   20..80   #999999 on #1e1e1e
+ 10   19..32   #999999 on - italic
+ 10   39..40   #999999 on -
+ 10   40..48   #a88bfa on - underline
+ 10   48..70   #999999 on -
+ 11    9..21   #999999 on -
+ 11   21..29   #a88bfa on - underline
+ 11   29..31   #999999 on -
+ 13    4..5    #999999 on -
+ 14    8..9    #999999 on -
+ 15    4..10   #999999 on -
+ 16   12..13   #999999 on -
+ 17    4..6    #999999 on -
+ 18    4..9    #999999 on -
+ 19    4..9    #999999 on -
+ 19    9..19   #999999 on - strike
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..20   #dadada on - bold
+ 22   20..80   #999999 on -
