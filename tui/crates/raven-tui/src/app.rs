@@ -140,6 +140,25 @@ fn pulled(open: &mut Open, text: &str) {
     open.saved_revision = open.editor.revision();
 }
 
+/// The longest note title the terminal's title shows, in characters (a tab has little room).
+pub const TITLE_CHARS: usize = 60;
+
+/// A title for the terminal's title bar: one line, control characters gone, at most
+/// [`TITLE_CHARS`] characters (cut at a word where it can, with `…`).
+pub fn shorten_title(title: &str) -> String {
+    let clean: String = title.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.chars().count() <= TITLE_CHARS {
+        return clean;
+    }
+    let cut: String = clean.chars().take(TITLE_CHARS - 1).collect();
+    let cut = match cut.rfind(' ') {
+        Some(at) if at > TITLE_CHARS / 2 => cut[..at].to_owned(),
+        _ => cut,
+    };
+    format!("{}\u{2026}", cut.trim_end())
+}
+
 /// A note held by another raven-tui: its text goes back to the store's, nothing waits to be
 /// saved (`notelock`).
 pub(crate) fn put_back(open: &mut Open, text: &str) {
@@ -261,18 +280,24 @@ impl App {
 
     /// The terminal's title (S10): the page's subject, then the app's.
     pub fn window_title(&self) -> String {
-        let subject = match shell::top(self) {
-            Page::List => None,
-            Page::Editor => self
-                .note
+        // Owner 2026-11-16: "the terminal tab name should be raven . <note name>": the note's
+        // title on its pages (the editor, an attachment of it in the viewer, a handwritten
+        // note), "raven" alone everywhere else.
+        let note_title = || {
+            self.note
                 .as_ref()
-                .map(|open| if open.title.is_empty() { "untitled".to_owned() } else { open.title.clone() }),
-            Page::Graph => Some("graph".to_owned()),
+                .map(|open| if open.title.is_empty() { "untitled".to_owned() } else { open.title.clone() })
+        };
+        let subject = match shell::top(self) {
+            Page::List | Page::Graph => None,
+            Page::Editor => note_title(),
             Page::Hnote(id) => Some(crate::hnotes::title(self, id)),
-            Page::Viewer => self.attach.viewer.as_ref().map(|viewer| viewer.name.clone()),
+            Page::Viewer => {
+                note_title().or_else(|| self.attach.viewer.as_ref().map(|viewer| viewer.name.clone()))
+            }
         };
         match subject {
-            Some(subject) => format!("{subject} — raven"),
+            Some(subject) => format!("raven \u{b7} {}", shorten_title(&subject)),
             None => "raven".to_owned(),
         }
     }
@@ -912,5 +937,17 @@ impl App {
             }
         }
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn the_window_title_is_one_clean_line_of_sixty_characters_at_most() {
+        assert_eq!(super::shorten_title("plan\tb\n\x1b]2;x"), "plan b ]2;x");
+        let long = "word ".repeat(30);
+        let short = super::shorten_title(&long);
+        assert!(short.chars().count() <= super::TITLE_CHARS && short.ends_with('\u{2026}'), "{short}");
+        assert!(!short.contains("wo\u{2026}"), "cut at a word: {short}");
     }
 }

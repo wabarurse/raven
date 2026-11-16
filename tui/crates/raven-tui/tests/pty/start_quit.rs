@@ -99,7 +99,16 @@ fn the_terminal_title_follows_the_active_note_and_is_given_back() {
     assert!(has(&session.raw(), "\x1b[22;0t"), "the terminal's own title is kept first");
     session.send(keys::NEW);
     session.wait_for_text("new note (1)");
-    session.wait_for("the note's title", |_| has(&session.raw(), "\x1b]2;new note (1) — raven\x07"));
+    // Owner 2026-11-16: "the terminal tab name should be raven . <note name>".
+    session.wait_for("the note's title", |_| has(&session.raw(), "\x1b]2;raven \u{b7} new note (1)\x07"));
+    // A rename follows (`:rename`).
+    let mark = session.raw().len();
+    session.ex("rename plan b");
+    session.wait_for("the renamed title", |_| has(&session.raw()[mark..], "\x1b]2;raven \u{b7} plan b\x07"));
+    // Back on the list: "raven" alone.
+    let mark = session.raw().len();
+    session.back();
+    session.wait_for("the list's title", |_| has(&session.raw()[mark..], "\x1b]2;raven\x07"));
     session.quit();
     assert_eq!(session.wait_exit(), 0);
     let raw = session.raw();

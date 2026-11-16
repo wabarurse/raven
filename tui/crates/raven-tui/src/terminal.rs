@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_title_cannot_end_its_own_sequence() {
-        assert_eq!(title_sequence("plan — raven"), "\x1b]2;plan — raven\x07");
+        assert_eq!(title_sequence("raven \u{b7} plan"), "\x1b]2;raven \u{b7} plan\x07");
         assert_eq!(title_sequence("evil\x07\x1b]2;x"), "\x1b]2;evil]2;x\x07");
     }
 
