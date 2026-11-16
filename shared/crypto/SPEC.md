@@ -337,8 +337,11 @@ draws a fresh key. Concretely:
    compare-and-swap on `revision`. The old Secret Key and old password no longer unlock anything.
 3. **Snapshot.** Make a full pull, **trash included**. Deletes are soft: a trashed item is still on the
    server with its content and can be restored, so it is re-keyed like any other item.
-   `beginRekey(keyset, snapshot)` creates the ledger with every item and the blobs the server lists for it.
-   Persist the ledger.
+   `beginRekey(keyset, snapshot, { localItemCount, declareEmpty })` creates the ledger with every item and the
+   blobs the server lists for it. `localItemCount` is how many items the re-keying device's own local store
+   holds, trash included. `declareEmpty` is true only when the owner explicitly confirms the vault is empty
+   (§5.7.4). Before step 1, the re-keying device SHOULD finish a full sync, so that its local store holds
+   everything. Persist the ledger.
 4. **Re-key every item in the snapshot** (§5.7.3), whatever kid its fields carry and whether it is trashed or not.
 5. **Verify on item keys and blobs** (§5.7.4) over a fresh full pull. Only a complete report produced by
    `verifyRekeyComplete` **on the re-keying device** lets `dropRetiredKeys` remove the retired VKs
@@ -358,6 +361,7 @@ Its shape is **normative**, so any implementation can resume a ledger another on
 { "format": 1,
   "rekeyKid": <int>,                       activeKid created by step 2
   "retiredKids": [<int>, …],               the kids it retired
+  "declaredEmpty": <bool>,                 §5.7.4; true only with "items": {}
   "items": { "<type>:<canonical id>": {    type note|file|hnote, id per §6.5
       "type": "<type>", "id": "<canonical id>",
       "state": "pending|sealed|pushed|done|gone",
@@ -370,8 +374,8 @@ Its shape is **normative**, so any implementation can resume a ledger another on
 ```
 
 `format` other than 1 (an integer) → `unsupported_version` when restoring. A non-integer `format`, any other
-shape error, an item key that isn't `"<type>:<id>"` of its item, an unknown state, or a duplicate member (§1)
-→ `malformed`. Member order is not significant. Writers emit the members above and nothing else, and readers
+shape error, an item key that isn't `"<type>:<id>"` of its item, an unknown state, a missing or non-boolean
+`declaredEmpty`, `declaredEmpty: true` with any item, or a duplicate member (§1) → `malformed`. Member order is not significant. Writers emit the members above and nothing else, and readers
 ignore unknown members. Vectors: `ledger.json`.
 Each item moves `pending → sealed → pushed → done` (or `gone`), and each of its blobs moves
 `pending → uploaded → confirmed`:
@@ -418,6 +422,29 @@ server lists for each item. A blob is given as its first `blobKeyCheckLength(len
 - any item created after the snapshot whose key is one of the ledger's retired fingerprints;
 - **any blob, including blobs the snapshot never listed, that doesn't open under its item's key** (§7.4: the
   header and first chunk are enough).
+
+**An empty pull is not "done"** (fail closed). A server that withholds every item can hand the re-keying device
+an empty snapshot at step 3 and an empty pull at step 5. Without more, that would "verify" a re-key that
+re-encrypted nothing, and the retired keys would be dropped while every item is still under them. So
+`verifyRekeyComplete` reports a problem when:
+
+- the ledger has no items and isn't `declaredEmpty` ("empty snapshot: the vault was not declared empty"); or
+- the ledger is `declaredEmpty` but the pull has items. The owner then starts the item phase again with a real
+  snapshot.
+
+A genuinely empty account finishes through the **declared-empty** path. `beginRekey` sets `declaredEmpty: true`
+only when all three hold: the server's snapshot is empty, the device's **own local store** holds no items, and
+the owner explicitly confirmed. Asking for it otherwise is `invalid_argument`. A withholding server can't
+trigger it, for three reasons:
+1. It controls only the pull. It can't change what the re-keying device already holds locally (D3: every
+   device keeps a full local copy of what it has synced), so a device that holds items can't declare empty.
+2. It can't answer for the owner.
+3. The ledger never leaves the device, so the server can't edit `declaredEmpty` either.
+
+A count reported by the server was rejected as the signal: it is exactly as unauthenticated as the pull it
+would vouch for. The residual case is an account whose items this device never received at all, because the
+server withheld them from the first sync. That falls under §13 (no completeness guarantee against a malicious
+server). The owner's confirmation is what covers it.
 
 `complete` is true only with no problems. `dropRetiredKeys(keyset, report, progress)` refuses
 (`rekey_incomplete`) unless the report is complete and its `rekeyKid` is the keyset's `activeKid`. It
@@ -766,7 +793,7 @@ derivations agree). E2's Rust and Swift ports MUST run the negative vectors too,
 | `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`, rotation carrying a sticky retired kid into the keyset; `keyset_text` (keyset JSON text: duplicate members at the top level, inside kdf, inside a vaultKeys entry and via an escape, a trailing comma, trailing characters, integers written with a fraction or exponent, lone or reversed surrogate escapes → `bad_keyset`; a float in an unknown member and a surrogate pair are fine); wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
 | `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid; `file_meta` (member order, extras, escapes and U+FEFF kept; duplicate members incl. via an escape, non-objects, a lone surrogate escape → `malformed`; a surrogate pair and an exponent number in an extra member are fine) |
 | `blob.json` | §7 at 0 B, 1 B, short, an upper-case id, exactly 1 MiB, 1 MiB + 1 and 5 MiB; flipped tag / byte / salt, truncation inside and at a chunk boundary, last chunk cut to empty, short final chunk, header only, 3 bytes, reordered chunks, missing last flag, wrong kind, wrong blob id, legacy PNG, `type note`, unknown kind; lost-device blob re-key; `key_check` (header + first chunk) under the right and a wrong key; encrypting with a retired item key |
-| `ledger.json` | §5.7.3 normative ledger: one ledger to read and restore; duplicate members (top level, inside an item, a duplicate item key), format 2, a string format, an item key that doesn't match, an unknown state, integers written `3.0` / `1e0` / `[1.0]`, a lone surrogate escape |
+| `ledger.json` | §5.7.3 normative ledger: one ledger to read and restore; duplicate members (top level, inside an item, a duplicate item key), format 2, a string format, an item key that doesn't match, an unknown state, integers written `3.0` / `1e0` / `[1.0]`, a lone surrogate escape, `declaredEmpty` missing / non-boolean / true with items; `begin` (declare-empty allowed only with an empty snapshot and an empty local store); `completion` (declared empty + empty pull → complete; empty but not declared → incomplete; declared empty but the pull has an item → incomplete) |
 | `setup-qr.json` | §8 format and parse; https only, loopback http; unknown fields, `+`, lower-case hex; duplicate (also of `sk` and of an unknown field), missing, bad or non-UTF-8 percent-encoding, user info, non-http(s), remote http, bad / empty Secret Key |
 
 The `seal` vectors and the keyset `create`, `rotate` and `rekey` entries list every random input, so
@@ -849,6 +876,9 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
 17. **JSON number and string forms** (§1, from the E2 port): an integer field written with a fraction or
     exponent (`650000.0`, `6.5e5`) is refused, and a lone-surrogate escape is refused, in all three languages
     (TypeScript used to accept both).
+18. **Step 5 fails closed on an empty pull** (§5.7.4, from the E2 port). A genuinely empty account finishes
+    through `declaredEmpty`, which needs an empty snapshot, an empty local store and the owner's confirmation.
+    The ledger gains the required member `declaredEmpty`, and `beginRekey` takes `{ localItemCount, declareEmpty }`.
 
 ## 13. Not covered (stated plainly)
 

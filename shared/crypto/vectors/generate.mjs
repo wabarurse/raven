@@ -1288,6 +1288,7 @@ function ledger() {
     format: 1,
     rekeyKid: 3,
     retiredKids: [1],
+    declaredEmpty: false,
     items: {
       [`note:${NOTE}`]: {
         type: 'note',
@@ -1305,7 +1306,8 @@ function ledger() {
     const l = strictJson(t, 'malformed')
     if (l === null || typeof l !== 'object' || Array.isArray(l)) err('malformed')
     if (l.format !== 1) err(isInt(l.format) ? 'unsupported_version' : 'malformed')
-    if (!isInt(l.rekeyKid) || !Array.isArray(l.retiredKids) || !l.retiredKids.every(isInt) || !isPlainObj(l.items)) err('malformed')
+    if (!isInt(l.rekeyKid) || !Array.isArray(l.retiredKids) || !l.retiredKids.every(isInt) || typeof l.declaredEmpty !== 'boolean' || !isPlainObj(l.items)) err('malformed')
+    if (l.declaredEmpty === true && Object.keys(l.items).length > 0) err('malformed')
     for (const [k, j] of Object.entries(l.items)) {
       if (!isPlainObj(j) || k !== `${j.type}:${j.id}`) err('malformed')
       if (!['pending', 'sealed', 'pushed', 'done', 'gone'].includes(j.state)) err('malformed')
@@ -1321,7 +1323,7 @@ function ledger() {
   return {
     ...meta,
     description:
-      'SPEC.md §5.7.3 (normative ledger JSON) and §1 (strict JSON). `ok`: a ledger an implementation must read; restoring it marks `retired_fingerprints` as retired item keys in the vault. `errors`: ledgers it must refuse.',
+      'SPEC.md §5.7.3 (normative ledger JSON), §5.7.4 (declared-empty vaults) and §1 (strict JSON). `ok`: a ledger an implementation must read; restoring it marks `retired_fingerprints` as retired item keys in the vault. `errors`: ledgers it must refuse. `begin`: beginRekey with a snapshot of `snapshot_count` items (any ids), `local_item_count` and `declare_empty`, on the keyset.json rekey_from keyset. `completion`: verifyRekeyComplete over `pull` with the ledger parsed from `ledger`, vault = envelope.json rekey_vault.',
     ok: [{ name: 'a sealed note with a pending blob (the envelope.json rekey vector)', text, retired_fingerprints: [r.old_ik_fingerprint] }],
     errors: [
       bad('duplicate top-level member "format"', text.slice(0, -1) + ',"format":1}', 'malformed'),
@@ -1335,7 +1337,50 @@ function ledger() {
       bad('retiredKids entry written 1.0', text.replace('"retiredKids":[1]', '"retiredKids":[1.0]'), 'malformed'),
       bad('lone surrogate escape in an item id', text.replace(`"id":"${NOTE}"`, `"id":"\\ud800"`), 'malformed'),
       bad('unknown item state', text.replace('"state":"sealed"', '"state":"finished"'), 'malformed'),
+      bad('declaredEmpty missing', text.replace('"declaredEmpty":false,', ''), 'malformed'),
+      bad('declaredEmpty not a boolean', text.replace('"declaredEmpty":false', '"declaredEmpty":0'), 'malformed'),
+      bad('declared empty but has items', text.replace('"declaredEmpty":false', '"declaredEmpty":true'), 'malformed'),
     ],
+    begin: (() => {
+      // §5.7.4: only an empty snapshot + an empty local store + the owner's confirmation make a declared-empty ledger
+      const beginG = (snapshotCount, localItemCount, declareEmpty) => {
+        if (declareEmpty && (snapshotCount > 0 || localItemCount > 0)) err('invalid_argument')
+        return { declaredEmpty: declareEmpty }
+      }
+      const ok = (name, sc, lc, de) => ({ name, snapshot_count: sc, local_item_count: lc, declare_empty: de, result: beginG(sc, lc, de) })
+      const bad = (name, sc, lc, de) => ({ name, snapshot_count: sc, local_item_count: lc, declare_empty: de, error: computeError('invalid_argument', () => beginG(sc, lc, de)) })
+      return [
+        ok('empty vault, owner declares it empty', 0, 0, true),
+        ok('empty snapshot, not declared', 0, 0, false),
+        ok('ordinary vault', 2, 2, false),
+        bad('declaring empty while the server lists items', 1, 0, true),
+        bad('declaring empty while this device holds items (a withholding server)', 0, 5, true),
+      ]
+    })(),
+    completion: (() => {
+      // §5.7.4 step 5 over a pull; vault = envelope.json rekey_vault (kid 1 retired, kid 3 active)
+      const rv = { keys: { 1: fixed('vault key 1', 32), 3: fixed('vault key 3 after a lost device', 32) }, retired: [1] }
+      const completionG = (l, pull) => {
+        let problems = 0
+        for (const p of pull) {
+          const kids = Object.entries(p.envelopes).map(([f, e]) => openEnv(rv, p.type, p.id, f, e).kid)
+          if (kids.some((k) => l.retiredKids.includes(k))) problems++
+        }
+        if (Object.keys(l.items).length === 0 && !l.declaredEmpty) problems++
+        if (l.declaredEmpty && pull.length > 0) problems++
+        return { complete: problems === 0, problems_count: problems }
+      }
+      const emptyLedger = (declaredEmpty) => JSON.stringify({ format: 1, rekeyKid: 3, retiredKids: [1], declaredEmpty, items: {} })
+      const c = (name, ledgerText, pull) => ({ name, ledger: ledgerText, pull, ...completionG(JSON.parse(ledgerText), pull) })
+      const fresh = [{ type: 'note', id: NOTE, envelopes: r.output }]
+      const v = [
+        c('declared empty and the pull is empty: complete', emptyLedger(true), []),
+        c('empty snapshot NOT declared empty, empty pull: incomplete (fail closed)', emptyLedger(false), []),
+        c('declared empty but the pull has an item: incomplete', emptyLedger(true), fresh),
+      ]
+      if (!v[0].complete || v[1].complete || v[2].complete) throw new Error('generator: completion')
+      return v
+    })(),
   }
 }
 

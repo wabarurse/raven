@@ -159,6 +159,22 @@ describe('strict JSON (§1): duplicate members are refused', () => {
   test.each(ledgerV.errors as Any[])('ledger: $name', async (v) => {
     expect(await code(() => parseLedger(v.text))).toBe(v.error)
   })
+
+  const rekeyedKeyset = () => parseKeyset((keysetV.keysets as Any[]).find((k) => k.rekey_from).keyset)
+  test.each(ledgerV.begin as Any[])('ledger begin: $name', async (v) => {
+    const snapshot = Array.from({ length: v.snapshot_count }, (_, i) => ({ item: { type: 'note' as const, id: `n${i}` }, blobs: [] }))
+    const run = () => beginRekey(rekeyedKeyset(), snapshot, { localItemCount: v.local_item_count, declareEmpty: v.declare_empty })
+    if (v.error) expect(await code(run)).toBe(v.error)
+    else expect(run().declaredEmpty).toBe(v.result.declaredEmpty)
+  })
+  test.each(ledgerV.completion as Any[])('ledger completion: $name', async (v) => {
+    const rv = envelopeV.rekey_vault
+    const vault = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(rv.vault_keys), rv.retired_kids)
+    const pull = v.pull.map((p: Any) => ({ item: { type: p.type, id: p.id }, envelopes: p.envelopes }))
+    const report = await verifyRekeyComplete(vault, parseLedger(v.ledger), pull)
+    expect(report.complete).toBe(v.complete)
+    expect(report.problems).toHaveLength(v.problems_count)
+  })
 })
 
 describe('primitives (published KATs)', () => {
@@ -283,11 +299,16 @@ describe('keyset', () => {
     const { vault } = await unlockKeyset(from, fromV.password, await parseSecretKey(fromV.secret_key), NO_PROGRESS)
     // only a report issued by verifyRekeyComplete counts; a hand-built one is refused even if it says "complete"
     expect(await code(() => dropRetiredKeys(from, { rekeyKid: from.activeKid, complete: true, problems: [] }, NO_PROGRESS))).toBe('rekey_incomplete')
-    const incomplete = await verifyRekeyComplete(vault, beginRekey(from, [{ item: { type: 'note', id: 'pending-note' }, blobs: [] }]), [])
+    const incomplete = await verifyRekeyComplete(vault, beginRekey(from, [{ item: { type: 'note', id: 'pending-note' }, blobs: [] }], { localItemCount: 1, declareEmpty: false }), [])
     expect(incomplete.complete).toBe(false)
     expect(Object.isFrozen(incomplete)).toBe(true)
     expect(await code(() => dropRetiredKeys(from, incomplete, NO_PROGRESS))).toBe('rekey_incomplete')
-    const report = await verifyRekeyComplete(vault, beginRekey(from, []), [])
+    // an empty pull is NOT complete unless the vault was declared empty at begin (§5.7.4, fail closed)
+    const undeclared = await verifyRekeyComplete(vault, beginRekey(from, [], { localItemCount: 0, declareEmpty: false }), [])
+    expect(undeclared.complete).toBe(false)
+    expect(await code(() => dropRetiredKeys(from, undeclared, NO_PROGRESS))).toBe('rekey_incomplete')
+    const report = await verifyRekeyComplete(vault, beginRekey(from, [], { localItemCount: 0, declareEmpty: true }), [])
+    expect(report.complete).toBe(true)
     expect(dropRetiredKeys(from, report, NO_PROGRESS)).toEqual(v.keyset)
   })
 
@@ -405,7 +426,9 @@ describe('lost a device (§5.7), end to end with real randomness', () => {
       { item: N, blobs: [] },
       { item: F, blobs: [ref] },
       { item: T, blobs: [] }, // the trash is re-keyed too
-    ])
+    ], { localItemCount: 3, declareEmpty: false })
+    expect(() => beginRekey(w.re.keyset, [], { localItemCount: 3, declareEmpty: true })).toThrow(CryptoError) // the device holds items: not empty
+    expect(() => beginRekey(w.re.keyset, [{ item: N, blobs: [] }], { localItemCount: 0, declareEmpty: true })).toThrow(CryptoError)
     let saved = JSON.stringify(ledger)
     const restart = async () => {
       const v = await w.unlockNew()
@@ -537,7 +560,7 @@ describe('lost a device (§5.7), end to end with real randomness', () => {
   test('only a row gone from the server may be skipped (markGone); trash never is', async () => {
     const w = await world()
     const v = await w.unlockNew()
-    const ledger = beginRekey(w.re.keyset, [{ item: T, blobs: [] }])
+    const ledger = beginRekey(w.re.keyset, [{ item: T, blobs: [] }], { localItemCount: 1, declareEmpty: false })
     w.server.rows.delete(rk(N))
     w.server.rows.delete(rk(F))
     let report = await verifyRekeyComplete(v, ledger, w.pull())
@@ -556,7 +579,7 @@ describe('lost a device (§5.7), end to end with real randomness', () => {
     const localPlaintext = 'offline edit made before the re-key' // D3: the local database is plaintext
     // the re-key runs elsewhere (simplified: re-key N only, drop with a report over N)
     const v = await w.unlockNew()
-    const ledger = beginRekey(w.re.keyset, [{ item: N, blobs: [] }])
+    const ledger = beginRekey(w.re.keyset, [{ item: N, blobs: [] }], { localItemCount: 1, declareEmpty: false })
     await prepareItem(v, ledger, N, w.server.rows.get(rk(N))!)
     w.server.rows.set(rk(N), { ...ledger.items[rk(N)].newEnvelopes })
     onFieldsPushed(ledger, N)
@@ -693,7 +716,7 @@ describe('field envelopes', () => {
       Object.fromEntries(Object.entries(n).map(([f, x]) => [f, { ikNonce: fromHex(x.ik_nonce_hex), nonce: fromHex(x.nonce_hex) }]))
     const vault = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(rv.vault_keys), rv.retired_kids)
     const ks = { activeKid: rv.active_kid, vaultKeys: rv.retired_kids.map((kid: number) => ({ kid, retired: true })) } as Any
-    const ledger = beginRekey(ks, [{ item: { type: r.type, id: r.id }, blobs: [] }])
+    const ledger = beginRekey(ks, [{ item: { type: r.type, id: r.id }, blobs: [] }], { localItemCount: 1, declareEmpty: false })
     const j = await prepareItemWith(vault, ledger, { type: r.type, id: r.id }, r.input, { newIk: fromHex(r.new_ik_hex), nonces: nonces(r.nonces) })
     expect(j.newEnvelopes).toEqual(r.output)
     expect(j.oldIkFps).toEqual([r.old_ik_fingerprint])

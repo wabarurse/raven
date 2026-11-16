@@ -39,7 +39,19 @@ export type ItemJob = {
   newIkFp?: string
   blobs: BlobJob[]
 }
-export type RekeyLedger = { format: 1; rekeyKid: number; retiredKids: number[]; items: Record<string, ItemJob> }
+export type RekeyLedger = {
+  format: 1
+  rekeyKid: number
+  retiredKids: number[]
+  /**
+   * §5.7.4: true only when the re-keying device declared the vault empty at
+   * `beginRekey`: an empty snapshot, an empty local store, and the owner's
+   * explicit confirmation. The ledger never leaves the device, so a server
+   * can't set it. An empty pull counts as complete only with it.
+   */
+  declaredEmpty: boolean
+  items: Record<string, ItemJob>
+}
 
 const key = (item: ItemRef): string => `${item.type}:${canonicalId(item.id)}`
 
@@ -51,17 +63,32 @@ function job(ledger: RekeyLedger, item: ItemRef): ItemJob {
 
 /**
  * Start the item phase right after `rekeyKeyset`. `snapshot` is every item on
- * the server at this moment (a full pull) with its blobs. Items created later
- * are born with fresh item keys and aren't tracked.
+ * the server at this moment (a full pull, trash included) with its blobs.
+ * Items created later are born with fresh item keys and aren't tracked.
+ *
+ * `localItemCount` is how many items (notes, files, notebooks, trash
+ * included) the re-keying device's OWN local store holds; `declareEmpty` is
+ * the owner's explicit "this vault is empty". Both are required. A ledger is
+ * declared empty only when the snapshot is empty, the local store is empty
+ * and the owner confirmed; asking for it otherwise is `invalid_argument`
+ * (§5.7.4). A server that withholds items can empty the snapshot but not the
+ * device's local store or the owner's answer.
  */
-export function beginRekey(keyset: Keyset, snapshot: { item: ItemRef; blobs: BlobRef[] }[]): RekeyLedger {
+export function beginRekey(
+  keyset: Keyset,
+  snapshot: { item: ItemRef; blobs: BlobRef[] }[],
+  local: { localItemCount: number; declareEmpty: boolean },
+): RekeyLedger {
   const retired = retiredKids(keyset)
   if (retired.length === 0) fail('invalid_argument', 'the keyset has no retired kids: run rekeyKeyset first')
+  if (!Number.isInteger(local.localItemCount) || local.localItemCount < 0) fail('invalid_argument', 'localItemCount')
+  if (local.declareEmpty && (snapshot.length > 0 || local.localItemCount > 0))
+    fail('invalid_argument', 'only a vault with no items on the server and none on this device can be declared empty')
   const items: Record<string, ItemJob> = {}
   for (const { item, blobs } of snapshot) {
     items[key(item)] = { type: item.type, id: canonicalId(item.id), state: 'pending', keySources: [], oldIkFps: [], blobs: blobs.map((ref) => ({ ref, state: 'pending' })) }
   }
-  return { format: 1, rekeyKid: keyset.activeKid, retiredKids: retired, items }
+  return { format: 1, rekeyKid: keyset.activeKid, retiredKids: retired, declaredEmpty: local.declareEmpty === true, items }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -79,7 +106,8 @@ export function parseLedger(input: string | unknown): RekeyLedger {
   if (l.format !== 1) fail(Number.isInteger(l.format) ? 'unsupported_version' : 'malformed', 'ledger format')
   const ints = (v: unknown) => Array.isArray(v) && v.every((x) => Number.isInteger(x))
   const envs = (v: unknown) => isObj(v) && Object.values(v).every((x) => typeof x === 'string')
-  if (!Number.isInteger(l.rekeyKid) || !ints(l.retiredKids) || !isObj(l.items)) fail('malformed', 'ledger header')
+  if (!Number.isInteger(l.rekeyKid) || !ints(l.retiredKids) || typeof l.declaredEmpty !== 'boolean' || !isObj(l.items)) fail('malformed', 'ledger header')
+  if (l.declaredEmpty && Object.keys(l.items).length > 0) fail('malformed', 'a declared-empty ledger has items')
   for (const [k, j] of Object.entries(l.items)) {
     const ok =
       isObj(j) &&
@@ -364,5 +392,9 @@ export async function verifyRekeyComplete(
     }
   }
   for (const [k, j] of Object.entries(ledger.items)) if (!seen.has(k) && j.state !== 'gone') problems.push(`${k}: missing from the pull`)
+  // §5.7.4 fail closed: an empty snapshot proves nothing (a server can withhold everything) unless the
+  // device declared the vault empty at begin; and a declared-empty vault must still pull empty.
+  if (Object.keys(ledger.items).length === 0 && !ledger.declaredEmpty) problems.push('empty snapshot: the vault was not declared empty at beginRekey')
+  if (ledger.declaredEmpty && serverItems.length > 0) problems.push(`declared empty, but the pull has ${serverItems.length} item(s): start the re-key again with a real snapshot`)
   return issueCompletion(ledger.rekeyKid, problems)
 }
