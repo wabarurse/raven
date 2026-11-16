@@ -26,6 +26,8 @@ export function parseStrictJson(text: string, code: CryptoErrorCode): unknown {
       const cc = text.charCodeAt(i)
       if (c === '"') {
         i++
+        // §1: a lone surrogate (from a \u escape or raw) is refused; a proper \uD83D\uDC26 pair is one code point
+        if (/\p{Cs}/u.test(out)) bad('lone surrogate in string')
         return out
       }
       if (cc < 0x20) bad('control character in string')
@@ -48,11 +50,18 @@ export function parseStrictJson(text: string, code: CryptoErrorCode): unknown {
       }
     }
   }
+  /**
+   * §1: a number written with a fraction or exponent is never an integer, even
+   * when its value is (650000.0, 6.5e5). It comes back as a boxed Number, so
+   * every `Number.isInteger` check refuses it while `JSON.stringify` still
+   * writes it back unchanged if it sits in a member we carry over.
+   */
   const num = (): number => {
     const m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(i))
     if (!m) bad('bad number')
     i += m![0].length
-    return Number(m![0])
+    const v = Number(m![0])
+    return m![2] || m![3] ? (new Number(v) as unknown as number) : v
   }
   const value = (depth: number): unknown => {
     if (depth > 64) bad('nested too deep')

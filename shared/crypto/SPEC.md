@@ -27,10 +27,14 @@ an alternative). Nothing is home-made.
 
 - **Strings to bytes**: UTF-8. Every AAD and HKDF `info` string below is ASCII, ids included (§6.5).
   Integers inside strings are decimal, with no sign and no leading zeros (`kid` 1 → `1`).
-- **Integers in JSON**: plain JSON integers with no fraction or exponent. Writers emit, for example,
-  `650000`. A reader MUST reject a value that is not an exact integer (`650000.5` → `bad_keyset`).
-  Whether `650000.0` or `6.5e5` is accepted depends on the platform's JSON parser: JavaScript can't tell
-  them apart from `650000`. Writers MUST NOT emit those forms, and no vector uses them.
+- **Integers in JSON** are written as plain JSON integers: an optional `-` and digits, with no fraction and
+  no exponent. Writers emit, for example, `650000`. Wherever this spec expects an integer (keyset `format`,
+  `iterations`, `kid`, `activeKid`, `minClient`, `revision`; ledger `format`, `rekeyKid`, `retiredKids`), a
+  number written **with a fraction or an exponent is refused even when its value is whole**: `650000.0`,
+  `6.5e5`, `1.0` and `0e0` are errors (`bad_keyset` in a keyset, `malformed` in a ledger), and so is
+  `650000.5`. The check is on how the number is **written**, so every port must see the literal, not just
+  its value. TypeScript's strict parser returns such literals as boxed numbers that no integer check accepts.
+  A number in a member the reader ignores (an unknown member, an extra file-meta member) may have any JSON form.
 - **JSON parsers** (vectors, keysets, file meta, ledgers, anything decrypted): ports MUST use a JSON parser
   that preserves every code point in strings exactly. On Apple platforms that means `JSONDecoder` (or a parser
   written to this spec), **not** `JSONSerialization`: it silently drops a leading U+FEFF inside a JSON string.
@@ -45,6 +49,11 @@ an alternative). Nothing is home-made.
   ledgers. The setup QR isn't JSON, but its query fields follow the same rule (§8). Readers MUST parse the
   JSON text themselves with a parser that detects duplicates, not a parsed object from a lenient parser.
   Trailing commas and trailing characters are errors too.
+- **Lone surrogates are refused.** A JSON string whose `\u` escapes (or raw characters) leave a surrogate
+  unpaired is an error (`bad_keyset` / `malformed`): a lone `\ud800`, a lone `\udc00`, or a reversed pair
+  `\udc26\ud83d`. A high surrogate escape followed directly by a low surrogate escape (`\ud83d\udc26`) is one
+  code point and is fine. This holds in every string, including members the reader otherwise ignores, because
+  Rust and Swift strings can't hold a lone surrogate at all.
 - **Sealed box**: `nonce[12] ‖ ciphertext ‖ tag[16]`. The nonce is 12 fresh random bytes per encryption.
 - **base64**: RFC 4648 §4 with `=` padding (keyset JSON). **base64url**: RFC 4648 §5 without padding
   (envelopes). Decoders MUST reject characters outside the alphabet, wrong lengths (`len % 4 == 1` for
@@ -754,10 +763,10 @@ derivations agree). E2's Rust and Swift ports MUST run the negative vectors too,
 | `primitives.json` | RFC 5869 A.1 (HKDF) and RFC 7914 §11 (PBKDF2-SHA256), with the published values written as literals |
 | `password.json` | §2.1: NFKD folding, the trim set, U+0085 trimmed, U+FEFF kept, U+00A8 (trim before NFKD), empty → `bad_password`; unassigned U+0378 / U+E0080 and noncharacters U+FFFF / U+10FFFF → `bad_password` |
 | `secret-key.json` | §3 formatting and parsing; separators; bad checksum, length, alphabet, padding, version; dotless ı; U+FEFF |
-| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`, rotation carrying a sticky retired kid into the keyset; `keyset_text` (keyset JSON text: duplicate members at the top level, inside kdf, inside a vaultKeys entry and via an escape, a trailing comma, trailing characters → `bad_keyset`); wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
-| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid; `file_meta` (member order, extras, escapes and U+FEFF kept; duplicate members incl. via an escape, non-objects → `malformed`) |
+| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`, rotation carrying a sticky retired kid into the keyset; `keyset_text` (keyset JSON text: duplicate members at the top level, inside kdf, inside a vaultKeys entry and via an escape, a trailing comma, trailing characters, integers written with a fraction or exponent, lone or reversed surrogate escapes → `bad_keyset`; a float in an unknown member and a surrogate pair are fine); wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
+| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid; `file_meta` (member order, extras, escapes and U+FEFF kept; duplicate members incl. via an escape, non-objects, a lone surrogate escape → `malformed`; a surrogate pair and an exponent number in an extra member are fine) |
 | `blob.json` | §7 at 0 B, 1 B, short, an upper-case id, exactly 1 MiB, 1 MiB + 1 and 5 MiB; flipped tag / byte / salt, truncation inside and at a chunk boundary, last chunk cut to empty, short final chunk, header only, 3 bytes, reordered chunks, missing last flag, wrong kind, wrong blob id, legacy PNG, `type note`, unknown kind; lost-device blob re-key; `key_check` (header + first chunk) under the right and a wrong key; encrypting with a retired item key |
-| `ledger.json` | §5.7.3 normative ledger: one ledger to read and restore; duplicate members (top level, inside an item, a duplicate item key), format 2, a string format, an item key that doesn't match, an unknown state |
+| `ledger.json` | §5.7.3 normative ledger: one ledger to read and restore; duplicate members (top level, inside an item, a duplicate item key), format 2, a string format, an item key that doesn't match, an unknown state, integers written `3.0` / `1e0` / `[1.0]`, a lone surrogate escape |
 | `setup-qr.json` | §8 format and parse; https only, loopback http; unknown fields, `+`, lower-case hex; duplicate (also of `sk` and of an unknown field), missing, bad or non-UTF-8 percent-encoding, user info, non-http(s), remote http, bad / empty Secret Key |
 
 The `seal` vectors and the keyset `create`, `rotate` and `rekey` entries list every random input, so
@@ -837,6 +846,9 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
     - §0 names ring;
     - the API rules (§5.9) say that test hooks aren't public, the step-5 report can't be forged, and the
       §5.8 progress and `keychainKids` are required.
+17. **JSON number and string forms** (§1, from the E2 port): an integer field written with a fraction or
+    exponent (`650000.0`, `6.5e5`) is refused, and a lone-surrogate escape is refused, in all three languages
+    (TypeScript used to accept both).
 
 ## 13. Not covered (stated plainly)
 

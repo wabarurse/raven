@@ -462,6 +462,15 @@
         }
       },
       {
+        "name": "surrogate-pair escape in the name; an extra member with an exponent number",
+        "plaintext": "{\"name\":\"\\ud83d\\udc26.pdf\",\"mime\":\"image/png\",\"ext\":\"png\",\"extra\":2.5e3}",
+        "meta": {
+          "name": "🐦.pdf",
+          "mime": "image/png",
+          "ext": "png"
+        }
+      },
+      {
         "name": "other member order, an extra member, escapes and a leading U+FEFF in the name",
         "plaintext": "{\"ext\":\"pdf\",\"extra\":1,\"mime\":\"application\\/pdf\",\"name\":\"﻿r\\u00e9sumé.pdf\"}",
         "meta": {
@@ -495,6 +504,11 @@
       {
         "name": "not JSON",
         "plaintext": "a.pdf",
+        "error": "malformed"
+      },
+      {
+        "name": "lone surrogate escape in the name",
+        "plaintext": "{\"name\":\"\\ud800.pdf\",\"mime\":\"application/pdf\",\"ext\":\"pdf\"}",
         "error": "malformed"
       }
     ]

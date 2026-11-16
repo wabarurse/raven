@@ -125,7 +125,15 @@ function strictJson(text, code) {
     re.lastIndex = pos
     const m = re.exec(text)
     if (!m) err(code)
-    toks.push(m[1] ? { p: m[1] } : m[2] ? { s: JSON.parse(m[2]) } : m[3] ? { n: Number(m[3]) } : { l: JSON.parse(m[4]) })
+    let tok
+    if (m[1]) tok = { p: m[1] }
+    else if (m[2]) {
+      const str = JSON.parse(m[2])
+      if (!str.isWellFormed()) err(code) // §1: lone surrogate escape
+      tok = { s: str }
+    } else if (m[3]) tok = { n: /[.eE]/.test(m[3]) ? { nonIntegerLiteral: m[3] } : Number(m[3]) } // §1: never an integer
+    else tok = { l: JSON.parse(m[4]) }
+    toks.push(tok)
     pos = re.lastIndex
   }
   let k = 0
@@ -853,7 +861,13 @@ function keyset() {
       const pretty = JSON.stringify(base, null, 2)
       const keys = unlock(pretty, PASSWORD, SK)
       return {
-        ok: [{ name: 'pretty-printed keyset text', text: pretty, password: PASSWORD, secret_key: SK, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])) }],
+        ok: [
+          { name: 'pretty-printed keyset text', text: pretty, password: PASSWORD, secret_key: SK, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])) },
+          ...[
+            ['an unknown top-level member may hold a fraction or exponent number', text.slice(0, -1) + ',"futureRatio":1.5,"futureBig":6.5e5}'],
+            ['a surrogate-pair escape is one code point (in createdAt)', text.replace('"createdAt":"2026-11-15T00:00:00.000Z"', '"createdAt":"2026-11-15T00:00:00.000Z \\ud83d\\udc26"')],
+          ].map(([name, t]) => ({ name, text: t, password: PASSWORD, secret_key: SK, vault_keys: Object.fromEntries(Object.entries(unlock(t, PASSWORD, SK)).map(([k, v]) => [k, hex(v)])) })),
+        ],
         errors: [
           dup('duplicate top-level member "state"', text.slice(0, -1) + ',"state":"plaintext"}'),
           dup('duplicate member written with an escape ("\\u0073tate")', text.slice(0, -1) + ',"\\u0073tate":"encrypted"}'),
@@ -862,6 +876,14 @@ function keyset() {
           dup('duplicate "activeKid"', text.slice(0, -1) + ',"activeKid":1}'),
           dup('trailing comma', text.slice(0, -1) + ',}'),
           dup('trailing characters', text + 'x'),
+          dup('iterations written 650000.0 (a fraction is never an integer)', text.replace('"iterations":650000', '"iterations":650000.0')),
+          dup('iterations written 6.5e5 (an exponent is never an integer)', text.replace('"iterations":650000', '"iterations":6.5e5')),
+          dup('activeKid written 1.0', text.replace('"activeKid":1', '"activeKid":1.0')),
+          dup('revision written 0e0', text.replace('"revision":0', '"revision":0e0')),
+          dup('format written 1.0', text.replace('"format":1', '"format":1.0')),
+          dup('lone high surrogate escape in createdAt', text.replace('"createdAt":"2026-11-15T00:00:00.000Z"', '"createdAt":"\\ud800"')),
+          dup('lone low surrogate escape in an unknown member', text.slice(0, -1) + ',"future":"x\\udc00y"}'),
+          dup('reversed surrogate pair escape', text.slice(0, -1) + ',"future":"\\udc26\\ud83d"}'),
         ],
       }
     })(),
@@ -1082,6 +1104,7 @@ function envelopes() {
       return {
         ok: [
           ok('canonical', fileMeta),
+          ok('surrogate-pair escape in the name; an extra member with an exponent number', '{"name":"\\ud83d\\udc26.pdf","mime":"image/png","ext":"png","extra":2.5e3}'),
           ok('other member order, an extra member, escapes and a leading U+FEFF in the name', '{"ext":"pdf","extra":1,"mime":"application\\/pdf","name":"\ufeffr\\u00e9sum\u00e9.pdf"}'),
         ],
         errors: [
@@ -1090,6 +1113,7 @@ function envelopes() {
           bad('not an object', '["a.pdf"]'),
           bad('name is not a string', '{"name":1,"mime":"application/pdf","ext":"pdf"}'),
           bad('not JSON', 'a.pdf'),
+          bad('lone surrogate escape in the name', '{"name":"\\ud800.pdf","mime":"application/pdf","ext":"pdf"}'),
         ],
       }
     })(),
@@ -1306,6 +1330,10 @@ function ledger() {
       bad('format 2', text.replace('"format":1', '"format":2'), 'unsupported_version'),
       bad('format as a string', text.replace('"format":1', '"format":"1"'), 'malformed'),
       bad('item key does not match type:id', text.replace(`"note:${NOTE}":`, `"note:${NOTE2}":`), 'malformed'),
+      bad('rekeyKid written 3.0', text.replace('"rekeyKid":3', '"rekeyKid":3.0'), 'malformed'),
+      bad('format written 1e0', text.replace('"format":1', '"format":1e0'), 'malformed'),
+      bad('retiredKids entry written 1.0', text.replace('"retiredKids":[1]', '"retiredKids":[1.0]'), 'malformed'),
+      bad('lone surrogate escape in an item id', text.replace(`"id":"${NOTE}"`, `"id":"\\ud800"`), 'malformed'),
       bad('unknown item state', text.replace('"state":"sealed"', '"state":"finished"'), 'malformed'),
     ],
   }

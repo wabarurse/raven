@@ -1547,6 +1547,24 @@
         "vault_keys": {
           "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f"
         }
+      },
+      {
+        "name": "an unknown top-level member may hold a fraction or exponent number",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"futureRatio\":1.5,\"futureBig\":6.5e5}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "vault_keys": {
+          "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f"
+        }
+      },
+      {
+        "name": "a surrogate-pair escape is one code point (in createdAt)",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z \\ud83d\\udc26\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "vault_keys": {
+          "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f"
+        }
       }
     ],
     "errors": [
@@ -1595,6 +1613,62 @@
       {
         "name": "trailing characters",
         "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}x",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "iterations written 650000.0 (a fraction is never an integer)",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000.0,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "iterations written 6.5e5 (an exponent is never an integer)",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":6.5e5,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "activeKid written 1.0",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1.0,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "revision written 0e0",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0e0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "format written 1.0",
+        "text": "{\"format\":1.0,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "lone high surrogate escape in createdAt",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"\\ud800\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "lone low surrogate escape in an unknown member",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"future\":\"x\\udc00y\"}",
+        "password": "correct horse battery staple",
+        "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+        "error": "bad_keyset"
+      },
+      {
+        "name": "reversed surrogate pair escape",
+        "text": "{\"format\":1,\"accountId\":\"B4VEN2\",\"unlock\":{\"2skd\":{\"kdf\":{\"alg\":\"pbkdf2-sha256\",\"iterations\":650000,\"salt\":\"ahxYQaegUrOTL6Xp0L+JUg==\"}}},\"vaultKeys\":[{\"kid\":1,\"createdAt\":\"2026-11-15T00:00:00.000Z\",\"wrapped\":{\"2skd\":\"ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl\"}}],\"activeKid\":1,\"state\":\"migrating\",\"minClient\":1,\"revision\":0,\"future\":\"\\udc26\\ud83d\"}",
         "password": "correct horse battery staple",
         "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
         "error": "bad_keyset"
