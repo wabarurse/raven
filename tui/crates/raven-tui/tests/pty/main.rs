@@ -7,6 +7,7 @@
 mod acceptance;
 mod bottom_room;
 mod clipboard;
+mod copy_paste;
 mod export_pdf;
 mod graph;
 mod graphics;

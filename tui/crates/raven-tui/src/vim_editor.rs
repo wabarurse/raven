@@ -91,6 +91,8 @@ pub struct State {
     /// (`(revision, offset)`): until it moves or the text changes, it is kept in view without
     /// the `scrolloff` margins.
     pub scrolled: Option<(u64, usize)>,
+    /// The last key yanked (copied without changing the text): "copied" is said.
+    yanked: bool,
 }
 
 /// The default `scrolloff` (owner 2026-11-16: room under the line being typed).
@@ -118,6 +120,7 @@ impl Default for State {
             relative: false,
             scrolloff: SCROLLOFF,
             scrolled: None,
+            yanked: false,
         }
     }
 }
@@ -128,6 +131,10 @@ impl State {
         if let (Some(text), Ok(mut clip)) = (text, self.clip.lock()) {
             clip.text = Some(raven_core::editor::normalize_newlines(&text));
         }
+    }
+
+    fn has_copies(&self) -> bool {
+        self.clip.lock().is_ok_and(|clip| !clip.outgoing.is_empty())
     }
 
     fn take_copies(&mut self) -> Vec<String> {
@@ -379,7 +386,13 @@ fn visual_selection(app: &App) -> Option<Selection> {
 /// link followed to a heading, the position a note was left at) moves the engine's cursor; the
 /// end of Insert mode re-aligns a table the cursor was typing in (§2).
 pub fn after_update(app: &mut App, commands: &mut Vec<Command>) {
-    commands.extend(app.vim.take_copies().into_iter().map(Command::Copy));
+    let copies = app.vim.take_copies();
+    // A yank says so (owner 2026-11-16: "i also cant copy the text"); a delete fills the
+    // clipboard too (`clipboard=unnamedplus`) but says nothing.
+    if std::mem::take(&mut app.vim.yanked) && !copies.is_empty() {
+        toast::success(app, COPIED);
+    }
+    commands.extend(copies.into_iter().map(Command::Copy));
     let Some(open) = app.note.as_mut() else { return };
     let seen = (open.id.clone(), open.editor.revision(), open.editor.selection());
     if app.vim.last.as_ref() != Some(&seen) {
@@ -456,12 +469,35 @@ pub fn text_field_key(key: KeyEvent, typing: bool) -> Option<Key> {
     }
 }
 
+/// Said when a yank or Cmd+C put text on the clipboard.
+pub const COPIED: &str = "copied";
+/// Said on Cmd+C with nothing selected.
+pub const SELECT_FIRST: &str = "select text first: drag over it (or v / V), then cmd-c";
+
+/// Cmd+C / Cmd+X as a Mac user means them (Ghostty hands them over as `CSI 99;9u` /
+/// `CSI 120;9u` when it has no selection of its own, which it never has while raven takes the
+/// mouse): the Visual area — what a drag selected — is yanked (cut) to the clipboard.
+fn cmd_copy(app: &mut App, cut: bool) -> Vec<Command> {
+    if app.vim.engine.visual().is_none() {
+        toast::info(app, SELECT_FIRST);
+        return Vec::new();
+    }
+    feed(app, Key::Char(if cut { 'd' } else { 'y' }))
+}
+
 /// A key press on the editor page. `None` when the engine does not have the keyboard.
 pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Vec<Command>> {
     if !active(app) {
         return None;
     }
     let mode = app.vim.engine.mode();
+    if key.modifiers.contains(KeyModifiers::SUPER)
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c' | 'x'))
+        && !matches!(mode, ModeView::CmdLine(_))
+    {
+        return Some(cmd_copy(app, key.code == KeyCode::Char('x')));
+    }
     // The `:` line: Tab completes, everything else is the engine's.
     if let ModeView::CmdLine(kind) = mode {
         if kind == ':' && matches!(key.code, KeyCode::Tab) {
@@ -861,6 +897,10 @@ fn feed_effects(app: &mut App, key: Key) -> Vec<Effect> {
     let revision = open.editor.revision();
     let pending = !app.vim.engine.pending_keys().is_empty();
     let effects = app.vim.engine.feed(&mut open.editor, key);
+    // A copy that changed no text is a yank.
+    if open.editor.revision() == revision && app.vim.has_copies() {
+        app.vim.yanked = true;
+    }
     // `j` / `k` step over a closed fold, as in vim: the fold stays closed.
     if !pending
         && matches!(key, Key::Char('j' | 'k') | Key::Down | Key::Up)

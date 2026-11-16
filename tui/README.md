@@ -76,6 +76,15 @@ raven can't ask a terminal which glyphs its font has, so it doesn't guess: `nerd
 The codepoints come from the upstream Nerd Fonts set (`raven-core/src/icons.rs` lists each one
 by its Nerd Fonts name).
 
+## Copy and paste
+
+In a note: **drag over the text, then Cmd-C** (Cmd-X cuts), or use vim's `y` (`yy` copies the line,
+`v`/`V` then `y` a selection). Every copy lands on the macOS clipboard ("copied" shows at the
+bottom); raven also sends it as OSC 52, so it works over ssh. **Cmd-V** pastes, and so does `p`.
+raven keeps the mouse for scrolling, so Ghostty has no selection of its own while you drag. Hold
+**Shift** while dragging to use Ghostty's own selection instead (Ghostty's `mouse-shift-capture`,
+default off), then Cmd-C as usual.
+
 ## Keys (`?` on any page shows that page's keys)
 
 | page | keys |

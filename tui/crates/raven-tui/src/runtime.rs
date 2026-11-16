@@ -496,7 +496,14 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     }
                 }
                 Command::Copy(text) => match config.clipboard {
-                    clipboard::Mode::System => drop(clipboard_tx.send(clipboard::Request::Copy(text))),
+                    // The system clipboard, and OSC 52 as well: the terminal puts it on the
+                    // clipboard of the machine in front of you (over ssh too; Ghostty, kitty,
+                    // WezTerm and iTerm2 take it).
+                    clipboard::Mode::System => {
+                        let mut out = io::stdout();
+                        let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+                        drop(clipboard_tx.send(clipboard::Request::Copy(text)));
+                    }
                     // Written here, between frames, so it cannot land inside one.
                     clipboard::Mode::Osc52 => {
                         let mut out = io::stdout();

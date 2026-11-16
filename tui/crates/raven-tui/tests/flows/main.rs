@@ -11,6 +11,7 @@ mod support;
 mod app_link_paste;
 mod attachments;
 mod bottom_room;
+mod copy;
 mod editor_vim;
 mod event_loop;
 mod export_pdf_newlines;
