@@ -48,13 +48,20 @@ Terminal works as a fallback: pictures become coloured blocks, Enter on an attac
 Look, and Option must be "Use Option as Meta key" for `Alt-` chords. Inside tmux, turn on
 `set -g allow-passthrough on` to keep pixels. `[display] images` in settings.toml forces a mode.
 
+raven uses your terminal's own background everywhere. Headings: where the terminal can draw
+larger text (the kitty text-sizing protocol — **kitty 0.40 or newer**; raven asks the terminal
+once and remembers the answer) `#` is three times the normal size and `##` twice; everywhere
+else (Ghostty, WezTerm, iTerm2, Apple Terminal today) `#` is bold, coloured and underlined, `##`
+bold and coloured, `###` bold. `RAVEN_TUI_TEXT_SIZING=on|off` overrides the answer for one run.
+
 ## Keys (`?` on any page shows that page's keys)
 
 | page | keys |
 |---|---|
-| **everywhere** | `⌥Space` search all notes · `?` keys · `:` command (`:sync` `:settings` `:trash` `:help` `:q`) |
-| **list** | `j k` `gg G` `Ctrl-d Ctrl-u` move · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `M` graph · `Space` Quick Look (handwritten) · `q` quit |
-| **note** (vim) | everything vim: `i a o` insert, `Esc` normal, `v V Ctrl-V` visual, `u` / `Ctrl-R` undo / redo (kept across relaunches), `/` search, `q` `@` macros, `"+` clipboard · `gd` / `Enter` follow link · `gr` backlinks · `gx` open URL · `K` peek · `Ctrl-L` task · `za zo zc` folds · `Ctrl-O Ctrl-I` jump back / forward across notes · `R` refine (in visual: the selection), `u` reverts it · `gR` vim Replace · `Q` / `-` / `:q` back · `:w` `:e title` `:rename` `:attach path` `:set raw` `:export` `:share` `:link` |
+| **everywhere** | `/` search (the list: all notes, as you type) · `?` keys · `:` command (`:sync` `:settings` `:trash` `:help` `:q`) · the mouse wheel scrolls exactly like `Ctrl-E` / `Ctrl-Y` (3 lines; 3 rows in the viewer) |
+| **list** | grouped by date like the desktop (today, yesterday, this week, …) · `j k` `gg G` `Ctrl-d Ctrl-u` move (headers are skipped) · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `S` share · `M` graph · `Space` Quick Look (handwritten) · `q` quit · 🔒 private, 🌐 public |
+| **note** (vim) | everything vim: `i a o` insert, `Esc` normal, `v V Ctrl-V` visual, `u` / `Ctrl-R` undo / redo (kept across relaunches), `/` search, `q` `@` macros, `"+` clipboard · `gd` / `Enter` follow link · `gr` backlinks · `gx` open URL · `K` peek · `Ctrl-L` task · `za zo zc` folds · `Ctrl-O Ctrl-I` jump back / forward across notes · `R` refine (in visual: the selection), `u` reverts it · `gR` vim Replace · `S` share (vim's `S` is `cc`) · `Q` / `-` / `:q` back · `:w` `:e title` `:rename` `:attach path` `:set raw` `:export` `:share` `:link` |
+| **share** (`S` on a note row or in a note, `:share`) | `p` make public / make private · `o` open in browser (public notes only) · `e` export as pdf · `j k` + `Enter` · `Esc` close — the 🔒 / 🌐 beside the note follows; `:link` copies the public link |
 | **note, insert** | `Ctrl-B` bold · `Ctrl-K` link · `Ctrl-I` / `Alt-i` italic · `Ctrl-/` comment · `[[` link completion (`Ctrl-N Ctrl-P`, `Enter`) · `Tab` nest / next cell |
 | **graph** | `h j k l` pan (`H J K L` faster) · `+ -` zoom · `0` recentre · `Tab` / `n N` next node · `/` filter · `Enter` open · `q` back |
 | **viewer** (picture, PDF, handwritten) | `j k` scroll · `] [` page · `+ - 0 w` zoom, fit, fit width · `h l` pan · `/ n N` find in PDF · `yy` copy · `Space` Quick Look · `o` open · `F` reveal in Finder · `q` back |

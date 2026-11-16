@@ -25,3 +25,24 @@ fn a_selection_across_wide_characters() {
 fn a_new_note() {
     snapshot_at_both_sizes("note_new", NOTES, |harness| harness.new_note());
 }
+
+/// Owner 2026-11-16: `S` on the editor, the share settings over the note (a private note: no
+/// "open in browser"), the lock in the header.
+#[test]
+fn the_share_settings_of_a_private_note() {
+    snapshot_at_both_sizes("note_share", NOTES, |harness| {
+        harness.open("reading list");
+        harness.vim("S");
+    });
+}
+
+/// Owner 2026-11-16: the three heading levels styled apart where text is not sized (the style
+/// rows of the dump: `#` bold, accent, underlined; `##` bold, accent; `###` bold).
+#[test]
+fn three_heading_levels_without_sized_text() {
+    const HEADINGS: &[(&str, &str)] = &[("levels", "# One\n## Two\n### Three\nbody")];
+    snapshot_at_both_sizes("note_heading_levels", HEADINGS, |harness| {
+        harness.open("levels");
+        harness.vim("G");
+    });
+}

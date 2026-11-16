@@ -4,10 +4,10 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                                                                  2 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-▌ meeting notes 2026-11-14                    #work #q4                                                           02:02
-  sam 1:1                                     #work                                                                 mon
-
-
+  today  1 note
+▌ 🔒 meeting notes 2026-11-14                 #work #q4                                                           02:02
+  this week  1 note
+  🔒 sam 1:1                                  #work                                                                 mon
 
 
 
@@ -45,22 +45,26 @@ expression: harness.snapshot()
 --
 cursor: column 6, row 39
 --
-  0    1..6    #dadada on #1e1e1e bold
-  0    9..16   #a88bfa on #1e1e1e bold
-  0   18..24   #999999 on #1e1e1e
-  0  106..119  #999999 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
-  2    0..1    #a88bfa on #333333
-  2    1..2    #dadada on #333333
-  2    2..26   #dadada on #333333 bold
-  2   26..46   #dadada on #333333
-  2   46..55   #a88bfa on #333333
-  2   55..114  #dadada on #333333
-  2  114..119  #999999 on #333333
-  2  119..120  #dadada on #333333
-  3   46..51   #a88bfa on #1e1e1e
-  3  116..119  #999999 on #1e1e1e
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..12   #dadada on #1e1e1e bold
- 38   12..120  #999999 on #1e1e1e
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0  106..119  #999999 on -
+  1    0..120  #303030 on -
+  2    2..7    #999999 on - bold
+  2    9..15   #999999 on -
+  3    0..1    #a88bfa on #333333
+  3    1..2    #dadada on #333333
+  3    2..29   #dadada on #333333 bold
+  3   29..46   #dadada on #333333
+  3   46..55   #a88bfa on #333333
+  3   55..114  #dadada on #333333
+  3  114..119  #999999 on #333333
+  3  119..120  #dadada on #333333
+  4    2..11   #999999 on - bold
+  4   13..19   #999999 on -
+  5   46..51   #a88bfa on -
+  5  116..119  #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..12   #dadada on - bold
+ 38   12..120  #999999 on -

@@ -4,14 +4,14 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                                                                  4 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  reading list                                                                                                yesterday
-▌ physics: waves recap                        #school                                                               sat
-  recipes                                                                                                         nov 2
-  books 2026                                  #reading                                                           oct 30
-
-
-
-
+  yesterday  1 note
+  🔒 reading list                                                                                             yesterday
+  last week  1 note
+▌ 🔒 physics: waves recap                     #school                                                               sat
+  this month  1 note
+  🔒 recipes                                                                                                      nov 2
+  october  1 note
+  🔒 books 2026                               #reading                                                           oct 30
 
 
 
@@ -40,29 +40,37 @@ expression: harness.snapshot()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- NORMAL  2/4  /re                                         / search  ⏎ open  A new  M graph  Tab hnotes  ⌥␣ find  ? help
+ NORMAL  2/4  /re                                                  / search  ⏎ open  A new  M graph  Tab hnotes  ? help
 
 --
 cursor: hidden
 --
-  0    1..6    #dadada on #1e1e1e bold
-  0    9..16   #a88bfa on #1e1e1e bold
-  0   18..24   #999999 on #1e1e1e
-  0  106..119  #999999 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
-  2  110..119  #999999 on #1e1e1e
-  3    0..1    #a88bfa on #333333
-  3    1..2    #dadada on #333333
-  3    2..22   #dadada on #333333 bold
-  3   22..46   #dadada on #333333
-  3   46..53   #a88bfa on #333333
-  3   53..116  #dadada on #333333
-  3  116..119  #999999 on #333333
-  3  119..120  #dadada on #333333
-  4  114..119  #999999 on #1e1e1e
-  5   46..54   #a88bfa on #1e1e1e
-  5  113..119  #999999 on #1e1e1e
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..17   #dadada on #1e1e1e bold
- 38   17..120  #999999 on #1e1e1e
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0  106..119  #999999 on -
+  1    0..120  #303030 on -
+  2    2..11   #999999 on - bold
+  2   13..19   #999999 on -
+  3  110..119  #999999 on -
+  4    2..11   #999999 on - bold
+  4   13..19   #999999 on -
+  5    0..1    #a88bfa on #333333
+  5    1..2    #dadada on #333333
+  5    2..25   #dadada on #333333 bold
+  5   25..46   #dadada on #333333
+  5   46..53   #a88bfa on #333333
+  5   53..116  #dadada on #333333
+  5  116..119  #999999 on #333333
+  5  119..120  #dadada on #333333
+  6    2..12   #999999 on - bold
+  6   14..20   #999999 on -
+  7  114..119  #999999 on -
+  8    2..9    #999999 on - bold
+  8   11..17   #999999 on -
+  9   46..54   #a88bfa on -
+  9  113..119  #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..17   #dadada on - bold
+ 38   17..120  #999999 on -

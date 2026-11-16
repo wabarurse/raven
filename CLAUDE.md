@@ -477,7 +477,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - **Pages** (v2 V3, `raven-tui/src/shell/`): one page has the screen, on a back stack instead of
   tabs (`shell::State::stack`, `Page::{List, Editor, Graph, Hnote, Viewer}`; `shell::push` /
   `back` / `replace_top`). The list is the root; Enter pushes the editor (or an hnote's pages),
-  `M` the graph, an embed the attachment viewer; ⌥Space search's choice replaces the page on top.
+  `M` the graph, an embed the attachment viewer.
   `App::note` exists only while the editor is on the stack: going back saves it, remembers where
   it was left (W10) and parks its undo (`shell::park` / `make_open`); a left note whose save is
   still on its way is kept in `shell.leaving` and becomes a conflict copy if a pull deletes it
@@ -487,18 +487,24 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `shell::toast::{success, error, info}` are its messages, cleared by the next key — else
   `App::notice`). `Layout` is `page` / `header` / `note` / `status_row` / `command_row`.
 - **The list page** (`screens/list.rs`, `commands/list.rs`, `keymap/list.rs`): notes / hnotes
-  (`Tab`) / `:trash`, newest `updated_at` first, no sort menu or date groups; the row the editor
+  (`Tab`) / `:trash`, newest `updated_at` first, no sort menu. Notes and hnotes fold under the
+  desktop's date groups (owner 2026-11-16; `raven_core::date_groups`, the golden-held port of
+  `dateGroups.ts`: today, yesterday, this week, last week, this month, a month, a year; header
+  `today  3 notes`): `State::lines` is the rows with the headers between them (`list::Line`,
+  `group_lines`), `selected` stays a row and `offset` is a line, so the keys step over headers;
+  a held row keeps the group it had when the hold began (`held_times`). The row the editor
   came back from stays put (held order) until the list is opened fresh (`Tab`, `/`, `:trash`).
   `/` filters as you type (notes through the index thread's `searchNotes`, hnotes and trash on
-  titles); `dd` trashes and `u` restores, `yy` copies `[[title]]`, `q` / `ZZ` quit. Rows are
+  titles); `dd` trashes and `u` restores, `yy` copies `[[title]]`, `S` shares, `q` / `ZZ` quit.
+  A note row starts with 🔒 (private) or 🌐 (public), as does the editor's header. Rows are
   rebuilt when a list arrives (read the selected id first: rows are positions in the source),
   never while drawing; times are `list::when` (`14:02`, `yesterday`, `mon`, `nov 9`).
 - **Keys** (the owner's per-page map is `tui/README.md`; the full tables v2 §1.2–§1.5): a row has a
   `Context` and a `Mode` (`Binding::normal` for vim's normal mode; `Any` for popups) and, for `gg` / `dd` / `yy` / `zz` / `ZZ`, the key before
   it (`Binding::after`; `keymap::resolve_in` answers `Pending` for a first key). `App::on_key`
   reads counts on the list (`App::take_count`). `?` / `:help` show the page's keys from the table
-  (`shell::help::lines(page)`). ⌥Space is two rows: Alt-Space (ESC SP, kitty) and U+00A0 (Apple
-  Terminal with "Use Option as Meta key" off). **`:` commands** are their own registry
+  (`shell::help::lines(page)`). There is no ⌥Space search any more (owner 2026-11-16: `/` is
+  the one search key; Alt-Space and U+00A0 are bound to nothing). **`:` commands** are their own registry
   (`commands/ex.rs`: name, shortest prefix, `run(app, args, bang)`; add a table to `TABLES`):
   `:q :qa :wq :x :w :sync :settings [check] :trash :help :refine :export :share :unshare :link
   :open :rename :table :attach :reuse :{n}`.
@@ -525,8 +531,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `screens/strip.rs` draws the bar on the note pane's last row (refine status, usage, the prompt)
   and the shimmer (10 Hz, only while a pane shows a note being refined — the one timer this adds).
   Keys: `R` refine (visual mode: the selection; again while running: cancel), `u` reverts it (one
-  undo step), Esc cancels or closes the bar; `:refine`, `:export [path]`, `:share` / `:unshare` /
-  `:link` are the commands. Vim's Replace mode is `gR`.
+  undo step), Esc cancels or closes the bar; `:refine`, `:export [path]`, `:unshare`, `:link`
+  are the commands. Vim's Replace mode is `gR`.
+- **Share settings** (owner 2026-11-16, `share.rs`): `S` on the editor (the engine's
+  `AppKey::Share`, `vim::SHIFT_S_IS_SHARE`; vim's `S` is `cc`, which stays — the vim golden
+  types `S` into vim for those cases, `vimKeys`) and on a note row of the list, or `:share`,
+  opens `Popup::Share`: the desktop note menu's share section — "make public" / "make
+  private" (`p`), "open in browser" (`o`, listed only while public), "export as pdf…" (`e`;
+  from the list it opens the note first, the prompt is the editor's). The switch is the same
+  local write as before (`StoreRequest::SetPublic`, pushed as `isPublic` by `POST
+  /api/sync/push` with the api token, as the desktop's `updateNote` + push); "copy link"
+  stays `:link` only (the desktop note menu has none). Tests: `flows/note_public_link.rs` on
+  the loopback fake API (token required).
 - The OpenAI key: `OPENAI_API_KEY` wins for a run and is never written; otherwise
   `openai_api_key` in settings.toml (0600), set with `raven-tui settings set openai_api_key -`
   (stdin) or by editing the file; `[refine] model` (default `gpt-6-luna`) and `effort` (default
@@ -620,6 +636,38 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   overrides; `[display] inline_max_rows` caps an embed. `tests/pty/graphics.rs` decodes what the
   real binary sends to Ghostty / kitty / iTerm2 / WezTerm / sixel / tmux-passthrough back into
   pixels (`raven_testkit::graphics`) and compares them with the sources.
+- **Scrolling past pictures** (owner 2026-11-16, "the wheel breaks on pages with images"). Two
+  causes, both fixed: (1) the editor's wheel had its own path — `Action::Scroll` by rows, then a
+  hand-made cursor clamp that put the top back to the start of its line with `set_scroll_line`,
+  so inside a picture (one line, many rows) a notch went nowhere or jumped the whole picture and
+  a cursor left on its line pulled the view back on the next key. Now a notch is the engine's
+  `3 Ctrl-E` / `3 Ctrl-Y` (`Vim::scroll_lines`), and every line scroll — keys and wheel — goes
+  through `vim_editor::follow_view`, which puts the cursor on a line the editor really shows
+  (`Vim::keep_cursor_in`). (2) ratatui-image's `SlicedImage` drew iTerm2 rows and sixel bands
+  for a picture cut at both ends `skip` rows too many, past its area (onto the status rows; a
+  sixel past the last row scrolls a real screen) — the viewer's tall pages, by key or wheel.
+  `encode::Rows::render` draws iTerm2 rows and sixel bands itself (`SixelBands`: the sixel split
+  into six-pixel bands, sent from the first band inside the area to the last) and keeps
+  `SlicedImage` for kitty and half-blocks, which crop right. `raven_testkit::term::Screen`
+  replays the bytes as a graphics terminal shows them (kitty placeholders resolved as kitty /
+  Ghostty render them, iTerm2 / sixel pixels cleared by text over them); `tests/pty/
+  wheel_pictures.rs` scrolls the real binary by wheel and by keys under kitty, iTerm2 and sixel
+  and needs the same text and pixels, nothing outside the picture's rows, no overflow.
+- **Headings and colours** (owner 2026-11-16). No background colour of raven's own: `Theme::bg`
+  and `panel` are `Color::Reset` (the terminal's), only selection-like things paint one (the
+  selected row, selected text, find matches, `==highlight==`, tags). Heading levels are styled
+  apart (`headings::style`: `#` bold accent underlined + its rule, `##` bold accent, `###` bold).
+  Where the terminal sizes text (the kitty text-sizing protocol, OSC 66 — kitty 0.40+; found by
+  `probe::TEXT_SIZING_QUERY`, the protocol's own CPR test, cached per terminal as `textSizing`;
+  an older cache entry is asked again; `RAVEN_TUI_TEXT_SIZING=on|off` overrides) `#` is 3× and
+  `##` 2× (`headings::SIZED`): `Editor::set_heading_scales` → `Layout::scale` lays the heading
+  out at that size when it fits on one row (else the next size down; never in source form),
+  every segment's cells multiplied and `scale - 1` virtual rows under it, so caret, motions,
+  selection and clicks go through the same map; `headings::paint_sized` writes each character
+  as `ESC ] 66 ; s=N ; c BEL` in its first cell, the cells it covers `Skip`. A sized row whose
+  rows do not all fit on screen is drawn plain. After the probe the screen is cleared and
+  redrawn (`App::clear_screen`). Tests: `raven-core` `tests_live::sized_headings…`,
+  `tests/pty/headings.rs` (the bytes and the cursor on the real binary, sized and not).
 - Links, embeds, tables, folding (phase 6), all inside the editor core: `links.rs` resolves a
   line's links against the index the app hands in (`Editor::set_index`, called for both panes
   after every event) and says what following one asks (`Follow`; the note pane runs it through

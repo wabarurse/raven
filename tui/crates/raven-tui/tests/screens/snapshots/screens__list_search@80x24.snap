@@ -4,10 +4,10 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                          2 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────
-▌ meeting notes 2026-11-14                                                02:02
-  sam 1:1                                                                   mon
-
-
+  today  1 note
+▌ 🔒 meeting notes 2026-11-14                                             02:02
+  this week  1 note
+  🔒 sam 1:1                                                                mon
 
 
 
@@ -29,19 +29,23 @@ expression: harness.snapshot()
 --
 cursor: column 6, row 23
 --
-  0    1..6    #dadada on #1e1e1e bold
-  0    9..16   #a88bfa on #1e1e1e bold
-  0   18..24   #999999 on #1e1e1e
-  0   66..79   #999999 on #1e1e1e
-  1    0..80   #303030 on #1e1e1e
-  2    0..1    #a88bfa on #333333
-  2    1..2    #dadada on #333333
-  2    2..26   #dadada on #333333 bold
-  2   26..74   #dadada on #333333
-  2   74..79   #999999 on #333333
-  2   79..80   #dadada on #333333
-  3   76..79   #999999 on #1e1e1e
- 21    0..80   #303030 on #1e1e1e
- 22    0..1    #999999 on #1e1e1e
- 22    1..12   #dadada on #1e1e1e bold
- 22   12..80   #999999 on #1e1e1e
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0   66..79   #999999 on -
+  1    0..80   #303030 on -
+  2    2..7    #999999 on - bold
+  2    9..15   #999999 on -
+  3    0..1    #a88bfa on #333333
+  3    1..2    #dadada on #333333
+  3    2..29   #dadada on #333333 bold
+  3   29..74   #dadada on #333333
+  3   74..79   #999999 on #333333
+  3   79..80   #dadada on #333333
+  4    2..11   #999999 on - bold
+  4   13..19   #999999 on -
+  5   76..79   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..12   #dadada on - bold
+ 22   12..80   #999999 on -

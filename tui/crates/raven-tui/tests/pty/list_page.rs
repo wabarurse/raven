@@ -51,7 +51,7 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
     session.send("j");
     session.wait_for_text("NORMAL  2/3");
     session.send(keys::ENTER);
-    let screen = session.wait_for("the editor", |screen| header(screen).contains("‹ notes  beta"));
+    let screen = session.wait_for("the editor", |screen| header(screen).contains("‹ notes  🔒 beta"));
     assert!(screen.contains("second") && screen.contains("NORMAL  ln 1, col 1"), "{screen}");
     keep(&format!("{name}-editor"), &screen);
     session.send("i");
@@ -59,7 +59,7 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
     nap();
     session.send(esc);
     let screen = session.wait_for_text("NORMAL  ln 1, col 1");
-    assert!(header(&screen).contains("‹ notes  beta"), "{screen}");
+    assert!(header(&screen).contains("‹ notes  🔒 beta"), "{screen}");
     session.send(keys::BACK);
     let screen = session.wait_for("the list again", |screen| header(screen).contains("[notes]  hnotes"));
     assert!(screen.contains("NORMAL  2/3"), "the row is kept: {screen}");
@@ -77,7 +77,7 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     let mut session = start_with(&data, 120, 40, &[]);
     let screen = session.wait_for_text("3 notes");
     assert!(header(&screen).starts_with(" raven   [notes]  hnotes"), "{screen}");
-    assert!(screen.contains("▌ gamma"), "newest first, selected: {screen}");
+    assert!(screen.contains("▌ 🔒 gamma"), "newest first, selected: {screen}");
     keep("apple-list", &screen);
 
     // ⌥Space with Option as Meta (ESC SP) and without (U+00A0, the bytes C2 A0): nothing opens.
@@ -97,7 +97,7 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     session.send(keys::ENTER);
     nap();
     session.send(keys::ENTER);
-    session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  alpha"));
+    session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  🔒 alpha"));
     session.send(keys::BACK);
     session.wait_for("the list", |screen| header(screen).contains("[notes]  hnotes"));
     nap();

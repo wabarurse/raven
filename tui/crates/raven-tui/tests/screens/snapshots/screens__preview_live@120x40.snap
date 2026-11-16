@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  markup
+ ‹ notes  🔒 markup
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 markup
@@ -45,64 +45,64 @@ expression: harness.snapshot()
 --
 cursor: column 16, row 10
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..16   #dadada on #1e1e1e bold
-  1    0..120  #303030 on #1e1e1e
-  3   16..104  #dadada on #1e1e1e bold
-  5   16..29   #dadada on #1e1e1e bold
-  6   16..104  #303030 on #1e1e1e
-  7   16..30   #a88bfa on #1e1e1e bold
-  8   16..21   #dadada on #1e1e1e bold
- 10   32..34   #999999 on #1e1e1e bold
- 10   34..38   #dadada on #1e1e1e bold
- 10   38..40   #999999 on #1e1e1e bold
- 10   42..43   #999999 on #1e1e1e italic
- 10   43..49   #dadada on #1e1e1e italic
- 10   49..50   #999999 on #1e1e1e italic
- 10   52..54   #999999 on #1e1e1e
- 10   54..60   #dadada on #1e1e1e strike
- 10   60..62   #999999 on #1e1e1e
- 10   64..65   #999999 on #262626
- 10   65..76   #cccccc on #262626
- 10   76..77   #999999 on #262626
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..29   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  7   16..30   #a88bfa on - bold
+  8   16..21   #dadada on - bold
+ 10   32..34   #999999 on - bold
+ 10   34..38   #dadada on - bold
+ 10   38..40   #999999 on - bold
+ 10   42..43   #999999 on - italic
+ 10   43..49   #dadada on - italic
+ 10   49..50   #999999 on - italic
+ 10   52..54   #999999 on -
+ 10   54..60   #dadada on - strike
+ 10   60..62   #999999 on -
+ 10   64..65   #999999 on -
+ 10   65..76   #cccccc on -
+ 10   76..77   #999999 on -
  10   79..81   #999999 on #4a401f
  10   81..90   #dadada on #4a401f
  10   90..92   #999999 on #4a401f
- 10   94..98   #999999 on #1e1e1e italic
- 11   16..25   #999999 on #1e1e1e italic
- 11   32..33   #999999 on #1e1e1e
- 11   33..41   #a88bfa on #1e1e1e underline
- 11   41..63   #999999 on #1e1e1e
- 11   70..82   #999999 on #1e1e1e
- 11   82..90   #999999 on #1e1e1e underline
- 11   90..92   #999999 on #1e1e1e
- 14   16..17   #999999 on #1e1e1e
- 15   20..21   #999999 on #1e1e1e
- 16   16..22   #999999 on #1e1e1e
- 17   24..25   #999999 on #1e1e1e
- 18   16..18   #999999 on #1e1e1e
- 19   16..17   #a88bfa on #1e1e1e
- 20   16..17   #a88bfa on #1e1e1e
- 20   17..27   #999999 on #1e1e1e strike
- 22   16..59   #999999 on #1e1e1e
- 24   16..104  #999999 on #1e1e1e
- 26   16..99   #cccccc on #262626
- 26   99..103  #999999 on #262626
- 26  103..104  #cccccc on #262626
- 27   16..18   #c678dd on #262626
- 27   18..19   #dcdfe4 on #262626
- 27   19..23   #61afef on #262626
- 27   23..27   #dcdfe4 on #262626
- 27   27..104  #cccccc on #262626
- 28   16..29   #dcdfe4 on #262626
- 28   29..33   #98c379 on #262626
- 28   33..36   #dcdfe4 on #262626
- 28   36..46   #5c6370 on #262626
- 28   46..104  #cccccc on #262626
- 29   16..17   #dcdfe4 on #262626
- 29   17..104  #cccccc on #262626
- 30   16..104  #cccccc on #262626
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..20   #dadada on #1e1e1e bold
- 38   20..120  #999999 on #1e1e1e
+ 10   94..98   #999999 on - italic
+ 11   16..25   #999999 on - italic
+ 11   32..33   #999999 on -
+ 11   33..41   #a88bfa on - underline
+ 11   41..63   #999999 on -
+ 11   70..82   #999999 on -
+ 11   82..90   #999999 on - underline
+ 11   90..92   #999999 on -
+ 14   16..17   #999999 on -
+ 15   20..21   #999999 on -
+ 16   16..22   #999999 on -
+ 17   24..25   #999999 on -
+ 18   16..18   #999999 on -
+ 19   16..17   #a88bfa on -
+ 20   16..17   #a88bfa on -
+ 20   17..27   #999999 on - strike
+ 22   16..59   #999999 on -
+ 24   16..104  #999999 on -
+ 26   16..99   #cccccc on -
+ 26   99..103  #999999 on -
+ 26  103..104  #cccccc on -
+ 27   16..18   #c678dd on -
+ 27   18..19   #dcdfe4 on -
+ 27   19..23   #61afef on -
+ 27   23..27   #dcdfe4 on -
+ 27   27..104  #cccccc on -
+ 28   16..29   #dcdfe4 on -
+ 28   29..33   #98c379 on -
+ 28   33..36   #dcdfe4 on -
+ 28   36..46   #5c6370 on -
+ 28   46..104  #cccccc on -
+ 29   16..17   #dcdfe4 on -
+ 29   17..104  #cccccc on -
+ 30   16..104  #cccccc on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -

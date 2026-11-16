@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes  standup                                                                            saved locally · retry sync
+ ‹ notes  🔒 standup                                                                         saved locally · retry sync
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 standup
@@ -45,27 +45,21 @@ expression: harness.snapshot()
 --
 cursor: column 16, row 5
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..17   #dadada on #1e1e1e bold
-  0   93..119  #dc2626 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
-  3   16..104  #dadada on #1e1e1e bold
-  5   16..19   #999999 on #1e1e1e bold
-  5   19..26   #a88bfa on #1e1e1e bold
-  6   16..17   #999999 on #1e1e1e
-  7   16..17   #999999 on #1e1e1e
- 36    0..1    #dadada on #262626
- 36    1..2    #a88bfa on #262626
- 36    2..3    #dadada on #262626
- 36    3..10   #dadada on #262626 bold
- 36   10..12   #dadada on #262626
+  0    1..8    #a88bfa on -
+  0   10..20   #dadada on - bold
+  0   93..119  #dc2626 on -
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..19   #999999 on - bold
+  5   19..26   #a88bfa on - bold
+  6   16..17   #999999 on -
+  7   16..17   #999999 on -
+ 36    1..2    #a88bfa on -
+ 36    3..10   #dadada on - bold
  36   12..22   #dadada on #333333
- 36   22..23   #dadada on #262626
  36   23..34   #dadada on #333333
- 36   34..36   #dadada on #262626
- 36   36..79   #999999 on #262626
- 36   79..120  #dadada on #262626
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..20   #dadada on #1e1e1e bold
- 38   20..120  #999999 on #1e1e1e
+ 36   36..79   #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -

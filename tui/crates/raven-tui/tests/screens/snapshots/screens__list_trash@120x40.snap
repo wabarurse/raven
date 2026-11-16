@@ -45,21 +45,21 @@ expression: harness.snapshot()
 --
 cursor: hidden
 --
-  0    1..6    #dadada on #1e1e1e bold
-  0    9..14   #999999 on #1e1e1e
-  0   16..22   #999999 on #1e1e1e
-  0   24..31   #a88bfa on #1e1e1e bold
-  0  103..119  #999999 on #1e1e1e
-  1    0..120  #303030 on #1e1e1e
+  0    1..6    #dadada on - bold
+  0    9..14   #999999 on -
+  0   16..22   #999999 on -
+  0   24..31   #a88bfa on - bold
+  0  103..119  #999999 on -
+  1    0..120  #303030 on -
   2    0..1    #a88bfa on #333333
   2    1..2    #dadada on #333333
   2    2..20   #dadada on #333333 bold
   2   20..114  #dadada on #333333
   2  114..119  #999999 on #333333
   2  119..120  #dadada on #333333
-  3  114..119  #999999 on #1e1e1e
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..12   #dadada on #1e1e1e bold
- 38   12..120  #999999 on #1e1e1e
- 39    1..41   #a88bfa on #1e1e1e
+  3  114..119  #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..12   #dadada on - bold
+ 38   12..120  #999999 on -
+ 39    1..41   #a88bfa on -

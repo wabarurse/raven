@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/main.rs
 expression: harness.snapshot()
 ---
- ‹ notes  Trip
+ ‹ notes  🔒 Trip
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
                 Trip
@@ -45,44 +45,44 @@ expression: harness.snapshot()
 --
 cursor: column 16, row 32
 --
-  0    1..8    #a88bfa on #1e1e1e
-  0   10..14   #dadada on #1e1e1e bold
-  1    0..120  #303030 on #1e1e1e
-  3   16..104  #dadada on #1e1e1e bold
-  5   16..20   #dadada on #1e1e1e bold
-  6   16..104  #303030 on #1e1e1e
-  8   20..24   #a88bfa on #1e1e1e underline
-  8   26..33   #999999 on #1e1e1e underline
-  8   38..46   #a88bfa on #1e1e1e underline
- 10   16..41   #303030 on #1e1e1e
- 11   16..18   #303030 on #1e1e1e
- 11   18..22   #dadada on #1e1e1e bold
- 11   22..34   #303030 on #1e1e1e
- 11   34..39   #dadada on #1e1e1e bold
- 11   39..41   #303030 on #1e1e1e
- 12   16..41   #303030 on #1e1e1e
- 13   16..18   #303030 on #1e1e1e
- 13   23..38   #303030 on #1e1e1e
- 13   39..41   #303030 on #1e1e1e
- 14   16..18   #303030 on #1e1e1e
- 14   31..37   #303030 on #1e1e1e
- 14   39..41   #303030 on #1e1e1e
- 15   16..41   #303030 on #1e1e1e
- 17   16..17   #a88bfa on #1e1e1e bold
- 17   18..22   #a88bfa on #1e1e1e bold
- 18   16..17   #a88bfa on #1e1e1e bold
- 18   35..44   #a88bfa on #1e1e1e underline
- 19   16..17   #a88bfa on #1e1e1e bold
- 20   16..17   #a88bfa on #1e1e1e bold
- 20   18..19   #999999 on #1e1e1e
- 21   16..17   #a88bfa on #1e1e1e bold
- 21   18..19   #999999 on #1e1e1e
- 23   16..23   #a88bfa on #1e1e1e bold
- 25   16..17   #999999 on #1e1e1e
- 26   20..21   #999999 on #1e1e1e
- 27   16..17   #999999 on #1e1e1e
- 29   16..21   #a88bfa on #1e1e1e bold
- 37    0..120  #303030 on #1e1e1e
- 38    0..1    #999999 on #1e1e1e
- 38    1..21   #dadada on #1e1e1e bold
- 38   21..120  #999999 on #1e1e1e
+  0    1..8    #a88bfa on -
+  0   10..17   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..20   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  8   20..24   #a88bfa on - underline
+  8   26..33   #999999 on - underline
+  8   38..46   #a88bfa on - underline
+ 10   16..41   #303030 on -
+ 11   16..18   #303030 on -
+ 11   18..22   #dadada on - bold
+ 11   22..34   #303030 on -
+ 11   34..39   #dadada on - bold
+ 11   39..41   #303030 on -
+ 12   16..41   #303030 on -
+ 13   16..18   #303030 on -
+ 13   23..38   #303030 on -
+ 13   39..41   #303030 on -
+ 14   16..18   #303030 on -
+ 14   31..37   #303030 on -
+ 14   39..41   #303030 on -
+ 15   16..41   #303030 on -
+ 17   16..17   #a88bfa on - bold
+ 17   18..22   #a88bfa on - bold
+ 18   16..17   #a88bfa on - bold
+ 18   35..44   #a88bfa on - underline
+ 19   16..17   #a88bfa on - bold
+ 20   16..17   #a88bfa on - bold
+ 20   18..19   #999999 on -
+ 21   16..17   #a88bfa on - bold
+ 21   18..19   #999999 on -
+ 23   16..23   #a88bfa on - bold
+ 25   16..17   #999999 on -
+ 26   20..21   #999999 on -
+ 27   16..17   #999999 on -
+ 29   16..21   #a88bfa on - bold
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..21   #dadada on - bold
+ 38   21..120  #999999 on -

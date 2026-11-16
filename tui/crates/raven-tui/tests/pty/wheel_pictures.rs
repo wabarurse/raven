@@ -136,8 +136,21 @@ fn open(terminal: &Terminal, data: &TempData) -> Session {
     }
     session.send(&terminal.answer);
     settle(&session);
-    session.send(keys::ENTER);
-    session.wait_for_text("above 1");
+    // Enter opens the note; under a loaded machine the first one can land while the answers are
+    // still being read (and be dropped with them), so it is sent again until the note is open.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !session.screen().contains("above 1") {
+        assert!(Instant::now() < deadline, "{}: the note never opened:\n{}", terminal.name, session.screen());
+        if session.screen().contains("▌ 🔒 pictures") {
+            session.send(keys::ENTER);
+        }
+        // Long enough for an Enter that was taken to have opened the note.
+        let sent = Instant::now();
+        while sent.elapsed() < Duration::from_millis(2000) && !session.screen().contains("above 1") {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    settle(&session);
     settle(&session);
     session
 }
