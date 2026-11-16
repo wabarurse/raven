@@ -93,6 +93,9 @@ pub struct State {
     pub scrolled: Option<(u64, usize)>,
     /// The last key yanked (copied without changing the text): "copied" is said.
     yanked: bool,
+    /// The last screen-row step (`j` / `k` / ↓ / ↑): where it left the cursor and the cell it
+    /// aims for, so a run of steps keeps its column across short rows.
+    display_goal: Option<(usize, usize)>,
 }
 
 /// The default `scrolloff` (owner 2026-11-16: room under the line being typed).
@@ -115,6 +118,7 @@ impl Default for State {
             press: None,
             paste_wanted: false,
             register_next: false,
+            display_goal: None,
             insert_new: false,
             numbers: false,
             relative: false,
@@ -586,8 +590,72 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Vec<Command>> {
         ModeView::Insert => insert_key(app, k),
         ModeView::Normal if !pending => normal_key(app, k),
         ModeView::Normal | ModeView::OperatorPending if pending => pending_key(app, k),
+        ModeView::Visual | ModeView::VisualLine | ModeView::VisualBlock => visual_key(app, k),
         _ => feed(app, k),
     })
+}
+
+/// Visual mode: `j` / `k` / ↓ / ↑ and `gj` / `gk` extend by screen row, as in Normal mode.
+fn visual_key(app: &mut App, key: Key) -> Vec<Command> {
+    let pending = app.vim.engine.pending_keys();
+    let g = pending == [Key::Char('g')];
+    if (pending.is_empty() || g)
+        && let Some(down) = row_step(app, key, g)
+    {
+        app.vim.engine.clear_pending();
+        return display_move(app, down);
+    }
+    feed(app, key)
+}
+
+/// Whether `key` (after a `g` when `after_g`) is a step by screen row, and its direction:
+/// `j` / `k` / ↓ / ↑ (`gj` / `gk`). Not while a macro records, so it replays the keys as typed.
+fn row_step(app: &App, key: Key, after_g: bool) -> Option<bool> {
+    if app.vim.engine.recording().is_some() {
+        return None;
+    }
+    match key {
+        Key::Char('j') => Some(true),
+        Key::Char('k') => Some(false),
+        Key::Down if !after_g => Some(true),
+        Key::Up if !after_g => Some(false),
+        _ => None,
+    }
+}
+
+/// One screen row down or up (owner 2026-11-16: "navigation doesnt work in paragraph, it just
+/// jumps to the end of a paragraph"): a paragraph is one source line wrapped over many rows,
+/// and `j` / `k` / ↓ / ↑ go through it a row at a time, as `gj` / `gk` and most editors do
+/// (Obsidian's vim mode too), keeping the column. Rows are the drawn ones (live preview's
+/// hidden markup, wide characters, tables, folds). A count (`5j`) or an operator (`dj`) stays
+/// on source lines: the engine has those.
+fn display_move(app: &mut App, down: bool) -> Vec<Command> {
+    let Some(open) = app.note.as_mut() else { return Vec::new() };
+    let at = app.vim.engine.cursor_offset(&open.editor);
+    let goal = app.vim.display_goal.filter(|(left, _)| *left == at).map(|(_, goal)| goal);
+    let Some((target, goal)) = open.editor.display_step(at, down, goal) else {
+        app.nothing_changed();
+        return Vec::new();
+    };
+    let rope = open.editor.rope();
+    let (from_line, to_line) = (rope.char_to_line(at), rope.char_to_line(target));
+    app.vim.engine.cursor_moved(&open.editor, target);
+    sync_editor(app);
+    // Into another line: laid out again now the cursor is in it (its markup shown), so land on
+    // the row the step meant, its first going down, its last going up.
+    if from_line != to_line
+        && let Some(open) = app.note.as_mut()
+    {
+        let landed = open.editor.line_edge_offset(to_line, !down, goal);
+        if landed != app.vim.engine.cursor_offset(&open.editor) {
+            app.vim.engine.cursor_moved(&open.editor, landed);
+            sync_editor(app);
+        }
+    }
+    if let Some(open) = app.note.as_ref() {
+        app.vim.display_goal = Some((app.vim.engine.cursor_offset(&open.editor), goal));
+    }
+    Vec::new()
 }
 
 /// A row of the key table: a command, or an edit of the editor core (a format chord) made as a
@@ -716,6 +784,8 @@ fn insert_key(app: &mut App, key: Key) -> Vec<Command> {
             align_table_left(app);
             commands
         }
+        // ↓ / ↑ by screen row through a wrapped paragraph (`display_move`).
+        Key::Down | Key::Up if row_step(app, key, false).is_some() => display_move(app, key == Key::Down),
         _ => feed(app, key),
     }
 }
@@ -768,6 +838,10 @@ fn normal_key(app: &mut App, key: Key) -> Vec<Command> {
         },
         // `?` is the page's keys (§1.3 "page"); vim's backward search stays on `?` after a `g`.
         Key::Char('?') => app.run_command("help.open"),
+        // By screen row through a wrapped paragraph (`display_move`).
+        Key::Char('j' | 'k') | Key::Down | Key::Up if row_step(app, key, false).is_some() => {
+            display_move(app, matches!(key, Key::Char('j') | Key::Down))
+        }
         Key::Ctrl('o') | Key::Tab => {
             let before = app.note.as_ref().map(|open| app.vim.engine.cursor_offset(&open.editor));
             let effects = feed_effects(app, key);
@@ -786,21 +860,9 @@ fn normal_key(app: &mut App, key: Key) -> Vec<Command> {
 /// Normal mode, the second key of a command: `gj` / `gk` move by screen row (§1.3).
 fn pending_key(app: &mut App, key: Key) -> Vec<Command> {
     let g = app.vim.engine.pending_keys() == [Key::Char('g')];
-    if g && matches!(key, Key::Char('j' | 'k')) {
-        let _ = feed_effects(app, Key::Esc);
-        caret_to_cursor(app);
-        let motion = if key == Key::Char('j') {
-            raven_core::editor::Motion::Down
-        } else {
-            raven_core::editor::Motion::Up
-        };
-        let commands = app.edit(Action::Move(motion, false));
-        if let Some(open) = app.note.as_ref() {
-            let head = open.editor.selection().head;
-            app.vim.engine.sync_cursor(&open.editor, head);
-        }
-        sync_editor(app);
-        return commands;
+    if g && let Some(down) = row_step(app, key, true) {
+        app.vim.engine.clear_pending();
+        return display_move(app, down);
     }
     feed(app, key)
 }

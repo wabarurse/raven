@@ -297,6 +297,12 @@ impl Vim {
         &self.pending
     }
 
+    /// Drops the keys of a command not finished yet (the host ran it itself, e.g. `gj` by
+    /// screen row), without leaving Visual mode as Esc would.
+    pub fn clear_pending(&mut self) {
+        self.pending.clear();
+    }
+
     /// The command line's text while it is open, with its `:` / `/` / `?`.
     pub fn cmdline(&self) -> Option<(char, &str)> {
         self.cmdline.as_ref().map(|c| (c.kind, c.text.as_str()))

@@ -14,6 +14,9 @@ use crate::event::{Command, StoreRequest, SyncEvent, SyncRequest};
 /// A transient state (pending, pushing, pulling) shows only once it has lasted this long, so
 /// an autosave does not flip the pill through three labels. Idle and error show at once.
 pub const TRANSIENT_MS: u64 = 500;
+/// How often an app that does not sync (another raven-tui holds the sync lock) reads what the
+/// syncing one last reported.
+pub const FOLLOW_MS: u64 = 2_000;
 
 /// What the runtime found at launch.
 #[derive(Clone, Debug, Default)]
@@ -53,6 +56,8 @@ pub struct SyncState {
     wall_base: u64,
     /// Another raven-tui syncs this data dir: the pill shows what it reported.
     pub follower: bool,
+    /// When a follower reads the leader's status file again ([`FOLLOW_MS`] after the last).
+    follow_at: Option<u64>,
 }
 
 impl Default for SyncState {
@@ -72,6 +77,7 @@ impl Default for SyncState {
             token_from_env: false,
             again: false,
             follower: false,
+            follow_at: None,
             wall_base: 0,
         }
     }
@@ -198,10 +204,7 @@ impl SyncState {
 
     pub fn next_deadline(&self) -> Option<u64> {
         let timers = if self.enabled { self.scheduler.next_deadline() } else { None };
-        match (timers, self.transient_at) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [timers, self.transient_at, self.follow_at].into_iter().flatten().min()
     }
 
     /// Fires what is due. Returns whether anything changed, and the run to start if one is due.
@@ -211,6 +214,15 @@ impl SyncState {
             self.transient_at = None;
             changed = self.shown != self.status.status();
             self.shown = self.status.status();
+        }
+        // A follower reads the leader's status file again soon: what it reports changes between
+        // this app's own 30 s runs (a run is only that read here).
+        if self.follow_at.is_some_and(|at| at <= now) {
+            self.follow_at = None;
+            let commands = self.sync_now();
+            if !commands.is_empty() {
+                return (true, commands);
+            }
         }
         let due = self.enabled && self.scheduler.next_deadline().is_some_and(|at| at <= now);
         if due && self.scheduler.tick(now) {
@@ -248,6 +260,7 @@ pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
         SyncEvent::Status(status, kind) => {
             // Only the app that syncs reports a status: this one leads now.
             app.sync.follower = false;
+            app.sync.follow_at = None;
             app.sync.set_status(status, kind, now);
         }
         SyncEvent::Progress(progress) => {
@@ -261,6 +274,7 @@ pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
         SyncEvent::Finished => return app.sync.finished(),
         SyncEvent::Shared(shared) => {
             app.sync.follower = true;
+            app.sync.follow_at = Some(now + FOLLOW_MS);
             app.sync.set_status(shared.status, shared.kind, now);
             if let Some(at) = shared.synced_at {
                 app.sync.status.mark_synced(at);
@@ -347,6 +361,20 @@ mod tests {
         assert_eq!(sync.label(2500), "syncing… 24/126");
         sync.set_status(Status::Error, None, 2600);
         assert!(!sync.busy(), "an error shows at once");
+    }
+
+    /// An app that does not sync reads the syncing one's status again every 2 s, not every 30 s
+    /// (a follower that read "waiting" before the leader's first run ended stayed on it).
+    #[test]
+    fn a_follower_reads_the_leaders_status_again_soon() {
+        let mut sync = SyncState::default();
+        assert_eq!(sync.start(Setup::default(), 100), [Command::Sync(SyncRequest::Run)]);
+        sync.scheduler.finished();
+        sync.follower = true;
+        sync.follow_at = Some(100 + FOLLOW_MS);
+        assert_eq!(sync.next_deadline(), Some(100 + FOLLOW_MS));
+        assert_eq!(sync.tick(100 + FOLLOW_MS), (true, vec![Command::Sync(SyncRequest::Run)]));
+        assert_eq!(sync.follow_at, None, "the next read is set when the status comes back");
     }
 
     #[test]

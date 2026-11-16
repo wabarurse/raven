@@ -227,7 +227,7 @@ const VIM_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("i a I A o O", "insert"),
             ("v V ctrl-v", "visual: char, line, block"),
             ("h j k l w b e", "move; counts work"),
-            ("gj gk", "by screen row"),
+            ("j k ↓ ↑  gj gk", "by screen row in wrapped text; 5j dj by line"),
             ("d c y > < p", "operators, with motions and text objects"),
             ("il al i* ic", "markdown objects: link, emphasis, code"),
             (". q{a} @{a}", "repeat, record, play"),

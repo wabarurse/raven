@@ -66,9 +66,8 @@ fn the_caret_inside_a_code_block_shows_its_fences() {
 fn a_selection_across_rendered_lines_shows_their_source() {
     snapshot_at_both_sizes("preview_selection", MARKUP, |harness| {
         harness.open("markup");
-        for _ in 0..7 {
-            harness.key(KeyCode::Down);
-        }
+        // Seven lines down (`7j`: by line; ↓ alone steps one screen row).
+        harness.vim("7j");
         // Visual mode over five more lines: every line it touches shows its source (v2 §2).
         harness.vim("v5j");
     });

@@ -160,8 +160,9 @@ fn a_note_is_read_moved_through_edited_and_switched_between_modes() {
     std::thread::sleep(std::time::Duration::from_millis(80));
     session.send(ESC);
     session.wait_for_text("NORMAL");
-    // `k` twice: by line (vim), past the blank line onto the heading.
-    session.send("kk");
+    // `2k`: a count goes by line (vim), past the blank line onto the heading (a bare `k` steps
+    // one screen row through the wrapped paragraph).
+    session.send("2k");
     let screen = session.wait_for("the edited line rendered", |screen| {
         screen.contains("the packing note and the now") && screen.contains("## Before leaving")
     });

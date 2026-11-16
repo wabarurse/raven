@@ -33,6 +33,7 @@ mod sync;
 mod text_field_keys;
 mod undo_redo;
 mod wheel_pictures;
+mod wrapped_paragraph;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;

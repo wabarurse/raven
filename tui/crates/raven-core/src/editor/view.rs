@@ -90,6 +90,41 @@ impl Editor {
         (RowPos { line, row }, layout.col_of(row, offset))
     }
 
+    /// One screen row down (`down`) or up from char offset `from`, as drawn (wrapping, hidden
+    /// markup, wide characters, tables, folds): the offset on that row at cell `goal` (`None`:
+    /// the cell `from` is at), and the goal used, so a run of steps keeps its column. `None` on
+    /// the first / last row. A wrap boundary is taken as the last char of the upper row, so the
+    /// offset is drawn on the row it was asked for (vim's `gj` / `gk`, owner 2026-11-16).
+    pub fn display_step(&mut self, from: usize, down: bool, goal: Option<usize>) -> Option<(usize, usize)> {
+        let from = from.min(self.rope.len_chars());
+        let stick = self.sel.head == from && self.stick_end;
+        let (at, col) = self.locate(from, stick);
+        let goal = goal.unwrap_or(col);
+        let target = self.caret_row_offset(at, if down { 1 } else { -1 });
+        if target == at {
+            return None;
+        }
+        let (offset, at_wrap) = self.offset_in_row(target, goal);
+        let row_start =
+            self.line_start(target.line) + self.layout(target.line).rows[target.row].start as usize;
+        let offset = if at_wrap && offset > row_start { offset - 1 } else { offset };
+        Some((offset, goal))
+    }
+
+    /// The offset at cell `goal` of line `line`'s first (`last == false`) or last row the caret
+    /// can rest on, as drawn now. After a [`Self::display_step`] into another line: that line
+    /// may be laid out again once the caret is in it (live preview shows its markup), so the
+    /// step lands on the row it meant, the first going down and the last going up.
+    pub fn line_edge_offset(&mut self, line: usize, last: bool, goal: usize) -> usize {
+        let line = line.min(self.lines.len() - 1);
+        let layout = self.layout(line);
+        let mut rows = (0..layout.rows.len()).filter(|&row| !layout.rows[row].virt);
+        let row = if last { rows.next_back() } else { rows.next() }.unwrap_or(0);
+        let start = self.line_start(line) + self.layout(line).rows[row].start as usize;
+        let (offset, at_wrap) = self.offset_in_row(RowPos { line, row }, goal);
+        if at_wrap && offset > start { offset - 1 } else { offset }
+    }
+
     /// The caret is on the first row of the document (↑ from here leaves the text).
     pub fn caret_on_first_row(&mut self) -> bool {
         self.locate(self.sel.head, self.stick_end).0 == RowPos::default()

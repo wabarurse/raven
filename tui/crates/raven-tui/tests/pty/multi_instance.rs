@@ -177,9 +177,11 @@ fn only_one_app_syncs_and_the_others_writes_still_reach_the_server() {
     a.wait_for("A synced", |screen| crate::sync::pill(screen).starts_with("synced"));
     let mut b = start_with(&data, 100, 30, &env);
     b.wait_for_text("2 notes");
-    // B finds the leader's lock held: its pill is what A reported.
-    let screen = b.wait_for("B shows the other app's sync", |screen| screen.contains("(other raven-t"));
-    assert!(crate::sync::pill(&screen).starts_with("synced"), "{screen}");
+    // B finds the leader's lock held: its pill is what A reported (A's status file may still
+    // say "waiting" for a moment on a loaded machine: B follows it).
+    b.wait_for("B shows the other app's sync", |screen| {
+        screen.contains("(other raven-t") && crate::sync::pill(screen).starts_with("synced")
+    });
     assert!(!a.screen().contains("(other raven-t"), "{}", a.screen());
     // A note written in B reaches the server through A.
     open(&mut b, "yankee");

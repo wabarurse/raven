@@ -17,8 +17,9 @@ fn the_same_note_in_source_mode() {
 fn a_selection_across_wide_characters() {
     snapshot_at_both_sizes("note_selection", NOTES, |harness| {
         harness.open("groceries");
-        // Visual mode from the end of the note, two lines up.
-        harness.vim("G$vkk");
+        // Visual mode from the end of the note, two lines up (`2k`: a count goes by line; a
+        // bare `k` steps one screen row).
+        harness.vim("G$v2k");
     });
 }
 #[test]
