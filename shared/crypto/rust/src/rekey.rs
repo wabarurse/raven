@@ -110,10 +110,25 @@ pub struct ItemJob {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RekeyLedger {
-    pub rekey_kid: u16,
-    pub retired_kids: Vec<u16>,
+    rekey_kid: u16,
+    retired_kids: Vec<u16>,
     /// By `"<type>:<canonical id>"`.
-    pub items: BTreeMap<String, ItemJob>,
+    items: BTreeMap<String, ItemJob>,
+}
+
+impl RekeyLedger {
+    /// The `activeKid` of the re-key this ledger belongs to.
+    pub fn rekey_kid(&self) -> u16 {
+        self.rekey_kid
+    }
+    /// The kids that re-key retired.
+    pub fn retired_kids(&self) -> &[u16] {
+        &self.retired_kids
+    }
+    /// Every job, by `"<type>:<canonical id>"`. Read-only: jobs only move through the step functions.
+    pub fn items(&self) -> &BTreeMap<String, ItemJob> {
+        &self.items
+    }
 }
 
 fn key(t: ItemType, id: &str) -> Result<String> {
@@ -538,6 +553,11 @@ pub fn verify_rekey_complete(
     server_items: &[ServerItem<'_>],
 ) -> RekeyCompletion {
     let mut problems = vec![];
+    // Fail closed: an empty pull proves nothing (and an empty ledger with an empty pull would
+    // otherwise come back "complete"). Step 5 needs the full pull of the server.
+    if server_items.is_empty() {
+        problems.push("the pull is empty: step 5 needs a full pull of the server".to_owned());
+    }
     let old_fps: BTreeSet<&String> = ledger.items.values().flat_map(|j| j.old_ik_fps.iter()).collect();
     let mut seen = BTreeSet::new();
     for it in server_items {
@@ -662,8 +682,9 @@ impl RekeyLedger {
         RekeyLedger::from_json(&crate::json::parse_strict_json(text, ErrorCode::Malformed)?)
     }
 
-    /// [`RekeyLedger::parse`] for an already-parsed value (a duplicate member is no longer visible).
-    pub fn from_json(v: &Value) -> Result<RekeyLedger> {
+    /// [`RekeyLedger::parse`] for an already-parsed value. Crate-private: a duplicate member is no
+    /// longer visible in a `Value`, so callers go through `parse`.
+    pub(crate) fn from_json(v: &Value) -> Result<RekeyLedger> {
         // every inner failure (an unknown type, field or kind included) is `malformed` here
         RekeyLedger::from_json_inner(v).map_err(|e| match e.code() {
             ErrorCode::UnsupportedVersion | ErrorCode::Malformed => e,

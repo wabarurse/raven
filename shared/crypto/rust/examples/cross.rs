@@ -41,7 +41,7 @@ fn produce() -> Result<Value> {
     let pw = format!("{PRODUCER} pässwörd 🐦‍⬛");
     let sk = generate_secret_key(None)?;
     let setup = create_keyset(&pw, &sk, KeysetState::Encrypted)?;
-    let rot = rotate_vault_key(setup.keyset.json(), &pw, &sk, &NO_PROGRESS)?;
+    let rot = rotate_vault_key(&setup.keyset, &pw, &sk, &NO_PROGRESS)?;
     // a note under kid 1 (before the rotation), a file and a notebook under kid 2
     let (n, f, h) = (uuid(), uuid().to_uppercase(), uuid());
     let (ikn, ikf, ikh) = (new_item_key(), new_item_key(), new_item_key());
@@ -113,7 +113,7 @@ fn produce() -> Result<Value> {
     // lost a device: re-key the keyset, then every item through the ledger
     let pw2 = format!("{PRODUCER} new password");
     let sk2 = generate_secret_key(Some(sk.account_id()))?;
-    let re = rekey_keyset(rot.keyset.json(), &pw, &sk, &pw2, &sk2, &NO_PROGRESS)?;
+    let re = rekey_keyset(&rot.keyset, &pw, &sk, &pw2, &sk2, &NO_PROGRESS)?;
     let v = &re.vault;
     let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> = items
         .iter()
@@ -242,7 +242,8 @@ fn check_items(
 fn consume(b: &Value) -> Checks {
     let mut c = Checks { n: 0, failures: vec![] };
     let Some(sk) = c.res("secret key", parse_secret_key(&s(b, "secret_key"))) else { return c };
-    let Some(vault) = c.res("unlock", unlock_keyset(&b["keyset"], &s(b, "password"), &sk, &NO_PROGRESS))
+    let Some(vault) =
+        c.res("unlock", unlock_keyset(&b["keyset"].to_string(), &s(b, "password"), &sk, &NO_PROGRESS))
     else {
         return c;
     };
@@ -262,9 +263,10 @@ fn consume(b: &Value) -> Checks {
     let Some(sk2) = c.res("rekey secret key", parse_secret_key(&s(r, "secret_key"))) else { return c };
     c.ok(
         "old secrets no longer unlock",
-        unlock_keyset(&r["keyset"], &s(b, "password"), &sk, &NO_PROGRESS).is_err(),
+        unlock_keyset(&r["keyset"].to_string(), &s(b, "password"), &sk, &NO_PROGRESS).is_err(),
     );
-    let Some(v) = c.res("rekey unlock", unlock_keyset(&r["keyset"], &s(r, "password"), &sk2, &NO_PROGRESS))
+    let Some(v) =
+        c.res("rekey unlock", unlock_keyset(&r["keyset"].to_string(), &s(r, "password"), &sk2, &NO_PROGRESS))
     else {
         return c;
     };
@@ -279,7 +281,7 @@ fn consume(b: &Value) -> Checks {
     check_items(&mut c, &v, &r["items"], "rekeyed", false);
     // the ledger is portable: restore it, verify step 5 over the rekeyed items, drop the retired kids
     let Some(ledger) = c.res("ledger json", RekeyLedger::parse(&r["ledger"].to_string())) else { return c };
-    let fresh = unlock_keyset(&r["keyset"], &s(r, "password"), &sk2, &NO_PROGRESS).unwrap();
+    let fresh = unlock_keyset(&r["keyset"].to_string(), &s(r, "password"), &sk2, &NO_PROGRESS).unwrap();
     restore_ledger(&fresh, &ledger);
     let bodies: Vec<Vec<Vec<u8>>> = r["items"]
         .as_array()
@@ -337,12 +339,12 @@ fn consume(b: &Value) -> Checks {
         .collect();
     let report = verify_rekey_complete(&fresh, &ledger, &pull);
     c.ok(format!("step 5 complete: {:?}", report.problems()), report.complete());
-    if let Some(done) = c.res("drop retired", drop_retired_keys(&r["keyset"], &report, &NO_PROGRESS)) {
-        let rk = parse_keyset(&r["keyset"]).unwrap();
+    if let Some(done) =
+        c.res("drop retired", drop_retired_keys(&r["keyset"].to_string(), &report, &NO_PROGRESS))
+    {
+        let rk = parse_keyset(&r["keyset"].to_string()).unwrap();
         let p = advance_progress(&NO_PROGRESS, &rk, &fresh, &[]).unwrap();
-        if let Some(after) =
-            c.res("unlock after drop", unlock_keyset(done.json(), &s(r, "password"), &sk2, &p))
-        {
+        if let Some(after) = c.res("unlock after drop", unlock_keyset(&done, &s(r, "password"), &sk2, &p)) {
             let it = &b["items"][0];
             let f0 = &it["fields"][0];
             let code = open_field(
@@ -358,7 +360,7 @@ fn consume(b: &Value) -> Checks {
             c.ok(
                 "pre-re-key keyset is a rollback",
                 unlock_keyset(
-                    &b["keyset"],
+                    &b["keyset"].to_string(),
                     &s(b, "password"),
                     &sk,
                     &advance_progress(&p, &done, &after, &[]).unwrap(),

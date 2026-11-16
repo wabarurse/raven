@@ -25,7 +25,7 @@ icu_properties = "2.1"
 
 [features]
 # Fixed nonces, salts, keys, timestamps and an explicit kid, for the test vectors only
-# (raven_crypto::test_vectors, BlobEncryptor::with_salt, RekeyCompletion::forged_for_vectors).
+# (raven_crypto::test_vectors, BlobEncryptor::with_salt).
 # Apps never enable it.
 test-vectors = []
 

@@ -38,11 +38,12 @@ public struct ItemJob {
     public var blobs: [BlobJob]
 }
 
+/// Built only by `Rekey.begin` or `RekeyLedger.parse`, and changed only by the step functions.
 public struct RekeyLedger {
-    public var rekeyKid: UInt16
-    public var retiredKids: [UInt16]
+    public private(set) var rekeyKid: UInt16
+    public private(set) var retiredKids: [UInt16]
     /// By "<type>:<canonical id>".
-    public var items: [String: ItemJob]
+    public internal(set) var items: [String: ItemJob]
 }
 
 /// One blob as the server lists it: its first `Blobs.keyCheckLength(length)` bytes and its length.
@@ -296,6 +297,9 @@ public enum Rekey {
     /// Step 5's check (§5.7.4) over a FULL fresh pull, trash included: about item keys, not kids.
     public static func verifyComplete(_ vault: Vault, _ ledger: RekeyLedger, serverItems: [ServerItem]) -> RekeyCompletion {
         var problems = [String]()
+        // Fail closed: an empty pull proves nothing (an empty ledger with an empty pull would
+        // otherwise come back "complete"). Step 5 needs the full pull of the server.
+        if serverItems.isEmpty { problems.append("the pull is empty: step 5 needs a full pull of the server") }
         let oldFps = Set(ledger.items.values.flatMap(\.oldIkFps))
         var seen = Set<String>()
         for it in serverItems {
@@ -377,8 +381,9 @@ extension RekeyLedger {
         try RekeyLedger(json: try JSONValue.parse(text, code: .malformed))
     }
 
-    /// `parse` for an already-parsed value.
-    public init(json v: JSONValue) throws {
+    /// `parse` for an already-parsed value. Internal: a `JSONValue` built in code can carry a
+    /// duplicate member, so callers go through `parse`.
+    init(json v: JSONValue) throws {
         do {
             try self.init(validated: v)
         } catch let e as CryptoError where e.code != .malformed && e.code != .unsupportedVersion {

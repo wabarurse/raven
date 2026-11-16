@@ -32,10 +32,10 @@ final class RoundTripTests: XCTestCase {
         let sk = try SecretKeys.generate()
         let w = try Keysets.create(password: "hunter2 hunter2", secretKey: sk, state: .migrating)
         let wire = try JSONValue.parse(w.keyset.jsonString, code: .badKeyset)
-        XCTAssertEqual(try Keysets.parse(wire), w.keyset)
-        let back = try Keysets.unlock(wire, password: "  hunter2 hunter2 ", secretKey: sk, progress: .none)  // trimmed
+        XCTAssertEqual(try Keysets.parse(wire.jsonString), w.keyset)
+        let back = try Keysets.unlock(wire.jsonString, password: "  hunter2 hunter2 ", secretKey: sk, progress: .none)  // trimmed
         XCTAssertEqual(try back.key(1), try w.vault.key(1))
-        XCTAssertEqual(code { try Keysets.unlock(wire, password: "hunter2 hunter3", secretKey: sk, progress: .none) }, "unlock_failed")
+        XCTAssertEqual(code { try Keysets.unlock(wire.jsonString, password: "hunter2 hunter3", secretKey: sk, progress: .none) }, "unlock_failed")
         let created = wire["vaultKeys"]!.arrayValue![0]["createdAt"]!.stringValue!
         XCTAssertEqual(created.count, 24, created)
         XCTAssertTrue(created.hasSuffix("Z") && created.contains("."), created)
@@ -45,12 +45,12 @@ final class RoundTripTests: XCTestCase {
         let sk = try SecretKeys.generate()
         let w = try Keysets.create(password: "old password", secretKey: sk, state: .migrating)
         let sk2 = try SecretKeys.generate(accountId: sk.accountId)
-        let c = try Keysets.changeSecrets(w.keyset.json, password: "old password", secretKey: sk, newPassword: "new password", newSecretKey: sk2, progress: .none)
+        let c = try Keysets.changeSecrets(w.keyset, password: "old password", secretKey: sk, newPassword: "new password", newSecretKey: sk2, progress: .none)
         XCTAssertNotEqual(c.keyset.salt, w.keyset.salt)
-        XCTAssertEqual(try Keysets.unlock(c.keyset.json, password: "new password", secretKey: sk2, progress: .none).key(1), try w.vault.key(1))
-        XCTAssertEqual(code { try Keysets.unlock(c.keyset.json, password: "old password", secretKey: sk, progress: .none) }, "unlock_failed")
-        XCTAssertEqual(code { try Keysets.unlock(c.keyset.json, password: "new password", secretKey: sk, progress: .none) }, "unlock_failed")
-        XCTAssertEqual(code { try Keysets.changeSecrets(w.keyset.json, password: "old password", secretKey: sk, newPassword: "x", newSecretKey: try SecretKeys.generate(), progress: .none) }, "invalid_argument")
+        XCTAssertEqual(try Keysets.unlock(c.keyset, password: "new password", secretKey: sk2, progress: .none).key(1), try w.vault.key(1))
+        XCTAssertEqual(code { try Keysets.unlock(c.keyset, password: "old password", secretKey: sk, progress: .none) }, "unlock_failed")
+        XCTAssertEqual(code { try Keysets.unlock(c.keyset, password: "new password", secretKey: sk, progress: .none) }, "unlock_failed")
+        XCTAssertEqual(code { try Keysets.changeSecrets(w.keyset, password: "old password", secretKey: sk, newPassword: "x", newSecretKey: try SecretKeys.generate(), progress: .none) }, "invalid_argument")
     }
 
     func testRotationOldEnvelopesStillOpenNewOnesUseTheActiveKid() throws {
@@ -58,7 +58,7 @@ final class RoundTripTests: XCTestCase {
         let one = try Keysets.create(password: "pw pw pw pw", secretKey: sk, state: .migrating)
         let ik = Envelopes.newItemKey().bytes, id = uuid()
         let old = try Envelopes.seal(one.vault, .note, id: id, field: .title, plaintext: "before", ik: ik)
-        let two = try Keysets.rotate(one.keyset.json, password: "pw pw pw pw", secretKey: sk, progress: .none)
+        let two = try Keysets.rotate(one.keyset, password: "pw pw pw pw", secretKey: sk, progress: .none)
         XCTAssertEqual(two.vault.activeKid, 2)
         XCTAssertEqual(try Envelopes.open(two.vault, .note, id: id, field: .title, envelope: old).plaintext, "before")
         let fresh = try Envelopes.seal(two.vault, .note, id: id, field: .title, plaintext: "after", ik: ik)
@@ -142,8 +142,8 @@ final class RoundTripTests: XCTestCase {
         var vk = w.keyset.json["vaultKeys"]!.arrayValue!
         vk[0] = vk[0].setting("kid", .int(65535))
         let j = w.keyset.json.setting("vaultKeys", .array(vk)).setting("activeKid", .int(65535))
-        XCTAssertEqual(code { try Keysets.rotate(j, password: "wrong", secretKey: sk, progress: .none) }, "kid_exhausted")
-        XCTAssertEqual(code { try Keysets.rekey(j, password: "wrong", secretKey: sk, newPassword: "x", newSecretKey: sk, progress: .none) }, "kid_exhausted")
+        XCTAssertEqual(code { try Keysets.rotate(j.jsonString, password: "wrong", secretKey: sk, progress: .none) }, "kid_exhausted")
+        XCTAssertEqual(code { try Keysets.rekey(j.jsonString, password: "wrong", secretKey: sk, newPassword: "x", newSecretKey: sk, progress: .none) }, "kid_exhausted")
     }
 
     // MARK: lost a device, end to end
@@ -159,8 +159,8 @@ final class RoundTripTests: XCTestCase {
         var rowF: FieldEnvelopes = [(.meta, try Envelopes.seal(setup.vault, .file, id: f, field: .meta, plaintext: Envelopes.encodeFileMeta(FileMeta(name: "x.png", mime: "image/png", ext: "png")), ik: fik.bytes))]
         var blobs = [try Blobs.encrypt(setup.vault, ik: fik.bytes, ref: fref, plaintext: Array("png bytes".utf8))]
         let sk2 = try SecretKeys.generate(accountId: sk.accountId)
-        let re = try Keysets.rekey(setup.keyset.json, password: "old password", secretKey: sk, newPassword: "new password", newSecretKey: sk2, progress: .none)
-        let unlockNew = { try Keysets.unlock(re.keyset.json, password: "new password", secretKey: sk2, progress: .none) }
+        let re = try Keysets.rekey(setup.keyset, password: "old password", secretKey: sk, newPassword: "new password", newSecretKey: sk2, progress: .none)
+        let unlockNew = { try Keysets.unlock(re.keyset, password: "new password", secretKey: sk2, progress: .none) }
         func pull() -> [ServerItem] {
             let b = blobs.last!
             return [ServerItem(type: .note, id: n, envelopes: rowN),
@@ -226,7 +226,7 @@ final class RoundTripTests: XCTestCase {
         XCTAssertNil(try Rekey.blobStep(v, &ledger, .file, id: f, ref: fref, serverBytes: blobs.last!))
         var report = Rekey.verifyComplete(v, ledger, serverItems: pull())
         XCTAssertFalse(report.complete)
-        XCTAssertEqual(code { try Keysets.dropRetiredKeys(re.keyset.json, completion: report, progress: .none) }, "rekey_incomplete")
+        XCTAssertEqual(code { try Keysets.dropRetiredKeys(re.keyset, completion: report, progress: .none) }, "rekey_incomplete")
         try Rekey.confirmBlob(v, &ledger, .file, id: f, ref: fref, storedBytes: blobs.last!)
         XCTAssertTrue(try Rekey.oldBlobDeletable(ledger, .file, id: f, ref: fref))
         blobs = [blobs.last!]
@@ -259,9 +259,9 @@ final class RoundTripTests: XCTestCase {
 
         report = Rekey.verifyComplete(v, ledger, serverItems: pull())
         XCTAssertEqual(report, RekeyCompletion(rekeyKid: 2, complete: true, problems: []))
-        let done = try Keysets.dropRetiredKeys(re.keyset.json, completion: report, progress: .none)
+        let done = try Keysets.dropRetiredKeys(re.keyset, completion: report, progress: .none)
         let progress = try Keysets.advanceProgress(.none, re.keyset, v, keychainKids: [])
-        let after = try Keysets.unlock(done.json, password: "new password", secretKey: sk2, progress: progress)
+        let after = try Keysets.unlock(done, password: "new password", secretKey: sk2, progress: progress)
         XCTAssertEqual(try Envelopes.open(after, .note, id: n, field: .title, envelope: rowN[0].1).plaintext, "stale edit")
         let fikAfter = try Envelopes.open(after, .file, id: f, field: .meta, envelope: rowF[0].1).ik
         XCTAssertEqual(try Blobs.decrypt(ik: fikAfter.bytes, ref: fref, data: blobs[0]), Array("stale png".utf8))
@@ -273,7 +273,7 @@ final class RoundTripTests: XCTestCase {
         let enrolled = try Keysets.advanceProgress(KeysetProgress(highestActiveKid: 1, sawEncrypted: true), done, after, keychainKids: [1])
         XCTAssertEqual(enrolled.retiredKids, [1])
         XCTAssertEqual(Keysets.kidsToForget(done, enrolled, after, keychainKids: [1]), [1])
-        XCTAssertEqual(code { try Keysets.unlock(setup.keyset.json, password: "old password", secretKey: sk, progress: enrolled) }, "keyset_rollback")
+        XCTAssertEqual(code { try Keysets.unlock(setup.keyset, password: "old password", secretKey: sk, progress: enrolled) }, "keyset_rollback")
     }
 
     func testRekeyItemRefusesMixedItemKeysAndAnUnchangedKey() throws {
@@ -283,7 +283,7 @@ final class RoundTripTests: XCTestCase {
         let title = try Envelopes.seal(setup.vault, .note, id: n, field: .title, plaintext: "a", ik: ik.bytes)
         let content = try Envelopes.seal(setup.vault, .note, id: n, field: .content, plaintext: "b", ik: ik.bytes)
         let other = try Envelopes.seal(setup.vault, .note, id: n, field: .content, plaintext: "x", ik: Envelopes.newItemKey().bytes)
-        let re = try Keysets.rekey(setup.keyset.json, password: "old password", secretKey: sk, newPassword: "n", newSecretKey: try SecretKeys.generate(accountId: sk.accountId), progress: .none)
+        let re = try Keysets.rekey(setup.keyset, password: "old password", secretKey: sk, newPassword: "n", newSecretKey: try SecretKeys.generate(accountId: sk.accountId), progress: .none)
         XCTAssertEqual(code { try Envelopes.rekeyItem(re.vault, .note, id: n, envelopes: [(.title, title), (.content, other)]) }, "item_key_mismatch")
         XCTAssertEqual(code { try Envelopes.rekeyItemFixed(re.vault, .note, id: n, envelopes: [(.title, title), (.content, content)], newIk: ik.bytes, nonces: []) }, "invalid_argument")
         let r = try Envelopes.rekeyItem(re.vault, .note, id: n, envelopes: [(.title, title), (.content, content)])
@@ -339,21 +339,25 @@ final class RoundTripTests: XCTestCase {
         XCTAssertEqual(code { try JSONValue.parse("1 2", code: .malformed) }, "malformed")
     }
 
-    /// The production API refuses misuse at compile time: a scratch package that imports
-    /// RavenCrypto WITHOUT @testable must fail on every misuse file and compile the control file.
-    func run(_ args: [String]) throws -> (Int32, String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = pipe
-        try p.run()
-        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
-        return (p.terminationStatus, out)
+    /// Step 5 fails closed on an empty pull: an empty ledger plus an empty pull must not mint a
+    /// "complete" report that `dropRetiredKeys` would accept, even for a ledger read from text.
+    func testVerificationOverAnEmptyPullFailsClosed() throws {
+        let sk = try SecretKeys.generate()
+        let one = try Keysets.create(password: "pw pw pw pw", secretKey: sk, state: .encrypted)
+        let re = try Keysets.rekey(one.keyset, password: "pw pw pw pw", secretKey: sk, newPassword: "new",
+                                   newSecretKey: try SecretKeys.generate(accountId: sk.accountId), progress: .none)
+        let report = Rekey.verifyComplete(re.vault, try Rekey.begin(re.keyset, snapshot: []), serverItems: [])
+        XCTAssertFalse(report.complete)
+        XCTAssertEqual(report.problems, ["the pull is empty: step 5 needs a full pull of the server"])
+        XCTAssertEqual(code { try Keysets.dropRetiredKeys(re.keyset, completion: report, progress: .none) }, "rekey_incomplete")
+        let laundered = try RekeyLedger.parse("{\"format\":1,\"rekeyKid\":2,\"retiredKids\":[1],\"items\":{}}")
+        XCTAssertFalse(Rekey.verifyComplete(re.vault, laundered, serverItems: []).complete)
     }
 
+    /// The production API refuses misuse at compile time. A scratch package builds RavenCrypto as a
+    /// client sees it (no @testable); then the control file and every misuse file are type-checked
+    /// the same way against that module. The control must pass; each misuse must fail with its
+    /// specific diagnostic.
     func testProductionAPIRefusesMisuseAtCompileTime() throws {
         let pkg = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../..").standardized
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ravencrypto-misuse-\(UUID().uuidString)")
@@ -367,38 +371,79 @@ final class RoundTripTests: XCTestCase {
             dependencies: [.package(path: "\(pkg.path)")],
             targets: [.target(name: "Misuse", dependencies: [.product(name: "RavenCrypto", package: "swift")])])
         """.write(to: dir.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
-        let cases: [String: String] = [
-            "control": "func f(v: Vault, ik: [UInt8], j: JSONValue, sk: SecretKey) throws { _ = try Envelopes.seal(v, .note, id: \"x\", field: .title, plaintext: \"t\", ik: ik); _ = try Keysets.unlock(j, password: \"p\", secretKey: sk, progress: .none) }",
-            "sealKid": "func f(v: Vault, ik: [UInt8]) throws { _ = try Envelopes.seal(v, .note, id: \"x\", field: .title, plaintext: \"t\", ik: ik, kid: 1) }",
-            "sealFixed": "func f(v: Vault, ik: [UInt8]) throws { _ = try Envelopes.sealFixed(v, .note, id: \"x\", field: .title, plaintext: \"t\", ik: ik, kid: nil, ikNonce: [UInt8](repeating: 0, count: 12), nonce: nil) }",
-            "blobSalt": "func f(v: Vault, ik: [UInt8], r: BlobRef) throws { _ = try Blobs.encrypt(v, ik: ik, ref: r, plaintext: [], salt: [UInt8](repeating: 0, count: 32)) }",
-            "encryptorSalt": "func f(v: Vault, ik: [UInt8], r: BlobRef) throws { _ = try RVB1Encryptor(v, ik: ik, ref: r, fixedSalt: [UInt8](repeating: 0, count: 32)) }",
-            "forgedReport": "func f() -> RekeyCompletion { RekeyCompletion(rekeyKid: 2, complete: true, problems: []) }",
-            "unlockNoProgress": "func f(j: JSONValue, sk: SecretKey) throws { _ = try Keysets.unlock(j, password: \"p\", secretKey: sk) }",
-            "rotateNoProgress": "func f(j: JSONValue, sk: SecretKey) throws { _ = try Keysets.rotate(j, password: \"p\", secretKey: sk) }",
-            "advanceNoKeychain": "func f(p: KeysetProgress, k: Keyset, v: Vault) throws { _ = try Keysets.advanceProgress(p, k, v) }",
-            "dropNoProgress": "func f(j: JSONValue, c: RekeyCompletion) throws { _ = try Keysets.dropRetiredKeys(j, completion: c) }",
-            "vectorInputs": "func f() { _ = VectorInputs() }",
-            "prepareFixed": "func f(v: Vault, l: inout RekeyLedger) throws { _ = try Rekey.prepareItemFixed(v, &l, .note, id: \"x\", server: [], newIk: nil, nonces: []) }",
-        ]
-        // build RavenCrypto (as a client sees it) with the control file only, then type-check each case
-        try "import RavenCrypto\n\(cases["control"]!)\n".write(to: src.appendingPathComponent("control.swift"), atomically: true, encoding: .utf8)
+        try "import RavenCrypto\n".write(to: src.appendingPathComponent("Empty.swift"), atomically: true, encoding: .utf8)
         let (buildStatus, buildOut) = try run(["swift", "build", "--package-path", dir.path])
-        XCTAssertEqual(buildStatus, 0, "the control file must compile against the public API:\n\(buildOut)")
-        let products = dir.appendingPathComponent(".build")
-        let module = FileManager.default.enumerator(at: products, includingPropertiesForKeys: nil)?
+        XCTAssertEqual(buildStatus, 0, buildOut)
+        let module = FileManager.default.enumerator(at: dir.appendingPathComponent(".build"), includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL }
             .first { $0.lastPathComponent == "RavenCrypto.swiftmodule" && $0.path.contains("/Products/") }
         let moduleDir = try XCTUnwrap(module, "RavenCrypto.swiftmodule not found").deletingLastPathComponent()
-        for (name, body) in cases where name != "control" {
+        func typecheck(_ name: String, _ body: String) throws -> (Int32, String) {
             let file = dir.appendingPathComponent("\(name).swift")
             try "import RavenCrypto\n\(body)\n".write(to: file, atomically: true, encoding: .utf8)
-            let (status, out) = try run(["xcrun", "swiftc", "-typecheck", "-I", moduleDir.path, file.path])
-            XCTAssertNotEqual(status, 0, "\(name) compiled, but the production API must refuse it")
-            XCTAssertTrue(out.contains("error:"), "\(name): \(out)")
-            let first = out.split(separator: "\n").first { $0.contains("error:") }.map { String($0.split(separator: "error:").last ?? "") } ?? ""
-            print("[misuse] \(name): \(first.trimmingCharacters(in: .whitespaces))")
+            return try run(["xcrun", "swiftc", "-typecheck", "-I", moduleDir.path, file.path])
         }
-        print("[misuse] \(cases.count - 1) refused at compile time, 1 control compiled")
+        let control = """
+            func f(v: Vault, ik: [UInt8], j: String, sk: SecretKey, k: Keyset, t: String, c: RekeyCompletion) throws {
+                _ = try Envelopes.seal(v, .note, id: "x", field: .title, plaintext: "t", ik: ik)
+                _ = try Keysets.unlock(j, password: "p", secretKey: sk, progress: .none)
+                _ = try Keysets.rotate(k, password: "p", secretKey: sk, progress: .none)
+                _ = try Keysets.advanceProgress(.none, k, v, keychainKids: [])
+                _ = try Keysets.dropRetiredKeys(j, completion: c, progress: .none)
+                _ = try RekeyLedger.parse(t)
+                _ = try RVB1Encryptor(v, ik: ik, ref: BlobRef(type: .file, itemId: "f", blobId: "f", kind: .original))
+            }
+            """
+        let (controlStatus, controlOut) = try typecheck("control", control)
+        XCTAssertEqual(controlStatus, 0, "the control file must type-check against the public API:\n\(controlOut)")
+        // name: (body, the diagnostic it must produce)
+        let cases: [String: (String, String)] = [
+            "sealKid": ("func f(v: Vault, ik: [UInt8]) throws { _ = try Envelopes.seal(v, .note, id: \"x\", field: .title, plaintext: \"t\", ik: ik, kid: 1) }",
+                        "extra argument 'kid' in call"),
+            "sealFixed": ("func f(v: Vault, ik: [UInt8]) throws { _ = try Envelopes.sealFixed(v, .note, id: \"x\", field: .title, plaintext: \"t\", ik: ik, kid: nil, ikNonce: nil, nonce: nil) }",
+                          "'sealFixed' is inaccessible due to 'internal' protection level"),
+            "blobSalt": ("func f(v: Vault, ik: [UInt8], r: BlobRef) throws { _ = try Blobs.encrypt(v, ik: ik, ref: r, plaintext: [], salt: []) }",
+                         "extra argument 'salt' in call"),
+            "encryptorSalt": ("func f(v: Vault, ik: [UInt8], r: BlobRef) throws { _ = try RVB1Encryptor(v, ik: ik, ref: r, fixedSalt: []) }",
+                              "extra argument 'fixedSalt' in call"),
+            "forgedReport": ("func f() -> RekeyCompletion { RekeyCompletion(rekeyKid: 2, complete: true, problems: []) }",
+                             "'RekeyCompletion' initializer is inaccessible due to 'internal' protection level"),
+            "forgedLedger": ("func f() -> RekeyLedger { RekeyLedger(rekeyKid: 2, retiredKids: [1], items: [:]) }",
+                             "'RekeyLedger' initializer is inaccessible due to 'internal' protection level"),
+            "ledgerFromValue": ("func f(v: JSONValue) throws -> RekeyLedger { try RekeyLedger(json: v) }",
+                                "'RekeyLedger' initializer is inaccessible due to 'internal' protection level"),
+            "keysetFromValue": ("func f(v: JSONValue, sk: SecretKey) throws { _ = try Keysets.unlock(v, password: \"p\", secretKey: sk, progress: .none) }",
+                                "static method 'unlock(_:password:secretKey:progress:)' requires that 'JSONValue' conform to 'KeysetJSON'"),
+            "unlockNoProgress": ("func f(j: String, sk: SecretKey) throws { _ = try Keysets.unlock(j, password: \"p\", secretKey: sk) }",
+                                 "missing argument for parameter 'progress' in call"),
+            "rotateNoProgress": ("func f(j: String, sk: SecretKey) throws { _ = try Keysets.rotate(j, password: \"p\", secretKey: sk) }",
+                                 "missing argument for parameter 'progress' in call"),
+            "advanceNoKeychain": ("func f(p: KeysetProgress, k: Keyset, v: Vault) throws { _ = try Keysets.advanceProgress(p, k, v) }",
+                                  "missing argument for parameter 'keychainKids' in call"),
+            "dropNoProgress": ("func f(j: String, c: RekeyCompletion) throws { _ = try Keysets.dropRetiredKeys(j, completion: c) }",
+                               "missing argument for parameter 'progress' in call"),
+            "vectorInputs": ("func f() { _ = VectorInputs() }", "cannot find 'VectorInputs' in scope"),
+            "prepareFixed": ("func f(v: Vault, l: inout RekeyLedger) throws { _ = try Rekey.prepareItemFixed(v, &l, .note, id: \"x\", server: [], newIk: nil, nonces: []) }",
+                             "'prepareItemFixed' is inaccessible due to 'internal' protection level"),
+        ]
+        for (name, (body, diagnostic)) in cases.sorted(by: { $0.key < $1.key }) {
+            let (status, out) = try typecheck(name, body)
+            XCTAssertNotEqual(status, 0, "\(name) type-checked, but the production API must refuse it")
+            XCTAssertTrue(out.contains("error: \(diagnostic)"), "\(name): expected \"error: \(diagnostic)\", got:\n\(out)")
+        }
+        print("[misuse] \(cases.count) refused with their specific diagnostics, 1 control type-checked")
+    }
+
+    func run(_ args: [String]) throws -> (Int32, String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        try p.run()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return (p.terminationStatus, out)
     }
 }

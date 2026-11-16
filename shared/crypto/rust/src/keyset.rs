@@ -111,15 +111,26 @@ fn b64_len<const N: usize>(v: Option<&Value>, what: &'static str) -> Result<[u8;
     b.try_into().or_else(|_| bad(what))
 }
 
-/// Keyset JSON as the writers and `unlock_keyset` accept it: wire text (`str` / `String`, parsed
-/// strictly so a duplicate member is `bad_keyset`, §1), an already-parsed `Value`, or a `Keyset`.
+/// Keyset JSON as the writers and `unlock_keyset` accept it: wire text (`str` / `String`) or bytes
+/// (`[u8]` / `Vec<u8>`), always parsed strictly so a duplicate member is `bad_keyset` (§1), or a
+/// `Keyset` (which only exists after that parse). A pre-parsed `serde_json::Value` is deliberately
+/// not accepted: serde_json has already collapsed any duplicate member by then.
 pub trait KeysetJson {
     fn keyset_value(&self) -> Result<Cow<'_, Value>>;
 }
 
-impl KeysetJson for Value {
+impl KeysetJson for [u8] {
     fn keyset_value(&self) -> Result<Cow<'_, Value>> {
-        Ok(Cow::Borrowed(self))
+        match std::str::from_utf8(self) {
+            Ok(s) => s.keyset_value(),
+            Err(_) => bad("keyset is not UTF-8"),
+        }
+    }
+}
+
+impl KeysetJson for Vec<u8> {
+    fn keyset_value(&self) -> Result<Cow<'_, Value>> {
+        self.as_slice().keyset_value()
     }
 }
 
@@ -141,7 +152,8 @@ impl KeysetJson for Keyset {
     }
 }
 
-/// Validate keyset JSON. Checks run in the order SPEC.md §5.3 lists, which decides the error.
+/// Validate keyset JSON text or bytes (strictly parsed) or re-validate a `Keyset`. Checks run in the
+/// order SPEC.md §5.3 lists, which decides the error.
 pub fn parse_keyset(json: &(impl KeysetJson + ?Sized)) -> Result<Keyset> {
     let v = json.keyset_value()?;
     parse_keyset_value(&v)
@@ -252,7 +264,7 @@ fn parse_keyset_value(json: &Value) -> Result<Keyset> {
 /// Parse keyset JSON text strictly (§1): a syntax error or a duplicate member is `bad_keyset`.
 /// Use this for anything that came off the wire; a duplicate is invisible once text is a `Value`.
 pub fn parse_keyset_str(text: &str) -> Result<Keyset> {
-    parse_keyset(&parse_strict_json(text, ErrorCode::BadKeyset)?)
+    parse_keyset(text)
 }
 
 /// AAD of a vault-key wrap: `raven keyset v1|<method>|<accountId>|<kid>`.
@@ -617,7 +629,7 @@ fn create_keyset_impl(
         "minClient": 1,
         "revision": 0,
     });
-    let keyset = parse_keyset(&json)?;
+    let keyset = parse_keyset_value(&json)?;
     let vault = Vault::from_raw_keys(sk.account_id(), 1, [(1, *vk)], [])?;
     Ok(KeysetWrite { keyset, vault })
 }
@@ -692,7 +704,7 @@ fn change_secrets_impl(
     let retired = effective_retired_kids(&ks, progress);
     let (_auk, entries, unlock) = rewrap_all(&ks, &vault, new_password, new_sk, opts, false, &retired)?;
     let keyset =
-        parse_keyset(&with_fields(&ks, &[("unlock", unlock), ("vaultKeys", Value::Array(entries))]))?;
+        parse_keyset_value(&with_fields(&ks, &[("unlock", unlock), ("vaultKeys", Value::Array(entries))]))?;
     Ok(KeysetWrite { keyset, vault })
 }
 
@@ -732,7 +744,7 @@ fn add_vault_key(
     let created_at = opts.created_at.clone().unwrap_or_else(now_iso8601);
     let wrapped = wrap(auk, &ks.account_id, kid, &vk, &opts.nonce.unwrap_or_else(random_array))?;
     entries.push(entry_json(kid, &created_at, false, wrapped));
-    let keyset = parse_keyset(&with_fields(
+    let keyset = parse_keyset_value(&with_fields(
         ks,
         &[("unlock", unlock), ("vaultKeys", Value::Array(entries)), ("activeKid", json!(kid))],
     ))?;
@@ -891,5 +903,5 @@ pub fn drop_retired_keys(
         .filter(|e| !e.get("kid").and_then(Value::as_u64).is_some_and(|k| retired.contains(&(k as u16))))
         .cloned()
         .collect();
-    parse_keyset(&with_fields(&ks, &[("vaultKeys", Value::Array(kept))]))
+    parse_keyset_value(&with_fields(&ks, &[("vaultKeys", Value::Array(kept))]))
 }

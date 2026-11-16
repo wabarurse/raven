@@ -141,14 +141,16 @@ public struct KeysetWrite {
     public let vault: Vault
 }
 
-/// Keyset JSON as the keyset functions accept it: wire text (`String`, parsed strictly so a
-/// duplicate member is `bad_keyset`, §1), a `JSONValue`, or a parsed `Keyset`.
+/// Keyset JSON as the keyset functions accept it: wire text (`String`) or bytes (`Data`), always
+/// parsed strictly so a duplicate member is `bad_keyset` (§1), or a `Keyset` (which only exists
+/// after that parse). A `JSONValue` is deliberately not accepted: one can be built in code with a
+/// duplicate member, which would skip the check.
 public protocol KeysetJSON {
     func keysetValue() throws -> JSONValue
 }
 
-extension JSONValue: KeysetJSON {
-    public func keysetValue() throws -> JSONValue { self }
+extension Data: KeysetJSON {
+    public func keysetValue() throws -> JSONValue { try JSONValue.parse(self, code: .badKeyset) }
 }
 
 extension String: KeysetJSON {
@@ -390,7 +392,7 @@ public enum Keysets {
             ("minClient", .int(1)),
             ("revision", .int(0)),
         ])
-        return KeysetWrite(keyset: try parse(json), vault: try Vault(accountId: sk.accountId, activeKid: 1, rawKeys: [1: vk], retired: []))
+        return KeysetWrite(keyset: try parseValue(json), vault: try Vault(accountId: sk.accountId, activeKid: 1, rawKeys: [1: vk], retired: []))
     }
 
     static func rewrapAll(_ ks: Keyset, _ vault: Vault, _ newPassword: String, _ newSk: SecretKey, _ o: VectorInputs,
@@ -425,7 +427,7 @@ public enum Keysets {
         var r = try rewrapAll(ks, vault, newPassword, newSecretKey, o, retireAll: false, retired: effectiveRetiredKids(ks, progress))
         defer { Primitives.wipe(&r.auk) }
         let out = ks.json.setting("unlock", r.unlock).setting("vaultKeys", .array(r.entries))
-        return KeysetWrite(keyset: try parse(out), vault: vault)
+        return KeysetWrite(keyset: try parseValue(out), vault: vault)
     }
 
     static func addVaultKey(_ ks: Keyset, _ entries: [JSONValue], _ unlock: JSONValue, _ vault: Vault, _ auk: [UInt8],
@@ -442,7 +444,7 @@ public enum Keysets {
         let out = ks.json.setting("unlock", unlock)
             .setting("vaultKeys", .array(entries + [entryJSON(kid, o.createdAt ?? nowISO8601(), false, wrapped)]))
             .setting("activeKid", .int(Int64(kid)))
-        let keyset = try parse(out)
+        let keyset = try parseValue(out)
         var raw = [UInt16: [UInt8]]()
         for k in vault.kids { raw[k] = try vault.key(k) }
         raw[kid] = vk
@@ -503,6 +505,6 @@ public enum Keysets {
             guard let k = e["kid"]?.intValue else { return true }
             return !retired.contains(UInt16(clamping: k))
         }
-        return try parse(ks.json.setting("vaultKeys", .array(kept)))
+        return try parseValue(ks.json.setting("vaultKeys", .array(kept)))
     }
 }

@@ -166,7 +166,7 @@ func errorCode(_ body: () throws -> Any) -> ErrorCode? {
 func consume(_ b: JSONValue) -> Checks {
     let c = Checks()
     guard let sk = c.res("secret key", { try SecretKeys.parse(s(b, "secret_key")) }),
-          let vault = c.res("unlock", { try Keysets.unlock(b["keyset"]!, password: s(b, "password"), secretKey: sk, progress: .none) })
+          let vault = c.res("unlock", { try Keysets.unlock(b["keyset"]!.jsonString, password: s(b, "password"), secretKey: sk, progress: .none) })
     else { return c }
     let items = b["items"]?.arrayValue ?? []
     checkItems(c, vault, items, "items", mustRekey: false)
@@ -179,8 +179,8 @@ func consume(_ b: JSONValue) -> Checks {
 
     let r = b["rekey"]!
     guard let sk2 = c.res("rekey secret key", { try SecretKeys.parse(s(r, "secret_key")) }) else { return c }
-    c.ok("old secrets no longer unlock", errorCode { try Keysets.unlock(r["keyset"]!, password: s(b, "password"), secretKey: sk, progress: .none) } != nil)
-    guard let v = c.res("rekey unlock", { try Keysets.unlock(r["keyset"]!, password: s(r, "password"), secretKey: sk2, progress: .none) }) else { return c }
+    c.ok("old secrets no longer unlock", errorCode { try Keysets.unlock(r["keyset"]!.jsonString, password: s(b, "password"), secretKey: sk, progress: .none) } != nil)
+    guard let v = c.res("rekey unlock", { try Keysets.unlock(r["keyset"]!.jsonString, password: s(r, "password"), secretKey: sk2, progress: .none) }) else { return c }
     let oldKeys = checkItems(c, v, items, "old under rekey", mustRekey: true)
     for (it, k) in zip(items, oldKeys) {
         guard let k else { continue }
@@ -190,7 +190,7 @@ func consume(_ b: JSONValue) -> Checks {
     let newItems = r["items"]?.arrayValue ?? []
     checkItems(c, v, newItems, "rekeyed", mustRekey: false)
     guard let ledger = c.res("ledger json", { try RekeyLedger.parse(r["ledger"]!.jsonString) }),
-          let fresh = c.res("fresh unlock", { try Keysets.unlock(r["keyset"]!, password: s(r, "password"), secretKey: sk2, progress: .none) })
+          let fresh = c.res("fresh unlock", { try Keysets.unlock(r["keyset"]!.jsonString, password: s(r, "password"), secretKey: sk2, progress: .none) })
     else { return c }
     Rekey.restore(fresh, ledger)
     let pull = newItems.map { it in
@@ -203,14 +203,14 @@ func consume(_ b: JSONValue) -> Checks {
     }
     let report = Rekey.verifyComplete(fresh, ledger, serverItems: pull)
     c.ok("step 5 complete: \(report.problems)", report.complete)
-    if let done = c.res("drop retired", { try Keysets.dropRetiredKeys(r["keyset"]!, completion: report, progress: .none) }),
-       let rk = try? Keysets.parse(r["keyset"]!), let p = try? Keysets.advanceProgress(.none, rk, fresh, keychainKids: []),
+    if let done = c.res("drop retired", { try Keysets.dropRetiredKeys(r["keyset"]!.jsonString, completion: report, progress: .none) }),
+       let rk = try? Keysets.parse(r["keyset"]!.jsonString), let p = try? Keysets.advanceProgress(.none, rk, fresh, keychainKids: []),
        let after = c.res("unlock after drop", { try Keysets.unlock(done, password: s(r, "password"), secretKey: sk2, progress: p) }) {
         let it = items[0], f0 = it["fields"]!.arrayValue![0]
         c.ok("old envelope after the drop is unknown_kid",
              errorCode { try Envelopes.open(after, try ItemType.parse(s(it, "type")), id: s(it, "id"), field: try Field.parse(s(f0, "field")), envelope: s(f0, "envelope")) } == .unknownKid)
         let p2 = (try? Keysets.advanceProgress(p, done, after, keychainKids: [])) ?? p
-        c.ok("pre-re-key keyset is a rollback", errorCode { try Keysets.unlock(b["keyset"]!, password: s(b, "password"), secretKey: sk, progress: p2) } == .keysetRollback)
+        c.ok("pre-re-key keyset is a rollback", errorCode { try Keysets.unlock(b["keyset"]!.jsonString, password: s(b, "password"), secretKey: sk, progress: p2) } == .keysetRollback)
     }
     return c
 }

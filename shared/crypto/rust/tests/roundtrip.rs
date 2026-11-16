@@ -52,10 +52,10 @@ fn keyset_round_trip_survives_a_server_round_trip() {
     let sk = generate_secret_key(None).unwrap();
     let w = create_keyset("hunter2 hunter2", &sk, KeysetState::Migrating).unwrap();
     let wire: Value = serde_json::from_str(&w.keyset.to_json_string()).unwrap();
-    assert_eq!(parse_keyset(&wire).unwrap(), w.keyset);
-    let back = unlock_keyset(&wire, "  hunter2 hunter2 ", &sk, &NO_PROGRESS).unwrap(); // trimmed
+    assert_eq!(parse_keyset(&wire.to_string()).unwrap(), w.keyset);
+    let back = unlock_keyset(&wire.to_string(), "  hunter2 hunter2 ", &sk, &NO_PROGRESS).unwrap(); // trimmed
     assert_eq!(back.key(1).unwrap(), w.vault.key(1).unwrap());
-    assert_eq!(code(unlock_keyset(&wire, "hunter2 hunter3", &sk, &NO_PROGRESS)), "unlock_failed");
+    assert_eq!(code(unlock_keyset(&wire.to_string(), "hunter2 hunter3", &sk, &NO_PROGRESS)), "unlock_failed");
     // createdAt looks like JavaScript's toISOString
     let created = wire["vaultKeys"][0]["createdAt"].as_str().unwrap();
     assert_eq!(created.len(), 24, "{created}");
@@ -67,15 +67,15 @@ fn change_secrets_new_secrets_open_the_same_vault_key() {
     let sk = generate_secret_key(None).unwrap();
     let w = create_keyset("old password", &sk, KeysetState::Migrating).unwrap();
     let sk2 = generate_secret_key(Some(sk.account_id())).unwrap();
-    let c = change_secrets(w.keyset.json(), "old password", &sk, "new password", &sk2, &NO_PROGRESS).unwrap();
+    let c = change_secrets(&w.keyset, "old password", &sk, "new password", &sk2, &NO_PROGRESS).unwrap();
     assert_ne!(c.keyset.salt, w.keyset.salt);
-    let back = unlock_keyset(c.keyset.json(), "new password", &sk2, &NO_PROGRESS).unwrap();
+    let back = unlock_keyset(&c.keyset, "new password", &sk2, &NO_PROGRESS).unwrap();
     assert_eq!(back.key(1).unwrap(), w.vault.key(1).unwrap());
-    assert_eq!(code(unlock_keyset(c.keyset.json(), "old password", &sk, &NO_PROGRESS)), "unlock_failed");
-    assert_eq!(code(unlock_keyset(c.keyset.json(), "new password", &sk, &NO_PROGRESS)), "unlock_failed");
+    assert_eq!(code(unlock_keyset(&c.keyset, "old password", &sk, &NO_PROGRESS)), "unlock_failed");
+    assert_eq!(code(unlock_keyset(&c.keyset, "new password", &sk, &NO_PROGRESS)), "unlock_failed");
     let other = generate_secret_key(None).unwrap();
     assert_eq!(
-        code(change_secrets(w.keyset.json(), "old password", &sk, "x", &other, &NO_PROGRESS)),
+        code(change_secrets(&w.keyset, "old password", &sk, "x", &other, &NO_PROGRESS)),
         "invalid_argument"
     );
 }
@@ -87,7 +87,7 @@ fn rotation_old_envelopes_still_open_new_ones_use_the_active_kid() {
     let ik = new_item_key();
     let id = uuid();
     let old = seal_field(&one.vault, ItemType::Note, &id, Field::Title, "before", &ik[..]).unwrap();
-    let two = rotate_vault_key(one.keyset.json(), "pw pw pw pw", &sk, &NO_PROGRESS).unwrap();
+    let two = rotate_vault_key(&one.keyset, "pw pw pw pw", &sk, &NO_PROGRESS).unwrap();
     assert_eq!(two.vault.active_kid(), 2);
     assert_eq!(open_field(&two.vault, ItemType::Note, &id, Field::Title, &old).unwrap().plaintext, "before");
     let fresh = seal_field(&two.vault, ItemType::Note, &id, Field::Title, "after", &ik[..]).unwrap();
@@ -230,8 +230,8 @@ fn kid_exhausted_is_checked_before_the_password() {
     let mut j = w.keyset.json().clone();
     j["vaultKeys"][0]["kid"] = 65535.into();
     j["activeKid"] = 65535.into();
-    assert_eq!(code(rotate_vault_key(&j, "wrong", &sk, &NO_PROGRESS)), "kid_exhausted");
-    assert_eq!(code(rekey_keyset(&j, "wrong", &sk, "x", &sk, &NO_PROGRESS)), "kid_exhausted");
+    assert_eq!(code(rotate_vault_key(&j.to_string(), "wrong", &sk, &NO_PROGRESS)), "kid_exhausted");
+    assert_eq!(code(rekey_keyset(&j.to_string(), "wrong", &sk, "x", &sk, &NO_PROGRESS)), "kid_exhausted");
 }
 
 // --- lost a device, end to end -------------------------------------------------------------
@@ -289,12 +289,12 @@ impl World {
         )
         .unwrap();
         let sk2 = generate_secret_key(Some(sk.account_id())).unwrap();
-        let re = rekey_keyset(setup.keyset.json(), "old password", &sk, "new password", &sk2, &NO_PROGRESS)
-            .unwrap();
+        let re =
+            rekey_keyset(&setup.keyset, "old password", &sk, "new password", &sk2, &NO_PROGRESS).unwrap();
         World { sk2, setup, setup_sk: sk, re, ik, fik, n, f, rows, blob_versions: vec![blob] }
     }
     fn unlock_new(&self) -> Vault {
-        unlock_keyset(self.re.keyset.json(), "new password", &self.sk2, &NO_PROGRESS).unwrap()
+        unlock_keyset(&self.re.keyset, "new password", &self.sk2, &NO_PROGRESS).unwrap()
     }
     fn fref(&self) -> BlobRef {
         BlobRef::new(ItemType::File, &self.f, &self.f, BlobKind::Original)
@@ -321,7 +321,7 @@ impl World {
 }
 
 fn new_fields(ledger: &RekeyLedger, k: &str) -> Row {
-    ledger.items[k].new_envelopes.clone().unwrap()
+    ledger.items()[k].new_envelopes.clone().unwrap()
 }
 
 #[test]
@@ -336,8 +336,8 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     // a restart: a fresh vault, the ledger read back from storage, its retired keys restored
     let (re_json, sk2) = (w.re.keyset.json().clone(), w.sk2.clone());
     let restart = |saved: &str| -> (Vault, RekeyLedger) {
-        let v = unlock_keyset(&re_json, "new password", &sk2, &NO_PROGRESS).unwrap();
-        let l = RekeyLedger::from_json(&serde_json::from_str(saved).unwrap()).unwrap();
+        let v = unlock_keyset(&re_json.to_string(), "new password", &sk2, &NO_PROGRESS).unwrap();
+        let l = RekeyLedger::parse(saved).unwrap();
         restore_ledger(&v, &l);
         (v, l)
     };
@@ -356,13 +356,13 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     prepare_item(&v, &mut ledger, ItemType::Note, &n, &w.row("N")).unwrap();
     saved = ledger.to_json().to_string();
     (v, ledger) = restart(&saved);
-    assert_eq!(ledger.items[&kn].state, ItemState::Sealed);
+    assert_eq!(ledger.items()[&kn].state, ItemState::Sealed);
     assert_eq!(code(seal_field(&v, ItemType::Note, &n, Field::Title, "x", &w.ik[..])), "retired_item_key"); // survives the restart
                                                                                                             // the push lands, CRASH before on_fields_pushed is persisted
     w.rows.insert("N", new_fields(&ledger, &kn));
     (v, ledger) = restart(&saved);
     on_fields_conflict(&v, &mut ledger, ItemType::Note, &n, &w.row("N")).unwrap(); // resume: the server has our new key
-    assert_eq!(ledger.items[&kn].state, ItemState::Pushed);
+    assert_eq!(ledger.items()[&kn].state, ItemState::Pushed);
     finish_item(&mut ledger, ItemType::Note, &n).unwrap();
 
     // F: blobs never go before the fields are pushed
@@ -372,12 +372,12 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     let old_meta = w.get("F", Field::Meta);
     w.rows.insert("F", new_fields(&ledger, &kf));
     on_fields_pushed(&mut ledger, ItemType::File, &f).unwrap();
-    let new_fp = ledger.items[&kf].new_ik_fp.clone();
+    let new_fp = ledger.items()[&kf].new_ik_fp.clone();
     // the server replays the old meta: re-apply the SAME new key, never drop it
     w.rows.insert("F", vec![(Field::Meta, old_meta.clone())]);
     on_fields_conflict(&v, &mut ledger, ItemType::File, &f, &w.row("F")).unwrap();
-    assert_eq!(ledger.items[&kf].state, ItemState::Sealed);
-    assert_eq!(ledger.items[&kf].new_ik_fp, new_fp);
+    assert_eq!(ledger.items()[&kf].state, ItemState::Sealed);
+    assert_eq!(ledger.items()[&kf].new_ik_fp, new_fp);
     w.rows.insert("F", new_fields(&ledger, &kf));
     on_fields_pushed(&mut ledger, ItemType::File, &f).unwrap();
 
@@ -397,11 +397,11 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     assert!(blob_step(&v, &mut ledger, ItemType::File, &f, &fref, &newest).unwrap().is_none()); // already under the new key
     let report = verify_rekey_complete(&v, &ledger, &w.pull());
     assert!(!report.complete());
-    assert_eq!(code(drop_retired_keys(w.re.keyset.json(), &report, &NO_PROGRESS)), "rekey_incomplete");
+    assert_eq!(code(drop_retired_keys(&w.re.keyset, &report, &NO_PROGRESS)), "rekey_incomplete");
     confirm_blob(&v, &mut ledger, ItemType::File, &f, &fref, &newest).unwrap();
     assert!(old_blob_deletable(&mut ledger, ItemType::File, &f, &fref).unwrap());
     w.blob_versions = vec![newest]; // only now does the old ciphertext go
-    assert_eq!(ledger.items[&kf].state, ItemState::Done);
+    assert_eq!(ledger.items()[&kf].state, ItemState::Done);
 
     // a stale writer with an item key cached from before the re-key (a vault that never opened kid 1)
     let stale = w.unlock_new();
@@ -435,17 +435,17 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     assert!(report.problems()[0].starts_with(&format!("{kf}: blob original/")), "{:?}", report.problems());
     assert_eq!(code(encrypt_blob(&v, &w.fik[..], &fref, b"x")), "retired_item_key");
     track_blob(&mut ledger, ItemType::File, &f, &fref).unwrap();
-    assert_eq!(ledger.items[&kf].state, ItemState::Pushed);
+    assert_eq!(ledger.items()[&kf].state, ItemState::Pushed);
     let upload = blob_step(&v, &mut ledger, ItemType::File, &f, &fref, &stale_blob).unwrap().unwrap();
     confirm_blob(&v, &mut ledger, ItemType::File, &f, &fref, &upload).unwrap();
     w.blob_versions = vec![upload];
-    assert_eq!(ledger.items[&kf].state, ItemState::Done);
+    assert_eq!(ledger.items()[&kf].state, ItemState::Done);
 
     let report = verify_rekey_complete(&v, &ledger, &w.pull());
     assert_eq!((report.rekey_kid(), report.complete(), report.problems().len()), (2, true, 0));
-    let done = drop_retired_keys(w.re.keyset.json(), &report, &NO_PROGRESS).unwrap();
+    let done = drop_retired_keys(&w.re.keyset, &report, &NO_PROGRESS).unwrap();
     let progress = advance_progress(&NO_PROGRESS, &w.re.keyset, &v, &[]).unwrap();
-    let after = unlock_keyset(done.json(), "new password", &w.sk2, &progress).unwrap();
+    let after = unlock_keyset(&done, "new password", &w.sk2, &progress).unwrap();
     assert_eq!(
         open_field(&after, ItemType::Note, &n, Field::Title, &w.get("N", Field::Title)).unwrap().plaintext,
         "stale edit"
@@ -467,10 +467,7 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     let enrolled = advance_progress(&seen, &done, &after, &[1]).unwrap();
     assert_eq!(enrolled.retired_kids, vec![1]);
     assert_eq!(kids_to_forget(&done, &enrolled, &after, &[1]), vec![1]);
-    assert_eq!(
-        code(unlock_keyset(w.setup.keyset.json(), "old password", &w.setup_sk, &p2)),
-        "keyset_rollback"
-    );
+    assert_eq!(code(unlock_keyset(&w.setup.keyset, "old password", &w.setup_sk, &p2)), "keyset_rollback");
 }
 
 #[test]
@@ -551,15 +548,33 @@ fn streaming_is_linear_in_the_input() {
 fn rotate_and_rekey_keep_sticky_retired_kids() {
     let sk = generate_secret_key(None).unwrap();
     let one = create_keyset("pw pw pw pw", &sk, KeysetState::Encrypted).unwrap();
-    let two = rotate_vault_key(one.keyset.json(), "pw pw pw pw", &sk, &NO_PROGRESS).unwrap();
+    let two = rotate_vault_key(&one.keyset, "pw pw pw pw", &sk, &NO_PROGRESS).unwrap();
     // this device once saw kid 1 retired; the server's keyset no longer flags it
     let seen = KeysetProgress { highest_active_kid: 2, saw_encrypted: true, retired_kids: vec![1] };
-    let three = rotate_vault_key(two.keyset.json(), "pw pw pw pw", &sk, &seen).unwrap();
+    let three = rotate_vault_key(&two.keyset, "pw pw pw pw", &sk, &seen).unwrap();
     assert_eq!(three.vault.active_kid(), 3);
     assert!(three.vault.is_retired(1), "rotate dropped the sticky retired kid");
     let sk2 = generate_secret_key(Some(sk.account_id())).unwrap();
-    let re = rekey_keyset(two.keyset.json(), "pw pw pw pw", &sk, "new", &sk2, &seen).unwrap();
+    let re = rekey_keyset(&two.keyset, "pw pw pw pw", &sk, "new", &sk2, &seen).unwrap();
     assert!(re.vault.is_retired(1) && re.vault.is_retired(2) && !re.vault.is_retired(3));
-    let changed = change_secrets(two.keyset.json(), "pw pw pw pw", &sk, "new", &sk2, &seen).unwrap();
+    let changed = change_secrets(&two.keyset, "pw pw pw pw", &sk, "new", &sk2, &seen).unwrap();
     assert!(changed.vault.is_retired(1));
+}
+
+/// Step 5 fails closed on an empty pull (review follow-up): an empty ledger plus an empty pull
+/// must not mint a "complete" report that `drop_retired_keys` would accept.
+#[test]
+fn verification_over_an_empty_pull_fails_closed() {
+    let sk = generate_secret_key(None).unwrap();
+    let one = create_keyset("pw pw pw pw", &sk, KeysetState::Encrypted).unwrap();
+    let sk2 = generate_secret_key(Some(sk.account_id())).unwrap();
+    let re = rekey_keyset(&one.keyset, "pw pw pw pw", &sk, "new", &sk2, &NO_PROGRESS).unwrap();
+    let empty_ledger = begin_rekey(&re.keyset, &[]).unwrap();
+    let report = verify_rekey_complete(&re.vault, &empty_ledger, &[]);
+    assert!(!report.complete());
+    assert_eq!(report.problems(), ["the pull is empty: step 5 needs a full pull of the server"]);
+    assert_eq!(code(drop_retired_keys(&re.keyset, &report, &NO_PROGRESS)), "rekey_incomplete");
+    // a laundered ledger read from JSON text is no shortcut either
+    let laundered = RekeyLedger::parse(r#"{"format":1,"rekeyKid":2,"retiredKids":[1],"items":{}}"#).unwrap();
+    assert!(!verify_rekey_complete(&re.vault, &laundered, &[]).complete());
 }

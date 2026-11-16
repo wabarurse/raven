@@ -18,7 +18,9 @@ workspace and `desktop/src-tauri` will depend on it by path (E4a, E6).
   `BlobEncryptor::finish` consumes the encryptor. `tests/api_misuse.rs` proves each of these fails
   to compile for a client without the feature.
 - JSON from the wire goes through `json::parse_strict_json` (duplicate members refused); keyset
-  functions accept text, a `serde_json::Value` or a `Keyset` (`KeysetJson`).
+  functions accept text, bytes or a `Keyset` (`KeysetJson`), never a pre-parsed `serde_json::Value`,
+  and a `RekeyLedger` comes only from `begin_rekey` or `RekeyLedger::parse` (private fields). Step-5
+  verification over an empty pull fails closed.
 - Modules mirror the TypeScript files: `secret_key`, `password`, `kdf`, `keyset` (incl. §5.8
   progress), `envelope`, `blob` (whole-buffer + streaming `BlobEncryptor` / `BlobDecryptor`,
   `encrypt_stream` / `decrypt_stream`, §7.4 `check_blob_key`), `setup_qr`, `rekey` (the §5.7

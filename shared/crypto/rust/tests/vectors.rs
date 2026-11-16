@@ -125,13 +125,26 @@ fn progress_at(p: &Value) -> KeysetProgress {
 }
 
 /// A report issued by `verify_rekey_complete` for a re-key whose active kid is `rekey_kid`:
-/// complete, or (with `pending`) incomplete because one item hasn't been re-keyed.
+/// complete, or (with `pending`) incomplete because one snapshot item hasn't been re-keyed. The
+/// pull is never empty (an empty pull fails closed): it holds one note born under `rekey_kid`.
 fn issued_completion(rekey_kid: u16, pending: bool) -> RekeyCompletion {
-    let vault = Vault::from_raw_keys("B4VEN2", 1, [(1, *new_item_key().as_bytes())], []).unwrap();
+    let vault =
+        Vault::from_raw_keys("B4VEN2", rekey_kid, [(rekey_kid, *new_item_key().as_bytes())], []).unwrap();
+    let ik = new_item_key();
+    let title = seal_field(&vault, ItemType::Note, "fresh-note", Field::Title, "t", &ik[..]).unwrap();
+    let pull = [ServerItem {
+        item_type: ItemType::Note,
+        id: "fresh-note",
+        envelopes: vec![(Field::Title, title.as_str())],
+        blobs: vec![],
+    }];
+    let retired = if rekey_kid == 1 { 2 } else { 1 };
     let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> =
         if pending { vec![(ItemType::Note, "pending-note", vec![])] } else { vec![] };
-    let ledger = begin_rekey_with(rekey_kid, &[1], &snapshot).unwrap();
-    verify_rekey_complete(&vault, &ledger, &[])
+    let ledger = begin_rekey_with(rekey_kid, &[retired], &snapshot).unwrap();
+    let report = verify_rekey_complete(&vault, &ledger, &pull);
+    assert_eq!(report.complete(), !pending, "{:?}", report.problems());
+    report
 }
 
 fn keyset_named<'a>(v: &'a Value, name: &str) -> &'a Value {
@@ -150,7 +163,7 @@ fn keyset_unlock_vectors() {
     let mut c = Cases::new("keyset unlock");
     for k in list(&v, "keysets") {
         let sk = parse_secret_key(s(k, "secret_key")).unwrap();
-        match unlock_keyset(&k["keyset"], s(k, "password"), &sk, &progress_of(k)) {
+        match unlock_keyset(&k["keyset"].to_string(), s(k, "password"), &sk, &progress_of(k)) {
             Ok(vault) => {
                 let want_keys: BTreeMap<String, String> = k["vault_keys"]
                     .as_object()
@@ -208,7 +221,7 @@ fn keyset_writers_reproduce_the_vectors() {
     for k in ks.iter().filter(|k| k.get("rotate_from").is_some()) {
         let r = &k["rotate"];
         let out = rotate_vault_key_with(
-            keyset_named(&v, s(k, "rotate_from")),
+            &keyset_named(&v, s(k, "rotate_from")).to_string(),
             s(k, "password"),
             &parse_secret_key(s(k, "secret_key")).unwrap(),
             &progress_of(k),
@@ -237,7 +250,7 @@ fn keyset_writers_reproduce_the_vectors() {
     let k = ks.iter().find(|k| k.get("rekey_from").is_some()).unwrap();
     let r = &k["rekey"];
     let out = rekey_keyset_with(
-        keyset_named(&v, s(k, "rekey_from")),
+        &keyset_named(&v, s(k, "rekey_from")).to_string(),
         s(r, "old_password"),
         &parse_secret_key(s(r, "old_secret_key")).unwrap(),
         s(k, "password"),
@@ -264,21 +277,21 @@ fn keyset_writers_reproduce_the_vectors() {
     let active = from["activeKid"].as_u64().unwrap() as u16;
     // a report can only come from verify_rekey_complete (no constructor, private fields)
     let done = issued_completion(active, false);
-    let out = drop_retired_keys(from, &done, &NO_PROGRESS).unwrap();
+    let out = drop_retired_keys(&from.to_string(), &done, &NO_PROGRESS).unwrap();
     c.eq(
         "drop refused: incomplete report",
-        code(drop_retired_keys(from, &issued_completion(active, true), &NO_PROGRESS)),
+        code(drop_retired_keys(&from.to_string(), &issued_completion(active, true), &NO_PROGRESS)),
         "rekey_incomplete".into(),
     );
     c.eq(
         "drop refused: report for another re-key",
-        code(drop_retired_keys(from, &issued_completion(active + 1, false), &NO_PROGRESS)),
+        code(drop_retired_keys(&from.to_string(), &issued_completion(active + 1, false), &NO_PROGRESS)),
         "rekey_incomplete".into(),
     );
     c.eq(
         "drop refused: rolled-back keyset",
         code(drop_retired_keys(
-            from,
+            &from.to_string(),
             &done,
             &KeysetProgress { highest_active_kid: active + 1, saw_encrypted: false, retired_kids: vec![] },
         )),
@@ -296,7 +309,7 @@ fn keyset_negative_vectors() {
         let sk = parse_secret_key(s(k, "secret_key")).unwrap();
         c.eq(
             s(k, "name"),
-            code(unlock_keyset(&k["keyset"], s(k, "password"), &sk, &progress_of(k))),
+            code(unlock_keyset(&k["keyset"].to_string(), s(k, "password"), &sk, &progress_of(k))),
             s(k, "error").to_owned(),
         );
     }
@@ -311,11 +324,11 @@ fn keyset_write_refusals() {
         let sk = parse_secret_key(s(k, "secret_key")).unwrap();
         let (ks, pw, o) = (&k["keyset"], s(k, "password"), NO_PROGRESS);
         let got = match s(k, "op") {
-            "rotate" => code(rotate_vault_key(ks, pw, &sk, &o)),
-            "change_secrets" => code(change_secrets(ks, pw, &sk, pw, &sk, &o)),
-            "rekey" => code(rekey_keyset(ks, pw, &sk, pw, &sk, &o)),
+            "rotate" => code(rotate_vault_key(&ks.to_string(), pw, &sk, &o)),
+            "change_secrets" => code(change_secrets(&ks.to_string(), pw, &sk, pw, &sk, &o)),
+            "rekey" => code(rekey_keyset(&ks.to_string(), pw, &sk, pw, &sk, &o)),
             "drop_retired" => code(drop_retired_keys(
-                ks,
+                &ks.to_string(),
                 &issued_completion(ks["activeKid"].as_u64().unwrap() as u16, false),
                 &NO_PROGRESS,
             )),
@@ -329,9 +342,10 @@ fn keyset_write_refusals() {
 #[test]
 fn keyset_progress_advance_vectors() {
     let v = vectors("keyset.json");
-    let rotated =
-        parse_keyset(&list(&v, "keysets").iter().find(|k| k.get("rotate_from").is_some()).unwrap()["keyset"])
-            .unwrap();
+    let rotated = parse_keyset(
+        &list(&v, "keysets").iter().find(|k| k.get("rotate_from").is_some()).unwrap()["keyset"].to_string(),
+    )
+    .unwrap();
     let mut c = Cases::new("keyset progress_advance");
     for k in list(&v, "progress_advance") {
         let held: Vec<u16> = list(k, "vault_held_kids").iter().map(|x| x.as_u64().unwrap() as u16).collect();
@@ -342,7 +356,7 @@ fn keyset_progress_advance_vectors() {
             [],
         )
         .unwrap();
-        let ks = parse_keyset(&k["keyset"]).unwrap();
+        let ks = parse_keyset(&k["keyset"].to_string()).unwrap();
         let kc = kids(&k["keychain_kids"]);
         let r = advance_progress(&progress_at(&k["seen"]), &ks, &vault, &kc).unwrap();
         c.eq(s(k, "name"), r.clone(), progress_at(&k["result"]));
@@ -366,11 +380,13 @@ fn keyset_progress_only_moves_forward() {
     let ks = list(&v, "keysets");
     let rotated_v = ks.iter().find(|k| k.get("rotate_from").is_some()).unwrap();
     let setup_v = ks.iter().find(|k| k.get("create").is_some()).unwrap();
-    let rotated = parse_keyset(&rotated_v["keyset"]).unwrap();
-    let setup = parse_keyset(&setup_v["keyset"]).unwrap();
+    let rotated = parse_keyset(&rotated_v["keyset"].to_string()).unwrap();
+    let setup = parse_keyset(&setup_v["keyset"].to_string()).unwrap();
     let sk = parse_secret_key(s(rotated_v, "secret_key")).unwrap();
-    let v1 = unlock_keyset(&setup_v["keyset"], s(setup_v, "password"), &sk, &NO_PROGRESS).unwrap();
-    let v2 = unlock_keyset(&rotated_v["keyset"], s(rotated_v, "password"), &sk, &NO_PROGRESS).unwrap();
+    let v1 =
+        unlock_keyset(&setup_v["keyset"].to_string(), s(setup_v, "password"), &sk, &NO_PROGRESS).unwrap();
+    let v2 =
+        unlock_keyset(&rotated_v["keyset"].to_string(), s(rotated_v, "password"), &sk, &NO_PROGRESS).unwrap();
     let p = advance_progress(&NO_PROGRESS, &setup, &v1, &[]).unwrap();
     assert_eq!(p, KeysetProgress { highest_active_kid: 1, saw_encrypted: false, retired_kids: vec![] });
     let p = advance_progress(&p, &rotated, &v2, &[]).unwrap();
@@ -913,7 +929,7 @@ fn envelope_lost_device_replay_errors_and_ledger() {
     c.eq("conflict content untouched", get(Field::Content), s(&r["output"], "content").to_owned());
     c.eq("conflict state", j.state, ItemState::Sealed);
     // the ledger JSON round-trips
-    c.eq("ledger json", RekeyLedger::from_json(&ledger.to_json()).unwrap(), ledger.clone());
+    c.eq("ledger json", RekeyLedger::parse(&ledger.to_json().to_string()).unwrap(), ledger.clone());
     c.done();
 }
 
