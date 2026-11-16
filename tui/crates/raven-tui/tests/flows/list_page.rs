@@ -45,8 +45,10 @@ fn the_list_is_the_first_page_with_its_header_and_two_rows() {
     assert!(lines[0].starts_with(" raven   [notes]  hnotes"), "{screen}");
     assert!(lines[0].trim_end().ends_with("2 notes"), "{screen}");
     assert!(lines[1].chars().all(|c| c == '─'), "{screen}");
-    assert!(lines[2].starts_with("▌ reading list"), "the newest first, selected: {screen}");
-    assert!(lines[3].starts_with("  budget") && lines[3].contains("#money"), "tags at 120 columns: {screen}");
+    // Under the desktop's date groups (owner 2026-11-16): both were written today.
+    assert!(lines[2].starts_with("  today  2 notes"), "the group's header: {screen}");
+    assert!(lines[3].starts_with("▌ reading list"), "the newest first, selected: {screen}");
+    assert!(lines[4].starts_with("  budget") && lines[4].contains("#money"), "tags at 120 columns: {screen}");
     assert!(lines[38].starts_with(" NORMAL  1/2"), "{screen}");
     assert!(lines[38].contains("⏎ open") && lines[38].contains("? help"), "{screen}");
     // At 80 columns the tags give their room to the title.
@@ -100,13 +102,13 @@ fn vim_motions_walk_the_list_with_counts() {
     assert_eq!(harness.app.list.selected, 29);
     harness.key(KeyCode::Home);
     assert_eq!(harness.app.list.selected, 0);
-    // zt / zz / zb move the view, not the selection.
+    // zt / zz / zb move the view, not the selection (row 15 is on line 16, under "today").
     keys(&mut harness, "15G");
     harness.draw();
     keys(&mut harness, "zt");
-    assert_eq!(harness.app.list.offset, 14);
+    assert_eq!(harness.app.list.offset, 15);
     keys(&mut harness, "zz");
-    assert_eq!(harness.app.list.offset, 5);
+    assert_eq!(harness.app.list.offset, 6);
     keys(&mut harness, "zb");
     assert_eq!(harness.app.list.offset, 0);
     assert_eq!(harness.app.list.selected, 14);
@@ -467,7 +469,7 @@ fn the_mouse_selects_opens_toggles_and_scrolls() {
     assert_eq!(harness.app.list.offset, 9);
     keys(&mut harness, "j");
     harness.draw();
-    assert!(harness.app.list.offset <= harness.app.list.selected);
+    assert!(harness.app.list.offset <= harness.app.list.line_of(harness.app.list.selected));
 }
 
 #[test]

@@ -63,7 +63,7 @@ fn dated() -> Harness {
 }
 
 #[test]
-fn the_list_is_last_modified_first_and_flat_with_times_on_the_right() {
+fn the_list_is_last_modified_first_under_date_groups_with_times_on_the_right() {
     let mut harness = dated();
     assert_eq!(harness.titles(), ["Fresh", "Also fresh", "From yesterday", "Older", "Projects/Nested old"]);
     let screen = harness.screen();
@@ -77,8 +77,23 @@ fn the_list_is_last_modified_first_and_flat_with_times_on_the_right() {
         let line = screen.lines().find(|line| line.contains(&format!(" {title} "))).expect("a row");
         assert!(line.trim_end().ends_with(time), "{title}: {line:?}");
     }
-    // No date headings, no sort menu: `s` does nothing.
-    assert!(!screen.contains("today") && !screen.contains("september"), "{screen}");
+    // The desktop's date groups (owner 2026-11-16), each header above its rows, newest first.
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let at = |needle: &str| lines.iter().position(|line| line.contains(needle)).expect(needle);
+    assert_eq!(lines[at("today")].trim(), "today  2 notes", "{screen}");
+    assert_eq!(lines[at("yesterday  ")].trim(), "yesterday  1 note", "{screen}");
+    assert_eq!(lines[at("september")].trim(), "september  2 notes", "{screen}");
+    assert!(at("today") < at(" Fresh ") && at(" Also fresh ") < at("yesterday  "), "{screen}");
+    assert!(at("yesterday  ") < at(" From yesterday ") && at(" From yesterday ") < at("september"), "{screen}");
+    assert!(at("september") < at(" Older "), "{screen}");
+    // The keys step over the headers: `j` from the last of today is the first of yesterday.
+    for c in ['g', 'g', 'j', 'j'] {
+        harness.key(KeyCode::Char(c));
+    }
+    assert_eq!(harness.app.listed(harness.app.list.selected).map(|n| n.title.as_str()), Some("From yesterday"));
+    harness.key(KeyCode::Char('k'));
+    assert_eq!(harness.app.listed(harness.app.list.selected).map(|n| n.title.as_str()), Some("Also fresh"));
+    // No sort menu: `s` does nothing.
     harness.key(KeyCode::Char('s'));
     assert!(harness.app.shell.popup.is_none());
 }
