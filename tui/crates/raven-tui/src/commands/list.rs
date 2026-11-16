@@ -30,7 +30,36 @@ pub const COMMANDS: &[CommandSpec] = &[
         title: "selected row to the bottom",
         run: |app| scroll(app, Scroll::Bottom),
     },
-    CommandSpec { id: "list.open", title: "open (trash: restore)", run: list::activate },
+    CommandSpec {
+        id: "list.open",
+        title: "open (trash: restore; a folded group: unfold)",
+        run: list::activate,
+    },
+    CommandSpec {
+        id: "list.fold_toggle",
+        title: "fold / unfold the date group",
+        run: |app| list::fold(app, list::Fold::Toggle),
+    },
+    CommandSpec {
+        id: "list.fold_close",
+        title: "fold the date group",
+        run: |app| list::fold(app, list::Fold::Close),
+    },
+    CommandSpec {
+        id: "list.fold_open",
+        title: "unfold the date group",
+        run: |app| list::fold(app, list::Fold::Open),
+    },
+    CommandSpec {
+        id: "list.fold_all",
+        title: "fold every date group",
+        run: |app| list::fold(app, list::Fold::CloseAll),
+    },
+    CommandSpec {
+        id: "list.unfold_all",
+        title: "unfold every date group",
+        run: |app| list::fold(app, list::Fold::OpenAll),
+    },
     CommandSpec { id: "list.toggle", title: "notes ↔ hnotes", run: list::toggle },
     CommandSpec { id: "list.next_hit", title: "next match", run: |app| hit(app, 1) },
     CommandSpec { id: "list.previous_hit", title: "previous match", run: |app| hit(app, -1) },

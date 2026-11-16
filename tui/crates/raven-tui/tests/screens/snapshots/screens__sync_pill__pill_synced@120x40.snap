@@ -4,7 +4,7 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                                                    3 notes · synced · just now
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  today  3 notes
+  today  3 notes
 ▌ standup                                                                                                         02:13
   reading list                                                                                                    02:13
   groceries                                                                                                       02:13
@@ -50,8 +50,9 @@ cursor: hidden
   0   18..24   #999999 on -
   0   92..119  #999999 on -
   1    0..120  #303030 on -
-  2    2..7    #999999 on - bold
-  2    9..16   #999999 on -
+  2    1..2    #999999 on -
+  2    3..8    #999999 on - bold
+  2   10..17   #999999 on -
   3    0..1    #a88bfa on #333333
   3    1..2    #dadada on #333333
   3    2..9    #dadada on #333333 bold

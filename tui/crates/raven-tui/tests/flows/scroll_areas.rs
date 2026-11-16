@@ -80,9 +80,9 @@ fn the_list_is_last_modified_first_under_date_groups_with_times_on_the_right() {
     // The desktop's date groups (owner 2026-11-16), each header above its rows, newest first.
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let at = |needle: &str| lines.iter().position(|line| line.contains(needle)).expect(needle);
-    assert_eq!(lines[at("today")].trim(), "today  2 notes", "{screen}");
-    assert_eq!(lines[at("yesterday  ")].trim(), "yesterday  1 note", "{screen}");
-    assert_eq!(lines[at("september")].trim(), "september  2 notes", "{screen}");
+    assert_eq!(lines[at("today")].trim(), "\u{f0d7} today  2 notes", "{screen}");
+    assert_eq!(lines[at("yesterday  ")].trim(), "\u{f0d7} yesterday  1 note", "{screen}");
+    assert_eq!(lines[at("september")].trim(), "\u{f0d7} september  2 notes", "{screen}");
     assert!(at("today") < at(" Fresh ") && at(" Also fresh ") < at("yesterday  "), "{screen}");
     assert!(
         at("yesterday  ") < at(" From yesterday ") && at(" From yesterday ") < at("september"),

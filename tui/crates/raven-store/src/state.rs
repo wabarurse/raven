@@ -29,6 +29,8 @@ pub mod keys {
     pub const GRAPH_SETTINGS: &str = "twozero.graph.settings";
     /// The saved graph views (G14): `[{ id, name, settings }]`.
     pub const SAVED_GRAPHS: &str = "twozero.saved-graphs";
+    /// The notes list's folded date groups (raven-tui): `["today", "month:2026-10", …]`.
+    pub const LIST_FOLDS: &str = "twozero.tui.listFolds";
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,6 +64,18 @@ impl State {
 
     pub fn get_str(&self, key: &str) -> Option<&str> {
         self.values.get(key).and_then(Value::as_str)
+    }
+
+    /// Takes what is in the file now (another raven-tui on this data dir may have written
+    /// since), so the next save changes only the key this app sets. A file that cannot be read
+    /// leaves what this app has.
+    pub fn refresh(&mut self) {
+        if self.path.as_os_str().is_empty() {
+            return;
+        }
+        if let Ok(fresh) = Self::load(&self.path) {
+            self.values = fresh.values;
+        }
     }
 
     /// Sets a key. Returns whether the stored value changed.

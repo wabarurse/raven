@@ -73,6 +73,9 @@ pub enum Icon {
     Video,
     /// Refine (the refine bar).
     Refine,
+    /// A folded date group of the notes list, and an open one.
+    Folded,
+    Unfolded,
     // Callout headers (`> [!note]` …), by the desktop's style types.
     Note,
     Info,
@@ -95,6 +98,8 @@ impl Icon {
         Icon::Pdf,
         Icon::Video,
         Icon::Refine,
+        Icon::Folded,
+        Icon::Unfolded,
         Icon::Note,
         Icon::Info,
         Icon::Tip,
@@ -117,6 +122,8 @@ impl Icon {
             Icon::Pdf => ("fa-file_pdf_o", "\u{f1c1}"),
             Icon::Video => ("fa-file_video_o", "\u{f1c8}"),
             Icon::Refine => ("cod-sparkle", "\u{ec10}"),
+            Icon::Folded => ("fa-caret_right", "\u{f0da}"),
+            Icon::Unfolded => ("fa-caret_down", "\u{f0d7}"),
             Icon::Note => ("fa-pencil_square_o", "\u{f044}"),
             Icon::Info => ("fa-info_circle", "\u{f05a}"),
             Icon::Tip => ("fa-lightbulb_o", "\u{f0eb}"),
@@ -140,6 +147,8 @@ impl Icon {
             Icon::Pdf => "=",
             Icon::Video => ">",
             Icon::Refine => "*",
+            Icon::Folded => ">",
+            Icon::Unfolded => "v",
             Icon::Note => "~",
             Icon::Info => "i",
             Icon::Tip => "*",

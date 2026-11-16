@@ -19,6 +19,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Block;
 use raven_core::Note;
+use raven_core::icons::Icon;
 use raven_core::time::{local_date, parse_iso};
 use raven_net::remote::Hnote;
 use unicode_width::UnicodeWidthStr;
@@ -83,9 +84,20 @@ pub enum Scroll {
 /// A line of the list on screen: a date group's header, or row `n` of [`State::rows`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line {
-    Group { label: String, count: usize },
+    /// `key` names the group for folding (`date_groups::Bucket::key`); a folded group shows its
+    /// header alone, and the header is then a row of its own (the keyboard can land on it).
+    Group {
+        label: String,
+        count: usize,
+        key: String,
+        folded: bool,
+    },
     Row(usize),
 }
+
+/// Rows from here on are folded groups' headers, not notes: `HEADER_ROW + n` is the `n`-th
+/// group of the list. No source has this many items, so `note_at` finds none there.
+pub const HEADER_ROW: usize = usize::MAX / 2;
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
@@ -109,9 +121,6 @@ pub struct State {
     /// Rows keep their order while this is set (a page is over the list, or was).
     pub hold: bool,
     held: Option<Vec<String>>,
-    /// While held, the time each held row was grouped by when the hold began: a note edited
-    /// meanwhile stays under its group, as it stays in its place.
-    held_times: HashMap<String, String>,
     /// The id each mode was on, for when it is shown again.
     remembered: HashMap<ListMode, String>,
     /// Notes `dd` moved to the trash, newest last: `u` brings them back.
@@ -121,6 +130,9 @@ pub struct State {
     /// `gr` in the editor (v2 V5): only the notes linking to this note (its id and title, and
     /// theirs); `q` / `Esc` go back to it.
     pub backlinks: Option<Backlinks>,
+    /// The date groups folded (owner 2026-11-16: "they should also be collapsible"), by key;
+    /// kept in `state.json` (`setting_keys::LIST_FOLDS`).
+    pub folded: std::collections::BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -289,39 +301,34 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
             (None, false) => title.to_lowercase().contains(&filter),
         })
         .collect();
-    // Newest first; the store's order breaks a tie.
-    items.sort_by(|a, b| b.2.cmp(&a.2));
+    // As `NotesList.svelte` sorts: bookmarked notes first, then newest first; the store's
+    // order breaks a tie. (Date groups regroup this below, a bookmark leading its group.)
+    let bookmarked =
+        |at: usize| app.list.mode == ListMode::Notes && app.notes.get(at).is_some_and(|n| n.is_bookmarked);
+    items.sort_by(|a, b| bookmarked(b.0).cmp(&bookmarked(a.0)).then_with(|| b.2.cmp(&a.2)));
     let mut order: Vec<usize> = items.iter().map(|item| item.0).collect();
     if app.list.hold && app.list.mode == ListMode::Notes && filter.is_empty() {
         let ids: Vec<String> = items.iter().map(|item| item.1.clone()).collect();
         let held = app.list.held.clone().unwrap_or_else(|| {
             app.list.rows.iter().filter_map(|&at| app.notes.get(at).map(|note| note.id.clone())).collect()
         });
-        if app.list.held.is_none() {
-            app.list.held_times = app
-                .notes
-                .iter()
-                .filter(|note| held.contains(&note.id))
-                .map(|n| (n.id.clone(), n.updated_at.clone()))
-                .collect();
-        }
         let place: HashMap<&str, usize> = items.iter().map(|item| (item.1.as_str(), item.0)).collect();
         order = held_order(ids, &held).iter().filter_map(|id| place.get(id.as_str()).copied()).collect();
         app.list.held = Some(held_order(items.iter().map(|item| item.1.clone()).collect(), &held));
     } else {
         app.list.held = None;
-        app.list.held_times.clear();
     }
-    let (lines, line_of) = if app.list.mode == ListMode::Trash {
-        (Vec::new(), Vec::new())
+    let (lines, line_of, order) = if app.list.mode == ListMode::Trash {
+        (Vec::new(), Vec::new(), order)
     } else {
-        let times: HashMap<usize, &str> = items
-            .iter()
-            .map(|item| (item.0, app.list.held_times.get(&item.1).map_or(item.2.as_str(), String::as_str)))
-            .collect();
+        // The current time of each row (`groupByDate` over `updatedAt`, held order or not):
+        // the group a note is under is where its time puts it now.
+        let times: HashMap<usize, &str> = items.iter().map(|item| (item.0, item.2.as_str())).collect();
         let now_ms = app.shell.clock.wall(app.now);
         let zone = app.shell.clock.zone;
-        group_lines(&order, |at| times.get(&at).copied().unwrap_or(""), now_ms, &zone)
+        // A search shows its matches inside folded groups.
+        let folds = if filter.is_empty() { Some(&app.list.folded) } else { None };
+        group_lines(&order, |at| times.get(&at).copied().unwrap_or(""), now_ms, &zone, folds)
     };
     app.list.lines = lines;
     app.list.line_of = line_of;
@@ -339,33 +346,118 @@ pub fn rebuild(app: &mut App, keep: Option<&str>, reveal: bool) {
     app.list.selected = selected;
 }
 
-/// The lines of rows in `order` (newest first) under their date groups' headers: a header
-/// wherever the group changes, as `groupByDate` folds a list already in time order. Returns the
-/// lines and the line of each row.
+/// The rows in `order` under their date groups' headers, as `groupByDate` folds a list: one
+/// group per bucket, newest group first, the rows keeping their order inside it (owner
+/// 2026-11-16: "the note grouping doesnt work" — a header was put wherever the group changed
+/// between neighbours, so a held order, or a bookmark, made a group come twice). A group in
+/// `folded` shows its header alone, as one row ([`HEADER_ROW`] + its index). Returns the lines,
+/// the line of each row, and the rows in their new order.
 pub fn group_lines<'a>(
     order: &[usize],
     time_of: impl Fn(usize) -> &'a str,
     now_ms: i64,
     zone: &dyn raven_core::time::Zone,
-) -> (Vec<Line>, Vec<usize>) {
-    let mut lines = Vec::with_capacity(order.len() + 8);
+    folded: Option<&std::collections::BTreeSet<String>>,
+) -> (Vec<Line>, Vec<usize>, Vec<usize>) {
+    let timed: Vec<(usize, &str)> = order.iter().map(|&at| (at, time_of(at))).collect();
+    let groups = raven_core::date_groups::group_by_date(timed, |item| item.1, now_ms, zone);
+    let mut lines = Vec::with_capacity(order.len() + groups.len());
     let mut line_of = Vec::with_capacity(order.len());
-    let mut current: Option<(String, usize)> = None;
-    for (row, &at) in order.iter().enumerate() {
-        let bucket = raven_core::date_groups::date_bucket(time_of(at), now_ms, zone);
-        if current.as_ref().is_none_or(|(key, _)| *key != bucket.key) {
-            current = Some((bucket.key, lines.len()));
-            lines.push(Line::Group { label: bucket.label, count: 0 });
+    let mut rows = Vec::with_capacity(order.len());
+    for (index, group) in groups.into_iter().enumerate() {
+        let folded = folded.is_some_and(|folded| folded.contains(&group.key));
+        let count = group.items.len();
+        if folded {
+            line_of.push(lines.len());
+            rows.push(HEADER_ROW + index);
         }
-        if let Some((_, header)) = &current
-            && let Some(Line::Group { count, .. }) = lines.get_mut(*header)
-        {
-            *count += 1;
+        lines.push(Line::Group { label: group.label, count, key: group.key, folded });
+        if folded {
+            continue;
         }
-        line_of.push(lines.len());
-        lines.push(Line::Row(row));
+        for (at, _) in group.items {
+            line_of.push(lines.len());
+            lines.push(Line::Row(rows.len()));
+            rows.push(at);
+        }
     }
-    (lines, line_of)
+    (lines, line_of, rows)
+}
+
+/// The key of the group row `row` is in (a note's group, or a folded group's header).
+pub fn group_of(app: &App, row: usize) -> Option<String> {
+    let line = app.list.line_of(row);
+    app.list.lines[..=line.min(app.list.lines.len().saturating_sub(1))].iter().rev().find_map(|line| {
+        match line {
+            Line::Group { key, .. } => Some(key.clone()),
+            Line::Row(_) => None,
+        }
+    })
+}
+
+/// Whether row `row` is a folded group's header.
+pub fn is_header(app: &App, row: usize) -> bool {
+    app.list.rows.get(row).is_some_and(|&at| at >= HEADER_ROW)
+}
+
+/// How a fold command changes the groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fold {
+    Toggle,
+    Close,
+    Open,
+    CloseAll,
+    OpenAll,
+}
+
+/// `za` / `zc` / `zo` on the selected row's group, `zM` / `zR` on all of them, Enter on a
+/// folded header, a click on a header. The selection stays on the group (its header when it
+/// folds, its first note when it opens); the folds are kept in `state.json`.
+pub fn fold(app: &mut App, how: Fold) -> Vec<Command> {
+    if app.list.mode == ListMode::Trash || app.list.lines.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<String> = app
+        .list
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            Line::Group { key, .. } => Some(key.clone()),
+            Line::Row(_) => None,
+        })
+        .collect();
+    let group = group_of(app, app.list.selected);
+    match (how, &group) {
+        (Fold::CloseAll, _) => app.list.folded.extend(all),
+        (Fold::OpenAll, _) => app.list.folded.clear(),
+        (Fold::Toggle, Some(key)) if app.list.folded.contains(key) => drop(app.list.folded.remove(key)),
+        (Fold::Toggle | Fold::Close, Some(key)) => drop(app.list.folded.insert(key.clone())),
+        (Fold::Open, Some(key)) => drop(app.list.folded.remove(key)),
+        _ => return Vec::new(),
+    }
+    // The rows move; the selection goes to its group's header or first note.
+    rebuild(app, None, false);
+    if let Some(key) = group {
+        let target =
+            (0..app.list.rows.len()).find(|&row| group_of(app, row).as_deref() == Some(key.as_str()));
+        if let Some(row) = target {
+            app.list.select(row);
+        }
+    }
+    let keys: Vec<serde_json::Value> = app.list.folded.iter().cloned().map(serde_json::Value::from).collect();
+    vec![Command::SaveSetting {
+        key: raven_store::state::keys::LIST_FOLDS,
+        value: serde_json::Value::Array(keys),
+    }]
+}
+
+/// The folds `state.json` kept (`twozero.tui.listFolds`).
+pub fn restore_folds(app: &mut App, saved: Option<&serde_json::Value>) {
+    app.list.folded = saved
+        .and_then(serde_json::Value::as_array)
+        .map(|keys| keys.iter().filter_map(|key| key.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    rebuild(app, None, false);
 }
 
 /// Holds the order (a page goes over the list) or lets it go (the list is opened fresh).
@@ -476,6 +568,10 @@ pub fn activate(app: &mut App) -> Vec<Command> {
         return vec![Command::Store(StoreRequest::Load)];
     }
     let row = app.list.selected;
+    // Enter on a folded group's header unfolds it.
+    if is_header(app, row) {
+        return fold(app, Fold::Open);
+    }
     match app.list.mode {
         ListMode::Notes => match note_at(app, row).map(|note| note.id.clone()) {
             Some(id) => {
@@ -777,18 +873,27 @@ fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         let y = list.y + (line - app.list.offset) as u16;
         let index = match app.list.line(line) {
             Some(Line::Row(index)) => index,
-            Some(Line::Group { label, count }) => {
-                // A date group's header: its name, and how many notes are under it.
+            Some(Line::Group { label, count, folded, .. }) => {
+                // A date group's header: open or folded, its name, how many notes are under it.
+                // A folded one is a row the keyboard can be on.
+                let selected = folded && app.list.line_of(app.list.selected) == line;
+                let style = if selected { quiet.bg(theme.hover) } else { quiet };
+                if selected {
+                    buffer.set_style(Rect { y, height: 1, ..list }, style);
+                    buffer.set_string(list.x, y, SELECTED_MARK, style.fg(theme.accent));
+                }
+                let icon = if folded { Icon::Folded } else { Icon::Unfolded };
+                buffer.set_string(list.x + 1, y, icon.glyph(), style.fg(theme.muted));
                 buffer.set_string(
-                    list.x + 2,
+                    list.x + 3,
                     y,
-                    fit(&label, usize::from(list.width.saturating_sub(4))),
-                    quiet.add_modifier(Modifier::BOLD),
+                    fit(&label, usize::from(list.width.saturating_sub(5))),
+                    style.add_modifier(Modifier::BOLD),
                 );
                 let n = raven_core::date_groups::plural(count, "note");
-                let x = list.x + 2 + label.width() as u16 + 2;
+                let x = list.x + 3 + label.width() as u16 + 2;
                 if x + (n.width() as u16) < list.right() {
-                    buffer.set_string(x, y, &n, quiet);
+                    buffer.set_string(x, y, &n, style);
                 }
                 continue;
             }
@@ -911,9 +1016,15 @@ fn mouse(app: &mut App, event: MouseEvent, area: Rect) -> Vec<Command> {
             if !list.contains(at) {
                 return Vec::new();
             }
-            // A header is not a row: a press on it does nothing.
-            let Some(Line::Row(row)) = app.list.line(app.list.offset + usize::from(event.row - list.y))
-            else {
+            // A press on a group's header folds or unfolds it.
+            let line = app.list.offset + usize::from(event.row - list.y);
+            if let Some(Line::Group { .. }) = app.list.line(line) {
+                let row = (0..app.list.rows.len()).find(|&row| app.list.line_of(row) >= line);
+                let Some(row) = row else { return Vec::new() };
+                app.list.selected = row;
+                return fold(app, Fold::Toggle);
+            }
+            let Some(Line::Row(row)) = app.list.line(line) else {
                 return Vec::new();
             };
             if row >= count {
@@ -941,6 +1052,34 @@ mod tests {
     use super::*;
 
     const HOUR: i64 = 3_600_000;
+
+    /// The owner's list (2026-11-16, times from a read-only copy of ~/.raven, New York): in the
+    /// held order securing (yesterday 21:53), orca (today 14:31), agent (today 12:52), raven
+    /// (yesterday 19:22). A header per change between neighbours drew "yesterday / today /
+    /// yesterday"; each group now comes once, newest first, the rows keeping their order in it.
+    #[test]
+    fn a_group_comes_once_whatever_order_the_rows_are_in() {
+        let times = [
+            "2026-11-16T02:53:21.781Z", // securing my digital life
+            "2026-11-16T19:31:17.517Z", // orca harness
+            "2026-11-16T17:52:39.724Z", // agent notes attributes
+            "2026-11-16T00:22:35.691Z", // raven
+            "2026-11-10T00:04:14.736Z", // lily pad walk ideas
+        ];
+        let now = raven_core::time::parse_iso("2026-11-16T19:55:00.000Z", &|_: i64| 0).expect("now");
+        let zone: fn(i64) -> i64 = |_| -5 * HOUR;
+        let (lines, line_of, rows) = group_lines(&[0, 1, 2, 3, 4], |at| times[at], now, &zone, None);
+        let headers: Vec<String> = lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Group { label, count, .. } => Some(format!("{label} {count}")),
+                Line::Row(_) => None,
+            })
+            .collect();
+        assert_eq!(headers, ["today 2", "yesterday 2", "last week 1"]);
+        assert_eq!(rows, [1, 2, 0, 3, 4], "orca, agent; securing, raven; lily");
+        assert_eq!(line_of, [1, 2, 4, 5, 7]);
+    }
 
     #[test]
     fn times_read_like_the_plan_says() {

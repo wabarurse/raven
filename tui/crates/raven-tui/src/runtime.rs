@@ -469,6 +469,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     crate::attach::set_passthrough(&mut app, config.graphics.passthrough);
     crate::attach::apply_display(&mut app, &settings_file.current().display);
     app.modes = crate::screens::note::modes_from_setting(settings.get(keys::NOTES_MODES));
+    crate::screens::list::restore_folds(&mut app, settings.get(keys::LIST_FOLDS));
     // Phase 5: the tabs, pane sizes and note positions of the last run, and the wall clock.
     crate::shell::restore(&mut app, &settings);
     app.shell.clock = crate::shell::Clock::system(setup.wall_base as i64);
@@ -552,6 +553,8 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     clipboard::Mode::Osc52 => drop(events_tx.send(osc52.read())),
                 },
                 Command::SaveSetting { key, value } => {
+                    // Several apps share state.json: each writes its key into the file as it is.
+                    settings.refresh();
                     if settings.set(key, value)
                         && let Err(error) = settings.save()
                     {
@@ -559,6 +562,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
                     }
                 }
                 Command::RemoveSetting { key } => {
+                    settings.refresh();
                     if settings.remove(key)
                         && let Err(error) = settings.save()
                     {

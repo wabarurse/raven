@@ -33,6 +33,12 @@ pub const BINDINGS: &[Binding] = &[
     Binding::normal(List, c('z'), Command("list.scroll_center")).after(c('z')),
     Binding::normal(List, c('t'), Command("list.scroll_top")).after(c('z')),
     Binding::normal(List, c('b'), Command("list.scroll_bottom")).after(c('z')),
+    // Date groups fold as vim's folds (owner 2026-11-16: "they should also be collapsible").
+    Binding::normal(List, c('a'), Command("list.fold_toggle")).after(c('z')),
+    Binding::normal(List, c('c'), Command("list.fold_close")).after(c('z')),
+    Binding::normal(List, c('o'), Command("list.fold_open")).after(c('z')),
+    Binding::normal(List, c('M'), Command("list.fold_all")).after(c('z')),
+    Binding::normal(List, c('R'), Command("list.unfold_all")).after(c('z')),
     Binding::normal(List, key(Enter), Command("list.open")),
     Binding::normal(List, c(' '), Command("hnote.quick_look_row")),
     Binding::normal(List, c('l'), Command("list.open")),

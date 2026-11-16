@@ -26,6 +26,7 @@ mod knowledge_index;
 mod legacy_wiki_links;
 mod linear_link_paste;
 mod list_bullet_style;
+mod list_groups;
 mod list_hanging_indent;
 mod list_page;
 mod list_tab;

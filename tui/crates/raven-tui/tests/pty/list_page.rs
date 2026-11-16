@@ -141,3 +141,32 @@ fn kitty_protocol_bytes_open_no_search_and_make_the_round_trip() {
     keep("kitty-no-search", &screen);
     round_trip(&mut session, "\x1b[27u", "kitty");
 }
+
+/// Folded date groups come back after a restart (`state.json`), on the real binary: `zM` folds
+/// them all, `zR` after the restart opens them again (owner 2026-11-16: "they should also be
+/// collapsible").
+#[cfg(unix)]
+#[test]
+fn folded_groups_survive_a_restart() {
+    let data = TempData::new();
+    seed(&data);
+    let mut session = start_with(&data, 100, 30, &[]);
+    session.wait_for_text("NORMAL  1/3");
+    session.send("zM");
+    let screen = session.wait_for_text("\u{f0da} today  3 notes");
+    assert!(!screen.contains("alpha"), "the rows are folded away: {screen}");
+    session.send("q");
+    assert_eq!(session.wait_exit(), 0);
+    let state = std::fs::read_to_string(data.path().join("state.json")).expect("state.json");
+    assert!(state.contains("twozero.tui.listFolds") && state.contains("today"), "{state}");
+
+    let mut session = start_with(&data, 100, 30, &[]);
+    let screen = session.wait_for_text("\u{f0da} today  3 notes");
+    assert!(!screen.contains("alpha"), "{screen}");
+    // Enter on the folded header opens it; the rows are back.
+    session.send(keys::ENTER);
+    session.wait_for_text("\u{f0d7} today  3 notes");
+    session.wait_for_text("alpha");
+    session.send("q");
+    assert_eq!(session.wait_exit(), 0);
+}

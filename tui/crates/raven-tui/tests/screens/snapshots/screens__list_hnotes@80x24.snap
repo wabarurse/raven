@@ -4,7 +4,7 @@ expression: harness.snapshot()
 ---
  raven   notes  [hnotes]                                               3 hnotes
 ────────────────────────────────────────────────────────────────────────────────
-  yesterday  3 notes
+  yesterday  3 notes
    Whiteboard                                              2 pages   yesterday
 ▌  untitled                                                          yesterday
    Sketches                                                          yesterday
@@ -34,8 +34,9 @@ cursor: hidden
   0   16..24   #a88bfa on - bold
   0   71..79   #999999 on -
   1    0..80   #303030 on -
-  2    2..11   #999999 on - bold
-  2   13..20   #999999 on -
+  2    1..2    #999999 on -
+  2    3..12   #999999 on - bold
+  2   14..21   #999999 on -
   3   60..79   #999999 on -
   4    0..1    #a88bfa on #333333
   4    1..2    #dadada on #333333

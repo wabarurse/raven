@@ -46,7 +46,7 @@ fn the_list_is_the_first_page_with_its_header_and_two_rows() {
     assert!(lines[0].trim_end().ends_with("2 notes"), "{screen}");
     assert!(lines[1].chars().all(|c| c == '─'), "{screen}");
     // Under the desktop's date groups (owner 2026-11-16): both were written today.
-    assert!(lines[2].starts_with("  today  2 notes"), "the group's header: {screen}");
+    assert!(lines[2].starts_with(" \u{f0d7} today  2 notes"), "the group's header, open: {screen}");
     assert!(lines[3].starts_with("▌ reading list"), "the newest first, selected: {screen}");
     assert!(lines[4].starts_with("  budget") && lines[4].contains("#money"), "tags at 120 columns: {screen}");
     assert!(lines[38].starts_with(" NORMAL  1/2"), "{screen}");

@@ -338,11 +338,16 @@ fn the_hnotes_list_is_grouped_by_date_like_the_desktop() {
     let screen = harness.screen();
     let lines: Vec<&str> = screen.lines().map(str::trim).collect();
     let at = |needle: &str| {
-        lines.iter().position(|line| line.starts_with(needle)).unwrap_or_else(|| panic!("{needle}: {screen}"))
+        // Each header starts with its open group's caret (`Icon::Unfolded`).
+        let header = format!("\u{f0d7} {needle}");
+        lines
+            .iter()
+            .position(|line| line.starts_with(&header))
+            .unwrap_or_else(|| panic!("{needle}: {screen}"))
     };
-    assert_eq!(lines[at("today")], "today  1 note");
-    assert_eq!(lines[at("last week")], "last week  1 note");
-    assert_eq!(lines[at("2024")], "2024  1 note");
+    assert_eq!(lines[at("today")], "\u{f0d7} today  1 note");
+    assert_eq!(lines[at("last week")], "\u{f0d7} last week  1 note");
+    assert_eq!(lines[at("2024")], "\u{f0d7} 2024  1 note");
     let row = |needle: &str| {
         lines.iter().position(|line| line.contains(needle)).unwrap_or_else(|| panic!("{needle}: {screen}"))
     };

@@ -4,13 +4,13 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                                                                  4 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  yesterday  1 note
+  yesterday  1 note
   reading list                                                                                                yesterday
-  last week  1 note
+  last week  1 note
 ▌ physics: waves recap                        #school                                                               sat
-  this month  1 note
+  this month  1 note
   recipes                                                                                                         nov 2
-  october  1 note
+  october  1 note
   books 2026                                  #reading                                                           oct 30
 
 
@@ -50,11 +50,13 @@ cursor: hidden
   0   18..24   #999999 on -
   0  106..119  #999999 on -
   1    0..120  #303030 on -
-  2    2..11   #999999 on - bold
-  2   13..19   #999999 on -
+  2    1..2    #999999 on -
+  2    3..12   #999999 on - bold
+  2   14..20   #999999 on -
   3  110..119  #999999 on -
-  4    2..11   #999999 on - bold
-  4   13..19   #999999 on -
+  4    1..2    #999999 on -
+  4    3..12   #999999 on - bold
+  4   14..20   #999999 on -
   5    0..1    #a88bfa on #333333
   5    1..2    #dadada on #333333
   5    2..22   #dadada on #333333 bold
@@ -63,11 +65,13 @@ cursor: hidden
   5   53..116  #dadada on #333333
   5  116..119  #999999 on #333333
   5  119..120  #dadada on #333333
-  6    2..12   #999999 on - bold
-  6   14..20   #999999 on -
+  6    1..2    #999999 on -
+  6    3..13   #999999 on - bold
+  6   15..21   #999999 on -
   7  114..119  #999999 on -
-  8    2..9    #999999 on - bold
-  8   11..17   #999999 on -
+  8    1..2    #999999 on -
+  8    3..10   #999999 on - bold
+  8   12..18   #999999 on -
   9   46..54   #a88bfa on -
   9  113..119  #999999 on -
  37    0..120  #303030 on -

@@ -4,9 +4,9 @@ expression: harness.snapshot()
 ---
  raven   [notes]  hnotes                                          2 of 12 notes
 ────────────────────────────────────────────────────────────────────────────────
-  today  1 note
+  today  1 note
 ▌ meeting notes 2026-11-14                                                02:02
-  this week  1 note
+  this week  1 note
   sam 1:1                                                                   mon
 
 
@@ -34,16 +34,18 @@ cursor: column 6, row 23
   0   18..24   #999999 on -
   0   66..79   #999999 on -
   1    0..80   #303030 on -
-  2    2..7    #999999 on - bold
-  2    9..15   #999999 on -
+  2    1..2    #999999 on -
+  2    3..8    #999999 on - bold
+  2   10..16   #999999 on -
   3    0..1    #a88bfa on #333333
   3    1..2    #dadada on #333333
   3    2..26   #dadada on #333333 bold
   3   26..74   #dadada on #333333
   3   74..79   #999999 on #333333
   3   79..80   #dadada on #333333
-  4    2..11   #999999 on - bold
-  4   13..19   #999999 on -
+  4    1..2    #999999 on -
+  4    3..12   #999999 on - bold
+  4   14..20   #999999 on -
   5   76..79   #999999 on -
  21    0..80   #303030 on -
  22    0..1    #999999 on -
