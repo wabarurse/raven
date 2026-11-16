@@ -8,6 +8,7 @@ import { fail } from './errors'
 import { utf8 } from './bytes'
 import { sha256 } from './primitives'
 import { randomBytes } from './provider'
+import { WHITE_SPACE } from './kdf'
 
 export const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 export const SECRET_KEY_VERSION = 'R1'
@@ -43,7 +44,8 @@ export function crockfordEncode(bytes: Uint8Array): string {
 
 /** Normalise one input character to the canonical alphabet, or null. */
 function canonChar(c: string): string | null {
-  const u = c.toUpperCase()
+  // ASCII-only case folding: no locale rules (ı, ſ and friends stay invalid).
+  const u = c >= 'a' && c <= 'z' ? String.fromCharCode(c.charCodeAt(0) - 32) : c
   if (u === 'O') return '0'
   if (u === 'I' || u === 'L') return '1'
   return CROCKFORD.includes(u) ? u : null
@@ -89,9 +91,10 @@ export async function formatSecretKey(sk: SecretKey): Promise<string> {
  * checksum) or `unsupported_version` (a version other than R1).
  */
 export async function parseSecretKey(input: string): Promise<SecretKey> {
-  const compact = input.replace(/[\s-]/g, '')
+  // Separators: '-' and the §2.1 White_Space set, nothing else (U+FEFF is not one).
+  const compact = [...input].filter((c) => c !== '-' && !WHITE_SPACE.has(c.codePointAt(0)!)).join('')
   if (compact.length < 2) fail('bad_secret_key', 'too short')
-  const version = compact.slice(0, 2).toUpperCase()
+  const version = (canonChar(compact[0]) ?? compact[0]) + compact[1]
   if (!/^R[0-9]$/.test(version)) fail('bad_secret_key', 'missing version')
   if (version !== SECRET_KEY_VERSION) fail('unsupported_version', `secret key ${version}`)
   const rest = compact.slice(2)

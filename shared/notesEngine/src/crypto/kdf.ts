@@ -21,13 +21,31 @@ export const PBKDF2_MIN_ITERATIONS = 650_000
 export const PBKDF2_MAX_ITERATIONS = 10_000_000
 export const KDF_SALT_LEN = 16
 
-// Unicode White_Space (UCD PropList.txt), listed so every port trims the same set.
-const WS = '[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]'
-const TRIM = new RegExp(`^${WS}+|${WS}+$`, 'gu')
+/**
+ * Unicode White_Space (UCD PropList.txt), listed so every port trims the same
+ * set. Not U+FEFF (JavaScript's trim() strips it; it isn't White_Space).
+ */
+export const WHITE_SPACE: ReadonlySet<number> = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680,
+  0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+])
 
-/** NFKD, then trim Unicode White_Space at both ends, then UTF-8 (SPEC.md §2.1). Empty → `bad_password`. */
+export function trimWhiteSpace(s: string): string {
+  const cps = [...s]
+  let a = 0
+  let b = cps.length
+  while (a < b && WHITE_SPACE.has(cps[a].codePointAt(0)!)) a++
+  while (b > a && WHITE_SPACE.has(cps[b - 1].codePointAt(0)!)) b--
+  return cps.slice(a, b).join('')
+}
+
+/**
+ * Trim Unicode White_Space at both ends, then NFKD, then UTF-8 (SPEC.md §2.1;
+ * the order 1Password uses). Empty → `bad_password`.
+ */
 export function preparePassword(password: string): Uint8Array {
-  const p = password.normalize('NFKD').replace(TRIM, '')
+  const p = trimWhiteSpace(password).normalize('NFKD')
   if (p.length === 0) fail('bad_password', 'empty password')
   return utf8(p)
 }

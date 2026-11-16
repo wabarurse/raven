@@ -1,7 +1,7 @@
 {
-  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto, independent of the TypeScript implementation)",
   "spec": "shared/crypto/SPEC.md",
-  "description": "SPEC.md §6. `vault_keys` are raw vault keys by kid (active kid 2). seal: sealField with the fixed item key and nonces must produce `envelope`; openField must return `plaintext`.",
+  "description": "SPEC.md §6. `vault` holds raw vault keys by kid (active kid 2). seal: sealField with the fixed item key and nonces must produce `envelope` (ids canonicalised, §6.5); openField must return `plaintext`. `rekey` is the §5.7 item step under `rekey_vault`.",
   "vault": {
     "account_id": "B4VEN2",
     "active_kid": 2,
@@ -82,6 +82,18 @@
       "nonce_hex": "7b1407a09d5548f98956e569",
       "plaintext": "sketches",
       "envelope": "rv1:AQACjPRtTBfw1fgdJw4l31w_uECvL4UKYTfFjvNCRp0RDkjZpwNNI1FZInHEKBwgB_EGKCADbHRCLymRTQu8exQHoJ1VSPmJVuVpfKURWMc4u0eK_ligvpNdlJtI3WYKcJI0"
+    },
+    {
+      "name": "upper-case id (Swift UUID) seals as its lower-case form",
+      "type": "hnote",
+      "id": "9A8B7C6D-5E4F-4A3B-8C2D-1E0F9A8B7C6D",
+      "field": "title",
+      "kid": 2,
+      "ik_hex": "016f0bb4fa25a011ce9cada04043a2c2e1a6c23e2ce5e1540f14409f0e20ef62",
+      "ik_nonce_hex": "70be894dc3076e35817f1328",
+      "nonce_hex": "29372268ea53a4cc6f3aba4f",
+      "plaintext": "upper",
+      "envelope": "rv1:AQACcL6JTcMHbjWBfxMotoiA1kgeJes0oeTdFtYbOEKYUxSyYiJt2uIoS9Xgb1JPtVTkDwh5Fyd1hCbMaJw5KTciaOpTpMxvOrpPSSelmXUqkvdqE43XWpN4S7AEYCQX"
     }
   ],
   "open_errors": [
@@ -174,6 +186,22 @@
       "error": "unsupported_version"
     },
     {
+      "name": "empty rv1:",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:",
+      "error": "malformed"
+    },
+    {
+      "name": "short rv1: that only looks like an envelope",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQAB",
+      "error": "malformed"
+    },
+    {
       "name": "truncated to 90 bytes",
       "type": "note",
       "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
@@ -187,6 +215,14 @@
       "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
       "field": "title",
       "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaE+k1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "malformed"
+    },
+    {
+      "name": "base64url with padding",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU=",
       "error": "malformed"
     },
     {
@@ -204,6 +240,70 @@
       "field": "title",
       "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBV",
       "error": "malformed"
+    },
+    {
+      "name": "plaintext is not valid UTF-8",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQAB7ngwPsPgqF2OBbk4dwhBgMgOJnhWK8jAihmDTtovIAyRP9CLL5JgZx0syYgnp55MQqNdqBQVpuruxy037BTUP5zuTtFOKoryB1oaMTsCjAOraJEHKaLrg-ggi5A",
+      "error": "malformed"
+    },
+    {
+      "name": "invalid_argument: note has no meta field",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "meta",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: file has no title field",
+      "type": "file",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: unknown type",
+      "type": "folder",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: id with the | separator",
+      "type": "note",
+      "id": "a|b",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: empty id",
+      "type": "note",
+      "id": "",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: id of 129 characters",
+      "type": "note",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: non-ASCII id",
+      "type": "note",
+      "id": "é",
+      "field": "title",
+      "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "error": "invalid_argument"
     }
   ],
   "detect": [
@@ -220,15 +320,15 @@
       "is_envelope": false
     },
     {
+      "input": "",
+      "is_envelope": false
+    },
+    {
       "input": "rv1:",
-      "is_envelope": false
+      "is_envelope": true
     },
     {
-      "input": "rv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "is_envelope": false
-    },
-    {
-      "input": "rv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "input": "rv1:not an envelope at all",
       "is_envelope": true
     },
     {
@@ -236,12 +336,114 @@
       "is_envelope": false
     },
     {
-      "input": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU\n",
+      "input": "RV1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
       "is_envelope": false
     },
     {
-      "input": "RV1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "input": "rv2:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
       "is_envelope": false
+    }
+  ],
+  "classify": [
+    {
+      "value": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "strict": false,
+      "result": "envelope"
+    },
+    {
+      "value": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "strict": true,
+      "result": "envelope"
+    },
+    {
+      "value": "rv1:garbage",
+      "strict": true,
+      "result": "envelope"
+    },
+    {
+      "value": "legacy plaintext title",
+      "strict": false,
+      "result": "plaintext"
+    },
+    {
+      "value": "",
+      "strict": false,
+      "result": "plaintext"
+    },
+    {
+      "value": "legacy plaintext title",
+      "strict": true,
+      "error": "plaintext_rejected"
+    },
+    {
+      "value": "",
+      "strict": true,
+      "error": "plaintext_rejected"
+    }
+  ],
+  "rekey_vault": {
+    "account_id": "B4VEN2",
+    "active_kid": 3,
+    "vault_keys": {
+      "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f",
+      "3": "cfaed6e6d02bf9843f679d18daceec6752fcc0e6c5c6f7f018eb28ccc4364637"
+    },
+    "retired_kids": [
+      1
+    ]
+  },
+  "rekey": {
+    "name": "lost a device: note title + content move from kid 1 / old item key to kid 3 / new item key",
+    "type": "note",
+    "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+    "input": {
+      "title": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+      "content": "rv1:AQABfpwvqeN8njzay09_LxEGljS8HxXzbluJW8Lyd7CWzL2i-zUR-4EeAjBOEK6yK_X88sV1Pr_2_m5hWDEKly2SXF8KZDz8RpLBl5qx3rZJ6PprlEkOI0tPUeOn42udtw9JeQ-hQlODV2JctG95ftw3wKLUyllEk26rOTiiEQiomnfoV69F3_19wfb5HvQQHmSSB-kRD_pQWm4wknyWvsDvJU4YmHLEe2E10Q"
+    },
+    "old_ik_hex": "4a9b3bf6bb6348d9f7c4eb392693bb5cad7c35f66869f2377ff925e610f0dbd8",
+    "new_ik_hex": "928e8b15e323ffba0e808c7058d26e8091c9abf66a4a491203f1b09fbbf5c1f2",
+    "nonces": {
+      "title": {
+        "ik_nonce_hex": "583183c0ce003322b30d3982",
+        "nonce_hex": "a0c7f7bd086708852736aecf"
+      },
+      "content": {
+        "ik_nonce_hex": "9631ddb104fd211872a1a711",
+        "nonce_hex": "2d083e86f10258ac51232843"
+      }
+    },
+    "output": {
+      "title": "rv1:AQADWDGDwM4AMyKzDTmCa0NlXYMCmnXZLTzUdUItCMfBNQ-7tz0poPlYJPI6yoXaq9KNDuR1T9FEO1Y2i8z9oMf3vQhnCIUnNq7PzIedOzp8XqVZL4O1Yb7HVRU7WJZNzagUwOADXyM",
+      "content": "rv1:AQADljHdsQT9IRhyoacRAb9IHvdZFRWvO9Zz9HrZr39zkihLizUBV4fvg-8Om7hQCbEqYsvlGt0GQjexHlGhLQg-hvECWKxRIyhDjfeyPrqZtLuXJQcCN9zEkkZhzDV-E81O68Qf5q1lXGTw6eW3tPJctaUPYvcWleszE_-4UJ3-zqYEj8BSjVA9TTllLLWyrXr8TPVeCgZUH0c069IKJ5R8VV3GYXW3HXMZrQ"
+    }
+  },
+  "seal_errors": [
+    {
+      "name": "sealing under a retired kid",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "kid": 1,
+      "plaintext": "x",
+      "error": "retired_kid"
+    },
+    {
+      "name": "sealing under an unknown kid",
+      "type": "note",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "field": "title",
+      "kid": 2,
+      "plaintext": "x",
+      "error": "unknown_kid"
+    },
+    {
+      "name": "sealing a field the type does not have",
+      "type": "hnote",
+      "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "field": "content",
+      "kid": 3,
+      "plaintext": "x",
+      "error": "invalid_argument"
     }
   ]
 }

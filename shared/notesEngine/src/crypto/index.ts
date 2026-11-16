@@ -8,12 +8,29 @@ export type { CryptoProvider } from './provider'
 export type { SecretKey } from './secretKey'
 export { generateSecretKey, generateAccountId, formatSecretKey, parseSecretKey, isAccountId } from './secretKey'
 export { preparePassword, deriveAuk, PBKDF2_ITERATIONS } from './kdf'
-export type { Keyset, KeysetState, VaultKeyEntry, UnlockResult } from './keyset'
-export { Vault, KEYSET_FORMAT, parseKeyset, createKeyset, unlockKeyset, changeSecrets, rotateVaultKey, vaultFromRawKeys } from './keyset'
+export type { Keyset, KeysetState, VaultKeyEntry, UnlockResult, KeysetProgress } from './keyset'
+export {
+  Vault,
+  KEYSET_FORMAT,
+  NO_PROGRESS,
+  parseKeyset,
+  createKeyset,
+  unlockKeyset,
+  changeSecrets,
+  rotateVaultKey,
+  rekeyKeyset,
+  dropRetiredKeys,
+  vaultFromRawKeys,
+  checkKeysetProgress,
+  advanceProgress,
+  retiredKids,
+} from './keyset'
 export type { ItemType, FieldName, ItemRef, FileMeta } from './envelope'
 export {
-  ENVELOPE_RE,
   isEnvelope,
+  classifyField,
+  readField,
+  rekeyItem,
   newItemKey,
   sealField,
   openField,
@@ -23,6 +40,6 @@ export {
   decodeFileMeta,
 } from './envelope'
 export type { BlobKind, BlobRef } from './blob'
-export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob } from './blob'
+export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob, rekeyBlob } from './blob'
 export type { SetupPayload } from './setupQr'
 export { formatSetupQr, parseSetupQr } from './setupQr'

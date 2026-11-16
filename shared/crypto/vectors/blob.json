@@ -1,7 +1,7 @@
 {
-  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto, independent of the TypeScript implementation)",
   "spec": "shared/crypto/SPEC.md",
-  "description": "SPEC.md §7. Plaintext is `hex` or `pattern_len` (byte j = j mod 251). Ciphertexts above 116 bytes are pinned by length + SHA-256. Negative vectors either carry full `ciphertext_hex` or name a `base` vector plus a `mutation` applied to its ciphertext: flip_byte{offset,mask}, truncate{length}, swap_chunks{a,b} (chunks are the 1 MiB + 16 B segments after the 36-byte header).",
+  "description": "SPEC.md §7. Plaintext is `hex` or `pattern_len` (byte j = j mod 251). Ciphertexts above 116 bytes are pinned by length + SHA-256. Negative vectors either carry `ciphertext_hex` or name a `base` vector plus an optional `mutation` of its ciphertext: flip_byte{offset,mask}, truncate{length}, swap_chunks{a,b} (chunks are the 1 MiB + 16 B segments after the 36-byte header); `ref` overrides the base ref.",
   "item_key_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
   "chunk_size": 1048576,
   "vectors": [
@@ -55,6 +55,23 @@
       "ciphertext_len": 75,
       "ciphertext_sha256": "de671136e3072f2a105f73e4b11da4608057488022024e2d71b69fce29ef6c49",
       "ciphertext_hex": "525642317b8ccdfe00b46ad61fa9342fa8bd56dd12d348843173eef0e98da70b04a89bc3b1b2ad6b46e9b74c01ce845883f8fe3ff3927c24a26c8cf5e64aea4c9c36f646641e48e331db01"
+    },
+    {
+      "name": "upper-case ids derive the same key",
+      "ref": {
+        "type": "hnote",
+        "itemId": "9A8B7C6D-5E4F-4A3B-8C2D-1E0F9A8B7C6D",
+        "blobId": "1A2B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C5D",
+        "kind": "drawing"
+      },
+      "salt_hex": "59a88eaf56af032ee9bcf8315282491ef5ec84edbe202272090b42a2890c7a4f",
+      "plaintext": {
+        "hex": "50656e63696c4b69742064726177696e67206279746573"
+      },
+      "plaintext_len": 23,
+      "ciphertext_len": 75,
+      "ciphertext_sha256": "2ad79126a585dee258969a21ccce9641cb75af0e9d55d37cb7f82e5f129a34a6",
+      "ciphertext_hex": "5256423159a88eaf56af032ee9bcf8315282491ef5ec84edbe202272090b42a2890c7a4f7b1f2686c0427492e41d0fb3a99b96da95f001eeeab4d3e934f8a999c71a24ea906964101ea089"
     },
     {
       "name": "exactly 1 MiB",
@@ -182,6 +199,15 @@
       "error": "malformed"
     },
     {
+      "name": "3 bytes",
+      "base": "empty",
+      "mutation": {
+        "op": "truncate",
+        "length": 3
+      },
+      "error": "malformed"
+    },
+    {
       "name": "reordered chunks 1 and 2",
       "base": "5 MiB",
       "mutation": {
@@ -234,6 +260,43 @@
       },
       "ciphertext_hex": "89504e470d0a1a0a0000000d49484452",
       "error": "malformed"
+    },
+    {
+      "name": "invalid_argument: notes have no blobs",
+      "base": "1 byte",
+      "ref": {
+        "type": "note",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "error": "invalid_argument"
+    },
+    {
+      "name": "invalid_argument: unknown kind",
+      "base": "1 byte",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "thumbnail"
+      },
+      "error": "invalid_argument"
     }
-  ]
+  ],
+  "rekey": {
+    "name": "lost a device: a page drawing re-encrypted under a new item key with a fresh salt",
+    "base": "short text, hnote page drawing",
+    "ref": {
+      "type": "hnote",
+      "itemId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "blobId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "kind": "drawing"
+    },
+    "old_ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+    "new_ik_hex": "372df92e786202858256e9fb3b9fcf0ca0fbaa791d04779ab85bafd4bf9949d2",
+    "salt_hex": "40243933eabc0a79bde00540048c1c3a1cad346be8027929d76fc18eece77e73",
+    "ciphertext_hex": "5256423140243933eabc0a79bde00540048c1c3a1cad346be8027929d76fc18eece77e736bf9f5646f36295d1a546574cb210463964d9dc666990317da9dd9849db86ba9c92b353587e540",
+    "old_key_error": "decrypt_failed"
+  }
 }

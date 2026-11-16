@@ -1,5 +1,5 @@
 {
-  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto, independent of the TypeScript implementation)",
   "spec": "shared/crypto/SPEC.md",
   "description": "Published known-answer tests for the primitives every port uses (sanity: the platform library is wired right).",
   "hkdf_sha256": [

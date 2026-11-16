@@ -1,57 +1,132 @@
 #!/usr/bin/env node
 // Writes shared/crypto/vectors/*.json from fixed inputs.
 //
-// This is a SECOND implementation of SPEC.md, written against node:crypto
-// (OpenSSL) and deliberately sharing no code with the WebCrypto one in
-// shared/notesEngine/src/crypto. The TypeScript tests must reproduce every
-// value here; the Rust and Swift ports (E2) must too.
+// This is a SECOND implementation of SPEC.md, written from the spec against
+// node:crypto (OpenSSL) and Buffer. It shares no code with the WebCrypto one
+// in shared/notesEngine/src/crypto: its own base64 strictness check, UTF-8
+// check, whitespace trimming, Secret Key codec, percent codec, URL rule,
+// keyset validation, envelope and blob decoders. The one shared dependency is
+// Unicode NFKD (String.prototype.normalize, ICU); the password vectors are
+// also checked against Python's unicodedata (see SPEC.md §10).
+//
+// Every negative vector's `error` is COMPUTED here by running this
+// implementation's decoder; the label written next to it is only an
+// expectation, and generation fails if the two disagree.
 //
 //   node shared/crypto/vectors/generate.mjs           # rewrite the files
 //   node shared/crypto/vectors/generate.mjs --check   # exit 1 if a file would change
-import { createCipheriv, createHash, hkdfSync, pbkdf2Sync } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, pbkdf2Sync } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 const ITER = 650000
-const MiB = 1 << 20
+const MIN_ITER = 650000
+const MAX_ITER = 10000000
+const MiB = 1048576
 
-// ---- helpers ----------------------------------------------------------------
+// ---- errors -------------------------------------------------------------------
+class VErr extends Error {
+  constructor(code) {
+    super(code)
+    this.code = code
+  }
+}
+const err = (code) => {
+  throw new VErr(code)
+}
+/** Run `fn`, return the error code it throws; fail generation if it differs from `expected`. */
+function computeError(expected, fn) {
+  let got = 'no error'
+  try {
+    fn()
+  } catch (e) {
+    if (!(e instanceof VErr)) throw e
+    got = e.code
+  }
+  if (got !== expected) throw new Error(`generator: expected ${expected}, computed ${got}`)
+  return got
+}
+
+// ---- bytes ----------------------------------------------------------------------
 const hex = (b) => Buffer.from(b).toString('hex')
 const unhex = (h) => Buffer.from(h, 'hex')
 const sha = (b) => createHash('sha256').update(b).digest()
 const b64 = (b) => Buffer.from(b).toString('base64')
 const b64url = (b) => Buffer.from(b).toString('base64url')
+/** SPEC §1 strict decode: alphabet, length, and canonical (re-encoding must reproduce the input). */
+function strictB64(s, url, code) {
+  if (typeof s !== 'string') err(code)
+  const alpha = url ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  let body = s
+  if (!url) {
+    if (s.length % 4 !== 0) err(code)
+    body = s.replace(/={1,2}$/, '')
+  } else if (s.length % 4 === 1) err(code)
+  for (const ch of body) if (!alpha.includes(ch)) err(code)
+  const out = Buffer.from(body, url ? 'base64url' : 'base64')
+  if ((url ? b64url(out) : b64(out)) !== s) err(code)
+  return out
+}
+/** Strict UTF-8: Buffer replaces bad sequences with U+FFFD, so a lossless round trip proves validity. */
+function strictUtf8(buf) {
+  const s = buf.toString('utf8')
+  if (!Buffer.from(s, 'utf8').equals(buf)) err('malformed')
+  return s
+}
 /** Deterministic "random" bytes for a label: SHA-256("raven vector|label|i") blocks. */
 function fixed(label, n) {
   const out = []
-  for (let i = 0; Buffer.concat(out).length < n; i++) out.push(sha(`raven vector|${label}|${i}`))
+  let have = 0
+  for (let i = 0; have < n; i++) {
+    const blk = sha(`raven vector|${label}|${i}`)
+    out.push(blk)
+    have += blk.length
+  }
   return Buffer.concat(out).subarray(0, n)
 }
 const hkdf = (ikm, salt, info, n) => Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from(info, 'utf8'), n))
-function gcm(key, nonce, pt, aad) {
+function gcmSeal(key, nonce, pt, aad) {
   const c = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 })
   c.setAAD(Buffer.from(aad))
   return Buffer.concat([c.update(pt), c.final(), c.getAuthTag()])
 }
-const sealBox = (key, nonce, pt, aad) => Buffer.concat([nonce, gcm(key, nonce, pt, aad)])
-/** plaintext pattern for large blobs: byte j = j mod 251 */
+function gcmOpen(key, nonce, ctTag, aad) {
+  if (ctTag.length < 16) err('malformed')
+  const d = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 })
+  d.setAAD(Buffer.from(aad))
+  d.setAuthTag(ctTag.subarray(ctTag.length - 16))
+  try {
+    return Buffer.concat([d.update(ctTag.subarray(0, ctTag.length - 16)), d.final()])
+  } catch {
+    return err('decrypt_failed')
+  }
+}
+const box = (key, nonce, pt, aad) => Buffer.concat([nonce, gcmSeal(key, nonce, pt, aad)])
+const unbox = (key, b, aad) => gcmOpen(key, b.subarray(0, 12), b.subarray(12), aad)
 const pattern = (n) => {
   const b = Buffer.alloc(n)
   for (let j = 0; j < n; j++) b[j] = j % 251
   return b
 }
 
-// ---- §2.1 password preparation ----------------------------------------------
-const WS = /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/gu
+// ---- §2.1 password --------------------------------------------------------------
+// Unicode White_Space, typed from the list in SPEC §2.1.
+const WHITE_SPACE = new Set([9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288])
+function trimWs(s) {
+  const cps = Array.from(s, (c) => c.codePointAt(0))
+  while (cps.length && WHITE_SPACE.has(cps[0])) cps.shift()
+  while (cps.length && WHITE_SPACE.has(cps[cps.length - 1])) cps.pop()
+  return String.fromCodePoint(...cps)
+}
 function prep(pw) {
-  const p = pw.normalize('NFKD').replace(WS, '')
-  if (!p) throw new Error('bad_password')
+  const p = trimWs(pw).normalize('NFKD')
+  if (p === '') err('bad_password')
   return Buffer.from(p, 'utf8')
 }
 
-// ---- §3 Secret Key ----------------------------------------------------------
+// ---- §3 Secret Key ----------------------------------------------------------------
 const CK = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 function b32(bytes) {
   let bits = ''
@@ -62,61 +137,305 @@ function b32(bytes) {
   return s
 }
 function checksum(acct, data) {
-  const h = sha(Buffer.from('R1' + acct + data, 'ascii'))
   let bits = ''
-  for (const x of h.subarray(0, 4)) bits += x.toString(2).padStart(8, '0')
-  bits = bits.slice(0, 25)
+  for (const x of sha(Buffer.from('R1' + acct + data, 'ascii')).subarray(0, 4)) bits += x.toString(2).padStart(8, '0')
   let s = ''
   for (let i = 0; i < 25; i += 5) s += CK[parseInt(bits.slice(i, i + 5), 2)]
   return s
 }
-function formatSk(acct, bytes) {
-  const t = b32(bytes) + checksum(acct, b32(bytes))
-  return ['R1', acct, t.slice(0, 6), t.slice(6, 11), t.slice(11, 16), t.slice(16, 21), t.slice(21, 26), t.slice(26, 31)].join('-')
+const group = (acct, tail) => ['R1', acct, tail.slice(0, 6), tail.slice(6, 11), tail.slice(11, 16), tail.slice(16, 21), tail.slice(21, 26), tail.slice(26, 31)].join('-')
+const formatSk = (acct, bytes) => group(acct, b32(bytes) + checksum(acct, b32(bytes)))
+const asciiUpper = (ch) => (ch >= 'a' && ch <= 'z' ? String.fromCharCode(ch.charCodeAt(0) - 32) : ch)
+function parseSk(input) {
+  const chars = Array.from(input).filter((c) => c !== '-' && !WHITE_SPACE.has(c.codePointAt(0)))
+  if (chars.length < 2) err('bad_secret_key')
+  const v0 = asciiUpper(chars[0])
+  if (v0 !== 'R' || !/^[0-9]$/.test(chars[1])) err('bad_secret_key')
+  if (chars[1] !== '1') err('unsupported_version')
+  const rest = chars.slice(2)
+  if (rest.length !== 37) err('bad_secret_key')
+  let canon = ''
+  for (const c of rest) {
+    let u = asciiUpper(c)
+    if (u === 'O') u = '0'
+    if (u === 'I' || u === 'L') u = '1'
+    if (!CK.includes(u)) err('bad_secret_key')
+    canon += u
+  }
+  const acct = canon.slice(0, 6)
+  const data = canon.slice(6, 32)
+  if (CK.indexOf(data[25]) % 4 !== 0) err('bad_secret_key')
+  if (checksum(acct, data) !== canon.slice(32)) err('bad_secret_key')
+  let bits = ''
+  for (const c of data) bits += CK.indexOf(c).toString(2).padStart(5, '0')
+  const bytes = Buffer.alloc(16)
+  for (let i = 0; i < 16; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2)
+  return { acct, bytes }
 }
 
-// ---- §4 2SKD ----------------------------------------------------------------
+// ---- §4 2SKD ----------------------------------------------------------------------
 function derive(pw, acct, skBytes, salt, iterations) {
   const prepared = prep(pw)
-  const pSalt = hkdf(salt, Buffer.from(acct), 'raven 2skd v1 salt', 32)
+  const pSalt = hkdf(salt, Buffer.from(acct, 'ascii'), 'raven 2skd v1 salt', 32)
   const p = pbkdf2Sync(prepared, pSalt, iterations, 32, 'sha256')
-  const s = hkdf(skBytes, Buffer.from(acct), 'raven 2skd v1 secret key', 32)
+  const s = hkdf(skBytes, Buffer.from(acct, 'ascii'), 'raven 2skd v1 secret key', 32)
   const auk = Buffer.alloc(32)
   for (let i = 0; i < 32; i++) auk[i] = p[i] ^ s[i]
   return { prepared, pSalt, p, s, auk }
 }
 
-// ---- §6 envelope ------------------------------------------------------------
-function envelope(vk, kid, type, id, field, ik, ikNonce, nonce, plaintext, version = 1) {
-  const wrapped = sealBox(vk, ikNonce, ik, `raven ik v1|${type}|${id}|${kid}`)
-  const body = sealBox(ik, nonce, Buffer.from(plaintext, 'utf8'), `raven field v1|${type}|${id}|${field}|${kid}`)
-  return 'rv1:' + b64url(Buffer.concat([Buffer.from([version, kid >> 8, kid & 255]), wrapped, body]))
+// ---- §5 keyset ----------------------------------------------------------------------
+const wrapAad = (acct, kid) => `raven keyset v1|2skd|${acct}|${kid}`
+const isInt = (v) => typeof v === 'number' && Number.isInteger(v)
+const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+function validateKeyset(ks) {
+  if (!isPlainObj(ks) || !isInt(ks.format)) err('bad_keyset')
+  if (ks.format !== 1) err('unsupported_version')
+  if (typeof ks.accountId !== 'string' || ks.accountId.length !== 6 || [...ks.accountId].some((c) => !CK.includes(c))) err('bad_keyset')
+  const m = isPlainObj(ks.unlock) ? ks.unlock['2skd'] : undefined
+  if (!isPlainObj(m) || !isPlainObj(m.kdf)) err('bad_keyset')
+  if (typeof m.kdf.alg !== 'string') err('bad_keyset')
+  if (m.kdf.alg !== 'pbkdf2-sha256') err('unsupported_kdf')
+  if (!isInt(m.kdf.iterations) || m.kdf.iterations < MIN_ITER || m.kdf.iterations > MAX_ITER) err('bad_keyset')
+  if (strictB64(m.kdf.salt, false, 'bad_keyset').length !== 16) err('bad_keyset')
+  if (!Array.isArray(ks.vaultKeys) || ks.vaultKeys.length === 0) err('bad_keyset')
+  const kids = []
+  const retired = []
+  for (const e of ks.vaultKeys) {
+    if (!isPlainObj(e) || !isInt(e.kid) || e.kid < 1 || e.kid > 65535 || kids.includes(e.kid)) err('bad_keyset')
+    kids.push(e.kid)
+    if (typeof e.createdAt !== 'string') err('bad_keyset')
+    if ('retired' in e && typeof e.retired !== 'boolean') err('bad_keyset')
+    if (e.retired === true) retired.push(e.kid)
+    if (!isPlainObj(e.wrapped) || strictB64(e.wrapped['2skd'], false, 'bad_keyset').length !== 60) err('bad_keyset')
+  }
+  if (!isInt(ks.activeKid) || !kids.includes(ks.activeKid) || retired.includes(ks.activeKid)) err('bad_keyset')
+  if (!['plaintext', 'migrating', 'encrypted'].includes(ks.state)) err('bad_keyset')
+  if (!isInt(ks.minClient) || ks.minClient < 1) err('bad_keyset')
+  if (!isInt(ks.revision) || ks.revision < 0) err('bad_keyset')
+}
+function checkProgress(ks, progress) {
+  if (!progress) return
+  if (ks.activeKid < progress.highest_active_kid) err('keyset_rollback')
+  if (progress.saw_encrypted && ks.state !== 'encrypted') err('keyset_rollback')
+}
+function unlock(ks, pw, skString, progress) {
+  validateKeyset(ks)
+  checkProgress(ks, progress)
+  const sk = parseSk(skString)
+  if (sk.acct !== ks.accountId) err('wrong_account')
+  const kdf = ks.unlock['2skd'].kdf
+  const { auk } = derive(pw, ks.accountId, sk.bytes, Buffer.from(kdf.salt, 'base64'), kdf.iterations)
+  const keys = {}
+  for (const e of ks.vaultKeys) {
+    let vk
+    try {
+      vk = unbox(auk, Buffer.from(e.wrapped['2skd'], 'base64'), wrapAad(ks.accountId, e.kid))
+    } catch (x) {
+      if (x instanceof VErr && x.code === 'decrypt_failed') err('unlock_failed')
+      throw x
+    }
+    if (vk.length !== 32) err('bad_keyset')
+    keys[e.kid] = vk
+  }
+  return keys
+}
+function assertWritable(ks) {
+  validateKeyset(ks)
+  for (const k of Object.keys(ks.unlock)) if (k !== '2skd') err('unknown_unlock_method')
+  for (const e of ks.vaultKeys) for (const k of Object.keys(e.wrapped)) if (k !== '2skd') err('unknown_unlock_method')
+}
+
+// ---- §6 envelopes --------------------------------------------------------------------
+const FIELDS = { note: ['title', 'content'], file: ['meta'], hnote: ['title'] }
+function canonId(id) {
+  let out = ''
+  for (const ch of id) out += ch >= 'A' && ch <= 'Z' ? String.fromCharCode(ch.charCodeAt(0) + 32) : ch
+  if (out.length < 1 || out.length > 128) err('invalid_argument')
+  for (const ch of out) if (!('abcdefghijklmnopqrstuvwxyz0123456789_-'.includes(ch))) err('invalid_argument')
+  return out
+}
+function checkArgs(type, id, field) {
+  if (!Object.hasOwn(FIELDS, type)) err('invalid_argument')
+  if (field !== undefined && !FIELDS[type].includes(field)) err('invalid_argument')
+  return canonId(id)
+}
+/** Seal raw plaintext bytes (so a vector can carry invalid UTF-8). */
+function sealBytes(vault, type, rawId, field, kid, ik, ikNonce, nonce, ptBytes) {
+  const id = checkArgs(type, rawId, field)
+  if (!vault.keys[kid]) err('unknown_kid')
+  if ((vault.retired ?? []).includes(kid)) err('retired_kid')
+  const wrapped = box(vault.keys[kid], ikNonce, ik, `raven ik v1|${type}|${id}|${kid}`)
+  const body = box(ik, nonce, ptBytes, `raven field v1|${type}|${id}|${field}|${kid}`)
+  return 'rv1:' + b64url(Buffer.concat([Buffer.from([1, kid >> 8, kid & 255]), wrapped, body]))
+}
+const seal = (vault, type, id, field, kid, ik, ikNonce, nonce, text) => sealBytes(vault, type, id, field, kid, ik, ikNonce, nonce, Buffer.from(text, 'utf8'))
+function openEnv(vault, type, rawId, field, env) {
+  const id = checkArgs(type, rawId, field)
+  if (typeof env !== 'string' || env.slice(0, 4) !== 'rv1:') err('malformed')
+  const raw = strictB64(env.slice(4), true, 'malformed')
+  if (raw.length === 0) err('malformed')
+  if (raw[0] !== 1) err('unsupported_version')
+  if (raw.length < 91) err('malformed')
+  const kid = raw.readUInt16BE(1)
+  if (kid === 0) err('malformed')
+  if (!vault.keys[kid]) err('unknown_kid')
+  const ik = unbox(vault.keys[kid], raw.subarray(3, 63), `raven ik v1|${type}|${id}|${kid}`)
+  const pt = gcmOpen(ik, raw.subarray(63, 75), raw.subarray(75), `raven field v1|${type}|${id}|${field}|${kid}`)
+  return { text: strictUtf8(pt), ik, kid }
+}
+function classify(value, strict) {
+  if (value.startsWith('rv1:')) return 'envelope'
+  if (strict) err('plaintext_rejected')
+  return 'plaintext'
 }
 const decodeEnv = (e) => Buffer.from(e.slice(4), 'base64url')
 const encodeEnv = (b) => 'rv1:' + b64url(b)
 
-// ---- §7 RVB1 ----------------------------------------------------------------
+// ---- §7 RVB1 ---------------------------------------------------------------------------
+const SEG = MiB + 16
 function chunkNonce(i, last) {
   const n = Buffer.alloc(12)
-  n.writeUIntBE(i, 5, 6) // counter fits in 48 bits; bytes 0..4 stay zero
+  n.writeUIntBE(i, 5, 6) // counter fits in 48 bits here; bytes 0..4 stay zero
   n[11] = last ? 1 : 0
   return n
 }
+function blobInfo(ref) {
+  if (ref.type !== 'file' && ref.type !== 'hnote') err('invalid_argument')
+  if (!['original', 'drawing', 'preview', 'background', 'image'].includes(ref.kind)) err('invalid_argument')
+  return `raven blob v1|${ref.type}|${canonId(ref.itemId)}|${canonId(ref.blobId)}|${ref.kind}`
+}
 function rvb1(ik, ref, salt, plain, { forceLastFlag } = {}) {
-  const key = hkdf(ik, salt, `raven blob v1|${ref.type}|${ref.itemId}|${ref.blobId}|${ref.kind}`, 32)
+  const key = hkdf(ik, salt, blobInfo(ref), 32)
   const n = Math.max(1, Math.ceil(plain.length / MiB))
-  const parts = [Buffer.from('RVB1'), salt]
+  const parts = [Buffer.from('RVB1', 'ascii'), salt]
   for (let i = 0; i < n; i++) {
-    const last = forceLastFlag !== undefined && i === n - 1 ? forceLastFlag : i === n - 1
-    parts.push(gcm(key, chunkNonce(i, last), plain.subarray(i * MiB, (i + 1) * MiB), Buffer.alloc(0)))
+    const last = i === n - 1 ? (forceLastFlag ?? true) : false
+    parts.push(gcmSeal(key, chunkNonce(i, last), plain.subarray(i * MiB, (i + 1) * MiB), Buffer.alloc(0)))
   }
   return Buffer.concat(parts)
 }
+function unrvb1(ik, ref, data) {
+  const info = blobInfo(ref)
+  if (data.length < 4 || data.subarray(0, 4).toString('latin1') !== 'RVB1') err('malformed')
+  if (data.length < 52) err('malformed')
+  const body = data.length - 36
+  const n = Math.ceil(body / SEG)
+  const lastLen = body - (n - 1) * SEG
+  if (lastLen < 16) err('malformed')
+  if (n > 1 && lastLen === 16) err('malformed')
+  const key = hkdf(ik, data.subarray(4, 36), info, 32)
+  const out = []
+  for (let i = 0; i < n; i++) out.push(gcmOpen(key, chunkNonce(i, i === n - 1), data.subarray(36 + i * SEG, Math.min(data.length, 36 + (i + 1) * SEG)), ''))
+  return Buffer.concat(out)
+}
+function mutate(ct, m) {
+  const d = Buffer.from(ct)
+  if (m.op === 'flip_byte') {
+    d[m.offset] ^= m.mask
+    return d
+  }
+  if (m.op === 'truncate') return d.subarray(0, m.length)
+  if (m.op === 'swap_chunks') {
+    const a = Buffer.from(d.subarray(36 + m.a * SEG, 36 + (m.a + 1) * SEG))
+    d.copy(d, 36 + m.a * SEG, 36 + m.b * SEG, 36 + (m.b + 1) * SEG)
+    a.copy(d, 36 + m.b * SEG)
+    return d
+  }
+  throw new Error(`unknown mutation ${m.op}`)
+}
 
-// ---- §8 setup QR ------------------------------------------------------------
-const pct = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+// ---- §8 setup QR -----------------------------------------------------------------------
+const UNRESERVED = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'
+function pctEnc(s) {
+  let out = ''
+  for (const byte of Buffer.from(s, 'utf8')) {
+    const ch = String.fromCharCode(byte)
+    out += byte < 128 && UNRESERVED.includes(ch) ? ch : '%' + byte.toString(16).toUpperCase().padStart(2, '0')
+  }
+  return out
+}
+function pctDec(s) {
+  const bytes = []
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '%') {
+      const h = s.slice(i + 1, i + 3)
+      if (!/^[0-9a-fA-F]{2}$/.test(h)) err('malformed')
+      bytes.push(parseInt(h, 16))
+      i += 2
+    } else bytes.push(...Buffer.from(s[i], 'utf8'))
+  }
+  return strictUtf8(Buffer.from(bytes))
+}
+function checkServer(url, code) {
+  for (const ch of url) if (ch.charCodeAt(0) < 0x21 || ch.charCodeAt(0) > 0x7e) err(code)
+  let rest
+  let http = false
+  if (url.startsWith('https://')) rest = url.slice(8)
+  else if (url.startsWith('http://')) {
+    rest = url.slice(7)
+    http = true
+  } else err(code)
+  let end = rest.length
+  for (const stop of ['/', '?', '#']) if (rest.indexOf(stop) >= 0) end = Math.min(end, rest.indexOf(stop))
+  const authority = rest.slice(0, end)
+  if (authority.includes('@')) err(code)
+  let host
+  let port = ''
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']')
+    if (close < 2) err(code)
+    host = authority.slice(0, close + 1)
+    for (const ch of host.slice(1, -1)) if (!'0123456789abcdefABCDEF:.'.includes(ch)) err(code)
+    const after = authority.slice(close + 1)
+    if (after !== '') {
+      if (after[0] !== ':') err(code)
+      port = after.slice(1)
+      if (port === '') err(code)
+    }
+  } else {
+    const colon = authority.indexOf(':')
+    host = colon < 0 ? authority : authority.slice(0, colon)
+    if (colon >= 0) {
+      port = authority.slice(colon + 1)
+      if (port === '') err(code)
+    }
+    if (host === '' || host.includes('[') || host.includes(']')) err(code)
+  }
+  if (port !== '' && !/^[0-9]{1,5}$/.test(port)) err(code)
+  host = host.toLowerCase()
+  if (http) {
+    const oct = host.split('.')
+    const v4 = oct.length === 4 && oct[0] === '127' && oct.every((o) => /^[0-9]{1,3}$/.test(o) && Number(o) <= 255)
+    if (!(host === 'localhost' || host === '[::1]' || v4)) err('insecure_server')
+  }
+}
+function formatQr(server, token, sk) {
+  checkServer(server, 'invalid_argument')
+  return `raven-setup:v1?server=${pctEnc(server)}&token=${pctEnc(token)}&sk=${sk}`
+}
+function parseQr(input) {
+  const PREFIX = 'raven-setup:v1?'
+  if (!input.startsWith(PREFIX)) {
+    const m = /^raven-setup:v([0-9]+)\?/.exec(input)
+    if (m) err('unsupported_version')
+    err('malformed')
+  }
+  const fields = {}
+  for (const part of input.slice(PREFIX.length).split('&')) {
+    const eq = part.indexOf('=')
+    if (eq < 0) err('malformed')
+    const k = part.slice(0, eq)
+    if (Object.hasOwn(fields, k)) err('malformed')
+    fields[k] = pctDec(part.slice(eq + 1))
+  }
+  for (const k of ['server', 'token', 'sk']) if (!Object.hasOwn(fields, k)) err('malformed')
+  checkServer(fields.server, 'malformed')
+  const sk = parseSk(fields.sk)
+  return { server: fields.server, token: fields.token, secret_key: formatSk(sk.acct, sk.bytes) }
+}
 
-// =============================================================================
+// =========================================================================================
 const NOTE = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'
 const NOTE2 = '0b7e4c1d-2a3f-4b5c-9d8e-7f6a5b4c3d2e'
 const FILE = 'c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f'
@@ -128,8 +447,14 @@ const SK_BYTES = fixed('secret key', 16)
 const SK = formatSk(ACCT, SK_BYTES)
 const SK_OTHER = formatSk(ACCT, fixed('other secret key', 16))
 const SK_OTHER_ACCT = formatSk(ACCT2, SK_BYTES)
+const SK_NEW = formatSk(ACCT, fixed('new secret key after a lost device', 16))
 const PASSWORD = 'correct horse battery staple'
-const meta = { generator: 'shared/crypto/vectors/generate.mjs (node:crypto)', spec: 'shared/crypto/SPEC.md' }
+const NEW_PASSWORD = 'a new password after a lost device'
+const meta = {
+  generator: 'shared/crypto/vectors/generate.mjs (node:crypto, independent of the TypeScript implementation)',
+  spec: 'shared/crypto/SPEC.md',
+}
+const clone = (o) => JSON.parse(JSON.stringify(o))
 
 function primitives() {
   return {
@@ -142,20 +467,28 @@ function primitives() {
         salt_hex: '000102030405060708090a0b0c',
         info_hex: 'f0f1f2f3f4f5f6f7f8f9',
         length: 42,
-        okm_hex: hex(hkdfSync('sha256', unhex('0b'.repeat(22)), unhex('000102030405060708090a0b0c'), unhex('f0f1f2f3f4f5f6f7f8f9'), 42)),
+        okm_hex: '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865',
       },
     ],
     pbkdf2_sha256: [
-      { name: 'RFC 7914 §11', password_utf8: 'passwd', salt_utf8: 'salt', iterations: 1, length: 64, dk_hex: hex(pbkdf2Sync('passwd', 'salt', 1, 64, 'sha256')) },
+      {
+        name: 'RFC 7914 §11',
+        password_utf8: 'passwd',
+        salt_utf8: 'salt',
+        iterations: 1,
+        length: 64,
+        dk_hex: '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783',
+      },
     ],
   }
 }
 
 function password() {
   const ok = (name, input) => ({ name, input, prepared_hex: hex(prep(input)) })
+  const bad = (name, input, expected) => ({ name, input, error: computeError(expected, () => prep(input)) })
   return {
     ...meta,
-    description: 'SPEC.md §2.1: NFKD, trim Unicode White_Space at both ends, UTF-8.',
+    description: 'SPEC.md §2.1: trim Unicode White_Space at both ends, then NFKD, then UTF-8.',
     vectors: [
       ok('ascii unchanged', PASSWORD),
       ok('surrounding spaces, tab and newline trimmed', ' \t correct horse \n'),
@@ -165,46 +498,47 @@ function password() {
       ok('full-width letters fold', '\uff50\uff41\uff53\uff53'),
       ok('ligature fi folds', '\ufb01sh'),
       ok('no-break and ideographic spaces trimmed', '\u00a0x\u3000'),
+      ok('U+0085 NEXT LINE is White_Space: trimmed', '\u0085pw\u0085'),
+      ok('U+FEFF is not White_Space: kept (unlike JavaScript trim)', '\ufeffpw\ufeff'),
+      ok('U+00A8 trims nothing, then NFKD makes a leading space that stays (trim before NFKD)', '\u00a8pw'),
       ok('emoji kept', 'raven \u{1f426}\u200d\u2b1b'),
-      { name: 'empty', input: '', error: 'bad_password' },
-      { name: 'only whitespace', input: ' \u2003\n', error: 'bad_password' },
+      bad('empty', '', 'bad_password'),
+      bad('only whitespace', ' \u2003\n', 'bad_password'),
     ],
   }
 }
 
 function secretKey() {
-  const f = (name, acct, label) => {
-    const bytes = label === 'zero' ? Buffer.alloc(16) : label === 'ones' ? Buffer.alloc(16, 0xff) : fixed(label, 16)
-    return { name, account_id: acct, bytes_hex: hex(bytes), formatted: formatSk(acct, bytes) }
+  const f = (name, acct, bytes) => ({ name, account_id: acct, bytes_hex: hex(bytes), formatted: formatSk(acct, bytes) })
+  const ok = (name, input) => {
+    const r = parseSk(input)
+    return { name, input, account_id: r.acct, bytes_hex: hex(r.bytes) }
   }
-  const sk = SK
-  const compact = sk.replace(/-/g, '')
-  // flip one data char (keeps the alphabet, breaks the checksum)
-  const badCheck = sk.slice(0, 10) + (sk[10] === '0' ? '1' : '0') + sk.slice(11)
-  // last data char with non-zero padding bits (checksum recomputed, so only the padding rule rejects it)
+  const bad = (name, input, expected) => ({ name, input, error: computeError(expected, () => parseSk(input)) })
+  const compact = SK.replace(/-/g, '')
   const data = b32(SK_BYTES)
   const badPadData = data.slice(0, 25) + CK[(CK.indexOf(data[25]) & ~3) | 1]
-  const padTail = badPadData + checksum(ACCT, badPadData)
-  const badPadding = ['R1', ACCT, padTail.slice(0, 6), padTail.slice(6, 11), padTail.slice(11, 16), padTail.slice(16, 21), padTail.slice(21, 26), padTail.slice(26, 31)].join('-')
-  const lower = sk.toLowerCase()
-  const confusable = 'R1' + sk.slice(2).replace(/0/g, 'O').replace(/1/g, 'l')
   return {
     ...meta,
     description: 'SPEC.md §3: Crockford base32 Secret Key, R1-<account>-<26 data chars>-<5 checksum chars> in groups 6-5-5-5-5-5.',
-    format: [f('main vector key', ACCT, 'secret key'), f('all zero bits', ACCT2, 'zero'), f('all one bits', ACCT2, 'ones')],
+    format: [f('main vector key', ACCT, SK_BYTES), f('all zero bits', ACCT2, Buffer.alloc(16)), f('all one bits', ACCT2, Buffer.alloc(16, 0xff))],
     parse: [
-      { name: 'canonical', input: sk, account_id: ACCT, bytes_hex: hex(SK_BYTES) },
-      { name: 'lower case', input: lower, account_id: ACCT, bytes_hex: hex(SK_BYTES) },
-      { name: 'no hyphens', input: compact, account_id: ACCT, bytes_hex: hex(SK_BYTES) },
-      { name: 'spaces instead of hyphens', input: sk.replace(/-/g, ' '), account_id: ACCT, bytes_hex: hex(SK_BYTES) },
-      { name: 'O for 0, l for 1', input: confusable, account_id: ACCT, bytes_hex: hex(SK_BYTES) },
-      { name: 'bad checksum', input: badCheck, error: 'bad_secret_key' },
-      { name: 'one character short', input: compact.slice(0, -1), error: 'bad_secret_key' },
-      { name: 'one character long', input: compact + '0', error: 'bad_secret_key' },
-      { name: 'U is not in the alphabet', input: sk.slice(0, -1) + 'U', error: 'bad_secret_key' },
-      { name: 'non-zero padding bits', input: badPadding, error: 'bad_secret_key' },
-      { name: 'unknown version R2', input: 'R2' + sk.slice(2), error: 'unsupported_version' },
-      { name: 'no version', input: sk.slice(3), error: 'bad_secret_key' },
+      ok('canonical', SK),
+      ok('lower case', SK.toLowerCase()),
+      ok('no hyphens', compact),
+      ok('spaces instead of hyphens', SK.replace(/-/g, ' ')),
+      ok('no-break spaces and a tab as separators', SK.replace(/-/g, '\u00a0').replace('\u00a0', '\t')),
+      ok('O for 0, l for 1', 'R1' + SK.slice(2).replace(/0/g, 'O').replace(/1/g, 'l')),
+      bad('bad checksum', SK.slice(0, 10) + (SK[10] === '0' ? '1' : '0') + SK.slice(11), 'bad_secret_key'),
+      bad('one character short', compact.slice(0, -1), 'bad_secret_key'),
+      bad('one character long', compact + '0', 'bad_secret_key'),
+      bad('U is not in the alphabet', SK.slice(0, -1) + 'U', 'bad_secret_key'),
+      bad('non-zero padding bits', group(ACCT, badPadData + checksum(ACCT, badPadData)), 'bad_secret_key'),
+      bad('unknown version R2', 'R2' + SK.slice(2), 'unsupported_version'),
+      bad('no version', SK.slice(3), 'bad_secret_key'),
+      bad('empty', '', 'bad_secret_key'),
+      bad('dotless ı is not i (ASCII-only case folding)', SK.replace(/1/g, '\u0131').replace(/^R\u0131/, 'R1'), 'bad_secret_key'),
+      bad('U+FEFF is not a separator', SK.replace('-', '-\ufeff'), 'bad_secret_key'),
     ],
   }
 }
@@ -226,48 +560,72 @@ function keyset() {
       auk_hex: hex(d.auk),
     }
   }
-  const make = ({ pw = PASSWORD, acct = ACCT, skBytes = SK_BYTES, keys, active, state = 'migrating', extra = false }) => {
-    const { auk } = derive(pw, acct, skBytes, salt, ITER)
-    const ks = {
+  const build = ({ pw = PASSWORD, skBytes = SK_BYTES, kdfSalt = salt, keys, active, state = 'migrating' }) => {
+    const { auk } = derive(pw, ACCT, skBytes, kdfSalt, ITER)
+    return {
       format: 1,
-      accountId: acct,
-      unlock: { '2skd': { kdf: { alg: 'pbkdf2-sha256', iterations: ITER, salt: b64(salt) } } },
-      vaultKeys: keys.map(({ kid, vk, nonce, createdAt }) => ({
+      accountId: ACCT,
+      unlock: { '2skd': { kdf: { alg: 'pbkdf2-sha256', iterations: ITER, salt: b64(kdfSalt) } } },
+      vaultKeys: keys.map(({ kid, vk, nonce, createdAt, retired }) => ({
         kid,
         createdAt,
-        wrapped: { '2skd': b64(sealBox(auk, nonce, vk, `raven keyset v1|2skd|${acct}|${kid}`)) },
+        ...(retired ? { retired: true } : {}),
+        wrapped: { '2skd': b64(box(auk, nonce, vk, wrapAad(ACCT, kid))) },
       })),
       activeKid: active,
       state,
       minClient: 1,
       revision: 0,
     }
-    if (extra) {
-      // forward compatibility (D10 room): an unlock method this version doesn't know must be ignored
-      ks.unlock.recovery = { kdf: { alg: 'future-kdf', salt: b64(fixed('recovery salt', 16)) } }
-      for (const e of ks.vaultKeys) e.wrapped.recovery = b64(fixed(`recovery wrap ${e.kid}`, 60))
-      ks.futureField = { note: 'unknown top-level fields are ignored' }
-    }
-    return ks
   }
   const k1 = { kid: 1, vk: fixed('vault key 1', 32), nonce: fixed('keyset nonce 1', 12), createdAt: '2026-11-15T00:00:00.000Z' }
   const k2 = { kid: 2, vk: fixed('vault key 2', 32), nonce: fixed('keyset nonce 2', 12), createdAt: '2026-12-01T00:00:00.000Z' }
-  const base = make({ keys: [k1], active: 1 })
-  const rotated = make({ keys: [k1, k2], active: 2, state: 'encrypted' })
-  const clone = (o) => JSON.parse(JSON.stringify(o))
-  const patched = (fn) => {
-    const c = clone(base)
+  const base = build({ keys: [k1], active: 1 })
+  const rotated = build({ keys: [k1, k2], active: 2, state: 'encrypted' })
+  const forward = clone(base)
+  forward.unlock.recovery = { kdf: { alg: 'future-kdf', salt: b64(fixed('recovery salt', 16)) } }
+  forward.vaultKeys[0].wrapped.recovery = b64(fixed('recovery wrap 1', 60))
+  forward.futureField = { note: 'unknown top-level fields are ignored' }
+  // §5.7 lost a device: new Secret Key + password, fresh salt, kid 1 re-wrapped and retired, kid 2 new and active
+  const rekeySalt = fixed('kdf salt after a lost device', 16)
+  const rk1 = { ...k1, nonce: fixed('rekey rewrap nonce 1', 12), retired: true }
+  const rk2 = { kid: 2, vk: fixed('vault key after a lost device', 32), nonce: fixed('rekey new key nonce', 12), createdAt: '2026-12-24T00:00:00.000Z' }
+  const newSkBytes = parseSk(SK_NEW).bytes
+  const rekeyed = build({ pw: NEW_PASSWORD, skBytes: newSkBytes, kdfSalt: rekeySalt, keys: [rk1, rk2], active: 2, state: 'encrypted' })
+  const dropped = clone(rekeyed)
+  dropped.vaultKeys = dropped.vaultKeys.filter((e) => e.retired !== true)
+  const encryptedBase = { ...clone(base), state: 'encrypted' }
+
+  const positive = (name, ks, pw, sk, extra = {}) => {
+    const keys = unlock(ks, pw, sk, extra.progress)
+    return { name, password: pw, secret_key: sk, ...extra, keyset: ks, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])), active_kid: ks.activeKid, retired_kids: ks.vaultKeys.filter((e) => e.retired).map((e) => e.kid) }
+  }
+  const patched = (fn, from = base) => {
+    const c = clone(from)
     fn(c)
     return c
   }
-  const tamperedWrap = patched((c) => {
+  const neg = (name, ks, expected, { pw = PASSWORD, sk = SK, progress } = {}) => ({
+    name,
+    keyset: ks,
+    password: pw,
+    secret_key: sk,
+    ...(progress ? { progress } : {}),
+    error: computeError(expected, () => unlock(ks, pw, sk, progress)),
+  })
+  const flipWrap = (c) => {
     const w = Buffer.from(c.vaultKeys[0].wrapped['2skd'], 'base64')
     w[w.length - 1] ^= 1
     c.vaultKeys[0].wrapped['2skd'] = b64(w)
-  })
+  }
+  const saltB64 = base.unlock['2skd'].kdf.salt
+  const nonCanonSalt = saltB64.slice(0, 21) + 'B' + saltB64.slice(22) // '==' tail: the 22nd char's low 4 bits must be zero
+  const refuse = (name, op, ks, expected) => ({ name, op, keyset: ks, password: PASSWORD, secret_key: SK, error: computeError(expected, () => assertWritable(ks)) })
+
   return {
     ...meta,
-    description: 'SPEC.md §4 (2SKD) and §5 (keyset). `create` lists the fixed randomness createKeyset/rotateVaultKey must be given to reproduce `keyset` exactly.',
+    description:
+      'SPEC.md §4 (2SKD) and §5 (keyset). `create`, `rotate` and `rekey` list the fixed randomness the writer must be given to reproduce `keyset` exactly. `progress` is the device state of §5.8.',
     derivation: [
       derivation('main', PASSWORD, ACCT, SK_BYTES),
       derivation('password needs preparation', ' p\u00e4ssw\u00f6rd\u3000', ACCT, SK_BYTES),
@@ -275,56 +633,71 @@ function keyset() {
     ],
     keysets: [
       {
-        name: 'one vault key (setup)',
-        password: PASSWORD,
-        secret_key: SK,
+        ...positive('one vault key (setup)', base, PASSWORD, SK),
         create: { salt_hex: hex(salt), vault_key_hex: hex(k1.vk), nonce_hex: hex(k1.nonce), created_at: k1.createdAt, state: 'migrating' },
-        keyset: base,
-        vault_keys: { 1: hex(k1.vk) },
-        active_kid: 1,
       },
       {
-        name: 'rotated: kid 2 active, kid 1 kept',
-        password: PASSWORD,
-        secret_key: SK,
+        ...positive('routine rotation: kid 2 active, kid 1 kept (does NOT revoke)', rotated, PASSWORD, SK),
         rotate_from: 'one vault key (setup)',
         rotate: { vault_key_hex: hex(k2.vk), nonce_hex: hex(k2.nonce), created_at: k2.createdAt, state: 'encrypted' },
-        keyset: rotated,
-        vault_keys: { 1: hex(k1.vk), 2: hex(k2.vk) },
-        active_kid: 2,
       },
+      positive('unknown unlock method and fields are ignored on read (room for a recovery code, D10)', forward, PASSWORD, SK),
       {
-        name: 'unknown unlock method and fields are ignored (room for a recovery code, D10)',
-        password: PASSWORD,
-        secret_key: SK,
-        keyset: make({ keys: [k1], active: 1, extra: true }),
-        vault_keys: { 1: hex(k1.vk) },
-        active_kid: 1,
+        ...positive('lost a device: new secrets, kid 1 retired, kid 2 active', rekeyed, NEW_PASSWORD, SK_NEW),
+        rekey_from: 'one vault key (setup)',
+        rekey: {
+          old_password: PASSWORD,
+          old_secret_key: SK,
+          salt_hex: hex(rekeySalt),
+          rewrap_nonces_hex: [hex(rk1.nonce)],
+          vault_key_hex: hex(rk2.vk),
+          nonce_hex: hex(rk2.nonce),
+          created_at: rk2.createdAt,
+          state: 'encrypted',
+        },
       },
+      { ...positive('lost a device, done: retired kids dropped', dropped, NEW_PASSWORD, SK_NEW), drop_retired_from: 'lost a device: new secrets, kid 1 retired, kid 2 active' },
+      positive('progress at the same kid and state is accepted', rotated, PASSWORD, SK, { progress: { highest_active_kid: 2, saw_encrypted: true } }),
     ],
     negative: [
-      { name: 'wrong password', keyset: base, password: 'correct horse battery stapler', secret_key: SK, error: 'unlock_failed' },
-      { name: 'wrong Secret Key (same account)', keyset: base, password: PASSWORD, secret_key: SK_OTHER, error: 'unlock_failed' },
-      { name: 'Secret Key of another account', keyset: base, password: PASSWORD, secret_key: SK_OTHER_ACCT, error: 'wrong_account' },
-      { name: 'empty password', keyset: base, password: '  ', secret_key: SK, error: 'bad_password' },
-      { name: 'tampered wrapped vault key', keyset: tamperedWrap, password: PASSWORD, secret_key: SK, error: 'unlock_failed' },
-      {
-        name: 'wrap moved to another kid',
-        keyset: patched((c) => {
-          c.vaultKeys[0].kid = 2
-          c.activeKid = 2
-        }),
-        password: PASSWORD,
-        secret_key: SK,
-        error: 'unlock_failed',
-      },
-      { name: 'unknown keyset format 2', keyset: patched((c) => (c.format = 2)), password: PASSWORD, secret_key: SK, error: 'unsupported_version' },
-      { name: 'unknown kdf argon2id', keyset: patched((c) => (c.unlock['2skd'].kdf.alg = 'argon2id')), password: PASSWORD, secret_key: SK, error: 'unsupported_kdf' },
-      { name: 'iterations below 650000', keyset: patched((c) => (c.unlock['2skd'].kdf.iterations = 1000)), password: PASSWORD, secret_key: SK, error: 'bad_keyset' },
-      { name: 'salt not 16 bytes', keyset: patched((c) => (c.unlock['2skd'].kdf.salt = b64(Buffer.alloc(8)))), password: PASSWORD, secret_key: SK, error: 'bad_keyset' },
-      { name: 'activeKid not present', keyset: patched((c) => (c.activeKid = 9)), password: PASSWORD, secret_key: SK, error: 'bad_keyset' },
-      { name: 'no 2skd unlock method', keyset: patched((c) => delete c.unlock['2skd']), password: PASSWORD, secret_key: SK, error: 'bad_keyset' },
-      { name: 'kid 0', keyset: patched((c) => ((c.vaultKeys[0].kid = 0), (c.activeKid = 0))), password: PASSWORD, secret_key: SK, error: 'bad_keyset' },
+      neg('wrong password', base, 'unlock_failed', { pw: 'correct horse battery stapler' }),
+      neg('wrong Secret Key (same account)', base, 'unlock_failed', { sk: SK_OTHER }),
+      neg('Secret Key of another account', base, 'wrong_account', { sk: SK_OTHER_ACCT }),
+      neg('empty password', base, 'bad_password', { pw: '  ' }),
+      neg('old secrets after a lost-device re-key', rekeyed, 'unlock_failed'),
+      neg('tampered wrapped vault key', patched(flipWrap), 'unlock_failed'),
+      neg('wrap moved to another kid', patched((c) => ((c.vaultKeys[0].kid = 2), (c.activeKid = 2))), 'unlock_failed'),
+      neg('unknown keyset format 2', patched((c) => (c.format = 2)), 'unsupported_version'),
+      neg('format as a string', patched((c) => (c.format = '1')), 'bad_keyset'),
+      neg('lower-case account id', patched((c) => (c.accountId = c.accountId.toLowerCase())), 'bad_keyset'),
+      neg('unknown kdf argon2id', patched((c) => (c.unlock['2skd'].kdf.alg = 'argon2id')), 'unsupported_kdf'),
+      neg('iterations below 650000', patched((c) => (c.unlock['2skd'].kdf.iterations = 649999)), 'bad_keyset'),
+      neg('iterations above 10000000', patched((c) => (c.unlock['2skd'].kdf.iterations = 10000001)), 'bad_keyset'),
+      neg('iterations not an integer', patched((c) => (c.unlock['2skd'].kdf.iterations = 650000.5)), 'bad_keyset'),
+      neg('salt not 16 bytes', patched((c) => (c.unlock['2skd'].kdf.salt = b64(Buffer.alloc(8)))), 'bad_keyset'),
+      neg('salt non-canonical base64', patched((c) => (c.unlock['2skd'].kdf.salt = nonCanonSalt)), 'bad_keyset'),
+      neg('no 2skd unlock method', patched((c) => delete c.unlock['2skd']), 'bad_keyset'),
+      neg('no vault keys', patched((c) => (c.vaultKeys = [])), 'bad_keyset'),
+      neg('kid 0', patched((c) => ((c.vaultKeys[0].kid = 0), (c.activeKid = 0))), 'bad_keyset'),
+      neg('kid 65536', patched((c) => ((c.vaultKeys[0].kid = 65536), (c.activeKid = 65536))), 'bad_keyset'),
+      neg('duplicate kid', patched((c) => c.vaultKeys.push(clone(c.vaultKeys[0]))), 'bad_keyset'),
+      neg('wrapped key 59 bytes', patched((c) => (c.vaultKeys[0].wrapped['2skd'] = b64(Buffer.from(c.vaultKeys[0].wrapped['2skd'], 'base64').subarray(0, 59)))), 'bad_keyset'),
+      neg('createdAt missing', patched((c) => delete c.vaultKeys[0].createdAt), 'bad_keyset'),
+      neg('retired not a boolean', patched((c) => (c.vaultKeys[0].retired = 'yes')), 'bad_keyset'),
+      neg('activeKid retired', patched((c) => (c.vaultKeys[1].retired = true), rotated), 'bad_keyset'),
+      neg('activeKid not present', patched((c) => (c.activeKid = 9)), 'bad_keyset'),
+      neg('unknown state', patched((c) => (c.state = 'done')), 'bad_keyset'),
+      neg('minClient 0', patched((c) => (c.minClient = 0)), 'bad_keyset'),
+      neg('revision -1', patched((c) => (c.revision = -1)), 'bad_keyset'),
+      neg('rollback: activeKid lower than seen (rotation undone)', base, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: false } }),
+      neg('rollback: lost-device re-key undone', encryptedBase, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: true } }),
+      neg('rollback: state back to migrating after encrypted', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: true } }),
+    ],
+    write_refusals: [
+      refuse('rotate refuses an unknown unlock method', 'rotate', forward, 'unknown_unlock_method'),
+      refuse('change secrets refuses an unknown unlock method', 'change_secrets', forward, 'unknown_unlock_method'),
+      refuse('lost-device re-key refuses an unknown unlock method', 'rekey', forward, 'unknown_unlock_method'),
+      refuse('dropping retired keys refuses an unknown wrap', 'drop_retired', patched((c) => (c.vaultKeys[0].wrapped.recovery = b64(fixed('x', 60)))), 'unknown_unlock_method'),
     ],
   }
 }
@@ -332,155 +705,262 @@ function keyset() {
 function envelopes() {
   const vk1 = fixed('vault key 1', 32)
   const vk2 = fixed('vault key 2', 32)
-  const vks = { 1: vk1, 2: vk2 }
-  const seal = (name, type, id, field, kid, label, plaintext) => {
+  const vault = { keys: { 1: vk1, 2: vk2 } }
+  const sealV = (name, type, id, field, kid, label, plaintext) => {
     const ik = fixed(`ik ${label}`, 32)
     const ikNonce = fixed(`ik nonce ${name}`, 12)
     const nonce = fixed(`nonce ${name}`, 12)
-    return {
-      name,
-      type,
-      id,
-      field,
-      kid,
-      ik_hex: hex(ik),
-      ik_nonce_hex: hex(ikNonce),
-      nonce_hex: hex(nonce),
-      plaintext,
-      envelope: envelope(vks[kid], kid, type, id, field, ik, ikNonce, nonce, plaintext),
-    }
+    const envelope = seal(vault, type, id, field, kid, ik, ikNonce, nonce, plaintext)
+    if (openEnv(vault, type, id, field, envelope).text !== plaintext) throw new Error('generator: own round trip failed')
+    return { name, type, id, field, kid, ik_hex: hex(ik), ik_nonce_hex: hex(ikNonce), nonce_hex: hex(nonce), plaintext, envelope }
   }
-  const meta0 = JSON.stringify({ name: 'Grüße – plan.pdf', mime: 'application/pdf', ext: 'pdf' })
+  const fileMeta = JSON.stringify({ name: 'Grüße – plan.pdf', mime: 'application/pdf', ext: 'pdf' })
   const seals = [
-    seal('note title', 'note', NOTE, 'title', 1, 'note', 'meeting notes'),
-    seal('note content', 'note', NOTE, 'content', 1, 'note', '---\ntags: [raven]\n---\n# heading\n\nsee [[other note]] and ![[file.pdf]] \u{1f426}\u200d\u2b1b\n'),
-    seal('empty content', 'note', NOTE2, 'content', 1, 'note2', ''),
-    seal('note title under kid 2', 'note', NOTE2, 'title', 2, 'note2', 'rotated'),
-    seal('file meta', 'file', FILE, 'meta', 1, 'file', meta0),
-    seal('hnote title', 'hnote', HNOTE, 'title', 2, 'hnote', 'sketches'),
+    sealV('note title', 'note', NOTE, 'title', 1, 'note', 'meeting notes'),
+    sealV('note content', 'note', NOTE, 'content', 1, 'note', '---\ntags: [raven]\n---\n# heading\n\nsee [[other note]] and ![[file.pdf]] \u{1f426}\u200d\u2b1b\n'),
+    sealV('empty content', 'note', NOTE2, 'content', 1, 'note2', ''),
+    sealV('note title under kid 2', 'note', NOTE2, 'title', 2, 'note2', 'rotated'),
+    sealV('file meta', 'file', FILE, 'meta', 1, 'file', fileMeta),
+    sealV('hnote title', 'hnote', HNOTE, 'title', 2, 'hnote', 'sketches'),
+    sealV('upper-case id (Swift UUID) seals as its lower-case form', 'hnote', HNOTE.toUpperCase(), 'title', 2, 'hnote', 'upper'),
   ]
-  const title = seals[0]
-  const content = seals[1]
+  const [title, content] = seals
   const raw = decodeEnv(title.envelope)
   const mut = (fn) => {
     const b = Buffer.from(raw)
     fn(b)
     return encodeEnv(b)
   }
-  const err = (name, envelope, error, over = {}) => ({ name, type: 'note', id: NOTE, field: 'title', envelope, error, ...over })
+  const badUtf8 = sealBytes(vault, 'note', NOTE, 'title', 1, fixed('ik note', 32), fixed('ik nonce bad utf8', 12), fixed('nonce bad utf8', 12), Buffer.from([0x6f, 0x6b, 0xff, 0xfe]))
+  const lastChar = (env) => {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    return env.slice(0, -1) + A[A.indexOf(env[env.length - 1]) + 1]
+  }
+  const openErr = (name, envelope, expected, over = {}) => {
+    const v = { name, type: 'note', id: NOTE, field: 'title', envelope, ...over }
+    return { ...v, error: computeError(expected, () => openEnv(vault, v.type, v.id, v.field, v.envelope)) }
+  }
+  // §5.7: a vault after a lost-device re-key: kid 1 retired, kid 3 active
+  const vk3 = fixed('vault key 3 after a lost device', 32)
+  const rvault = { keys: { 1: vk1, 3: vk3 }, retired: [1] }
+  const newIk = fixed('ik note after a lost device', 32)
+  const rekeyOut = {}
+  const rekeyNonces = {}
+  for (const v of [title, content]) {
+    const opened = openEnv(rvault, 'note', NOTE, v.field, v.envelope)
+    const n = { ik_nonce_hex: hex(fixed(`rekey ik nonce ${v.field}`, 12)), nonce_hex: hex(fixed(`rekey nonce ${v.field}`, 12)) }
+    rekeyNonces[v.field] = n
+    rekeyOut[v.field] = seal(rvault, 'note', NOTE, v.field, 3, newIk, unhex(n.ik_nonce_hex), unhex(n.nonce_hex), opened.text)
+  }
+  const sealErr = (name, v, expected) => ({
+    name,
+    ...v,
+    error: computeError(expected, () => seal(rvault, v.type, v.id, v.field, v.kid, fixed('ik x', 32), fixed('n1', 12), fixed('n2', 12), v.plaintext)),
+  })
+  const classifyV = (value, strict, expected) => {
+    if (expected === 'plaintext_rejected') return { value, strict, error: computeError(expected, () => classify(value, strict)) }
+    const result = classify(value, strict)
+    if (result !== expected) throw new Error('generator: classify')
+    return { value, strict, result }
+  }
   return {
     ...meta,
-    description: 'SPEC.md §6. `vault_keys` are raw vault keys by kid (active kid 2). seal: sealField with the fixed item key and nonces must produce `envelope`; openField must return `plaintext`.',
+    description:
+      'SPEC.md §6. `vault` holds raw vault keys by kid (active kid 2). seal: sealField with the fixed item key and nonces must produce `envelope` (ids canonicalised, §6.5); openField must return `plaintext`. `rekey` is the §5.7 item step under `rekey_vault`.',
     vault: { account_id: ACCT, active_kid: 2, vault_keys: { 1: hex(vk1), 2: hex(vk2) } },
     seal: seals,
     open_errors: [
-      err('flipped tag (last byte)', mut((b) => (b[b.length - 1] ^= 1)), 'decrypt_failed'),
-      err('flipped ciphertext byte', mut((b) => (b[80] ^= 0x40)), 'decrypt_failed'),
-      err('flipped wrapped item key', mut((b) => (b[20] ^= 1)), 'decrypt_failed'),
-      err('wrong item id', title.envelope, 'decrypt_failed', { id: NOTE2 }),
-      err('wrong type (note title opened as hnote title)', title.envelope, 'decrypt_failed', { type: 'hnote' }),
-      err('swapped fields (title opened as content)', title.envelope, 'decrypt_failed', { field: 'content' }),
-      err('swapped fields (content opened as title)', content.envelope, 'decrypt_failed'),
-      err('kid changed to another known kid', mut((b) => (b[2] = 2)), 'decrypt_failed'),
-      err('kid not in the vault', mut((b) => (b[2] = 7)), 'unknown_kid'),
-      err('kid 0', mut((b) => (b[2] = 0)), 'malformed'),
-      err('unknown version byte 2', mut((b) => (b[0] = 2)), 'unsupported_version'),
-      err('truncated to 90 bytes', encodeEnv(raw.subarray(0, 90)), 'malformed'),
-      err('not base64url', title.envelope.slice(0, 50) + '+' + title.envelope.slice(51), 'malformed'),
-      err('wrong prefix', 'rv2:' + title.envelope.slice(4), 'malformed'),
-      err('non-canonical base64url tail', title.envelope.slice(0, -1) + nonCanonical(title.envelope), 'malformed'),
+      openErr('flipped tag (last byte)', mut((b) => (b[b.length - 1] ^= 1)), 'decrypt_failed'),
+      openErr('flipped ciphertext byte', mut((b) => (b[80] ^= 0x40)), 'decrypt_failed'),
+      openErr('flipped wrapped item key', mut((b) => (b[20] ^= 1)), 'decrypt_failed'),
+      openErr('wrong item id', title.envelope, 'decrypt_failed', { id: NOTE2 }),
+      openErr('wrong type (note title opened as hnote title)', title.envelope, 'decrypt_failed', { type: 'hnote' }),
+      openErr('swapped fields (title opened as content)', title.envelope, 'decrypt_failed', { field: 'content' }),
+      openErr('swapped fields (content opened as title)', content.envelope, 'decrypt_failed'),
+      openErr('kid changed to another known kid', mut((b) => (b[2] = 2)), 'decrypt_failed'),
+      openErr('kid not in the vault', mut((b) => (b[2] = 7)), 'unknown_kid'),
+      openErr('kid 0', mut((b) => (b[2] = 0)), 'malformed'),
+      openErr('unknown version byte 2', mut((b) => (b[0] = 2)), 'unsupported_version'),
+      openErr('empty rv1:', 'rv1:', 'malformed'),
+      openErr('short rv1: that only looks like an envelope', 'rv1:AQAB', 'malformed'),
+      openErr('truncated to 90 bytes', encodeEnv(raw.subarray(0, 90)), 'malformed'),
+      openErr('not base64url', title.envelope.slice(0, 50) + '+' + title.envelope.slice(51), 'malformed'),
+      openErr('base64url with padding', title.envelope + '=', 'malformed'),
+      openErr('wrong prefix', 'rv2:' + title.envelope.slice(4), 'malformed'),
+      openErr('non-canonical base64url tail', lastChar(title.envelope), 'malformed'),
+      openErr('plaintext is not valid UTF-8', badUtf8, 'malformed'),
+      openErr('invalid_argument: note has no meta field', title.envelope, 'invalid_argument', { field: 'meta' }),
+      openErr('invalid_argument: file has no title field', title.envelope, 'invalid_argument', { type: 'file' }),
+      openErr('invalid_argument: unknown type', title.envelope, 'invalid_argument', { type: 'folder' }),
+      openErr('invalid_argument: id with the | separator', title.envelope, 'invalid_argument', { id: 'a|b' }),
+      openErr('invalid_argument: empty id', title.envelope, 'invalid_argument', { id: '' }),
+      openErr('invalid_argument: id of 129 characters', title.envelope, 'invalid_argument', { id: 'a'.repeat(129) }),
+      openErr('invalid_argument: non-ASCII id', title.envelope, 'invalid_argument', { id: 'é' }),
     ],
     detect: [
       { input: title.envelope, is_envelope: true },
       { input: seals[2].envelope, is_envelope: true },
       { input: 'meeting notes', is_envelope: false },
-      { input: 'rv1:', is_envelope: false },
-      { input: 'rv1:' + 'A'.repeat(121), is_envelope: false },
-      { input: 'rv1:' + 'A'.repeat(122), is_envelope: true },
+      { input: '', is_envelope: false },
+      { input: 'rv1:', is_envelope: true },
+      { input: 'rv1:not an envelope at all', is_envelope: true },
       { input: ' ' + title.envelope, is_envelope: false },
-      { input: title.envelope + '\n', is_envelope: false },
       { input: 'RV1:' + title.envelope.slice(4), is_envelope: false },
+      { input: 'rv2:' + title.envelope.slice(4), is_envelope: false },
+    ].map((d) => {
+      if ((classify(d.input, false) === 'envelope') !== d.is_envelope) throw new Error('generator: detect')
+      return d
+    }),
+    classify: [
+      classifyV(title.envelope, false, 'envelope'),
+      classifyV(title.envelope, true, 'envelope'),
+      classifyV('rv1:garbage', true, 'envelope'),
+      classifyV('legacy plaintext title', false, 'plaintext'),
+      classifyV('', false, 'plaintext'),
+      classifyV('legacy plaintext title', true, 'plaintext_rejected'),
+      classifyV('', true, 'plaintext_rejected'),
+    ],
+    rekey_vault: { account_id: ACCT, active_kid: 3, vault_keys: { 1: hex(vk1), 3: hex(vk3) }, retired_kids: [1] },
+    rekey: {
+      name: 'lost a device: note title + content move from kid 1 / old item key to kid 3 / new item key',
+      type: 'note',
+      id: NOTE,
+      input: { title: title.envelope, content: content.envelope },
+      old_ik_hex: title.ik_hex,
+      new_ik_hex: hex(newIk),
+      nonces: rekeyNonces,
+      output: rekeyOut,
+    },
+    seal_errors: [
+      sealErr('sealing under a retired kid', { type: 'note', id: NOTE, field: 'title', kid: 1, plaintext: 'x' }, 'retired_kid'),
+      sealErr('sealing under an unknown kid', { type: 'note', id: NOTE, field: 'title', kid: 2, plaintext: 'x' }, 'unknown_kid'),
+      sealErr('sealing a field the type does not have', { type: 'hnote', id: HNOTE, field: 'content', kid: 3, plaintext: 'x' }, 'invalid_argument'),
     ],
   }
-}
-/** Replace the last char by one that decodes to the same bytes but sets a dropped bit. */
-function nonCanonical(env) {
-  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-  const body = env.slice(4)
-  const rest = body.length % 4
-  const mask = rest === 2 ? 15 : rest === 3 ? 3 : 0
-  if (!mask) throw new Error('vector needs a partial final quantum')
-  return A[A.indexOf(body[body.length - 1]) | 1]
 }
 
 function blobs() {
   const ik = fixed('ik file', 32)
   const fileRef = { type: 'file', itemId: FILE, blobId: FILE, kind: 'original' }
   const pageRef = { type: 'hnote', itemId: HNOTE, blobId: PAGE, kind: 'drawing' }
-  const SMALL = 64
+  const cts = {}
   const v = (name, ref, plain, plainSpec) => {
     const salt = fixed(`blob salt ${name}`, 32)
     const ct = rvb1(ik, ref, salt, plain)
+    if (!unrvb1(ik, ref, ct).equals(plain)) throw new Error('generator: own blob round trip failed')
+    cts[name] = { ct, ref }
     const out = { name, ref, salt_hex: hex(salt), plaintext: plainSpec, plaintext_len: plain.length, ciphertext_len: ct.length, ciphertext_sha256: hex(sha(ct)) }
-    if (ct.length <= 36 + SMALL + 16) out.ciphertext_hex = hex(ct)
+    if (ct.length <= 116) out.ciphertext_hex = hex(ct)
     return out
   }
+  const text = Buffer.from('PencilKit drawing bytes', 'utf8')
   const vectors = [
     v('empty', fileRef, Buffer.alloc(0), { hex: '' }),
     v('1 byte', fileRef, Buffer.from([0x2a]), { hex: '2a' }),
-    v('short text, hnote page drawing', pageRef, Buffer.from('PencilKit drawing bytes', 'utf8'), { hex: hex(Buffer.from('PencilKit drawing bytes', 'utf8')) }),
+    v('short text, hnote page drawing', pageRef, text, { hex: hex(text) }),
+    v('upper-case ids derive the same key', { ...pageRef, itemId: HNOTE.toUpperCase(), blobId: PAGE.toUpperCase() }, text, { hex: hex(text) }),
     v('exactly 1 MiB', fileRef, pattern(MiB), { pattern_len: MiB }),
     v('1 MiB + 1', fileRef, pattern(MiB + 1), { pattern_len: MiB + 1 }),
     v('5 MiB', fileRef, pattern(5 * MiB), { pattern_len: 5 * MiB }),
   ]
-  const lastFlagSalt = fixed('blob salt missing last flag', 32)
-  const noLastFlag = rvb1(ik, fileRef, lastFlagSalt, Buffer.from('hello', 'utf8'), { forceLastFlag: false })
-  const seg = MiB + 16
+  const neg = (name, spec, expected) => {
+    let data
+    let ref
+    if (spec.ciphertext_hex !== undefined) {
+      data = unhex(spec.ciphertext_hex)
+      ref = spec.ref
+    } else {
+      data = spec.mutation ? mutate(cts[spec.base].ct, spec.mutation) : cts[spec.base].ct
+      ref = spec.ref ?? cts[spec.base].ref
+    }
+    return { name, ...spec, error: computeError(expected, () => unrvb1(ik, ref, data)) }
+  }
+  const noLastFlag = rvb1(ik, fileRef, fixed('blob salt missing last flag', 32), Buffer.from('hello', 'utf8'), { forceLastFlag: false })
+  const newIk = fixed('ik file after a lost device', 32)
+  const rekeySalt = fixed('blob salt after a lost device', 32)
+  const rekeyCt = rvb1(newIk, pageRef, rekeySalt, unrvb1(ik, pageRef, cts['short text, hnote page drawing'].ct))
   return {
     ...meta,
     description:
-      'SPEC.md §7. Plaintext is `hex` or `pattern_len` (byte j = j mod 251). Ciphertexts above 116 bytes are pinned by length + SHA-256. Negative vectors either carry full `ciphertext_hex` or name a `base` vector plus a `mutation` applied to its ciphertext: flip_byte{offset,mask}, truncate{length}, swap_chunks{a,b} (chunks are the 1 MiB + 16 B segments after the 36-byte header).',
+      'SPEC.md §7. Plaintext is `hex` or `pattern_len` (byte j = j mod 251). Ciphertexts above 116 bytes are pinned by length + SHA-256. Negative vectors either carry `ciphertext_hex` or name a `base` vector plus an optional `mutation` of its ciphertext: flip_byte{offset,mask}, truncate{length}, swap_chunks{a,b} (chunks are the 1 MiB + 16 B segments after the 36-byte header); `ref` overrides the base ref.',
     item_key_hex: hex(ik),
     chunk_size: MiB,
     vectors,
     negative: [
-      { name: 'flipped tag of the only chunk', base: '1 byte', mutation: { op: 'flip_byte', offset: 36 + 1 + 15, mask: 1 }, error: 'decrypt_failed' },
-      { name: 'flipped byte in chunk 0 of 5', base: '5 MiB', mutation: { op: 'flip_byte', offset: 36 + 100, mask: 0x80 }, error: 'decrypt_failed' },
-      { name: 'flipped salt', base: 'short text, hnote page drawing', mutation: { op: 'flip_byte', offset: 4, mask: 1 }, error: 'decrypt_failed' },
-      { name: 'truncated inside the last chunk', base: '5 MiB', mutation: { op: 'truncate', length: 36 + 4 * seg + 100 }, error: 'decrypt_failed' },
-      { name: 'last chunk cut down to an empty chunk', base: '1 MiB + 1', mutation: { op: 'truncate', length: 36 + seg + 16 }, error: 'malformed' },
-      { name: 'truncated at a chunk boundary (last chunk dropped)', base: '5 MiB', mutation: { op: 'truncate', length: 36 + 4 * seg }, error: 'decrypt_failed' },
-      { name: 'final chunk shorter than a tag', base: '1 MiB + 1', mutation: { op: 'truncate', length: 36 + seg + 15 }, error: 'malformed' },
-      { name: 'header only', base: 'empty', mutation: { op: 'truncate', length: 36 }, error: 'malformed' },
-      { name: 'reordered chunks 1 and 2', base: '5 MiB', mutation: { op: 'swap_chunks', a: 1, b: 2 }, error: 'decrypt_failed' },
-      { name: 'missing last flag (only chunk sealed with flag 0)', ref: fileRef, ciphertext_hex: hex(noLastFlag), error: 'decrypt_failed' },
-      { name: 'wrong blob kind (drawing opened as preview)', base: 'short text, hnote page drawing', ref: { ...pageRef, kind: 'preview' }, error: 'decrypt_failed' },
-      { name: 'wrong blob id (another page)', base: 'short text, hnote page drawing', ref: { ...pageRef, blobId: NOTE2 }, error: 'decrypt_failed' },
-      { name: 'legacy PNG is not RVB1', ref: fileRef, ciphertext_hex: '89504e470d0a1a0a0000000d49484452', error: 'malformed' },
+      neg('flipped tag of the only chunk', { base: '1 byte', mutation: { op: 'flip_byte', offset: 52, mask: 1 } }, 'decrypt_failed'),
+      neg('flipped byte in chunk 0 of 5', { base: '5 MiB', mutation: { op: 'flip_byte', offset: 136, mask: 0x80 } }, 'decrypt_failed'),
+      neg('flipped salt', { base: 'short text, hnote page drawing', mutation: { op: 'flip_byte', offset: 4, mask: 1 } }, 'decrypt_failed'),
+      neg('truncated inside the last chunk', { base: '5 MiB', mutation: { op: 'truncate', length: 36 + 4 * SEG + 100 } }, 'decrypt_failed'),
+      neg('last chunk cut down to an empty chunk', { base: '1 MiB + 1', mutation: { op: 'truncate', length: 36 + SEG + 16 } }, 'malformed'),
+      neg('truncated at a chunk boundary (last chunk dropped)', { base: '5 MiB', mutation: { op: 'truncate', length: 36 + 4 * SEG } }, 'decrypt_failed'),
+      neg('final chunk shorter than a tag', { base: '1 MiB + 1', mutation: { op: 'truncate', length: 36 + SEG + 15 } }, 'malformed'),
+      neg('header only', { base: 'empty', mutation: { op: 'truncate', length: 36 } }, 'malformed'),
+      neg('3 bytes', { base: 'empty', mutation: { op: 'truncate', length: 3 } }, 'malformed'),
+      neg('reordered chunks 1 and 2', { base: '5 MiB', mutation: { op: 'swap_chunks', a: 1, b: 2 } }, 'decrypt_failed'),
+      neg('missing last flag (only chunk sealed with flag 0)', { ref: fileRef, ciphertext_hex: hex(noLastFlag) }, 'decrypt_failed'),
+      neg('wrong blob kind (drawing opened as preview)', { base: 'short text, hnote page drawing', ref: { ...pageRef, kind: 'preview' } }, 'decrypt_failed'),
+      neg('wrong blob id (another page)', { base: 'short text, hnote page drawing', ref: { ...pageRef, blobId: NOTE2 } }, 'decrypt_failed'),
+      neg('legacy PNG is not RVB1', { ref: fileRef, ciphertext_hex: '89504e470d0a1a0a0000000d49484452' }, 'malformed'),
+      neg('invalid_argument: notes have no blobs', { base: '1 byte', ref: { ...fileRef, type: 'note' } }, 'invalid_argument'),
+      neg('invalid_argument: unknown kind', { base: '1 byte', ref: { ...fileRef, kind: 'thumbnail' } }, 'invalid_argument'),
     ],
+    rekey: {
+      name: 'lost a device: a page drawing re-encrypted under a new item key with a fresh salt',
+      base: 'short text, hnote page drawing',
+      ref: pageRef,
+      old_ik_hex: hex(ik),
+      new_ik_hex: hex(newIk),
+      salt_hex: hex(rekeySalt),
+      ciphertext_hex: hex(rekeyCt),
+      old_key_error: computeError('decrypt_failed', () => unrvb1(ik, pageRef, rekeyCt)),
+    },
   }
 }
 
 function setupQr() {
-  const f = (name, server, token) => ({ name, server, token, secret_key: SK, qr: `raven-setup:v1?server=${pct(server)}&token=${pct(token)}&sk=${SK}` })
-  const main = f('main', 'https://raven.example.com', 'tok_3f9a!*~(x) y/z+=')
+  const fmt = (name, server, token) => ({ name, server, token, secret_key: SK, qr: formatQr(server, token, SK) })
+  const main = fmt('main', 'https://raven.example.com', 'tok_3f9a!*~(x) y/z+=')
+  const ok = (name, input) => ({ name, input, ...parseQr(input) })
+  const bad = (name, input, expected) => ({ name, input, error: computeError(expected, () => parseQr(input)) })
+  const fmtBad = (name, server, expected) => ({ name, server, token: 't', secret_key: SK, error: computeError(expected, () => formatQr(server, 't', SK)) })
+  const q = (server, token = 't', sk = SK) => `raven-setup:v1?server=${pctEnc(server)}&token=${pctEnc(token)}&sk=${sk}`
   return {
     ...meta,
-    description: 'SPEC.md §8 (plan D9): server + API token + Secret Key. Never the password.',
-    format: [main, f('loopback, empty token', 'http://127.0.0.1:8080', '')],
+    description: 'SPEC.md §8 (plan D9): server + API token + Secret Key, never the password. https only, http just for loopback hosts.',
+    format: [
+      main,
+      fmt('loopback http, empty token', 'http://127.0.0.1:8080', ''),
+      fmt('https with port and path', 'https://raven.example.com:8443/api', 'x'),
+      fmt('non-ASCII token is UTF-8 percent-encoded', 'https://raven.example.com', 'tökén'),
+    ],
+    format_errors: [
+      fmtBad('http to a remote host', 'http://raven.example.com', 'insecure_server'),
+      fmtBad('not a URL', 'raven.example.com', 'invalid_argument'),
+    ],
     parse: [
-      { name: 'canonical', input: main.qr, server: main.server, token: main.token, secret_key: SK },
-      {
-        name: 'fields in another order, lower-case Secret Key, %20 for space',
-        input: `raven-setup:v1?sk=${SK.toLowerCase()}&token=${encodeURIComponent(main.token)}&server=${encodeURIComponent(main.server)}`,
-        server: main.server,
-        token: main.token,
-        secret_key: SK,
-      },
-      { name: 'unknown version', input: main.qr.replace('v1?', 'v2?'), error: 'unsupported_version' },
-      { name: 'not a setup code', input: 'https://raven.example.com', error: 'malformed' },
-      { name: 'missing token', input: `raven-setup:v1?server=${pct(main.server)}&sk=${SK}`, error: 'malformed' },
-      { name: 'bad Secret Key checksum', input: main.qr.slice(0, -1) + (main.qr.endsWith('0') ? '1' : '0'), error: 'bad_secret_key' },
+      ok('canonical', main.qr),
+      ok('fields in another order, lower-case Secret Key, %20 and lower-case hex', `raven-setup:v1?sk=${SK.toLowerCase()}&token=${encodeURIComponent(main.token).toLowerCase()}&server=${encodeURIComponent(main.server)}`),
+      ok('unknown fields are ignored', main.qr + '&future=1'),
+      ok('+ is a literal plus, not a space', q('https://raven.example.com', 'a+b')),
+      ok('http to localhost', q('http://localhost:5173')),
+      ok('http to 127.0.0.0/8', q('http://127.1.2.3')),
+      ok('http to [::1]', q('http://[::1]:8080')),
+      ok('upper-case host is still loopback', q('http://LOCALHOST')),
+      bad('unknown version', main.qr.replace('v1?', 'v2?'), 'unsupported_version'),
+      bad('not a setup code', 'https://raven.example.com', 'malformed'),
+      bad('missing token', `raven-setup:v1?server=${pctEnc(main.server)}&sk=${SK}`, 'malformed'),
+      bad('duplicate field', main.qr + '&token=again', 'malformed'),
+      bad('field without =', main.qr + '&junk', 'malformed'),
+      bad('bad percent-encoding', `raven-setup:v1?server=${pctEnc(main.server)}&token=%zz&sk=${SK}`, 'malformed'),
+      bad('percent-encoding that is not UTF-8', `raven-setup:v1?server=${pctEnc(main.server)}&token=%E9&sk=${SK}`, 'malformed'),
+      bad('ftp server', q('ftp://raven.example.com'), 'malformed'),
+      bad('server with user info', q('https://user@raven.example.com'), 'malformed'),
+      bad('server with a space', q('https://raven example.com'), 'malformed'),
+      bad('http to a remote host', q('http://raven.example.com'), 'insecure_server'),
+      bad('http to a private LAN address', q('http://192.168.1.10:8080'), 'insecure_server'),
+      bad('http to 127.0.0.256', q('http://127.0.0.256'), 'insecure_server'),
+      bad('bad Secret Key checksum', main.qr.slice(0, -1) + (main.qr.endsWith('0') ? '1' : '0'), 'bad_secret_key'),
+      bad('empty Secret Key', q('https://raven.example.com', 't', ''), 'bad_secret_key'),
     ],
   }
 }
@@ -498,6 +978,15 @@ export function buildVectors() {
 }
 
 export const serialize = (obj) => JSON.stringify(obj, null, 2) + '\n'
+
+// self-check of the primitives against the published values before writing anything
+{
+  const p = primitives()
+  const h = p.hkdf_sha256[0]
+  if (hex(hkdfSync('sha256', unhex(h.ikm_hex), unhex(h.salt_hex), unhex(h.info_hex), h.length)) !== h.okm_hex) throw new Error('HKDF KAT')
+  const k = p.pbkdf2_sha256[0]
+  if (hex(pbkdf2Sync(k.password_utf8, k.salt_utf8, k.iterations, k.length, 'sha256')) !== k.dk_hex) throw new Error('PBKDF2 KAT')
+}
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const check = process.argv.includes('--check')

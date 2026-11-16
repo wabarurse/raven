@@ -12,6 +12,11 @@ export type CryptoErrorCode =
   | 'unsupported_kdf' // keyset names a kdf this version doesn't implement
   | 'unsupported_version' // keyset format, envelope version byte or Secret Key version unknown
   | 'unknown_kid' // envelope names a vault key the keyset doesn't have
+  | 'retired_kid' // a write under a vault key retired by "lost a device" (§5.7)
+  | 'keyset_rollback' // the server's keyset is older than one this device has seen (§5.8)
+  | 'unknown_unlock_method' // refusing to rewrite a keyset with an unlock method this version doesn't know (§5.5)
+  | 'plaintext_rejected' // a non-envelope value in an encrypted field after this device saw state "encrypted" (§6.4)
+  | 'insecure_server' // setup QR server is http:// on a non-loopback host (§8)
   | 'malformed' // envelope / blob / QR syntax: prefix, base64, lengths, structure
   | 'decrypt_failed' // an AES-GCM tag failed: tampering, wrong item/type/field/kid, reordering, truncation
   | 'invalid_argument' // a caller passed a bad type/field pair, id or key length

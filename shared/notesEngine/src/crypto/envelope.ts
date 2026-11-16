@@ -17,8 +17,6 @@ export const ENVELOPE_VERSION = 0x01
 const WRAPPED_IK_LEN = NONCE_LEN + KEY_LEN + TAG_LEN // 60
 const HEADER_LEN = 1 + 2 + WRAPPED_IK_LEN + NONCE_LEN // 75
 export const MIN_ENVELOPE_BYTES = HEADER_LEN + TAG_LEN // 91 → 122 base64url chars
-/** Detection: a field is an envelope iff it matches this (SPEC.md §6.4). */
-export const ENVELOPE_RE = /^rv1:[A-Za-z0-9_-]{122,}$/
 
 export type ItemType = 'note' | 'file' | 'hnote'
 export type FieldName = 'title' | 'content' | 'meta'
@@ -46,7 +44,23 @@ export const ikAad = (type: ItemType, id: string, kid: number): Uint8Array => ut
 export const fieldAad = (type: ItemType, id: string, field: FieldName, kid: number): Uint8Array =>
   utf8(`raven field v1|${type}|${id}|${field}|${kid}`)
 
-export const isEnvelope = (s: unknown): s is string => typeof s === 'string' && ENVELOPE_RE.test(s)
+/**
+ * Detection (SPEC.md §6.4): anything starting `rv1:` IS an envelope and is
+ * only ever opened as one; if it doesn't open it is "can't decrypt", never text.
+ */
+export const isEnvelope = (s: unknown): s is string => typeof s === 'string' && s.startsWith(ENVELOPE_PREFIX)
+
+/**
+ * How to treat a wire value of an encrypted field (§6.4). `strict` is the
+ * device's persisted `sawEncrypted` (§5.8): once set, a value that is not an
+ * envelope is refused (`plaintext_rejected`) instead of being taken as legacy
+ * plaintext, so a server can't inject text the client would show and re-encrypt.
+ */
+export function classifyField(value: string, opts: { strict: boolean }): 'envelope' | 'plaintext' {
+  if (isEnvelope(value)) return 'envelope'
+  if (opts.strict) fail('plaintext_rejected', 'a non-envelope value in an encrypted field')
+  return 'plaintext'
+}
 
 /** A new random item key (one per note, file and handwritten notebook). */
 export const newItemKey = (): Uint8Array => randomBytes(KEY_LEN)
@@ -86,7 +100,9 @@ export async function sealField(vault: Vault, item: ItemRef, field: FieldName, p
   if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
   const kid = opts.kid ?? vault.activeKid
   if (!Number.isInteger(kid) || kid < 1 || kid > MAX_KID) fail('invalid_argument', 'kid')
-  const wrapped = await seal(vault.key(kid), opts.ikNonce ?? randomBytes(NONCE_LEN), ik, ikAad(item.type, id, kid))
+  const vk = vault.key(kid)
+  if (vault.isRetired(kid)) fail('retired_kid', `kid ${kid} was retired by "lost a device"`)
+  const wrapped = await seal(vk, opts.ikNonce ?? randomBytes(NONCE_LEN), ik, ikAad(item.type, id, kid))
   const body = await seal(await aesKey(ik), opts.nonce ?? randomBytes(NONCE_LEN), utf8(plaintext), fieldAad(item.type, id, field, kid))
   return ENVELOPE_PREFIX + toBase64Url(concat(new Uint8Array([ENVELOPE_VERSION, kid >> 8, kid & 255]), wrapped, body))
 }
@@ -131,3 +147,43 @@ export function decodeFileMeta(s: string): FileMeta {
   return { name: o.name, mime: o.mime, ext: o.ext }
 }
 
+
+/**
+ * Read an encrypted field from the wire (§6.4): opens envelopes, passes legacy
+ * plaintext through only while not `strict`. `encrypted` tells the caller
+ * whether the value needs re-encrypting by the migrator.
+ */
+export async function readField(
+  vault: Vault,
+  item: ItemRef,
+  field: FieldName,
+  value: string,
+  opts: { strict: boolean },
+): Promise<{ plaintext: string; encrypted: boolean }> {
+  if (classifyField(value, opts) === 'plaintext') return { plaintext: value, encrypted: false }
+  return { plaintext: (await openField(vault, item, field, value)).plaintext, encrypted: true }
+}
+
+/**
+ * "Lost a device", item step (SPEC.md §5.7): open every field of one item
+ * (any kid, retired included), then seal them all again under the active kid
+ * with a NEW item key. The caller re-encrypts the item's blobs with
+ * `rekeyBlob(oldIk, newIk, …)` and uploads them before pushing these fields.
+ */
+export async function rekeyItem(
+  vault: Vault,
+  item: ItemRef,
+  envelopes: Partial<Record<FieldName, string>>,
+  opts: { newIk?: Uint8Array; nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> } = {},
+): Promise<{ oldIk: Uint8Array; newIk: Uint8Array; envelopes: Partial<Record<FieldName, string>> }> {
+  const newIk = opts.newIk ?? newItemKey()
+  let oldIk: Uint8Array | null = null
+  const out: Partial<Record<FieldName, string>> = {}
+  for (const [field, env] of Object.entries(envelopes) as [FieldName, string][]) {
+    const r = await openField(vault, item, field, env)
+    oldIk ??= r.ik
+    out[field] = await sealField(vault, item, field, r.plaintext, newIk, opts.nonces?.[field] ?? {})
+  }
+  if (!oldIk) fail('invalid_argument', 'no fields to re-key')
+  return { oldIk, newIk, envelopes: out }
+}

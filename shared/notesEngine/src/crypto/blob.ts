@@ -27,12 +27,13 @@ const SEGMENT = CHUNK_SIZE + TAG_LEN
 export type BlobKind = 'original' | 'drawing' | 'preview' | 'background' | 'image'
 const KINDS: readonly BlobKind[] = ['original', 'drawing', 'preview', 'background', 'image']
 /** Which item a blob belongs to. Files: itemId = blobId = file id. Hnote pages: itemId = notebook, blobId = page (or image) id. */
-export type BlobRef = { type: ItemType; itemId: string; blobId: string; kind: BlobKind }
+export type BlobRef = { type: Exclude<ItemType, 'note'>; itemId: string; blobId: string; kind: BlobKind }
 
 export const isRvb1 = (b: Uint8Array): boolean => b.length >= 4 && RVB1_MAGIC.every((x, i) => b[i] === x)
 
 export function blobInfo(ref: BlobRef): Uint8Array {
-  if (!['note', 'file', 'hnote'].includes(ref.type)) fail('invalid_argument', 'blob type')
+  // Only files and handwritten notebooks own blobs (SPEC.md §7.1); notes don't.
+  if (ref.type !== 'file' && ref.type !== 'hnote') fail('invalid_argument', 'blob type must be file or hnote')
   if (!KINDS.includes(ref.kind)) fail('invalid_argument', 'blob kind')
   return utf8(`raven blob v1|${ref.type}|${canonicalId(ref.itemId)}|${canonicalId(ref.blobId)}|${ref.kind}`)
 }
@@ -69,9 +70,11 @@ export async function encryptBlob(ik: Uint8Array, ref: BlobRef, plain: Uint8Arra
 
 /**
  * Structural checks first (`malformed`), then each chunk's tag (`decrypt_failed`),
- * in the order SPEC.md §7.3 lists.
+ * in the order SPEC.md §7.2 lists.
  */
 export async function decryptBlob(ik: Uint8Array, ref: BlobRef, data: Uint8Array): Promise<Uint8Array> {
+  blobInfo(ref) // arguments first (invalid_argument), like every other decoder
+  if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
   if (!isRvb1(data)) fail('malformed', 'not an RVB1 blob')
   if (data.length < RVB1_HEADER_LEN + TAG_LEN) fail('malformed', 'RVB1 blob too short')
   const body = data.length - RVB1_HEADER_LEN
@@ -87,4 +90,13 @@ export async function decryptBlob(ik: Uint8Array, ref: BlobRef, data: Uint8Array
     out.set(await gcmDecrypt(key, chunkNonce(i, i === n - 1), seg, new Uint8Array(0)), i * CHUNK_SIZE)
   }
   return out
+}
+
+/**
+ * "Lost a device", blob step (SPEC.md §7.3): decrypt under the old item key,
+ * encrypt under the new one with a fresh salt. Whole-buffer here; the apps
+ * stream it natively.
+ */
+export async function rekeyBlob(oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
+  return encryptBlob(newIk, ref, await decryptBlob(oldIk, ref, data), opts)
 }

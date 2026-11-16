@@ -1,7 +1,7 @@
 {
-  "generator": "shared/crypto/vectors/generate.mjs (node:crypto)",
+  "generator": "shared/crypto/vectors/generate.mjs (node:crypto, independent of the TypeScript implementation)",
   "spec": "shared/crypto/SPEC.md",
-  "description": "SPEC.md §8 (plan D9): server + API token + Secret Key. Never the password.",
+  "description": "SPEC.md §8 (plan D9): server + API token + Secret Key, never the password. https only, http just for loopback hosts.",
   "format": [
     {
       "name": "main",
@@ -11,11 +11,41 @@
       "qr": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
     },
     {
-      "name": "loopback, empty token",
+      "name": "loopback http, empty token",
       "server": "http://127.0.0.1:8080",
       "token": "",
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "qr": "raven-setup:v1?server=http%3A%2F%2F127.0.0.1%3A8080&token=&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "https with port and path",
+      "server": "https://raven.example.com:8443/api",
+      "token": "x",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "qr": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com%3A8443%2Fapi&token=x&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "non-ASCII token is UTF-8 percent-encoded",
+      "server": "https://raven.example.com",
+      "token": "tökén",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "qr": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=t%C3%B6k%C3%A9n&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    }
+  ],
+  "format_errors": [
+    {
+      "name": "http to a remote host",
+      "server": "http://raven.example.com",
+      "token": "t",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "insecure_server"
+    },
+    {
+      "name": "not a URL",
+      "server": "raven.example.com",
+      "token": "t",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "invalid_argument"
     }
   ],
   "parse": [
@@ -27,10 +57,52 @@
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
     },
     {
-      "name": "fields in another order, lower-case Secret Key, %20 for space",
-      "input": "raven-setup:v1?sk=r1-b4ven2-2q99cf-8b5jh-ck1p8-hxrg1-cpgnc-ejrc7&token=tok_3f9a!*~(x)%20y%2Fz%2B%3D&server=https%3A%2F%2Fraven.example.com",
+      "name": "fields in another order, lower-case Secret Key, %20 and lower-case hex",
+      "input": "raven-setup:v1?sk=r1-b4ven2-2q99cf-8b5jh-ck1p8-hxrg1-cpgnc-ejrc7&token=tok_3f9a!*~(x)%20y%2fz%2b%3d&server=https%3A%2F%2Fraven.example.com",
       "server": "https://raven.example.com",
       "token": "tok_3f9a!*~(x) y/z+=",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "unknown fields are ignored",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&future=1",
+      "server": "https://raven.example.com",
+      "token": "tok_3f9a!*~(x) y/z+=",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "+ is a literal plus, not a space",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=a%2Bb&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "server": "https://raven.example.com",
+      "token": "a+b",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "http to localhost",
+      "input": "raven-setup:v1?server=http%3A%2F%2Flocalhost%3A5173&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "server": "http://localhost:5173",
+      "token": "t",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "http to 127.0.0.0/8",
+      "input": "raven-setup:v1?server=http%3A%2F%2F127.1.2.3&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "server": "http://127.1.2.3",
+      "token": "t",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "http to [::1]",
+      "input": "raven-setup:v1?server=http%3A%2F%2F%5B%3A%3A1%5D%3A8080&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "server": "http://[::1]:8080",
+      "token": "t",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
+    },
+    {
+      "name": "upper-case host is still loopback",
+      "input": "raven-setup:v1?server=http%3A%2F%2FLOCALHOST&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "server": "http://LOCALHOST",
+      "token": "t",
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7"
     },
     {
@@ -49,8 +121,63 @@
       "error": "malformed"
     },
     {
+      "name": "duplicate field",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&token=again",
+      "error": "malformed"
+    },
+    {
+      "name": "field without =",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7&junk",
+      "error": "malformed"
+    },
+    {
+      "name": "bad percent-encoding",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=%zz&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "percent-encoding that is not UTF-8",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=%E9&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "ftp server",
+      "input": "raven-setup:v1?server=ftp%3A%2F%2Fraven.example.com&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "server with user info",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fuser%40raven.example.com&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "server with a space",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven%20example.com&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "malformed"
+    },
+    {
+      "name": "http to a remote host",
+      "input": "raven-setup:v1?server=http%3A%2F%2Fraven.example.com&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "insecure_server"
+    },
+    {
+      "name": "http to a private LAN address",
+      "input": "raven-setup:v1?server=http%3A%2F%2F192.168.1.10%3A8080&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "insecure_server"
+    },
+    {
+      "name": "http to 127.0.0.256",
+      "input": "raven-setup:v1?server=http%3A%2F%2F127.0.0.256&token=t&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "insecure_server"
+    },
+    {
       "name": "bad Secret Key checksum",
       "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=tok_3f9a%21%2A~%28x%29%20y%2Fz%2B%3D&sk=R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC0",
+      "error": "bad_secret_key"
+    },
+    {
+      "name": "empty Secret Key",
+      "input": "raven-setup:v1?server=https%3A%2F%2Fraven.example.com&token=t&sk=",
       "error": "bad_secret_key"
     }
   ]

@@ -3,8 +3,9 @@
  * keeps each unlock method's parameters under `unlock.<method>` and each vault
  * key's wrapped copies under `wrapped.<method>`. Version 1 defines one method,
  * `2skd` (password + Secret Key). A later recovery code (owner decision D10)
- * would add `unlock.recovery` and `wrapped.recovery` beside it; readers ignore
- * methods they don't know, so that is an addition, not a format change.
+ * would add `unlock.recovery` and `wrapped.recovery` beside it: readers ignore
+ * methods they don't know, and writers that don't know a method refuse to
+ * rewrite the keyset (§5.5), so the addition can never be silently dropped.
  */
 import { CryptoError, fail } from './errors'
 import { fromBase64, toBase64, utf8 } from './bytes'
@@ -25,17 +26,19 @@ export type Pbkdf2Params = { alg: 'pbkdf2-sha256'; iterations: number; salt: str
 export type VaultKeyEntry = {
   kid: number
   createdAt: string
+  /** Set by "lost a device" (§5.7): still opens old envelopes, never seals new ones. */
+  retired?: boolean
   /** method → base64(nonce‖ct‖tag) of the 32-byte vault key. */
   wrapped: { [METHOD_2SKD]: string } & Record<string, string>
 }
 export type Keyset = {
   format: 1
   accountId: string
-  /** method → parameters. Unknown methods are kept and ignored. */
+  /** method → parameters. Unknown methods are ignored on read; writers refuse them (§5.5). */
   unlock: { [METHOD_2SKD]: { kdf: Pbkdf2Params } } & Record<string, unknown>
   vaultKeys: VaultKeyEntry[]
   activeKid: number
-  /** Server-read fields (plan §3.3). The crypto never depends on them. */
+  /** Server-read fields (plan §3.3). Clients also use `state` for §5.8 and §6.4. */
   state: KeysetState
   minClient: number
   revision: number
@@ -50,14 +53,20 @@ export class Vault {
   readonly accountId: string
   readonly activeKid: number
   readonly #keys: Map<number, CryptoKey>
-  constructor(accountId: string, activeKid: number, keys: Map<number, CryptoKey>) {
+  readonly #retired: Set<number>
+  constructor(accountId: string, activeKid: number, keys: Map<number, CryptoKey>, retired: Iterable<number> = []) {
     if (!keys.has(activeKid)) fail('invalid_argument', 'active kid missing')
     this.accountId = accountId
     this.activeKid = activeKid
     this.#keys = keys
+    this.#retired = new Set(retired)
+    if (this.#retired.has(activeKid)) fail('invalid_argument', 'the active kid cannot be retired')
   }
   kids(): number[] {
     return [...this.#keys.keys()].sort((a, b) => a - b)
+  }
+  isRetired(kid: number): boolean {
+    return this.#retired.has(kid)
   }
   key(kid: number): CryptoKey {
     const k = this.#keys.get(kid)
@@ -67,13 +76,18 @@ export class Vault {
 }
 
 /** Rebuild a Vault from raw vault keys (e.g. read back from the Keychain, plan D4). */
-export async function vaultFromRawKeys(accountId: string, activeKid: number, raw: Map<number, Uint8Array>): Promise<Vault> {
+export async function vaultFromRawKeys(
+  accountId: string,
+  activeKid: number,
+  raw: Map<number, Uint8Array>,
+  retired: Iterable<number> = [],
+): Promise<Vault> {
   const keys = new Map<number, CryptoKey>()
   for (const [kid, bytes] of raw) {
     if (!validKid(kid)) fail('invalid_argument', 'kid')
     keys.set(kid, await aesKey(bytes, false))
   }
-  return new Vault(accountId, activeKid, keys)
+  return new Vault(accountId, activeKid, keys, retired)
 }
 
 const validKid = (k: unknown): k is number => Number.isInteger(k) && (k as number) >= 1 && (k as number) <= MAX_KID
@@ -108,19 +122,50 @@ export function parseKeyset(json: unknown): Keyset {
   b64Len(kdf.salt, KDF_SALT_LEN, 'kdf.salt')
   if (!Array.isArray(json.vaultKeys) || json.vaultKeys.length === 0) fail('bad_keyset', 'vaultKeys')
   const seen = new Set<number>()
+  const retired = new Set<number>()
   for (const e of json.vaultKeys) {
     if (!isObj(e) || !validKid(e.kid) || seen.has(e.kid)) fail('bad_keyset', 'vaultKeys[].kid')
     seen.add(e.kid)
     if (typeof e.createdAt !== 'string') fail('bad_keyset', 'vaultKeys[].createdAt')
+    if (e.retired !== undefined && typeof e.retired !== 'boolean') fail('bad_keyset', 'vaultKeys[].retired')
+    if (e.retired === true) retired.add(e.kid)
     if (!isObj(e.wrapped)) fail('bad_keyset', 'vaultKeys[].wrapped')
     b64Len(e.wrapped[METHOD_2SKD], WRAPPED_LEN, 'vaultKeys[].wrapped.2skd')
   }
-  if (!validKid(json.activeKid) || !seen.has(json.activeKid)) fail('bad_keyset', 'activeKid')
+  if (!validKid(json.activeKid) || !seen.has(json.activeKid) || retired.has(json.activeKid)) fail('bad_keyset', 'activeKid')
   if (!STATES.includes(json.state as KeysetState)) fail('bad_keyset', 'state')
   if (!Number.isInteger(json.minClient) || (json.minClient as number) < 1) fail('bad_keyset', 'minClient')
   if (!Number.isInteger(json.revision) || (json.revision as number) < 0) fail('bad_keyset', 'revision')
   return json as unknown as Keyset
 }
+
+export const retiredKids = (ks: Keyset): number[] => ks.vaultKeys.filter((e) => e.retired === true).map((e) => e.kid)
+
+// --- §5.8 rollback protection ---------------------------------------------------
+
+/** What a device persists about the keysets it has accepted (SPEC.md §5.8). */
+export type KeysetProgress = { highestActiveKid: number; sawEncrypted: boolean }
+export const NO_PROGRESS: KeysetProgress = { highestActiveKid: 0, sawEncrypted: false }
+
+/**
+ * Refuse a keyset older than one this device already accepted: a lower
+ * `activeKid` (a server undoing a rotation or a "lost a device" re-key) or a
+ * state other than `encrypted` after `encrypted` was seen (a server re-opening
+ * the plaintext path, §6.4). The owner's explicit "decrypt my notes" clears
+ * `sawEncrypted` on purpose; nothing else does.
+ */
+export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
+  if (ks.activeKid < seen.highestActiveKid) fail('keyset_rollback', `activeKid ${ks.activeKid} < ${seen.highestActiveKid}`)
+  if (seen.sawEncrypted && ks.state !== 'encrypted') fail('keyset_rollback', `state ${ks.state} after encrypted`)
+}
+
+/** The progress to persist after accepting `ks`. */
+export const advanceProgress = (seen: KeysetProgress, ks: Keyset): KeysetProgress => ({
+  highestActiveKid: Math.max(seen.highestActiveKid, ks.activeKid),
+  sawEncrypted: seen.sawEncrypted || ks.state === 'encrypted',
+})
+
+// --- unlock ----------------------------------------------------------------------
 
 export type UnlockResult = {
   vault: Vault
@@ -144,12 +189,17 @@ async function unwrapAll(ks: Keyset, auk: Uint8Array): Promise<UnlockResult> {
     rawKeys.set(e.kid, vk)
     keys.set(e.kid, await aesKey(vk, false))
   }
-  return { vault: new Vault(ks.accountId, ks.activeKid, keys), rawKeys }
+  return { vault: new Vault(ks.accountId, ks.activeKid, keys, retiredKids(ks)), rawKeys }
 }
 
-/** Password + Secret Key → vault. `unlock_failed` when either secret is wrong (they're indistinguishable). */
-export async function unlockKeyset(json: unknown, password: string, sk: SecretKey): Promise<UnlockResult> {
+/**
+ * Password + Secret Key → vault (SPEC.md §5.4). `unlock_failed` when either
+ * secret is wrong (they're indistinguishable). Pass the device's persisted
+ * `progress` so a rolled-back keyset is refused (§5.8).
+ */
+export async function unlockKeyset(json: unknown, password: string, sk: SecretKey, opts: { progress?: KeysetProgress } = {}): Promise<UnlockResult> {
   const ks = parseKeyset(json)
+  checkKeysetProgress(ks, opts.progress ?? NO_PROGRESS)
   if (sk.accountId !== ks.accountId) fail('wrong_account', 'this Secret Key belongs to another account')
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
@@ -158,6 +208,14 @@ export async function unlockKeyset(json: unknown, password: string, sk: SecretKe
   } finally {
     auk.fill(0)
   }
+}
+
+// --- writers -----------------------------------------------------------------------
+
+/** §5.5: a writer refuses a keyset that carries an unlock method (or wrap) it doesn't implement. */
+export function assertWritable(ks: Keyset): void {
+  for (const m of Object.keys(ks.unlock)) if (m !== METHOD_2SKD) fail('unknown_unlock_method', m)
+  for (const e of ks.vaultKeys) for (const m of Object.keys(e.wrapped)) if (m !== METHOD_2SKD) fail('unknown_unlock_method', m)
 }
 
 export type CreateOptions = {
@@ -174,6 +232,8 @@ async function wrap(auk: CryptoKey, accountId: string, kid: number, vk: Uint8Arr
   return toBase64(await seal(auk, nonce, vk, keysetAad(METHOD_2SKD, accountId, kid)))
 }
 
+const kdfParams = (iterations: number, salt: Uint8Array): { kdf: Pbkdf2Params } => ({ kdf: { alg: KDF_ALG, iterations, salt: toBase64(salt) } })
+
 /** First-device setup: new kdf salt, new vault key `kid 1`. */
 export async function createKeyset(password: string, sk: SecretKey, opts: CreateOptions = {}): Promise<{ keyset: Keyset } & UnlockResult> {
   const salt = opts.salt ?? randomBytes(KDF_SALT_LEN)
@@ -186,7 +246,7 @@ export async function createKeyset(password: string, sk: SecretKey, opts: Create
   const keyset: Keyset = {
     format: KEYSET_FORMAT,
     accountId: sk.accountId,
-    unlock: { [METHOD_2SKD]: { kdf: { alg: KDF_ALG, iterations, salt: toBase64(salt) } } },
+    unlock: { [METHOD_2SKD]: kdfParams(iterations, salt) },
     vaultKeys: [
       {
         kid: 1,
@@ -203,11 +263,34 @@ export async function createKeyset(password: string, sk: SecretKey, opts: Create
   return { keyset, vault, rawKeys: new Map([[1, vk]]) }
 }
 
+type RewrapOptions = { salt?: Uint8Array; nonces?: Uint8Array[] }
+
+/** Re-wrap every vault key of `ks` under a new AUK (fresh salt). Returns the new entries and kdf params. */
+async function rewrapAll(ks: Keyset, unlocked: UnlockResult, newPassword: string, newSk: SecretKey, opts: RewrapOptions, retire: boolean) {
+  if (newSk.accountId !== ks.accountId) fail('invalid_argument', 'a new Secret Key keeps the account id')
+  const salt = opts.salt ?? randomBytes(KDF_SALT_LEN)
+  const iterations = Math.max(PBKDF2_ITERATIONS, ks.unlock[METHOD_2SKD].kdf.iterations)
+  const auk = await deriveAuk(newPassword, newSk, salt, iterations)
+  const aukKey = await aesKey(auk)
+  auk.fill(0)
+  const vaultKeys: VaultKeyEntry[] = []
+  for (const [i, e] of ks.vaultKeys.entries()) {
+    const vk = unlocked.rawKeys.get(e.kid)!
+    const entry: VaultKeyEntry = {
+      kid: e.kid,
+      createdAt: e.createdAt,
+      wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, e.kid, vk, opts.nonces?.[i] ?? randomBytes(NONCE_LEN)) },
+    }
+    if (retire || e.retired) entry.retired = true
+    vaultKeys.push(entry)
+  }
+  return { aukKey, vaultKeys, unlock: { [METHOD_2SKD]: kdfParams(iterations, salt) } }
+}
+
 /**
  * Re-wrap every vault key under a new password and/or Secret Key with a fresh
  * kdf salt (plan §2.7 "password change"). No item data changes. The Secret Key
- * must keep the account id. Other unlock methods and their wraps (none in v1)
- * are kept as they are: they wrap the same vault keys under a different secret.
+ * must keep the account id. Refuses keysets with unknown unlock methods (§5.5).
  */
 export async function changeSecrets(
   json: unknown,
@@ -215,51 +298,92 @@ export async function changeSecrets(
   sk: SecretKey,
   newPassword: string,
   newSk: SecretKey,
-  opts: { salt?: Uint8Array; nonces?: Uint8Array[] } = {},
+  opts: RewrapOptions & { progress?: KeysetProgress } = {},
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
-  if (newSk.accountId !== ks.accountId) fail('invalid_argument', 'a new Secret Key keeps the account id')
-  const unlocked = await unlockKeyset(ks, password, sk)
-  const salt = opts.salt ?? randomBytes(KDF_SALT_LEN)
-  const iterations = ks.unlock[METHOD_2SKD].kdf.iterations < PBKDF2_ITERATIONS ? PBKDF2_ITERATIONS : ks.unlock[METHOD_2SKD].kdf.iterations
-  const auk = await deriveAuk(newPassword, newSk, salt, iterations)
-  const aukKey = await aesKey(auk)
-  auk.fill(0)
-  const vaultKeys: VaultKeyEntry[] = []
-  for (const [i, e] of ks.vaultKeys.entries()) {
-    const vk = unlocked.rawKeys.get(e.kid)!
-    vaultKeys.push({ ...e, wrapped: { ...e.wrapped, [METHOD_2SKD]: await wrap(aukKey, ks.accountId, e.kid, vk, opts.nonces?.[i] ?? randomBytes(NONCE_LEN)) } })
-  }
-  const keyset: Keyset = { ...ks, unlock: { ...ks.unlock, [METHOD_2SKD]: { kdf: { alg: KDF_ALG, iterations, salt: toBase64(salt) } } }, vaultKeys }
-  return { keyset, ...unlocked }
+  assertWritable(ks)
+  const unlocked = await unlockKeyset(ks, password, sk, opts)
+  const { vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, opts, false)
+  return { keyset: { ...ks, unlock, vaultKeys }, ...unlocked }
 }
 
-/** Key rotation (plan §2.7): add vault key `max(kid)+1` and make it active. Items move over through the re-encrypt path later. */
+type AddKeyOptions = { vaultKey?: Uint8Array; nonce?: Uint8Array; createdAt?: string }
+
+async function addVaultKey(
+  ks: Keyset,
+  vaultKeys: VaultKeyEntry[],
+  unlock: Keyset['unlock'],
+  unlocked: UnlockResult,
+  aukKey: CryptoKey,
+  opts: AddKeyOptions,
+): Promise<{ keyset: Keyset } & UnlockResult> {
+  const kid = Math.max(...vaultKeys.map((e) => e.kid)) + 1
+  if (kid > MAX_KID) fail('invalid_argument', 'no kid left')
+  const vk = opts.vaultKey ?? randomBytes(KEY_LEN)
+  if (vk.length !== KEY_LEN) fail('invalid_argument', 'vault key length')
+  const entry: VaultKeyEntry = {
+    kid,
+    createdAt: opts.createdAt ?? new Date().toISOString(),
+    wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, kid, vk, opts.nonce ?? randomBytes(NONCE_LEN)) },
+  }
+  const keyset: Keyset = { ...ks, unlock, vaultKeys: [...vaultKeys, entry], activeKid: kid }
+  const rawKeys = new Map(unlocked.rawKeys).set(kid, vk)
+  return { keyset, rawKeys, vault: await vaultFromRawKeys(ks.accountId, kid, rawKeys, retiredKids(keyset)) }
+}
+
+/**
+ * Routine rotation (SPEC.md §5.5): add vault key `max(kid)+1` and make it
+ * active. Items move over by re-wrapping their existing item keys. This does
+ * NOT revoke a device that already holds an old vault key; that is
+ * `rekeyKeyset` + `rekeyItem` + `rekeyBlob` (§5.7).
+ */
 export async function rotateVaultKey(
   json: unknown,
   password: string,
   sk: SecretKey,
-  opts: { vaultKey?: Uint8Array; nonce?: Uint8Array; createdAt?: string } = {},
+  opts: AddKeyOptions & { progress?: KeysetProgress } = {},
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
+  assertWritable(ks)
+  checkKeysetProgress(ks, opts.progress ?? NO_PROGRESS)
   if (sk.accountId !== ks.accountId) fail('wrong_account')
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
   try {
     const unlocked = await unwrapAll(ks, auk)
-    const kid = Math.max(...ks.vaultKeys.map((e) => e.kid)) + 1
-    if (kid > MAX_KID) fail('invalid_argument', 'no kid left')
-    const vk = opts.vaultKey ?? randomBytes(KEY_LEN)
-    const aukKey = await aesKey(auk)
-    const entry: VaultKeyEntry = {
-      kid,
-      createdAt: opts.createdAt ?? new Date().toISOString(),
-      wrapped: { [METHOD_2SKD]: await wrap(aukKey, ks.accountId, kid, vk, opts.nonce ?? randomBytes(NONCE_LEN)) },
-    }
-    const keyset: Keyset = { ...ks, vaultKeys: [...ks.vaultKeys, entry], activeKid: kid }
-    const rawKeys = new Map(unlocked.rawKeys).set(kid, vk)
-    return { keyset, rawKeys, vault: await vaultFromRawKeys(ks.accountId, kid, rawKeys) }
+    return await addVaultKey(ks, ks.vaultKeys, ks.unlock, unlocked, await aesKey(auk), opts)
   } finally {
     auk.fill(0)
   }
+}
+
+export type RekeyOptions = RewrapOptions & AddKeyOptions & { progress?: KeysetProgress }
+
+/**
+ * "Lost a device", keyset step (SPEC.md §5.7): a new Secret Key (same account
+ * id) and password, a fresh kdf salt, every existing vault key re-wrapped and
+ * marked `retired`, and a new active vault key. Retired keys still open old
+ * envelopes while items are re-keyed (`rekeyItem`, `rekeyBlob`); then
+ * `dropRetiredKeys` removes them.
+ */
+export async function rekeyKeyset(
+  json: unknown,
+  password: string,
+  sk: SecretKey,
+  newPassword: string,
+  newSk: SecretKey,
+  opts: RekeyOptions = {},
+): Promise<{ keyset: Keyset } & UnlockResult> {
+  const ks = parseKeyset(json)
+  assertWritable(ks)
+  const unlocked = await unlockKeyset(ks, password, sk, opts)
+  const { aukKey, vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, opts, true)
+  return addVaultKey(ks, vaultKeys, unlock, unlocked, aukKey, opts)
+}
+
+/** "Lost a device", final step (§5.7): remove every retired vault key once no item uses one. */
+export function dropRetiredKeys(json: unknown): Keyset {
+  const ks = parseKeyset(json)
+  assertWritable(ks)
+  return { ...ks, vaultKeys: ks.vaultKeys.filter((e) => e.retired !== true) }
 }
