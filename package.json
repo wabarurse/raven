@@ -31,6 +31,8 @@
     "test:tui:sync": "node tui/scripts/sync-roundtrip.mjs",
     "pretest:tui:pdf": "node scripts/link-deps.mjs",
     "test:tui:pdf": "node tui/scripts/export-pdf.mjs",
+    "pretest:crypto": "node scripts/link-deps.mjs",
+    "test:crypto": "cd desktop && npx vitest run ../shared/notesEngine/src/crypto && cd .. && cargo fmt --manifest-path shared/crypto/rust/Cargo.toml --check && cargo clippy --manifest-path shared/crypto/rust/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path shared/crypto/rust/Cargo.toml && swift test --package-path shared/crypto/swift && desktop/node_modules/.bin/vitest run --config shared/crypto/rust/cross/vitest.config.mjs",
     "link:deps": "node scripts/link-deps.mjs",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md"
   }
