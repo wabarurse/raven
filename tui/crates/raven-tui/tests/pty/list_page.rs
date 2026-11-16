@@ -102,7 +102,13 @@ fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     session.wait_for("the list", |screen| header(screen).contains("[notes]  hnotes"));
     nap();
     session.send(keys::ESC);
-    session.wait_for_text("3 notes");
+    // The filter is gone only when the header counts all three again: "1 of 3 notes" also
+    // contains "3 notes", and waiting on that let `gg` follow the lone ESC so closely that under
+    // load both arrived in one read and were taken as Alt-g (the filter stayed, `g` pending).
+    session.wait_for("the filter cleared", |screen| {
+        let header = header(screen);
+        header.contains("3 notes") && !header.contains(" of 3 notes")
+    });
     // Back on the first row, so the round trip starts where the other test's does.
     session.send("gg");
     session.wait_for_text("NORMAL  1/3");
