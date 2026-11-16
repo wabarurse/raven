@@ -682,9 +682,10 @@ function keyset() {
     c.vaultKeys.push({ kid: 65535, createdAt: '2026-12-31T00:00:00.000Z', wrapped: { '2skd': b64(fixed('junk wrap', 60)) } })
     c.activeKid = 65535
   }, rotated)
-  const advance = (name, seen, ks, heldKids, accountId = ACCT) => {
+  const advance = (name, seen, ks, vaultKids, accountId = ACCT, keychainKids = []) => {
+    const heldKids = sortedSet([...vaultKids, ...keychainKids]) // §5.8: held = vault ∪ Keychain
     validateKeyset(ks)
-    const verified = accountId === ks.accountId && heldKids.includes(ks.activeKid)
+    const verified = accountId === ks.accountId && vaultKids.includes(ks.activeKid)
     if (verified) checkProgress(ks, seen) // only a keyset that passes §5.8 is accepted
     const listed = ks.vaultKeys.map((e) => e.kid)
     const result = verified
@@ -697,7 +698,7 @@ function keyset() {
     const retiredNow = effectiveRetired(ks, result)
     // only a verified keyset may make a device delete keys (a forged one could otherwise wipe the Keychain)
     const forget = verified ? sortedSet(heldKids.filter((k) => retiredNow.includes(k) || !listed.includes(k))) : []
-    return { name, seen, keyset: ks, vault_account_id: accountId, vault_held_kids: heldKids, result, forget_kids: forget }
+    return { name, seen, keyset: ks, vault_account_id: accountId, vault_held_kids: vaultKids, keychain_kids: keychainKids, result, forget_kids: forget }
   }
   const unflagged = clone(rekeyed)
   delete unflagged.vaultKeys[0].retired
@@ -790,6 +791,8 @@ function keyset() {
       advance('after the forgery the genuine keyset is still accepted and advances nothing new', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] }, rotated, [1, 2]),
       advance('a lost-device re-key records kid 1 as retired; its key must be forgotten', { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] }, rekeyed, [1, 2]),
       advance('after the drop kid 1 is no longer listed: still retired, still forgotten', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] }, dropped, [1, 2]),
+      advance('re-enrolment by password: the vault holds only kid 2, the Keychain still has kid 1 → retired and forgotten', { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] }, dropped, [2], ACCT, [1]),
+      advance('a key only in the Keychain does not verify a keyset', { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] }, dropped, [1], ACCT, [2]),
       advance('a keyset that clears retired:true cannot un-retire kid 1 (sticky)', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [1] }, unflagged, [1, 2]),
     ],
   }

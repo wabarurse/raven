@@ -169,15 +169,17 @@ export const effectiveRetiredKids = (ks: Keyset, seen: KeysetProgress): number[]
  * §5.8: vault keys a device must delete from the Keychain after accepting
  * `ks` (pass the progress AFTER `advanceProgress`): every held kid that is
  * retired (by flag or sticky record) or that the keyset no longer lists
- * (dropped). Nothing for a keyset `vault` can't verify, so a forged keyset
- * can't wipe the Keychain. Only the re-keying device keeps retired keys, in
- * memory, for the length of the re-key.
+ * (dropped). "Held" = the vault's kids ∪ `keychainKids` (every kid the
+ * device has stored, which a password unlock's vault doesn't show).
+ * Nothing for a keyset `vault` can't verify, so a forged keyset can't wipe
+ * the Keychain. Only the re-keying device keeps retired keys, in memory, for
+ * the length of the re-key.
  */
-export function kidsToForget(ks: Keyset, seen: KeysetProgress, vault: Vault): number[] {
+export function kidsToForget(ks: Keyset, seen: KeysetProgress, vault: Vault, keychainKids: Iterable<number> = []): number[] {
   if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return []
   const listed = new Set(ks.vaultKeys.map((e) => e.kid))
   const retired = new Set(effectiveRetiredKids(ks, seen))
-  return union(vault.kids().filter((k) => retired.has(k) || !listed.has(k)))
+  return union(vault.kids(), keychainKids).filter((k) => retired.has(k) || !listed.has(k))
 }
 
 /**
@@ -198,16 +200,19 @@ export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
  * `vault` (a verified unlock, or keys from the Keychain) is this account's and
  * holds the vault key for `ks.activeKid`. A keyset this device couldn't verify,
  * such as a forged `activeKid: 65535` with a junk wrap, changes nothing, so it
- * can't lock the device out of the genuine keyset later.
+ * can't lock the device out of the genuine keyset later. Pass `keychainKids`
+ * (every kid the device has stored) so a key held only in the Keychain, and
+ * dropped by `ks`, still becomes a sticky retired kid, e.g. on re-enrolment
+ * by password, whose vault holds only the keyset's kids.
  */
-export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault): KeysetProgress {
+export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault, keychainKids: Iterable<number> = []): KeysetProgress {
   if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return seen
   checkKeysetProgress(ks, seen) // only a keyset that passes §5.8 is accepted at all
   const listed = new Set(ks.vaultKeys.map((e) => e.kid))
   return {
     highestActiveKid: Math.max(seen.highestActiveKid, ks.activeKid),
     sawEncrypted: seen.sawEncrypted || ks.state === 'encrypted',
-    retiredKids: union(seen.retiredKids ?? [], retiredKids(ks), vault.kids().filter((k) => !listed.has(k))),
+    retiredKids: union(seen.retiredKids ?? [], retiredKids(ks), union(vault.kids(), keychainKids).filter((k) => !listed.has(k))),
   }
 }
 

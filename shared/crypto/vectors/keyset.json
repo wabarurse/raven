@@ -1759,6 +1759,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,
@@ -1818,6 +1819,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,
@@ -1870,6 +1872,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 1,
         "saw_encrypted": false,
@@ -1922,6 +1925,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,
@@ -1975,6 +1979,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,
@@ -2024,6 +2029,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,
@@ -2034,6 +2040,104 @@
       "forget_kids": [
         1
       ]
+    },
+    {
+      "name": "re-enrolment by password: the vault holds only kid 2, the Keychain still has kid 1 → retired and forgotten",
+      "seen": {
+        "highest_active_kid": 1,
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "/ynqJwi8pP0djdLrsFXuoA=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 2,
+            "createdAt": "2026-12-24T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ASkdDcZgullgUVaEQDQ0r7+wonXlc7Ay17sroi/9VEm1zN0YDWrVn4pkwQQAaEEE/PRy+vY7KEmv3OWt"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        2
+      ],
+      "keychain_kids": [
+        1
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "forget_kids": [
+        1
+      ]
+    },
+    {
+      "name": "a key only in the Keychain does not verify a keyset",
+      "seen": {
+        "highest_active_kid": 1,
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "/ynqJwi8pP0djdLrsFXuoA=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 2,
+            "createdAt": "2026-12-24T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ASkdDcZgullgUVaEQDQ0r7+wonXlc7Ay17sroi/9VEm1zN0YDWrVn4pkwQQAaEEE/PRy+vY7KEmv3OWt"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1
+      ],
+      "keychain_kids": [
+        2
+      ],
+      "result": {
+        "highest_active_kid": 1,
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "forget_kids": []
     },
     {
       "name": "a keyset that clears retired:true cannot un-retire kid 1 (sticky)",
@@ -2082,6 +2186,7 @@
         1,
         2
       ],
+      "keychain_kids": [],
       "result": {
         "highest_active_kid": 2,
         "saw_encrypted": true,

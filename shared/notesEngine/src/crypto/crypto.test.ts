@@ -245,9 +245,9 @@ describe('keyset', () => {
     const held = new Map<number, Uint8Array>(v.vault_held_kids.map((k: number) => [k, newItemKey()]))
     const vault = await vaultFromRawKeys(v.vault_account_id, Math.max(...v.vault_held_kids), held)
     const ks = parseKeyset(v.keyset)
-    const r = advanceProgress(progressOf(v.seen)!, ks, vault)
+    const r = advanceProgress(progressOf(v.seen)!, ks, vault, v.keychain_kids)
     expect(r).toEqual(progressOf(v.result))
-    expect(kidsToForget(ks, r, vault)).toEqual(v.forget_kids)
+    expect(kidsToForget(ks, r, vault, v.keychain_kids)).toEqual(v.forget_kids)
   })
 
   test('progress: advanceProgress only moves forward, and checkKeysetProgress enforces it', async () => {
@@ -500,10 +500,13 @@ describe('lost a device (§5.7), end to end with real randomness', () => {
     const done = dropRetiredKeys(w.re.keyset, report)
     // re-enrolment: new token + new Secret Key + password; the device still has kid 1 cached
     const enrolled = await unlockKeyset(done, 'new password', w.sk2, { progress })
-    const held = await vaultFromRawKeys(done.accountId, 2, new Map([...enrolled.rawKeys, [1, newItemKey()]]))
-    progress = advanceProgress(progress, done, held)
+    // the password unlock's vault holds only kid 2; the Keychain still has kid 1 from before the loss
+    const keychainKids = [...w.setup.rawKeys.keys()]
+    expect(enrolled.vault.kids()).toEqual([2])
+    expect(advanceProgress(progress, done, enrolled.vault).retiredKids).toEqual([]) // without the Keychain kids kid 1 would be missed
+    progress = advanceProgress(progress, done, enrolled.vault, keychainKids)
     expect(progress.retiredKids).toEqual([1]) // dropped while held → retired for good
-    expect(kidsToForget(done, progress, held)).toEqual([1])
+    expect(kidsToForget(done, progress, enrolled.vault, keychainKids)).toEqual([1])
     // a server that later re-lists kid 1 without the flag can't un-retire it
     const relisted = { ...w.re.keyset, vaultKeys: w.re.keyset.vaultKeys.map(({ retired: _r, ...e }) => e) }
     const again = await unlockKeyset(relisted, 'new password', w.sk2, { progress })

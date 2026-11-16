@@ -228,12 +228,15 @@ rotation (§5.5) stays a cheap re-wrap.
 The lost device holds the Secret Key, the cached VKs, every item key it ever opened, the API token,
 and (plan D3) a plaintext copy of the local database. Nothing can take back what is already on it. The
 procedure makes sure that **no item key the lost device could know protects anything on the server
-afterwards**, including trashed items and every blob. It also makes sure the device can't sync any more.
+afterwards**, including trashed items and every blob. It also makes sure the device can't sync any more:
+it can't pull, push, upload, or read the keyset.
 
 **Design: one writer.** The procedure starts by rotating the API token, before anything is re-encrypted.
 From then on only the device that runs the re-key (the **re-keying device**, exactly one per re-key) has
-the new token. Every other device, the lost one included, gets 401 and can upload nothing until it is
-**re-enrolled** (§5.7.6) after the re-key has finished. So no device can upload under an old item key
+the new token. Every other device, the lost one included, gets 401 on every token-protected route. It can't
+pull, push, upload or read the keyset until it is **re-enrolled** (§5.7.6) after the re-key has finished.
+The owner's other devices therefore **don't sync at all for the whole re-key**, from step 1 until each is
+re-enrolled. They keep working on their local copy, and their edits wait. So no device can upload under an old item key
 while the re-key runs: concurrent old-key writes are impossible by construction, not handled case by case.
 The rules in §5.7.1 stay as defence in depth, for a server that replays old data and for a device
 enrolled by mistake.
@@ -271,7 +274,17 @@ draws a fresh key. Concretely:
 
 1. **Rotate the API token first** (`RAVEN_API_TOKEN` on the server; the owner does this), and enter the new
    token on the re-keying device only. Nothing is re-encrypted before this. Every other device, the lost one
-   included, now gets 401 ("api token rejected"). It keeps working locally and keeps its unsynced edits.
+   included, now gets 401 ("api token rejected") on every token-protected route: sync pull/push, blob
+   uploads, the keyset and hnote sync. It keeps working locally and keeps its unsynced edits. Two routes
+   stay public by design (see the AGENTS.md auth invariant), because the public share pages embed them:
+   `GET /api/files/{id}/content` and `GET /api/files/{id}/thumbnail`. Anyone who knows a file id can still
+   download that file's **ciphertext** there. That includes the lost device, which already knows its ids.
+   The bytes are `RVB1`. After step 4 they are under item keys the lost device never had, and until then
+   they are only what it could already read. So this route leaks no plaintext, but it isn't a 401.
+   **Review before re-keying:** everything the lost device pushed before step 1 is on the server as
+   ordinary content, and step 4 re-keys it as genuine. The owner SHOULD check the changes made since the
+   device was lost (notes, files and notebooks with an `updatedAt` after the loss), and undo unwanted ones,
+   before step 4. Afterwards they are indistinguishable from the owner's own edits.
 2. **Re-key the keyset** (`rekeyKeyset`). Generate a new Secret Key with the same account id. A new
    password is SHOULD, and required if the device might have seen it typed. Use a fresh kdf salt and derive
    the new AUK. Re-wrap every existing VK under it and mark each one `retired: true`. Add a new VK
@@ -369,9 +382,12 @@ another device. That device then:
 
 1. Enters the new Secret Key (Emergency Kit or setup QR, §8) and the password, fetches the keyset and unlocks
    (`unlockKeyset` with its persisted progress).
-2. Accepts the keyset (`advanceProgress`). Its sticky `retiredKids` now holds every kid the keyset flags, plus
-   every kid it still had in the Keychain that the keyset no longer lists. It deletes those VKs from the
-   Keychain (`kidsToForget`) and drops every cached item key.
+2. Accepts the keyset (`advanceProgress(progress, keyset, vault, keychainKids)`). Here `keychainKids` is
+   every kid the device has stored in its Keychain. After a password unlock, the vault holds only the new
+   keyset's kids, so without `keychainKids` an old Keychain key would be missed. Its sticky `retiredKids`
+   now holds every kid the keyset flags, plus every kid it still had in the Keychain that the keyset no longer
+   lists. It deletes those VKs from the Keychain (`kidsToForget(keyset, progress, vault, keychainKids)`) and
+   drops every cached item key.
 3. Pulls everything from the server, as usual.
 4. **Re-seals its unsynced local edits** (dirty rows and pending blobs; D3 keeps them as plaintext locally).
    For an item that exists on the server, it uses the key the item's **current server fields** open to (the
@@ -407,11 +423,14 @@ the device out, and can't wipe its Keychain. On acceptance:
 
 - `highestActiveKid = max(…, activeKid)`;
 - `sawEncrypted ||= state == "encrypted"`;
-- `retiredKids ∪= {kids the keyset flags retired} ∪ {kids whose VK the device holds that the keyset no
-  longer lists}` (a drop). **Retired kids are sticky**: once retired, always retired.
+- `retiredKids ∪= {kids the keyset flags retired} ∪ {held kids the keyset no longer lists}` (a drop).
+  **Held** means the vault's kids ∪ every kid the device has stored in its Keychain (`keychainKids`), because a
+  vault from a password unlock shows only the current keyset's kids. Only the vault verifies a keyset: a key
+  that is merely in the Keychain doesn't count toward verification. **Retired kids are sticky**: once retired,
+  always retired.
 
-Then the device MUST delete from the Keychain every VK whose kid is retired, whether flagged or sticky, or
-no longer listed (`kidsToForget`). Only the re-keying device keeps retired VKs, in memory, for the length
+Then the device MUST delete from the Keychain every held VK whose kid is retired, whether flagged or sticky,
+or no longer listed (`kidsToForget`, with the same `keychainKids`). Only the re-keying device keeps retired VKs, in memory, for the length
 of the re-key. A vault is always built with retired = the keyset's flags ∪ the sticky set
 (`effectiveRetiredKids`), so an envelope under a kid this device has seen retired opens with
 `mustRekey: true`, whatever the keyset says.
@@ -423,7 +442,7 @@ can set `encrypted` early on a genuine keyset. That only turns strict mode on ea
 "can't decrypt"); nothing is lost and the owner can clear it.
 
 Vectors: in `keyset.json`, the `progress` entries (unlock checks, including a sticky retired kid and a retired
-`activeKid`) and `progress_advance` (when to advance, `retired_kids`, `forget_kids`).
+`activeKid`) and `progress_advance` (when to advance; `vault_held_kids` is the vault, `keychain_kids` the extra Keychain-only kids; `retired_kids`, `forget_kids`).
 
 ## 6. Field envelopes
 
@@ -705,7 +724,8 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
     - the step-5 check on item keys and every blob.
 13. **Trash is re-keyed** (§5.7.2–§5.7.3). Deletes are soft, so a trashed item keeps its content on the server.
     `gone` is only for rows that no longer exist.
-14. **Retired kids are sticky** (§5.8). Devices delete retired and dropped VKs from the Keychain.
+14. **Retired kids are sticky** (§5.8). Devices delete retired and dropped VKs from the Keychain, counting every
+    kid they hold in the Keychain (`keychainKids`), not just the vault's kids.
 
 ## 13. Not covered (stated plainly)
 
@@ -715,6 +735,13 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
 - A lost device keeps whatever it already had. Its local database is plaintext (D3), and its cached keys
   open the server's pre-re-key ciphertext if someone has a copy of that. §5.7 protects everything after
   the re-key.
+- **Content the lost device pushed before the token was rotated** (§5.7.2 step 1) is on the server as
+  ordinary content, and the re-key re-encrypts it as genuine. Nothing in the crypto can tell those edits
+  from the owner's. The owner should review changes made since the loss before step 4.
+- `GET /api/files/{id}/content|thumbnail` stay public by design (share pages embed them), so the lost
+  device can still download ciphertext of files whose ids it knows, even after the token rotation. That
+  ciphertext is either something it could already read (before step 4) or under item keys it never had (after).
+- During a lost-device re-key, the owner's other devices don't sync at all until each is re-enrolled (§5.7.6).
 - Sizes, timestamps, ids, flags, links and page layout stay visible (plan §3.4, D7).
 - Nonce budget: each IK seals a few fields per save, and each VK seals one IK per field write. Both stay far
   below the 2^32 random-nonce limit per key. Blob keys are single-use (fresh salt).
