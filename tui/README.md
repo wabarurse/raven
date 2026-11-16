@@ -53,8 +53,11 @@ Look, and Option must be "Use Option as Meta key" for `Alt-` chords. Inside tmux
 raven uses your terminal's own background everywhere. Headings: where the terminal can draw
 larger text (the kitty text-sizing protocol — **kitty 0.40 or newer**; raven asks the terminal
 once and remembers the answer) `#` is three times the normal size and `##` twice; everywhere
-else (Ghostty, WezTerm, iTerm2, Apple Terminal today) `#` is bold, coloured and underlined, `##`
-bold and coloured, `###` bold. `RAVEN_TUI_TEXT_SIZING=on|off` overrides the answer for one run.
+else (Ghostty, WezTerm, iTerm2, Apple Terminal today) the levels are told apart by colour, all
+bold: `#` the strong accent purple `#a88bfa` (underlined), `##` a lighter purple `#bfa6fd`, `###`
+a light purple `#d4c2ff`; `####` and deeper are bold grey. Sized headings use the same colours.
+On a light terminal (one that sets `COLORFGBG`) they turn round to `#6d28d9`, `#7c3aed`,
+`#9d74f7`. `RAVEN_TUI_TEXT_SIZING=on|off` overrides the answer for one run.
 
 ## Icons
 

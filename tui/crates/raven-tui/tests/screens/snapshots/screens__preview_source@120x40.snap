@@ -52,9 +52,9 @@ cursor: column 16, row 5
   5   16..18   #999999 on - bold
   5   18..31   #a88bfa on - bold underline
   6   16..19   #999999 on - bold
-  6   19..33   #a88bfa on - bold
+  6   19..33   #bfa6fd on - bold
   7   16..20   #999999 on - bold
-  7   20..25   #dadada on - bold
+  7   20..25   #d4c2ff on - bold
   9   32..34   #999999 on - bold
   9   34..38   #dadada on - bold
   9   38..40   #999999 on - bold

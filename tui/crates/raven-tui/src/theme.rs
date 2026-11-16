@@ -36,8 +36,29 @@ pub struct Theme {
     pub highlight: Color,
     /// Behind a find match: CodeMirror's `.cm-searchMatch` over the background.
     pub find: Color,
+    /// `#`, `##`, `###` (owner 2026-11-16: "#=strong purple ##=lighter purple ###=light purple
+    /// but not too light, there just needs to be distinction"): bold, three purples from the
+    /// accent ([`HEADINGS_DARK`]; [`HEADINGS_LIGHT`] on a light terminal).
+    pub headings: [Color; 3],
     /// Whether the terminal takes 24-bit colours (code tokens are mapped to the palette otherwise).
     truecolor: bool,
+}
+
+/// The heading purples on a dark terminal: the accent (violet-400 `#a88bfa`), then lighter
+/// steps that keep their colour (never near the body text's grey `#dadada`). In the 256-colour
+/// palette they are 141 `#af87ff`, 147 `#afafff`, 183 `#d7afff`.
+pub const HEADINGS_DARK: [(u8, u8, u8); 3] = [(0xa8, 0x8b, 0xfa), (0xbf, 0xa6, 0xfd), (0xd4, 0xc2, 0xff)];
+/// On a light terminal the order turns round so `###` still reads on white: violet-700, -600,
+/// then a lighter violet (256: 56 `#5f00d7`, 99 `#875fff`, 141 `#af87ff`).
+pub const HEADINGS_LIGHT: [(u8, u8, u8); 3] = [(0x6d, 0x28, 0xd9), (0x7c, 0x3a, 0xed), (0x9d, 0x74, 0xf7)];
+
+/// Whether `COLORFGBG` (set by rxvt, Konsole, iTerm2 and others: `fg;bg`, the colours as
+/// palette numbers) says the background is light. Ghostty and kitty do not set it: dark.
+pub fn light_background(colorfgbg: Option<&str>) -> bool {
+    colorfgbg
+        .and_then(|value| value.rsplit(';').next())
+        .and_then(|bg| bg.trim().parse::<u8>().ok())
+        .is_some_and(|bg| bg == 7 || (bg >= 9 && bg != 8 && bg <= 15))
 }
 
 const TOKENS: [(u8, u8, u8); 12] = [
@@ -57,6 +78,7 @@ const TOKENS: [(u8, u8, u8); 12] = [
 
 impl Theme {
     fn with(truecolor: bool, color: impl Fn((u8, u8, u8)) -> Color) -> Self {
+        let color = &color;
         let [_bg, _panel, hover, text, muted, border, accent, danger, selection, code, highlight, find] =
             TOKENS.map(color);
         Self {
@@ -72,8 +94,15 @@ impl Theme {
             code,
             highlight,
             find,
+            headings: HEADINGS_DARK.map(&color),
             truecolor,
         }
+    }
+
+    /// The heading purples for a light terminal ([`HEADINGS_LIGHT`]).
+    pub fn on_light_background(mut self) -> Self {
+        self.headings = HEADINGS_LIGHT.map(|rgb| self.rgb(rgb));
+        self
     }
 
     pub fn truecolor() -> Self {

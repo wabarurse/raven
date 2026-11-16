@@ -64,9 +64,9 @@ cursor: column 20, row 12
  19   16..17   #a88bfa on - bold
  19   18..19   #999999 on -
  21   14..15   #999999 on -
- 21   16..23   #a88bfa on - bold
+ 21   16..23   #bfa6fd on - bold
  21   24..25   #999999 on -
- 23   16..21   #a88bfa on - bold
+ 23   16..21   #bfa6fd on - bold
  37    0..120  #303030 on -
  38    0..1    #999999 on -
  38    1..20   #dadada on - bold

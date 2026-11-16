@@ -9,8 +9,10 @@
 //! a sized row into the escapes: every character its own multicell (`OSC 66 ; s=N ; c BEL`) in
 //! its first cell, the cells it covers left to it (ratatui never writes them).
 //!
-//! Everywhere else the levels differ by style ([`style`]): `#` bold, accent and underlined (and
-//! the rule under it), `##` bold and accent, `###` bold, deeper ones bold and muted.
+//! Everywhere else (Ghostty today) the levels differ by colour ([`style`], owner 2026-11-16: "#=strong
+//! purple ##=lighter purple ###=light purple but not too light"): all bold, `#` the accent and
+//! underlined (and the rule under it), `##` a lighter purple, `###` a light one
+//! (`Theme::headings`), deeper ones muted grey. The sized path uses the same colours.
 
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::Rect;
@@ -44,9 +46,9 @@ pub fn after_update(app: &mut App) {
 pub fn style(level: u8, base: Style, theme: &Theme) -> Style {
     let bold = base.add_modifier(Modifier::BOLD);
     match level {
-        1 => bold.fg(theme.accent).add_modifier(Modifier::UNDERLINED),
-        2 => bold.fg(theme.accent),
-        3 => bold.fg(theme.text),
+        1 => bold.fg(theme.headings[0]).add_modifier(Modifier::UNDERLINED),
+        2 => bold.fg(theme.headings[1]),
+        3 => bold.fg(theme.headings[2]),
         _ => bold.fg(theme.muted),
     }
 }
@@ -117,7 +119,29 @@ mod tests {
         assert!(
             two.add_modifier.contains(Modifier::BOLD) && !two.add_modifier.contains(Modifier::UNDERLINED)
         );
-        assert_eq!(three.fg, Some(theme.text));
+        // Three purples, the first the accent, none the body text's colour, `####` grey.
+        assert_eq!(one.fg, Some(theme.accent));
+        let colours = [one.fg, two.fg, three.fg];
+        assert!(colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2]);
+        assert!(colours.iter().all(|c| *c != Some(theme.text)));
+        assert_eq!(style(4, base, &theme).fg, Some(theme.muted));
+        // In the 256-colour palette they stay three different entries, on dark and on light.
+        let indexed = Theme::indexed();
+        let [a, b, c] = indexed.headings;
+        assert!(a != b && b != c && a != c, "{:?}", indexed.headings);
+        assert_eq!(indexed.headings, [141, 147, 183].map(ratatui::style::Color::Indexed));
+        let light = Theme::indexed().on_light_background();
+        assert_eq!(light.headings, [56, 99, 141].map(ratatui::style::Color::Indexed));
+    }
+
+    #[test]
+    fn the_background_is_light_only_when_colorfgbg_says_so() {
+        use crate::theme::light_background;
+        assert!(light_background(Some("0;15")));
+        assert!(light_background(Some("0;default;7")));
+        assert!(!light_background(Some("15;0")));
+        assert!(!light_background(Some("7;8")));
+        assert!(!light_background(None));
     }
 
     #[test]

@@ -35,8 +35,8 @@ cursor: column 6, row 23
   3    4..76   #dadada on - bold
   5    4..17   #a88bfa on - bold underline
   6    4..76   #303030 on -
-  7    4..18   #a88bfa on - bold
-  8    4..9    #dadada on - bold
+  7    4..18   #bfa6fd on - bold
+  8    4..9    #d4c2ff on - bold
  10   20..24   #dadada on - bold
  10   26..32   #dadada on - italic
  10   34..40   #dadada on - strike

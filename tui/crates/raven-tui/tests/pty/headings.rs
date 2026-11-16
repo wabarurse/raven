@@ -55,8 +55,36 @@ fn start_answering(data: &TempData, positions: &str) -> Session {
         "the text-sizing question"
     );
     session.send(&format!("\x1b_Gi=31;OK\x1b\\{positions}{CELL}{DA1}"));
-    std::thread::sleep(Duration::from_millis(300));
+    // The answers are taken once the app remembers them (`state.json`); a key sent before that
+    // could arrive in the same read as the answers on a loaded machine.
+    let state = data.path().join("state.json");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !std::fs::read_to_string(&state).unwrap_or_default().contains("textSizing") {
+        assert!(Instant::now() < deadline, "the answers were never remembered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(100));
     session
+}
+
+/// Enter on the list, until the note is open. On a loaded machine an Enter sent right after the
+/// answers is now and then not seen (the probe's reader hands the keyboard back to the input
+/// thread around then); the list is unchanged, so a second Enter is the same key.
+fn open_note(session: &mut Session) {
+    for _ in 0..3 {
+        session.send(keys::ENTER);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if session.screen().contains("body line") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !session.screen().contains("NORMAL  1/1") {
+            break;
+        }
+    }
+    session.wait_for_text("body line");
 }
 
 fn settle() {
@@ -70,8 +98,7 @@ fn a_terminal_that_sizes_text_gets_sized_headings_and_the_cursor_follows_them() 
     // Moved two cells for `w=2` and two more for `s=2`: it sizes text.
     let mut session = start_answering(&data, "\x1b[1;1R\x1b[1;3R\x1b[1;5R");
     let mark = session.raw().len();
-    session.send(keys::ENTER);
-    session.wait_for_text("body line");
+    open_note(&mut session);
     settle();
     let raw = session.raw()[mark..].to_vec();
     // The cursor is on the first line (revealed: `# Title`): every character three times the size.
@@ -150,8 +177,7 @@ fn a_terminal_that_does_not_size_text_gets_no_multicells() {
     // The three reports agree: neither part of the protocol is known.
     let mut session = start_answering(&data, "\x1b[1;1R\x1b[1;1R\x1b[1;1R");
     let mark = session.raw().len();
-    session.send(keys::ENTER);
-    session.wait_for_text("body line");
+    open_note(&mut session);
     settle();
     let raw = session.raw()[mark..].to_vec();
     assert_eq!(count(&raw, "\x1b]66;"), 0, "no multicell");

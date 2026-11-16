@@ -50,8 +50,8 @@ cursor: column 16, row 27
   1    0..120  #303030 on -
   3   16..104  #dadada on - bold
   5   16..104  #303030 on -
-  6   16..30   #a88bfa on - bold
-  7   16..21   #dadada on - bold
+  6   16..30   #bfa6fd on - bold
+  7   16..21   #d4c2ff on - bold
   9   32..36   #dadada on - bold
   9   38..44   #dadada on - italic
   9   46..52   #dadada on - strike

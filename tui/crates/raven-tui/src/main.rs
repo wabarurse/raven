@@ -10,7 +10,8 @@ use clap::Parser;
 use raven_core::ident::APP_NAME;
 use raven_store::RunEnv;
 use raven_tui::cli::{Cli, Command};
-use raven_tui::{clipboard, runtime, self_test, settings_cli, terminal, theme::Theme};
+use raven_tui::theme::{self, Theme};
+use raven_tui::{clipboard, runtime, self_test, settings_cli, terminal};
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -63,7 +64,14 @@ fn main() -> ExitCode {
     let result = {
         runtime::run(runtime::Config {
             data,
-            theme: Theme::detect(var("COLORTERM").as_deref()),
+            theme: {
+                let theme = Theme::detect(var("COLORTERM").as_deref());
+                if theme::light_background(var("COLORFGBG").as_deref()) {
+                    theme.on_light_background()
+                } else {
+                    theme
+                }
+            },
             clipboard: clipboard::Mode::detect(var),
             enhanced_keys: terminal::speaks_kitty_keys(var),
             force_panic: var("RAVEN_TUI_FORCE_PANIC").as_deref() == Some("1"),

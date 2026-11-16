@@ -36,9 +36,9 @@ cursor: column 4, row 5
   5    4..6    #999999 on - bold
   5    6..19   #a88bfa on - bold underline
   6    4..7    #999999 on - bold
-  6    7..21   #a88bfa on - bold
+  6    7..21   #bfa6fd on - bold
   7    4..8    #999999 on - bold
-  7    8..13   #dadada on - bold
+  7    8..13   #d4c2ff on - bold
   9   20..22   #999999 on - bold
   9   22..26   #dadada on - bold
   9   26..28   #999999 on - bold
