@@ -29,6 +29,12 @@ CryptoKit + CommonCrypto, RustCrypto). Nothing is home-made.
   `650000`. A reader MUST reject a value that is not an exact integer (`650000.5` → `bad_keyset`).
   Whether `650000.0` or `6.5e5` is accepted depends on the platform's JSON parser: JavaScript can't tell
   them apart from `650000`. Writers MUST NOT emit those forms, and no vector uses them.
+- **JSON parsers** (vectors, keysets, file meta, ledgers, anything decrypted): ports MUST use a JSON parser
+  that preserves every code point in strings exactly. On Apple platforms that means `JSONDecoder` (or a parser
+  written to this spec), **not** `JSONSerialization`: it silently drops a leading U+FEFF inside a JSON string.
+  That breaks the U+FEFF password vector and would change decrypted file names, note titles and carried-over
+  keyset fields. Swift clients (ravenh, the Capacitor plugin) MUST NOT run decrypted data through
+  `JSONSerialization`.
 - **Sealed box**: `nonce[12] ‖ ciphertext ‖ tag[16]`. The nonce is 12 fresh random bytes per encryption.
 - **base64**: RFC 4648 §4 with `=` padding (keyset JSON). **base64url**: RFC 4648 §5 without padding
   (envelopes). Decoders MUST reject characters outside the alphabet, wrong lengths (`len % 4 == 1` for
@@ -63,6 +69,12 @@ old envelopes, but nothing new is ever sealed under it.
 1. Remove leading and trailing White_Space (§1).
 2. Unicode NFKD.
 3. UTF-8. If the result is empty, the error is `bad_password`.
+
+**Unicode version.** Implementations MUST use Unicode 15.1 or later normalization data. Characters assigned
+in Unicode never change their decomposition, so every such version prepares an assigned code point the same
+way. A code point that is unassigned in one platform's tables but assigned in another's could still prepare
+differently, so the password UI (E4–E6, not this library) MUST reject a new password that contains unassigned
+code points (General_Category `Cn`) when it is set or changed.
 
 This is 1Password's order (trim, then NFKD). A compatibility character that decomposes to a space at
 the edge stays: `U+00A8 ¨` becomes `U+0020 U+0308`, so `"¨pw"` prepares to `20 cc 88 70 77`. The
@@ -158,6 +170,11 @@ The keyset is the only key material the server stores (`GET/PUT /api/keyset`, pl
   rotate, re-key, drop retired) MUST refuse a keyset that has any unlock method or `wrapped` entry
   other than the ones they implement, with `unknown_unlock_method` (§5.5). Unknown top-level fields are
   carried over unchanged.
+- **Below the top level**, format 1 has no extension points other than unlock methods and `wrapped` entries.
+  Extensions MUST NOT add members inside `unlock.2skd`, its `kdf` object or a `vaultKeys` entry. Readers ignore
+  any such members. A writer that **rebuilds** those objects (change secrets and re-key build a new
+  `unlock.2skd.kdf` and new `vaultKeys` entries) drops them. A writer that **leaves an entry untouched**
+  (rotate keeps the existing entries, drop-retired keeps the ones it doesn't remove) keeps it byte for byte.
 
 ### 5.2 Wrapping a vault key
 
@@ -198,6 +215,7 @@ The two cases can't be told apart, so the message is "password or Secret Key is 
 
 - **Password and/or Secret Key change**: unlock, pick a fresh 16-byte salt, derive the new AUK, and
   re-wrap every VK with fresh nonces. kids, `createdAt` and `retired` stay as they are. No item changes.
+  The new `iterations` is `max(650000, current iterations)`. The same rule applies to the lost-device re-key (§5.7.2 step 2).
 - **Routine rotation**: unlock, add VK `max(kid) + 1` wrapped under the same AUK, and set `activeKid` to it.
   Items move to the new kid through the plan's re-encrypt path by **re-wrapping their existing item
   key**. Old VKs stay until no envelope uses them.
@@ -307,6 +325,25 @@ The server (E3) SHOULD reject pushes of envelopes under a retired kid once step 
 
 The ledger is JSON that holds only ciphertext (envelopes) and fingerprints, never a raw key. The re-keying
 device MUST persist it durably **after every state change and before the network step that follows**.
+Its shape is **normative**, so any implementation can resume a ledger another one wrote:
+
+```
+{ "format": 1,
+  "rekeyKid": <int>,                       activeKid created by step 2
+  "retiredKids": [<int>, …],               the kids it retired
+  "items": { "<type>:<canonical id>": {    type note|file|hnote, id per §6.5
+      "type": "<type>", "id": "<canonical id>",
+      "state": "pending|sealed|pushed|done|gone",
+      "keySources": [ { "<field>": "<rv1 envelope>", … }, … ],   oldest first
+      "newEnvelopes": { "<field>": "<rv1 envelope>", … },        absent until sealed
+      "oldIkFps": [ "<fingerprint hex>", … ],                     §5.7.1
+      "newIkFp": "<fingerprint hex>",                             absent until sealed
+      "blobs": [ { "ref": { "type", "itemId", "blobId", "kind" }, "state": "pending|uploaded|confirmed" }, … ]
+  } } }
+```
+
+`format` other than 1 → `unsupported_version` when restoring. Member order is not significant. Writers emit
+the members above and nothing else, and readers ignore unknown members.
 Each item moves `pending → sealed → pushed → done` (or `gone`), and each of its blobs moves
 `pending → uploaded → confirmed`:
 
@@ -467,7 +504,9 @@ re-serializes them, and binding them wouldn't stop a replay anyway).
 
 Writers MUST seal under `activeKid`. Sealing under a kid the vault doesn't have gives `unknown_kid`, under a
 retired kid gives `retired_kid`, and with a retired item key (§5.7.1) gives `retired_item_key`, checked in
-that order after the arguments.
+that order after the arguments. Implementations expose an explicit `kid` option, which the vectors use (they seal
+under kid 1 while kid 2 is active). It accepts any kid the vault holds that isn't retired. App code MUST NOT
+pass it: apps always seal under `activeKid`.
 
 ### 6.2 Types and fields
 
@@ -545,7 +584,10 @@ last     = 0x01 for the final chunk, else 0x00
 | hnote page drawing / preview / background | `hnote` | notebook id | page id | `drawing` / `preview` / `background` |
 | hnote page photo | `hnote` | notebook id | image id | `image` |
 
-Only `file` and `hnote` own blobs. `type = note`, or any kind not in the table, gives `invalid_argument`. Ids
+Only `file` and `hnote` own blobs. `type = note`, or a kind that isn't one of the five above, gives
+`invalid_argument`. The table shows how the apps use kinds. It is not a per-type restriction: any of the five
+kinds is valid with either type (e.g. `file` + `drawing` derives a key and works). Writers SHOULD stick to the
+table. Ids
 follow §6.5. Routine rotation (§5.5) doesn't touch blobs, because their key derives from the IK. Only
 re-keying an item (§5.7) re-encrypts its blobs.
 
@@ -563,6 +605,12 @@ Let `body = len − 36` and `S = 2^20 + 16`.
 
 Streaming implementations (Rust, Swift) MUST NOT release any plaintext of a chunk before its tag verifies,
 and MUST report failure if the stream ends without a chunk marked last.
+
+The order above is normative for **whole-buffer** decoders, which know the length up front. A **streaming**
+decoder can't apply the length-based checks of step 2 before it has read to the end. It MAY report
+`decrypt_failed` for an earlier chunk before it reaches a structural error at the end: for example, input that
+is tampered in chunk 0 *and* truncated to a final segment under 16 bytes. Either way, the blob is refused and
+no unauthenticated plaintext is released. Every vector gives the same code in both modes.
 
 ### 7.3 Re-keying a blob (§5.7.3, steps 4–5)
 
@@ -611,8 +659,9 @@ raven-setup:v1?server=<pct>&token=<pct>&sk=<Secret Key as formatted in §3.2>
     `127.a.b.c` (each part 1–3 digits, ≤ 255). Any other http host gives `insecure_server`.
     Other syntax errors give `malformed` when parsing and `invalid_argument` when writing.
 - The QR **never** carries the password or a vault key. Anyone who scans it still needs the password.
-- Version: a prefix `raven-setup:v<n>?` with n ≠ 1 gives `unsupported_version`. Anything else that isn't
-  `raven-setup:v1?` is `malformed`.
+- Version: the prefix `raven-setup:v`, then one or more ASCII digits, then `?`, where the digits aren't exactly
+  `1`, gives `unsupported_version`. That covers `v2`, `v10` and `v01` (leading zeros aren't `v1`). Anything else
+  that doesn't start with exactly `raven-setup:v1?` is `malformed`, including `vx?` or a missing `?`.
 
 Vectors: `setup-qr.json` (`format`, `format_errors`, `parse`).
 
@@ -726,6 +775,17 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
     `gone` is only for rows that no longer exist.
 14. **Retired kids are sticky** (§5.8). Devices delete retired and dropped VKs from the Keychain, counting every
     kid they hold in the Keychain (`keychainKids`), not just the vault's kids.
+15. **Clarifications from the E2 port** (PR #140). Each one states what the TypeScript already did, so no
+    behaviour or vector changed:
+    - JSON parsers keep every code point, so not `JSONSerialization` (§1);
+    - Unicode 15.1+ NFKD data, and the UI rejects unassigned code points (§2.1);
+    - unknown members below the top level (§5.1);
+    - rewrap iterations `max(650000, current)` (§5.5);
+    - a normative ledger JSON (§5.7.3);
+    - the `kid` option is for vectors only (§6.1);
+    - any blob kind with either type (§7.1);
+    - streaming error order (§7.2);
+    - `raven-setup:v01?` → `unsupported_version` (§8).
 
 ## 13. Not covered (stated plainly)
 
