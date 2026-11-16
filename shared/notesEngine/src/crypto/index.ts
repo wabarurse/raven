@@ -8,7 +8,7 @@ export type { CryptoProvider } from './provider'
 export type { SecretKey } from './secretKey'
 export { generateSecretKey, generateAccountId, formatSecretKey, parseSecretKey, isAccountId } from './secretKey'
 export { preparePassword, deriveAuk, PBKDF2_ITERATIONS } from './kdf'
-export type { Keyset, KeysetState, VaultKeyEntry, UnlockResult, KeysetProgress } from './keyset'
+export type { Keyset, KeysetState, VaultKeyEntry, UnlockResult, KeysetProgress, RekeyCompletion } from './keyset'
 export {
   Vault,
   KEYSET_FORMAT,
@@ -31,6 +31,7 @@ export {
   classifyField,
   readField,
   rekeyItem,
+  itemKeyFingerprint,
   newItemKey,
   sealField,
   openField,
@@ -43,3 +44,18 @@ export type { BlobKind, BlobRef } from './blob'
 export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob, rekeyBlob } from './blob'
 export type { SetupPayload } from './setupQr'
 export { formatSetupQr, parseSetupQr } from './setupQr'
+export type { RekeyLedger, ItemJob, BlobJob } from './rekey'
+export {
+  beginRekey,
+  restoreLedger,
+  prepareItem,
+  reopenItem,
+  onFieldsPushed,
+  onFieldsConflict,
+  blobStep,
+  confirmBlob,
+  oldBlobDeletable,
+  finishItem,
+  markDeleted,
+  verifyRekeyComplete,
+} from './rekey'

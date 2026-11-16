@@ -7,8 +7,8 @@
  *   ct        = AES-256-GCM(IK, utf8(plaintext), aad="raven field v1|<type>|<itemId>|<field>|<kid>")
  */
 import { fail } from './errors'
-import { concat, fromBase64Url, fromUtf8, toBase64Url, utf8 } from './bytes'
-import { aesKey, KEY_LEN, NONCE_LEN, open, seal, TAG_LEN } from './primitives'
+import { concat, equalBytes, fromBase64Url, fromUtf8, toBase64Url, toHex, utf8 } from './bytes'
+import { aesKey, KEY_LEN, NONCE_LEN, open, seal, sha256, TAG_LEN } from './primitives'
 import { randomBytes } from './provider'
 import { MAX_KID, type Vault } from './keyset'
 
@@ -94,7 +94,12 @@ export type SealOptions = {
   nonce?: Uint8Array
 }
 
-/** Encrypt one field of one item under its item key. */
+/**
+ * Encrypt one field of one item under its item key, under the active kid.
+ * Refuses a retired kid (`retired_kid`) and an item key that was opened from
+ * a retired kid or replaced by a re-key (`retired_item_key`, SPEC.md §5.7):
+ * such an item can only be re-sealed through `rekeyItem`, which draws a fresh key.
+ */
 export async function sealField(vault: Vault, item: ItemRef, field: FieldName, plaintext: string, ik: Uint8Array, opts: SealOptions = {}): Promise<string> {
   const id = checkItem(item, field)
   if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
@@ -102,31 +107,44 @@ export async function sealField(vault: Vault, item: ItemRef, field: FieldName, p
   if (!Number.isInteger(kid) || kid < 1 || kid > MAX_KID) fail('invalid_argument', 'kid')
   const vk = vault.key(kid)
   if (vault.isRetired(kid)) fail('retired_kid', `kid ${kid} was retired by "lost a device"`)
+  if (vault.isRetiredItemKey(await itemKeyFingerprint(ik))) fail('retired_item_key', 'this item key predates a lost-device re-key; use rekeyItem')
   const wrapped = await seal(vk, opts.ikNonce ?? randomBytes(NONCE_LEN), ik, ikAad(item.type, id, kid))
   const body = await seal(await aesKey(ik), opts.nonce ?? randomBytes(NONCE_LEN), utf8(plaintext), fieldAad(item.type, id, field, kid))
   return ENVELOPE_PREFIX + toBase64Url(concat(new Uint8Array([ENVELOPE_VERSION, kid >> 8, kid & 255]), wrapped, body))
 }
 
-/** Unwrap only the item key (blobs, share links). */
-export async function openItemKey(vault: Vault, item: ItemRef, envelope: string): Promise<{ ik: Uint8Array; kid: number }> {
+/**
+ * Unwrap only the item key (blobs, share links). `mustRekey` is true when the
+ * envelope is under a retired kid: the key is then remembered by the vault as
+ * retired, and `sealField` refuses it (SPEC.md §5.7). That covers both an item
+ * the re-key hasn't reached yet and a server replaying an old envelope.
+ */
+export async function openItemKey(vault: Vault, item: ItemRef, envelope: string): Promise<{ ik: Uint8Array; kid: number; mustRekey: boolean }> {
   const id = checkItem(item)
   const p = parse(envelope)
   const ik = await open(vault.key(p.kid), p.wrappedIk, ikAad(item.type, id, p.kid))
   if (ik.length !== KEY_LEN) fail('malformed', 'item key length')
-  return { ik, kid: p.kid }
+  const fp = await itemKeyFingerprint(ik)
+  if (vault.isRetired(p.kid)) vault.markRetiredItemKey(fp)
+  return { ik, kid: p.kid, mustRekey: vault.isRetiredItemKey(fp) }
 }
 
 /**
  * Decrypt one field. Throws `decrypt_failed` if the envelope was altered or
  * belongs to another item, type, field or kid. Callers show "can't decrypt"
- * and never treat the string as plaintext (plan §2.4).
+ * and never treat the string as plaintext (plan §2.4). `mustRekey`: see `openItemKey`.
  */
-export async function openField(vault: Vault, item: ItemRef, field: FieldName, envelope: string): Promise<{ plaintext: string; ik: Uint8Array; kid: number }> {
+export async function openField(
+  vault: Vault,
+  item: ItemRef,
+  field: FieldName,
+  envelope: string,
+): Promise<{ plaintext: string; ik: Uint8Array; kid: number; mustRekey: boolean }> {
   const id = checkItem(item, field)
   const p = parse(envelope)
-  const { ik } = await openItemKey(vault, item, envelope)
+  const { ik, mustRekey } = await openItemKey(vault, item, envelope)
   const pt = await open(await aesKey(ik), concat(p.nonce, p.ctAndTag), fieldAad(item.type, id, field, p.kid))
-  return { plaintext: fromUtf8(pt), ik, kid: p.kid }
+  return { plaintext: fromUtf8(pt), ik, kid: p.kid, mustRekey }
 }
 
 export type FileMeta = { name: string; mime: string; ext: string }
@@ -166,9 +184,11 @@ export async function readField(
 
 /**
  * "Lost a device", item step (SPEC.md §5.7): open every field of one item
- * (any kid, retired included), then seal them all again under the active kid
- * with a NEW item key. The caller re-encrypts the item's blobs with
- * `rekeyBlob(oldIk, newIk, …)` and uploads them before pushing these fields.
+ * (any kid, retired included), require that they all carry the SAME item key
+ * (`item_key_mismatch` otherwise), then seal them all again under the active
+ * kid with a NEW item key. The old key is remembered as retired, so nothing
+ * can seal with it afterwards. Blobs follow with `rekeyBlob` only after these
+ * fields are stored durably (see rekey.ts).
  */
 export async function rekeyItem(
   vault: Vault,
@@ -176,14 +196,25 @@ export async function rekeyItem(
   envelopes: Partial<Record<FieldName, string>>,
   opts: { newIk?: Uint8Array; nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> } = {},
 ): Promise<{ oldIk: Uint8Array; newIk: Uint8Array; envelopes: Partial<Record<FieldName, string>> }> {
-  const newIk = opts.newIk ?? newItemKey()
+  const entries = Object.entries(envelopes) as [FieldName, string][]
+  if (entries.length === 0) fail('invalid_argument', 'no fields to re-key')
+  const opened: [FieldName, string][] = []
   let oldIk: Uint8Array | null = null
-  const out: Partial<Record<FieldName, string>> = {}
-  for (const [field, env] of Object.entries(envelopes) as [FieldName, string][]) {
+  for (const [field, env] of entries) {
     const r = await openField(vault, item, field, env)
+    if (oldIk && !equalBytes(oldIk, r.ik)) fail('item_key_mismatch', `${item.type} ${item.id}: fields carry different item keys`)
     oldIk ??= r.ik
-    out[field] = await sealField(vault, item, field, r.plaintext, newIk, opts.nonces?.[field] ?? {})
+    opened.push([field, r.plaintext])
   }
-  if (!oldIk) fail('invalid_argument', 'no fields to re-key')
-  return { oldIk, newIk, envelopes: out }
+  const newIk = opts.newIk ?? newItemKey()
+  if (equalBytes(newIk, oldIk!)) fail('invalid_argument', 'the new item key must differ from the old one')
+  vault.markRetiredItemKey(await itemKeyFingerprint(oldIk!))
+  const out: Partial<Record<FieldName, string>> = {}
+  for (const [field, plaintext] of opened) out[field] = await sealField(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
+  return { oldIk: oldIk!, newIk, envelopes: out }
+}
+
+/** SPEC.md §5.7: SHA-256("raven ik fp v1|" ‖ IK), hex. Identifies an item key in the re-key ledger without storing it. */
+export async function itemKeyFingerprint(ik: Uint8Array): Promise<string> {
+  return toHex(await sha256(concat(utf8('raven ik fp v1|'), ik)))
 }

@@ -1535,6 +1535,291 @@
       "password": "correct horse battery staple",
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "error": "unknown_unlock_method"
+    },
+    {
+      "name": "rotation with kid 65535 present: no kid left",
+      "op": "rotate",
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 65535,
+            "createdAt": "2099-01-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "4YTHNqLFpvSU/Wym8ZmzUU8/TiVo0bQDoNB9GKR0/SMT6u9VnK8wOngeEyK+PUv6avU+k6C75RVfj42C"
+            }
+          }
+        ],
+        "activeKid": 65535,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "password": "correct horse battery staple",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "kid_exhausted"
+    },
+    {
+      "name": "lost-device re-key with kid 65535 present: no kid left",
+      "op": "rekey",
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 65535,
+            "createdAt": "2099-01-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "4YTHNqLFpvSU/Wym8ZmzUU8/TiVo0bQDoNB9GKR0/SMT6u9VnK8wOngeEyK+PUv6avU+k6C75RVfj42C"
+            }
+          }
+        ],
+        "activeKid": 65535,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "password": "correct horse battery staple",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "error": "kid_exhausted"
+    }
+  ],
+  "progress_advance": [
+    {
+      "name": "verified keyset advances",
+      "seen": {
+        "highest_active_kid": 1,
+        "saw_encrypted": false
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true
+      }
+    },
+    {
+      "name": "forged activeKid 65535 with a junk wrap changes nothing",
+      "seen": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          },
+          {
+            "kid": 65535,
+            "createdAt": "2026-12-31T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "L7sf9wGh0D56Mq7wyqOFQbZPjn5LTC6nnl6fj99Prv9/aZhRQzC6atBYcOBEIS7iGFVs6JQz9fU7OZ1T"
+            }
+          }
+        ],
+        "activeKid": 65535,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true
+      }
+    },
+    {
+      "name": "a keyset for another account changes nothing",
+      "seen": {
+        "highest_active_kid": 1,
+        "saw_encrypted": false
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "Q7MZ3K",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 1,
+        "saw_encrypted": false
+      }
+    },
+    {
+      "name": "after the forgery the genuine keyset is still accepted and advances nothing new",
+      "seen": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true
+      }
     }
   ]
 }

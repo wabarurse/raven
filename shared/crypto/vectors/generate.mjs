@@ -260,11 +260,19 @@ function checkArgs(type, id, field) {
   if (field !== undefined && !FIELDS[type].includes(field)) err('invalid_argument')
   return canonId(id)
 }
+/** §5.7 item-key fingerprint: SHA-256("raven ik fp v1|" ‖ IK), hex. */
+const fpIk = (ik) => hex(sha(Buffer.concat([Buffer.from('raven ik fp v1|', 'ascii'), ik])))
+/** The vault remembers item keys opened from a retired kid (or replaced by a re-key); they never seal again. */
+function retireIk(vault, ik) {
+  vault.retiredIks ??= new Set()
+  vault.retiredIks.add(fpIk(ik))
+}
 /** Seal raw plaintext bytes (so a vector can carry invalid UTF-8). */
 function sealBytes(vault, type, rawId, field, kid, ik, ikNonce, nonce, ptBytes) {
   const id = checkArgs(type, rawId, field)
   if (!vault.keys[kid]) err('unknown_kid')
   if ((vault.retired ?? []).includes(kid)) err('retired_kid')
+  if (vault.retiredIks?.has(fpIk(ik))) err('retired_item_key')
   const wrapped = box(vault.keys[kid], ikNonce, ik, `raven ik v1|${type}|${id}|${kid}`)
   const body = box(ik, nonce, ptBytes, `raven field v1|${type}|${id}|${field}|${kid}`)
   return 'rv1:' + b64url(Buffer.concat([Buffer.from([1, kid >> 8, kid & 255]), wrapped, body]))
@@ -281,8 +289,24 @@ function openEnv(vault, type, rawId, field, env) {
   if (kid === 0) err('malformed')
   if (!vault.keys[kid]) err('unknown_kid')
   const ik = unbox(vault.keys[kid], raw.subarray(3, 63), `raven ik v1|${type}|${id}|${kid}`)
+  if ((vault.retired ?? []).includes(kid)) retireIk(vault, ik)
   const pt = gcmOpen(ik, raw.subarray(63, 75), raw.subarray(75), `raven field v1|${type}|${id}|${field}|${kid}`)
-  return { text: strictUtf8(pt), ik, kid }
+  return { text: strictUtf8(pt), ik, kid, mustRekey: !!vault.retiredIks?.has(fpIk(ik)) }
+}
+/** §5.7 item step: all fields must share one item key; reseal under the active kid with `newIk`. */
+function rekeyItemG(vault, activeKid, type, id, envelopes, newIk, nonces) {
+  const opened = []
+  let oldIk = null
+  for (const [field, env] of Object.entries(envelopes)) {
+    const o = openEnv(vault, type, id, field, env)
+    if (oldIk && !oldIk.equals(o.ik)) err('item_key_mismatch')
+    oldIk ??= o.ik
+    opened.push([field, o.text])
+  }
+  retireIk(vault, oldIk)
+  const out = {}
+  for (const [field, text] of opened) out[field] = seal(vault, type, id, field, activeKid, newIk, unhex(nonces[field].ik_nonce_hex), unhex(nonces[field].nonce_hex), text)
+  return { oldIk, out }
 }
 function classify(value, strict) {
   if (value.startsWith('rv1:')) return 'envelope'
@@ -620,7 +644,27 @@ function keyset() {
   }
   const saltB64 = base.unlock['2skd'].kdf.salt
   const nonCanonSalt = saltB64.slice(0, 21) + 'B' + saltB64.slice(22) // '==' tail: the 22nd char's low 4 bits must be zero
-  const refuse = (name, op, ks, expected) => ({ name, op, keyset: ks, password: PASSWORD, secret_key: SK, error: computeError(expected, () => assertWritable(ks)) })
+  const writeCheck = (op, ks) => {
+    assertWritable(ks)
+    // §5.5: kids only grow; a rotation or re-key needs max(kid) + 1 <= 65535
+    if ((op === 'rotate' || op === 'rekey') && Math.max(...ks.vaultKeys.map((e) => e.kid)) >= 65535) err('kid_exhausted')
+  }
+  const refuse = (name, op, ks, expected) => ({ name, op, keyset: ks, password: PASSWORD, secret_key: SK, error: computeError(expected, () => writeCheck(op, ks)) })
+  const kMax = { kid: 65535, vk: fixed('vault key 65535', 32), nonce: fixed('keyset nonce 65535', 12), createdAt: '2099-01-01T00:00:00.000Z' }
+  const exhausted = build({ keys: [k1, kMax], active: 65535, state: 'encrypted' })
+  // §5.8 NEW-L1: progress advances only when the device holds the active kid's vault key
+  const forged = patched((c) => {
+    c.vaultKeys.push({ kid: 65535, createdAt: '2026-12-31T00:00:00.000Z', wrapped: { '2skd': b64(fixed('junk wrap', 60)) } })
+    c.activeKid = 65535
+  }, rotated)
+  const advance = (name, seen, ks, heldKids, accountId = ACCT) => {
+    validateKeyset(ks)
+    const verified = accountId === ks.accountId && heldKids.includes(ks.activeKid)
+    const result = verified
+      ? { highest_active_kid: Math.max(seen.highest_active_kid, ks.activeKid), saw_encrypted: seen.saw_encrypted || ks.state === 'encrypted' }
+      : seen
+    return { name, seen, keyset: ks, vault_account_id: accountId, vault_held_kids: heldKids, result }
+  }
 
   return {
     ...meta,
@@ -698,6 +742,14 @@ function keyset() {
       refuse('change secrets refuses an unknown unlock method', 'change_secrets', forward, 'unknown_unlock_method'),
       refuse('lost-device re-key refuses an unknown unlock method', 'rekey', forward, 'unknown_unlock_method'),
       refuse('dropping retired keys refuses an unknown wrap', 'drop_retired', patched((c) => (c.vaultKeys[0].wrapped.recovery = b64(fixed('x', 60)))), 'unknown_unlock_method'),
+      refuse('rotation with kid 65535 present: no kid left', 'rotate', exhausted, 'kid_exhausted'),
+      refuse('lost-device re-key with kid 65535 present: no kid left', 'rekey', exhausted, 'kid_exhausted'),
+    ],
+    progress_advance: [
+      advance('verified keyset advances', { highest_active_kid: 1, saw_encrypted: false }, rotated, [1, 2]),
+      advance('forged activeKid 65535 with a junk wrap changes nothing', { highest_active_kid: 2, saw_encrypted: true }, forged, [1, 2]),
+      advance('a keyset for another account changes nothing', { highest_active_kid: 1, saw_encrypted: false }, rotated, [1, 2], ACCT2),
+      advance('after the forgery the genuine keyset is still accepted and advances nothing new', { highest_active_kid: 2, saw_encrypted: true }, rotated, [1, 2]),
     ],
   }
 }
@@ -742,15 +794,50 @@ function envelopes() {
   }
   // §5.7: a vault after a lost-device re-key: kid 1 retired, kid 3 active
   const vk3 = fixed('vault key 3 after a lost device', 32)
-  const rvault = { keys: { 1: vk1, 3: vk3 }, retired: [1] }
+  const freshRvault = () => ({ keys: { 1: vk1, 3: vk3 }, retired: [1] })
+  const rvault = freshRvault()
   const newIk = fixed('ik note after a lost device', 32)
-  const rekeyOut = {}
-  const rekeyNonces = {}
-  for (const v of [title, content]) {
-    const opened = openEnv(rvault, 'note', NOTE, v.field, v.envelope)
-    const n = { ik_nonce_hex: hex(fixed(`rekey ik nonce ${v.field}`, 12)), nonce_hex: hex(fixed(`rekey nonce ${v.field}`, 12)) }
-    rekeyNonces[v.field] = n
-    rekeyOut[v.field] = seal(rvault, 'note', NOTE, v.field, 3, newIk, unhex(n.ik_nonce_hex), unhex(n.nonce_hex), opened.text)
+  const nonceSet = (tag) => Object.fromEntries(['title', 'content'].map((f) => [f, { ik_nonce_hex: hex(fixed(`${tag} ik nonce ${f}`, 12)), nonce_hex: hex(fixed(`${tag} nonce ${f}`, 12)) }]))
+  const rekeyNonces = nonceSet('rekey')
+  const { out: rekeyOut } = rekeyItemG(freshRvault(), 3, 'note', NOTE, { title: title.envelope, content: content.envelope }, newIk, rekeyNonces)
+  // replay: after the re-key the server hands back the OLD title envelope
+  const replayVault = freshRvault()
+  const replayed = openEnv(replayVault, 'note', NOTE, 'title', title.envelope)
+  const replay = {
+    name: 'server replays the old title after the re-key',
+    type: 'note',
+    id: NOTE,
+    field: 'title',
+    envelope: title.envelope,
+    plaintext: replayed.text,
+    must_rekey: replayed.mustRekey,
+    reseal_with_opened_key_error: computeError('retired_item_key', () => seal(replayVault, 'note', NOTE, 'title', 3, replayed.ik, fixed('r1', 12), fixed('r2', 12), 'edited')),
+    after_drop_vault_kids: [3],
+    after_drop_error: computeError('unknown_kid', () => openEnv({ keys: { 3: vk3 } }, 'note', NOTE, 'title', title.envelope)),
+  }
+  if (!replay.must_rekey) throw new Error('generator: replay must_rekey')
+  // an item whose fields carry different item keys can't be re-keyed
+  const otherContent = seal({ keys: { 1: vk1 } }, 'note', NOTE, 'content', 1, fixed('ik note other', 32), fixed('mismatch n1', 12), fixed('mismatch n2', 12), 'content under another item key')
+  const mismatch = {
+    name: 'title and content carry different item keys',
+    type: 'note',
+    id: NOTE,
+    input: { title: title.envelope, content: otherContent },
+    new_ik_hex: hex(newIk),
+    error: computeError('item_key_mismatch', () => rekeyItemG(freshRvault(), 3, 'note', NOTE, { title: title.envelope, content: otherContent }, newIk, rekeyNonces)),
+  }
+  // conflict / resume: the server row is an old envelope again; the job re-applies ITS new item key
+  const conflictNonces = nonceSet('conflict')
+  const cv = freshRvault()
+  const serverOld = openEnv(cv, 'note', NOTE, 'title', title.envelope)
+  const conflict = {
+    name: 'conflict after push: server shows the old title, re-sealed with the job\'s new item key',
+    type: 'note',
+    id: NOTE,
+    job_new_ik_hex: hex(newIk),
+    server: { title: title.envelope },
+    nonces: { title: conflictNonces.title },
+    output: { title: seal(cv, 'note', NOTE, 'title', 3, newIk, unhex(conflictNonces.title.ik_nonce_hex), unhex(conflictNonces.title.nonce_hex), serverOld.text) },
   }
   const sealErr = (name, v, expected) => ({
     name,
@@ -828,9 +915,14 @@ function envelopes() {
       input: { title: title.envelope, content: content.envelope },
       old_ik_hex: title.ik_hex,
       new_ik_hex: hex(newIk),
+      old_ik_fingerprint: fpIk(unhex(title.ik_hex)),
+      new_ik_fingerprint: fpIk(newIk),
       nonces: rekeyNonces,
       output: rekeyOut,
     },
+    rekey_replay: replay,
+    rekey_errors: [mismatch],
+    rekey_conflict: conflict,
     seal_errors: [
       sealErr('sealing under a retired kid', { type: 'note', id: NOTE, field: 'title', kid: 1, plaintext: 'x' }, 'retired_kid'),
       sealErr('sealing under an unknown kid', { type: 'note', id: NOTE, field: 'title', kid: 2, plaintext: 'x' }, 'unknown_kid'),

@@ -54,6 +54,7 @@ export class Vault {
   readonly activeKid: number
   readonly #keys: Map<number, CryptoKey>
   readonly #retired: Set<number>
+  readonly #retiredItemKeys = new Set<string>()
   constructor(accountId: string, activeKid: number, keys: Map<number, CryptoKey>, retired: Iterable<number> = []) {
     if (!keys.has(activeKid)) fail('invalid_argument', 'active kid missing')
     this.accountId = accountId
@@ -67,6 +68,13 @@ export class Vault {
   }
   isRetired(kid: number): boolean {
     return this.#retired.has(kid)
+  }
+  /** §5.7: an item key (by `itemKeyFingerprint`) that must never seal again. Persist these from the re-key ledger. */
+  markRetiredItemKey(fingerprint: string): void {
+    this.#retiredItemKeys.add(fingerprint)
+  }
+  isRetiredItemKey(fingerprint: string): boolean {
+    return this.#retiredItemKeys.has(fingerprint)
   }
   key(kid: number): CryptoKey {
     const k = this.#keys.get(kid)
@@ -159,11 +167,20 @@ export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
   if (seen.sawEncrypted && ks.state !== 'encrypted') fail('keyset_rollback', `state ${ks.state} after encrypted`)
 }
 
-/** The progress to persist after accepting `ks`. */
-export const advanceProgress = (seen: KeysetProgress, ks: Keyset): KeysetProgress => ({
-  highestActiveKid: Math.max(seen.highestActiveKid, ks.activeKid),
-  sawEncrypted: seen.sawEncrypted || ks.state === 'encrypted',
-})
+/**
+ * The progress to persist after accepting `ks` (§5.8). It only advances when
+ * `vault` (a verified unlock, or keys from the Keychain) is this account's and
+ * holds the vault key for `ks.activeKid`. A keyset this device couldn't verify,
+ * such as a forged `activeKid: 65535` with a junk wrap, changes nothing, so it
+ * can't lock the device out of the genuine keyset later.
+ */
+export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault): KeysetProgress {
+  if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return seen
+  return {
+    highestActiveKid: Math.max(seen.highestActiveKid, ks.activeKid),
+    sawEncrypted: seen.sawEncrypted || ks.state === 'encrypted',
+  }
+}
 
 // --- unlock ----------------------------------------------------------------------
 
@@ -309,6 +326,13 @@ export async function changeSecrets(
 
 type AddKeyOptions = { vaultKey?: Uint8Array; nonce?: Uint8Array; createdAt?: string }
 
+/** §5.5: kids only grow. 65535 used (any key, retired or not) → `kid_exhausted`; no wrap-around. */
+function nextKid(vaultKeys: VaultKeyEntry[]): number {
+  const kid = Math.max(...vaultKeys.map((e) => e.kid)) + 1
+  if (kid > MAX_KID) fail('kid_exhausted', 'kid 65535 is used: no rotation or re-key is possible on this keyset')
+  return kid
+}
+
 async function addVaultKey(
   ks: Keyset,
   vaultKeys: VaultKeyEntry[],
@@ -317,8 +341,7 @@ async function addVaultKey(
   aukKey: CryptoKey,
   opts: AddKeyOptions,
 ): Promise<{ keyset: Keyset } & UnlockResult> {
-  const kid = Math.max(...vaultKeys.map((e) => e.kid)) + 1
-  if (kid > MAX_KID) fail('invalid_argument', 'no kid left')
+  const kid = nextKid(vaultKeys)
   const vk = opts.vaultKey ?? randomBytes(KEY_LEN)
   if (vk.length !== KEY_LEN) fail('invalid_argument', 'vault key length')
   const entry: VaultKeyEntry = {
@@ -345,6 +368,7 @@ export async function rotateVaultKey(
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
   assertWritable(ks)
+  nextKid(ks.vaultKeys)
   checkKeysetProgress(ks, opts.progress ?? NO_PROGRESS)
   if (sk.accountId !== ks.accountId) fail('wrong_account')
   const kdf = ks.unlock[METHOD_2SKD].kdf
@@ -363,7 +387,7 @@ export type RekeyOptions = RewrapOptions & AddKeyOptions & { progress?: KeysetPr
  * "Lost a device", keyset step (SPEC.md §5.7): a new Secret Key (same account
  * id) and password, a fresh kdf salt, every existing vault key re-wrapped and
  * marked `retired`, and a new active vault key. Retired keys still open old
- * envelopes while items are re-keyed (`rekeyItem`, `rekeyBlob`); then
+ * envelopes while items are re-keyed through the ledger in rekey.ts; then
  * `dropRetiredKeys` removes them.
  */
 export async function rekeyKeyset(
@@ -376,14 +400,24 @@ export async function rekeyKeyset(
 ): Promise<{ keyset: Keyset } & UnlockResult> {
   const ks = parseKeyset(json)
   assertWritable(ks)
+  nextKid(ks.vaultKeys)
   const unlocked = await unlockKeyset(ks, password, sk, opts)
   const { aukKey, vaultKeys, unlock } = await rewrapAll(ks, unlocked, newPassword, newSk, opts, true)
   return addVaultKey(ks, vaultKeys, unlock, unlocked, aukKey, opts)
 }
 
-/** "Lost a device", final step (§5.7): remove every retired vault key once no item uses one. */
-export function dropRetiredKeys(json: unknown): Keyset {
+/** The outcome of `verifyRekeyComplete` (rekey.ts) that `dropRetiredKeys` requires. */
+export type RekeyCompletion = { rekeyKid: number; complete: boolean; problems: string[] }
+
+/**
+ * "Lost a device", final step (§5.7): remove every retired vault key. Only
+ * with a completion report for THIS re-key that found every item re-keyed
+ * to a fresh item key; otherwise `rekey_incomplete`.
+ */
+export function dropRetiredKeys(json: unknown, completion: RekeyCompletion): Keyset {
   const ks = parseKeyset(json)
   assertWritable(ks)
+  if (!completion.complete || completion.problems.length > 0 || completion.rekeyKid !== ks.activeKid)
+    fail('rekey_incomplete', completion.problems.slice(0, 3).join('; ') || 'completion report is for another re-key')
   return { ...ks, vaultKeys: ks.vaultKeys.filter((e) => e.retired !== true) }
 }

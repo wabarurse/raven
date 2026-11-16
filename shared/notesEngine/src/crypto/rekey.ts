@@ -1,0 +1,281 @@
+/**
+ * "Lost a device" item and blob steps as a resumable ledger (SPEC.md §5.7).
+ *
+ * The crypto library owns the state machine; the client owns storage and the
+ * network. The ledger is plain JSON holding only ciphertext (envelopes) and
+ * item-key fingerprints, never a raw key, so a client can persist it as is.
+ * The client MUST persist the ledger durably after every call that changes it,
+ * before doing the network step that follows.
+ *
+ * Per item:   pending ──prepareItem──▶ sealed ──(push ok)──▶ pushed ──blobs confirmed──▶ done
+ *                                        ▲  └──(conflict)──▶ onFieldsConflict ┘
+ * Per blob:   pending ──blobStep (upload)──▶ uploaded ──confirmBlob──▶ confirmed (old ciphertext may now be deleted)
+ */
+import { fail } from './errors'
+import { decryptBlob, encryptBlob, type BlobRef } from './blob'
+import { canonicalId, itemKeyFingerprint, openField, rekeyItem, sealField, type FieldName, type ItemRef } from './envelope'
+import { equalBytes } from './bytes'
+import type { Keyset, Vault } from './keyset'
+import { retiredKids } from './keyset'
+
+export type BlobJob = { ref: BlobRef; state: 'pending' | 'uploaded' | 'confirmed' }
+export type ItemJob = {
+  type: ItemRef['type']
+  id: string
+  state: 'pending' | 'sealed' | 'pushed' | 'done' | 'deleted'
+  /**
+   * Every envelope set that ever carried a key this item's blobs may still be
+   * under (the server's fields at each prepare, earlier new fields after a
+   * reopen). Ciphertext only; it is how a resumed job finds the old key.
+   */
+  keySources: Partial<Record<FieldName, string>>[]
+  /** The re-sealed fields under the new item key; they ARE the durable copy of that key. */
+  newEnvelopes?: Partial<Record<FieldName, string>>
+  /** Every item key this item had before (fingerprints): never valid again. */
+  oldIkFps: string[]
+  newIkFp?: string
+  blobs: BlobJob[]
+}
+export type RekeyLedger = { format: 1; rekeyKid: number; retiredKids: number[]; items: Record<string, ItemJob> }
+
+const key = (item: ItemRef): string => `${item.type}:${canonicalId(item.id)}`
+
+function job(ledger: RekeyLedger, item: ItemRef): ItemJob {
+  const j = ledger.items[key(item)]
+  if (!j) fail('invalid_argument', `${key(item)} is not in the re-key ledger`)
+  return j
+}
+
+/**
+ * Start the item phase right after `rekeyKeyset`. `snapshot` is every item on
+ * the server at this moment (a full pull) with its blobs. Items created later
+ * are born with fresh item keys and aren't tracked.
+ */
+export function beginRekey(keyset: Keyset, snapshot: { item: ItemRef; blobs: BlobRef[] }[]): RekeyLedger {
+  const retired = retiredKids(keyset)
+  if (retired.length === 0) fail('invalid_argument', 'the keyset has no retired kids: run rekeyKeyset first')
+  const items: Record<string, ItemJob> = {}
+  for (const { item, blobs } of snapshot) {
+    items[key(item)] = { type: item.type, id: canonicalId(item.id), state: 'pending', keySources: [], oldIkFps: [], blobs: blobs.map((ref) => ({ ref, state: 'pending' })) }
+  }
+  return { format: 1, rekeyKid: keyset.activeKid, retiredKids: retired, items }
+}
+
+/** After a restart: teach a fresh vault every old item key the ledger has recorded, so `sealField` keeps refusing them. */
+export function restoreLedger(vault: Vault, ledger: RekeyLedger): void {
+  if (ledger.format !== 1) fail('unsupported_version', 'ledger format')
+  for (const j of Object.values(ledger.items)) for (const fp of j.oldIkFps) vault.markRetiredItemKey(fp)
+}
+
+async function fpOf(vault: Vault, item: ItemRef, envelopes: Partial<Record<FieldName, string>>): Promise<{ fp: string; kids: number[] }> {
+  let first: Uint8Array | null = null
+  const kids: number[] = []
+  for (const [field, env] of Object.entries(envelopes) as [FieldName, string][]) {
+    const r = await openField(vault, item, field, env)
+    if (first && !equalBytes(first, r.ik)) fail('item_key_mismatch', `${key(item)}: fields carry different item keys`)
+    first ??= r.ik
+    kids.push(r.kid)
+  }
+  if (!first) fail('invalid_argument', 'no fields')
+  return { fp: await itemKeyFingerprint(first), kids }
+}
+
+async function jobNewIk(vault: Vault, item: ItemRef, j: ItemJob): Promise<Uint8Array> {
+  const [field, env] = Object.entries(j.newEnvelopes!)[0] as [FieldName, string]
+  return (await openField(vault, item, field, env)).ik
+}
+
+async function jobOldIks(vault: Vault, item: ItemRef, j: ItemJob): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = []
+  for (const src of [...j.keySources].reverse()) {
+    const [field, env] = Object.entries(src)[0] as [FieldName, string]
+    out.push((await openField(vault, item, field, env)).ik)
+  }
+  return out
+}
+
+/**
+ * Step 3a: re-seal the item's current server fields under a fresh item key.
+ * Every item in the snapshot gets a fresh key whatever kid its fields carry
+ * (an item a careless writer re-sealed under the new kid with the old key is
+ * caught here too). Persist the ledger and write `newEnvelopes` to the local
+ * database BEFORE pushing them.
+ */
+export async function prepareItem(
+  vault: Vault,
+  ledger: RekeyLedger,
+  item: ItemRef,
+  serverEnvelopes: Partial<Record<FieldName, string>>,
+  opts: Parameters<typeof rekeyItem>[3] = {},
+): Promise<ItemJob> {
+  const j = job(ledger, item)
+  if (j.state !== 'pending') fail('invalid_argument', `${key(item)} is already ${j.state}`)
+  const r = await rekeyItem(vault, item, serverEnvelopes, opts)
+  const oldFp = await itemKeyFingerprint(r.oldIk)
+  Object.assign(j, {
+    state: 'sealed',
+    keySources: [...j.keySources, { ...serverEnvelopes }],
+    newEnvelopes: r.envelopes,
+    oldIkFps: j.oldIkFps.includes(oldFp) ? j.oldIkFps : [...j.oldIkFps, oldFp],
+    newIkFp: await itemKeyFingerprint(r.newIk),
+    blobs: j.blobs.map((b) => ({ ...b, state: 'pending' as const })),
+  })
+  return j
+}
+
+/**
+ * `verifyRekeyComplete` flagged a finished item (someone sealed it with a
+ * stale item key after it was done): send it back to `pending` so it is
+ * re-keyed again from the server's current fields. Its previous keys stay
+ * on the never-again list.
+ */
+export function reopenItem(ledger: RekeyLedger, item: ItemRef): ItemJob {
+  const j = job(ledger, item)
+  if (j.newIkFp && !j.oldIkFps.includes(j.newIkFp)) j.oldIkFps.push(j.newIkFp)
+  if (j.newEnvelopes) j.keySources.push({ ...j.newEnvelopes })
+  j.state = 'pending'
+  return j
+}
+
+/** Step 3b: the server accepted `newEnvelopes`. */
+export function onFieldsPushed(ledger: RekeyLedger, item: ItemRef): ItemJob {
+  const j = job(ledger, item)
+  if (j.state !== 'sealed') fail('invalid_argument', `${key(item)} is ${j.state}, not sealed`)
+  j.state = 'pushed'
+  return j
+}
+
+/**
+ * Step 3b, conflict or resume: the server row isn't what we pushed. If it
+ * already carries our new item key (our push landed before a crash), the
+ * item is `pushed`. Otherwise someone wrote after our snapshot (or the
+ * server replayed an old envelope): take the server's text and seal it with
+ * the SAME new item key. The new key is never dropped, so blobs that may
+ * already sit under it stay readable. Persist, then push `newEnvelopes` again.
+ */
+export async function onFieldsConflict(
+  vault: Vault,
+  ledger: RekeyLedger,
+  item: ItemRef,
+  serverEnvelopes: Partial<Record<FieldName, string>>,
+  opts: { nonces?: Partial<Record<FieldName, { ikNonce: Uint8Array; nonce: Uint8Array }>> } = {},
+): Promise<ItemJob> {
+  const j = job(ledger, item)
+  if (j.state !== 'sealed' && j.state !== 'pushed') fail('invalid_argument', `${key(item)} is ${j.state}`)
+  const server = await fpOf(vault, item, serverEnvelopes)
+  if (server.fp === j.newIkFp) {
+    j.state = 'pushed'
+    j.newEnvelopes = { ...serverEnvelopes }
+    return j
+  }
+  const newIk = await jobNewIk(vault, item, j)
+  const resealed: Partial<Record<FieldName, string>> = {}
+  for (const [field, env] of Object.entries(serverEnvelopes) as [FieldName, string][]) {
+    const { plaintext } = await openField(vault, item, field, env)
+    resealed[field] = await sealField(vault, item, field, plaintext, newIk, opts.nonces?.[field] ?? {})
+  }
+  j.newEnvelopes = { ...j.newEnvelopes, ...resealed } // a field the server row didn't carry keeps our re-keyed value
+  j.state = 'sealed'
+  return j
+}
+
+function blobJob(j: ItemJob, ref: BlobRef): BlobJob {
+  const b = j.blobs.find((x) => x.ref.kind === ref.kind && canonicalId(x.ref.blobId) === canonicalId(ref.blobId))
+  if (!b) fail('invalid_argument', 'blob not in the ledger')
+  return b
+}
+
+/**
+ * Step 4, only once the item is `pushed` (its new key is durable on the
+ * server). `serverBytes` is the blob as the server holds it now. Returns the
+ * bytes to upload, or null when the server already has it under the new key
+ * (resume after an upload that wasn't confirmed). The upload MUST NOT
+ * overwrite the old ciphertext; it is deleted only after `confirmBlob`.
+ */
+export async function blobStep(vault: Vault, ledger: RekeyLedger, item: ItemRef, ref: BlobRef, serverBytes: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array | null> {
+  const j = job(ledger, item)
+  if (j.state !== 'pushed') fail('invalid_argument', `${key(item)}: push the re-keyed fields before its blobs (state ${j.state})`)
+  const b = blobJob(j, ref)
+  const newIk = await jobNewIk(vault, item, j)
+  try {
+    await decryptBlob(newIk, ref, serverBytes)
+    b.state = 'uploaded'
+    return null
+  } catch {
+    /* still under the old key */
+  }
+  for (const oldIk of await jobOldIks(vault, item, j)) {
+    let plain: Uint8Array
+    try {
+      plain = await decryptBlob(oldIk, ref, serverBytes)
+    } catch {
+      continue
+    }
+    b.state = 'uploaded'
+    return encryptBlob(newIk, ref, plain, opts)
+  }
+  return fail('decrypt_failed', `${key(item)}: the blob opens under none of the item's known keys`)
+}
+
+/** Step 4, confirmation: `storedBytes` read back from the server open under the new item key. Then the old ciphertext may go. */
+export async function confirmBlob(vault: Vault, ledger: RekeyLedger, item: ItemRef, ref: BlobRef, storedBytes: Uint8Array): Promise<ItemJob> {
+  const j = job(ledger, item)
+  const b = blobJob(j, ref)
+  await decryptBlob(await jobNewIk(vault, item, j), ref, storedBytes)
+  b.state = 'confirmed'
+  if (j.state === 'pushed' && j.blobs.every((x) => x.state === 'confirmed')) j.state = 'done'
+  return j
+}
+
+export const oldBlobDeletable = (ledger: RekeyLedger, item: ItemRef, ref: BlobRef): boolean => blobJob(job(ledger, item), ref).state === 'confirmed'
+
+/** An item with no blobs is done as soon as its fields are pushed. */
+export function finishItem(ledger: RekeyLedger, item: ItemRef): ItemJob {
+  const j = job(ledger, item)
+  if (j.state === 'pushed' && j.blobs.every((x) => x.state === 'confirmed')) j.state = 'done'
+  return j
+}
+
+/** The item was deleted on the server meanwhile: nothing left to protect. */
+export function markDeleted(ledger: RekeyLedger, item: ItemRef): ItemJob {
+  const j = job(ledger, item)
+  j.state = 'deleted'
+  return j
+}
+
+/**
+ * Step 5's check (§5.7): runs over a FULL fresh pull. It is about item keys,
+ * not kids. Every ledger item must be done (or deleted) and its fields must
+ * open, under a non-retired kid, to exactly the item key the ledger recorded
+ * as new. Items the snapshot didn't have must not use a retired kid or any
+ * old item key. The result feeds `dropRetiredKeys`.
+ */
+export async function verifyRekeyComplete(
+  vault: Vault,
+  ledger: RekeyLedger,
+  serverItems: { item: ItemRef; envelopes: Partial<Record<FieldName, string>>; deleted?: boolean }[],
+): Promise<{ rekeyKid: number; complete: boolean; problems: string[] }> {
+  const problems: string[] = []
+  const oldFps = new Set(Object.values(ledger.items).flatMap((j) => j.oldIkFps))
+  const seen = new Set<string>()
+  for (const { item, envelopes, deleted } of serverItems) {
+    const k = key(item)
+    seen.add(k)
+    const j = ledger.items[k]
+    if (deleted) continue // a deleted item has no content left to protect
+    let info: { fp: string; kids: number[] }
+    try {
+      info = await fpOf(vault, item, envelopes)
+    } catch (e) {
+      problems.push(`${k}: ${(e as Error).message}`)
+      continue
+    }
+    if (info.kids.some((kid) => ledger.retiredKids.includes(kid))) problems.push(`${k}: still under a retired kid`)
+    if (j) {
+      if (j.state !== 'done') problems.push(`${k}: ${j.state}`)
+      else if (info.fp !== j.newIkFp) problems.push(`${k}: item key is not the one the re-key wrote`)
+    } else if (oldFps.has(info.fp)) problems.push(`${k}: uses an old item key`)
+  }
+  for (const [k, j] of Object.entries(ledger.items)) if (!seen.has(k) && j.state !== 'deleted') problems.push(`${k}: missing from the pull`)
+  return { rekeyKid: ledger.rekeyKid, complete: problems.length === 0, problems }
+}

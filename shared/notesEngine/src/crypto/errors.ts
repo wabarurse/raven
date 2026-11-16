@@ -12,6 +12,10 @@ export type CryptoErrorCode =
   | 'unsupported_kdf' // keyset names a kdf this version doesn't implement
   | 'unsupported_version' // keyset format, envelope version byte or Secret Key version unknown
   | 'unknown_kid' // envelope names a vault key the keyset doesn't have
+  | 'retired_item_key' // sealing with an item key opened from a retired kid / replaced by a re-key (§5.7)
+  | 'item_key_mismatch' // an item's fields carry different item keys (§5.7)
+  | 'rekey_incomplete' // dropping retired keys before every item was verified re-keyed (§5.7)
+  | 'kid_exhausted' // no kid left (65535 used) for a rotation or re-key (§5.5)
   | 'retired_kid' // a write under a vault key retired by "lost a device" (§5.7)
   | 'keyset_rollback' // the server's keyset is older than one this device has seen (§5.8)
   | 'unknown_unlock_method' // refusing to rewrite a keyset with an unlock method this version doesn't know (§5.5)

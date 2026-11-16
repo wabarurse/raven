@@ -48,6 +48,19 @@ import {
   type ItemType,
 } from './envelope'
 import { CHUNK_SIZE, decryptBlob, encryptBlob, isRvb1, rekeyBlob, type BlobRef } from './blob'
+import {
+  beginRekey,
+  blobStep,
+  confirmBlob,
+  finishItem,
+  oldBlobDeletable,
+  onFieldsConflict,
+  onFieldsPushed,
+  prepareItem,
+  reopenItem,
+  restoreLedger,
+  verifyRekeyComplete,
+} from './rekey'
 import { formatSetupQr, parseSetupQr } from './setupQr'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -199,9 +212,12 @@ describe('keyset', () => {
     expect(vault.activeKid).toBe(2)
   })
 
-  test('dropRetiredKeys reproduces the finished lost-device vector', () => {
+  test('dropRetiredKeys reproduces the finished lost-device vector, and only with a completion report', async () => {
     const v = ksV.find((k) => k.drop_retired_from)
-    expect(dropRetiredKeys(byName.get(v.drop_retired_from).keyset)).toEqual(v.keyset)
+    const from = byName.get(v.drop_retired_from).keyset
+    expect(dropRetiredKeys(from, { rekeyKid: from.activeKid, complete: true, problems: [] })).toEqual(v.keyset)
+    expect(await code(() => dropRetiredKeys(from, { rekeyKid: from.activeKid, complete: false, problems: ['note:x: pending'] }))).toBe('rekey_incomplete')
+    expect(await code(() => dropRetiredKeys(from, { rekeyKid: 1, complete: true, problems: [] }))).toBe('rekey_incomplete')
   })
 
   test.each(keysetV.negative as Any[])('negative: $name', async (v) => {
@@ -215,19 +231,29 @@ describe('keyset', () => {
       rotate: () => rotateVaultKey(v.keyset, v.password, sk),
       change_secrets: () => changeSecrets(v.keyset, v.password, sk, v.password, sk),
       rekey: () => rekeyKeyset(v.keyset, v.password, sk, v.password, sk),
-      drop_retired: () => dropRetiredKeys(v.keyset),
+      drop_retired: () => dropRetiredKeys(v.keyset, { rekeyKid: v.keyset.activeKid, complete: true, problems: [] }),
     }
     expect(await code(run[v.op])).toBe(v.error)
   })
 
-  test('progress: advanceProgress only moves forward, and checkKeysetProgress enforces it', () => {
-    const rotated = parseKeyset(ksV.find((k) => k.rotate_from).keyset)
+  test.each(keysetV.progress_advance as Any[])('progress: $name', async (v) => {
+    const held = new Map<number, Uint8Array>(v.vault_held_kids.map((k: number) => [k, newItemKey()]))
+    const vault = await vaultFromRawKeys(v.vault_account_id, Math.max(...v.vault_held_kids), held)
+    const r = advanceProgress(progressOf(v.seen)!, parseKeyset(v.keyset), vault)
+    expect(r).toEqual(progressOf(v.result))
+    expect(() => checkKeysetProgress(parseKeyset(ksV.find((k) => k.rotate_from).keyset), r)).not.toThrow()
+  })
+
+  test('progress: advanceProgress only moves forward, and checkKeysetProgress enforces it', async () => {
+    const rotatedV = ksV.find((k) => k.rotate_from)
+    const rotated = parseKeyset(rotatedV.keyset)
     const setup = parseKeyset(ksV.find((k) => k.create).keyset)
-    let p = advanceProgress(NO_PROGRESS, setup)
+    const { vault } = await unlockKeyset(rotated, rotatedV.password, await parseSecretKey(rotatedV.secret_key))
+    let p = advanceProgress(NO_PROGRESS, setup, vault)
     expect(p).toEqual({ highestActiveKid: 1, sawEncrypted: false })
-    p = advanceProgress(p, rotated)
+    p = advanceProgress(p, rotated, vault)
     expect(p).toEqual({ highestActiveKid: 2, sawEncrypted: true })
-    expect(advanceProgress(p, setup)).toEqual(p)
+    expect(advanceProgress(p, setup, vault)).toEqual(p)
     expect(() => checkKeysetProgress(setup, p)).toThrow(CryptoError)
     expect(() => checkKeysetProgress(rotated, p)).not.toThrow()
   })
@@ -257,44 +283,152 @@ describe('keyset', () => {
 })
 
 describe('lost a device (§5.7), end to end with real randomness', () => {
-  test('old vault key and old secrets open nothing new; retired kids never seal; dropping them ends old envelopes', async () => {
+  type Row = Partial<Record<FieldName, string>>
+  const N = { type: 'note' as const, id: crypto.randomUUID() }
+  const F = { type: 'file' as const, id: crypto.randomUUID() }
+  const ref: BlobRef = { type: 'file', itemId: F.id, blobId: F.id, kind: 'original' }
+  const rk = (k: { type: string; id: string }) => `${k.type}:${k.id}`
+
+  async function world() {
     const sk = generateSecretKey()
     const setup = await createKeyset('old password', sk, { state: 'encrypted' })
-    const lostDeviceVault = setup.vault // what the lost device has cached
-    const note = { type: 'note' as const, id: crypto.randomUUID() }
-    const file = { type: 'file' as const, id: crypto.randomUUID() }
     const ik = newItemKey()
     const fik = newItemKey()
-    const title = await sealField(setup.vault, note, 'title', 'secret plans', ik)
-    const content = await sealField(setup.vault, note, 'content', 'more secrets', ik)
-    const metaEnv = await sealField(setup.vault, file, 'meta', encodeFileMeta({ name: 'x.png', mime: 'image/png', ext: 'png' }), fik)
-    const ref: BlobRef = { type: 'file', itemId: file.id, blobId: file.id, kind: 'original' }
-    const blob = await encryptBlob(fik, ref, utf8('png bytes'))
-
+    const server = {
+      rows: new Map<string, Row>([
+        [rk(N), { title: await sealField(setup.vault, N, 'title', 'secret plans', ik), content: await sealField(setup.vault, N, 'content', 'more secrets', ik) }],
+        [rk(F), { meta: await sealField(setup.vault, F, 'meta', encodeFileMeta({ name: 'x.png', mime: 'image/png', ext: 'png' }), fik) }],
+      ]),
+      // every uploaded version is kept until the client says the old one may go (§5.7 step 4)
+      blobVersions: [await encryptBlob(fik, ref, utf8('png bytes'))],
+    }
     const sk2 = generateSecretKey(sk.accountId)
-    const rk = await rekeyKeyset(setup.keyset, 'old password', sk, 'new password', sk2)
-    expect(rk.keyset.activeKid).toBe(2)
-    expect(await code(unlockKeyset(rk.keyset, 'old password', sk))).toBe('unlock_failed')
-    expect(await code(sealField(rk.vault, note, 'title', 'x', ik, { kid: 1 }))).toBe('retired_kid')
+    const re = await rekeyKeyset(setup.keyset, 'old password', sk, 'new password', sk2)
+    const unlockNew = async () => (await unlockKeyset(re.keyset, 'new password', sk2)).vault
+    const pull = () => [...server.rows].map(([k, envelopes]) => ({ item: k.startsWith('note') ? N : F, envelopes }))
+    return { sk, sk2, setup, re, ik, fik, server, unlockNew, pull }
+  }
 
-    const n = await rekeyItem(rk.vault, note, { title, content })
-    const f = await rekeyItem(rk.vault, file, { meta: metaEnv })
-    expect(toHex(n.oldIk)).toBe(toHex(ik))
-    expect(toHex(n.newIk)).not.toBe(toHex(ik))
-    const newBlob = await rekeyBlob(f.oldIk, f.newIk, ref, blob)
+  test('crash at every step, a conflicting replay and a stale writer: nothing is lost and step 5 waits for real item keys', async () => {
+    const w = await world()
+    const { server } = w
+    let ledger = beginRekey(w.re.keyset, [
+      { item: N, blobs: [] },
+      { item: F, blobs: [ref] },
+    ])
+    let saved = JSON.stringify(ledger)
+    const restart = async () => {
+      const v = await w.unlockNew()
+      ledger = JSON.parse(saved)
+      restoreLedger(v, ledger)
+      return v
+    }
+    const persist = () => (saved = JSON.stringify(ledger))
+    let v = await w.unlockNew()
 
-    const done = dropRetiredKeys(rk.keyset)
-    const after = await unlockKeyset(done, 'new password', sk2, { progress: advanceProgress(NO_PROGRESS, rk.keyset) })
-    expect((await openField(after.vault, note, 'title', n.envelopes.title!)).plaintext).toBe('secret plans')
-    expect((await openField(after.vault, note, 'content', n.envelopes.content!)).plaintext).toBe('more secrets')
-    expect(await decryptBlob(f.newIk, ref, newBlob)).toEqual(utf8('png bytes'))
-    // the lost device: its cached kid 1 opens neither the new envelopes nor the new blob
-    expect(await code(openField(lostDeviceVault, note, 'title', n.envelopes.title!))).toBe('unknown_kid')
-    expect(await code(decryptBlob(fik, ref, newBlob))).toBe('decrypt_failed')
-    // old envelopes are dead once retired kids are dropped
-    expect(await code(openField(after.vault, note, 'title', title))).toBe('unknown_kid')
-    // and a server replaying the pre-re-key keyset is refused
-    expect(await code(unlockKeyset(setup.keyset, 'old password', sk, { progress: advanceProgress(NO_PROGRESS, done) }))).toBe('keyset_rollback')
+    // another trusted device edits N before the re-key reaches it: its old item key is refused
+    const other = await w.unlockNew()
+    const openedOld = await openField(other, N, 'title', server.rows.get(rk(N))!.title!)
+    expect(openedOld.mustRekey).toBe(true)
+    expect(await code(sealField(other, N, 'title', 'edited too early', openedOld.ik))).toBe('retired_item_key')
+
+    // N: prepare, persist, CRASH before push
+    await prepareItem(v, ledger, N, server.rows.get(rk(N))!)
+    persist()
+    v = await restart()
+    expect(ledger.items[rk(N)].state).toBe('sealed')
+    expect(await code(sealField(v, N, 'title', 'x', w.ik))).toBe('retired_item_key') // taint survives the restart
+    // push lands, CRASH before onFieldsPushed is persisted
+    server.rows.set(rk(N), { ...ledger.items[rk(N)].newEnvelopes })
+    v = await restart()
+    await onFieldsConflict(v, ledger, N, server.rows.get(rk(N))!) // resume: the server already has our new key
+    expect(ledger.items[rk(N)].state).toBe('pushed')
+    finishItem(ledger, N)
+    persist()
+
+    // F: blobs never go before the fields are pushed
+    await prepareItem(v, ledger, F, server.rows.get(rk(F))!)
+    persist()
+    expect(await code(blobStep(v, ledger, F, ref, server.blobVersions.at(-1)!))).toBe('invalid_argument')
+    const oldMeta = server.rows.get(rk(F))!.meta!
+    server.rows.set(rk(F), { ...ledger.items[rk(F)].newEnvelopes })
+    onFieldsPushed(ledger, F)
+    persist()
+    const newFp = ledger.items[rk(F)].newIkFp
+    // the server replays the old meta (our push "lost"): re-apply the SAME new key, never drop it
+    server.rows.set(rk(F), { meta: oldMeta })
+    await onFieldsConflict(v, ledger, F, server.rows.get(rk(F))!)
+    expect(ledger.items[rk(F)].state).toBe('sealed')
+    expect(ledger.items[rk(F)].newIkFp).toBe(newFp)
+    server.rows.set(rk(F), { ...ledger.items[rk(F)].newEnvelopes })
+    onFieldsPushed(ledger, F)
+    persist()
+
+    // a reader between fields and blob: new key doesn't open the old blob yet, the old blob is intact
+    const newFik = (await openField(v, F, 'meta', server.rows.get(rk(F))!.meta!)).ik
+    expect(await code(decryptBlob(newFik, ref, server.blobVersions.at(-1)!))).toBe('decrypt_failed')
+    expect(await decryptBlob(w.fik, ref, server.blobVersions.at(-1)!)).toEqual(utf8('png bytes'))
+
+    // blob: upload (old version kept), CRASH before confirm
+    const upload = await blobStep(v, ledger, F, ref, server.blobVersions.at(-1)!)
+    expect(upload).not.toBeNull()
+    server.blobVersions.push(upload!)
+    expect(oldBlobDeletable(ledger, F, ref)).toBe(false)
+    persist()
+    v = await restart()
+    expect(await blobStep(v, ledger, F, ref, server.blobVersions.at(-1)!)).toBeNull() // already under the new key
+    let report = await verifyRekeyComplete(v, ledger, w.pull())
+    expect(report.complete).toBe(false)
+    expect(await code(() => dropRetiredKeys(w.re.keyset, report))).toBe('rekey_incomplete')
+    await confirmBlob(v, ledger, F, ref, server.blobVersions.at(-1)!)
+    expect(oldBlobDeletable(ledger, F, ref)).toBe(true)
+    server.blobVersions.splice(0, server.blobVersions.length - 1) // only now does the old ciphertext go
+    expect(ledger.items[rk(F)].state).toBe('done')
+    persist()
+
+    // a stale writer with an item key cached from before the re-key (a vault that never opened kid 1)
+    const stale = await w.unlockNew()
+    server.rows.set(rk(N), { title: await sealField(stale, N, 'title', 'stale edit', w.ik), content: await sealField(stale, N, 'content', 'more secrets', w.ik) })
+    report = await verifyRekeyComplete(v, ledger, w.pull())
+    expect(report.problems).toEqual([`${rk(N)}: item key is not the one the re-key wrote`])
+    reopenItem(ledger, N)
+    await prepareItem(v, ledger, N, server.rows.get(rk(N))!)
+    server.rows.set(rk(N), { ...ledger.items[rk(N)].newEnvelopes })
+    onFieldsPushed(ledger, N)
+    finishItem(ledger, N)
+
+    report = await verifyRekeyComplete(v, ledger, w.pull())
+    expect(report).toEqual({ rekeyKid: 2, complete: true, problems: [] })
+    const done = dropRetiredKeys(w.re.keyset, report)
+    const after = await unlockKeyset(done, 'new password', w.sk2, { progress: advanceProgress(NO_PROGRESS, w.re.keyset, v) })
+    expect((await openField(after.vault, N, 'title', server.rows.get(rk(N))!.title!)).plaintext).toBe('stale edit')
+    expect(await decryptBlob((await openField(after.vault, F, 'meta', server.rows.get(rk(F))!.meta!)).ik, ref, server.blobVersions[0])).toEqual(utf8('png bytes'))
+    // the lost device: its cached kid 1 and old item keys open nothing on the server now
+    expect(await code(openField(w.setup.vault, N, 'title', server.rows.get(rk(N))!.title!))).toBe('unknown_kid')
+    expect(await code(decryptBlob(w.fik, ref, server.blobVersions[0]))).toBe('decrypt_failed')
+    // a replayed old envelope after the drop can't even be opened; a replayed pre-re-key keyset is refused
+    expect(await code(openField(after.vault, F, 'meta', oldMeta))).toBe('unknown_kid')
+    expect(await code(unlockKeyset(w.setup.keyset, 'old password', w.sk, { progress: advanceProgress(NO_PROGRESS, done, after.vault) }))).toBe('keyset_rollback')
+  })
+
+  test('a replayed old envelope before the drop opens but must be re-keyed, never re-sealed with its key', async () => {
+    const w = await world()
+    const v = await w.unlockNew()
+    const old = w.server.rows.get(rk(N))!
+    const r = await openField(v, N, 'title', old.title!)
+    expect(r).toMatchObject({ plaintext: 'secret plans', kid: 1, mustRekey: true })
+    expect(await code(sealField(v, N, 'title', 'edit', r.ik))).toBe('retired_item_key')
+    const re = await rekeyItem(v, N, old)
+    expect((await openField(v, N, 'title', re.envelopes.title!)).mustRekey).toBe(false)
+    expect(await code(sealField(v, N, 'content', 'x', re.oldIk))).toBe('retired_item_key')
+  })
+
+  test('rekeyItem refuses fields with different item keys, and a new key equal to the old one', async () => {
+    const w = await world()
+    const v = await w.unlockNew()
+    const mixed = { title: w.server.rows.get(rk(N))!.title!, content: await sealField(w.setup.vault, N, 'content', 'x', newItemKey()) }
+    expect(await code(rekeyItem(v, N, mixed))).toBe('item_key_mismatch')
+    expect(await code(rekeyItem(v, N, w.server.rows.get(rk(N))!, { newIk: w.ik }))).toBe('invalid_argument')
   })
 })
 
@@ -351,6 +485,42 @@ describe('field envelopes', () => {
     expect(out.envelopes).toEqual(r.output)
     expect(toHex(out.oldIk)).toBe(r.old_ik_hex)
     for (const f of Object.keys(r.output) as FieldName[]) expect(envelopeKid(r.output[f])).toBe(rv.active_kid)
+  })
+
+  test('lost a device: a replayed old envelope opens with mustRekey, its key never re-seals, and it is dead after the drop', async () => {
+    const r = envelopeV.rekey_replay as Any
+    const vault = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(rv.vault_keys), rv.retired_kids)
+    const o = await openField(vault, { type: r.type, id: r.id }, r.field, r.envelope)
+    expect(o.plaintext).toBe(r.plaintext)
+    expect(o.mustRekey).toBe(r.must_rekey)
+    expect(await code(sealField(vault, { type: r.type, id: r.id }, r.field, 'edited', o.ik))).toBe(r.reseal_with_opened_key_error)
+    const keep = Object.fromEntries(Object.entries(rv.vault_keys).filter(([k]) => r.after_drop_vault_kids.includes(Number(k))))
+    const dropped = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(keep))
+    expect(await code(openField(dropped, { type: r.type, id: r.id }, r.field, r.envelope))).toBe(r.after_drop_error)
+  })
+
+  test.each(envelopeV.rekey_errors as Any[])('rekey error: $name', async (v) => {
+    const vault = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(rv.vault_keys), rv.retired_kids)
+    expect(await code(rekeyItem(vault, { type: v.type, id: v.id }, v.input, { newIk: fromHex(v.new_ik_hex) }))).toBe(v.error)
+  })
+
+  test('lost a device: the ledger reproduces the rekey and conflict vectors', async () => {
+    const r = envelopeV.rekey as Any
+    const c = envelopeV.rekey_conflict as Any
+    const nonces = (n: Record<string, Any>) =>
+      Object.fromEntries(Object.entries(n).map(([f, x]) => [f, { ikNonce: fromHex(x.ik_nonce_hex), nonce: fromHex(x.nonce_hex) }]))
+    const vault = await vaultFromRawKeys(rv.account_id, rv.active_kid, rawKeys(rv.vault_keys), rv.retired_kids)
+    const ks = { activeKid: rv.active_kid, vaultKeys: rv.retired_kids.map((kid: number) => ({ kid, retired: true })) } as Any
+    const ledger = beginRekey(ks, [{ item: { type: r.type, id: r.id }, blobs: [] }])
+    const j = await prepareItem(vault, ledger, { type: r.type, id: r.id }, r.input, { newIk: fromHex(r.new_ik_hex), nonces: nonces(r.nonces) })
+    expect(j.newEnvelopes).toEqual(r.output)
+    expect(j.oldIkFps).toEqual([r.old_ik_fingerprint])
+    expect(j.newIkFp).toBe(r.new_ik_fingerprint)
+    expect(c.job_new_ik_hex).toBe(r.new_ik_hex)
+    await onFieldsConflict(vault, ledger, { type: c.type, id: c.id }, c.server, { nonces: nonces(c.nonces) })
+    expect(j.newEnvelopes!.title).toBe(c.output.title)
+    expect(j.newEnvelopes!.content).toBe(r.output.content) // untouched by a conflict on the title alone
+    expect(j.state).toBe('sealed')
   })
 
   test.each(envelopeV.seal_errors as Any[])('seal error: $name', async (v) => {
