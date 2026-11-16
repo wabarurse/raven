@@ -70,25 +70,21 @@ fn it_refuses_to_start_without_a_terminal() {
     assert!(!data.db_path().exists(), "a refused start touches no data");
 }
 
-/// S14 (P11): one app a data dir. A second launch on the same data dir is refused before it
-/// takes the terminal, and says why; once the first has quit, the next launch starts.
+/// Several apps on one data dir (owner 2026-11-16, replacing S14's "one app a data dir"): a
+/// second launch on the same data dir starts as well, and both quit cleanly.
 #[test]
-fn a_second_app_on_the_same_data_dir_is_refused() {
+fn a_second_app_on_the_same_data_dir_starts_too() {
     let data = TempData::new();
     let mut first = start(&data, 100, 30);
     first.wait_for_text("no notes yet");
     let mut second = start(&data, 100, 30);
-    assert_eq!(second.wait_exit(), 1);
-    let said = second.screen();
-    assert!(said.contains("already running on"), "{said}");
-    assert_eq!(second.modes(), Modes::RESTORED, "the terminal was never taken");
-
+    let said = second.wait_for_text("no notes yet");
+    assert!(!said.contains("already running"), "{said}");
+    second.quit();
+    assert_eq!(second.wait_exit(), 0);
+    assert_eq!(second.modes(), Modes::RESTORED);
     first.quit();
     assert_eq!(first.wait_exit(), 0);
-    let mut third = start(&data, 100, 30);
-    third.wait_for_text("no notes yet");
-    third.quit();
-    assert_eq!(third.wait_exit(), 0);
 }
 
 /// S10 (P11): the terminal's title names the active note (OSC 2), follows the tab, and the

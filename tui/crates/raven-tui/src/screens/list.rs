@@ -714,7 +714,7 @@ fn header(app: &App, area: Rect, buffer: Option<&mut ratatui::buffer::Buffer>) -
     }
     // Right: how many, and how sync is.
     let count = count_label(app);
-    let sync = app.sync.enabled.then(|| app.sync.label(app.now));
+    let sync = app.sync.enabled.then(|| app.sync.pill(app.now));
     let room = usize::from(area.right().saturating_sub(x + 1));
     let right = match &sync {
         Some(sync) if count.width() + 3 + sync.width() <= room => format!("{count} · {sync}"),

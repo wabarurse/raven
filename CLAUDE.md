@@ -360,7 +360,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - **`~/.raven`** (v2 V1, `raven-store` `paths.rs`): `settings.toml` (what the owner edits: server_url,
   api_token, openai_api_key, `[refine]`, `[display]`, `[graph]`; created from `settings::TEMPLATE`,
   never rewritten except by `raven-tui settings set`), `raven.db`, `blobs/`, `state.json` (what raven
-  remembers by itself — the old `twozero.*` keys that are not settings), `lock`, and `dev/` with the
+  remembers by itself — the old `twozero.*` keys that are not settings), `locks/`, `logs/`, and `dev/` with the
   same layout for `IS_DEV=true` (a dev run touches only `dev/`). Dir 0700, files 0600
   (`raven_store::fsx`; a widened settings.toml is narrowed at start / reload and the status row says
   so). `RAVEN_USER_DATA_DIR` replaces `~/.raven` (every test sets it). A settings.toml that does not
@@ -697,9 +697,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   budget figures and the terminal recordings are the V8 PR and v2 §9 "V8 findings"; the
   recordings are pty runs per `TERM` / `TERM_PROGRAM` with the graphics escapes decoded back to
   PNGs — nobody has looked at a real graphics screen. Rules
-  that phase added, each with a test: **one app a data dir** (`DataDir::lock`, an advisory lock
-  on `lock` / `lock-dev`, taken in `runtime::run` before the terminal) — so a test must not start
-  two apps on one temp dir; **no RGB on a 256-colour terminal** (`Theme::fit` runs last in
+  that phase added, each with a test: **several apps on one data dir** (owner 2026-11-16 replaced
+  "one app a data dir"): `raven_store::locks` flocks under `locks/` — `note-<id>` for the note
+  open in an editor (`notelock`: another app opens it read-only, every change put back and its
+  store requests dropped, retried every second) and `sync` for the one app that talks to the
+  server (`sync_worker`; the others show its `sync-status.json`); the store thread re-reads the
+  list when SQLite's `data_version` moves (`store_worker::WATCH_EVERY`); pty `multi_instance`;
+  **no RGB on a 256-colour terminal** (`Theme::fit` runs last in
   `App::view`; draw colours through the theme, `theme.rgb` for any other); the **terminal title**
   follows the page (`App::window_title`, OSC 2, pushed / popped with XTWINOPS 22 / 23);
   **Ctrl-V over OSC 52** pastes the run's own last copy (`clipboard::Osc52`). The harness

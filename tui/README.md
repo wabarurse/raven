@@ -81,6 +81,14 @@ raven can't ask a terminal which glyphs its font has, so it doesn't guess: `nerd
 The codepoints come from the upstream Nerd Fonts set (`raven-core/src/icons.rs` lists each one
 by its Nerd Fonts name).
 
+## Several windows
+
+Open raven-tui in as many terminals as you like; they share `~/.raven`. A note open in one
+window's editor is that window's: another window shows it **read-only** ("note open in another
+raven-tui (read-only)" at the bottom), follows its saves, and can edit it a second after the
+first window leaves it, quits or crashes. Only one window syncs with the server at a time; the
+others show its status, marked "(other raven-tui)", and take over when it quits.
+
 ## Copy and paste
 
 In a note: **drag over the text, then Cmd-C** (Cmd-X cuts), or use vim's `y` (`yy` copies the line,

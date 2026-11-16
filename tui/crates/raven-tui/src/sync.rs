@@ -51,6 +51,8 @@ pub struct SyncState {
     /// Something changed while a run was in flight (the server, the token): one more follows it.
     again: bool,
     wall_base: u64,
+    /// Another raven-tui syncs this data dir: the pill shows what it reported.
+    pub follower: bool,
 }
 
 impl Default for SyncState {
@@ -69,6 +71,7 @@ impl Default for SyncState {
             token: Secret::default(),
             token_from_env: false,
             again: false,
+            follower: false,
             wall_base: 0,
         }
     }
@@ -139,6 +142,12 @@ impl SyncState {
         }
     }
 
+    /// The pill's text: [`Self::label`], said to come from the other raven-tui that syncs.
+    pub fn pill(&self, now: u64) -> String {
+        let label = self.label(now);
+        if self.follower { format!("{label} (other raven-tui)") } else { label }
+    }
+
     fn set_status(&mut self, status: Status, kind: Option<ErrorKind>, now: u64) {
         if !self.status.set(status, kind) {
             return;
@@ -176,6 +185,12 @@ impl SyncState {
 
     /// A note was written on this device (`kickPush`): a push follows 1.5 s after the last one.
     pub fn local_write(&mut self, now: u64) {
+        // Another raven-tui syncs: ask it to push (its store thread watches the file).
+        if self.follower
+            && let Some(path) = kick_path()
+        {
+            let _ = raven_store::fsx::write_owner_only(&path, format!("{now}\n").as_bytes());
+        }
         if self.enabled && self.scheduler.kick_push(now) {
             self.set_status(Status::Pending, None, now);
         }
@@ -215,10 +230,26 @@ impl SyncState {
 }
 
 /// Applies what the worker (or the token store) reported.
+/// `locks/sync-kick`: a follower touches it after a local write; the leader's store thread sees
+/// the change and the leader pushes (set by the runtime; tests without it never kick).
+static KICK: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_kick_path(path: std::path::PathBuf) {
+    let _ = KICK.set(path);
+}
+
+pub fn kick_path() -> Option<std::path::PathBuf> {
+    KICK.get().cloned()
+}
+
 pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
     let now = app.now;
     match event {
-        SyncEvent::Status(status, kind) => app.sync.set_status(status, kind, now),
+        SyncEvent::Status(status, kind) => {
+            // Only the app that syncs reports a status: this one leads now.
+            app.sync.follower = false;
+            app.sync.set_status(status, kind, now);
+        }
         SyncEvent::Progress(progress) => {
             app.sync.status.set_progress(progress);
         }
@@ -228,6 +259,15 @@ pub fn on_event(app: &mut App, event: SyncEvent) -> Vec<Command> {
         }
         SyncEvent::RemoteChanged => return vec![Command::Store(StoreRequest::Load)],
         SyncEvent::Finished => return app.sync.finished(),
+        SyncEvent::Shared(shared) => {
+            app.sync.follower = true;
+            app.sync.set_status(shared.status, shared.kind, now);
+            if let Some(at) = shared.synced_at {
+                app.sync.status.mark_synced(at);
+            }
+            // What it pulled is in the database already; the store thread sees it.
+            return Vec::new();
+        }
     }
     Vec::new()
 }

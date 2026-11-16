@@ -160,6 +160,11 @@ pub fn dismiss(app: &mut App, id: &str) -> Vec<Command> {
 /// sentence never goes to the model; otherwise the whole note.
 pub fn refine_note(app: &mut App) -> Vec<Command> {
     let Some(id) = app.note.as_ref().map(|open| open.id.clone()) else { return Vec::new() };
+    // A note another raven-tui is editing is not refined here.
+    if crate::notelock::read_only(app) {
+        crate::shell::toast::error(app, crate::notelock::REFUSED);
+        return Vec::new();
+    }
     let mut commands = Vec::new();
     if let Some(job) = app.refine.manager.job(&id) {
         let again = matches!(job.state, RefineState::Applied { .. });

@@ -210,6 +210,10 @@ pub fn message(app: &App) -> Option<(String, ToastKind)> {
     if let Some(toast) = app.shell.toasts.last() {
         return Some((toast.text.clone(), toast.kind));
     }
+    // A note another raven-tui is editing says so for as long as it is open here.
+    if crate::shell::top(app) == &crate::shell::Page::Editor && crate::notelock::read_only(app) {
+        return Some((crate::notelock::READ_ONLY.to_owned(), ToastKind::Error));
+    }
     app.notice.as_ref().map(|notice| (notice.clone(), ToastKind::Error))
 }
 
@@ -270,7 +274,7 @@ fn render_header(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let buffer = frame.buffer_mut();
     buffer.set_string(area.x + 1, area.y, BACK, base.fg(theme.accent));
-    let sync = if app.sync.enabled { app.sync.label(app.now) } else { String::new() };
+    let sync = if app.sync.enabled { app.sync.pill(app.now) } else { String::new() };
     let title_x = area.x + 1 + BACK.width() as u16 + 2;
     let sync_room = usize::from(area.width / 3);
     let sync = fit(&sync, sync_room);

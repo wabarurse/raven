@@ -118,6 +118,8 @@ pub enum SyncEvent {
     RemoteChanged,
     /// The run that was asked for has ended, either way.
     Finished,
+    /// Another raven-tui syncs (it holds the leader's lock): what it last reported.
+    Shared(crate::sync_worker::Shared),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +190,8 @@ pub enum StoreEvent {
         bytes: Option<Vec<u8>>,
     },
     Failed(String),
+    /// Another raven-tui saved a note and asked the app that syncs to push it.
+    Kicked,
     /// The database cannot be used at all; the app leaves with this message.
     Fatal(String),
 }

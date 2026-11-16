@@ -69,7 +69,8 @@ impl BlobDir {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io_error(parent))?;
         }
-        let temp = path.with_extension("part");
+        // Another app on this data dir may write the same blob: each writes its own temp file.
+        let temp = path.with_extension(format!("part-{}", std::process::id()));
         std::fs::write(&temp, bytes).map_err(io_error(&temp))?;
         std::fs::rename(&temp, &path).map_err(io_error(&path))
     }

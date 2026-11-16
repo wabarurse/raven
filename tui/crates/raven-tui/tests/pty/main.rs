@@ -19,6 +19,7 @@ mod install;
 mod links_tables_folds;
 mod list_page;
 mod live_preview;
+mod multi_instance;
 mod panic;
 mod refine;
 mod resize;

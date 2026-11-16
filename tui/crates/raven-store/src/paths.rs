@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use raven_core::ident::{APP_NAME, LEGACY_DATA_DIR_ID, RAVEN_DIR};
 
-use crate::{Result, StoreError, io_error};
+use crate::{Result, StoreError};
 
 /// The run configuration read from the environment, with the desktop's variable names (S15).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -131,27 +131,20 @@ impl DataDir {
     }
 
     /// The single-instance lock (S14): held by a running app for as long as it runs.
-    pub fn lock_path(&self) -> PathBuf {
-        self.root().join("lock")
+    /// The locks between apps on this data dir (`locks.rs`): one per note open in an editor,
+    /// and the sync leader's.
+    pub fn locks_dir(&self) -> PathBuf {
+        self.root().join("locks")
     }
 
-    /// Takes the single-instance lock (S14, plan §3 "lock"): an advisory lock on the `lock`
-    /// file, released by the system when the process ends however it ends (no stale lock after
-    /// a crash). A second app on the same data dir is refused before it takes the terminal;
-    /// a dev run and a normal run lock different files, as they share no other file either.
-    pub fn lock(&self) -> Result<InstanceLock> {
-        let path = self.lock_path();
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(io_error(&path))?;
-        match file.try_lock() {
-            Ok(()) => Ok(InstanceLock { _file: file }),
-            Err(std::fs::TryLockError::WouldBlock) => Err(StoreError::AlreadyRunning(self.root())),
-            Err(std::fs::TryLockError::Error(error)) => Err(io_error(&path)(error)),
-        }
+    /// The sync leader's lock: the one app that talks to the server.
+    pub fn sync_lock_path(&self) -> PathBuf {
+        self.locks_dir().join("sync")
+    }
+
+    /// What the sync leader last reported (status, error, last sync), for the other apps' pill.
+    pub fn sync_status_path(&self) -> PathBuf {
+        self.locks_dir().join("sync-status.json")
     }
 
     /// Narrows the database files to 0600 (SQLite creates them with the umask's mode, and
@@ -167,34 +160,12 @@ impl DataDir {
     }
 }
 
-/// The held single-instance lock; dropping it (or the process ending) releases it.
-#[derive(Debug)]
-pub struct InstanceLock {
-    _file: std::fs::File,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn env(dir: &Path) -> RunEnv {
         RunEnv { user_data_dir: Some(dir.to_path_buf()), ..RunEnv::default() }
-    }
-
-    #[test]
-    fn one_app_a_data_dir_and_the_lock_goes_with_it() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let data = DataDir::resolve(&env(dir.path())).expect("resolves");
-        data.create().expect("creates");
-        let held = data.lock().expect("the first app takes it");
-        assert!(matches!(data.lock(), Err(StoreError::AlreadyRunning(path)) if path == dir.path()));
-        // A dev run is another app with other files.
-        let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env(dir.path()) }).expect("resolves");
-        dev.create().expect("creates");
-        let dev_held = dev.lock().expect("a dev run has its own lock");
-        drop(held);
-        let _again = data.lock().expect("released when the first app ends");
-        drop(dev_held);
     }
 
     #[test]
@@ -205,7 +176,7 @@ mod tests {
         assert_eq!(normal.settings_path(), PathBuf::from("/tmp/x/settings.toml"));
         assert_eq!(normal.state_path(), PathBuf::from("/tmp/x/state.json"));
         assert_eq!(normal.undo_dir(), PathBuf::from("/tmp/x/undo"));
-        assert_eq!(normal.lock_path(), PathBuf::from("/tmp/x/lock"));
+        assert_eq!(normal.locks_dir(), PathBuf::from("/tmp/x/locks"));
 
         let dev = DataDir::resolve(&RunEnv { is_dev: true, ..env(Path::new("/tmp/x")) }).expect("resolves");
         assert_eq!(dev.base(), Path::new("/tmp/x"));
@@ -225,7 +196,7 @@ mod tests {
                 dir.settings_path(),
                 dir.state_path(),
                 dir.undo_dir(),
-                dir.lock_path(),
+                dir.locks_dir(),
             ]
         };
         for file in files(&dev) {

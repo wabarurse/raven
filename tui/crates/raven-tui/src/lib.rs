@@ -28,6 +28,7 @@ pub mod hnotes;
 pub mod index_worker;
 pub mod keymap;
 pub mod links;
+pub mod notelock;
 pub mod refine;
 pub mod refine_worker;
 pub mod remote;

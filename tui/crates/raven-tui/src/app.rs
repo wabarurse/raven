@@ -35,6 +35,8 @@ pub const AUTOSAVE_MS: u64 = 800;
 pub const DELETED_ELSEWHERE: &str = "deleted on another device: your unsaved text is kept in this copy";
 
 pub struct App {
+    /// The lock of the open note between raven-tui apps (`notelock`).
+    pub note_lock: crate::notelock::State,
     pub theme: Theme,
     pub size: (u16, u16),
     /// The time of the event being handled, in milliseconds on any monotonic clock.
@@ -138,6 +140,17 @@ fn pulled(open: &mut Open, text: &str) {
     open.saved_revision = open.editor.revision();
 }
 
+/// A note held by another raven-tui: its text goes back to the store's, nothing waits to be
+/// saved (`notelock`).
+pub(crate) fn put_back(open: &mut Open, text: &str) {
+    if open.editor.text() != raven_core::editor::normalize_newlines(text) {
+        pulled(open, text);
+    }
+    open.dirty_at = None;
+    open.in_flight = None;
+    open.saved_revision = open.editor.revision();
+}
+
 /// Where each screen goes for a terminal size (v2 §1): the page on top, the two rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -170,6 +183,7 @@ impl Layout {
 impl App {
     pub fn new(theme: Theme, size: (u16, u16)) -> Self {
         Self {
+            note_lock: crate::notelock::State::default(),
             theme,
             size,
             now: 0,
@@ -310,6 +324,7 @@ impl App {
             shell::next_deadline(self),
             refine::next_deadline(self),
             crate::remote::next_deadline(self),
+            crate::notelock::deadline(self),
         ]
         .into_iter()
         .flatten()
@@ -638,6 +653,7 @@ impl App {
         crate::headings::after_update(self);
         crate::remote::after_update(self, &mut commands);
         crate::vim_editor::after_update(self, &mut commands);
+        crate::notelock::after_update(self, &mut commands);
         commands
     }
 
@@ -779,8 +795,17 @@ impl App {
             return vec![Command::Store(StoreRequest::KeepCopy { title: open.title, content })];
         }
         match event {
+            StoreEvent::Trashed(notes) if self.loaded && *notes == *self.shell.trash => {
+                self.nothing_changed()
+            }
             StoreEvent::Trashed(notes) => shell::set_trash(self, notes),
             StoreEvent::Notes(notes) => {
+                // A list read again because another connection wrote (`store_worker`) that is
+                // the list already shown changes nothing: no frame, no index request.
+                if self.loaded && self.pending_sync.is_none() && *notes == *self.notes {
+                    self.nothing_changed();
+                    return Vec::new();
+                }
                 let mut commands = self.set_notes(notes);
                 if let Some(setup) = self.pending_sync.take() {
                     let now = self.now;
@@ -872,6 +897,14 @@ impl App {
             }
             // A toast, or the explorer's error view when the list never arrived: `shell::store_event`.
             StoreEvent::Failed(_) => {}
+            // Another raven-tui wrote: a note of its waits to be pushed by whichever app syncs.
+            StoreEvent::Kicked => {
+                if self.sync.follower {
+                    self.nothing_changed();
+                } else {
+                    self.sync.local_write(self.now);
+                }
+            }
             StoreEvent::Fatal(error) => {
                 self.fatal = Some(error);
                 self.quitting = true;

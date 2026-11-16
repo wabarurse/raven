@@ -112,6 +112,53 @@ pub struct Launch {
     pub policy: Policy,
     pub server: String,
     pub token: Secret,
+    /// The sync leader's lock and what it last reported (`DataDir::sync_lock_path`,
+    /// `sync_status_path`): with several raven-tui apps on one data dir only the one holding
+    /// the lock talks to the server; the others show what it reported. `None`: always sync.
+    pub leader: Option<(PathBuf, PathBuf)>,
+}
+
+/// What the sync leader last reported, as the other apps read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shared {
+    pub status: Status,
+    pub kind: Option<ErrorKind>,
+    pub synced_at: Option<u64>,
+}
+
+impl Shared {
+    fn to_json(self) -> String {
+        let status = match self.status {
+            Status::Idle | Status::Pulling | Status::Pushing => "idle",
+            Status::Pending => "pending",
+            Status::Error => "error",
+        };
+        let kind = match self.kind {
+            Some(ErrorKind::Token) => "\"token\"",
+            Some(ErrorKind::Other) => "\"other\"",
+            None => "null",
+        };
+        let synced = self.synced_at.map_or("null".to_owned(), |at| at.to_string());
+        format!(
+            "{{\"status\":\"{status}\",\"error\":{kind},\"syncedAt\":{synced},\"pid\":{}}}\n",
+            std::process::id()
+        )
+    }
+
+    fn from_json(text: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        let status = match value.get("status")?.as_str()? {
+            "idle" => Status::Idle,
+            "error" => Status::Error,
+            _ => Status::Pending,
+        };
+        let kind = match value.get("error").and_then(serde_json::Value::as_str) {
+            Some("token") => Some(ErrorKind::Token),
+            Some(_) => Some(ErrorKind::Other),
+            None => None,
+        };
+        Some(Self { status, kind, synced_at: value.get("syncedAt").and_then(serde_json::Value::as_u64) })
+    }
 }
 
 /// The running thread. [`Worker::stop`] ends it without waiting for the network.
@@ -141,7 +188,7 @@ pub fn spawn(launch: Launch, requests: Receiver<SyncRequest>, events: Sender<Eve
     let thread = std::thread::Builder::new()
         .name("sync".to_owned())
         .spawn(move || {
-            let mut emit = |event: SyncEvent| drop(events.send(Event::Sync(event)));
+            let emit = |event: SyncEvent| drop(events.send(Event::Sync(event)));
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
             let engine = HttpClient::new(launch.policy).ok().map(|http| {
                 Engine::new(
@@ -150,10 +197,48 @@ pub fn spawn(launch: Launch, requests: Receiver<SyncRequest>, events: Sender<Eve
                 )
             });
             let mut store: Option<Store> = None;
+            // The leader's lock once this app has it; kept until the thread ends.
+            let mut leader: Option<raven_store::locks::FileLock> = None;
+            let mut reported = Shared { status: Status::Pending, kind: None, synced_at: None };
             for request in requests {
                 if store.is_none() {
                     store = Store::open(&launch.db_path).ok();
                 }
+                if let (SyncRequest::Run, Some((lock, status_file))) = (&request, &launch.leader) {
+                    if leader.is_none() {
+                        leader = raven_store::locks::try_lock(lock).ok().flatten();
+                    }
+                    if leader.is_none() {
+                        // Another raven-tui syncs: show what it last said.
+                        let shared = std::fs::read_to_string(status_file)
+                            .ok()
+                            .and_then(|text| Shared::from_json(&text))
+                            .unwrap_or(Shared { status: Status::Pending, kind: None, synced_at: None });
+                        emit(SyncEvent::Shared(shared));
+                        emit(SyncEvent::Finished);
+                        continue;
+                    }
+                }
+                let status_file = launch.leader.as_ref().map(|(_, file)| file.clone());
+                let mut emit = |event: SyncEvent| {
+                    match &event {
+                        SyncEvent::Status(status, kind)
+                            if matches!(status, Status::Idle | Status::Error | Status::Pending) =>
+                        {
+                            reported.status = *status;
+                            reported.kind = *kind;
+                        }
+                        SyncEvent::Synced => reported.synced_at = Some(wall_millis().max(0) as u64),
+                        SyncEvent::Finished => {
+                            if let Some(file) = &status_file {
+                                let _ =
+                                    raven_store::fsx::write_owner_only(file, reported.to_json().as_bytes());
+                            }
+                        }
+                        _ => {}
+                    }
+                    emit(event);
+                };
                 match (&runtime, &engine, store.as_mut()) {
                     (Some(runtime), Some(engine), Some(store)) => {
                         let stopped = runtime.block_on(async {

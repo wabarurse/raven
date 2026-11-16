@@ -293,8 +293,10 @@ pub const STDERR_PROBE_ENV: &str = "RAVEN_TUI_STDERR_PROBE";
 
 pub fn run(config: Config) -> anyhow::Result<()> {
     config.data.create()?;
-    // S14: one app a data dir, refused before the terminal is taken. Held until `run` returns.
-    let _instance = config.data.lock()?;
+    // Any number of apps may run on one data dir (owner 2026-11-16); the note open in an editor
+    // is one app's alone (`notelock`), and one app syncs (`sync_worker`).
+    crate::notelock::init(config.data.locks_dir());
+    crate::sync::set_kick_path(config.data.locks_dir().join("sync-kick"));
     // SQLite gives the database the umask's mode, and its -wal / -shm the database's: an empty
     // owner-only file first makes all three 0600 (v2 plan §4).
     raven_store::fsx::create_owner_only(&config.data.db_path(), b"")?;
@@ -353,6 +355,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
             policy: net.policy.for_dev(config.data.is_dev()),
             server: setup.server.clone(),
             token: effective.token.clone(),
+            leader: Some((config.data.sync_lock_path(), config.data.sync_status_path())),
         },
         sync_rx,
         events_tx.clone(),

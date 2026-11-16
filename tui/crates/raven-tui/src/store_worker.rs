@@ -11,6 +11,9 @@ use raven_store::{NoteWrite, Store};
 
 use crate::event::{Event, StoreEvent, StoreRequest};
 
+/// How often the store thread looks for commits by other connections (other raven-tui apps).
+pub const WATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Carries out one request. Pure apart from the store, so tests call it directly.
 pub fn handle(store: &mut Store, request: StoreRequest) -> Vec<StoreEvent> {
     let snapshot = |store: &Store| match store.list_notes() {
@@ -131,7 +134,38 @@ pub fn spawn(
                 }
             };
             let mut unsaved: Option<String> = None;
-            for request in requests {
+            // Other raven-tui apps (and this app's sync thread) write the same file: SQLite's
+            // `data_version` moves when a commit came from another connection, and then the
+            // list is read again (owner 2026-11-16: several apps on one data dir).
+            let version = |store: &Store| -> Option<i64> {
+                store.connection().query_row("PRAGMA data_version", [], |row| row.get(0)).ok()
+            };
+            let mut seen = version(&store);
+            let kick = crate::sync::kick_path();
+            let mut kicked_seen =
+                kick.as_ref().and_then(|path| std::fs::metadata(path).ok()?.modified().ok());
+            loop {
+                let request = match requests.recv_timeout(WATCH_EVERY) {
+                    Ok(request) => request,
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                        let now = version(&store);
+                        if now != seen {
+                            seen = now;
+                            for event in handle(&mut store, StoreRequest::Load) {
+                                let _ = events.send(Event::Store(event));
+                            }
+                        }
+                        // Another raven-tui saved a note and asks the one that syncs to push.
+                        let kicked =
+                            kick.as_ref().and_then(|path| std::fs::metadata(path).ok()?.modified().ok());
+                        if kicked != kicked_seen {
+                            kicked_seen = kicked;
+                            let _ = events.send(Event::Store(StoreEvent::Kicked));
+                        }
+                        continue;
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                };
                 for event in handle(&mut store, request) {
                     match &event {
                         StoreEvent::SaveFailed { error, .. } => {

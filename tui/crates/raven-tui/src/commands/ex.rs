@@ -352,7 +352,7 @@ fn settings(app: &mut App, args: &str, _: bool) -> Vec<Command> {
             let server =
                 if app.sync.server.is_empty() { "no server".to_owned() } else { app.sync.server.clone() };
             let token = if app.sync.token.is_empty() { "no api_token" } else { "api_token set" };
-            let sync = if app.sync.enabled { app.sync.label(app.now) } else { "sync off".to_owned() };
+            let sync = if app.sync.enabled { app.sync.pill(app.now) } else { "sync off".to_owned() };
             toast::info(app, &format!("{file} · {server} · {token} · {sync}"));
             app.run_command("sync.now")
         }

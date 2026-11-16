@@ -7,6 +7,7 @@ pub use rusqlite;
 pub mod blobs;
 pub mod files;
 pub mod fsx;
+pub mod locks;
 pub mod migrate;
 pub mod paths;
 pub mod repo;
@@ -19,7 +20,7 @@ pub mod undo;
 
 pub use blobs::BlobDir;
 pub use files::FileAsset;
-pub use paths::{DataDir, InstanceLock, RunEnv};
+pub use paths::{DataDir, RunEnv};
 pub use repo::{NoteWrite, Store};
 pub use settings::{Settings, SettingsFile};
 pub use state::State;
@@ -48,8 +49,6 @@ pub enum StoreError {
         "this database was written by a newer raven (schema v{found}; this build knows v{known}). update raven-tui."
     )]
     NewerSchema { found: i64, known: i64 },
-    #[error("another raven-tui is already running on {0} (one app a data dir; its lock is held)")]
-    AlreadyRunning(std::path::PathBuf),
     #[error(
         "raven-tui is still running from the old folder ({0}); quit it, then start again to move the notes to ~/.raven"
     )]
