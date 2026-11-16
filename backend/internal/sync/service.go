@@ -261,11 +261,7 @@ func (s *service) Push(ctx context.Context, req PushRequest, opts ...PushOptions
 	}
 
 	for _, f := range req.Files {
-		var thumbnailKey *string
-		if f.HasThumbnail {
-			k := fileThumbnailKey(f.ID)
-			thumbnailKey = &k
-		}
+		thumbnailKey := fileThumbnail(f)
 		mime := f.MimeType
 		if mime == "" {
 			mime = "application/octet-stream"
@@ -414,11 +410,7 @@ func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, r
 		// The encrypted blob was uploaded to the key its new ext names
 		// (files/{id}/original.rvb, plan §5.2 step 5); the plaintext object
 		// stays where it was until cleanup. No server thumbnail for ciphertext.
-		var thumbnailKey *string
-		if f.HasThumbnail {
-			k := fileThumbnailKey(f.ID)
-			thumbnailKey = &k
-		}
+		thumbnailKey := fileThumbnail(f)
 		mime := f.MimeType
 		if mime == "" {
 			mime = "application/octet-stream"
@@ -436,6 +428,20 @@ func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, r
 		return PushResponse{}, shared.DBError(err)
 	}
 	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied, Notes: canonical}, nil
+}
+
+// fileThumbnail is the thumbnail_key a pushed file row gets. An encrypted
+// file (its name is an envelope) never points at a thumbnail: the only one the
+// server could have is files/{id}/thumbnail.png, rendered from the PLAINTEXT
+// original and served by /api/files/{id}/thumbnail without a token, so the
+// key is cleared whatever hasThumbnail says (plan D6; the object itself goes
+// in the leftovers sweep, `api sweep`).
+func fileThumbnail(f SyncFilePush) *string {
+	if !f.HasThumbnail || keyset.IsEnvelope(f.Name) {
+		return nil
+	}
+	k := fileThumbnailKey(f.ID)
+	return &k
 }
 
 func canonicalNote(ctx context.Context, tx pgx.Tx, id string) (SyncNote, error) {

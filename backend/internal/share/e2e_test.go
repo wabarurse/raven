@@ -57,3 +57,12 @@ func TestEncryptedNotesStayOutOfTheIndexAndGraphs(t *testing.T) {
 		t.Fatal("the local graph exposed the encrypted note")
 	}
 }
+
+// Review should-fix 7: a plaintext note that merely starts with "rv1:" is a
+// normal note on the share pages (only a real envelope is hidden).
+func TestRv1LookingPlaintextStillShares(t *testing.T) {
+	reader := &fakeNotes{notes: []notes.Note{{ID: "p", Title: "rv1: launch", Content: "rv1: plan **bold**", IsPublic: true}}}
+	page := serve(t, reader, "/share/note/p").Body.String()
+	contains(t, page, "<title>rv1: launch</title>")
+	contains(t, page, "<strong>bold</strong>")
+}

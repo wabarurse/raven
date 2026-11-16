@@ -232,3 +232,97 @@ func TestKeysetStateMachine(t *testing.T) {
 		t.Fatalf("rollback did not end in plaintext: %+v", info)
 	}
 }
+
+// Review should-fix 6: shape validation, succession rules and the
+// append-only history.
+func TestKeysetShapeSuccessionAndHistory(t *testing.T) {
+	h, store := keysetRouter(t)
+	mutate := func(state string, f func(map[string]any), keys ...keysettest.Key) string {
+		var doc map[string]any
+		_ = json.Unmarshal(keysettest.Document(state, maxKid(keys), keys...), &doc)
+		if f != nil {
+			f(doc)
+		}
+		raw, _ := json.Marshal(doc)
+		return string(raw)
+	}
+	for name, body := range map[string]string{
+		"bad account id": mutate(StateMigrating, func(d map[string]any) { d["accountId"] = "B4VEI2" }, keysettest.Key{Kid: 1}),
+		"no unlock":      mutate(StateMigrating, func(d map[string]any) { delete(d, "unlock") }, keysettest.Key{Kid: 1}),
+		"low iterations": mutate(StateMigrating, func(d map[string]any) {
+			d["unlock"].(map[string]any)["2skd"].(map[string]any)["kdf"].(map[string]any)["iterations"] = 1000
+		}, keysettest.Key{Kid: 1}),
+		"short salt": mutate(StateMigrating, func(d map[string]any) {
+			d["unlock"].(map[string]any)["2skd"].(map[string]any)["kdf"].(map[string]any)["salt"] = "AAAA"
+		}, keysettest.Key{Kid: 1}),
+		"garbage wrap": mutate(StateMigrating, func(d map[string]any) {
+			d["vaultKeys"].([]any)[0].(map[string]any)["wrapped"] = map[string]any{"2skd": "garbage"}
+		}, keysettest.Key{Kid: 1}),
+		"no createdAt": mutate(StateMigrating, func(d map[string]any) { delete(d["vaultKeys"].([]any)[0].(map[string]any), "createdAt") }, keysettest.Key{Kid: 1}),
+	} {
+		if rec := call(h, http.MethodPut, body, map[string]string{"If-Match": "0"}); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// A future kdf name is the client's business.
+	future := mutate(StateMigrating, func(d map[string]any) {
+		d["unlock"].(map[string]any)["2skd"].(map[string]any)["kdf"] = map[string]any{"alg": "argon2id", "m": 65536}
+	}, keysettest.Key{Kid: 1})
+	if rec := call(h, http.MethodPut, future, map[string]string{"If-Match": "0"}); rec.Code != 200 {
+		t.Fatalf("future kdf: %d %s", rec.Code, rec.Body.String())
+	}
+	put := func(body string, rev int) *httptest.ResponseRecorder {
+		return call(h, http.MethodPut, body, map[string]string{"If-Match": strconv.Itoa(rev)})
+	}
+	if rec := put(mutate(StateMigrating, nil, keysettest.Key{Kid: 1}), 1); rec.Code != 200 {
+		t.Fatalf("rewrap: %d %s", rec.Code, rec.Body.String())
+	}
+	// Re-key: kid 1 retired, kid 2 active (SPEC §5.7.2).
+	rekeyed := mutate(StateMigrating, nil, keysettest.Key{Kid: 1, Retired: true}, keysettest.Key{Kid: 2})
+	if rec := put(rekeyed, 2); rec.Code != 200 {
+		t.Fatalf("rekey: %d %s", rec.Code, rec.Body.String())
+	}
+	for name, body := range map[string]string{
+		"other account":   mutate(StateMigrating, func(d map[string]any) { d["accountId"] = "ZZZZZZ" }, keysettest.Key{Kid: 1, Retired: true}, keysettest.Key{Kid: 2}),
+		"activeKid down":  mutate(StateMigrating, func(d map[string]any) { d["activeKid"] = 1 }, keysettest.Key{Kid: 1}, keysettest.Key{Kid: 2, Retired: true}),
+		"drop active kid": mutate(StateMigrating, nil, keysettest.Key{Kid: 1, Retired: true}, keysettest.Key{Kid: 3}),
+		"un-retire":       mutate(StateMigrating, func(d map[string]any) { d["activeKid"] = 2 }, keysettest.Key{Kid: 1}, keysettest.Key{Kid: 2}),
+	} {
+		if rec := put(body, 3); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "KEYSET_SUCCESSION") {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// Drop retired (SPEC §5.7.4): kid 1 may go now.
+	if rec := put(mutate(StateMigrating, nil, keysettest.Key{Kid: 2}), 3); rec.Code != 200 {
+		t.Fatalf("drop retired: %d %s", rec.Code, rec.Body.String())
+	}
+	// Every stored revision is in the history, in order.
+	rows, err := store.pool.Query(t.Context(), `SELECT revision, body FROM keyset_history ORDER BY revision`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var revs []int64
+	var last string
+	for rows.Next() {
+		var r int64
+		if err := rows.Scan(&r, &last); err != nil {
+			t.Fatal(err)
+		}
+		revs = append(revs, r)
+	}
+	current, _, _, _ := store.Get(t.Context())
+	if len(revs) != 4 || revs[0] != 1 || revs[3] != 4 || last != string(current) {
+		t.Fatalf("history: %v, last matches current: %v", revs, last == string(current))
+	}
+}
+
+func maxKid(keys []keysettest.Key) int {
+	m := 1
+	for _, k := range keys {
+		if !k.Retired && k.Kid > m {
+			m = k.Kid
+		}
+	}
+	return m
+}

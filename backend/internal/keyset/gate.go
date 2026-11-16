@@ -101,23 +101,34 @@ func readOnly(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
 }
 
-// restContentWrite reports the REST writes an encrypted account refuses with
-// 409 ENCRYPTED_VAULT (plan §3.3, inventory S13/S16/S17): note and file create
-// (they would store server-visible content), PDF import (server rendering),
-// and every hnote REST write except a bookmark-only PATCH. The sync routes are
-// never refused here. The hnote PATCH is decided on its body by the caller.
+// restWritePrefixes are the REST resources whose rows carry encrypted fields
+// or blobs (notes, files, handwritten notes).
+var restWritePrefixes = []string{"/api/notes", "/api/files", "/api/hnotes"}
+
+func underPrefix(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// restContentWrite reports the writes an encrypted account refuses with 409
+// ENCRYPTED_VAULT (plan §3.3, inventory S6/S13/S16/S17): EVERY mutating
+// request (anything but GET/HEAD/OPTIONS) on /api/notes*, /api/files* and
+// /api/hnotes* — create, PATCH, PUT, DELETE, PDF import — because those REST
+// paths store server-visible content or bypass the sync compare-and-swaps, and
+// no current client uses them. Exceptions, which are the sync protocol and
+// keep their own checks: /api/hnotes/sync/push and the hnote sync blob PUTs.
+// PATCH /api/hnotes/{id} is decided on its body by the caller (a
+// bookmark-only PATCH is the one REST write clients still make).
 func restContentWrite(method, path string) bool {
-	switch {
-	case method == http.MethodPost && (path == "/api/notes" || path == "/api/files"):
-		return true
-	case readOnly(method):
+	if readOnly(method) {
 		return false
-	case path == "/api/hnotes/sync/push":
+	}
+	if path == "/api/hnotes/sync/push" || (method == http.MethodPut && hnoteSyncBlobRe.MatchString(path)) {
 		return false
-	case method == http.MethodPut && hnoteSyncBlobRe.MatchString(path):
-		return false
-	case path == "/api/hnotes" || strings.HasPrefix(path, "/api/hnotes/"):
-		return true
+	}
+	for _, p := range restWritePrefixes {
+		if underPrefix(path, p) {
+			return true
+		}
 	}
 	return false
 }

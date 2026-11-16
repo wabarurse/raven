@@ -15,6 +15,10 @@ CREATE TABLE blob_stages (
     target_key TEXT        NOT NULL,
     state      TEXT        NOT NULL CHECK (state IN ('staged', 'backed_up', 'committed', 'finished', 'aborted')),
     has_old    BOOLEAN     NOT NULL DEFAULT FALSE,
+    -- ETag of the live object when the stage was (last) uploaded, NULL when it
+    -- didn't exist. Commit and abort refuse to touch a live object that has
+    -- changed since (another device's upload is never lost).
+    live_etag  TEXT,
     size_bytes BIGINT      NOT NULL CHECK (size_bytes > 0),
     sha256     TEXT        NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

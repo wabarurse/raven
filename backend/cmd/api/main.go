@@ -13,16 +13,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/wabarurse/raven/internal/blobstage"
-	"github.com/wabarurse/raven/internal/connections"
-	"github.com/wabarurse/raven/internal/files"
-	"github.com/wabarurse/raven/internal/hnotes"
 	"github.com/wabarurse/raven/internal/keyset"
-	"github.com/wabarurse/raven/internal/links"
 	"github.com/wabarurse/raven/internal/notes"
 	sharepkg "github.com/wabarurse/raven/internal/share"
 	"github.com/wabarurse/raven/internal/shared"
-	syncpkg "github.com/wabarurse/raven/internal/sync"
 )
 
 func main() {
@@ -30,6 +24,12 @@ func main() {
 	if err != nil {
 		slog.Error("config error", "err", err)
 		os.Exit(1)
+	}
+
+	// `api sweep [-older-than 720h] [-apply]`: the owner-run E2E leftovers
+	// sweep (internal/blobstage.Sweep). Runs no migrations and serves nothing.
+	if len(os.Args) > 1 && os.Args[1] == "sweep" {
+		os.Exit(runSweep(cfg, os.Args[2:]))
 	}
 
 	// Validate ENCRYPTION_KEY by constructing the cipher at startup. Reused below
@@ -98,22 +98,7 @@ func main() {
 	keysets := keyset.NewStore(pool)
 
 	r.Route("/api", func(api chi.Router) {
-		// E2E: the 426 gate for old clients and the 409 refusals of REST
-		// content writes once the account has left plaintext. With no keyset
-		// it changes nothing (keyset.Gate).
-		api.Use(keyset.Gate(keysets.Info))
-		keyset.NewHandler(keysets).RegisterRoutes(api)
-		notes.NewHandler(notesService).RegisterRoutes(api)
-		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
-		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
-		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
-		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
-		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
-		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
-		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
-		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
-		// E2E lost-device re-key: staged blob upload + commit (SPEC §5.7.3).
-		blobstage.NewHandler(blobstage.NewService(pool, store)).RegisterRoutes(api)
+		mountAPI(api, pool, store, cfg, cipher, keysets.Info)
 	})
 
 	srv := &http.Server{

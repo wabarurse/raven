@@ -29,10 +29,17 @@ var (
 	ErrUnsupportedVersion = errors.New("unsupported envelope version")
 )
 
-// IsEnvelope reports whether a wire value is ciphertext (SPEC §6.4). Every
-// server feature that would read note, file or notebook text checks this first.
+// IsEnvelope reports whether a wire value is ciphertext. It is the server's
+// ONE classifier: a value counts only when it parses as an envelope
+// (EnvelopeKid: "rv1:", canonical base64url, version 1, ≥ 91 bytes, kid ≠ 0).
+// Clients detect by prefix alone (SPEC §6.4) because they then try to open
+// it; the server can't open anything, so text that merely starts with "rv1:"
+// is plaintext here — for the conflict rule, rollback, the envelope count and
+// the share pages alike. That also keeps an account with no keyset exactly as
+// before E3 for every value a person could type.
 func IsEnvelope(value string) bool {
-	return strings.HasPrefix(value, EnvelopePrefix)
+	_, err := EnvelopeKid(value)
+	return err == nil
 }
 
 // IsBlob reports whether bytes are an RVB1 encrypted blob.
@@ -44,7 +51,7 @@ func IsBlob(data []byte) bool {
 // prefix, canonical unpadded base64url, version byte 0x01, at least 91 bytes,
 // kid ≠ 0) and returns its vault-key id. Whether it decrypts is for clients.
 func EnvelopeKid(value string) (int, error) {
-	if !IsEnvelope(value) {
+	if !strings.HasPrefix(value, EnvelopePrefix) {
 		return 0, ErrNotEnvelope
 	}
 	raw, err := decodeCanonicalBase64URL(value[len(EnvelopePrefix):])

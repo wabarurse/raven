@@ -34,6 +34,29 @@ func TestKeysetMigration(t *testing.T) {
 	if updated.Year() == 2000 || updated.Before(created) {
 		t.Errorf("updated_at must come from the trigger, got %v", updated)
 	}
+	// The down migration refuses while a keyset (or its history) exists.
+	if _, err := db.ExecContext(ctx, `INSERT INTO keyset_history (revision, body) VALUES (2, '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM keyset_history`); err == nil {
+		t.Error("keyset_history must be append-only")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE keyset_history SET body = 'x'`); err == nil {
+		t.Error("keyset_history must not be rewritten")
+	}
+	if err := m.Steps(-1); err == nil {
+		t.Fatal("down migration dropped an existing keyset")
+	}
+	if _, err := db.ExecContext(ctx, `SELECT body FROM keyset`); err != nil {
+		t.Fatalf("keyset gone after a refused down: %v", err)
+	}
+	// Deliberate removal: empty both, clear the dirty flag, then down works.
+	if _, err := db.ExecContext(ctx, `DELETE FROM keyset; TRUNCATE keyset_history`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Force(20); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Steps(-1); err != nil {
 		t.Fatalf("roll back 0020: %v", err)
 	}
@@ -68,6 +91,16 @@ func TestBlobStagesMigration(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, ins, "bogus"); err == nil {
 		t.Error("unknown state accepted")
+	}
+	// Open stages (staged above) make the down migration refuse.
+	if err := m.Steps(-1); err == nil {
+		t.Fatal("down migration dropped open stages")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE blob_stages SET state = 'aborted' WHERE state NOT IN ('finished', 'aborted')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Force(21); err != nil {
+		t.Fatal(err)
 	}
 	if err := m.Steps(-1); err != nil {
 		t.Fatalf("roll back 0021: %v", err)

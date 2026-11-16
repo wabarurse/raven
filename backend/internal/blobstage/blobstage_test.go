@@ -2,12 +2,15 @@ package blobstage
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,9 +23,10 @@ import (
 // returns whether to fail before doing the operation, or after doing it (the
 // write landed but the caller never heard back, like a process dying).
 type memStorage struct {
-	mu      sync.Mutex
-	objects map[string][]byte
-	fail    func(op, src, dst string) (before, after bool)
+	mu       sync.Mutex
+	objects  map[string][]byte
+	modified map[string]time.Time
+	fail     func(op, src, dst string) (before, after bool)
 }
 
 var errCrash = errors.New("simulated crash")
@@ -84,11 +88,33 @@ func (m *memStorage) DeleteObject(_ context.Context, key string) error {
 	return nil
 }
 
-func (m *memStorage) ObjectExists(_ context.Context, key string) (bool, error) {
+func (m *memStorage) ObjectETag(_ context.Context, key string) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, ok := m.objects[key]
-	return ok, nil
+	v, ok := m.objects[key]
+	if !ok {
+		return "", false, nil
+	}
+	sum := md5.Sum(v)
+	return `"` + hex.EncodeToString(sum[:]) + `"`, true, nil
+}
+
+// ListObjects reports every object as last modified now (or at m.modified),
+// enough for the sweep's age threshold.
+func (m *memStorage) ListObjects(_ context.Context, prefix string) ([]shared.ObjectInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []shared.ObjectInfo
+	for k := range m.objects {
+		if strings.HasPrefix(k, prefix) {
+			mod, ok := m.modified[k]
+			if !ok {
+				mod = time.Now()
+			}
+			out = append(out, shared.ObjectInfo{Key: k, LastModified: mod})
+		}
+	}
+	return out, nil
 }
 
 func (m *memStorage) get(key string) (string, bool) {
@@ -447,4 +473,145 @@ func TestStagedRoutesNeedTokenAndCryptoHeader(t *testing.T) {
 		}
 	}
 	expectObjects(t, mem, map[string]string{liveKey: newBlob, oldKey(stageA): "", newKey(stageA): ""})
+}
+
+// Should-fix 3: another device's upload between stage and commit is never
+// overwritten — commit answers LIVE_CHANGED, abort leaves it alone.
+func TestConcurrentUploadIsNeverLost(t *testing.T) {
+	ctx := context.Background()
+	other := "RVB1-another-device"
+
+	// Upload lands after staging, before commit.
+	pool, mem := setup(t, keyset.StateEncrypted)
+	svc := NewService(pool, mem)
+	if _, err := svc.Put(ctx, stageA, liveKey, []byte(newBlob)); err != nil {
+		t.Fatal(err)
+	}
+	mem.objects[liveKey] = []byte(other)
+	if _, err := svc.Commit(ctx, stageA); code(err) != "LIVE_CHANGED" {
+		t.Fatalf("commit over a concurrent upload: %v", err)
+	}
+	expectObjects(t, mem, map[string]string{liveKey: other})
+	if _, err := svc.Abort(ctx, stageA); err != nil {
+		t.Fatal(err)
+	}
+	expectObjects(t, mem, map[string]string{liveKey: other, newKey(stageA): ""})
+
+	// Upload lands between backup and swap.
+	pool, mem = setup(t, keyset.StateEncrypted)
+	svc = NewService(pool, mem)
+	if _, err := svc.Put(ctx, stageA, liveKey, []byte(newBlob)); err != nil {
+		t.Fatal(err)
+	}
+	mem.fail = func(op, src, dst string) (bool, bool) {
+		if op == "copy" && dst == liveKey {
+			return true, false // crash right before the swap
+		}
+		return false, false
+	}
+	if _, err := svc.Commit(ctx, stageA); !errors.Is(err, errCrash) {
+		t.Fatal(err)
+	}
+	mem.fail = nil
+	mem.objects[liveKey] = []byte(other)
+	if _, err := svc.Commit(ctx, stageA); code(err) != "LIVE_CHANGED" {
+		t.Fatalf("resumed commit over a concurrent upload: %v", err)
+	}
+	if _, err := svc.Abort(ctx, stageA); err != nil {
+		t.Fatal(err)
+	}
+	expectObjects(t, mem, map[string]string{liveKey: other, oldKey(stageA): "", newKey(stageA): ""})
+
+	// Re-staging refreshes the expected live object, so the retry works.
+	if _, err := svc.Put(ctx, stageB, liveKey, []byte(newBlob)); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := svc.Commit(ctx, stageB); err != nil || st.State != StateCommitted {
+		t.Fatalf("re-staged commit: %+v %v", st, err)
+	}
+	expectObjects(t, mem, map[string]string{liveKey: newBlob, oldKey(stageB): other})
+}
+
+// Should-fix 4: the leftovers sweep — dry run by default, age threshold,
+// safe to rerun, never drops a committed stage's old ciphertext, and deletes
+// plaintext originals/thumbnails only of encrypted files in state encrypted.
+func TestSweep(t *testing.T) {
+	ctx := context.Background()
+	pool, mem := setup(t, keyset.StateEncrypted)
+	svc := NewService(pool, mem)
+	now := time.Now().Add(48 * time.Hour) // everything below is "two days old"
+	if _, err := svc.Put(ctx, stageA, liveKey, []byte(newBlob)); err != nil {
+		t.Fatal(err)
+	}
+	// A committed stage (old kept) on another file, and a stuck one on liveKey.
+	otherID := "1f2e3d4c-5b6a-4987-8a7b-6c5d4e3f2a1b"
+	otherKey := "files/" + otherID + "/original.rvb"
+	if _, err := pool.Exec(ctx, `INSERT INTO files (id, name, storage_key, mime_type, size_bytes) VALUES ($1, $2, $3, 'application/octet-stream', 1)`, otherID, keysettest.Envelope(1, 9), otherKey); err != nil {
+		t.Fatal(err)
+	}
+	mem.objects[otherKey] = []byte(oldBlob)
+	if _, err := svc.Put(ctx, stageB, otherKey, []byte(newBlob)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Commit(ctx, stageB); err != nil {
+		t.Fatal(err)
+	}
+	// Leftovers: an orphan staging object, plaintext original + thumbnail of
+	// the encrypted file, and a plaintext file's objects (never touched).
+	orphan := "staging/99999999-9999-4999-8999-999999999999/new"
+	mem.objects[orphan] = []byte("x")
+	mem.objects["files/"+fileID+"/original.pdf"] = []byte("%PDF plaintext")
+	mem.objects["files/"+fileID+"/thumbnail.png"] = []byte("png")
+	plainID := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	if _, err := pool.Exec(ctx, `INSERT INTO files (id, name, storage_key, mime_type, size_bytes) VALUES ($1, 'notes.txt', $2, 'text/plain', 1)`, plainID, "files/"+plainID+"/original.txt"); err != nil {
+		t.Fatal(err)
+	}
+	mem.objects["files/"+plainID+"/original.txt"] = []byte("hello")
+	mem.objects["files/"+plainID+"/thumbnail.png"] = []byte("png")
+
+	if _, err := svc.Sweep(ctx, mem, SweepOptions{OlderThan: time.Minute, Now: now}); err == nil {
+		t.Fatal("a threshold under an hour must be refused")
+	}
+	// Too young: nothing.
+	rep, err := svc.Sweep(ctx, mem, SweepOptions{OlderThan: 72 * time.Hour, Now: now, Apply: true})
+	if err != nil || len(rep.AbortedStages)+len(rep.DeletedFiles) != 0 {
+		t.Fatalf("young sweep: %+v %v", rep, err)
+	}
+	before := len(mem.objects)
+	dry, err := svc.Sweep(ctx, mem, SweepOptions{OlderThan: 24 * time.Hour, Now: now})
+	if err != nil || len(dry.AbortedStages) != 1 || len(dry.DeletedFiles) != 2 || len(mem.objects) != before {
+		t.Fatalf("dry run: %+v %v (objects %d → %d)", dry, err, before, len(mem.objects))
+	}
+	rep, err = svc.Sweep(ctx, mem, SweepOptions{OlderThan: 24 * time.Hour, Now: now, Apply: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.AbortedStages) != 1 || rep.AbortedStages[0] != stageA || len(rep.KeptCommitted) != 1 {
+		t.Fatalf("sweep stages: %+v", rep)
+	}
+	expectObjects(t, mem, map[string]string{
+		liveKey:                               oldBlob, // stuck stage aborted, live untouched
+		newKey(stageA):                        "",
+		orphan:                                "",
+		otherKey:                              newBlob,
+		oldKey(stageB):                        oldBlob, // waits for the client's finish
+		"files/" + fileID + "/original.pdf":   "",
+		"files/" + fileID + "/thumbnail.png":  "",
+		"files/" + plainID + "/original.txt":  "hello",
+		"files/" + plainID + "/thumbnail.png": "png",
+	})
+	if st, _ := svc.Get(ctx, stageA); st.State != StateAborted {
+		t.Fatalf("stuck stage: %+v", st)
+	}
+	// Rerun: nothing more to do.
+	rep, err = svc.Sweep(ctx, mem, SweepOptions{OlderThan: 24 * time.Hour, Now: now, Apply: true})
+	if err != nil || len(rep.AbortedStages)+len(rep.DeletedStaging)+len(rep.DeletedFiles) != 0 {
+		t.Fatalf("rerun: %+v %v", rep, err)
+	}
+	// Outside "encrypted" the plaintext originals are never swept.
+	keysettest.Seed(t, pool, keysettest.Document(keyset.StateMigrating, 1))
+	mem.objects["files/"+fileID+"/original.pdf"] = []byte("%PDF plaintext")
+	if rep, _ := svc.Sweep(ctx, mem, SweepOptions{OlderThan: 24 * time.Hour, Now: now, Apply: true}); len(rep.DeletedFiles) != 0 {
+		t.Fatalf("migrating sweep deleted files: %+v", rep)
+	}
 }

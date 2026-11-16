@@ -34,7 +34,9 @@ type Storage interface {
 	PutObject(ctx context.Context, key string, data []byte, contentType string) error
 	CopyObject(ctx context.Context, src, dst string) error
 	DeleteObject(ctx context.Context, key string) error
-	ObjectExists(ctx context.Context, key string) (bool, error)
+	// ObjectETag: equal ETags mean equal bytes (MD5 for MinIO single-part
+	// objects and server-side copies).
+	ObjectETag(ctx context.Context, key string) (etag string, exists bool, err error)
 }
 
 const (
@@ -47,10 +49,13 @@ const (
 
 // Stage is the API view of one staged upload.
 type Stage struct {
-	ID        string    `json:"id"`
-	Key       string    `json:"key"`
-	State     string    `json:"state"`
-	HasOld    bool      `json:"hasOld"`
+	ID     string `json:"id"`
+	Key    string `json:"key"`
+	State  string `json:"state"`
+	HasOld bool   `json:"hasOld"`
+	// LiveETag is the live object's ETag when the stage was uploaded ("" when
+	// there was none). Commit and abort refuse to overwrite anything else.
+	LiveETag  string    `json:"liveEtag"`
 	SizeBytes int64     `json:"sizeBytes"`
 	SHA256    string    `json:"sha256"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -133,12 +138,35 @@ func referenced(ctx context.Context, tx pgx.Tx, key string) (bool, error) {
 	return ok, nil
 }
 
-const selectStage = `SELECT id::text, target_key, state, has_old, size_bytes, sha256, created_at, updated_at FROM blob_stages WHERE id = $1`
+const selectStage = `SELECT id::text, target_key, state, has_old, COALESCE(live_etag, ''), size_bytes, sha256, created_at, updated_at FROM blob_stages WHERE id = $1`
 
 func scanStage(row pgx.Row) (Stage, error) {
 	var st Stage
-	err := row.Scan(&st.ID, &st.Key, &st.State, &st.HasOld, &st.SizeBytes, &st.SHA256, &st.CreatedAt, &st.UpdatedAt)
+	err := row.Scan(&st.ID, &st.Key, &st.State, &st.HasOld, &st.LiveETag, &st.SizeBytes, &st.SHA256, &st.CreatedAt, &st.UpdatedAt)
 	return st, err
+}
+
+// LiveChanged is the 409 when the live object is no longer the one the stage
+// was made against: another device uploaded meanwhile, and overwriting it
+// would lose that upload. The client re-reads the blob, aborts and re-stages.
+func LiveChanged(key string) *shared.AppError {
+	return conflict("LIVE_CHANGED", "the live blob "+key+" changed after it was staged: abort this stage and stage it again")
+}
+
+// liveTag reads the live object's ETag ("" when absent).
+func (s *Service) liveTag(ctx context.Context, key string) (string, error) {
+	tag, ok, err := s.storage.ObjectETag(ctx, key)
+	if err != nil || !ok {
+		return "", err
+	}
+	return tag, nil
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // lockStage reads a stage FOR UPDATE; found=false when there is none.
@@ -187,6 +215,12 @@ func (s *Service) Put(ctx context.Context, id, key string, data []byte) (Stage, 
 	if err := s.storage.PutObject(ctx, newKey(id), data, "application/octet-stream"); err != nil {
 		return Stage{}, err
 	}
+	// The live object this stage replaces, as of now. Re-staging refreshes it:
+	// the client re-read the live blob before it encrypted the new bytes.
+	live, err := s.liveTag(ctx, key)
+	if err != nil {
+		return Stage{}, err
+	}
 	sum := sha256.Sum256(data)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -197,9 +231,9 @@ func (s *Service) Put(ctx context.Context, id, key string, data []byte) (Stage, 
 		return Stage{}, err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO blob_stages (id, target_key, state, size_bytes, sha256) VALUES ($1, $2, 'staged', $3, $4)
-		ON CONFLICT (id) DO UPDATE SET size_bytes = EXCLUDED.size_bytes, sha256 = EXCLUDED.sha256`,
-		id, key, len(data), hex.EncodeToString(sum[:]))
+		INSERT INTO blob_stages (id, target_key, state, size_bytes, sha256, live_etag) VALUES ($1, $2, 'staged', $3, $4, $5)
+		ON CONFLICT (id) DO UPDATE SET size_bytes = EXCLUDED.size_bytes, sha256 = EXCLUDED.sha256, live_etag = EXCLUDED.live_etag`,
+		id, key, len(data), hex.EncodeToString(sum[:]), nullable(live))
 	if err != nil {
 		var appErr *shared.AppError
 		if errors.As(shared.DBError(err), &appErr) && appErr.Code == "CONFLICT" {
@@ -261,6 +295,14 @@ func (s *Service) checkPutTx(ctx context.Context, tx pgx.Tx, id, key string) err
 // and the live object only changes in step 2, after the backup is recorded. A
 // crash anywhere is resumed by calling Commit again; on a committed stage it
 // is a no-op. The old ciphertext stays until Finish.
+//
+// Steps 1 and 2 first compare the live object's ETag with the one recorded at
+// staging (step 2 also accepts the staged bytes, i.e. its own swap that
+// landed before a crash). Anything else is another device's upload: 409
+// LIVE_CHANGED and nothing is overwritten. S3 has no conditional server-side
+// copy onto a destination, so a write landing between the HEAD and the copy
+// is not caught; the one-writer design of the re-key (SPEC §5.7) is what
+// rules that out, the ETag check catches everything slower.
 func (s *Service) Commit(ctx context.Context, id string) (Stage, error) {
 	if err := validID(id); err != nil {
 		return Stage{}, err
@@ -293,17 +335,21 @@ func (s *Service) commitStep(ctx context.Context, id string) (Stage, bool, error
 	}
 	switch st.State {
 	case StateStaged:
-		staged, err := s.storage.ObjectExists(ctx, newKey(id))
+		_, staged, err := s.storage.ObjectETag(ctx, newKey(id))
 		if err != nil {
 			return Stage{}, false, err
 		}
 		if !staged {
 			return Stage{}, false, conflict("STAGE_LOST", "the staged bytes of "+id+" are missing: upload them again")
 		}
-		live, err := s.storage.ObjectExists(ctx, st.Key)
+		tag, err := s.liveTag(ctx, st.Key)
 		if err != nil {
 			return Stage{}, false, err
 		}
+		if tag != st.LiveETag {
+			return Stage{}, false, LiveChanged(st.Key)
+		}
+		live := tag != ""
 		if live {
 			if err := s.storage.CopyObject(ctx, st.Key, oldKey(id)); err != nil {
 				return Stage{}, false, err
@@ -313,8 +359,24 @@ func (s *Service) commitStep(ctx context.Context, id string) (Stage, bool, error
 			return Stage{}, false, shared.DBError(err)
 		}
 	case StateBackedUp:
-		if err := s.storage.CopyObject(ctx, newKey(id), st.Key); err != nil {
+		tag, err := s.liveTag(ctx, st.Key)
+		if err != nil {
 			return Stage{}, false, err
+		}
+		stagedTag, _, err := s.storage.ObjectETag(ctx, newKey(id))
+		if err != nil {
+			return Stage{}, false, err
+		}
+		switch {
+		case tag == st.LiveETag:
+			// Still the object we backed up: swap.
+			if err := s.storage.CopyObject(ctx, newKey(id), st.Key); err != nil {
+				return Stage{}, false, err
+			}
+		case tag != "" && tag == stagedTag:
+			// A crashed commit's swap already landed; just record it.
+		default:
+			return Stage{}, false, LiveChanged(st.Key)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE blob_stages SET state = 'committed' WHERE id = $1`, id); err != nil {
 			return Stage{}, false, shared.DBError(err)
@@ -381,8 +443,9 @@ func (s *Service) Finish(ctx context.Context, id string) (Stage, error) {
 
 // Abort drops a stage that hasn't been committed. In "backed_up" a crashed
 // Commit may already have copied the new bytes over the live key without
-// recording it, so the live object is first restored from the backup (or
-// removed again when there was no live object before). Only then do the
+// recording it, so when the live object holds exactly the staged bytes it is
+// first restored from the backup (or removed again when there was no live
+// object before). Only then do the
 // staging copies go. Aborting twice is a no-op; a committed stage can't be
 // aborted (Finish it, or re-key the blob again).
 func (s *Service) Abort(ctx context.Context, id string) (Stage, error) {
@@ -406,12 +469,25 @@ func (s *Service) Abort(ctx context.Context, id string) (Stage, error) {
 		return st, nil
 	case StateStaged:
 	case StateBackedUp:
-		if st.HasOld {
-			if err := s.storage.CopyObject(ctx, oldKey(id), st.Key); err != nil {
+		// Undo only our own swap: the live object is restored when it holds
+		// exactly the staged bytes. If it is still the original, or someone
+		// else uploaded meanwhile, it is left alone.
+		tag, err := s.liveTag(ctx, st.Key)
+		if err != nil {
+			return Stage{}, err
+		}
+		stagedTag, _, err := s.storage.ObjectETag(ctx, newKey(id))
+		if err != nil {
+			return Stage{}, err
+		}
+		if tag != "" && tag == stagedTag && tag != st.LiveETag {
+			if st.HasOld {
+				if err := s.storage.CopyObject(ctx, oldKey(id), st.Key); err != nil {
+					return Stage{}, err
+				}
+			} else if err := s.storage.DeleteObject(ctx, st.Key); err != nil {
 				return Stage{}, err
 			}
-		} else if err := s.storage.DeleteObject(ctx, st.Key); err != nil {
-			return Stage{}, err
 		}
 	default:
 		return Stage{}, conflict("STAGE_STATE", fmt.Sprintf("stage %s is %s and can't be aborted", id, st.State))

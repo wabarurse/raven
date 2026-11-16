@@ -167,3 +167,109 @@ func TestRollbackEndToEnd(t *testing.T) {
 		t.Fatalf("old client after rollback: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Review must-fix 2: a note whose real text starts with "rv1:" is plaintext
+// everywhere on the server (one classifier, keyset.IsEnvelope): it rolls back,
+// and it never blocks the move to plaintext.
+func TestRollbackOfPlaintextThatStartsWithRv1(t *testing.T) {
+	pool := syncTestDatabase(t)
+	store := keyset.NewStore(pool)
+	svc := NewService(pool, nil, "http://test")
+	ctx := context.Background()
+	if _, _, err := store.Put(ctx, 0, keysettest.Document(keyset.StateMigrating, 1), false); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	// The migrator encrypted it; its plaintext was "rv1: release checklist".
+	seedNote(t, svc, noteID, keysettest.Envelope(1, 5), keysettest.Envelope(1, 20), at, false)
+	// A second note never got encrypted and still reads "rv1: draft".
+	other := "1f2e3d4c-5b6a-4987-8a7b-6c5d4e3f2a1b"
+	seedNote(t, svc, other, "rv1: draft", "rv1:also plain", at, false)
+
+	legacy := "rv1: release checklist"
+	out, err := rollbackPush(svc, SyncNote{ID: noteID, Title: &legacy, Content: "rv1:not-an-envelope body", UpdatedAt: at})
+	if err != nil || out.Applied.Notes != 1 {
+		t.Fatalf("rollback of rv1:-looking plaintext: %+v %v", out, err)
+	}
+	// The untouched rv1:-looking note isn't counted as ciphertext either.
+	if _, _, err := store.Put(ctx, 1, keysettest.Document(keyset.StatePlaintext, 1), false); err != nil {
+		t.Fatalf("rollback blocked by rv1:-looking plaintext: %v", err)
+	}
+	if got := readNote(t, pool, noteID); got.title != legacy {
+		t.Fatalf("title = %q", got.title)
+	}
+}
+
+// Review should-fix 7: with no keyset, text starting with "rv1:" behaves
+// exactly as before E3 — a stale push still makes the server conflict copy.
+func TestNoKeysetRv1TextKeepsTodaysConflictCopy(t *testing.T) {
+	pool := syncTestDatabase(t)
+	svc := NewService(pool, nil, "http://test")
+	ctx := context.Background()
+	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	title := "rv1: notes"
+	n := SyncNote{ID: noteID, Title: &title, Content: "rv1: phone", CreatedAt: base, UpdatedAt: base}
+	if _, err := svc.Push(ctx, PushRequest{Notes: []SyncNote{n}}); err != nil {
+		t.Fatal(err)
+	}
+	phone := n
+	phone.BaseUpdatedAt = &base
+	phone.Content = "rv1: phone edit"
+	phone.UpdatedAt = base.Add(time.Second)
+	if _, err := svc.Push(ctx, PushRequest{Notes: []SyncNote{phone}}); err != nil {
+		t.Fatal(err)
+	}
+	desk := phone
+	desk.Content = "rv1: desktop edit"
+	desk.UpdatedAt = base.Add(2 * time.Second)
+	out, err := svc.Push(ctx, PushRequest{Notes: []SyncNote{desk}})
+	if err != nil || out.Applied.Notes != 1 || out.Notes[0].Content != desk.Content {
+		t.Fatalf("stale push of rv1: text: %+v %v", out, err)
+	}
+	var copies int
+	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM notes WHERE title LIKE '%conflict copy%' AND content = 'rv1: phone edit'`).Scan(&copies)
+	if copies != 1 {
+		t.Fatalf("expected today's conflict copy, got %d", copies)
+	}
+}
+
+// Review should-fix 5: an encrypted file never points at the plaintext
+// thumbnail, whatever hasThumbnail says — on a re-encrypt and on a normal push.
+func TestEncryptedFileNeverKeepsAThumbnail(t *testing.T) {
+	pool := syncTestDatabase(t)
+	keysettest.Seed(t, pool, keysettest.Document(keyset.StateMigrating, 1))
+	svc := NewService(pool, nil, "http://test")
+	ctx := context.Background()
+	at := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	f := SyncFilePush{ID: fileID, Name: "report.pdf", Ext: "pdf", MimeType: "application/pdf", SizeBytes: 100, HasThumbnail: true, CreatedAt: at, UpdatedAt: at}
+	if _, err := svc.Push(ctx, PushRequest{Files: []SyncFilePush{f}}); err != nil {
+		t.Fatal(err)
+	}
+	thumb := func() *string {
+		var k *string
+		if err := pool.QueryRow(ctx, `SELECT thumbnail_key FROM files WHERE id = $1`, fileID).Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	if thumb() == nil {
+		t.Fatal("plaintext pdf lost its thumbnail")
+	}
+	enc := f
+	enc.Name, enc.Ext = keysettest.Envelope(1, 30), "rvb" // hasThumbnail still true
+	if out, err := svc.Push(ctx, PushRequest{Files: []SyncFilePush{enc}}, PushOptions{Reencrypt: true}); err != nil || out.Applied.Files != 1 {
+		t.Fatalf("re-encrypt: %+v %v", out, err)
+	}
+	if k := thumb(); k != nil {
+		t.Fatalf("re-encrypted file still points at %s", *k)
+	}
+	newer := enc
+	newer.Name = keysettest.Envelope(1, 31)
+	newer.UpdatedAt = at.Add(time.Minute)
+	if _, err := svc.Push(ctx, PushRequest{Files: []SyncFilePush{newer}}); err != nil {
+		t.Fatal(err)
+	}
+	if k := thumb(); k != nil {
+		t.Fatalf("encrypted push set thumbnail %s", *k)
+	}
+}

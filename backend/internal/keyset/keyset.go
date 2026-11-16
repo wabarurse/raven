@@ -14,10 +14,12 @@ package keyset
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/wabarurse/raven/internal/shared"
@@ -201,4 +203,106 @@ func parse(body []byte) (Info, error) {
 		return Info{}, errors.New("activeKid must be a listed, non-retired kid")
 	}
 	return Info{Exists: true, State: *doc.State, MinClient: int(minClient), ActiveKid: int(activeKid), Kids: kids}, nil
+}
+
+// crockford is the Secret Key / account id alphabet (SPEC §3.1).
+const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// canonicalStdBase64 decodes RFC 4648 §4 with padding, canonical only (SPEC §1).
+func canonicalStdBase64(s string, size int) bool {
+	if len(s)%4 != 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=') {
+			return false
+		}
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(s)
+	return err == nil && len(raw) == size
+}
+
+// shapeDoc is the part of SPEC §5.1 checked on PUT beyond what parse reads.
+type shapeDoc struct {
+	AccountID *string `json:"accountId"`
+	Unlock    *struct {
+		TwoSKD *struct {
+			KDF *struct {
+				Alg        *string      `json:"alg"`
+				Iterations *json.Number `json:"iterations"`
+				Salt       *string      `json:"salt"`
+			} `json:"kdf"`
+		} `json:"2skd"`
+	} `json:"unlock"`
+	VaultKeys []struct {
+		Kid       json.Number `json:"kid"`
+		CreatedAt *string     `json:"createdAt"`
+		Wrapped   *struct {
+			TwoSKD *string `json:"2skd"`
+		} `json:"wrapped"`
+	} `json:"vaultKeys"`
+}
+
+// checkShape is the server's basic §5.3 check on a PUT body, so a buggy client
+// or a token holder can't store something no device could ever unlock: an
+// account id of 6 alphabet characters, a 2skd unlock with a kdf (for
+// pbkdf2-sha256: iterations in [650000, 10000000] and a 16-byte salt), and a
+// 60-byte 2skd wrap plus a createdAt string on every vault key. Unknown fields,
+// unlock methods and a future kdf name are left to clients.
+func checkShape(body []byte) (accountID string, err error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var doc shapeDoc
+	if err := dec.Decode(&doc); err != nil {
+		return "", errors.New("keyset must be a JSON object")
+	}
+	if doc.AccountID == nil || len(*doc.AccountID) != 6 || strings.Trim(*doc.AccountID, crockford) != "" {
+		return "", errors.New("accountId must be 6 characters of 0-9A-Z without I, L, O, U")
+	}
+	if doc.Unlock == nil || doc.Unlock.TwoSKD == nil || doc.Unlock.TwoSKD.KDF == nil || doc.Unlock.TwoSKD.KDF.Alg == nil {
+		return "", errors.New("unlock.2skd.kdf.alg is required")
+	}
+	kdf := doc.Unlock.TwoSKD.KDF
+	if *kdf.Alg == "pbkdf2-sha256" {
+		if _, err := intField(kdf.Iterations, "unlock.2skd.kdf.iterations", 650000, 10000000); err != nil {
+			return "", err
+		}
+		if kdf.Salt == nil || !canonicalStdBase64(*kdf.Salt, 16) {
+			return "", errors.New("unlock.2skd.kdf.salt must be canonical base64 of 16 bytes")
+		}
+	}
+	for _, vk := range doc.VaultKeys {
+		if vk.CreatedAt == nil {
+			return "", fmt.Errorf("vaultKeys[kid %s].createdAt must be a string", vk.Kid)
+		}
+		if vk.Wrapped == nil || vk.Wrapped.TwoSKD == nil || !canonicalStdBase64(*vk.Wrapped.TwoSKD, 60) {
+			return "", fmt.Errorf("vaultKeys[kid %s].wrapped.2skd must be canonical base64 of 60 bytes", vk.Kid)
+		}
+	}
+	return *doc.AccountID, nil
+}
+
+// checkSuccession compares a new keyset with the stored one, the way every
+// SPEC operation evolves it (§5.5 rotate/change secrets, §5.7 re-key, drop
+// retired): the account id never changes, activeKid never goes down, a kid
+// that isn't retired never disappears, and a retired kid never comes back
+// un-retired. Anything else is not a keyset any client would write.
+func checkSuccession(fromAccount, toAccount string, from, to Info) error {
+	if fromAccount != toAccount {
+		return errors.New("accountId can't change")
+	}
+	if to.ActiveKid < from.ActiveKid {
+		return fmt.Errorf("activeKid can't go down (%d → %d)", from.ActiveKid, to.ActiveKid)
+	}
+	for kid, retired := range from.Kids {
+		nowRetired, listed := to.Kids[kid]
+		if !listed && !retired {
+			return fmt.Errorf("vault key %d isn't retired and can't be dropped", kid)
+		}
+		if listed && retired && !nowRetired {
+			return fmt.Errorf("vault key %d is retired and stays retired", kid)
+		}
+	}
+	return nil
 }

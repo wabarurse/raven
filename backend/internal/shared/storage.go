@@ -164,20 +164,47 @@ func (s *Storage) DeleteObject(ctx context.Context, key string) error {
 	return nil
 }
 
-// ObjectExists reports whether key exists (HEAD; 404 = false).
-func (s *Storage) ObjectExists(ctx context.Context, key string) (bool, error) {
-	_, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+// ObjectETag returns an object's ETag (HEAD; exists=false on 404). For
+// single-part uploads and server-side copies MinIO's ETag is the MD5 of the
+// content, so equal ETags mean equal bytes.
+func (s *Storage) ObjectETag(ctx context.Context, key string) (string, bool, error) {
+	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	})
 	if err == nil {
-		return true, nil
+		return aws.ToString(out.ETag), true, nil
 	}
 	var respErr *awshttp.ResponseError
 	if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
-		return false, nil
+		return "", false, nil
 	}
-	return false, fmt.Errorf("head object %q: %w", key, err)
+	return "", false, fmt.Errorf("head object %q: %w", key, err)
+}
+
+// ObjectInfo is one listed object.
+type ObjectInfo struct {
+	Key          string
+	LastModified time.Time
+}
+
+// ListObjects lists every object under prefix (all pages).
+func (s *Storage) ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+	var out []ObjectInfo
+	p := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{
+		Bucket: aws.String(s.bucket),
+		Prefix: aws.String(prefix),
+	})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list objects %q: %w", prefix, err)
+		}
+		for _, o := range page.Contents {
+			out = append(out, ObjectInfo{Key: aws.ToString(o.Key), LastModified: aws.ToTime(o.LastModified)})
+		}
+	}
+	return out, nil
 }
 
 // Client returns the underlying S3 client for direct use in feature packages.

@@ -133,6 +133,10 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRoll
 	if err != nil {
 		return nil, 0, shared.Validation("invalid keyset: " + err.Error())
 	}
+	account, err := checkShape(body)
+	if err != nil {
+		return nil, 0, shared.Validation("invalid keyset: " + err.Error())
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		return nil, 0, shared.Validation("invalid keyset: keyset must be a JSON object")
@@ -179,12 +183,23 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRoll
 		if err != nil {
 			return nil, 0, fmt.Errorf("stored keyset is unreadable: %w", err)
 		}
+		fromAccount, err := checkShape([]byte(currentBody))
+		if err != nil {
+			return nil, 0, fmt.Errorf("stored keyset is unreadable: %w", err)
+		}
+		if err := checkSuccession(fromAccount, account, from, incoming); err != nil {
+			return nil, 0, transitionError("KEYSET_SUCCESSION", "this keyset can't replace the stored one: "+err.Error())
+		}
 		if err := checkTransition(ctx, tx, from.State, incoming.State, confirmRollback); err != nil {
 			return nil, 0, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE keyset SET body = $1, revision = $2 WHERE id = 1`, string(stored), next); err != nil {
 			return nil, 0, shared.DBError(err)
 		}
+	}
+	// Append-only history of every stored revision (keyset_history).
+	if _, err := tx.Exec(ctx, `INSERT INTO keyset_history (revision, body) VALUES ($1, $2)`, next, string(stored)); err != nil {
+		return nil, 0, shared.DBError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, 0, shared.DBError(err)

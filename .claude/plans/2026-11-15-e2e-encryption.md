@@ -470,10 +470,22 @@ E4–E8 to code against:
   wiring, the E3 wiring with no keyset, and with a plaintext keyset gives identical responses). Not
   gated, as the plan lists only sync/hnote: `/api/notes`, `/api/files…`, `/api/links`, `/api/keyset`.
   CORS now allows `If-Match`, `X-Raven-Crypto`, `X-Raven-Reencrypt` and exposes `ETag`.
-- **409 `ENCRYPTED_VAULT`** once `state` ≠ `plaintext`: `POST /api/notes`, `POST /api/files`, and every hnote
-  REST write except a PATCH whose body is only `is_pinned` (S16 read literally: also `POST /api/hnotes`,
-  `DELETE /api/hnotes/{id}`, page create/delete, drawing PUT, import-pdf, image create/patch/delete).
-  Clients today make only the bookmark PATCH.
+- **409 `ENCRYPTED_VAULT`** once `state` ≠ `plaintext`: **every** mutating request (POST, PUT, PATCH,
+  DELETE) on `/api/notes*`, `/api/files*` and `/api/hnotes*` (review fix: `PATCH /api/notes/{id}` used to
+  slip through and overwrite ciphertext with plaintext). The exceptions are the sync protocol, which has
+  its own strict-mode and compare-and-swap checks (`/api/hnotes/sync/push`, the hnote sync blob PUTs;
+  `/api/sync/*` is a different prefix), and a `PATCH /api/hnotes/{id}` whose body is only `is_pinned`.
+  No current client uses any of the refused routes. `cmd/api/routes_test.go` walks the production route
+  table in the encrypted state: every mutating route must be refused, on the sync allowlist, or on an
+  explicit "stores no content" list (`/api/links`, `/api/connections…`), so a new route fails the test
+  until it is classified.
+- **One envelope classifier** (review fix): on the server a value is ciphertext only when it parses as an
+  envelope (`keyset.IsEnvelope` = `EnvelopeKid` succeeds: prefix, canonical base64url, version 1,
+  ≥ 91 bytes, kid ≠ 0). The conflict rule, rollback checks, the rollback rule, the envelope count and the
+  share pages all use it. Text a person typed that merely starts with `rv1:` is plaintext everywhere:
+  it rolls back, it doesn't block `migrating → plaintext`, it still gets today's server conflict copy
+  with no keyset, and it still shares. Clients keep the prefix rule (SPEC §6.4), because they then try
+  to open the value.
 - **Server conflict copy (S3)**: a push whose `baseUpdatedAt` is set and ≠ the stored `updated_at` is
   **not applied** when any of stored title/content or pushed title/content is an envelope; the response
   carries the canonical server row and `applied.notes` doesn't count it (§4.4). This holds in every
@@ -494,6 +506,24 @@ E4–E8 to code against:
   under a listed, **non-retired** kid (SPEC §5.7.2's SHOULD), and blob PUTs must start with `RVB1`;
   otherwise the whole batch gets 422 `ENCRYPTION_REQUIRED` before anything is written. A `null` title
   (keep the server's) passes.
+- **Thumbnails of encrypted files** (review fix): a file row whose name is an envelope never gets a
+  `thumbnail_key`, whatever `hasThumbnail` says. This covers normal pushes and re-encrypts, so
+  `/api/files/{id}/thumbnail` (no token) 404s instead of serving the PNG rendered from the plaintext
+  original. The object itself goes in the sweep.
+- **Keyset hardening** (review fix): every PUT also checks the shape. It needs an `accountId` of 6
+  Crockford characters and a `unlock.2skd.kdf.alg`; for `pbkdf2-sha256` it also needs iterations in
+  [650000, 10000000] and a canonical 16-byte salt. Every vault key needs a canonical 60-byte
+  `wrapped.2skd` and a `createdAt`. A future kdf name passes. Failures are 400.
+  It also checks the succession against the stored keyset (409 `KEYSET_SUCCESSION`):
+  - the account id never changes;
+  - `activeKid` never goes down;
+  - a non-retired kid never disappears (only drop-retired removes kids);
+  - a retired kid never comes back un-retired.
+
+  Every stored revision is appended to `keyset_history`, which is append-only by trigger, in the same
+  transaction, so a bad write can be undone by hand. The `0020` down migration refuses while `keyset`
+  or `keyset_history` has rows. The `0021` down migration refuses while a stage isn't finished or
+  aborted. golang-migrate then needs `force` to clear the dirty flag.
 - **Server rendering**: no `pdftoppm` on sync file blobs once `state` ≠ `plaintext` or when the bytes
   start with `RVB1` (`hasThumbnail: false`); REST file create skips it for `RVB1`; import-pdf refuses
   `RVB1` bytes in any state.
@@ -554,6 +584,27 @@ E4–E8 to code against:
     Idempotent.
   - `DELETE …/{stageId}` (**abort**): only before commit. From `backed_up` it first restores the live
     object from the backup, because a crashed commit may already have swapped it. Idempotent.
+  - **Live-object check** (review fix): staging records the live object's ETag (`liveEtag`; re-staging
+    refreshes it). Commit's backup step and swap step compare the live ETag first. The swap step also
+    accepts the staged bytes, meaning its own swap landed before a crash. Anything else is another
+    device's upload: 409 `LIVE_CHANGED`, nothing is overwritten, and the client aborts and re-stages.
+    Abort restores the live object only when it holds exactly the staged bytes.
+    S3 can't make a server-side copy conditional on the destination, so a write landing between the HEAD
+    and the copy isn't caught. The re-key's one-writer design (SPEC §5.7) rules that out.
+  - **Leftovers sweep** (review fix), `api sweep [-older-than 720h] [-apply]` in the API image
+    (`docker compose exec twozero-api /bin/app sweep …`; runs no migrations, serves nothing). It is a dry
+    run by default, refuses thresholds under 1 h, and is safe to rerun. Only things untouched for longer
+    than the threshold are swept:
+    - stuck `staged`/`backed_up` stages are aborted, which frees the blob from `STAGE_IN_PROGRESS`;
+    - `staging/` objects of gone, finished or aborted stages, and the redundant `new` copy of committed
+      stages, are deleted. A committed stage's `old` copy is never deleted, because only the client's
+      finish may drop it;
+    - only in state `encrypted`, for each file whose name is an envelope, every object under
+      `files/{id}/` except its current `storage_key` is deleted: the plaintext `original.{ext}` and the
+      plaintext `thumbnail.png`.
+
+    Plaintext rows and objects no row owns are never touched. Hnote blobs are re-encrypted in place, so
+    they leave nothing behind. MinIO object versions and `VACUUM FULL` stay owner steps (§5.2 step 8).
   - Tests: crash between stage and commit (fresh service resumes). A crash before or after each storage
     write inside commit resumes to committed with the original bytes in the backup. Abort after a
     swapped-but-unrecorded commit restores the old object. State, validation and route (token + 426)

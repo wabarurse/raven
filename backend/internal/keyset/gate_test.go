@@ -211,7 +211,6 @@ func TestGateLeavesOtherRoutesAlone(t *testing.T) {
 		{http.MethodGet, "/api/keyset"},
 		{http.MethodPut, "/api/keyset"},
 		{http.MethodGet, "/api/notes"},
-		{http.MethodPatch, "/api/notes/n1"},
 		{http.MethodGet, "/api/files/0b6c1f9e-2f7e-4c55-9f1f-0a1b2c3d4e5f/content"},
 		{http.MethodGet, "/api/links"},
 		{http.MethodGet, "/api/connections/google/callback"},
@@ -229,6 +228,9 @@ func TestGateLeavesOtherRoutesAlone(t *testing.T) {
 func TestGateRefusesRESTContentWritesOnceEncrypting(t *testing.T) {
 	writes := []struct{ method, path, body string }{
 		{http.MethodPost, "/api/notes", `{"content":"x"}`},
+		{http.MethodPatch, "/api/notes/n1", `{"content":"plain"}`},
+		{http.MethodDelete, "/api/notes/n1", ""},
+		{http.MethodDelete, "/api/files/f1", ""},
 		{http.MethodPost, "/api/files", ""},
 		{http.MethodPost, "/api/hnotes", `{"title":"x"}`},
 		{http.MethodPost, "/api/hnotes/h1/import-pdf", ""},

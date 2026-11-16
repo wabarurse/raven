@@ -91,9 +91,19 @@ func TestEnvelopeSyntaxMatchesSharedVectors(t *testing.T) {
 	if checked < 5 {
 		t.Fatalf("only %d syntax vectors checked", checked)
 	}
+	// Clients detect by prefix (SPEC §6.4); the server's classifier is the
+	// stricter "parses as an envelope", so it may only ever be a subset.
 	for _, c := range v.Detect {
-		if IsEnvelope(c.Input) != c.IsEnvelope {
-			t.Errorf("detect %q: got %v", c.Input, !c.IsEnvelope)
+		if strings.HasPrefix(c.Input, EnvelopePrefix) != c.IsEnvelope {
+			t.Errorf("detect %q: prefix rule disagrees", c.Input)
+		}
+		if IsEnvelope(c.Input) && !c.IsEnvelope {
+			t.Errorf("detect %q: server calls a non-envelope an envelope", c.Input)
+		}
+	}
+	for _, c := range v.Seal {
+		if !IsEnvelope(c.Envelope) {
+			t.Errorf("seal %q: not classified as an envelope", c.Name)
 		}
 	}
 }
