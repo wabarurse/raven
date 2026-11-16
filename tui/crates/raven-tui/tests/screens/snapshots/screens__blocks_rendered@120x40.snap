@@ -7,7 +7,6 @@ expression: harness.snapshot()
 
                 Trip
 
-                Trip
                 ────────────────────────────────────────────────────────────────────────────────────────
 
                 see Plan, Nowhere and the docs
@@ -39,49 +38,49 @@ expression: harness.snapshot()
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  NORMAL  ln 21, col 1                  1 backlinks  live preview  43 words  R refine  gd follow  ⏎ open  Q back  ? help
 
 --
-cursor: column 16, row 32
+cursor: column 16, row 31
 --
   0    1..8    #a88bfa on -
   0   10..16   #dadada on - bold
   1    0..120  #303030 on -
   3   16..104  #dadada on - bold
-  5   16..20   #a88bfa on - bold underline
-  6   16..104  #303030 on -
-  8   20..24   #a88bfa on - underline
-  8   26..33   #999999 on - underline
-  8   38..46   #a88bfa on - underline
- 10   16..41   #303030 on -
- 11   16..18   #303030 on -
- 11   18..22   #dadada on - bold
- 11   22..34   #303030 on -
- 11   34..39   #dadada on - bold
- 11   39..41   #303030 on -
- 12   16..41   #303030 on -
+  5   16..104  #303030 on -
+  7   20..24   #a88bfa on - underline
+  7   26..33   #999999 on - underline
+  7   38..46   #a88bfa on - underline
+  9   16..41   #303030 on -
+ 10   16..18   #303030 on -
+ 10   18..22   #dadada on - bold
+ 10   22..34   #303030 on -
+ 10   34..39   #dadada on - bold
+ 10   39..41   #303030 on -
+ 11   16..41   #303030 on -
+ 12   16..18   #303030 on -
+ 12   23..38   #303030 on -
+ 12   39..41   #303030 on -
  13   16..18   #303030 on -
- 13   23..38   #303030 on -
+ 13   31..37   #303030 on -
  13   39..41   #303030 on -
- 14   16..18   #303030 on -
- 14   31..37   #303030 on -
- 14   39..41   #303030 on -
- 15   16..41   #303030 on -
+ 14   16..41   #303030 on -
+ 16   16..17   #a88bfa on - bold
+ 16   18..22   #a88bfa on - bold
  17   16..17   #a88bfa on - bold
- 17   18..22   #a88bfa on - bold
+ 17   35..44   #a88bfa on - underline
  18   16..17   #a88bfa on - bold
- 18   35..44   #a88bfa on - underline
  19   16..17   #a88bfa on - bold
+ 19   18..19   #999999 on -
  20   16..17   #a88bfa on - bold
  20   18..19   #999999 on -
- 21   16..17   #a88bfa on - bold
- 21   18..19   #999999 on -
- 23   16..23   #a88bfa on - bold
- 25   16..17   #999999 on -
- 26   20..21   #999999 on -
- 27   16..17   #999999 on -
- 29   16..21   #a88bfa on - bold
+ 22   16..23   #a88bfa on - bold
+ 24   16..17   #999999 on -
+ 25   20..21   #999999 on -
+ 26   16..17   #999999 on -
+ 28   16..21   #a88bfa on - bold
  37    0..120  #303030 on -
  38    0..1    #999999 on -
  38    1..21   #dadada on - bold

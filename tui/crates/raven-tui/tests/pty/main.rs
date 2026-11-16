@@ -5,6 +5,7 @@
 //! One file per concern; a phase that adds one adds a file and a `mod` line here.
 
 mod acceptance;
+mod bottom_room;
 mod clipboard;
 mod export_pdf;
 mod graph;
@@ -27,6 +28,7 @@ mod share_marks;
 mod signals;
 mod start_quit;
 mod sync;
+mod text_field_keys;
 mod undo_redo;
 mod wheel_pictures;
 

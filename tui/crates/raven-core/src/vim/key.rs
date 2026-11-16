@@ -22,6 +22,11 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    /// A word to the left / right, as macOS text fields move on Option+← / Option+→ (vim's
+    /// `<C-Left>` / `<C-Right>` in Insert mode and on the command line). The host sends them;
+    /// Normal mode never sees them (it gets `b` / `w`).
+    WordLeft,
+    WordRight,
 }
 
 impl Key {
@@ -57,6 +62,8 @@ impl Key {
             Key::End => '\u{e008}',
             Key::PageUp => '\u{e009}',
             Key::PageDown => '\u{e00a}',
+            Key::WordLeft => '\u{e00b}',
+            Key::WordRight => '\u{e00c}',
         }
     }
 
@@ -76,6 +83,8 @@ impl Key {
             '\u{e008}' => Key::End,
             '\u{e009}' => Key::PageUp,
             '\u{e00a}' => Key::PageDown,
+            '\u{e00b}' => Key::WordLeft,
+            '\u{e00c}' => Key::WordRight,
             c if (c as u32) < 0x20 => Key::Ctrl(char::from(c as u8 | 0x60)),
             c => Key::Char(c),
         }
@@ -119,6 +128,8 @@ fn named(name: &str) -> Option<Key> {
         "end" => Key::End,
         "pageup" => Key::PageUp,
         "pagedown" => Key::PageDown,
+        "c-left" | "s-left" => Key::WordLeft,
+        "c-right" | "s-right" => Key::WordRight,
         "lt" => Key::Char('<'),
         "bar" => Key::Char('|'),
         "bslash" => Key::Char('\\'),
@@ -155,6 +166,8 @@ impl fmt::Display for Key {
             Key::End => write!(f, "<End>"),
             Key::PageUp => write!(f, "<PageUp>"),
             Key::PageDown => write!(f, "<PageDown>"),
+            Key::WordLeft => write!(f, "<C-Left>"),
+            Key::WordRight => write!(f, "<C-Right>"),
         }
     }
 }

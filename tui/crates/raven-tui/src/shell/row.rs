@@ -112,6 +112,22 @@ pub fn erase(app: &mut App) -> Vec<Command> {
     changed(app)
 }
 
+/// Option+Delete / Ctrl-W: the word before the cursor (and the blanks after it), as vim's
+/// command line takes it.
+pub fn erase_word(app: &mut App) -> Vec<Command> {
+    let Some(input) = &mut app.shell.row.input else { return Vec::new() };
+    let mut t: Vec<char> = input.text.chars().collect();
+    while t.last().is_some_and(|c| *c == ' ') {
+        t.pop();
+    }
+    let word = t.last().is_some_and(|c| c.is_alphanumeric() || *c == '_');
+    while t.last().is_some_and(|c| *c != ' ' && (c.is_alphanumeric() || *c == '_') == word) {
+        t.pop();
+    }
+    input.text = t.into_iter().collect();
+    changed(app)
+}
+
 /// Ctrl-U: the whole line goes.
 pub fn clear(app: &mut App) -> Vec<Command> {
     let Some(input) = &mut app.shell.row.input else { return Vec::new() };

@@ -84,13 +84,23 @@ pub struct State {
     /// `:set nu` / `:set rnu` (defaults: `[display] line_numbers`).
     pub numbers: bool,
     pub relative: bool,
+    /// `:set scrolloff=N` (`so`): rows kept between the cursor and the top / bottom of the
+    /// editor area; [`SCROLLOFF`] by default.
+    pub scrolloff: u16,
+    /// The view was scrolled (Ctrl-E, Ctrl-Y, `zt`, the wheel, …) and left the cursor here
+    /// (`(revision, offset)`): until it moves or the text changes, it is kept in view without
+    /// the `scrolloff` margins.
+    pub scrolled: Option<(u64, usize)>,
 }
+
+/// The default `scrolloff` (owner 2026-11-16: room under the line being typed).
+pub const SCROLLOFF: u16 = 5;
 
 impl Default for State {
     fn default() -> Self {
         let clip = Arc::new(Mutex::new(Clip::default()));
         let mut engine = Vim::new(Box::new(SharedClip(clip.clone())));
-        engine.options.scrolloff = 0;
+        engine.options.scrolloff = usize::from(SCROLLOFF);
         Self {
             engine,
             clip,
@@ -106,6 +116,8 @@ impl Default for State {
             insert_new: false,
             numbers: false,
             relative: false,
+            scrolloff: SCROLLOFF,
+            scrolled: None,
         }
     }
 }
@@ -277,6 +289,14 @@ pub fn sync_editor(app: &mut App) {
     let engine = &app.vim.engine;
     let editor = &mut open.editor;
     let cursor = engine.cursor_offset(editor);
+    // After a scroll of the view the cursor was carried into it: kept there without the
+    // `scrolloff` margins until it moves or the text changes, so a picture taller than the
+    // margins allow does not pull the view back.
+    let held = app.vim.scrolled == Some((editor.revision(), cursor));
+    if !held {
+        app.vim.scrolled = None;
+    }
+    editor.hold_scrolloff(held);
     let (selection, drawn) = match engine.visual() {
         Some((anchor, at, mode)) => {
             let rope = editor.rope();
@@ -319,6 +339,7 @@ pub fn sync_editor(app: &mut App) {
         editor.set_selection(selection);
     }
     editor.keep_cursor_visible();
+    editor.hold_scrolloff(false);
     app.vim.last = Some((open.id.clone(), open.editor.revision(), open.editor.selection()));
 }
 
@@ -405,6 +426,36 @@ pub fn to_vim_key(key: KeyEvent) -> Option<Key> {
     })
 }
 
+/// macOS text-field keys (owner 2026-11-16: "option delete doesnt work", "opt arrow keys also
+/// dont work"), as terminals send them — captured from Ghostty 1.4 with the owner's config:
+/// Option+Delete is `CSI 127;3u` with the kitty keyboard protocol on (`ESC DEL` without),
+/// Option+← / → `ESC b` / `ESC f`, Cmd+Delete `^U`; kitty and WezTerm send Option+← / → as
+/// `CSI 1;3D` / `CSI 1;3C`, Ctrl+← / → as `CSI 1;5D` / `CSI 1;5C`, and Cmd+Delete with the
+/// protocol on as `CSI 127;9u`. In Insert mode and on the `:` / search line: delete the word
+/// before the cursor (vim's Ctrl-W), a word left / right (vim's `<C-Left>` / `<C-Right>`, landing
+/// as macOS does), delete to the start of the line (Ctrl-U). In Normal / Visual mode the word
+/// keys are `b` / `w`. `None`: not one of them.
+pub fn text_field_key(key: KeyEvent, typing: bool) -> Option<Key> {
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let cmd = key.modifiers.contains(KeyModifiers::SUPER);
+    let word = |left: bool| match (typing, left) {
+        (true, true) => Key::WordLeft,
+        (true, false) => Key::WordRight,
+        (false, true) => Key::Char('b'),
+        (false, false) => Key::Char('w'),
+    };
+    match key.code {
+        KeyCode::Backspace if cmd && typing => Some(Key::Ctrl('u')),
+        KeyCode::Backspace if alt && typing => Some(Key::Ctrl('w')),
+        KeyCode::Left if alt || ctrl => Some(word(true)),
+        KeyCode::Right if alt || ctrl => Some(word(false)),
+        KeyCode::Char('b') if alt && !ctrl && !cmd => Some(word(true)),
+        KeyCode::Char('f') if alt && !ctrl && !cmd => Some(word(false)),
+        _ => None,
+    }
+}
+
 /// A key press on the editor page. `None` when the engine does not have the keyboard.
 pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Vec<Command>> {
     if !active(app) {
@@ -417,7 +468,7 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Vec<Command>> {
             complete_cmdline(app);
             return Some(Vec::new());
         }
-        let commands = match to_vim_key(key) {
+        let commands = match text_field_key(key, true).or_else(|| to_vim_key(key)) {
             Some(k) => feed(app, k),
             None => Vec::new(),
         };
@@ -454,6 +505,33 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Vec<Command>> {
             commands.extend(feed(app, k));
         }
         return Some(commands);
+    }
+    // Option+Delete, Option+← / →, Cmd+Delete (see `text_field_key`). `ESC b` / `ESC f` are
+    // what Ghostty, iTerm2 and Apple Terminal send for Option+← / →, so a fast `Esc` `b` is
+    // taken as that too (it lands on the same word, and Insert mode stays on).
+    let typing = matches!(mode, ModeView::Insert | ModeView::Replace);
+    if let Some(k) = text_field_key(key, typing) {
+        // Cmd+Delete sent as itself (kitty's `CSI 127;9u`): the whole line before the cursor,
+        // as macOS does — vim's Ctrl-U again until the line start (it takes what was typed,
+        // then up to the indent, then the rest). `^U` (Ghostty, iTerm2) is plain Ctrl-U.
+        if typing && key.code == KeyCode::Backspace && key.modifiers.contains(KeyModifiers::SUPER) {
+            let mut commands = Vec::new();
+            for _ in 0..3 {
+                let Some(open) = app.note.as_ref() else { break };
+                let at = app.vim.engine.cursor_offset(&open.editor);
+                let rope = open.editor.rope();
+                if at == rope.line_to_char(rope.char_to_line(at)) {
+                    break;
+                }
+                commands.extend(insert_key(app, Key::Ctrl('u')));
+            }
+            return Some(commands);
+        }
+        return Some(match mode {
+            ModeView::Insert => insert_key(app, k),
+            ModeView::Normal if !pending => normal_key(app, k),
+            _ => feed(app, k),
+        });
     }
     // A fast `Esc` `j` from a legacy terminal reads as Alt-j: Esc, then the key (§1.6).
     if key.modifiers.contains(KeyModifiers::ALT)
@@ -778,8 +856,8 @@ fn feed(app: &mut App, key: Key) -> Vec<Command> {
 
 fn feed_effects(app: &mut App, key: Key) -> Vec<Effect> {
     let Some(open) = app.note.as_mut() else { return Vec::new() };
-    let (top, bottom) = open.editor.visible_lines();
-    app.vim.engine.set_viewport(top, bottom - top + 1);
+    let (top, height) = open.editor.line_viewport();
+    app.vim.engine.set_viewport(top, height);
     let revision = open.editor.revision();
     let pending = !app.vim.engine.pending_keys().is_empty();
     let effects = app.vim.engine.feed(&mut open.editor, key);
@@ -803,7 +881,9 @@ fn feed_effects(app: &mut App, key: Key) -> Vec<Effect> {
         open.dirty_at = Some(app.now);
     }
     // `zt`, `zz`, `zb`, Ctrl-E, Ctrl-Y moved the view.
-    follow_view(&mut app.vim.engine, &mut open.editor, top);
+    if follow_view(&mut app.vim.engine, &mut open.editor, top) {
+        app.vim.scrolled = Some((open.editor.revision(), app.vim.engine.cursor_offset(&open.editor)));
+    }
     sync_editor(app);
     // The `[[` list follows the cursor, and goes with Insert mode.
     if app.note.as_ref().is_some_and(|open| open.completion.is_some()) {
@@ -1068,13 +1148,16 @@ pub fn drag(app: &mut App) {
 /// at the top, and the cursor comes into the lines the editor really shows. The one way the
 /// view of the editor page moves by lines — Ctrl-E / Ctrl-Y / Ctrl-D / `zt` … and the wheel —
 /// so a line that is many rows (a picture under it) scrolls the same by key and by wheel.
-fn follow_view(engine: &mut Vim, editor: &mut raven_core::editor::Editor, top: usize) {
+fn follow_view(engine: &mut Vim, editor: &mut raven_core::editor::Editor, top: usize) -> bool {
     if engine.top() == top {
-        return;
+        return false;
     }
     editor.set_scroll_line(engine.top());
-    let (first, last) = editor.visible_lines();
+    // Into the lines the cursor may rest on: inside the `scrolloff` margins, as vim's Ctrl-E
+    // carries the cursor with `scrolloff` set (else the next frame would scroll back).
+    let (first, last) = editor.cursor_lines();
     engine.keep_cursor_in(editor, first, last);
+    true
 }
 
 /// The wheel (owner 2026-11-16: it broke on notes with pictures): one notch is `3 Ctrl-E` /
@@ -1085,11 +1168,13 @@ fn follow_view(engine: &mut Vim, editor: &mut raven_core::editor::Editor, top: u
 /// view back on the next key.
 pub fn wheel(app: &mut App, down: bool) {
     let Some(open) = app.note.as_mut() else { return };
-    let (top, bottom) = open.editor.visible_lines();
-    app.vim.engine.set_viewport(top, bottom - top + 1);
+    let (top, height) = open.editor.line_viewport();
+    app.vim.engine.set_viewport(top, height);
     let before = app.vim.engine.cursor_offset(&open.editor);
     app.vim.engine.scroll_lines(&mut open.editor, down, WHEEL_LINES);
-    follow_view(&mut app.vim.engine, &mut open.editor, top);
+    if follow_view(&mut app.vim.engine, &mut open.editor, top) {
+        app.vim.scrolled = Some((open.editor.revision(), app.vim.engine.cursor_offset(&open.editor)));
+    }
     let after = app.vim.engine.cursor_offset(&open.editor);
     // In Insert mode typing goes on where the cursor was carried, as a new insert.
     if after != before && app.vim.engine.mode() == ModeView::Insert {

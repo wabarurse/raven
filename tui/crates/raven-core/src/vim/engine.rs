@@ -124,6 +124,8 @@ pub(super) struct CmdLine {
     pub ctrl_r: bool,
     /// Where `↑` / `↓` are in the history.
     pub history_at: Option<usize>,
+    /// The cursor in `text`, in chars (←, →, Home, End, Option+← / →).
+    pub at: usize,
 }
 
 /// The insert session (`i` … `Esc`).
@@ -300,6 +302,11 @@ impl Vim {
         self.cmdline.as_ref().map(|c| (c.kind, c.text.as_str()))
     }
 
+    /// Where the cursor is in the command line's text, in chars.
+    pub fn cmdline_cursor(&self) -> Option<usize> {
+        self.cmdline.as_ref().map(|c| c.at.min(c.text.chars().count()))
+    }
+
     /// The Visual selection as anchor and cursor, while Visual mode is on.
     pub fn visual(&self) -> Option<(Pos, Pos, ModeView)> {
         matches!(self.state, State::Visual(_)).then(|| (self.anchor, self.cursor, self.mode()))
@@ -454,6 +461,7 @@ impl Vim {
     pub fn set_cmdline_text(&mut self, text: &str) {
         if let Some(line) = &mut self.cmdline {
             line.text = text.to_owned();
+            line.at = line.text.chars().count();
         }
     }
 
@@ -878,6 +886,7 @@ impl Vim {
                     }
                     self.open_cmdline(kind, None, false);
                     if let (Some(text), Some(line)) = (c, &mut self.cmdline) {
+                        line.at = text.chars().count();
                         line.text = text;
                     }
                 }
@@ -1738,7 +1747,9 @@ impl Vim {
                     self.fail();
                     return;
                 }
-                self.top = (self.top + half).min(last.saturating_sub(h - 1));
+                // Never back up: with the end already on screen (the view may sit past it) only
+                // the cursor moves.
+                self.top = (self.top + half).min(last.saturating_sub(h - 1).max(self.top));
                 move_line(self, line + half);
             }
             Scroll::HalfUp => {

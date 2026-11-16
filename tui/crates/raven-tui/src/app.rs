@@ -525,6 +525,13 @@ impl App {
             && text.height >= 1
         {
             open.editor.set_viewport(text.width, text.height);
+            // Room under the text (owner 2026-11-16: "when editing the note at the bottom of
+            // the page, i need more room at the bottom"): the view scrolls past the end until
+            // the last line is about halfway up, and `scrolloff` rows stay under the cursor.
+            open.editor.set_scroll_past_end(true);
+            if open.editor.scrolloff() != self.vim.scrolloff {
+                open.editor.set_scrolloff(self.vim.scrolloff);
+            }
         }
     }
 

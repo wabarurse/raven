@@ -7,7 +7,6 @@ expression: harness.snapshot()
 
                 markup
 
-                First heading
                 ────────────────────────────────────────────────────────────────────────────────────────
                 Second heading
                 Third
@@ -39,56 +38,56 @@ expression: harness.snapshot()
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  NORMAL  ln 21, col 1                  0 backlinks  live preview  92 words  R refine  gd follow  ⏎ open  Q back  ? help
 
 --
-cursor: column 16, row 28
+cursor: column 16, row 27
 --
   0    1..8    #a88bfa on -
   0   10..18   #dadada on - bold
   1    0..120  #303030 on -
   3   16..104  #dadada on - bold
-  5   16..29   #a88bfa on - bold underline
-  6   16..104  #303030 on -
-  7   16..30   #a88bfa on - bold
-  8   16..21   #dadada on - bold
- 10   32..36   #dadada on - bold
- 10   38..44   #dadada on - italic
- 10   46..52   #dadada on - strike
- 10   54..65   #cccccc on -
- 10   67..76   #dadada on #4a401f
- 10   85..93   #a88bfa on - underline
- 10  100..103  #999999 on - underline
- 11   16..21   #999999 on - underline
- 13   16..17   #999999 on -
- 14   20..21   #999999 on -
- 15   16..22   #999999 on -
- 16   24..25   #999999 on -
- 17   16..18   #999999 on -
+  5   16..104  #303030 on -
+  6   16..30   #a88bfa on - bold
+  7   16..21   #dadada on - bold
+  9   32..36   #dadada on - bold
+  9   38..44   #dadada on - italic
+  9   46..52   #dadada on - strike
+  9   54..65   #cccccc on -
+  9   67..76   #dadada on #4a401f
+  9   85..93   #a88bfa on - underline
+  9  100..103  #999999 on - underline
+ 10   16..21   #999999 on - underline
+ 12   16..17   #999999 on -
+ 13   20..21   #999999 on -
+ 14   16..22   #999999 on -
+ 15   24..25   #999999 on -
+ 16   16..18   #999999 on -
+ 17   16..17   #a88bfa on -
  18   16..17   #a88bfa on -
- 19   16..17   #a88bfa on -
- 19   17..27   #999999 on - strike
- 21   16..59   #999999 on -
- 23   16..104  #999999 on -
- 25   16..23   #999999 on -
- 25   23..99   #cccccc on -
- 25   99..103  #999999 on -
- 25  103..104  #cccccc on -
- 26   16..18   #c678dd on -
- 26   18..19   #dcdfe4 on -
- 26   19..23   #61afef on -
- 26   23..27   #dcdfe4 on -
- 26   27..104  #cccccc on -
- 27   16..29   #dcdfe4 on -
- 27   29..33   #98c379 on -
- 27   33..36   #dcdfe4 on -
- 27   36..46   #5c6370 on -
- 27   46..104  #cccccc on -
- 28   16..17   #dcdfe4 on -
- 28   17..104  #cccccc on -
- 29   16..19   #999999 on -
- 29   19..104  #cccccc on -
+ 18   17..27   #999999 on - strike
+ 20   16..59   #999999 on -
+ 22   16..104  #999999 on -
+ 24   16..23   #999999 on -
+ 24   23..99   #cccccc on -
+ 24   99..103  #999999 on -
+ 24  103..104  #cccccc on -
+ 25   16..18   #c678dd on -
+ 25   18..19   #dcdfe4 on -
+ 25   19..23   #61afef on -
+ 25   23..27   #dcdfe4 on -
+ 25   27..104  #cccccc on -
+ 26   16..29   #dcdfe4 on -
+ 26   29..33   #98c379 on -
+ 26   33..36   #dcdfe4 on -
+ 26   36..46   #5c6370 on -
+ 26   46..104  #cccccc on -
+ 27   16..17   #dcdfe4 on -
+ 27   17..104  #cccccc on -
+ 28   16..19   #999999 on -
+ 28   19..104  #cccccc on -
  37    0..120  #303030 on -
  38    0..1    #999999 on -
  38    1..21   #dadada on - bold

@@ -22,6 +22,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "row.cancel", title: "cancel", run: row::cancel },
     CommandSpec { id: "row.erase", title: "erase", run: row::erase },
     CommandSpec { id: "row.clear", title: "erase the line", run: row::clear },
+    CommandSpec { id: "row.erase_word", title: "erase the word before the cursor", run: row::erase_word },
     CommandSpec { id: "row.older", title: "earlier command", run: |app| row::browse(app, true) },
     CommandSpec { id: "row.newer", title: "later command", run: |app| row::browse(app, false) },
     CommandSpec { id: "row.complete", title: "complete the command", run: row::complete },

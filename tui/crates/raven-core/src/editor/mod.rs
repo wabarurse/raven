@@ -209,6 +209,14 @@ pub struct Editor {
     top: RowPos,
     width: u16,
     height: u16,
+    /// Rows kept between the caret and the top / bottom edge (vim's `scrolloff`; the app sets
+    /// it, the core's default is none). Clamped to half the viewport.
+    scrolloff: u16,
+    /// The margins are held off for now (`Editor::hold_scrolloff`).
+    scrolloff_held: bool,
+    /// The view may scroll past the end of the note until its last row is about halfway up
+    /// (CodeMirror's `scrollPastEnd`, the desktop's bottom padding); empty rows fill below.
+    past_end: bool,
     revision: u64,
     last_rescan: usize,
     /// M5: how many rows to keep under a line for the embed it holds, asked with the line's
@@ -260,6 +268,9 @@ impl Editor {
             top: RowPos::default(),
             width: 80,
             height: 24,
+            scrolloff: 0,
+            scrolloff_held: false,
+            past_end: false,
             revision: 0,
             last_rescan: 0,
             embed_rows: None,
@@ -450,6 +461,23 @@ impl Editor {
         if grew {
             self.ensure_caret_visible();
         }
+    }
+
+    /// vim's `scrolloff`: the rows kept between the caret and either edge of the viewport while
+    /// it moves or the text grows (at most half the viewport, as vim clamps it).
+    pub fn set_scrolloff(&mut self, rows: u16) {
+        self.scrolloff = rows;
+        self.ensure_caret_visible();
+    }
+
+    pub fn scrolloff(&self) -> u16 {
+        self.scrolloff
+    }
+
+    /// Lets the view scroll past the end of the note until its last row is about halfway up.
+    pub fn set_scroll_past_end(&mut self, on: bool) {
+        self.past_end = on;
+        self.clamp_top();
     }
 
     // --- lines -----------------------------------------------------------------------------

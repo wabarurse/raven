@@ -94,7 +94,8 @@ fn the_wheel_scrolls_a_long_note() {
         harness.mouse(MouseEventKind::ScrollUp, x + 2, y + 2);
     }
     assert!(harness.screen().contains("line 1\n"));
-    // The cursor stays on screen, as `Ctrl-Y` leaves it: on the last line in view.
+    // The cursor stays on screen, as `Ctrl-Y` leaves it with `scrolloff` (5 by default): on
+    // the last line it may rest on, 5 lines above the last one in view.
     harness.vim("G");
     for _ in 0..3 {
         harness.mouse(MouseEventKind::ScrollUp, x + 2, y + 2);
@@ -102,7 +103,7 @@ fn the_wheel_scrolls_a_long_note() {
     let (top, bottom) = harness.app.note.as_mut().expect("open").editor.visible_lines();
     let line = harness.cursor_line();
     assert!(line >= top && line <= bottom, "line {line} in {top}..={bottom}");
-    assert_eq!(line, bottom, "Ctrl-Y leaves the cursor on the last line in view");
+    assert_eq!(line, bottom - usize::from(raven_tui::vim_editor::SCROLLOFF), "Ctrl-Y carries the cursor");
     // Scrolling changes no text.
     harness.advance(5000);
     assert_eq!(harness.saves(), [] as [&str; 0]);

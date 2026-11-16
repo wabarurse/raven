@@ -182,9 +182,53 @@ pub fn iterm2_screen(raw: &[u8]) -> std::collections::BTreeMap<(u32, u32), RgbaI
             at = end + 1;
             continue;
         }
+        // Clearing the screen takes every picture with it.
+        if raw[at..].starts_with(b"\x1b[2J") {
+            screen.clear();
+            at += 4;
+            continue;
+        }
+        // Any other escape sequence (colours, modes, OSC) writes no cell.
+        if raw[at] == 0x1b {
+            at += skip_escape(&raw[at..]);
+            continue;
+        }
+        // Text written on the cell a picture row starts on replaces it, as in the terminal.
+        if raw[at] >= 0x20 && (raw[at] & 0xc0) != 0x80 {
+            screen.remove(&cursor);
+            cursor.1 += 1;
+        }
         at += 1;
     }
     screen
+}
+
+/// The length of the escape sequence at the start of `raw` (CSI, OSC, or a two-byte one).
+fn skip_escape(raw: &[u8]) -> usize {
+    match raw.get(1) {
+        Some(b'[') => {
+            let mut end = 2;
+            while end < raw.len() && !(0x40..=0x7e).contains(&raw[end]) {
+                end += 1;
+            }
+            (end + 1).min(raw.len())
+        }
+        Some(b']') | Some(b'P') | Some(b'_') => {
+            let mut end = 2;
+            while end < raw.len() {
+                if raw[end] == 0x07 {
+                    return end + 1;
+                }
+                if raw[end] == 0x1b && raw.get(end + 1) == Some(&b'\\') {
+                    return end + 2;
+                }
+                end += 1;
+            }
+            raw.len()
+        }
+        Some(_) => 2,
+        None => 1,
+    }
 }
 
 /// The picture the iTerm2 rows at column `col` make, from row `from` down while they follow

@@ -1046,6 +1046,9 @@ impl Harness {
                 Key::End => (KeyCode::End, KeyModifiers::NONE),
                 Key::PageUp => (KeyCode::PageUp, KeyModifiers::NONE),
                 Key::PageDown => (KeyCode::PageDown, KeyModifiers::NONE),
+                // `<C-Left>` / `<C-Right>`: Option+← / → as kitty and WezTerm send them.
+                Key::WordLeft => (KeyCode::Left, KeyModifiers::ALT),
+                Key::WordRight => (KeyCode::Right, KeyModifiers::ALT),
             };
             self.chord(code, modifiers);
         }

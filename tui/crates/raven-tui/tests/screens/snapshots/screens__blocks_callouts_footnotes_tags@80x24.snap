@@ -7,9 +7,6 @@ expression: harness.snapshot()
 
     Marks
 
-    intro for #project and #raven/tui
-
-     Info
     ▎ the body of a callout
 
      mind the gap
@@ -23,26 +20,26 @@ expression: harness.snapshot()
     end
 
 
+
+
+
 ────────────────────────────────────────────────────────────────────────────────
  NORMAL  ln 14, col 3             0 backlinks  live preview  35 words  R refine
 
 --
-cursor: column 6, row 18
+cursor: column 6, row 15
 --
   0    1..8    #a88bfa on -
   0   10..17   #dadada on - bold
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold
-  5   14..22   #58a8b8 on #1a3038
-  5   27..37   #58a8b8 on #1a3038
-  7    4..10   #448aff on - bold
+  5    4..27   #999999 on -
+  7    4..18   #d0b078 on - bold
   8    4..27   #999999 on -
- 10    4..18   #d0b078 on - bold
- 11    4..27   #999999 on -
- 13   11..12   #9888c8 on - bold
- 13   21..24   #9888c8 on - bold
- 15    4..5    #9888c8 on - bold
- 16    4..7    #9888c8 on - bold
+ 10   11..12   #9888c8 on - bold
+ 10   21..24   #9888c8 on - bold
+ 12    4..5    #9888c8 on - bold
+ 13    4..7    #9888c8 on - bold
  21    0..80   #303030 on -
  22    0..1    #999999 on -
  22    1..21   #dadada on - bold

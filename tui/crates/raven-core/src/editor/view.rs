@@ -188,11 +188,42 @@ impl Editor {
         self.top.row = self.top.row.min(self.layout(self.top.line).rows.len() - 1);
     }
 
-    /// The last scroll position that still fills the viewport (no scrolling past the end).
+    /// The last scroll position: the one that still fills the viewport, or with
+    /// [`Editor::set_scroll_past_end`] the one that puts the last row about halfway up, empty
+    /// rows below it.
     fn max_top(&mut self) -> RowPos {
         let last_line = self.shown_upto(self.lines.len() - 1);
         let last = RowPos { line: last_line, row: self.layout(last_line).rows.len() - 1 };
-        self.row_offset(last, -(i32::from(self.height) - 1))
+        let below = if self.past_end { (i32::from(self.height) - 1) / 2 } else { 0 };
+        self.row_offset(last, -(i32::from(self.height) - 1 - below))
+    }
+
+    /// vim's `scrolloff` as it applies to this viewport: at most half of it.
+    fn margin(&self) -> u16 {
+        if self.scrolloff_held {
+            return 0;
+        }
+        self.scrolloff.min(self.height.saturating_sub(1) / 2)
+    }
+
+    /// The lines the cursor may rest on without the view moving: the visible lines less the
+    /// `scrolloff` rows at either edge (none at the start of the note, nor at its end when the
+    /// end is on screen). What vim's Ctrl-E / Ctrl-Y / the wheel carry the cursor into.
+    pub fn cursor_lines(&mut self) -> (usize, usize) {
+        self.clamp_top();
+        let margin = i32::from(self.margin());
+        let first = if self.top == RowPos::default() { self.top } else { self.row_offset(self.top, margin) };
+        let first_line = if first.row > 0 && first != self.top { first.line + 1 } else { first.line };
+        let bottom = self.row_offset(self.top, i32::from(self.height) - 1 - margin);
+        let last_line = self.shown_upto(self.lines.len() - 1);
+        let ends_line = bottom.row + 1 >= self.layout(bottom.line).rows.len();
+        let last =
+            if bottom.line == last_line || ends_line { bottom.line } else { bottom.line.saturating_sub(1) };
+        if first_line > last {
+            // A line taller than the space between the margins (a picture): anywhere in view.
+            return self.visible_lines();
+        }
+        (first_line, last)
     }
 
     /// The line whose first row is at the top of the viewport (what a reopened note returns to).
@@ -227,6 +258,13 @@ impl Editor {
         self.ensure_caret_visible();
     }
 
+    /// Holds the `scrolloff` margins off (`true`) or on again: while the view itself was
+    /// scrolled (Ctrl-E / Ctrl-Y / the wheel) and carried the cursor along, so a line taller
+    /// than the margins allow (a picture) does not pull the view back.
+    pub fn hold_scrolloff(&mut self, held: bool) {
+        self.scrolloff_held = held;
+    }
+
     /// The lines of the first and last rows on screen.
     pub fn visible_lines(&mut self) -> (usize, usize) {
         self.clamp_top();
@@ -240,21 +278,34 @@ impl Editor {
         (self.top.line, at.line)
     }
 
+    /// The viewport in lines, for vim's scrolling (its top line and height): the visible lines,
+    /// or when the end of the note is on screen (empty rows under it) the editor's whole height,
+    /// so `zz` / Ctrl-D measure the area and not the lines that happen to be left.
+    pub fn line_viewport(&mut self) -> (usize, usize) {
+        let (top, bottom) = self.visible_lines();
+        let count = bottom - top + 1;
+        let last_line = self.shown_upto(self.lines.len() - 1);
+        if bottom == last_line { (top, count.max(usize::from(self.height))) } else { (top, count) }
+    }
+
     pub(crate) fn ensure_caret_visible(&mut self) {
         self.clamp_top();
         let head = self.cursor_at.unwrap_or(self.sel.head).min(self.rope.len_chars());
         let (caret, _) = self.locate(head, self.stick_end && self.cursor_at.is_none());
-        if caret < self.top {
-            self.top = caret;
+        let margin = self.margin();
+        // `scrolloff` rows above the caret: at most to the start of the note.
+        let above = if margin == 0 { caret } else { self.row_offset(caret, -i32::from(margin)) };
+        if above < self.top {
+            self.top = above;
             return;
         }
-        // Is the caret within `height` rows below the top? Each line has at least one row, so a
-        // caret more than `height` lines down is out without laying anything out.
-        let height = usize::from(self.height);
+        // Is the caret within `height - scrolloff` rows below the top? Each line has at least one
+        // row, so a caret more than that many lines down is out without laying anything out.
+        let room = usize::from(self.height - margin);
         let mut visible = false;
-        if caret.line - self.top.line < height || !self.folds.is_empty() {
+        if caret.line - self.top.line < room || !self.folds.is_empty() {
             let mut at = self.top;
-            for _ in 0..height {
+            for _ in 0..room {
                 if at == caret {
                     visible = true;
                     break;
@@ -266,7 +317,9 @@ impl Editor {
             }
         }
         if !visible {
-            self.top = self.row_offset(caret, -(i32::from(self.height) - 1));
+            self.top = self.row_offset(caret, -(i32::from(self.height) - 1 - i32::from(margin)));
+            let max = self.max_top();
+            self.top = self.top.min(max);
         }
     }
 

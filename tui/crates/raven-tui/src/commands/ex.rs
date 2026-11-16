@@ -155,6 +155,8 @@ pub const SET_OPTIONS: &[&str] = &[
     "nornu",
     "wrap",
     "nowrap",
+    "scrolloff=",
+    "so=",
 ];
 
 // --- the commands -------------------------------------------------------------------------------
@@ -254,7 +256,8 @@ fn edit(app: &mut App, args: &str, _: bool) -> Vec<Command> {
     }
 }
 
-/// `:set raw` / `noraw` (every line as source / live preview), `nu`, `rnu`, `nonu`, `nornu`.
+/// `:set raw` / `noraw` (every line as source / live preview), `nu`, `rnu`, `nonu`, `nornu`,
+/// `so=N` / `scrolloff=N` (rows kept under and over the cursor; `so?` says it).
 fn set(app: &mut App, args: &str, _: bool) -> Vec<Command> {
     use raven_core::editor::Mode;
     let mut commands = Vec::new();
@@ -272,6 +275,19 @@ fn set(app: &mut App, args: &str, _: bool) -> Vec<Command> {
                 app.vim.relative = true;
             }
             "nornu" | "norelativenumber" => app.vim.relative = false,
+            "so?" | "scrolloff?" => {
+                toast::info(app, &format!("scrolloff={}", app.vim.scrolloff));
+            }
+            _ if option.starts_with("so=") || option.starts_with("scrolloff=") => {
+                let value = option.split_once('=').map(|(_, value)| value).unwrap_or_default();
+                match value.parse::<u16>() {
+                    Ok(rows) => {
+                        app.vim.scrolloff = rows;
+                        app.vim.engine.options.scrolloff = usize::from(rows);
+                    }
+                    Err(_) => toast::error(app, &format!("scrolloff takes a number of lines: {option}")),
+                }
+            }
             "wrap" => {}
             "nowrap" => toast::error(app, "nowrap is not available: notes always wrap"),
             other => toast::error(app, &format!("unknown option: {other}")),
@@ -285,7 +301,7 @@ fn set(app: &mut App, args: &str, _: bool) -> Vec<Command> {
             (true, false) => "nu",
             _ => "nonu",
         };
-        toast::info(app, &format!("{raw} {nu} wrap"));
+        toast::info(app, &format!("{raw} {nu} wrap scrolloff={}", app.vim.scrolloff));
     }
     app.sync_viewport();
     commands

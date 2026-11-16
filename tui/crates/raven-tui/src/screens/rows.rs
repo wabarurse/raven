@@ -223,12 +223,18 @@ fn render_command(app: &mut App, frame: &mut Frame, area: Rect) {
     let width = usize::from(area.width) - 2;
     // The editor's `:` / `/` line is the vim engine's (v2 V5).
     if let Some((kind, typed)) = crate::vim_editor::cmdline(app) {
+        // The cursor can be anywhere in the line (←, →, Option+← / →): what is before it stays
+        // in view.
+        let at = app.vim.engine.cmdline_cursor().unwrap_or(usize::MAX);
+        let before: String = typed.chars().take(at).collect();
         let mut text = format!("{kind}{typed}");
-        while text.width() > width.saturating_sub(1) && text.chars().count() > 1 {
+        let mut head = format!("{kind}{before}");
+        while head.width() > width.saturating_sub(1) && head.chars().count() > 1 {
+            head.remove(0);
             text.remove(0);
         }
-        frame.buffer_mut().set_string(area.x + 1, area.y, &text, base);
-        let x = (area.x + 1 + text.width() as u16).min(area.right() - 1);
+        frame.buffer_mut().set_stringn(area.x + 1, area.y, &text, width, base);
+        let x = (area.x + 1 + head.width() as u16).min(area.right() - 1);
         frame.set_cursor_position((x, area.y));
         return;
     }

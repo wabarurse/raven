@@ -251,6 +251,18 @@ impl Vim {
                 self.step_open = false;
                 self.restart_insert_here();
             }
+            Key::WordLeft | Key::WordRight => {
+                // As a cursor key: the undo step ends, a new insert starts where it lands.
+                let doc = Doc::new(buf.rope());
+                let rope = buf.rope();
+                let at = doc.offset(self.cursor);
+                let to = if key == Key::WordLeft { word_left(rope, at) } else { word_right(rope, at) };
+                self.drop_ai(buf);
+                let doc = Doc::new(buf.rope());
+                self.cursor = doc.pos(to.min(buf.rope().len_chars()));
+                self.step_open = false;
+                self.restart_insert_here();
+            }
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
                 // Moving the cursor ends the undo step and the text `.` repeats starts over.
                 let doc = Doc::new(buf.rope());
@@ -548,6 +560,7 @@ impl Vim {
             prefix,
             ctrl_r: false,
             history_at: None,
+            at: if from_visual { 5 } else { 0 },
         });
     }
 
@@ -570,11 +583,13 @@ impl Vim {
                     while b < chars.len() && super::doc::is_word_char(chars[b]) {
                         b += 1;
                     }
-                    line.text.extend(&chars[a..b]);
+                    let word: String = chars[a..b].iter().collect();
+                    insert_at(&mut line, &word);
                 }
                 Key::Char(name) => {
                     if let Some(r) = self.regs.get(if name == '"' { None } else { Some(name) }) {
-                        line.text.push_str(r.text.trim_end_matches('\n'));
+                        let text = r.text.trim_end_matches('\n').to_owned();
+                        insert_at(&mut line, &text);
                     }
                 }
                 _ => {}
@@ -602,27 +617,54 @@ impl Vim {
                 }
             }
             Key::Backspace => {
-                if line.text.pop().is_none() {
+                if line.text.is_empty() {
                     self.state = State::Normal;
                     self.cancel_dot();
                     return;
                 }
+                let mut t: Vec<char> = line.text.chars().collect();
+                let at = line.at.min(t.len());
+                if at > 0 {
+                    t.remove(at - 1);
+                    line.at = at - 1;
+                }
+                line.text = t.into_iter().collect();
                 self.cmdline = Some(line);
             }
             Key::Ctrl('u') => {
-                line.text.clear();
+                // vim: everything before the cursor.
+                let t: Vec<char> = line.text.chars().collect();
+                let at = line.at.min(t.len());
+                line.text = t[at..].iter().collect();
+                line.at = 0;
                 self.cmdline = Some(line);
             }
             Key::Ctrl('w') => {
-                let mut t: Vec<char> = line.text.chars().collect();
-                while t.last().is_some_and(|c| *c == ' ') {
-                    t.pop();
+                let t: Vec<char> = line.text.chars().collect();
+                let end = line.at.min(t.len());
+                let mut i = end;
+                while i > 0 && t[i - 1] == ' ' {
+                    i -= 1;
                 }
-                let word = t.last().is_some_and(|c| super::doc::is_word_char(*c));
-                while t.last().is_some_and(|c| *c != ' ' && super::doc::is_word_char(*c) == word) {
-                    t.pop();
+                let word = i > 0 && super::doc::is_word_char(t[i - 1]);
+                while i > 0 && t[i - 1] != ' ' && super::doc::is_word_char(t[i - 1]) == word {
+                    i -= 1;
                 }
-                line.text = t.into_iter().collect();
+                line.text = t[..i].iter().chain(&t[end..]).collect();
+                line.at = i;
+                self.cmdline = Some(line);
+            }
+            Key::Left | Key::Right | Key::Home | Key::End | Key::WordLeft | Key::WordRight => {
+                let t: Vec<char> = line.text.chars().collect();
+                let at = line.at.min(t.len());
+                line.at = match key {
+                    Key::Left => at.saturating_sub(1),
+                    Key::Right => (at + 1).min(t.len()),
+                    Key::Home => 0,
+                    Key::End => t.len(),
+                    Key::WordLeft => word_left_in(&t, at),
+                    _ => word_right_in(&t, at),
+                };
                 self.cmdline = Some(line);
             }
             Key::Ctrl('r') => {
@@ -640,15 +682,16 @@ impl Vim {
                     };
                     line.history_at = at;
                     line.text = at.map(|i| h[i].clone()).unwrap_or_default();
+                    line.at = line.text.chars().count();
                 }
                 self.cmdline = Some(line);
             }
             Key::Char(c) => {
-                line.text.push(c);
+                insert_at(&mut line, &c.to_string());
                 self.cmdline = Some(line);
             }
             Key::Tab => {
-                line.text.push('\t');
+                insert_at(&mut line, "\t");
                 self.cmdline = Some(line);
             }
             _ => self.cmdline = Some(line),
@@ -1097,4 +1140,55 @@ fn unescaped_delim(text: &str, delim: char) -> Option<usize> {
 fn reg_text(r: &Register) -> &str {
     let _ = RegKind::Char;
     &r.text
+}
+
+/// macOS's Option+←: back over anything that is not a word char (spaces, punctuation, line
+/// breaks), then over the word before it, landing on its first char.
+pub(super) fn word_left_in(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i > 0 && !super::doc::is_word_char(chars[i - 1]) {
+        i -= 1;
+    }
+    while i > 0 && super::doc::is_word_char(chars[i - 1]) {
+        i -= 1;
+    }
+    i
+}
+
+/// macOS's Option+→: over anything that is not a word char, then to the end of the word.
+pub(super) fn word_right_in(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i < chars.len() && !super::doc::is_word_char(chars[i]) {
+        i += 1;
+    }
+    while i < chars.len() && super::doc::is_word_char(chars[i]) {
+        i += 1;
+    }
+    i
+}
+
+/// [`word_left_in`] over the buffer, in chars; it looks at most a few lines back.
+fn word_left(rope: &ropey::Rope, at: usize) -> usize {
+    let from = rope.line_to_char(rope.char_to_line(at).saturating_sub(4));
+    let chars: Vec<char> = rope.slice(from..at).chars().collect();
+    from + word_left_in(&chars, chars.len())
+}
+
+/// [`word_right_in`] over the buffer, in chars; it looks at most a few lines ahead.
+fn word_right(rope: &ropey::Rope, at: usize) -> usize {
+    let line = (rope.char_to_line(at) + 5).min(rope.len_lines());
+    let to = if line >= rope.len_lines() { rope.len_chars() } else { rope.line_to_char(line) };
+    let chars: Vec<char> = rope.slice(at..to).chars().collect();
+    at + word_right_in(&chars, 0)
+}
+
+/// Types `text` at the command line's cursor.
+fn insert_at(line: &mut CmdLine, text: &str) {
+    let mut t: Vec<char> = line.text.chars().collect();
+    let at = line.at.min(t.len());
+    let typed: Vec<char> = text.chars().collect();
+    let n = typed.len();
+    t.splice(at..at, typed);
+    line.text = t.into_iter().collect();
+    line.at = at + n;
 }

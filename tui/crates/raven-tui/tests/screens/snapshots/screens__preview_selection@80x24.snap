@@ -7,11 +7,6 @@ expression: harness.snapshot()
 
     markup
 
-    First heading
-    ────────────────────────────────────────────────────────────────────────
-    Second heading
-    Third
-
     Plain text with bold, italic, struck, inline code, highlight,  and a
     web link, plus an alias and 日本語 to wrap the line.
 
@@ -23,45 +18,51 @@ expression: harness.snapshot()
     - ☐ open task
     - ☑ done task
 
+    ▎ a quote that says something worth quoting
+
+    ────────────────────────────────────────────────────────────────────────
+
+                                                                       rust
 ────────────────────────────────────────────────────────────────────────────────
  VISUAL  ln 13, col 1       d delete  y copy  R refine  Ctrl-B bold  Esc normal
 
 --
-cursor: column 4, row 20
+cursor: column 4, row 15
 --
   0    1..8    #a88bfa on -
   0   10..18   #dadada on - bold
   1    0..80   #303030 on -
   3    4..76   #dadada on - bold
-  5    4..17   #a88bfa on - bold underline
-  6    4..76   #303030 on -
-  7    4..18   #a88bfa on - bold
-  8    4..9    #dadada on - bold
- 10   20..24   #dadada on - bold
- 10   26..32   #dadada on - italic
- 10   34..40   #dadada on - strike
- 10   42..53   #cccccc on -
- 10   55..64   #dadada on #4a401f
- 11    4..12   #a88bfa on - underline
- 11   19..27   #999999 on - underline
- 13    4..5    #999999 on -
- 14    4..8    #dadada on #473f60
- 14    8..9    #999999 on #473f60
- 14    9..74   #dadada on #473f60
- 15    4..10   #999999 on -
- 15   10..55   #dadada on #473f60
- 16    4..12   #dadada on #473f60
- 16   12..13   #999999 on #473f60
- 16   13..26   #dadada on #473f60
- 17    4..6    #999999 on #473f60
- 17    6..16   #dadada on #473f60
- 18    4..6    #999999 on #473f60
- 18    6..7    #a88bfa on #473f60
- 18    7..18   #dadada on #473f60
- 19    4..6    #999999 on #473f60
- 19    6..7    #a88bfa on #473f60
- 19    7..17   #999999 on #473f60 strike
- 19   17..18   #dadada on #473f60
+  5   20..24   #dadada on - bold
+  5   26..32   #dadada on - italic
+  5   34..40   #dadada on - strike
+  5   42..53   #cccccc on -
+  5   55..64   #dadada on #4a401f
+  6    4..12   #a88bfa on - underline
+  6   19..27   #999999 on - underline
+  8    4..5    #999999 on -
+  9    4..8    #dadada on #473f60
+  9    8..9    #999999 on #473f60
+  9    9..74   #dadada on #473f60
+ 10    4..10   #999999 on -
+ 10   10..55   #dadada on #473f60
+ 11    4..12   #dadada on #473f60
+ 11   12..13   #999999 on #473f60
+ 11   13..26   #dadada on #473f60
+ 12    4..6    #999999 on #473f60
+ 12    6..16   #dadada on #473f60
+ 13    4..6    #999999 on #473f60
+ 13    6..7    #a88bfa on #473f60
+ 13    7..18   #dadada on #473f60
+ 14    4..6    #999999 on #473f60
+ 14    6..7    #a88bfa on #473f60
+ 14    7..17   #999999 on #473f60 strike
+ 14   17..18   #dadada on #473f60
+ 16    4..47   #999999 on -
+ 18    4..76   #999999 on -
+ 20    4..71   #cccccc on -
+ 20   71..75   #999999 on -
+ 20   75..76   #cccccc on -
  21    0..80   #303030 on -
  22    0..1    #999999 on -
  22    1..21   #dadada on - bold

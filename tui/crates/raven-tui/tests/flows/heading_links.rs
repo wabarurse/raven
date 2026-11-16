@@ -57,10 +57,11 @@ fn heading_links_show_their_section_and_open_the_correct_position() {
         // Scrolled: the note's first lines are gone and the heading's text is on screen.
         let rows = harness.editor_rows();
         assert_ne!(rows[0], "Introductory paragraph.", "{label}: the pane scrolled");
-        // The heading is the pane's first row (the caret is on it, so it shows its source) —
-        // or as near to it as the end of the note allows, for the last one.
+        // The heading is near the top: `scrolloff` (5) rows under the pane's first row, as vim
+        // keeps them above the cursor (the caret is on it, so it shows its source).
         let row = rows.iter().position(|row| row == marker).expect("the heading is on screen");
-        assert!(row == 0 || label == "Use Cmd K", "{label}: on row {row}");
+        let margin = usize::from(raven_tui::vim_editor::SCROLLOFF);
+        assert!(row == margin || (label == "Use Cmd K" && row >= margin), "{label}: on row {row}");
         harness.open("Heading source");
         harness.run_command("note.mode_reading");
     }

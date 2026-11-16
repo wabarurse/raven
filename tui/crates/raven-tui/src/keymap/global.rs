@@ -31,4 +31,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(CommandRow, key(Down), Command("row.newer")),
     Binding::new(CommandRow, key(Tab), Command("row.complete")),
     Binding::new(CommandRow, Chord::ctrl('u'), Command("row.clear")),
+    // Option+Delete (`ESC DEL`, `CSI 127;3u`) and vim's Ctrl-W: the word before the cursor.
+    Binding::new(CommandRow, key(Backspace).alt(), Command("row.erase_word")),
+    Binding::new(CommandRow, Chord::ctrl('w'), Command("row.erase_word")),
 ];

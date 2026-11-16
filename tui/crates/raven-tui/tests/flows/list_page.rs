@@ -539,3 +539,18 @@ fn share_marks_are_in_the_editor_header_and_never_on_list_rows() {
     assert_header_marked(&mut harness, "row 11", '@');
     raven_core::icons::set(raven_core::icons::Set::Nerd);
 }
+
+/// Option+Delete (Alt+Backspace) and Ctrl-W on the list's `/` row: the word before the cursor.
+#[test]
+fn option_delete_erases_a_word_on_the_search_row() {
+    let mut harness = Harness::with_notes(100, 30, &[("garden plan", ""), ("garden notes", "")]);
+    harness.key(KeyCode::Char('/'));
+    for c in "garden plan".chars() {
+        harness.key(KeyCode::Char(c));
+    }
+    assert_eq!(harness.app.list.filter, "garden plan");
+    harness.chord(KeyCode::Backspace, KeyModifiers::ALT);
+    assert_eq!(harness.app.list.filter, "garden ");
+    harness.ctrl('w');
+    assert_eq!(harness.app.list.filter, "");
+}
