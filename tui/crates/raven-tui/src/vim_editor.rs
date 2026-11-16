@@ -2,7 +2,7 @@
 //! drives the note's [`Editor`](raven_core::editor::Editor).
 //!
 //! Every key the editor page gets comes here first ([`on_key`]). A few are the page's own (the
-//! rows of `keymap/editor.rs`: ⌥Space, the insert-mode formatting chords, Ctrl-Shift-Z, the `[[`
+//! rows of `keymap/editor.rs`: the insert-mode formatting chords, Ctrl-Shift-Z, the `[[`
 //! list's keys); everything else is a vim key and goes to the engine, which edits the editor
 //! through `vim::Buffer` (one history: vim's undo steps are the editor's), and hands back what
 //! only the page can do (`R` refine, `K` peek, `Q` back, `gd`, `gr`, `gx`, folds, `:w`, …).

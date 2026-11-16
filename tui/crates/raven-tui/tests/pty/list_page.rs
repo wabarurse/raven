@@ -1,6 +1,7 @@
 //! The list page on the real binary (v2 V3's real-pty check): the bytes Apple Terminal sends
 //! (⌥Space as `ESC SP` with "Use Option as Meta key" on, as `C2 A0` with it off; Esc as a lone
-//! `1B`) and the kitty keyboard protocol's (`CSI 32;3u`, `CSI 27u`) open ⌥Space search, and
+//! `1B`) and the kitty keyboard protocol's (`CSI 32;3u`, `CSI 27u`) open nothing (⌥Space search
+//! went, owner 2026-11-16: `/` is the search), and
 //! `Tab`, `j`, `Enter`, `i`, Esc, `Q`, `q` make the round trip list → hnotes → notes → editor
 //! (Insert, Normal) → list → quit.
 //!
@@ -70,7 +71,7 @@ fn round_trip(session: &mut Session, esc: &str, name: &str) {
 
 #[cfg(unix)]
 #[test]
-fn apple_terminal_bytes_open_search_and_make_the_round_trip() {
+fn apple_terminal_bytes_open_no_search_and_make_the_round_trip() {
     let data = TempData::new();
     seed(&data);
     let mut session = start_with(&data, 120, 40, &[]);
@@ -79,29 +80,29 @@ fn apple_terminal_bytes_open_search_and_make_the_round_trip() {
     assert!(screen.contains("▌ gamma"), "newest first, selected: {screen}");
     keep("apple-list", &screen);
 
-    // ⌥Space with Option as Meta: ESC SP.
-    session.send(keys::OPT_SPACE_META);
-    let screen =
-        session.wait_for("the search popup", |screen| screen.contains("┌ search") && screen.contains("FIND"));
-    keep("apple-search-esc-sp", &screen);
-    nap();
-    session.send(keys::ESC);
-    session
-        .wait_for("the popup to close", |screen| !screen.contains("┌ search") && screen.contains("NORMAL"));
-
-    // ⌥Space with Option as Meta off: U+00A0, the bytes C2 A0.
+    // ⌥Space with Option as Meta (ESC SP) and without (U+00A0, the bytes C2 A0): nothing opens.
     assert_eq!(keys::OPT_SPACE_NBSP.as_bytes(), [0xc2, 0xa0]);
-    session.send(keys::OPT_SPACE_NBSP);
-    session
-        .wait_for("the search popup again", |screen| screen.contains("┌ search") && screen.contains("FIND"));
-    session.send("alp");
-    let screen = session.wait_for_text("› alp");
-    keep("apple-search-c2-a0", &screen);
-    // Enter opens the note over the list; `Q` goes back.
+    for bytes in [keys::OPT_SPACE_META, keys::OPT_SPACE_NBSP] {
+        session.send(bytes);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let screen = session.screen();
+        assert!(!screen.contains("┌ search") && !screen.contains("FIND"), "{screen}");
+        assert!(screen.contains("NORMAL  1/3"), "{screen}");
+    }
+    // `/` is the search: it filters as you type, Enter keeps it, Enter opens; `Q` goes back,
+    // Esc clears the filter.
+    session.send("/alp");
+    let screen = session.wait_for_text("1 of 3 notes");
+    keep("apple-search", &screen);
+    session.send(keys::ENTER);
+    nap();
     session.send(keys::ENTER);
     session.wait_for("alpha in the editor", |screen| header(screen).contains("‹ notes  alpha"));
     session.send(keys::BACK);
     session.wait_for("the list", |screen| header(screen).contains("[notes]  hnotes"));
+    nap();
+    session.send(keys::ESC);
+    session.wait_for_text("3 notes");
     // Back on the first row, so the round trip starts where the other test's does.
     session.send("gg");
     session.wait_for_text("NORMAL  1/3");
@@ -111,19 +112,17 @@ fn apple_terminal_bytes_open_search_and_make_the_round_trip() {
 
 #[cfg(unix)]
 #[test]
-fn kitty_protocol_bytes_open_search_and_make_the_round_trip() {
+fn kitty_protocol_bytes_open_no_search_and_make_the_round_trip() {
     let data = TempData::new();
     seed(&data);
     let mut session = start_with(&data, 120, 40, &[("KITTY_WINDOW_ID", "1")]);
     session.wait_for_text("3 notes");
     assert!(session.raw().windows(5).any(|bytes| bytes == b"\x1b[>1u"), "the protocol is asked for");
-    // Alt-Space and Esc as the protocol reports them.
+    // Alt-Space as the protocol reports it opens nothing.
     session.send("\x1b[32;3u");
-    let screen =
-        session.wait_for("the search popup", |screen| screen.contains("┌ search") && screen.contains("FIND"));
-    keep("kitty-search", &screen);
-    session.send("\x1b[27u");
-    session
-        .wait_for("the popup to close", |screen| !screen.contains("┌ search") && screen.contains("NORMAL"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let screen = session.screen();
+    assert!(!screen.contains("┌ search") && screen.contains("NORMAL"), "{screen}");
+    keep("kitty-no-search", &screen);
     round_trip(&mut session, "\x1b[27u", "kitty");
 }

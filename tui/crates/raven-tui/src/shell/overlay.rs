@@ -5,14 +5,13 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 
-use super::{Popup, close_popup, help, palette};
+use super::{Popup, close_popup, help};
 use crate::app::App;
 use crate::event::Command;
 
 /// Draws the popup over whatever the page drew (the page area: the two rows stay visible).
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     match &app.shell.popup {
-        Some(Popup::Spotlight(_)) => palette::render(app, frame, area),
         Some(Popup::Help { .. }) => help::render(app, frame, area),
         Some(Popup::Peek { .. }) => render_peek(app, frame, area),
         None => {}
@@ -59,7 +58,6 @@ fn scroll_peek(app: &mut App, by: isize) {
 /// Typed or pasted text while a popup has the keyboard.
 pub fn text(app: &mut App, text: &str) -> Vec<Command> {
     match &app.shell.popup {
-        Some(Popup::Spotlight(_)) => palette::type_text(app, text),
         // `?`, `q` closed what `?` opened; `j` / `k` scroll it.
         Some(Popup::Help { .. }) => {
             match text {
@@ -86,7 +84,6 @@ pub fn text(app: &mut App, text: &str) -> Vec<Command> {
 /// The popup's keys (`popup.*` commands): arrows, Enter, Backspace.
 pub fn step(app: &mut App, by: isize) -> Vec<Command> {
     match &app.shell.popup {
-        Some(Popup::Spotlight(_)) => palette::step(app, by),
         Some(Popup::Help { .. }) => help::scroll(app, by),
         Some(Popup::Peek { .. }) => scroll_peek(app, by),
         None => {}
@@ -96,7 +93,6 @@ pub fn step(app: &mut App, by: isize) -> Vec<Command> {
 
 pub fn accept(app: &mut App) -> Vec<Command> {
     match &app.shell.popup {
-        Some(Popup::Spotlight(_)) => palette::accept(app),
         Some(Popup::Help { .. } | Popup::Peek { .. }) => {
             close_popup(app);
             Vec::new()
@@ -105,32 +101,18 @@ pub fn accept(app: &mut App) -> Vec<Command> {
     }
 }
 
-pub fn erase(app: &mut App) -> Vec<Command> {
-    palette::erase(app)
-}
-
 /// The pointer, before the page sees it. `None` leaves the event to the page.
 pub fn mouse(app: &mut App, event: MouseEvent) -> Option<Vec<Command>> {
     app.shell.popup.as_ref()?;
     let screen = app.layout().page;
     let (column, row) = (event.column, event.row);
     let commands = match event.kind {
-        MouseEventKind::Down(MouseButton::Left) => match &app.shell.popup {
-            Some(Popup::Spotlight(_)) => {
-                if palette::area(screen).0.contains(Position::new(column, row)) {
-                    palette::click(app, screen, column, row)
-                } else {
-                    close_popup(app);
-                    Vec::new()
-                }
+        MouseEventKind::Down(MouseButton::Left) => {
+            if !help::area(screen).contains(Position::new(column, row)) {
+                close_popup(app);
             }
-            _ => {
-                if !help::area(screen).contains(Position::new(column, row)) {
-                    close_popup(app);
-                }
-                Vec::new()
-            }
-        },
+            Vec::new()
+        }
         MouseEventKind::Down(_) => {
             close_popup(app);
             Vec::new()

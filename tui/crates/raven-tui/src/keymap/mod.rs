@@ -39,7 +39,7 @@ pub enum Context {
     /// The editor page: the vim editor (V5). Its rows are what the page answers before the
     /// engine (`vim_editor`).
     Editor,
-    /// A popup over the page: ⌥Space search, the page's keys (`?`).
+    /// A popup over the page: the page's keys (`?`), the peek (`K`).
     Popup,
     /// The command row while `:` or `/` is being typed.
     CommandRow,
@@ -412,19 +412,19 @@ mod tests {
     }
 
     #[test]
-    fn option_space_is_search_on_every_page_in_both_encodings() {
-        // ESC SP: Option as Meta (the owner's Apple Terminal profile), and every kitty terminal.
+    fn option_space_is_no_search_on_any_page() {
+        // Owner 2026-11-16: `/` is the one search key. ESC SP (Option as Meta, every kitty
+        // terminal) and U+00A0 (Apple Terminal, Meta off) are bound to nothing.
         let meta = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::ALT);
-        // U+00A0: what Apple Terminal sends for ⌥Space with "Use Option as Meta key" off.
         let nbsp = KeyEvent::new(KeyCode::Char('\u{a0}'), KeyModifiers::NONE);
         for context in [Context::List, Context::Editor, Context::Graph, Context::Hnote, Context::Viewer] {
             for key in [meta, nbsp] {
-                let Resolved::Row(row) = resolve_in(&stack(context), Mode::Normal, None, key) else {
-                    panic!("{key:?} does nothing in {context:?}");
-                };
-                assert_eq!(row.target, Target::Command("search.open"), "{key:?} in {context:?}");
+                if let Resolved::Row(row) = resolve_in(&stack(context), Mode::Normal, None, key) {
+                    assert_ne!(row.target, Target::Command("search.open"), "{key:?} in {context:?}");
+                }
             }
         }
+        assert!(crate::commands::find("search.open").is_none(), "the command went with the key");
     }
 
     #[test]

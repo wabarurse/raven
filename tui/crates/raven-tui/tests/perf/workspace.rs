@@ -11,7 +11,6 @@ use ratatui::backend::TestBackend;
 use raven_core::Note;
 use raven_core::time::iso_from_millis;
 use raven_tui::index_worker::{self, Worker};
-use raven_tui::shell::Popup;
 use raven_tui::theme::Theme;
 use raven_tui::{App, Command, Event, StoreEvent};
 
@@ -160,25 +159,4 @@ fn the_list_page_with_5_000_notes() {
     for timings in [&walk, &toggle] {
         assert!(timings.percentile(0.99) <= 4.0 * HEADROOM);
     }
-}
-#[test]
-#[ignore = "perf: npm run test:tui:perf"]
-fn the_search_popup_with_5_000_notes() {
-    release_only();
-    let mut bench = Bench::new();
-    println!("popups, {NOTES} notes, {}x{} (key, the answer, then the frame):", SIZE.0, SIZE.1);
-
-    let mut samples = Vec::new();
-    for _ in 0..30 {
-        samples.push(bench.timed(|bench| bench.key(KeyCode::Char(' '), KeyModifiers::ALT)));
-        assert!(matches!(bench.app.shell.popup, Some(Popup::Spotlight(_))));
-        for c in "mountain 12".chars() {
-            samples.push(bench.timed(|bench| bench.key(KeyCode::Char(c), KeyModifiers::NONE)));
-        }
-        bench.key(KeyCode::Esc, KeyModifiers::NONE);
-    }
-    let spotlight = Timings::of(samples);
-    line("⌥space search: open, type \"mountain 12\" (5 000 titles)", &spotlight, "4 ms p99");
-
-    assert!(spotlight.percentile(0.99) <= 4.0 * HEADROOM);
 }

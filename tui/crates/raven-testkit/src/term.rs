@@ -187,7 +187,7 @@ impl Screen {
         while i < params.len() {
             match params[i] {
                 0 | 39 => self.fg = None,
-                38 if params.get(i + 1) == Some(&2) && i + 4 < params.len() + 0 => {
+                38 if params.get(i + 1) == Some(&2) && i + 4 < params.len() => {
                     let p = |k: usize| params.get(i + k).copied().unwrap_or(0).min(255) as u8;
                     self.fg = Some([p(2), p(3), p(4)]);
                     i += 4;
@@ -331,9 +331,8 @@ impl Screen {
                         _ => 1,
                     };
                     let end = (at + len).min(raw.len());
-                    match std::str::from_utf8(&raw[at..end]).ok().and_then(|s| s.chars().next()) {
-                        Some(c) => self.print(c),
-                        None => {}
+                    if let Some(c) = std::str::from_utf8(&raw[at..end]).ok().and_then(|s| s.chars().next()) {
+                        self.print(c);
                     }
                     at = end;
                 }

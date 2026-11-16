@@ -60,10 +60,12 @@ fn a_section_folds_a_cell_is_edited_and_a_link_is_followed() {
     let mut evidence = Evidence::new();
     let mut session = start(&data, 110, 40);
     session.wait_for_text("Trip");
-    // ⌥Space search (ESC SP, Apple Terminal with Option as Meta), the quick switcher's place.
-    session.send(keys::OPT_SPACE_META);
-    session.wait_for_text("┌ search");
-    session.send("Trip");
+    // `/` filters the list (⌥Space search went, owner 2026-11-16); Enter keeps the filter and a
+    // second Enter opens the note.
+    session.send("/Trip");
+    session.wait_for_text("/Trip");
+    session.send(keys::ENTER);
+    std::thread::sleep(std::time::Duration::from_millis(60));
     session.send(keys::ENTER);
 
     // 1. Rendered: the link reads as its name, the table is a grid, the embed shows the note.

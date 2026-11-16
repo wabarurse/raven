@@ -273,7 +273,6 @@ fn the_keyboard_walks_the_pages_and_the_viewer_stacks_on_top() {
     assert!(opened.extension().is_some_and(|ext| ext == "png"), "{opened:?}");
     assert!(opened.starts_with(std::env::temp_dir()), "{opened:?}");
     assert_eq!(std::fs::read(&opened).ok(), Some(page_png()), "the copy is the page's picture");
-    // ⌥Space search over the hnote page: a note chosen replaces the page.
     harness.key(KeyCode::Esc);
     assert_eq!(harness.app.focus, LIST);
 }
