@@ -124,25 +124,20 @@ fn progress_at(p: &Value) -> KeysetProgress {
     }
 }
 
-/// A report issued by `verify_rekey_complete` for a re-key whose active kid is `rekey_kid`:
-/// complete, or (with `pending`) incomplete because one snapshot item hasn't been re-keyed. The
-/// pull is never empty (an empty pull fails closed): it holds one note born under `rekey_kid`.
+/// A report issued by `verify_rekey_complete` (the only way to make one) for a re-key whose
+/// active kid is `rekey_kid`: complete (a vault declared empty at begin, pulled empty), or (with
+/// `pending`) incomplete because one snapshot item hasn't been re-keyed.
 fn issued_completion(rekey_kid: u16, pending: bool) -> RekeyCompletion {
     let vault =
         Vault::from_raw_keys("B4VEN2", rekey_kid, [(rekey_kid, *new_item_key().as_bytes())], []).unwrap();
-    let ik = new_item_key();
-    let title = seal_field(&vault, ItemType::Note, "fresh-note", Field::Title, "t", &ik[..]).unwrap();
-    let pull = [ServerItem {
-        item_type: ItemType::Note,
-        id: "fresh-note",
-        envelopes: vec![(Field::Title, title.as_str())],
-        blobs: vec![],
-    }];
     let retired = if rekey_kid == 1 { 2 } else { 1 };
-    let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> =
-        if pending { vec![(ItemType::Note, "pending-note", vec![])] } else { vec![] };
-    let ledger = begin_rekey_with(rekey_kid, &[retired], &snapshot).unwrap();
-    let report = verify_rekey_complete(&vault, &ledger, &pull);
+    let ledger = if pending {
+        begin_rekey_with(rekey_kid, &[retired], &[(ItemType::Note, "pending-note", vec![])], 1, false)
+    } else {
+        begin_rekey_with(rekey_kid, &[retired], &[], 0, true)
+    }
+    .unwrap();
+    let report = verify_rekey_complete(&vault, &ledger, &[]);
     assert_eq!(report.complete(), !pending, "{:?}", report.problems());
     report
 }
@@ -779,7 +774,7 @@ fn every_vector_list_is_consumed() {
             "keyset.json",
             vec!["derivation", "keysets", "negative", "write_refusals", "progress_advance", "keyset_text"],
         ),
-        ("ledger.json", vec!["ok", "errors"]),
+        ("ledger.json", vec!["ok", "errors", "begin", "completion"]),
         (
             "envelope.json",
             vec![
@@ -889,9 +884,14 @@ fn envelope_lost_device_replay_errors_and_ledger() {
     let vault = envelope_vault(&v, "rekey_vault");
     let t = ItemType::parse(s(r, "type")).unwrap();
     let retired: Vec<u16> = list(rv, "retired_kids").iter().map(|k| k.as_u64().unwrap() as u16).collect();
-    let mut ledger =
-        begin_rekey_with(rv["active_kid"].as_u64().unwrap() as u16, &retired, &[(t, s(r, "id"), vec![])])
-            .unwrap();
+    let mut ledger = begin_rekey_with(
+        rv["active_kid"].as_u64().unwrap() as u16,
+        &retired,
+        &[(t, s(r, "id"), vec![])],
+        1,
+        false,
+    )
+    .unwrap();
     let input: Vec<(Field, &str)> = r["input"]
         .as_object()
         .unwrap()
@@ -1090,6 +1090,74 @@ fn ledger_vectors() {
     }
     for k in list(&v, "errors") {
         c.eq(s(k, "name"), code(RekeyLedger::parse(s(k, "text"))), s(k, "error").to_owned());
+    }
+    c.done();
+}
+
+/// (type, id, fields) of one pulled item.
+type PulledItem = (ItemType, String, Vec<(Field, String)>);
+
+#[test]
+fn ledger_begin_and_completion_vectors() {
+    let kv = vectors("keyset.json");
+    let rekeyed = parse_keyset(
+        &list(&kv, "keysets").iter().find(|k| k.get("rekey_from").is_some()).unwrap()["keyset"].to_string(),
+    )
+    .unwrap();
+    let v = vectors("ledger.json");
+    let mut c = Cases::new("ledger begin/completion");
+    for k in list(&v, "begin") {
+        let ids: Vec<String> = (0..k["snapshot_count"].as_u64().unwrap()).map(|i| format!("n{i}")).collect();
+        let snapshot: Vec<(ItemType, &str, Vec<BlobRef>)> =
+            ids.iter().map(|id| (ItemType::Note, id.as_str(), vec![])).collect();
+        let r = begin_rekey(
+            &rekeyed,
+            &snapshot,
+            k["local_item_count"].as_u64().unwrap(),
+            k["declare_empty"].as_bool().unwrap(),
+        );
+        match k.get("error") {
+            Some(e) => c.eq(s(k, "name"), code(r), e.as_str().unwrap().to_owned()),
+            None => c.eq(
+                s(k, "name"),
+                r.map(|l| l.declared_empty()).map_err(|e| e.to_string()),
+                Ok(k["result"]["declaredEmpty"].as_bool().unwrap()),
+            ),
+        }
+    }
+    let vault = envelope_vault(&vectors("envelope.json"), "rekey_vault");
+    for k in list(&v, "completion") {
+        let ledger = RekeyLedger::parse(s(k, "ledger")).unwrap();
+        let pulled: Vec<PulledItem> = list(k, "pull")
+            .iter()
+            .map(|p| {
+                (
+                    ItemType::parse(s(p, "type")).unwrap(),
+                    s(p, "id").to_owned(),
+                    p["envelopes"]
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .map(|(f, e)| (Field::parse(f).unwrap(), e.as_str().unwrap().to_owned()))
+                        .collect(),
+                )
+            })
+            .collect();
+        let pull: Vec<ServerItem> = pulled
+            .iter()
+            .map(|(t, id, envs)| ServerItem {
+                item_type: *t,
+                id,
+                envelopes: envs.iter().map(|(f, e)| (*f, e.as_str())).collect(),
+                blobs: vec![],
+            })
+            .collect();
+        let report = verify_rekey_complete(&vault, &ledger, &pull);
+        c.eq(
+            s(k, "name"),
+            (report.complete(), report.problems().len() as u64),
+            (k["complete"].as_bool().unwrap(), k["problems_count"].as_u64().unwrap()),
+        );
     }
     c.done();
 }

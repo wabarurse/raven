@@ -167,7 +167,7 @@ final class RoundTripTests: XCTestCase {
                     ServerItem(type: .file, id: f, envelopes: rowF, blobs: [ServerBlob(ref: fref, head: Array(b[0..<Blobs.keyCheckLength(b.count)]), length: b.count)])]
         }
         let kn = "note:\(n.lowercased())", kf = "file:\(f.lowercased())"
-        var ledger = try Rekey.begin(re.keyset, snapshot: [(.note, n, []), (.file, f, [fref])])
+        var ledger = try Rekey.begin(re.keyset, snapshot: [(.note, n, []), (.file, f, [fref])], localItemCount: 2, declareEmpty: false)
         var saved = ""
         func persist() { saved = ledger.json.jsonString }
         func restart() throws -> Vault {
@@ -339,19 +339,28 @@ final class RoundTripTests: XCTestCase {
         XCTAssertEqual(code { try JSONValue.parse("1 2", code: .malformed) }, "malformed")
     }
 
-    /// Step 5 fails closed on an empty pull: an empty ledger plus an empty pull must not mint a
-    /// "complete" report that `dropRetiredKeys` would accept, even for a ledger read from text.
-    func testVerificationOverAnEmptyPullFailsClosed() throws {
+    /// Step 5 fails closed on an empty snapshot (§5.7.4): an item-less ledger is complete only if
+    /// the vault was declared empty at begin, and a declared-empty vault must still pull empty.
+    func testVerificationOverAnEmptySnapshotFailsClosedUnlessDeclaredEmpty() throws {
         let sk = try SecretKeys.generate()
         let one = try Keysets.create(password: "pw pw pw pw", secretKey: sk, state: .encrypted)
         let re = try Keysets.rekey(one.keyset, password: "pw pw pw pw", secretKey: sk, newPassword: "new",
                                    newSecretKey: try SecretKeys.generate(accountId: sk.accountId), progress: .none)
-        let report = Rekey.verifyComplete(re.vault, try Rekey.begin(re.keyset, snapshot: []), serverItems: [])
+        let report = Rekey.verifyComplete(re.vault, try Rekey.begin(re.keyset, snapshot: [], localItemCount: 0, declareEmpty: false), serverItems: [])
         XCTAssertFalse(report.complete)
-        XCTAssertEqual(report.problems, ["the pull is empty: step 5 needs a full pull of the server"])
+        XCTAssertEqual(report.problems, ["empty snapshot: the vault was not declared empty at begin"])
         XCTAssertEqual(code { try Keysets.dropRetiredKeys(re.keyset, completion: report, progress: .none) }, "rekey_incomplete")
-        let laundered = try RekeyLedger.parse("{\"format\":1,\"rekeyKid\":2,\"retiredKids\":[1],\"items\":{}}")
+        let laundered = try RekeyLedger.parse("{\"format\":1,\"rekeyKid\":2,\"retiredKids\":[1],\"declaredEmpty\":false,\"items\":{}}")
         XCTAssertFalse(Rekey.verifyComplete(re.vault, laundered, serverItems: []).complete)
+        // a server withholding everything can't make this device declare empty
+        XCTAssertEqual(code { try Rekey.begin(re.keyset, snapshot: [], localItemCount: 5, declareEmpty: true) }, "invalid_argument")
+        XCTAssertEqual(code { try Rekey.begin(re.keyset, snapshot: [(.note, "n", [])], localItemCount: 0, declareEmpty: true) }, "invalid_argument")
+        // the owner's declared-empty vault completes over an empty pull and drops the retired keys
+        let declared = try Rekey.begin(re.keyset, snapshot: [], localItemCount: 0, declareEmpty: true)
+        let ok = Rekey.verifyComplete(re.vault, declared, serverItems: [])
+        XCTAssertTrue(ok.complete, "\(ok.problems)")
+        XCTAssertEqual(try Keysets.dropRetiredKeys(re.keyset, completion: ok, progress: .none).retiredKids, [])
+        XCTAssertTrue(try RekeyLedger.parse(declared.json.jsonString).declaredEmpty)
     }
 
     /// The production API refuses misuse at compile time. A scratch package builds RavenCrypto as a
@@ -391,6 +400,7 @@ final class RoundTripTests: XCTestCase {
                 _ = try Keysets.advanceProgress(.none, k, v, keychainKids: [])
                 _ = try Keysets.dropRetiredKeys(j, completion: c, progress: .none)
                 _ = try RekeyLedger.parse(t)
+                _ = try Rekey.begin(k, snapshot: [], localItemCount: 0, declareEmpty: false)
                 _ = try RVB1Encryptor(v, ik: ik, ref: BlobRef(type: .file, itemId: "f", blobId: "f", kind: .original))
             }
             """
@@ -408,7 +418,7 @@ final class RoundTripTests: XCTestCase {
                               "extra argument 'fixedSalt' in call"),
             "forgedReport": ("func f() -> RekeyCompletion { RekeyCompletion(rekeyKid: 2, complete: true, problems: []) }",
                              "'RekeyCompletion' initializer is inaccessible due to 'internal' protection level"),
-            "forgedLedger": ("func f() -> RekeyLedger { RekeyLedger(rekeyKid: 2, retiredKids: [1], items: [:]) }",
+            "forgedLedger": ("func f() -> RekeyLedger { RekeyLedger(rekeyKid: 2, retiredKids: [1], declaredEmpty: true, items: [:]) }",
                              "'RekeyLedger' initializer is inaccessible due to 'internal' protection level"),
             "ledgerFromValue": ("func f(v: JSONValue) throws -> RekeyLedger { try RekeyLedger(json: v) }",
                                 "'RekeyLedger' initializer is inaccessible due to 'internal' protection level"),
@@ -423,6 +433,8 @@ final class RoundTripTests: XCTestCase {
             "dropNoProgress": ("func f(j: String, c: RekeyCompletion) throws { _ = try Keysets.dropRetiredKeys(j, completion: c) }",
                                "missing argument for parameter 'progress' in call"),
             "vectorInputs": ("func f() { _ = VectorInputs() }", "cannot find 'VectorInputs' in scope"),
+            "beginNoLocalState": ("func f(k: Keyset) throws { _ = try Rekey.begin(k, snapshot: []) }",
+                                  "missing arguments for parameters 'localItemCount', 'declareEmpty' in call"),
             "prepareFixed": ("func f(v: Vault, l: inout RekeyLedger) throws { _ = try Rekey.prepareItemFixed(v, &l, .note, id: \"x\", server: [], newIk: nil, nonces: []) }",
                              "'prepareItemFixed' is inaccessible due to 'internal' protection level"),
         ]

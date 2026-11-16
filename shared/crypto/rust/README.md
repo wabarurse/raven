@@ -20,7 +20,8 @@ workspace and `desktop/src-tauri` will depend on it by path (E4a, E6).
 - JSON from the wire goes through `json::parse_strict_json` (duplicate members refused); keyset
   functions accept text, bytes or a `Keyset` (`KeysetJson`), never a pre-parsed `serde_json::Value`,
   and a `RekeyLedger` comes only from `begin_rekey` or `RekeyLedger::parse` (private fields). Step-5
-  verification over an empty pull fails closed.
+  verification fails closed: an item-less ledger is complete only if `begin_rekey` declared the
+  vault empty (`local_item_count` and `declare_empty` are required, §5.7.4).
 - Modules mirror the TypeScript files: `secret_key`, `password`, `kdf`, `keyset` (incl. §5.8
   progress), `envelope`, `blob` (whole-buffer + streaming `BlobEncryptor` / `BlobDecryptor`,
   `encrypt_stream` / `decrypt_stream`, §7.4 `check_blob_key`), `setup_qr`, `rekey` (the §5.7

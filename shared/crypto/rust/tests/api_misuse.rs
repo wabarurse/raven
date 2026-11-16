@@ -40,9 +40,15 @@ const CASES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "forged_ledger_literal",
-        "fn f() -> RekeyLedger { RekeyLedger { rekey_kid: 2, retired_kids: vec![1], items: Default::default() } }",
+        "fn f() -> RekeyLedger { RekeyLedger { rekey_kid: 2, retired_kids: vec![1], declared_empty: true, items: Default::default() } }",
         "E0451",
         "private",
+    ),
+    (
+        "begin_without_local_state",
+        "fn f(k: &Keyset) { let _ = begin_rekey(k, &[]); }",
+        "E0061",
+        "begin_rekey",
     ),
     (
         "ledger_from_value",
@@ -98,7 +104,8 @@ fn misuse_does_not_compile_without_the_test_vectors_feature() {
         let _ = seal_field(v, ItemType::Note, \"x\", Field::Title, \"t\", &ik[..]); \
         let _ = unlock_keyset(j, \"pw\", sk, &NO_PROGRESS); \
         let _ = advance_progress(&NO_PROGRESS, k, v, &[]); \
-        let _ = RekeyLedger::parse(l); let _ = parse_keyset(k); }";
+        let _ = RekeyLedger::parse(l); let _ = parse_keyset(k); \
+        let _ = begin_rekey(k, &[], 0, false); }";
     let cases = std::iter::once(("control", control, "", "")).chain(CASES.iter().copied());
     for (name, body, expect, needle) in cases {
         let dir = work.join(name);

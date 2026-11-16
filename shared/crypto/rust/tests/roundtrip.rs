@@ -329,9 +329,13 @@ fn lost_device_crash_at_every_step_replay_and_stale_writer() {
     let mut w = World::new();
     let (n, f, fref) = (w.n.clone(), w.f.clone(), w.fref());
     let (kn, kf) = (format!("note:{n}"), format!("file:{f}"));
-    let mut ledger =
-        begin_rekey(&w.re.keyset, &[(ItemType::Note, &n, vec![]), (ItemType::File, &f, vec![fref.clone()])])
-            .unwrap();
+    let mut ledger = begin_rekey(
+        &w.re.keyset,
+        &[(ItemType::Note, &n, vec![]), (ItemType::File, &f, vec![fref.clone()])],
+        2,
+        false,
+    )
+    .unwrap();
     let mut saved: String;
     // a restart: a fresh vault, the ledger read back from storage, its retired keys restored
     let (re_json, sk2) = (w.re.keyset.json().clone(), w.sk2.clone());
@@ -561,20 +565,35 @@ fn rotate_and_rekey_keep_sticky_retired_kids() {
     assert!(changed.vault.is_retired(1));
 }
 
-/// Step 5 fails closed on an empty pull (review follow-up): an empty ledger plus an empty pull
-/// must not mint a "complete" report that `drop_retired_keys` would accept.
+/// Step 5 fails closed on an empty snapshot (§5.7.4): an item-less ledger is complete only if the
+/// vault was declared empty at begin (empty snapshot, empty local store, owner's confirmation),
+/// and a declared-empty vault must still pull empty.
 #[test]
-fn verification_over_an_empty_pull_fails_closed() {
+fn verification_over_an_empty_snapshot_fails_closed_unless_declared_empty() {
     let sk = generate_secret_key(None).unwrap();
     let one = create_keyset("pw pw pw pw", &sk, KeysetState::Encrypted).unwrap();
     let sk2 = generate_secret_key(Some(sk.account_id())).unwrap();
     let re = rekey_keyset(&one.keyset, "pw pw pw pw", &sk, "new", &sk2, &NO_PROGRESS).unwrap();
-    let empty_ledger = begin_rekey(&re.keyset, &[]).unwrap();
-    let report = verify_rekey_complete(&re.vault, &empty_ledger, &[]);
+    let undeclared = begin_rekey(&re.keyset, &[], 0, false).unwrap();
+    let report = verify_rekey_complete(&re.vault, &undeclared, &[]);
     assert!(!report.complete());
-    assert_eq!(report.problems(), ["the pull is empty: step 5 needs a full pull of the server"]);
+    assert_eq!(report.problems(), ["empty snapshot: the vault was not declared empty at begin_rekey"]);
     assert_eq!(code(drop_retired_keys(&re.keyset, &report, &NO_PROGRESS)), "rekey_incomplete");
     // a laundered ledger read from JSON text is no shortcut either
-    let laundered = RekeyLedger::parse(r#"{"format":1,"rekeyKid":2,"retiredKids":[1],"items":{}}"#).unwrap();
+    let laundered =
+        RekeyLedger::parse(r#"{"format":1,"rekeyKid":2,"retiredKids":[1],"declaredEmpty":false,"items":{}}"#)
+            .unwrap();
     assert!(!verify_rekey_complete(&re.vault, &laundered, &[]).complete());
+    // a server withholding everything can't make this device declare empty
+    assert_eq!(code(begin_rekey(&re.keyset, &[], 5, true)), "invalid_argument");
+    assert_eq!(code(begin_rekey(&re.keyset, &[(ItemType::Note, "n", vec![])], 0, true)), "invalid_argument");
+    // the owner's declared-empty vault completes over an empty pull and drops the retired keys
+    let declared = begin_rekey(&re.keyset, &[], 0, true).unwrap();
+    assert!(declared.declared_empty());
+    let report = verify_rekey_complete(&re.vault, &declared, &[]);
+    assert!(report.complete(), "{:?}", report.problems());
+    let done = drop_retired_keys(&re.keyset, &report, &NO_PROGRESS).unwrap();
+    assert_eq!(done.retired_kids(), Vec::<u16>::new());
+    // and the ledger keeps the declaration through its JSON
+    assert!(RekeyLedger::parse(&declared.to_json().to_string()).unwrap().declared_empty());
 }

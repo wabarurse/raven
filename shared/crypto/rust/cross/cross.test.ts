@@ -137,7 +137,10 @@ async function produceTs(): Promise<Any> {
   const pw2 = `${P} new password`
   const sk2 = generateSecretKey(sk.accountId)
   const re = await rekeyKeyset(rot.keyset, pw, sk, pw2, sk2, NO_PROGRESS)
-  const ledger = beginRekey(re.keyset, items.map((it) => ({ item: { type: it.type, id: it.id }, blobs: it.blobs.map((b) => b.ref) })))
+  const ledger = beginRekey(re.keyset, items.map((it) => ({ item: { type: it.type, id: it.id }, blobs: it.blobs.map((b) => b.ref) })), {
+    localItemCount: items.length,
+    declareEmpty: false,
+  })
   const newItems: Item[] = []
   for (const it of items) {
     const ref = { type: it.type, id: it.id }

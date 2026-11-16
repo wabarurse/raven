@@ -112,6 +112,9 @@ pub struct ItemJob {
 pub struct RekeyLedger {
     rekey_kid: u16,
     retired_kids: Vec<u16>,
+    /// §5.7.4: the vault was declared empty at begin (empty snapshot, empty local store, the
+    /// owner's confirmation). An item-less ledger is complete only with it.
+    declared_empty: bool,
     /// By `"<type>:<canonical id>"`.
     items: BTreeMap<String, ItemJob>,
 }
@@ -120,6 +123,10 @@ impl RekeyLedger {
     /// The `activeKid` of the re-key this ledger belongs to.
     pub fn rekey_kid(&self) -> u16 {
         self.rekey_kid
+    }
+    /// Whether the vault was declared empty at [`begin_rekey`] (§5.7.4).
+    pub fn declared_empty(&self) -> bool {
+        self.declared_empty
     }
     /// The kids that re-key retired.
     pub fn retired_kids(&self) -> &[u16] {
@@ -148,9 +155,22 @@ fn owned(e: &[(Field, &str)]) -> Envelopes {
 }
 
 /// Start the item phase right after `rekey_keyset`. `snapshot` is every item on the server at
-/// this moment (a full pull) with its blobs. Items created later are born with fresh keys.
-pub fn begin_rekey(keyset: &Keyset, snapshot: &[(ItemType, &str, Vec<BlobRef>)]) -> Result<RekeyLedger> {
-    begin_rekey_impl(keyset.active_kid, &keyset.retired_kids(), snapshot)
+/// this moment (a full pull, trash included) with its blobs. Items created later are born with
+/// fresh keys.
+///
+/// Both of the last two arguments are required (§5.9). `local_item_count` is how many items
+/// (notes, files, notebooks, trash included) the re-keying device's OWN local store holds;
+/// `declare_empty` is the owner's explicit "this vault is empty". The ledger is declared empty
+/// only when the snapshot is empty, the local store is empty and the owner confirmed; asking for
+/// it otherwise is `invalid_argument` (§5.7.4). A server that withholds items can empty the
+/// snapshot, but not the device's local store or the owner's answer.
+pub fn begin_rekey(
+    keyset: &Keyset,
+    snapshot: &[(ItemType, &str, Vec<BlobRef>)],
+    local_item_count: u64,
+    declare_empty: bool,
+) -> Result<RekeyLedger> {
+    begin_rekey_impl(keyset.active_kid, &keyset.retired_kids(), snapshot, local_item_count, declare_empty)
 }
 
 /// [`begin_rekey`] from a bare active kid and retired kids (test vectors only).
@@ -159,17 +179,27 @@ pub fn begin_rekey_with(
     rekey_kid: u16,
     retired_kids: &[u16],
     snapshot: &[(ItemType, &str, Vec<BlobRef>)],
+    local_item_count: u64,
+    declare_empty: bool,
 ) -> Result<RekeyLedger> {
-    begin_rekey_impl(rekey_kid, retired_kids, snapshot)
+    begin_rekey_impl(rekey_kid, retired_kids, snapshot, local_item_count, declare_empty)
 }
 
 fn begin_rekey_impl(
     rekey_kid: u16,
     retired_kids: &[u16],
     snapshot: &[(ItemType, &str, Vec<BlobRef>)],
+    local_item_count: u64,
+    declare_empty: bool,
 ) -> Result<RekeyLedger> {
     if retired_kids.is_empty() {
         return fail(ErrorCode::InvalidArgument, "the keyset has no retired kids: run rekey_keyset first");
+    }
+    if declare_empty && (!snapshot.is_empty() || local_item_count > 0) {
+        return fail(
+            ErrorCode::InvalidArgument,
+            "only a vault with no items on the server and none on this device can be declared empty",
+        );
     }
     let mut items = BTreeMap::new();
     for (t, id, blobs) in snapshot {
@@ -190,7 +220,7 @@ fn begin_rekey_impl(
             },
         );
     }
-    Ok(RekeyLedger { rekey_kid, retired_kids: retired_kids.to_vec(), items })
+    Ok(RekeyLedger { rekey_kid, retired_kids: retired_kids.to_vec(), declared_empty: declare_empty, items })
 }
 
 /// After a restart: teach a fresh vault every old item key the ledger recorded.
@@ -553,10 +583,16 @@ pub fn verify_rekey_complete(
     server_items: &[ServerItem<'_>],
 ) -> RekeyCompletion {
     let mut problems = vec![];
-    // Fail closed: an empty pull proves nothing (and an empty ledger with an empty pull would
-    // otherwise come back "complete"). Step 5 needs the full pull of the server.
-    if server_items.is_empty() {
-        problems.push("the pull is empty: step 5 needs a full pull of the server".to_owned());
+    // §5.7.4 fail closed: an empty snapshot proves nothing (a server can withhold everything)
+    // unless the device declared the vault empty at begin; a declared-empty vault must pull empty.
+    if ledger.items.is_empty() && !ledger.declared_empty {
+        problems.push("empty snapshot: the vault was not declared empty at begin_rekey".to_owned());
+    }
+    if ledger.declared_empty && !server_items.is_empty() {
+        problems.push(format!(
+            "declared empty, but the pull has {} item(s): start the re-key again with a real snapshot",
+            server_items.len()
+        ));
     }
     let old_fps: BTreeSet<&String> = ledger.items.values().flat_map(|j| j.old_ik_fps.iter()).collect();
     let mut seen = BTreeSet::new();
@@ -672,7 +708,13 @@ impl RekeyLedger {
             o.insert("blobs".into(), Value::Array(blobs));
             items.insert(k.clone(), Value::Object(o));
         }
-        json!({ "format": 1, "rekeyKid": self.rekey_kid, "retiredKids": self.retired_kids, "items": items })
+        json!({
+            "format": 1,
+            "rekeyKid": self.rekey_kid,
+            "retiredKids": self.retired_kids,
+            "declaredEmpty": self.declared_empty,
+            "items": items,
+        })
     }
 
     /// Reads a persisted ledger as JSON text (any port's), strictly (§1, §5.7.3): a duplicate
@@ -710,7 +752,13 @@ impl RekeyLedger {
             .iter()
             .map(|k| kid(k).map_or_else(|| bad_ledger("retiredKids"), Ok))
             .collect::<Result<Vec<_>>>()?;
+        let Some(declared_empty) = v.get("declaredEmpty").and_then(Value::as_bool) else {
+            return bad_ledger("declaredEmpty");
+        };
         let Some(items_v) = v.get("items").and_then(Value::as_object) else { return bad_ledger("items") };
+        if declared_empty && !items_v.is_empty() {
+            return bad_ledger("a declared-empty ledger has items");
+        }
         let mut items = BTreeMap::new();
         for (k, j) in items_v {
             let item_type = ItemType::parse(str_of(j, "type")?)?;
@@ -768,6 +816,6 @@ impl RekeyLedger {
                 },
             );
         }
-        Ok(RekeyLedger { rekey_kid, retired_kids, items })
+        Ok(RekeyLedger { rekey_kid, retired_kids, declared_empty, items })
     }
 }

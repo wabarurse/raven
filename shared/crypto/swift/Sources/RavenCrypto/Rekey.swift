@@ -42,6 +42,9 @@ public struct ItemJob {
 public struct RekeyLedger {
     public private(set) var rekeyKid: UInt16
     public private(set) var retiredKids: [UInt16]
+    /// §5.7.4: declared empty at `begin` (empty snapshot, empty local store, the owner's
+    /// confirmation). An item-less ledger is complete only with it.
+    public private(set) var declaredEmpty: Bool
     /// By "<type>:<canonical id>".
     public internal(set) var items: [String: ItemJob]
 }
@@ -83,20 +86,32 @@ public enum Rekey {
 
     /// Start the item phase right after `Keysets.rekey`. `snapshot` is every item on the server now
     /// (a full pull, trash included) with its blobs.
-    public static func begin(_ keyset: Keyset, snapshot: [(ItemType, String, [BlobRef])]) throws -> RekeyLedger {
-        try begin(rekeyKid: keyset.activeKid, retiredKids: keyset.retiredKids, snapshot: snapshot)
+    ///
+    /// `localItemCount` (items in this device's OWN local store, trash included) and
+    /// `declareEmpty` (the owner's explicit "this vault is empty") are required (§5.9). Declaring
+    /// empty with a non-empty snapshot or local store is `invalid_argument` (§5.7.4): a server that
+    /// withholds items can empty the snapshot, not the local store or the owner's answer.
+    public static func begin(_ keyset: Keyset, snapshot: [(ItemType, String, [BlobRef])], localItemCount: Int,
+                             declareEmpty: Bool) throws -> RekeyLedger {
+        try begin(rekeyKid: keyset.activeKid, retiredKids: keyset.retiredKids, snapshot: snapshot,
+                  localItemCount: localItemCount, declareEmpty: declareEmpty)
     }
 
     /// `begin` from a bare kid and retired kids (test vectors only, internal).
-    static func begin(rekeyKid: UInt16, retiredKids: [UInt16], snapshot: [(ItemType, String, [BlobRef])]) throws -> RekeyLedger {
+    static func begin(rekeyKid: UInt16, retiredKids: [UInt16], snapshot: [(ItemType, String, [BlobRef])], localItemCount: Int,
+                      declareEmpty: Bool) throws -> RekeyLedger {
         guard !retiredKids.isEmpty else { throw fail(.invalidArgument, "the keyset has no retired kids: run Keysets.rekey first") }
+        guard localItemCount >= 0 else { throw fail(.invalidArgument, "localItemCount") }
+        if declareEmpty && (!snapshot.isEmpty || localItemCount > 0) {
+            throw fail(.invalidArgument, "only a vault with no items on the server and none on this device can be declared empty")
+        }
         var items = [String: ItemJob]()
         for (t, id, blobs) in snapshot {
             items[try key(t, id)] = ItemJob(type: t, id: try Envelopes.canonicalId(id), state: .pending, keySources: [],
                                             newEnvelopes: nil, oldIkFps: [], newIkFp: nil,
                                             blobs: blobs.map { BlobJob(ref: $0, state: .pending) })
         }
-        return RekeyLedger(rekeyKid: rekeyKid, retiredKids: retiredKids, items: items)
+        return RekeyLedger(rekeyKid: rekeyKid, retiredKids: retiredKids, declaredEmpty: declareEmpty, items: items)
     }
 
     /// After a restart: teach a fresh vault every old item key the ledger recorded.
@@ -297,9 +312,12 @@ public enum Rekey {
     /// Step 5's check (§5.7.4) over a FULL fresh pull, trash included: about item keys, not kids.
     public static func verifyComplete(_ vault: Vault, _ ledger: RekeyLedger, serverItems: [ServerItem]) -> RekeyCompletion {
         var problems = [String]()
-        // Fail closed: an empty pull proves nothing (an empty ledger with an empty pull would
-        // otherwise come back "complete"). Step 5 needs the full pull of the server.
-        if serverItems.isEmpty { problems.append("the pull is empty: step 5 needs a full pull of the server") }
+        // §5.7.4 fail closed: an empty snapshot proves nothing (a server can withhold everything)
+        // unless the vault was declared empty at begin; a declared-empty vault must pull empty.
+        if ledger.items.isEmpty && !ledger.declaredEmpty { problems.append("empty snapshot: the vault was not declared empty at begin") }
+        if ledger.declaredEmpty && !serverItems.isEmpty {
+            problems.append("declared empty, but the pull has \(serverItems.count) item(s): start the re-key again with a real snapshot")
+        }
         let oldFps = Set(ledger.items.values.flatMap(\.oldIkFps))
         var seen = Set<String>()
         for it in serverItems {
@@ -372,7 +390,8 @@ extension RekeyLedger {
             return (k, .object(o))
         }
         return .object([("format", .int(1)), ("rekeyKid", .int(Int64(rekeyKid))),
-                        ("retiredKids", .array(retiredKids.map { .int(Int64($0)) })), ("items", .object(items))])
+                        ("retiredKids", .array(retiredKids.map { .int(Int64($0)) })), ("declaredEmpty", .bool(declaredEmpty)),
+                        ("items", .object(items))])
     }
 
     /// Reads a persisted ledger from its JSON text (any port's), strictly (§1, §5.7.3): a duplicate
@@ -409,7 +428,10 @@ extension RekeyLedger {
         rekeyKid = try kid(v["rekeyKid"])
         guard let rk = v["retiredKids"]?.arrayValue else { throw fail(.malformed, "ledger: retiredKids") }
         retiredKids = try rk.map { try kid($0) }
+        guard let declared = v["declaredEmpty"]?.boolValue else { throw fail(.malformed, "ledger: declaredEmpty") }
+        declaredEmpty = declared
         guard let itemsV = v["items"]?.objectValue else { throw fail(.malformed, "ledger: items") }
+        guard !(declared && !itemsV.isEmpty) else { throw fail(.malformed, "ledger: a declared-empty ledger has items") }
         var items = [String: ItemJob]()
         for (k, j) in itemsV {
             guard case .object = j, let ks = j["keySources"]?.arrayValue, let fps = j["oldIkFps"]?.arrayValue,

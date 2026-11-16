@@ -64,7 +64,8 @@ func produce() throws -> JSONValue {
     let sk2 = try SecretKeys.generate(accountId: sk.accountId)
     let re = try Keysets.rekey(rot.keyset, password: pw, secretKey: sk, newPassword: pw2, newSecretKey: sk2, progress: .none)
     let v = re.vault
-    var ledger = try Rekey.begin(re.keyset, snapshot: items.map { it -> (ItemType, String, [BlobRef]) in (it.type, it.id, it.blobs.map { $0.0 }) })
+    var ledger = try Rekey.begin(re.keyset, snapshot: items.map { it -> (ItemType, String, [BlobRef]) in (it.type, it.id, it.blobs.map { $0.0 }) },
+                                 localItemCount: items.count, declareEmpty: false)
     var newItems = [Item]()
     for it in items {
         let j = try Rekey.prepareItem(v, &ledger, it.type, id: it.id, server: it.fields.map { ($0.0, $0.2) })

@@ -119,7 +119,7 @@ fn produce() -> Result<Value> {
         .iter()
         .map(|it| (it.t, it.id.as_str(), it.blobs.iter().map(|b| b.0.clone()).collect()))
         .collect();
-    let mut ledger = begin_rekey(&re.keyset, &snapshot)?;
+    let mut ledger = begin_rekey(&re.keyset, &snapshot, items.len() as u64, false)?;
     let mut new_items = vec![];
     for it in &mut items {
         let server: Vec<(Field, &str)> = it.fields.iter().map(|(f, _, e)| (*f, e.as_str())).collect();

@@ -132,12 +132,12 @@ final class VectorTests: XCTestCase {
 
     /// A report issued by `Rekey.verifyComplete` (the only way to make one) for a re-key whose
     /// active kid is `rekeyKid`: complete, or incomplete with one pending item.
-    /// The pull is never empty (an empty pull fails closed): it holds one note born under `rekeyKid`.
     static func issuedCompletion(_ rekeyKid: UInt16, pending: Bool = false) throws -> RekeyCompletion {
         let vault = try Vault(accountId: "B4VEN2", activeKid: rekeyKid, rawKeys: [rekeyKid: Envelopes.newItemKey().bytes], retired: [])
-        let title = try Envelopes.seal(vault, .note, id: "fresh-note", field: .title, plaintext: "t", ik: Envelopes.newItemKey().bytes)
-        let ledger = try Rekey.begin(rekeyKid: rekeyKid, retiredKids: [rekeyKid == 1 ? 2 : 1], snapshot: pending ? [(.note, "pending-note", [])] : [])
-        let report = Rekey.verifyComplete(vault, ledger, serverItems: [ServerItem(type: .note, id: "fresh-note", envelopes: [(.title, title)])])
+        // complete: a vault declared empty at begin, pulled empty; pending: one snapshot item not re-keyed
+        let ledger = try Rekey.begin(rekeyKid: rekeyKid, retiredKids: [rekeyKid == 1 ? 2 : 1], snapshot: pending ? [(.note, "pending-note", [])] : [],
+                                     localItemCount: pending ? 1 : 0, declareEmpty: !pending)
+        let report = Rekey.verifyComplete(vault, ledger, serverItems: [])
         XCTAssertEqual(report.complete, !pending, "\(report.problems)")
         return report
     }
@@ -315,7 +315,7 @@ final class VectorTests: XCTestCase {
         let rk = v["rekey"]!, cf = v["rekey_conflict"]!
         let lv = try Self.vault(rv)
         let lt = try ItemType.parse(rk.s("type"))
-        var ledger = try Rekey.begin(rekeyKid: UInt16(rv.int("active_kid")), retiredKids: rv.kids("retired_kids"), snapshot: [(lt, rk.s("id"), [])])
+        var ledger = try Rekey.begin(rekeyKid: UInt16(rv.int("active_kid")), retiredKids: rv.kids("retired_kids"), snapshot: [(lt, rk.s("id"), [])], localItemCount: 1, declareEmpty: false)
         // keep the input order title, content (JSON objects come back sorted)
         let input = Self.fields(rk["input"]).sorted { $0.0 == .title && $1.0 != .title }
         let j = try Rekey.prepareItemFixed(lv, &ledger, lt, id: rk.s("id"), server: input, newIk: rk.hex("new_ik_hex"), nonces: Self.nonces(rk["nonces"]))
@@ -488,7 +488,7 @@ final class VectorTests: XCTestCase {
             "password.json": ["vectors"],
             "secret-key.json": ["format", "parse"],
             "keyset.json": ["derivation", "keysets", "negative", "write_refusals", "progress_advance", "keyset_text"],
-            "ledger.json": ["ok", "errors"],
+            "ledger.json": ["ok", "errors", "begin", "completion"],
             "envelope.json": ["seal", "open_errors", "detect", "classify", "seal_errors", "rekey_errors", "vault", "rekey_vault", "rekey", "rekey_replay", "rekey_conflict", "sticky_retired", "file_meta"],
             "blob.json": ["vectors", "negative", "rekey", "key_check", "encrypt_errors"],
             "setup-qr.json": ["format", "format_errors", "parse"],
@@ -548,6 +548,30 @@ final class VectorTests: XCTestCase {
             } catch { c.check(k.s("name"), false, "\(error)") }
         }
         for k in v.list("errors") { c.eq(k.s("name"), code { try RekeyLedger.parse(k.s("text")) }, k.s("error")) }
+        c.done()
+    }
+
+    func testLedgerBeginAndCompletionVectors() throws {
+        let kv = vectors("keyset.json")
+        let rekeyed = try Keysets.parse(kv.list("keysets").first { $0["rekey_from"] != nil }!["keyset"]!.jsonString)
+        let v = vectors("ledger.json")
+        let c = Cases("ledger begin/completion")
+        for k in v.list("begin") {
+            let snapshot: [(ItemType, String, [BlobRef])] = (0..<k.int("snapshot_count")).map { (.note, "n\($0)", []) }
+            let run = { try Rekey.begin(rekeyed, snapshot: snapshot, localItemCount: k.int("local_item_count"), declareEmpty: k["declare_empty"]!.boolValue!) }
+            if let e = k["error"]?.stringValue {
+                c.eq(k.s("name"), code(run), e)
+            } else {
+                c.eq(k.s("name"), (try? run())?.declaredEmpty, k["result"]!["declaredEmpty"]!.boolValue!)
+            }
+        }
+        let vault = try Self.vault(vectors("envelope.json")["rekey_vault"]!)
+        for k in v.list("completion") {
+            let ledger = try RekeyLedger.parse(k.s("ledger"))
+            let pull = k.list("pull").map { p in ServerItem(type: try! ItemType.parse(p.s("type")), id: p.s("id"), envelopes: Self.fields(p["envelopes"])) }
+            let report = Rekey.verifyComplete(vault, ledger, serverItems: pull)
+            c.eq(k.s("name"), "\(report.complete) \(report.problems.count)", "\(k["complete"]!.boolValue!) \(k.int("problems_count"))")
+        }
         c.done()
     }
 }
