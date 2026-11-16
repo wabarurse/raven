@@ -151,9 +151,34 @@ export const retiredKids = (ks: Keyset): number[] => ks.vaultKeys.filter((e) => 
 
 // --- §5.8 rollback protection ---------------------------------------------------
 
-/** What a device persists about the keysets it has accepted (SPEC.md §5.8). */
-export type KeysetProgress = { highestActiveKid: number; sawEncrypted: boolean }
-export const NO_PROGRESS: KeysetProgress = { highestActiveKid: 0, sawEncrypted: false }
+/**
+ * What a device persists about the keysets it has accepted (SPEC.md §5.8).
+ * `retiredKids` is sticky: a kid once seen retired (or dropped while this
+ * device held its key) stays retired whatever a later, unauthenticated
+ * keyset says.
+ */
+export type KeysetProgress = { highestActiveKid: number; sawEncrypted: boolean; retiredKids: number[] }
+export const NO_PROGRESS: KeysetProgress = { highestActiveKid: 0, sawEncrypted: false, retiredKids: [] }
+
+const union = (...xs: Iterable<number>[]): number[] => [...new Set(xs.flatMap((x) => [...x]))].sort((a, b) => a - b)
+
+/** The kids a device treats as retired: the keyset's flags plus every kid it has ever seen retired. */
+export const effectiveRetiredKids = (ks: Keyset, seen: KeysetProgress): number[] => union(retiredKids(ks), seen.retiredKids)
+
+/**
+ * §5.8: vault keys a device must delete from the Keychain after accepting
+ * `ks` (pass the progress AFTER `advanceProgress`): every held kid that is
+ * retired (by flag or sticky record) or that the keyset no longer lists
+ * (dropped). Nothing for a keyset `vault` can't verify, so a forged keyset
+ * can't wipe the Keychain. Only the re-keying device keeps retired keys, in
+ * memory, for the length of the re-key.
+ */
+export function kidsToForget(ks: Keyset, seen: KeysetProgress, vault: Vault): number[] {
+  if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return []
+  const listed = new Set(ks.vaultKeys.map((e) => e.kid))
+  const retired = new Set(effectiveRetiredKids(ks, seen))
+  return union(vault.kids().filter((k) => retired.has(k) || !listed.has(k)))
+}
 
 /**
  * Refuse a keyset older than one this device already accepted: a lower
@@ -165,6 +190,7 @@ export const NO_PROGRESS: KeysetProgress = { highestActiveKid: 0, sawEncrypted: 
 export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
   if (ks.activeKid < seen.highestActiveKid) fail('keyset_rollback', `activeKid ${ks.activeKid} < ${seen.highestActiveKid}`)
   if (seen.sawEncrypted && ks.state !== 'encrypted') fail('keyset_rollback', `state ${ks.state} after encrypted`)
+  if ((seen.retiredKids ?? []).includes(ks.activeKid)) fail('keyset_rollback', `activeKid ${ks.activeKid} was retired`)
 }
 
 /**
@@ -176,9 +202,12 @@ export function checkKeysetProgress(ks: Keyset, seen: KeysetProgress): void {
  */
 export function advanceProgress(seen: KeysetProgress, ks: Keyset, vault: Vault): KeysetProgress {
   if (vault.accountId !== ks.accountId || !vault.kids().includes(ks.activeKid)) return seen
+  checkKeysetProgress(ks, seen) // only a keyset that passes §5.8 is accepted at all
+  const listed = new Set(ks.vaultKeys.map((e) => e.kid))
   return {
     highestActiveKid: Math.max(seen.highestActiveKid, ks.activeKid),
     sawEncrypted: seen.sawEncrypted || ks.state === 'encrypted',
+    retiredKids: union(seen.retiredKids ?? [], retiredKids(ks), vault.kids().filter((k) => !listed.has(k))),
   }
 }
 
@@ -190,7 +219,7 @@ export type UnlockResult = {
   rawKeys: Map<number, Uint8Array>
 }
 
-async function unwrapAll(ks: Keyset, auk: Uint8Array): Promise<UnlockResult> {
+async function unwrapAll(ks: Keyset, auk: Uint8Array, retired?: number[]): Promise<UnlockResult> {
   const aukKey = await aesKey(auk)
   const rawKeys = new Map<number, Uint8Array>()
   const keys = new Map<number, CryptoKey>()
@@ -206,7 +235,7 @@ async function unwrapAll(ks: Keyset, auk: Uint8Array): Promise<UnlockResult> {
     rawKeys.set(e.kid, vk)
     keys.set(e.kid, await aesKey(vk, false))
   }
-  return { vault: new Vault(ks.accountId, ks.activeKid, keys, retiredKids(ks)), rawKeys }
+  return { vault: new Vault(ks.accountId, ks.activeKid, keys, retired ?? retiredKids(ks)), rawKeys }
 }
 
 /**
@@ -221,7 +250,7 @@ export async function unlockKeyset(json: unknown, password: string, sk: SecretKe
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
   try {
-    return await unwrapAll(ks, auk)
+    return await unwrapAll(ks, auk, effectiveRetiredKids(ks, opts.progress ?? NO_PROGRESS))
   } finally {
     auk.fill(0)
   }
@@ -374,7 +403,7 @@ export async function rotateVaultKey(
   const kdf = ks.unlock[METHOD_2SKD].kdf
   const auk = await deriveAuk(password, sk, fromBase64(kdf.salt), kdf.iterations)
   try {
-    const unlocked = await unwrapAll(ks, auk)
+    const unlocked = await unwrapAll(ks, auk, effectiveRetiredKids(ks, opts.progress ?? NO_PROGRESS))
     return await addVaultKey(ks, ks.vaultKeys, ks.unlock, unlocked, await aesKey(auk), opts)
   } finally {
     auk.fill(0)

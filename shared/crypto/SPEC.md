@@ -228,8 +228,15 @@ rotation (§5.5) stays a cheap re-wrap.
 The lost device holds the Secret Key, the cached VKs, every item key it ever opened, the API token,
 and (plan D3) a plaintext copy of the local database. Nothing can take back what is already on it. The
 procedure makes sure that **no item key the lost device could know protects anything on the server
-afterwards**, and that the device can't sync any more. It is run from one trusted, unlocked device (the
-**re-keying device**). There is exactly one such device per re-key.
+afterwards**, including trashed items and every blob. It also makes sure the device can't sync any more.
+
+**Design: one writer.** The procedure starts by rotating the API token, before anything is re-encrypted.
+From then on only the device that runs the re-key (the **re-keying device**, exactly one per re-key) has
+the new token. Every other device, the lost one included, gets 401 and can upload nothing until it is
+**re-enrolled** (§5.7.6) after the re-key has finished. So no device can upload under an old item key
+while the re-key runs: concurrent old-key writes are impossible by construction, not handled case by case.
+The rules in §5.7.1 stay as defence in depth, for a server that replays old data and for a device
+enrolled by mistake.
 
 #### 5.7.1 Item-key fingerprints and the never-again rule
 
@@ -237,38 +244,48 @@ afterwards**, and that the device can't sync any more. It is run from one truste
 fingerprint(IK) = hex( SHA-256( ASCII("raven ik fp v1|") ‖ IK ) )
 ```
 
-An item key is **retired** when it was unwrapped from an envelope under a retired kid, or when a re-key
-replaced it. A retired item key MUST NOT seal anything ever again. Sealing with one gives
-`retired_item_key`, and the only way to write such an item is `rekeyItem`, which draws a fresh key.
-Concretely:
+An item key is **retired** when it was unwrapped from an envelope under a retired kid (§5.8: a kid the
+keyset flags, or one this device has ever seen retired), or when a re-key replaced it. A retired item key
+MUST NOT encrypt anything ever again, **fields or blobs**. `sealField`, `encryptBlob` and `rekeyBlob` take
+the vault and refuse it with `retired_item_key`. The only way to write such an item is `rekeyItem`, which
+draws a fresh key. Concretely:
 
 - Opening an envelope under a retired kid returns `mustRekey: true`, and the vault records the key's
   fingerprint as retired (`openItemKey`, `openField`).
 - `rekeyItem` records the item's old key as retired.
 - The re-keying device persists every retired fingerprint in its ledger (§5.7.3), and `restoreLedger`
   reloads them into a new vault after a restart.
-- Every device MUST drop any cached unwrapped item keys whenever it accepts a keyset whose set of retired kids changed.
-  A key cached from before the re-key would not be recognised as retired. (The step-5 check also catches it, §5.7.4.)
-- While the re-key is running, a device other than the re-keying device that wants to save an item whose
-  server fields still open with `mustRekey` keeps the edit as a local dirty row and pushes it only once the item
-  shows its new key. After the re-key is complete, any device that meets a `mustRekey` item (only
-  possible if the server replays an old envelope, §5.7.5) re-keys it with `rekeyItem` before saving.
+- Every device MUST drop any cached unwrapped item keys when it accepts a keyset whose set of retired kids
+  changed. A key cached from before the re-key would not be recognised as retired. (The step-5 check
+  also catches it, §5.7.4.)
+- Before encrypting a blob, a device MUST re-read the item's current fields from the server and use the key
+  they open to. It MUST NOT use a cached key. If they open with `mustRekey`, the upload is held exactly like a
+  field save (next point).
+- **Hold rule** (defence in depth; with one writer no other device can reach the server anyway): a device
+  that wants to save a field **or upload a blob** of an item whose server fields open with `mustRekey`
+  keeps the change locally (a dirty row, or a pending blob) and doesn't push it. During a re-key it waits
+  for re-enrolment (§5.7.6). Outside a re-key (only possible if the server replays an old envelope,
+  §5.7.5) it re-keys the item with `rekeyItem` first.
 
 #### 5.7.2 Steps
 
-1. **Rotate the API token** (`RAVEN_API_TOKEN` on the server; the owner does this). From then on the lost device
-   gets 401, so it can't fetch the new keyset or any ciphertext, and it can't push anything.
+1. **Rotate the API token first** (`RAVEN_API_TOKEN` on the server; the owner does this), and enter the new
+   token on the re-keying device only. Nothing is re-encrypted before this. Every other device, the lost one
+   included, now gets 401 ("api token rejected"). It keeps working locally and keeps its unsynced edits.
 2. **Re-key the keyset** (`rekeyKeyset`). Generate a new Secret Key with the same account id. A new
    password is SHOULD, and required if the device might have seen it typed. Use a fresh kdf salt and derive
    the new AUK. Re-wrap every existing VK under it and mark each one `retired: true`. Add a new VK
-   `max(kid) + 1` (§5.5, `kid_exhausted` if there is none), which becomes `activeKid`. Write with compare-and-swap
-   on `revision`. The old Secret Key and old password no longer unlock anything.
-3. **Snapshot.** Make a full pull. `beginRekey(keyset, snapshot)` creates the ledger with every item that
-   exists now and its blobs. Persist the ledger.
-4. **Re-key every item in the snapshot** (§5.7.3), whatever kid its fields currently carry.
-5. **Verify on item keys** (§5.7.4) over a fresh full pull. Only a complete report lets `dropRetiredKeys`
-   remove the retired VKs (otherwise `rekey_incomplete`). After that, old envelopes give `unknown_kid` everywhere.
-6. Every other device enters the new Secret Key (Emergency Kit or setup QR, §8) and the new token, then unlocks.
+   `max(kid) + 1` (§5.5, `kid_exhausted` if there is none), which becomes `activeKid`. Write with
+   compare-and-swap on `revision`. The old Secret Key and old password no longer unlock anything.
+3. **Snapshot.** Make a full pull, **trash included**. Deletes are soft: a trashed item is still on the
+   server with its content and can be restored, so it is re-keyed like any other item.
+   `beginRekey(keyset, snapshot)` creates the ledger with every item and the blobs the server lists for it.
+   Persist the ledger.
+4. **Re-key every item in the snapshot** (§5.7.3), whatever kid its fields carry and whether it is trashed or not.
+5. **Verify on item keys and blobs** (§5.7.4) over a fresh full pull. Only a complete report produced by
+   `verifyRekeyComplete` **on the re-keying device** lets `dropRetiredKeys` remove the retired VKs
+   (otherwise `rekey_incomplete`). After that, old envelopes give `unknown_kid` everywhere.
+6. **Re-enrol** the owner's other devices (§5.7.6).
 
 The server (E3) SHOULD reject pushes of envelopes under a retired kid once step 2 has happened. Because of
 §5.8, devices also refuse a server that serves the pre-re-key keyset again.
@@ -277,7 +294,7 @@ The server (E3) SHOULD reject pushes of envelopes under a retired kid once step 
 
 The ledger is JSON that holds only ciphertext (envelopes) and fingerprints, never a raw key. The re-keying
 device MUST persist it durably **after every state change and before the network step that follows**.
-Each item moves `pending → sealed → pushed → done` (or `deleted`), and each of its blobs moves
+Each item moves `pending → sealed → pushed → done` (or `gone`), and each of its blobs moves
 `pending → uploaded → confirmed`:
 
 1. **Seal** (`prepareItem`). Open all the item's current server fields. They MUST all yield the same item
@@ -285,21 +302,23 @@ Each item moves `pending → sealed → pushed → done` (or `deleted`), and eac
    the server fields as a *key source* (the way back to the old key), the old key's fingerprint as retired,
    and the new fields, which are the durable copy of the new item key. Persist the ledger **and** write the
    new fields to the local database as a dirty row. Only then push.
-2. **Push** the new fields with the plan's re-encrypt compare-and-swap. On success: `onFieldsPushed`, then persist.
-3. **Conflict or resume** (`onFieldsConflict`). This applies when the server row isn't what was pushed, after
-   a crash, or after a conflict. If the server's fields already open to the job's new item key, the push
-   had landed, so the item is `pushed`. Otherwise (another write, or a replay), take the server's plaintext and seal it
-   with **the same new item key**, then persist and push again. The new key is never dropped, so a blob already
-   uploaded under it stays readable.
+2. **Push** the new fields with the plan's re-encrypt compare-and-swap. A trashed item stays trashed: the
+   push changes the fields only. On success: `onFieldsPushed`, then persist.
+3. **Conflict or resume** (`onFieldsConflict`). This applies when the server row isn't what was pushed: after
+   a crash, or after a replay. If the server's fields already open to the job's new item key, the push had
+   landed, so the item is `pushed`. Otherwise, take the server's plaintext and seal it with **the same new item
+   key**, then persist and push again. The new key is never dropped, so a blob already uploaded under it stays readable.
 4. **Blobs**, only once the item is `pushed`, which means its new key is durable on the server (`blobStep`).
    `blobStep` is given the blob as the server holds it. If the blob already opens under the new key (an upload
    from before a crash), there is nothing to upload. Otherwise it is decrypted under the newest key source that
    opens it, then re-encrypted under the new key with a fresh salt (§7.3). The upload MUST NOT overwrite the
    old ciphertext: the server keeps both (E3 provides a staged upload plus a commit).
 5. **Confirm** (`confirmBlob`). Read the stored blob back from the server and check that it opens under the new key.
-   Only then may the old ciphertext be deleted (`oldBlobDeletable`). When every blob is confirmed, the item is `done`.
-   An item with no blobs is `done` once pushed (`finishItem`). An item deleted on the server meanwhile
-   becomes `deleted` (`markDeleted`).
+   Only then may the old ciphertext be deleted (`oldBlobDeletable`). When every blob is confirmed, the item is
+   `done`. An item with no blobs is `done` once pushed (`finishItem`).
+
+**`gone`** (`markGone`) means only that the row **no longer exists on the server at all** (purged). A trashed item
+is never gone.
 
 No order of crashes loses data. Before step 2 the server still has the old fields and old blobs. Between
 steps 2 and 5 it has new fields and the old blob, and the ledger can recover the old key from a key
@@ -307,49 +326,95 @@ source. A reader in that window gets `decrypt_failed` on the blob, shows "attach
 its local cache and retries later. After step 5 everything is under the new key. A conflict never
 swaps the new key for a third one.
 
-#### 5.7.4 Step 5: complete means item keys, not kids
+#### 5.7.4 Step 5: complete means item keys and blobs, not kids
 
-`verifyRekeyComplete(vault, ledger, fullPull)` reports a problem for:
+`verifyRekeyComplete(vault, ledger, fullPull)` runs over a full pull, trash included, with every blob the
+server lists for each item. A blob is given as its first `blobKeyCheckLength(length)` bytes plus its length
+(§7.4). It reports a problem for:
 
-- any ledger item that isn't `done` or `deleted`, or is missing from the pull;
+- any ledger item that isn't `done` or `gone`, or that is missing from the pull without being `gone`;
 - any item whose fields don't all open to one item key, or that has a field under a retired kid;
 - any ledger item whose fields open to a key **other than the new key the ledger recorded**. This catches a
   writer that sealed an item with a stale cached key after it was done;
-- any item created after the snapshot whose key is one of the ledger's retired fingerprints.
+- any item created after the snapshot whose key is one of the ledger's retired fingerprints;
+- **any blob, including blobs the snapshot never listed, that doesn't open under its item's key** (§7.4: the
+  header and first chunk are enough).
 
 `complete` is true only with no problems. `dropRetiredKeys(keyset, report)` refuses (`rekey_incomplete`)
-unless the report is complete and its `rekeyKid` is the keyset's `activeKid`. If an item is flagged after it
-was done, `reopenItem` sends it back to `pending`: its last new key joins the retired list and its last new
-fields become a key source. It is then re-keyed again from the server's current fields.
+unless the report is complete and its `rekeyKid` is the keyset's `activeKid`. The report MUST come from
+`verifyRekeyComplete` on the re-keying device, never from elsewhere. For a flagged item:
+
+- If it was done, `reopenItem` sends it back to `pending`: its last new key joins the retired list and its
+  last new fields become a key source. It is then re-keyed again from the server's current fields.
+- An unknown or wrong-key blob is tracked with `trackBlob`, which sends a done item back to `pushed`. It then
+  goes through `blobStep` and `confirmBlob`. Its old key is found among the item's key sources.
 
 #### 5.7.5 A server replaying old envelopes
 
 - **Before the drop**, an old envelope still opens (its kid is still in the vault). It returns `mustRekey: true`
-  and its key is now retired, so `sealField` refuses it. The item can only be written through `rekeyItem`, and
-  the step-5 check flags it if it reappears on the server.
-- **After the drop**, an old envelope gives `unknown_kid` and shows "can't decrypt".
+  and its key is now retired, so `sealField` and `encryptBlob` refuse it. The item can only be written through
+  `rekeyItem`, and the step-5 check flags it if it reappears on the server.
+- **After the drop**, devices no longer hold the retired VKs (§5.8 makes them delete them), so an old envelope
+  gives `unknown_kid` and shows "can't decrypt". A device that somehow still holds one treats every envelope
+  under that kid as `mustRekey`, because retired kids are sticky (§5.8). That holds even when the
+  (unauthenticated) keyset has dropped the flag or lists the kid again.
 - Relabelling an old envelope with the new kid fails the item-key wrap (`decrypt_failed`), because the wrap's
   AAD binds the kid and the new VK is different.
 - Replaying an item's older ciphertext under a current key (rollback of one item) stays out of scope (§13).
 
-Vectors: in `keyset.json`, the `rekey_from` / `rekey` and `drop_retired_from` entries, plus `write_refusals`
-(`kid_exhausted`). In `envelope.json`: `rekey_vault`, `rekey` (with both fingerprints), `rekey_replay`,
-`rekey_errors`, `rekey_conflict` and `seal_errors`. In `blob.json`: `rekey`.
+#### 5.7.6 Re-enrolling the owner's other devices
+
+Only after the re-keying device has dropped the retired keys (step 5) does the owner enter the new token on
+another device. That device then:
+
+1. Enters the new Secret Key (Emergency Kit or setup QR, §8) and the password, fetches the keyset and unlocks
+   (`unlockKeyset` with its persisted progress).
+2. Accepts the keyset (`advanceProgress`). Its sticky `retiredKids` now holds every kid the keyset flags, plus
+   every kid it still had in the Keychain that the keyset no longer lists. It deletes those VKs from the
+   Keychain (`kidsToForget`) and drops every cached item key.
+3. Pulls everything from the server, as usual.
+4. **Re-seals its unsynced local edits** (dirty rows and pending blobs; D3 keeps them as plaintext locally).
+   For an item that exists on the server, it uses the key the item's **current server fields** open to (the
+   new key), never a cached one. For an item it created offline, it uses a fresh key. Then it pushes as usual,
+   with normal conflict handling (plan §4.4). An edit to an item that is gone from the server is pushed as
+   a new item with a fresh key.
+
+The lost device is never re-enrolled. Even if it later got the new token, it would lack the new Secret Key
+and password, so it couldn't unwrap the new VK.
+
+Vectors:
+- `keyset.json`: the `rekey_from` / `rekey` and `drop_retired_from` entries, `write_refusals`
+  (`kid_exhausted`), and `progress_advance` (sticky retired kids, `forget_kids`).
+- `envelope.json`: `rekey_vault`, `rekey`, `rekey_replay`, `sticky_retired`, `rekey_errors`, `rekey_conflict` and `seal_errors`.
+- `blob.json`: `rekey`, `key_check` and `encrypt_errors`.
 
 ### 5.8 Rollback protection
 
-The keyset is not authenticated as a whole, so a server could serve an older one. It could undo a rotation or a
-re-key, or set `state` back so that clients accept plaintext again (§6.4). Each device therefore
-persists two values, `highestActiveKid` and `sawEncrypted`, and refuses with `keyset_rollback` any keyset where:
+The keyset is not authenticated as a whole, so a server could serve an older one: undo a rotation or a
+re-key, clear a `retired` flag, or set `state` back so that clients accept plaintext again (§6.4). Each device
+therefore persists three values: `highestActiveKid`, `sawEncrypted` and **`retiredKids`** (a set). It
+refuses, with `keyset_rollback`, any keyset where:
 
 - `activeKid < highestActiveKid`, or
-- `sawEncrypted` is true and `state` ≠ `encrypted`.
+- `sawEncrypted` is true and `state` ≠ `encrypted`, or
+- `activeKid` is in `retiredKids`.
 
-The device advances them (`highestActiveKid = max(…, activeKid)` and `sawEncrypted ||= state == "encrypted"`)
-**only from a keyset it has verified**: its vault (from a password unlock that opened every wrap, or from VKs
-in the Keychain) is for this account and **holds the VK for this keyset's `activeKid`**. Any other keyset leaves
-the values unchanged. That matters for a forged keyset with `activeKid: 65535` and a junk wrap: the device can't
-use it, and it can't raise `highestActiveKid` and so lock the device out of the genuine keyset.
+**Accepting a keyset** (`advanceProgress`) happens only for a keyset that passes those checks **and** that the
+device has verified: its vault (from a password unlock that opened every wrap, or from VKs in the Keychain)
+is for this account and holds the VK for this keyset's `activeKid`. Any other keyset leaves the values
+unchanged and deletes nothing. A forged keyset with `activeKid: 65535` and a junk wrap therefore can't lock
+the device out, and can't wipe its Keychain. On acceptance:
+
+- `highestActiveKid = max(…, activeKid)`;
+- `sawEncrypted ||= state == "encrypted"`;
+- `retiredKids ∪= {kids the keyset flags retired} ∪ {kids whose VK the device holds that the keyset no
+  longer lists}` (a drop). **Retired kids are sticky**: once retired, always retired.
+
+Then the device MUST delete from the Keychain every VK whose kid is retired, whether flagged or sticky, or
+no longer listed (`kidsToForget`). Only the re-keying device keeps retired VKs, in memory, for the length
+of the re-key. A vault is always built with retired = the keyset's flags ∪ the sticky set
+(`effectiveRetiredKids`), so an envelope under a kid this device has seen retired opens with
+`mustRekey: true`, whatever the keyset says.
 
 The check runs on every keyset fetch, not only on password unlock (a device unlocked from the Keychain
 still checks the keyset it syncs against). The only thing that clears `sawEncrypted` is the owner's
@@ -357,7 +422,8 @@ explicit "decrypt my notes" (plan §5.3), confirmed on each device. `state` itse
 can set `encrypted` early on a genuine keyset. That only turns strict mode on early (legacy plaintext shows as
 "can't decrypt"); nothing is lost and the owner can clear it.
 
-Vectors: the `progress` entries in `keyset.json` (unlock checks) and `progress_advance` (when to advance).
+Vectors: in `keyset.json`, the `progress` entries (unlock checks, including a sticky retired kid and a retired
+`activeKid`) and `progress_advance` (when to advance, `retired_kids`, `forget_kids`).
 
 ## 6. Field envelopes
 
@@ -486,6 +552,19 @@ Decrypt with the old IK (§7.2), then encrypt with the new IK and a fresh salt (
 This happens only after the item's re-keyed fields are on the server. The new ciphertext never overwrites
 the old one, and the old one is deleted only after the stored new one has been read back and opened.
 
+### 7.4 Checking a blob's key without reading all of it
+
+`checkBlobKey(ik, ref, head, length)` takes the blob's first `min(length, 36 + 2^20 + 16)` bytes
+(`blobKeyCheckLength`) and its total length:
+
+- If `length ≤ 36 + 2^20 + 16` (a single chunk), the head is the whole blob, and it is decrypted per §7.2.
+- Otherwise: the arguments are checked first (§7.2 step 0); no `RVB1` magic → `malformed`; the final-segment
+  length worked out from `length` must pass the §7.2 step 2 rules → `malformed`; then chunk 0 is opened with
+  `last = 0x00` → `decrypt_failed` if the key is wrong.
+
+A head whose length isn't `blobKeyCheckLength(length)` gives `invalid_argument`. A passing check proves only
+that the blob is under that key. It is what step 5 of §5.7 needs, not a full integrity check.
+
 Vectors: `blob.json`. Large plaintexts are given as `pattern_len` (byte j = j mod 251), and large ciphertexts
 are pinned by length + SHA-256. A negative vector either carries the ciphertext or names a base vector plus
 an optional mutation (`flip_byte`, `truncate`, `swap_chunks`) and an optional `ref` override.
@@ -533,7 +612,7 @@ This is a closed set. Ports map their errors onto these exact strings (the negat
 | `unsupported_version` | unknown keyset `format`, envelope version byte, Secret Key version or setup QR version |
 | `unknown_kid` | the envelope's kid isn't in the vault |
 | `retired_kid` | an attempt to seal under a retired kid (§5.7) |
-| `retired_item_key` | an attempt to seal with an item key opened from a retired kid or replaced by a re-key (§5.7.1) |
+| `retired_item_key` | an attempt to seal a field or encrypt a blob with an item key opened from a retired kid or replaced by a re-key (§5.7.1) |
 | `item_key_mismatch` | an item's fields carry different item keys (§5.7.3) |
 | `rekey_incomplete` | dropping retired keys without a complete item-key report for this re-key (§5.7.4) |
 | `kid_exhausted` | kid 65535 is used, so no rotation or re-key is possible (§5.5) |
@@ -564,9 +643,9 @@ derivations agree). E2's Rust and Swift ports MUST run the negative vectors too,
 | `primitives.json` | RFC 5869 A.1 (HKDF) and RFC 7914 §11 (PBKDF2-SHA256), with the published values written as literals |
 | `password.json` | §2.1: NFKD folding, the trim set, U+0085 trimmed, U+FEFF kept, U+00A8 (trim before NFKD), empty → `bad_password` |
 | `secret-key.json` | §3 formatting and parsing; separators; bad checksum, length, alphabet, padding, version; dotless ı; U+FEFF |
-| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing), `kid_exhausted`; wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
-| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid |
-| `blob.json` | §7 at 0 B, 1 B, short, an upper-case id, exactly 1 MiB, 1 MiB + 1 and 5 MiB; flipped tag / byte / salt, truncation inside and at a chunk boundary, last chunk cut to empty, short final chunk, header only, 3 bytes, reordered chunks, missing last flag, wrong kind, wrong blob id, legacy PNG, `type note`, unknown kind; lost-device blob re-key |
+| `keyset.json` | §4 intermediates; §5 setup, routine rotation, forward-compatible read, lost-device re-key, drop retired, progress, `progress_advance` (a forged activeKid 65535 changes nothing; sticky retired kids; `forget_kids`), a retired activeKid refused, `kid_exhausted`; wrong password, wrong Secret Key, other account, old secrets after re-key, tampered wrap, wrap under another kid, unknown format / kdf, every §5.3 range and type rule, rollback; writers refusing unknown methods |
+| `envelope.json` | §6 seal/open for every type and field, kid 1 and 2, empty and non-ASCII text, an upper-case id; flipped tag / ciphertext / wrapped IK, wrong item id, wrong type, swapped fields, changed kid, unknown kid, kid 0, unknown version, `"rv1:"`, truncation, bad / padded / non-canonical base64url, invalid UTF-8, every `invalid_argument` rule; detection; strict mode; lost-device item re-key with item-key fingerprints; a replayed old envelope (`mustRekey`, `retired_item_key`, `unknown_kid` after the drop); a sticky retired kid the keyset no longer flags; fields with different item keys; conflict re-seal with the job's new key; sealing under a retired kid |
+| `blob.json` | §7 at 0 B, 1 B, short, an upper-case id, exactly 1 MiB, 1 MiB + 1 and 5 MiB; flipped tag / byte / salt, truncation inside and at a chunk boundary, last chunk cut to empty, short final chunk, header only, 3 bytes, reordered chunks, missing last flag, wrong kind, wrong blob id, legacy PNG, `type note`, unknown kind; lost-device blob re-key; `key_check` (header + first chunk) under the right and a wrong key; encrypting with a retired item key |
 | `setup-qr.json` | §8 format and parse; https only, loopback http; unknown fields, `+`, lower-case hex; duplicate, missing, bad or non-UTF-8 percent-encoding, user info, non-http(s), remote http, bad / empty Secret Key |
 
 The `seal` vectors and the keyset `create`, `rotate` and `rekey` entries list every random input, so
@@ -612,6 +691,21 @@ the figure (`[crypto] PBKDF2-SHA256 …`).
     persisted ledger in a crash- and conflict-safe order (fields before blobs, old blob deleted only after
     the new one is confirmed), and step 5 checks item keys, not kids.
 11. **Kid exhaustion** is a defined error (`kid_exhausted`, §5.5), with no wrap-around.
+12. **One writer during a lost-device re-key** (§5.7). The API token is rotated first, before anything is
+    re-encrypted. Only the re-keying device has the new token, and every other device is re-enrolled
+    (§5.7.6) after the drop. I chose this as the primary design rather than adding more per-case guards.
+    Every gap found in review (field saves, blob uploads, pages added during the re-key) was a second device
+    writing with an old item key while the re-key ran. Cutting every other device off from the server
+    removes that whole class at once, and the token rotation was already step 1 of the plan's revocation.
+    The cost is small: the owner's other devices stop syncing for the length of the re-key and keep their
+    edits locally until re-enrolment. The per-case guards stay as defence in depth, because the server
+    itself can still replay old data and a device could be enrolled too early:
+    - `retired_item_key` for fields and blobs, and the hold rule;
+    - sticky retired kids;
+    - the step-5 check on item keys and every blob.
+13. **Trash is re-keyed** (§5.7.2–§5.7.3). Deletes are soft, so a trashed item keeps its content on the server.
+    `gone` is only for rows that no longer exist.
+14. **Retired kids are sticky** (§5.8). Devices delete retired and dropped VKs from the Keychain.
 
 ## 13. Not covered (stated plainly)
 

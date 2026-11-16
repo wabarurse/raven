@@ -284,7 +284,8 @@
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "progress": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
+        "saw_encrypted": true,
+        "retired_kids": []
       },
       "keyset": {
         "format": 1,
@@ -325,6 +326,59 @@
       },
       "active_kid": 2,
       "retired_kids": []
+    },
+    {
+      "name": "a kid this device saw retired stays retired when the keyset drops the flag",
+      "password": "correct horse battery staple",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "progress": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-01T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "gRV7+hqoHY4zK8G3gRquWYyzE5X0VVjoTYX8NrWO63OrNx+o6Eu9II//aiGvBL9jFkIz/GCHMFub5M+q"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_keys": {
+        "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f",
+        "2": "7dd6cbfb4ab0594cd69ba90e9ec80fc39d8d742b01b36ba5ee06f5f51a544f86"
+      },
+      "active_kid": 2,
+      "retired_kids": [
+        1
+      ]
     }
   ],
   "negative": [
@@ -1295,7 +1349,8 @@
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "progress": {
         "highest_active_kid": 2,
-        "saw_encrypted": false
+        "saw_encrypted": false,
+        "retired_kids": []
       },
       "error": "keyset_rollback"
     },
@@ -1331,7 +1386,8 @@
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "progress": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
+        "saw_encrypted": true,
+        "retired_kids": []
       },
       "error": "keyset_rollback"
     },
@@ -1367,7 +1423,47 @@
       "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
       "progress": {
         "highest_active_kid": 1,
-        "saw_encrypted": true
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "error": "keyset_rollback"
+    },
+    {
+      "name": "rollback: activeKid is a kid this device saw retired",
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "ahxYQaegUrOTL6Xp0L+JUg=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ocsJt344KQrToQsc+v9Yxo3Lfl6rd+/wuFMR43AXc0pNx5zy1cWFpEd0vePknb175INdpM/cqEY+VEnl"
+            }
+          }
+        ],
+        "activeKid": 1,
+        "state": "migrating",
+        "minClient": 1,
+        "revision": 0
+      },
+      "password": "correct horse battery staple",
+      "secret_key": "R1-B4VEN2-2Q99CF-8B5JH-CK1P8-HXRG1-CPGNC-EJRC7",
+      "progress": {
+        "highest_active_kid": 1,
+        "saw_encrypted": false,
+        "retired_kids": [
+          1
+        ]
       },
       "error": "keyset_rollback"
     }
@@ -1622,7 +1718,8 @@
       "name": "verified keyset advances",
       "seen": {
         "highest_active_kid": 1,
-        "saw_encrypted": false
+        "saw_encrypted": false,
+        "retired_kids": []
       },
       "keyset": {
         "format": 1,
@@ -1664,14 +1761,17 @@
       ],
       "result": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
-      }
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "forget_kids": []
     },
     {
       "name": "forged activeKid 65535 with a junk wrap changes nothing",
       "seen": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
+        "saw_encrypted": true,
+        "retired_kids": []
       },
       "keyset": {
         "format": 1,
@@ -1720,14 +1820,17 @@
       ],
       "result": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
-      }
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "forget_kids": []
     },
     {
       "name": "a keyset for another account changes nothing",
       "seen": {
         "highest_active_kid": 1,
-        "saw_encrypted": false
+        "saw_encrypted": false,
+        "retired_kids": []
       },
       "keyset": {
         "format": 1,
@@ -1769,14 +1872,17 @@
       ],
       "result": {
         "highest_active_kid": 1,
-        "saw_encrypted": false
-      }
+        "saw_encrypted": false,
+        "retired_kids": []
+      },
+      "forget_kids": []
     },
     {
       "name": "after the forgery the genuine keyset is still accepted and advances nothing new",
       "seen": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
+        "saw_encrypted": true,
+        "retired_kids": []
       },
       "keyset": {
         "format": 1,
@@ -1818,8 +1924,174 @@
       ],
       "result": {
         "highest_active_kid": 2,
-        "saw_encrypted": true
-      }
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "forget_kids": []
+    },
+    {
+      "name": "a lost-device re-key records kid 1 as retired; its key must be forgotten",
+      "seen": {
+        "highest_active_kid": 1,
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "/ynqJwi8pP0djdLrsFXuoA=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "retired": true,
+            "wrapped": {
+              "2skd": "q4icE05cirQKVuG4w4mzz0lOEB/7DH2IN/o1Atk4sSoWdfkP59pHMLAOzJGpFGWJFAfx5S9dNxXCXI0k"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-24T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ASkdDcZgullgUVaEQDQ0r7+wonXlc7Ay17sroi/9VEm1zN0YDWrVn4pkwQQAaEEE/PRy+vY7KEmv3OWt"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "forget_kids": [
+        1
+      ]
+    },
+    {
+      "name": "after the drop kid 1 is no longer listed: still retired, still forgotten",
+      "seen": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": []
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "/ynqJwi8pP0djdLrsFXuoA=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 2,
+            "createdAt": "2026-12-24T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ASkdDcZgullgUVaEQDQ0r7+wonXlc7Ay17sroi/9VEm1zN0YDWrVn4pkwQQAaEEE/PRy+vY7KEmv3OWt"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "forget_kids": [
+        1
+      ]
+    },
+    {
+      "name": "a keyset that clears retired:true cannot un-retire kid 1 (sticky)",
+      "seen": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "keyset": {
+        "format": 1,
+        "accountId": "B4VEN2",
+        "unlock": {
+          "2skd": {
+            "kdf": {
+              "alg": "pbkdf2-sha256",
+              "iterations": 650000,
+              "salt": "/ynqJwi8pP0djdLrsFXuoA=="
+            }
+          }
+        },
+        "vaultKeys": [
+          {
+            "kid": 1,
+            "createdAt": "2026-11-15T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "q4icE05cirQKVuG4w4mzz0lOEB/7DH2IN/o1Atk4sSoWdfkP59pHMLAOzJGpFGWJFAfx5S9dNxXCXI0k"
+            }
+          },
+          {
+            "kid": 2,
+            "createdAt": "2026-12-24T00:00:00.000Z",
+            "wrapped": {
+              "2skd": "ASkdDcZgullgUVaEQDQ0r7+wonXlc7Ay17sroi/9VEm1zN0YDWrVn4pkwQQAaEEE/PRy+vY7KEmv3OWt"
+            }
+          }
+        ],
+        "activeKid": 2,
+        "state": "encrypted",
+        "minClient": 1,
+        "revision": 0
+      },
+      "vault_account_id": "B4VEN2",
+      "vault_held_kids": [
+        1,
+        2
+      ],
+      "result": {
+        "highest_active_kid": 2,
+        "saw_encrypted": true,
+        "retired_kids": [
+          1
+        ]
+      },
+      "forget_kids": [
+        1
+      ]
     }
   ]
 }

@@ -433,6 +433,23 @@
     ],
     "after_drop_error": "unknown_kid"
   },
+  "sticky_retired": {
+    "name": "kid 1 is still retired for a device that saw it retired, whatever the keyset says",
+    "keyset_retired_kids": [],
+    "progress_retired_kids": [
+      1
+    ],
+    "vault_keys": {
+      "1": "6c37583dc3945bddd7e6cc7195099fc0f2b1d6cdfc178b17c177f7508faa7b3f",
+      "3": "cfaed6e6d02bf9843f679d18daceec6752fcc0e6c5c6f7f018eb28ccc4364637"
+    },
+    "active_kid": 3,
+    "type": "note",
+    "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+    "field": "title",
+    "envelope": "rv1:AQABnwMeplmepGZZaRZ69qFnS27lryVy_iz0QGAFQghaaEak1U1CZK9pZFM3WkfZcSq7gU0upqaf6n-uXWkpJ8ea11wiUK_8U9VY0qSo0vftX6nozTjnSK24xXRI_319mLV2VKE1wBU",
+    "must_rekey": true
+  },
   "rekey_errors": [
     {
       "name": "title and content carry different item keys",

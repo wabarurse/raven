@@ -298,5 +298,98 @@
     "salt_hex": "40243933eabc0a79bde00540048c1c3a1cad346be8027929d76fc18eece77e73",
     "ciphertext_hex": "5256423140243933eabc0a79bde00540048c1c3a1cad346be8027929d76fc18eece77e736bf9f5646f36295d1a546574cb210463964d9dc666990317da9dd9849db86ba9c92b353587e540",
     "old_key_error": "decrypt_failed"
-  }
+  },
+  "key_check": [
+    {
+      "name": "5 MiB: header + first chunk open under the right key",
+      "base": "5 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+      "head_length": 1048628,
+      "length": 5242996,
+      "ok": true
+    },
+    {
+      "name": "5 MiB under another item key",
+      "base": "5 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "372df92e786202858256e9fb3b9fcf0ca0fbaa791d04779ab85bafd4bf9949d2",
+      "head_length": 1048628,
+      "length": 5242996,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "exactly 1 MiB: the whole blob is the head",
+      "base": "exactly 1 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+      "head_length": 1048628,
+      "length": 1048628,
+      "ok": true
+    },
+    {
+      "name": "1 byte under another item key",
+      "base": "1 byte",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "372df92e786202858256e9fb3b9fcf0ca0fbaa791d04779ab85bafd4bf9949d2",
+      "head_length": 53,
+      "length": 53,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "5 MiB with a flipped first-chunk byte",
+      "base": "5 MiB",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+      "mutation": {
+        "op": "flip_byte",
+        "offset": 136,
+        "mask": 1
+      },
+      "head_length": 1048628,
+      "length": 5242996,
+      "error": "decrypt_failed"
+    }
+  ],
+  "encrypt_errors": [
+    {
+      "name": "encrypting with an item key retired by a re-key",
+      "ref": {
+        "type": "file",
+        "itemId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "blobId": "c3d2e1f0-a9b8-4c7d-8e6f-5a4b3c2d1e0f",
+        "kind": "original"
+      },
+      "ik_hex": "486f90da06768c831d8a63f1741d816aaec45dae6994f7e1af6099e4bbd31207",
+      "retired_fingerprints": [
+        "5a56d22748064bdefc1050f9a10f230d19b19944f71831a18d02b6c63b6b49cd"
+      ],
+      "error": "retired_item_key"
+    }
+  ]
 }

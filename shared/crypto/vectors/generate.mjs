@@ -218,7 +218,11 @@ function checkProgress(ks, progress) {
   if (!progress) return
   if (ks.activeKid < progress.highest_active_kid) err('keyset_rollback')
   if (progress.saw_encrypted && ks.state !== 'encrypted') err('keyset_rollback')
+  if (progress.retired_kids.includes(ks.activeKid)) err('keyset_rollback')
 }
+const sortedSet = (xs) => [...new Set(xs)].sort((a, b) => a - b)
+/** §5.8: kids this device treats as retired = keyset flags ∪ every kid it ever saw retired. */
+const effectiveRetired = (ks, progress) => sortedSet([...ks.vaultKeys.filter((e) => e.retired === true).map((e) => e.kid), ...(progress?.retired_kids ?? [])])
 function unlock(ks, pw, skString, progress) {
   validateKeyset(ks)
   checkProgress(ks, progress)
@@ -352,6 +356,27 @@ function unrvb1(ik, ref, data) {
   const out = []
   for (let i = 0; i < n; i++) out.push(gcmOpen(key, chunkNonce(i, i === n - 1), data.subarray(36 + i * SEG, Math.min(data.length, 36 + (i + 1) * SEG)), ''))
   return Buffer.concat(out)
+}
+/** §7.4: authenticate only the header + first chunk, given the first min(len, 36 + SEG) bytes. */
+function checkKeyG(ik, ref, head, totalLength) {
+  const info = blobInfo(ref)
+  if (head.length !== Math.min(totalLength, 36 + SEG)) err('invalid_argument')
+  if (totalLength <= 36 + SEG) {
+    unrvb1(ik, ref, head)
+    return
+  }
+  if (head.subarray(0, 4).toString('latin1') !== 'RVB1') err('malformed')
+  const body = totalLength - 36
+  const n = Math.ceil(body / SEG)
+  const lastLen = body - (n - 1) * SEG
+  if (lastLen <= 16) err('malformed')
+  const key = hkdf(ik, head.subarray(4, 36), info, 32)
+  gcmOpen(key, chunkNonce(0, false), head.subarray(36), '')
+}
+/** §5.7.1: encrypting a blob with a retired item key is refused. */
+function encryptRefusal(ik, retiredFps, ref) {
+  blobInfo(ref)
+  if (retiredFps.includes(fpIk(ik))) err('retired_item_key')
 }
 function mutate(ct, m) {
   const d = Buffer.from(ct)
@@ -622,7 +647,7 @@ function keyset() {
 
   const positive = (name, ks, pw, sk, extra = {}) => {
     const keys = unlock(ks, pw, sk, extra.progress)
-    return { name, password: pw, secret_key: sk, ...extra, keyset: ks, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])), active_kid: ks.activeKid, retired_kids: ks.vaultKeys.filter((e) => e.retired).map((e) => e.kid) }
+    return { name, password: pw, secret_key: sk, ...extra, keyset: ks, vault_keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, hex(v)])), active_kid: ks.activeKid, retired_kids: effectiveRetired(ks, extra.progress) }
   }
   const patched = (fn, from = base) => {
     const c = clone(from)
@@ -660,11 +685,22 @@ function keyset() {
   const advance = (name, seen, ks, heldKids, accountId = ACCT) => {
     validateKeyset(ks)
     const verified = accountId === ks.accountId && heldKids.includes(ks.activeKid)
+    if (verified) checkProgress(ks, seen) // only a keyset that passes §5.8 is accepted
+    const listed = ks.vaultKeys.map((e) => e.kid)
     const result = verified
-      ? { highest_active_kid: Math.max(seen.highest_active_kid, ks.activeKid), saw_encrypted: seen.saw_encrypted || ks.state === 'encrypted' }
+      ? {
+          highest_active_kid: Math.max(seen.highest_active_kid, ks.activeKid),
+          saw_encrypted: seen.saw_encrypted || ks.state === 'encrypted',
+          retired_kids: sortedSet([...seen.retired_kids, ...effectiveRetired(ks), ...heldKids.filter((k) => !listed.includes(k))]),
+        }
       : seen
-    return { name, seen, keyset: ks, vault_account_id: accountId, vault_held_kids: heldKids, result }
+    const retiredNow = effectiveRetired(ks, result)
+    // only a verified keyset may make a device delete keys (a forged one could otherwise wipe the Keychain)
+    const forget = verified ? sortedSet(heldKids.filter((k) => retiredNow.includes(k) || !listed.includes(k))) : []
+    return { name, seen, keyset: ks, vault_account_id: accountId, vault_held_kids: heldKids, result, forget_kids: forget }
   }
+  const unflagged = clone(rekeyed)
+  delete unflagged.vaultKeys[0].retired
 
   return {
     ...meta,
@@ -701,7 +737,8 @@ function keyset() {
         },
       },
       { ...positive('lost a device, done: retired kids dropped', dropped, NEW_PASSWORD, SK_NEW), drop_retired_from: 'lost a device: new secrets, kid 1 retired, kid 2 active' },
-      positive('progress at the same kid and state is accepted', rotated, PASSWORD, SK, { progress: { highest_active_kid: 2, saw_encrypted: true } }),
+      positive('progress at the same kid and state is accepted', rotated, PASSWORD, SK, { progress: { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] } }),
+      positive('a kid this device saw retired stays retired when the keyset drops the flag', rotated, PASSWORD, SK, { progress: { highest_active_kid: 2, saw_encrypted: true, retired_kids: [1] } }),
     ],
     negative: [
       neg('wrong password', base, 'unlock_failed', { pw: 'correct horse battery stapler' }),
@@ -733,9 +770,10 @@ function keyset() {
       neg('unknown state', patched((c) => (c.state = 'done')), 'bad_keyset'),
       neg('minClient 0', patched((c) => (c.minClient = 0)), 'bad_keyset'),
       neg('revision -1', patched((c) => (c.revision = -1)), 'bad_keyset'),
-      neg('rollback: activeKid lower than seen (rotation undone)', base, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: false } }),
-      neg('rollback: lost-device re-key undone', encryptedBase, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: true } }),
-      neg('rollback: state back to migrating after encrypted', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: true } }),
+      neg('rollback: activeKid lower than seen (rotation undone)', base, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: false, retired_kids: [] } }),
+      neg('rollback: lost-device re-key undone', encryptedBase, 'keyset_rollback', { progress: { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] } }),
+      neg('rollback: state back to migrating after encrypted', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] } }),
+      neg('rollback: activeKid is a kid this device saw retired', base, 'keyset_rollback', { progress: { highest_active_kid: 1, saw_encrypted: false, retired_kids: [1] } }),
     ],
     write_refusals: [
       refuse('rotate refuses an unknown unlock method', 'rotate', forward, 'unknown_unlock_method'),
@@ -746,10 +784,13 @@ function keyset() {
       refuse('lost-device re-key with kid 65535 present: no kid left', 'rekey', exhausted, 'kid_exhausted'),
     ],
     progress_advance: [
-      advance('verified keyset advances', { highest_active_kid: 1, saw_encrypted: false }, rotated, [1, 2]),
-      advance('forged activeKid 65535 with a junk wrap changes nothing', { highest_active_kid: 2, saw_encrypted: true }, forged, [1, 2]),
-      advance('a keyset for another account changes nothing', { highest_active_kid: 1, saw_encrypted: false }, rotated, [1, 2], ACCT2),
-      advance('after the forgery the genuine keyset is still accepted and advances nothing new', { highest_active_kid: 2, saw_encrypted: true }, rotated, [1, 2]),
+      advance('verified keyset advances', { highest_active_kid: 1, saw_encrypted: false, retired_kids: [] }, rotated, [1, 2]),
+      advance('forged activeKid 65535 with a junk wrap changes nothing', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] }, forged, [1, 2]),
+      advance('a keyset for another account changes nothing', { highest_active_kid: 1, saw_encrypted: false, retired_kids: [] }, rotated, [1, 2], ACCT2),
+      advance('after the forgery the genuine keyset is still accepted and advances nothing new', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] }, rotated, [1, 2]),
+      advance('a lost-device re-key records kid 1 as retired; its key must be forgotten', { highest_active_kid: 1, saw_encrypted: true, retired_kids: [] }, rekeyed, [1, 2]),
+      advance('after the drop kid 1 is no longer listed: still retired, still forgotten', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [] }, dropped, [1, 2]),
+      advance('a keyset that clears retired:true cannot un-retire kid 1 (sticky)', { highest_active_kid: 2, saw_encrypted: true, retired_kids: [1] }, unflagged, [1, 2]),
     ],
   }
 }
@@ -921,6 +962,23 @@ function envelopes() {
       output: rekeyOut,
     },
     rekey_replay: replay,
+    sticky_retired: (() => {
+      // §5.8: the keyset no longer flags kid 1, but this device saw it retired
+      const v = { keys: { 1: vk1, 3: vk3 }, retired: [1] }
+      const o = openEnv(v, 'note', NOTE, 'title', title.envelope)
+      return {
+        name: 'kid 1 is still retired for a device that saw it retired, whatever the keyset says',
+        keyset_retired_kids: [],
+        progress_retired_kids: [1],
+        vault_keys: { 1: hex(vk1), 3: hex(vk3) },
+        active_kid: 3,
+        type: 'note',
+        id: NOTE,
+        field: 'title',
+        envelope: title.envelope,
+        must_rekey: o.mustRekey,
+      }
+    })(),
     rekey_errors: [mismatch],
     rekey_conflict: conflict,
     seal_errors: [
@@ -967,6 +1025,16 @@ function blobs() {
     }
     return { name, ...spec, error: computeError(expected, () => unrvb1(ik, ref, data)) }
   }
+  const keyCheck = (name, base, key, expected, mutation) => {
+    const ct = mutation ? mutate(cts[base].ct, mutation) : cts[base].ct
+    const head = ct.subarray(0, Math.min(ct.length, 36 + SEG))
+    const v = { name, base, ref: cts[base].ref, ik_hex: hex(key), ...(mutation ? { mutation } : {}), head_length: head.length, length: ct.length }
+    if (expected === 'ok') {
+      checkKeyG(key, cts[base].ref, head, ct.length)
+      return { ...v, ok: true }
+    }
+    return { ...v, error: computeError(expected, () => checkKeyG(key, cts[base].ref, head, ct.length)) }
+  }
   const noLastFlag = rvb1(ik, fileRef, fixed('blob salt missing last flag', 32), Buffer.from('hello', 'utf8'), { forceLastFlag: false })
   const newIk = fixed('ik file after a lost device', 32)
   const rekeySalt = fixed('blob salt after a lost device', 32)
@@ -1006,6 +1074,22 @@ function blobs() {
       ciphertext_hex: hex(rekeyCt),
       old_key_error: computeError('decrypt_failed', () => unrvb1(ik, pageRef, rekeyCt)),
     },
+    key_check: [
+      keyCheck('5 MiB: header + first chunk open under the right key', '5 MiB', ik, 'ok'),
+      keyCheck('5 MiB under another item key', '5 MiB', newIk, 'decrypt_failed'),
+      keyCheck('exactly 1 MiB: the whole blob is the head', 'exactly 1 MiB', ik, 'ok'),
+      keyCheck('1 byte under another item key', '1 byte', newIk, 'decrypt_failed'),
+      keyCheck('5 MiB with a flipped first-chunk byte', '5 MiB', ik, 'decrypt_failed', { op: 'flip_byte', offset: 136, mask: 1 }),
+    ],
+    encrypt_errors: [
+      {
+        name: 'encrypting with an item key retired by a re-key',
+        ref: fileRef,
+        ik_hex: hex(ik),
+        retired_fingerprints: [fpIk(ik)],
+        error: computeError('retired_item_key', () => encryptRefusal(ik, [fpIk(ik)], fileRef)),
+      },
+    ],
   }
 }
 

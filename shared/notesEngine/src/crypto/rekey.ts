@@ -7,12 +7,12 @@
  * The client MUST persist the ledger durably after every call that changes it,
  * before doing the network step that follows.
  *
- * Per item:   pending ──prepareItem──▶ sealed ──(push ok)──▶ pushed ──blobs confirmed──▶ done
+ * Per item:   pending ──prepareItem──▶ sealed ──(push ok)──▶ pushed ──blobs confirmed──▶ done   (or gone: no row on the server)
  *                                        ▲  └──(conflict)──▶ onFieldsConflict ┘
  * Per blob:   pending ──blobStep (upload)──▶ uploaded ──confirmBlob──▶ confirmed (old ciphertext may now be deleted)
  */
 import { fail } from './errors'
-import { decryptBlob, encryptBlob, type BlobRef } from './blob'
+import { checkBlobKey, decryptBlob, encryptBlob, type BlobRef } from './blob'
 import { canonicalId, itemKeyFingerprint, openField, rekeyItem, sealField, type FieldName, type ItemRef } from './envelope'
 import { equalBytes } from './bytes'
 import type { Keyset, Vault } from './keyset'
@@ -22,7 +22,8 @@ export type BlobJob = { ref: BlobRef; state: 'pending' | 'uploaded' | 'confirmed
 export type ItemJob = {
   type: ItemRef['type']
   id: string
-  state: 'pending' | 'sealed' | 'pushed' | 'done' | 'deleted'
+  /** `gone`: the row no longer exists on the server at all. A trashed (soft-deleted) item is NOT gone: it is re-keyed like any other. */
+  state: 'pending' | 'sealed' | 'pushed' | 'done' | 'gone'
   /**
    * Every envelope set that ever carried a key this item's blobs may still be
    * under (the server's fields at each prepare, earlier new fields after a
@@ -67,7 +68,7 @@ export function restoreLedger(vault: Vault, ledger: RekeyLedger): void {
   for (const j of Object.values(ledger.items)) for (const fp of j.oldIkFps) vault.markRetiredItemKey(fp)
 }
 
-async function fpOf(vault: Vault, item: ItemRef, envelopes: Partial<Record<FieldName, string>>): Promise<{ fp: string; kids: number[] }> {
+async function fpOf(vault: Vault, item: ItemRef, envelopes: Partial<Record<FieldName, string>>): Promise<{ fp: string; ik: Uint8Array; kids: number[] }> {
   let first: Uint8Array | null = null
   const kids: number[] = []
   for (const [field, env] of Object.entries(envelopes) as [FieldName, string][]) {
@@ -77,7 +78,7 @@ async function fpOf(vault: Vault, item: ItemRef, envelopes: Partial<Record<Field
     kids.push(r.kid)
   }
   if (!first) fail('invalid_argument', 'no fields')
-  return { fp: await itemKeyFingerprint(first), kids }
+  return { fp: await itemKeyFingerprint(first), ik: first, kids }
 }
 
 async function jobNewIk(vault: Vault, item: ItemRef, j: ItemJob): Promise<Uint8Array> {
@@ -212,7 +213,7 @@ export async function blobStep(vault: Vault, ledger: RekeyLedger, item: ItemRef,
       continue
     }
     b.state = 'uploaded'
-    return encryptBlob(newIk, ref, plain, opts)
+    return encryptBlob(vault, newIk, ref, plain, opts)
   }
   return fail('decrypt_failed', `${key(item)}: the blob opens under none of the item's known keys`)
 }
@@ -227,6 +228,19 @@ export async function confirmBlob(vault: Vault, ledger: RekeyLedger, item: ItemR
   return j
 }
 
+/**
+ * A blob the snapshot didn't list (found by `verifyRekeyComplete`, e.g. a page
+ * added meanwhile): track it, and send a finished item back to `pushed` so the
+ * blob goes through `blobStep` and `confirmBlob` like the others.
+ */
+export function trackBlob(ledger: RekeyLedger, item: ItemRef, ref: BlobRef): ItemJob {
+  const j = job(ledger, item)
+  if (!j.blobs.some((x) => x.ref.kind === ref.kind && canonicalId(x.ref.blobId) === canonicalId(ref.blobId))) j.blobs.push({ ref, state: 'pending' })
+  else blobJob(j, ref).state = 'pending'
+  if (j.state === 'done') j.state = 'pushed'
+  return j
+}
+
 export const oldBlobDeletable = (ledger: RekeyLedger, item: ItemRef, ref: BlobRef): boolean => blobJob(job(ledger, item), ref).state === 'confirmed'
 
 /** An item with no blobs is done as soon as its fields are pushed. */
@@ -236,46 +250,61 @@ export function finishItem(ledger: RekeyLedger, item: ItemRef): ItemJob {
   return j
 }
 
-/** The item was deleted on the server meanwhile: nothing left to protect. */
-export function markDeleted(ledger: RekeyLedger, item: ItemRef): ItemJob {
+/**
+ * The row no longer exists on the server at all (hard-deleted / purged). A
+ * trashed item still exists, with its content, and can be restored: it is
+ * re-keyed like any other and must never be marked gone.
+ */
+export function markGone(ledger: RekeyLedger, item: ItemRef): ItemJob {
   const j = job(ledger, item)
-  j.state = 'deleted'
+  j.state = 'gone'
   return j
 }
 
+/** One blob as the server lists it: its first `blobKeyCheckLength(length)` bytes and its total length. */
+export type ServerBlob = { ref: BlobRef; head: Uint8Array; length: number }
+
 /**
- * Step 5's check (§5.7): runs over a FULL fresh pull. It is about item keys,
- * not kids. Every ledger item must be done (or deleted) and its fields must
- * open, under a non-retired kid, to exactly the item key the ledger recorded
- * as new. Items the snapshot didn't have must not use a retired kid or any
- * old item key. The result feeds `dropRetiredKeys`.
+ * Step 5's check (SPEC.md §5.7.4) over a FULL fresh pull, trash included. It is
+ * about item keys, not kids. Every ledger item must be done (or gone) and its
+ * fields must open, under a non-retired kid, to exactly the item key the
+ * ledger recorded as new; every blob the server lists for it, including ones
+ * the snapshot never saw, must open under that key. Items the snapshot didn't
+ * have must not use a retired kid or an old item key, and their blobs must
+ * open under their own key. The result feeds `dropRetiredKeys` on this device.
  */
 export async function verifyRekeyComplete(
   vault: Vault,
   ledger: RekeyLedger,
-  serverItems: { item: ItemRef; envelopes: Partial<Record<FieldName, string>>; deleted?: boolean }[],
+  serverItems: { item: ItemRef; envelopes: Partial<Record<FieldName, string>>; blobs?: ServerBlob[] }[],
 ): Promise<{ rekeyKid: number; complete: boolean; problems: string[] }> {
   const problems: string[] = []
   const oldFps = new Set(Object.values(ledger.items).flatMap((j) => j.oldIkFps))
   const seen = new Set<string>()
-  for (const { item, envelopes, deleted } of serverItems) {
+  for (const { item, envelopes, blobs = [] } of serverItems) {
     const k = key(item)
     seen.add(k)
     const j = ledger.items[k]
-    if (deleted) continue // a deleted item has no content left to protect
-    let info: { fp: string; kids: number[] }
+    let info: { fp: string; ik: Uint8Array; kids: number[] }
     try {
       info = await fpOf(vault, item, envelopes)
     } catch (e) {
       problems.push(`${k}: ${(e as Error).message}`)
       continue
     }
-    if (info.kids.some((kid) => ledger.retiredKids.includes(kid))) problems.push(`${k}: still under a retired kid`)
+    if (info.kids.some((kid) => ledger.retiredKids.includes(kid) || vault.isRetired(kid))) problems.push(`${k}: still under a retired kid`)
     if (j) {
       if (j.state !== 'done') problems.push(`${k}: ${j.state}`)
       else if (info.fp !== j.newIkFp) problems.push(`${k}: item key is not the one the re-key wrote`)
     } else if (oldFps.has(info.fp)) problems.push(`${k}: uses an old item key`)
+    for (const b of blobs) {
+      try {
+        await checkBlobKey(info.ik, b.ref, b.head, b.length)
+      } catch (e) {
+        problems.push(`${k}: blob ${b.ref.kind}/${canonicalId(b.ref.blobId)} does not open under the item's key (${(e as Error).message})`)
+      }
+    }
   }
-  for (const [k, j] of Object.entries(ledger.items)) if (!seen.has(k) && j.state !== 'deleted') problems.push(`${k}: missing from the pull`)
+  for (const [k, j] of Object.entries(ledger.items)) if (!seen.has(k) && j.state !== 'gone') problems.push(`${k}: missing from the pull`)
   return { rekeyKid: ledger.rekeyKid, complete: problems.length === 0, problems }
 }

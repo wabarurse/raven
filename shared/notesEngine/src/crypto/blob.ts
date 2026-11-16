@@ -16,7 +16,8 @@ import { fail } from './errors'
 import { concat, utf8 } from './bytes'
 import { aesKey, gcmDecrypt, gcmEncrypt, hkdf, KEY_LEN, NONCE_LEN, TAG_LEN } from './primitives'
 import { randomBytes } from './provider'
-import { canonicalId, type ItemType } from './envelope'
+import { canonicalId, itemKeyFingerprint, type ItemType } from './envelope'
+import type { Vault } from './keyset'
 
 export const RVB1_MAGIC = utf8('RVB1')
 export const BLOB_SALT_LEN = 32
@@ -55,7 +56,14 @@ async function blobKey(ik: Uint8Array, salt: Uint8Array, ref: BlobRef): Promise<
   return aesKey(await hkdf(ik, salt, blobInfo(ref), KEY_LEN))
 }
 
-export async function encryptBlob(ik: Uint8Array, ref: BlobRef, plain: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
+/**
+ * Encrypt a blob under its item's key. Goes through the vault like `sealField`
+ * so a retired item key (SPEC.md §5.7.1) is refused with `retired_item_key`.
+ */
+export async function encryptBlob(vault: Vault, ik: Uint8Array, ref: BlobRef, plain: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
+  blobInfo(ref)
+  if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
+  if (vault.isRetiredItemKey(await itemKeyFingerprint(ik))) fail('retired_item_key', 'this item key predates a lost-device re-key')
   const salt = opts.salt ?? randomBytes(BLOB_SALT_LEN)
   if (salt.length !== BLOB_SALT_LEN) fail('invalid_argument', 'blob salt must be 32 bytes')
   const key = await blobKey(ik, salt, ref)
@@ -97,6 +105,32 @@ export async function decryptBlob(ik: Uint8Array, ref: BlobRef, data: Uint8Array
  * encrypt under the new one with a fresh salt. Whole-buffer here; the apps
  * stream it natively.
  */
-export async function rekeyBlob(oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
-  return encryptBlob(newIk, ref, await decryptBlob(oldIk, ref, data), opts)
+export async function rekeyBlob(vault: Vault, oldIk: Uint8Array, newIk: Uint8Array, ref: BlobRef, data: Uint8Array, opts: { salt?: Uint8Array } = {}): Promise<Uint8Array> {
+  return encryptBlob(vault, newIk, ref, await decryptBlob(oldIk, ref, data), opts)
+}
+
+/** How many leading bytes `checkBlobKey` needs: the header plus the first chunk (or the whole blob if shorter). */
+export const blobKeyCheckLength = (totalLength: number): number => Math.min(totalLength, RVB1_HEADER_LEN + SEGMENT)
+
+/**
+ * SPEC.md §7.4: does this blob open under `ik`? Authenticates only the first
+ * chunk, from the blob's first `blobKeyCheckLength(totalLength)` bytes, so a
+ * step-5 check over many large blobs stays cheap. Structural errors are
+ * `malformed`, a wrong key (or a tampered first chunk) `decrypt_failed`.
+ */
+export async function checkBlobKey(ik: Uint8Array, ref: BlobRef, head: Uint8Array, totalLength: number): Promise<void> {
+  blobInfo(ref)
+  if (ik.length !== KEY_LEN) fail('invalid_argument', 'item key must be 32 bytes')
+  if (!Number.isInteger(totalLength) || head.length !== blobKeyCheckLength(totalLength)) fail('invalid_argument', 'head must be blobKeyCheckLength(totalLength) bytes')
+  if (totalLength <= RVB1_HEADER_LEN + SEGMENT) {
+    await decryptBlob(ik, ref, head)
+    return
+  }
+  if (!isRvb1(head)) fail('malformed', 'not an RVB1 blob')
+  const body = totalLength - RVB1_HEADER_LEN
+  const n = Math.ceil(body / SEGMENT)
+  const lastLen = body - (n - 1) * SEGMENT
+  if (lastLen < TAG_LEN || lastLen === TAG_LEN) fail('malformed', 'bad final chunk length')
+  const key = await blobKey(ik, head.subarray(4, RVB1_HEADER_LEN), ref)
+  await gcmDecrypt(key, chunkNonce(0, false), head.subarray(RVB1_HEADER_LEN), new Uint8Array(0))
 }

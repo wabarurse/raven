@@ -24,6 +24,8 @@ export {
   checkKeysetProgress,
   advanceProgress,
   retiredKids,
+  effectiveRetiredKids,
+  kidsToForget,
 } from './keyset'
 export type { ItemType, FieldName, ItemRef, FileMeta } from './envelope'
 export {
@@ -41,10 +43,10 @@ export {
   decodeFileMeta,
 } from './envelope'
 export type { BlobKind, BlobRef } from './blob'
-export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob, rekeyBlob } from './blob'
+export { RVB1_MAGIC, CHUNK_SIZE, isRvb1, encryptBlob, decryptBlob, rekeyBlob, checkBlobKey, blobKeyCheckLength } from './blob'
 export type { SetupPayload } from './setupQr'
 export { formatSetupQr, parseSetupQr } from './setupQr'
-export type { RekeyLedger, ItemJob, BlobJob } from './rekey'
+export type { RekeyLedger, ItemJob, BlobJob, ServerBlob } from './rekey'
 export {
   beginRekey,
   restoreLedger,
@@ -56,6 +58,7 @@ export {
   confirmBlob,
   oldBlobDeletable,
   finishItem,
-  markDeleted,
+  markGone,
+  trackBlob,
   verifyRekeyComplete,
 } from './rekey'
