@@ -26,6 +26,7 @@ mod signals;
 mod start_quit;
 mod sync;
 mod undo_redo;
+mod wheel_pictures;
 
 use raven_testkit::TempData;
 use raven_testkit::pty::Session;

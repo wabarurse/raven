@@ -2645,6 +2645,7 @@ dependencies = [
  "raven-store",
  "serde_json",
  "tempfile",
+ "unicode-width",
  "vt100",
 ]
 

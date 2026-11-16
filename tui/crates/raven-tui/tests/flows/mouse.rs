@@ -94,15 +94,53 @@ fn the_wheel_scrolls_a_long_note() {
         harness.mouse(MouseEventKind::ScrollUp, x + 2, y + 2);
     }
     assert!(harness.screen().contains("line 1\n"));
-    // The cursor stays on screen, three lines from the edge (vim's `scrolloff`).
+    // The cursor stays on screen, as `Ctrl-Y` leaves it: on the last line in view.
     harness.vim("G");
     for _ in 0..3 {
         harness.mouse(MouseEventKind::ScrollUp, x + 2, y + 2);
     }
     let (top, bottom) = harness.app.note.as_mut().expect("open").editor.visible_lines();
     let line = harness.cursor_line();
-    assert!(line >= top && line + 3 <= bottom, "line {line} in {top}..={bottom}");
+    assert!(line >= top && line <= bottom, "line {line} in {top}..={bottom}");
+    assert_eq!(line, bottom, "Ctrl-Y leaves the cursor on the last line in view");
     // Scrolling changes no text.
     harness.advance(5000);
     assert_eq!(harness.saves(), [] as [&str; 0]);
+}
+
+/// Owner 2026-11-16: the wheel broke on notes with pictures. A notch is `3 Ctrl-E` / `3 Ctrl-Y`:
+/// the same view, cursor and screen after every notch down past a picture and back up, and each
+/// notch moves the view (it used to go nowhere inside a picture, or jump all of it).
+#[test]
+fn the_wheel_past_a_picture_is_three_ctrl_e() {
+    use std::io::Cursor;
+
+    use base64::Engine as _;
+    let picture = image::RgbaImage::from_pixel(160, 80, image::Rgba([250, 120, 20, 255]));
+    let mut png = Vec::new();
+    picture.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).expect("a png is written");
+    let src = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+    let mut body: String = (1..=12).map(|n| format!("above {n}\n")).collect();
+    body.push_str(&format!("![photo]({src})\n"));
+    body.extend((1..=60).map(|n| format!("below {n}\n")));
+    let mut by_wheel = Harness::with_notes(80, 24, &[("pics", &body)]);
+    let mut by_keys = Harness::with_notes(80, 24, &[("pics", &body)]);
+    by_wheel.open("pics");
+    by_keys.open("pics");
+    let (x, y) = text_origin(&by_wheel);
+    let top = |harness: &mut Harness| harness.app.note.as_mut().expect("open").editor.visible_lines();
+    let mut seen_picture = false;
+    for step in 0..24 {
+        let down = step < 12;
+        let before = top(&mut by_wheel);
+        by_wheel.mouse(if down { MouseEventKind::ScrollDown } else { MouseEventKind::ScrollUp }, x + 2, y + 2);
+        by_keys.vim(if down { "3<C-e>" } else { "3<C-y>" });
+        assert_eq!(top(&mut by_wheel), top(&mut by_keys), "step {step}: the view");
+        assert_eq!(by_wheel.cursor_line(), by_keys.cursor_line(), "step {step}: the cursor");
+        assert_eq!(by_wheel.screen(), by_keys.screen(), "step {step}: the screen");
+        assert_ne!(top(&mut by_wheel), before, "step {step}: a notch moves the view");
+        seen_picture |= !by_wheel.coloured((250, 120, 20)).is_empty();
+    }
+    assert!(seen_picture, "the picture came by");
+    assert!(by_wheel.screen().contains("above 1\n"), "back at the top");
 }

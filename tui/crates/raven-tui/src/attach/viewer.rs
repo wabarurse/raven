@@ -29,7 +29,6 @@ use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Widget};
-use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use raven_core::attachments::{
     Kind, Position, UNAVAILABLE, attachment_link, quote_with_link, stable_file_url,
 };
@@ -727,9 +726,8 @@ fn strip(app: &mut App, frame: &mut Frame, body: Rect) {
             // A strip shorter than the page sits in its middle.
             let y = body.y + body.height.saturating_sub(height) / 2;
             let area = Rect { x, y, width, height: body.bottom() - y };
-            let offset = i32::from(picture.first_row) - i32::from(scroll);
-            let position = SignedPosition { x: 0, y: offset.clamp(i32::from(i16::MIN), 0) as i16 };
-            SlicedImage::new(&picture.rows, position).render(area, frame.buffer_mut());
+            let skip = i32::from(scroll) - i32::from(picture.first_row);
+            picture.rows.render(area, skip.clamp(0, i32::from(u16::MAX)) as u16, frame.buffer_mut());
         }
         Some(Err(why)) => centred(frame, body, &[&why], quiet),
         None => centred(frame, body, &[LOADING], quiet),
