@@ -36,9 +36,43 @@ func FromContext(ctx context.Context) Info {
 	return info
 }
 
-// IsReencrypt reports whether a request carries X-Raven-Reencrypt: 1.
-func IsReencrypt(r *http.Request) bool {
-	return strings.TrimSpace(r.Header.Get(ReencryptHeader)) == "1"
+// RollbackHeader must accompany the keyset PUT that moves an encrypted
+// account back to "migrating" to start a rollback (plan §9, rollback state
+// machine). Without it that transition is refused.
+const RollbackHeader = "X-Raven-Rollback"
+
+// ReencryptMode is how a push replaces encrypted fields.
+type ReencryptMode int
+
+const (
+	// ReencryptNone is an ordinary push.
+	ReencryptNone ReencryptMode = iota
+	// ReencryptForward is X-Raven-Reencrypt: 1 (migration, re-key): envelopes
+	// replace plaintext or envelopes under an older kid.
+	ReencryptForward
+	// ReencryptRollback is X-Raven-Reencrypt: rollback ("decrypt my notes",
+	// plan §5.3): plaintext replaces envelopes. Only while state = migrating.
+	ReencryptRollback
+)
+
+// ParseReencrypt reads X-Raven-Reencrypt. Any value other than "", "1" and
+// "rollback" is refused, so a typo can never fall back to an ordinary push.
+func ParseReencrypt(r *http.Request) (ReencryptMode, error) {
+	switch strings.TrimSpace(r.Header.Get(ReencryptHeader)) {
+	case "":
+		return ReencryptNone, nil
+	case "1":
+		return ReencryptForward, nil
+	case "rollback":
+		return ReencryptRollback, nil
+	}
+	return ReencryptNone, shared.Validation(ReencryptHeader + ` must be "1" or "rollback"`)
+}
+
+// RollbackNotAllowed is the 409 for a rollback push outside state migrating:
+// in the encrypted state no request may put plaintext back.
+func RollbackNotAllowed() *shared.AppError {
+	return &shared.AppError{Code: "ROLLBACK_NOT_ALLOWED", Message: "plaintext can be restored only while the keyset state is migrating (start the rollback with a keyset PUT carrying " + RollbackHeader + ": 1)", Status: http.StatusConflict}
 }
 
 // cryptoVersion parses X-Raven-Crypto; 0 means absent or unusable.
@@ -155,4 +189,25 @@ func Gate(load InfoLoader) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(WithInfo(r.Context(), info)))
 		})
 	}
+}
+
+// PlaintextRequired is the 422 for a rollback push carrying an envelope.
+func PlaintextRequired(msg string) *shared.AppError {
+	return &shared.AppError{Code: "PLAINTEXT_REQUIRED", Message: msg, Status: http.StatusUnprocessableEntity}
+}
+
+// ReplaceRule decides, for a re-encrypt or rollback push whose updated_at
+// matches, whether the pushed fields replace the stored ones.
+type ReplaceRule func(stored, incoming []string) bool
+
+// ForwardRule: envelopes under a newer kid replace plaintext (kid 0) or an
+// older kid (plan §3.2).
+func ForwardRule(stored, incoming []string) bool {
+	return RowKid(incoming...) > RowKid(stored...)
+}
+
+// RollbackRule: an all-plaintext row replaces a row that still carries any
+// envelope (plan §5.3, "decrypt my notes").
+func RollbackRule(stored, incoming []string) bool {
+	return AnyEnvelope(stored...) && !AnyEnvelope(incoming...)
 }

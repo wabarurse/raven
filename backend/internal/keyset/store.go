@@ -48,12 +48,89 @@ func KeysetConflict(current int64) *shared.AppError {
 	}
 }
 
+// transitions is the keyset state machine (plan §9). "" is "no keyset".
+// A new account can't start in "encrypted": migration goes through
+// "migrating", and so does every way back to plaintext.
+var transitions = map[string]map[string]bool{
+	"":             {StatePlaintext: true, StateMigrating: true},
+	StatePlaintext: {StatePlaintext: true, StateMigrating: true},
+	StateMigrating: {StateMigrating: true, StateEncrypted: true, StatePlaintext: true},
+	StateEncrypted: {StateEncrypted: true, StateMigrating: true},
+}
+
+func transitionError(code, msg string) *shared.AppError {
+	return &shared.AppError{Code: code, Message: msg, Status: http.StatusConflict}
+}
+
+// checkTransition refuses keyset writes outside the state machine:
+//   - encrypted → plaintext directly: never (the rollback runs in migrating);
+//   - encrypted → migrating: only with X-Raven-Rollback: 1, the explicit start
+//     of a rollback ("decrypt my notes", plan §5.3), so no ordinary keyset write
+//     can switch strict mode off by accident;
+//   - migrating → plaintext: only once no valid envelope is left in any
+//     encrypted column (notes title/content, files name, hnotes title, trash
+//     included), so the account never claims "plaintext" over ciphertext.
+func checkTransition(ctx context.Context, tx pgx.Tx, from, to string, confirmRollback bool) error {
+	if !transitions[from][to] {
+		label := from
+		if label == "" {
+			label = "no keyset"
+		}
+		return transitionError("KEYSET_TRANSITION", fmt.Sprintf("the keyset can't go from %s to %s", label, to))
+	}
+	if from == StateEncrypted && to == StateMigrating && !confirmRollback {
+		return transitionError("ROLLBACK_NOT_CONFIRMED", "leaving the encrypted state starts a rollback: send "+RollbackHeader+": 1 to confirm it")
+	}
+	if from == StateMigrating && to == StatePlaintext {
+		left, err := envelopesLeft(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if left > 0 {
+			return transitionError("ROLLBACK_INCOMPLETE", fmt.Sprintf("%d encrypted field(s) are still on the server: finish the rollback first", left))
+		}
+	}
+	return nil
+}
+
+// envelopesLeft counts the valid envelopes still stored. Text that merely
+// starts with "rv1:" (legacy plaintext, SPEC §6.4) doesn't count.
+func envelopesLeft(ctx context.Context, tx pgx.Tx) (int, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT title FROM notes WHERE title LIKE 'rv1:%'
+		UNION ALL SELECT content FROM notes WHERE content LIKE 'rv1:%'
+		UNION ALL SELECT name FROM files WHERE name LIKE 'rv1:%'
+		UNION ALL SELECT title FROM hnotes WHERE title LIKE 'rv1:%'`)
+	if err != nil {
+		return 0, shared.DBError(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return 0, shared.DBError(err)
+		}
+		if _, err := EnvelopeKid(v); err == nil {
+			n++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, shared.DBError(err)
+	}
+	return n, nil
+}
+
 // Put replaces the keyset when the stored revision equals ifMatch (0 = there is
 // no keyset yet) and stores it with revision ifMatch+1. The server owns the
 // counter: whatever `revision` the body carries is overwritten. Every other
 // field, known or not, is kept as sent.
-func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte) (json.RawMessage, int64, error) {
-	if _, err := parse(body); err != nil {
+//
+// The state machine (plan §9) is enforced here too; confirmRollback is the
+// X-Raven-Rollback: 1 header, required to leave "encrypted".
+func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRollback bool) (json.RawMessage, int64, error) {
+	incoming, err := parse(body)
+	if err != nil {
 		return nil, 0, shared.Validation("invalid keyset: " + err.Error())
 	}
 	var fields map[string]json.RawMessage
@@ -73,11 +150,15 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte) (json.RawMe
 	}
 	defer tx.Rollback(ctx)
 	var current int64
-	err = tx.QueryRow(ctx, `SELECT revision FROM keyset WHERE id = 1 FOR UPDATE`).Scan(&current)
+	var currentBody string
+	err = tx.QueryRow(ctx, `SELECT revision, body FROM keyset WHERE id = 1 FOR UPDATE`).Scan(&current, &currentBody)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if ifMatch != 0 {
 			return nil, 0, KeysetConflict(0)
+		}
+		if err := checkTransition(ctx, tx, "", incoming.State, confirmRollback); err != nil {
+			return nil, 0, err
 		}
 		// A concurrent first PUT may insert between our read and this write;
 		// DO NOTHING turns that race into the same 409 as any lost swap.
@@ -93,6 +174,13 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte) (json.RawMe
 	default:
 		if current != ifMatch {
 			return nil, 0, KeysetConflict(current)
+		}
+		from, err := parse([]byte(currentBody))
+		if err != nil {
+			return nil, 0, fmt.Errorf("stored keyset is unreadable: %w", err)
+		}
+		if err := checkTransition(ctx, tx, from.State, incoming.State, confirmRollback); err != nil {
+			return nil, 0, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE keyset SET body = $1, revision = $2 WHERE id = 1`, string(stored), next); err != nil {
 			return nil, 0, shared.DBError(err)

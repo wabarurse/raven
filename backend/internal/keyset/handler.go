@@ -63,7 +63,9 @@ func parseIfMatch(raw string) (int64, bool) {
 }
 
 // put compare-and-swaps the keyset: 200 {"data": <stored keyset>} with the new
-// ETag, 409 KEYSET_CONFLICT when If-Match isn't the stored revision.
+// ETag, 409 KEYSET_CONFLICT when If-Match isn't the stored revision, 409
+// KEYSET_TRANSITION / ROLLBACK_NOT_CONFIRMED / ROLLBACK_INCOMPLETE outside the
+// state machine (Store.Put).
 func (h *Handler) put(w http.ResponseWriter, r *http.Request) error {
 	raw := r.Header.Get("If-Match")
 	if raw == "" {
@@ -77,7 +79,8 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return shared.Validation("could not read keyset body (64 KiB max)")
 	}
-	stored, revision, err := h.store.Put(r.Context(), ifMatch, body)
+	confirm := strings.TrimSpace(r.Header.Get(RollbackHeader)) == "1"
+	stored, revision, err := h.store.Put(r.Context(), ifMatch, body, confirm)
 	if err != nil {
 		return err
 	}

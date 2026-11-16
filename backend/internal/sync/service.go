@@ -142,6 +142,10 @@ type PushOptions struct {
 	// Reencrypt is X-Raven-Reencrypt: 1 — replace encrypted fields in place
 	// (compare-and-swap on updated_at) instead of a normal LWW upsert.
 	Reencrypt bool
+	// Rollback is X-Raven-Reencrypt: rollback — the same compare-and-swap in
+	// the other direction (plaintext replaces envelopes). Only while the
+	// keyset state is "migrating" (plan §9 rollback state machine).
+	Rollback bool
 }
 
 // Push upserts client rows with Last-Write-Wins. The whole batch runs in one
@@ -177,11 +181,22 @@ func (s *service) Push(ctx context.Context, req PushRequest, opts ...PushOptions
 	if err != nil {
 		return PushResponse{}, err
 	}
+	if opt.Rollback {
+		// Never a downgrade in the encrypted state: the account must first be
+		// moved back to "migrating" by an explicit keyset compare-and-swap.
+		if !ks.Exists || ks.State != keyset.StateMigrating {
+			return PushResponse{}, keyset.RollbackNotAllowed()
+		}
+		if err := checkRollback(req); err != nil {
+			return PushResponse{}, err
+		}
+		return s.pushReplace(ctx, tx, req, keyset.RollbackRule)
+	}
 	if err := checkStrict(ks, req, opt.Reencrypt); err != nil {
 		return PushResponse{}, err
 	}
 	if opt.Reencrypt {
-		return s.pushReencrypt(ctx, tx, req)
+		return s.pushReplace(ctx, tx, req, keyset.ForwardRule)
 	}
 
 	applied := Applied{}
@@ -318,6 +333,25 @@ func checkStrict(ks keyset.Info, req PushRequest, reencrypt bool) error {
 	return nil
 }
 
+// checkRollback: a rollback push carries plaintext only, and a note needs its
+// title (both fields are replaced together).
+func checkRollback(req PushRequest) error {
+	for _, n := range req.Notes {
+		if n.Title == nil {
+			return shared.Validation("rollback: note " + n.ID + " needs a title")
+		}
+		if keyset.AnyEnvelope(*n.Title, n.Content) {
+			return keyset.PlaintextRequired("rollback: note " + n.ID + " still carries an envelope")
+		}
+	}
+	for _, f := range req.Files {
+		if keyset.IsEnvelope(f.Name) {
+			return keyset.PlaintextRequired("rollback: file " + f.ID + " still carries an envelope")
+		}
+	}
+	return nil
+}
+
 // sameInstant compares edit clocks at millisecond precision: Postgres keeps
 // microseconds, JavaScript clients only milliseconds (plan §2.4), so a client
 // echoing a server timestamp may have dropped the last three digits.
@@ -325,7 +359,7 @@ func sameInstant(a, b time.Time) bool {
 	return a.Truncate(time.Millisecond).Equal(b.Truncate(time.Millisecond))
 }
 
-// pushReencrypt applies X-Raven-Reencrypt (plan §3.2): the migration and the
+// pushReplace applies X-Raven-Reencrypt (plan §3.2): the migration and the
 // lost-device re-key replace a row's encrypted fields WITHOUT changing
 // updated_at, so offline devices keep a matching base and make no spurious
 // conflict copies (§5.4). A row is replaced only when its updated_at equals
@@ -335,7 +369,10 @@ func sameInstant(a, b time.Time) bool {
 // fields change: flags, trash state and timestamps stay. sync_revision is
 // bumped by its trigger so other devices pull the new ciphertext. Rows the
 // server doesn't have are skipped (re-encryption never creates rows).
-func (s *service) pushReencrypt(ctx context.Context, tx pgx.Tx, req PushRequest) (PushResponse, error) {
+// `replace` is keyset.ForwardRule for X-Raven-Reencrypt: 1 and
+// keyset.RollbackRule for X-Raven-Reencrypt: rollback (plaintext replaces
+// envelopes, and a file's storage_key moves back to original.{ext}).
+func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, replace keyset.ReplaceRule) (PushResponse, error) {
 	applied := Applied{}
 	canonical := []SyncNote{}
 	for _, n := range req.Notes {
@@ -348,7 +385,7 @@ func (s *service) pushReencrypt(ctx context.Context, tx pgx.Tx, req PushRequest)
 		if err != nil {
 			return PushResponse{}, shared.DBError(err)
 		}
-		if sameInstant(n.UpdatedAt, oldUpdated) && keyset.RowKid(*n.Title, n.Content) > keyset.RowKid(oldTitle, oldContent) {
+		if sameInstant(n.UpdatedAt, oldUpdated) && replace([]string{oldTitle, oldContent}, []string{*n.Title, n.Content}) {
 			tag, err := tx.Exec(ctx, `UPDATE notes SET title = $2, content = $3 WHERE id = $1`, n.ID, *n.Title, n.Content)
 			if err != nil {
 				return PushResponse{}, shared.DBError(err)
@@ -371,7 +408,7 @@ func (s *service) pushReencrypt(ctx context.Context, tx pgx.Tx, req PushRequest)
 		if err != nil {
 			return PushResponse{}, shared.DBError(err)
 		}
-		if !sameInstant(f.UpdatedAt, oldUpdated) || keyset.RowKid(f.Name) <= keyset.RowKid(oldName) {
+		if !sameInstant(f.UpdatedAt, oldUpdated) || !replace([]string{oldName}, []string{f.Name}) {
 			continue
 		}
 		// The encrypted blob was uploaded to the key its new ext names

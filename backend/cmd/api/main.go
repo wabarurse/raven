@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"github.com/wabarurse/raven/internal/blobstage"
 	"github.com/wabarurse/raven/internal/connections"
 	"github.com/wabarurse/raven/internal/files"
 	"github.com/wabarurse/raven/internal/hnotes"
@@ -75,7 +76,7 @@ func main() {
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
 		// If-Match + the two E2E headers (plan 2026-11-15-e2e-encryption §3.2);
 		// ETag is exposed so a browser client can read the keyset revision.
-		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization", "If-Match", keyset.CryptoHeader, keyset.ReencryptHeader},
+		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization", "If-Match", keyset.CryptoHeader, keyset.ReencryptHeader, keyset.RollbackHeader},
 		ExposedHeaders: []string{"ETag"},
 		MaxAge:         300,
 	}))
@@ -111,6 +112,8 @@ func main() {
 		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
 		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
+		// E2E lost-device re-key: staged blob upload + commit (SPEC §5.7.3).
+		blobstage.NewHandler(blobstage.NewService(pool, store)).RegisterRoutes(api)
 	})
 
 	srv := &http.Server{

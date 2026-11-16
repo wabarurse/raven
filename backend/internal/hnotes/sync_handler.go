@@ -96,7 +96,11 @@ func (h *SyncHandler) push(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return shared.Validation("invalid JSON body")
 	}
-	resp, err := h.sync.Push(r.Context(), req, SyncPushOptions{Reencrypt: keyset.IsReencrypt(r)})
+	mode, err := keyset.ParseReencrypt(r)
+	if err != nil {
+		return err
+	}
+	resp, err := h.sync.Push(r.Context(), req, SyncPushOptions{Reencrypt: mode == keyset.ReencryptForward, Rollback: mode == keyset.ReencryptRollback})
 	if err != nil {
 		return err
 	}

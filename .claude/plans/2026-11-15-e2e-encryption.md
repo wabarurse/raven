@@ -502,9 +502,59 @@ E4–E8 to code against:
   notes out of the share index (links, aliases, headings, embeds) and both graphs, and a public envelope
   note shows a plain "encrypted note, open it in raven" page. Plaintext notes render exactly as before.
 
-Open for later phases:
-1. **Rollback (§5.3, E8)**: the plan's re-encrypt rule only moves to a *newer* kid, so "decrypt my notes"
-   (kid 0) can't use it as written. E8 needs a rule, e.g. allow kid-0 replacement only while `state` is
-   `plaintext`/`migrating` with an explicit header value. Not built.
-2. **Staged blob upload + commit** (SPEC §5.7.3 step 4 says "E3 provides" it for the lost-device re-key)
-   isn't in the plan's E3 list and wasn't built. Needed before E8's re-key; today a blob PUT overwrites.
+- **Keyset state machine and rollback** (closes the gap the first E3 pass left for E8). `PUT /api/keyset`
+  enforces these transitions (409 `KEYSET_TRANSITION` otherwise):
+
+  | from \ to | plaintext | migrating | encrypted |
+  |---|---|---|---|
+  | no keyset | ✓ | ✓ | ✗ |
+  | plaintext | ✓ | ✓ | ✗ |
+  | migrating | ✓ only when no valid envelope is left (409 `ROLLBACK_INCOMPLETE`) | ✓ | ✓ |
+  | encrypted | ✗ | ✓ only with `X-Raven-Rollback: 1` (409 `ROLLBACK_NOT_CONFIRMED`) | ✓ |
+
+  "Valid envelope left" counts every note title/content, file name and hnote title, trash included, that
+  passes the key-free envelope check (text that merely starts with `rv1:` doesn't count). No new state
+  value was added: a fourth state would make every E1 client reject the keyset (`bad_keyset`, SPEC
+  §5.3 step 8), so "rolling back" is `migrating` entered from `encrypted` with the confirmation header.
+  The rollback itself is **`X-Raven-Reencrypt: rollback`** on `/api/sync/push` and `/api/hnotes/sync/push`.
+  It is the same compare-and-swap as the forward re-encrypt with the direction reversed. A row is
+  replaced when `updated_at` is equal (at ms precision) and the stored row still carries an envelope
+  while every pushed field is plaintext. A file's `storage_key` moves back to `original.{ext}`, whose
+  plaintext object is still there before S3 (§5.3). It is allowed **only while the state is `migrating`**:
+  with no keyset, `plaintext` or `encrypted` it answers 409 `ROLLBACK_NOT_ALLOWED`, and a pushed envelope
+  gets 422 `PLAINTEXT_REQUIRED`. Any other `X-Raven-Reencrypt` value is a 400, so a typo never falls back
+  to an ordinary push. The forward mode (`1`) keeps requiring envelopes, and strict mode still refuses
+  plaintext on every path. So **in the encrypted state no request can put plaintext on the server**.
+  Leaving it takes the token, the current keyset revision (compare-and-swap) and the explicit header.
+  The server can't authenticate the owner beyond the token. The real guard against a token holder
+  downgrading is still each client's §5.8 rule: a device with `sawEncrypted` refuses a non-`encrypted`
+  keyset until the owner confirms "decrypt my notes" on it. These server rules are defence in depth.
+  Order for E8: `PUT keyset state=migrating` + `X-Raven-Rollback: 1` → rollback pushes (and plaintext blob
+  PUTs, allowed outside strict mode) until zero envelopes remain → `PUT keyset state=plaintext`.
+- **Staged blob upload + commit** (SPEC §5.7.3 steps 4–5, `internal/blobstage`, migration
+  `0021_blob_stages` (+down)). All routes are under `/api/sync`, so they need the token and
+  `X-Raven-Crypto`. They are allowed **only in state `encrypted`** (409 `STAGING_NOT_ALLOWED` otherwise):
+  the re-key runs on an encrypted account, and migration (§5.2 step 5) writes files to a new key and
+  overwrites hnote blobs in place, so it never stages.
+  - `PUT /api/sync/staged-blobs/{stageId}?key=<live key>`, with RVB1 bytes (422 otherwise, 64 MB cap).
+    `stageId` is a client-chosen UUID kept in the re-key ledger. `key` must be a live key the server
+    writes (`files/{id}/original.{ext}`, `hnotes/{id}/pages/{page}/drawing|preview.png|background.png|
+    images/{img}.png`) that a row references, trashed files included. The bytes go to `staging/{id}/new`.
+    The live object is untouched. Repeating the PUT while the stage is `staged` replaces the staged
+    bytes. Only one uncommitted stage per live object is allowed (409 `STAGE_IN_PROGRESS`).
+  - `POST …/{stageId}/commit`: `staged → backed_up` copies the live object to `staging/{id}/old` (if
+    it exists). `backed_up → committed` copies `staging/{id}/new` over the live key. S3 replaces an
+    object whole, so readers see old or new, never a mix. Then the staged copy is deleted. Each state
+    is committed to Postgres only after its storage step succeeded, and the live object changes only
+    after the backup is recorded. A crash anywhere is resumed by calling commit again; it is a no-op once
+    committed. The backup always holds the original bytes.
+  - `GET …/{stageId}` returns `{id, key, state, hasOld, sizeBytes, sha256}` so the ledger can resume.
+  - `DELETE …/{stageId}/old` (**finish**): only for a committed stage, after `confirmBlob` read the live
+    blob back and it opened under the new key. Deletes the old ciphertext and marks the stage `finished`.
+    Idempotent.
+  - `DELETE …/{stageId}` (**abort**): only before commit. From `backed_up` it first restores the live
+    object from the backup, because a crashed commit may already have swapped it. Idempotent.
+  - Tests: crash between stage and commit (fresh service resumes). A crash before or after each storage
+    write inside commit resumes to committed with the original bytes in the backup. Abort after a
+    swapped-but-unrecorded commit restores the old object. State, validation and route (token + 426)
+    checks. The compose smoke ran the routes against real MinIO.

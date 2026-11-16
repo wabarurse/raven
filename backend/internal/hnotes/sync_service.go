@@ -182,6 +182,21 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest, opts ...Syn
 	if err != nil {
 		return SyncPushResponse{}, err
 	}
+	if opt.Rollback {
+		// Plaintext comes back only while the account is "migrating" (plan §9).
+		if !ks.Exists || ks.State != keyset.StateMigrating {
+			return SyncPushResponse{}, keyset.RollbackNotAllowed()
+		}
+		for _, h := range req.Hnotes {
+			if h.Title == nil {
+				return SyncPushResponse{}, shared.Validation("rollback: hnote " + h.ID + " needs a title")
+			}
+			if keyset.IsEnvelope(*h.Title) {
+				return SyncPushResponse{}, keyset.PlaintextRequired("rollback: hnote " + h.ID + " title still carries an envelope")
+			}
+		}
+		return s.pushReplace(ctx, tx, req, keyset.RollbackRule)
+	}
 	for _, h := range req.Hnotes {
 		if h.Title == nil {
 			if opt.Reencrypt {
@@ -199,7 +214,7 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest, opts ...Syn
 		}
 	}
 	if opt.Reencrypt {
-		return s.pushReencrypt(ctx, tx, req)
+		return s.pushReplace(ctx, tx, req, keyset.ForwardRule)
 	}
 
 	applied := SyncApplied{}
@@ -315,16 +330,20 @@ func (s *syncService) Push(ctx context.Context, req SyncPushRequest, opts ...Syn
 type SyncPushOptions struct {
 	// Reencrypt is X-Raven-Reencrypt: 1.
 	Reencrypt bool
+	// Rollback is X-Raven-Reencrypt: rollback (only in state migrating).
+	Rollback bool
 }
 
-// pushReencrypt replaces hnote titles in place for the migration / re-key
-// (plan §3.2): only when the stored updated_at equals the pushed one and the
-// stored title is plaintext or under an older kid than the pushed envelope.
+// pushReplace replaces hnote titles in place for the migration / re-key
+// (plan §3.2, keyset.ForwardRule: the stored title is plaintext or under an
+// older kid than the pushed envelope) or the rollback (keyset.RollbackRule:
+// a plaintext title replaces an envelope), only when the stored updated_at
+// equals the pushed one.
 // updated_at is kept (the trigger yields to twozero.sync_write), so the
 // notebook doesn't look edited. A re-encrypt manifest carries hnote rows only:
 // page/image layout is plaintext by design (D7) and blobs are re-uploaded
 // through the blob PUTs, so pages, images and deletes are refused here.
-func (s *syncService) pushReencrypt(ctx context.Context, tx pgx.Tx, req SyncPushRequest) (SyncPushResponse, error) {
+func (s *syncService) pushReplace(ctx context.Context, tx pgx.Tx, req SyncPushRequest, replace keyset.ReplaceRule) (SyncPushResponse, error) {
 	if len(req.Pages) > 0 || len(req.Images) > 0 || len(req.Deletes.Hnotes) > 0 || len(req.Deletes.Pages) > 0 || len(req.Deletes.Images) > 0 {
 		return SyncPushResponse{}, shared.Validation("re-encrypt: a manifest may carry hnote rows only")
 	}
@@ -342,7 +361,7 @@ func (s *syncService) pushReencrypt(ctx context.Context, tx pgx.Tx, req SyncPush
 		if err != nil {
 			return SyncPushResponse{}, shared.DBError(err)
 		}
-		if !h.UpdatedAt.Truncate(time.Millisecond).Equal(oldUpdated.Truncate(time.Millisecond)) || keyset.RowKid(*h.Title) <= keyset.RowKid(oldTitle) {
+		if !h.UpdatedAt.Truncate(time.Millisecond).Equal(oldUpdated.Truncate(time.Millisecond)) || !replace([]string{oldTitle}, []string{*h.Title}) {
 			continue
 		}
 		tag, err := tx.Exec(ctx, `UPDATE hnotes SET title = $2 WHERE id = $1`, h.ID, *h.Title)

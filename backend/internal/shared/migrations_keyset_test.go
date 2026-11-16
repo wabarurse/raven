@@ -44,3 +44,38 @@ func TestKeysetMigration(t *testing.T) {
 		t.Fatalf("re-apply 0020: %v", err)
 	}
 }
+
+// Migration 0021: staged blob uploads, at most one uncommitted stage per live
+// object, reversible.
+func TestBlobStagesMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(21); err != nil {
+		t.Fatalf("migrate to 0021: %v", err)
+	}
+	ctx := context.Background()
+	ins := `INSERT INTO blob_stages (id, target_key, state, size_bytes, sha256) VALUES (gen_random_uuid(), 'files/x/original.rvb', $1, 1, 'h')`
+	if _, err := db.ExecContext(ctx, ins, "staged"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, ins, "backed_up"); err == nil {
+		t.Error("two open stages for one object must be refused")
+	}
+	for _, st := range []string{"committed", "finished", "aborted"} {
+		if _, err := db.ExecContext(ctx, ins, st); err != nil {
+			t.Errorf("closed stage %s refused: %v", st, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, ins, "bogus"); err == nil {
+		t.Error("unknown state accepted")
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0021: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `SELECT 1 FROM blob_stages`); err == nil {
+		t.Error("blob_stages must be dropped by the down migration")
+	}
+	if err := m.Migrate(21); err != nil {
+		t.Fatalf("re-apply 0021: %v", err)
+	}
+}

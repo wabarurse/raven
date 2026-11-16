@@ -185,3 +185,44 @@ func TestImportPDFRefusesEncryptedBlobs(t *testing.T) {
 		t.Fatalf("RVB1 import: %v", err)
 	}
 }
+
+func TestHnoteRollbackOnlyWhileMigrating(t *testing.T) {
+	pool := hnoteTestDatabase(t)
+	ctx := context.Background()
+	sync := NewSyncService(pool, NewService(NewRepository(pool), nil, "http://test"))
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	enc := keysettest.Envelope(1, 6)
+	if _, err := sync.Push(ctx, SyncPushRequest{Hnotes: []SyncHnote{{ID: hnoteID, Title: &enc, CreatedAt: now, UpdatedAt: now}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, stamped := hnoteRow(t, pool, hnoteID)
+	plain := "Sketches"
+	rb := func() (SyncPushResponse, error) {
+		return sync.Push(ctx, SyncPushRequest{Hnotes: []SyncHnote{{ID: hnoteID, Title: &plain, UpdatedAt: stamped}}}, SyncPushOptions{Rollback: true})
+	}
+	for _, state := range []string{"", keyset.StatePlaintext, keyset.StateEncrypted} {
+		if state != "" {
+			keysettest.Seed(t, pool, keysettest.Document(state, 1))
+		}
+		if _, err := rb(); status(err) != http.StatusConflict {
+			t.Fatalf("rollback in %q: %v", state, err)
+		}
+	}
+	if title, _ := hnoteRow(t, pool, hnoteID); title != enc {
+		t.Fatal("refused rollback changed the title")
+	}
+	keysettest.Seed(t, pool, keysettest.Document(keyset.StateMigrating, 1))
+	if _, err := sync.Push(ctx, SyncPushRequest{Hnotes: []SyncHnote{{ID: hnoteID, Title: &enc, UpdatedAt: stamped}}}, SyncPushOptions{Rollback: true}); status(err) != http.StatusUnprocessableEntity {
+		t.Fatalf("envelope in rollback: %v", err)
+	}
+	out, err := rb()
+	if err != nil || out.Applied.Hnotes != 1 {
+		t.Fatalf("rollback: %+v %v", out, err)
+	}
+	if title, updated := hnoteRow(t, pool, hnoteID); title != plain || !updated.Equal(stamped) {
+		t.Fatalf("after rollback: %q %v", title, updated)
+	}
+	if out, _ := rb(); out.Applied.Hnotes != 0 {
+		t.Fatal("rollback retry re-applied")
+	}
+}

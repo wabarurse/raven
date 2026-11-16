@@ -3,11 +3,14 @@ package shared
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -132,6 +135,49 @@ func (s *Storage) GetObject(ctx context.Context, key string) ([]byte, string, er
 		ct = *out.ContentType
 	}
 	return data, ct, nil
+}
+
+// CopyObject copies src to dst server-side. S3 replaces dst as a whole, so a
+// concurrent reader sees either the old object or the new one, never a mix.
+// Used by the staged blob commit (E2E re-key, internal/blobstage).
+func (s *Storage) CopyObject(ctx context.Context, src, dst string) error {
+	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     aws.String(s.bucket),
+		Key:        aws.String(dst),
+		CopySource: aws.String(s.bucket + "/" + src),
+	})
+	if err != nil {
+		return fmt.Errorf("copy object %q -> %q: %w", src, dst, err)
+	}
+	return nil
+}
+
+// DeleteObject removes an object. Deleting a missing key succeeds (S3 semantics).
+func (s *Storage) DeleteObject(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return fmt.Errorf("delete object %q: %w", key, err)
+	}
+	return nil
+}
+
+// ObjectExists reports whether key exists (HEAD; 404 = false).
+func (s *Storage) ObjectExists(ctx context.Context, key string) (bool, error) {
+	_, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err == nil {
+		return true, nil
+	}
+	var respErr *awshttp.ResponseError
+	if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
+		return false, nil
+	}
+	return false, fmt.Errorf("head object %q: %w", key, err)
 }
 
 // Client returns the underlying S3 client for direct use in feature packages.
