@@ -326,3 +326,33 @@ func maxKid(keys []keysettest.Key) int {
 	}
 	return m
 }
+
+// Re-review low 3: a keyset row deleted by hand (history kept, as the restore
+// notes say) doesn't break the next first PUT: the counter continues after the
+// newest history revision, and the history stays intact.
+func TestFirstPutAfterHandDeletedKeyset(t *testing.T) {
+	h, store := keysetRouter(t)
+	doc := string(keysettest.Document(StateMigrating, 1))
+	for rev := range 3 {
+		if rec := call(h, http.MethodPut, doc, map[string]string{"If-Match": strconv.Itoa(rev)}); rec.Code != 200 {
+			t.Fatalf("put %d: %d %s", rev, rec.Code, rec.Body.String())
+		}
+	}
+	if _, err := store.pool.Exec(t.Context(), `DELETE FROM keyset`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(h, http.MethodGet, "", nil); rec.Header().Get("ETag") != `"0"` {
+		t.Fatalf("after delete: %s", rec.Body.String())
+	}
+	rec := call(h, http.MethodPut, doc, map[string]string{"If-Match": "0"})
+	if rec.Code != 200 || rec.Header().Get("ETag") != `"4"` || dataOf(t, rec)["revision"].(float64) != 4 {
+		t.Fatalf("first put after a hand delete: %d %s etag=%s", rec.Code, rec.Body.String(), rec.Header().Get("ETag"))
+	}
+	if rec := call(h, http.MethodPut, doc, map[string]string{"If-Match": "4"}); rec.Code != 200 {
+		t.Fatalf("next put: %d %s", rec.Code, rec.Body.String())
+	}
+	var n int
+	if err := store.pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM keyset_history`).Scan(&n); err != nil || n != 5 {
+		t.Fatalf("history rows %d %v", n, err)
+	}
+}

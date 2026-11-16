@@ -27,6 +27,13 @@ type memStorage struct {
 	puts map[string][]byte
 }
 
+func (m *memStorage) ObjectETag(_ context.Context, key string) (string, bool, error) {
+	if _, ok := m.puts[key]; !ok {
+		return "", false, nil
+	}
+	return `"etag"`, true, nil
+}
+
 func (m *memStorage) PutObject(_ context.Context, key string, data []byte, _ string) error {
 	if m.puts == nil {
 		m.puts = map[string][]byte{}

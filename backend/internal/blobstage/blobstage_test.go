@@ -615,3 +615,25 @@ func TestSweep(t *testing.T) {
 		t.Fatalf("migrating sweep deleted files: %+v", rep)
 	}
 }
+
+// Re-review low 2: the sweep deletes only objects no file row references; a
+// pre-fix encrypted row whose thumbnail_key still points at thumbnail.png
+// keeps it.
+func TestSweepKeepsReferencedObjects(t *testing.T) {
+	ctx := context.Background()
+	pool, mem := setup(t, keyset.StateEncrypted)
+	thumb := "files/" + fileID + "/thumbnail.png"
+	if _, err := pool.Exec(ctx, `UPDATE files SET thumbnail_key = $1 WHERE id = $2`, thumb, fileID); err != nil {
+		t.Fatal(err)
+	}
+	mem.objects[thumb] = []byte("png")
+	mem.objects["files/"+fileID+"/original.pdf"] = []byte("%PDF plaintext")
+	rep, err := NewService(pool, mem).Sweep(ctx, mem, SweepOptions{OlderThan: 24 * time.Hour, Now: time.Now().Add(48 * time.Hour), Apply: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.DeletedFiles) != 1 || rep.DeletedFiles[0] != "files/"+fileID+"/original.pdf" {
+		t.Fatalf("deleted %v", rep.DeletedFiles)
+	}
+	expectObjects(t, mem, map[string]string{thumb: "png", liveKey: oldBlob})
+}

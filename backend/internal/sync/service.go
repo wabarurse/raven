@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 // Storage is the subset of shared.Storage the sync package needs for file blobs.
 type Storage interface {
 	PutObject(ctx context.Context, key string, data []byte, contentType string) error
+	// ObjectETag reports whether an object exists (exists=false on 404). The
+	// rollback uses it to never point a file row at a missing blob.
+	ObjectETag(ctx context.Context, key string) (etag string, exists bool, err error)
 }
 
 // Service is the generic delta-sync engine for notes and files.
@@ -190,13 +194,13 @@ func (s *service) Push(ctx context.Context, req PushRequest, opts ...PushOptions
 		if err := checkRollback(req); err != nil {
 			return PushResponse{}, err
 		}
-		return s.pushReplace(ctx, tx, req, keyset.RollbackRule)
+		return s.pushReplace(ctx, tx, req, keyset.RollbackRule, true)
 	}
 	if err := checkStrict(ks, req, opt.Reencrypt); err != nil {
 		return PushResponse{}, err
 	}
 	if opt.Reencrypt {
-		return s.pushReplace(ctx, tx, req, keyset.ForwardRule)
+		return s.pushReplace(ctx, tx, req, keyset.ForwardRule, false)
 	}
 
 	applied := Applied{}
@@ -368,7 +372,7 @@ func sameInstant(a, b time.Time) bool {
 // `replace` is keyset.ForwardRule for X-Raven-Reencrypt: 1 and
 // keyset.RollbackRule for X-Raven-Reencrypt: rollback (plaintext replaces
 // envelopes, and a file's storage_key moves back to original.{ext}).
-func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, replace keyset.ReplaceRule) (PushResponse, error) {
+func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, replace keyset.ReplaceRule, rollback bool) (PushResponse, error) {
 	applied := Applied{}
 	canonical := []SyncNote{}
 	for _, n := range req.Notes {
@@ -411,6 +415,15 @@ func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, r
 		// (files/{id}/original.rvb, plan §5.2 step 5); the plaintext object
 		// stays where it was until cleanup. No server thumbnail for ciphertext.
 		thumbnailKey := fileThumbnail(f)
+		if rollback {
+			// Never point the row at a blob that isn't there: after the S3
+			// cleanup (`api sweep -apply`) the plaintext original is gone, so
+			// the rollback must re-upload the plaintext first (PUT
+			// /api/sync/files/{id}/blob?ext=…, allowed while migrating).
+			if thumbnailKey, err = s.rollbackFileKeys(ctx, f, thumbnailKey); err != nil {
+				return PushResponse{}, err
+			}
+		}
 		mime := f.MimeType
 		if mime == "" {
 			mime = "application/octet-stream"
@@ -428,6 +441,40 @@ func (s *service) pushReplace(ctx context.Context, tx pgx.Tx, req PushRequest, r
 		return PushResponse{}, shared.DBError(err)
 	}
 	return PushResponse{ServerTime: time.Now().UTC(), Applied: applied, Notes: canonical}, nil
+}
+
+// RollbackBlobMissing is the 409 for a file rollback whose plaintext blob
+// isn't on the server (swept, or never re-uploaded).
+func RollbackBlobMissing(id, key string) *shared.AppError {
+	return &shared.AppError{Code: "ROLLBACK_BLOB_MISSING", Message: "rollback: file " + id + " has no plaintext blob at " + key + ": upload it first (PUT /api/sync/files/" + id + "/blob?ext=…), then push the rollback again", Status: http.StatusConflict}
+}
+
+// rollbackFileKeys checks a rolled-back file's target blob exists (409
+// ROLLBACK_BLOB_MISSING otherwise, nothing written) and drops the thumbnail
+// key when its object is gone, so the row never points at nothing.
+func (s *service) rollbackFileKeys(ctx context.Context, f SyncFilePush, thumbnailKey *string) (*string, error) {
+	if f.Ext == "rvb" {
+		return nil, keyset.PlaintextRequired("rollback: file " + f.ID + " must name its plaintext extension, not rvb")
+	}
+	if s.storage == nil {
+		return nil, shared.InternalError("rollback needs blob storage")
+	}
+	key := fileStorageKey(f.ID, f.Ext)
+	_, ok, err := s.storage.ObjectETag(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, RollbackBlobMissing(f.ID, key)
+	}
+	if thumbnailKey != nil {
+		if _, ok, err := s.storage.ObjectETag(ctx, *thumbnailKey); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, nil
+		}
+	}
+	return thumbnailKey, nil
 }
 
 // fileThumbnail is the thumbnail_key a pushed file row gets. An encrypted

@@ -54,7 +54,22 @@ func TestKeysetMigration(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `DELETE FROM keyset; TRUNCATE keyset_history`); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Force(20); err != nil {
+	// The plan's recovery SQL (the image has no migrate tool). golang-migrate
+	// records the TARGET of a down (19) as dirty before running it; the
+	// refused down changed nothing, so put the version back to 20.
+	var version int
+	var dirty bool
+	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil || !dirty || version != 19 {
+		t.Fatalf("after the refused down: version=%d dirty=%v err=%v", version, dirty, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE schema_migrations SET version = 20, dirty = false`); err != nil {
+		t.Fatal(err)
+	}
+	// With the flag cleared, migrating up (what the API does at boot) works again.
+	if err := m.Up(); err != nil && err.Error() != "no change" {
+		t.Fatalf("up after clearing the dirty flag: %v", err)
+	}
+	if err := m.Migrate(20); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Steps(-1); err != nil {
@@ -99,7 +114,7 @@ func TestBlobStagesMigration(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE blob_stages SET state = 'aborted' WHERE state NOT IN ('finished', 'aborted')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Force(21); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE schema_migrations SET version = 21, dirty = false`); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Steps(-1); err != nil {

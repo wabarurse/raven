@@ -122,7 +122,8 @@ func envelopesLeft(ctx context.Context, tx pgx.Tx) (int, error) {
 }
 
 // Put replaces the keyset when the stored revision equals ifMatch (0 = there is
-// no keyset yet) and stores it with revision ifMatch+1. The server owns the
+// no keyset yet) and stores it with revision ifMatch+1 (a first keyset after a
+// hand-deleted one continues after the newest keyset_history revision). The server owns the
 // counter: whatever `revision` the body carries is overwritten. Every other
 // field, known or not, is kept as sent.
 //
@@ -142,10 +143,12 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRoll
 		return nil, 0, shared.Validation("invalid keyset: keyset must be a JSON object")
 	}
 	next := ifMatch + 1
-	fields["revision"] = json.RawMessage(fmt.Sprintf("%d", next))
-	stored, err := json.Marshal(fields)
-	if err != nil {
-		return nil, 0, err
+	var stored []byte
+	seal := func() error {
+		fields["revision"] = json.RawMessage(fmt.Sprintf("%d", next))
+		var err error
+		stored, err = json.Marshal(fields)
+		return err
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -162,6 +165,19 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRoll
 			return nil, 0, KeysetConflict(0)
 		}
 		if err := checkTransition(ctx, tx, "", incoming.State, confirmRollback); err != nil {
+			return nil, 0, err
+		}
+		// The keyset row was deleted by hand but its history kept (the
+		// documented restore path): continue the counter after the newest
+		// history revision instead of colliding with revision 1. The client
+		// still sends If-Match: 0 ("no keyset") and reads the new revision
+		// from the response.
+		var newest int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(revision), 0) FROM keyset_history`).Scan(&newest); err != nil {
+			return nil, 0, shared.DBError(err)
+		}
+		next = newest + 1
+		if err := seal(); err != nil {
 			return nil, 0, err
 		}
 		// A concurrent first PUT may insert between our read and this write;
@@ -191,6 +207,9 @@ func (s *Store) Put(ctx context.Context, ifMatch int64, body []byte, confirmRoll
 			return nil, 0, transitionError("KEYSET_SUCCESSION", "this keyset can't replace the stored one: "+err.Error())
 		}
 		if err := checkTransition(ctx, tx, from.State, incoming.State, confirmRollback); err != nil {
+			return nil, 0, err
+		}
+		if err := seal(); err != nil {
 			return nil, 0, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE keyset SET body = $1, revision = $2 WHERE id = 1`, string(stored), next); err != nil {

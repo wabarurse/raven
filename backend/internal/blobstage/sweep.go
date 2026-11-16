@@ -52,8 +52,8 @@ type SweepReport struct {
 //     staging/{id}/old of a committed stage is kept: it is the old ciphertext,
 //     which only the client's finish may drop (SPEC §5.7.3 step 5).
 //  3. Only while the keyset state is "encrypted": for every file row whose
-//     name is an envelope, objects under files/{id}/ other than its current
-//     storage_key are deleted — the plaintext original.{ext} and the
+//     name is an envelope, objects under files/{id}/ that no file row
+//     references (as storage_key or thumbnail_key) are deleted — the plaintext original.{ext} and the
 //     plaintext thumbnail.png the migration left behind. Rows that aren't
 //     encrypted yet, and objects no row owns, are never touched. Hnote blobs
 //     are re-encrypted in place, so they leave nothing behind.
@@ -159,6 +159,15 @@ func (s *Service) Sweep(ctx context.Context, lister Lister, opt SweepOptions) (S
 		}
 		for _, o := range objs {
 			if o.Key == f.key || o.LastModified.After(cutoff) {
+				continue
+			}
+			// Only objects no row references: an older row may still point
+			// its thumbnail_key (or any key) here.
+			var inUse bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE storage_key = $1 OR thumbnail_key = $1)`, o.Key).Scan(&inUse); err != nil {
+				return rep, shared.DBError(err)
+			}
+			if inUse {
 				continue
 			}
 			if opt.Apply {

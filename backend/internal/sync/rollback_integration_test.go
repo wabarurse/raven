@@ -51,7 +51,8 @@ func TestRollbackRefusedOutsideMigrating(t *testing.T) {
 
 func TestRollbackCompareAndSwapWhileMigrating(t *testing.T) {
 	pool := syncTestDatabase(t)
-	svc := NewService(pool, nil, "http://test")
+	blobs := &memStorage{}
+	svc := NewService(pool, blobs, "http://test")
 	at := time.Date(2026, 10, 1, 8, 0, 0, 123456000, time.UTC)
 	seedNote(t, svc, noteID, keysettest.Envelope(2, 5), keysettest.Envelope(2, 20), at, true)
 	f := SyncFilePush{ID: fileID, Name: keysettest.Envelope(2, 30), Ext: "rvb", MimeType: "application/octet-stream", SizeBytes: 152, CreatedAt: at, UpdatedAt: at}
@@ -87,19 +88,40 @@ func TestRollbackCompareAndSwapWhileMigrating(t *testing.T) {
 	if out, _ := rollbackPush(svc, SyncNote{ID: noteID, Title: &plain, Content: "other", UpdatedAt: at}); out.Applied.Notes != 0 || out.Notes[0].Content != "body" {
 		t.Fatalf("retry: %+v", out)
 	}
-	// Files: plaintext name, and the storage key moves back to original.{ext}.
+	// Files: plaintext name, and the storage key moves back to original.{ext}
+	// — but only once that blob exists. After `api sweep -apply` the plaintext
+	// original is gone: the rollback is refused until it is re-uploaded.
 	pf := f
-	pf.Name, pf.Ext, pf.MimeType, pf.SizeBytes = "report.pdf", "pdf", "application/pdf", 100
+	pf.Name, pf.Ext, pf.MimeType, pf.SizeBytes, pf.HasThumbnail = "report.pdf", "pdf", "application/pdf", 100, true
+	fileRow := func() (string, string, *string) {
+		var name, key string
+		var thumb *string
+		if err := pool.QueryRow(context.Background(), `SELECT name, storage_key, thumbnail_key FROM files WHERE id = $1`, fileID).Scan(&name, &key, &thumb); err != nil {
+			t.Fatal(err)
+		}
+		return name, key, thumb
+	}
+	_, err = svc.Push(context.Background(), PushRequest{Files: []SyncFilePush{pf}}, PushOptions{Rollback: true})
+	if appStatus(err) != http.StatusConflict || !strings.Contains(err.Error(), "upload it first") {
+		t.Fatalf("rollback onto a swept original: %v", err)
+	}
+	if name, key, _ := fileRow(); name != f.Name || key != "files/"+fileID+"/original.rvb" {
+		t.Fatalf("refused file rollback changed the row: %s %s", name, key)
+	}
+	rvb := pf
+	rvb.Ext = "rvb"
+	if _, err := svc.Push(context.Background(), PushRequest{Files: []SyncFilePush{rvb}}, PushOptions{Rollback: true}); appStatus(err) != http.StatusUnprocessableEntity {
+		t.Fatalf("rollback keeping ext rvb: %v", err)
+	}
+	// The rollback device re-uploads the plaintext (blobs first), then pushes.
+	// The swept thumbnail isn't re-pointed at.
+	blobs.puts = map[string][]byte{"files/" + fileID + "/original.pdf": []byte("%PDF")}
 	fo, err := svc.Push(context.Background(), PushRequest{Files: []SyncFilePush{pf}}, PushOptions{Rollback: true})
 	if err != nil || fo.Applied.Files != 1 {
 		t.Fatalf("file rollback: %+v %v", fo, err)
 	}
-	var name, key string
-	if err := pool.QueryRow(context.Background(), `SELECT name, storage_key FROM files WHERE id = $1`, fileID).Scan(&name, &key); err != nil {
-		t.Fatal(err)
-	}
-	if name != "report.pdf" || key != "files/"+fileID+"/original.pdf" {
-		t.Fatalf("file after rollback: %s %s", name, key)
+	if name, key, thumb := fileRow(); name != "report.pdf" || key != "files/"+fileID+"/original.pdf" || thumb != nil {
+		t.Fatalf("file after rollback: %s %s %v", name, key, thumb)
 	}
 }
 

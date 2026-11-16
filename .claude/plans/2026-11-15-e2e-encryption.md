@@ -561,6 +561,12 @@ E4–E8 to code against:
   keyset until the owner confirms "decrypt my notes" on it. These server rules are defence in depth.
   Order for E8: `PUT keyset state=migrating` + `X-Raven-Rollback: 1` → rollback pushes (and plaintext blob
   PUTs, allowed outside strict mode) until zero envelopes remain → `PUT keyset state=plaintext`.
+  **File rollback needs its plaintext blob on the server** (re-review fix). Before a file row's
+  `storage_key` moves back to `files/{id}/original.{ext}`, the server HEADs that object. If it's missing
+  (for example `api sweep -apply` already removed it), the push gets 409 `ROLLBACK_BLOB_MISSING` and
+  nothing is written. `ext: rvb` gets 422. A thumbnail key whose object is gone is dropped rather than
+  re-pointed. So E8's "decrypt my notes" does blobs first, as ordinary sync does: decrypt locally,
+  `PUT /api/sync/files/{id}/blob?ext=<plaintext ext>&mime=…`, then the rollback push.
 - **Staged blob upload + commit** (SPEC §5.7.3 steps 4–5, `internal/blobstage`, migration
   `0021_blob_stages` (+down)). All routes are under `/api/sync`, so they need the token and
   `X-Raven-Crypto`. They are allowed **only in state `encrypted`** (409 `STAGING_NOT_ALLOWED` otherwise):
@@ -603,9 +609,36 @@ E4–E8 to code against:
       `files/{id}/` except its current `storage_key` is deleted: the plaintext `original.{ext}` and the
       plaintext `thumbnail.png`.
 
-    Plaintext rows and objects no row owns are never touched. Hnote blobs are re-encrypted in place, so
+    An object is deleted only if no file row references it as `storage_key` or `thumbnail_key`
+    (re-review fix: an older row's thumbnail is kept). Plaintext rows and objects no row owns are never
+    touched. Hnote blobs are re-encrypted in place, so
     they leave nothing behind. MinIO object versions and `VACUUM FULL` stay owner steps (§5.2 step 8).
   - Tests: crash between stage and commit (fresh service resumes). A crash before or after each storage
     write inside commit resumes to committed with the original bytes in the backup. Abort after a
     swapped-but-unrecorded commit restores the old object. State, validation and route (token + 426)
     checks. The compose smoke ran the routes against real MinIO.
+
+#### E3 recovery SQL (owner-run, against a backup-verified database; the API image has no `migrate` tool)
+
+- **Undo a bad keyset write**: every stored revision is in `keyset_history`. Take the body you want and
+  write it back through the API: `GET /api/keyset` for the current revision N, then `PUT /api/keyset` with
+  `If-Match: N` and that body. The server stores it as revision N+1. The succession rules still apply. If
+  they refuse the old body (for example a kid was dropped since), restore by hand in one transaction:
+  `BEGIN; UPDATE keyset SET body = (SELECT body FROM keyset_history WHERE revision = <good>), revision =
+  (SELECT MAX(revision) + 1 FROM keyset_history); INSERT INTO keyset_history (revision, body) SELECT
+  revision, body FROM keyset; COMMIT;` Note that the stored body's own `"revision"` field then still shows
+  the old number until the next PUT. Clients read the ETag.
+- **Delete the keyset by hand** (back to "no keyset"): `DELETE FROM keyset;` is enough. Keep
+  `keyset_history`, which is append-only by trigger. The next first `PUT` (`If-Match: 0`) continues the
+  counter after the newest history revision, so it never collides. To wipe the history too, use
+  `TRUNCATE keyset_history;`. Row deletes are blocked by the trigger, and TRUNCATE doesn't fire it.
+- **A refused down migration** (`0020` while a keyset exists, `0021` while a stage is open) leaves
+  golang-migrate's single `schema_migrations` row dirty. migrate writes the down's *target* version
+  before it runs the SQL, so the row reads `19, true` after a refused `0020` down and `20, true` after a
+  refused `0021` down. **The API then refuses to start**, because it runs migrations up at boot and a
+  dirty row stops it. The refused down changed nothing, so put the version back and clear the flag:
+  `UPDATE schema_migrations SET version = 20, dirty = false;` (`21` for a refused `0021` down). Check
+  with `SELECT version, dirty FROM schema_migrations;`. `TestKeysetMigration` runs exactly this.
+  To really roll the schema back, first remove the data the down migration protects (back it up;
+  `DELETE FROM keyset; TRUNCATE keyset_history;` for 0020, finish or abort every stage for 0021), repair
+  the row as above, and run the down again.
