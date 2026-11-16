@@ -1,6 +1,7 @@
 //! `desktop/e2e/legacy-wiki-links.spec.ts` (WAB-201): notes that had "related item" links on
 //! the server keep their text exactly, whether they were here already or arrive with a pull,
-//! and the `[[` completion list is a dark panel whose selected row stands out.
+//! and the `[[` completion list is on the terminal's own background (owner 2026-11-16) with
+//! readable text and a selected row that stands out.
 //!
 //! The related-items endpoint (`/api/links`) is never asked: the fake API refuses nothing and
 //! records everything, so the flow asserts no request went there.
@@ -67,15 +68,16 @@ fn the_text_is_kept_and_the_list_is_dark(mut harness: Harness, api: &FakeApi) {
     labels.sort_unstable();
     assert_eq!(labels, ["Alpha", "Beta", "Gamma"]);
 
-    // The list is on screen: a dark panel, readable text, and a selected row that differs.
+    // The list is on screen: the terminal's background, light text (the dark terminals the
+    // theme is made for), and a selected row that differs.
     let (x, y) = harness.cell_of("create new note");
     let panel = harness.style_at(x, y);
     let selected = harness.style_at(x, y - 3);
     assert_eq!(harness.style_at(x, y - 1).bg, panel.bg, "only the first row is selected");
-    let (background, foreground) =
-        (luminance(panel.bg.expect("a background")), luminance(panel.fg.expect("a colour")));
-    assert!(background < 0.1, "{background}");
-    assert!((foreground + 0.05) / (background + 0.05) > 4.5);
+    assert_eq!(panel.bg, Some(Color::Reset), "no background of its own");
+    let foreground = luminance(panel.fg.expect("a colour"));
+    let dark_terminal = luminance(Color::Rgb(0x1e, 0x1e, 0x1e));
+    assert!((foreground + 0.05) / (dark_terminal + 0.05) > 4.5);
     assert_ne!(selected.bg, panel.bg);
 
     harness.key(KeyCode::Esc);
