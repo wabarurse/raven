@@ -350,3 +350,26 @@ Owner (2026-11-13): "a separate app, its essentially a clone of the tauri svelte
 ### 2026-11-15 — raven-tui v2: vim-first, one focus per page (V1–V8, PRs #130–#136 and the V8 PR, plan `2026-11-15-raven-tui-v2.md`)
 The owner approved a redesign of the terminal app ("ok build it", 2026-11-15) and uses a graphics terminal. Decisions that stand: **pages on a back stack** (list → editor / graph / attachment viewer; no tabs, splits, ribbon, menus, settings screen or explorer chrome); **vim** in the editor (`raven-core/src/vim`, held to `/usr/bin/vim` by `golden/vim.mjs`; undo per note survives relaunches in `~/.raven/undo/`); **`~/.raven`** with an owner-edited `settings.toml` (`raven-tui settings set api_token -` / `openai_api_key -`), and the v1 data dir moved there on the first normal start (crash-safe at every step, the old folder kept as `com.twozero.tui.migrated-<date>`); **refine on OpenAI** (`gpt-6-luna`, Responses API, loopback fake in tests) — terminal app only, desktop / iOS / server keep Anthropic, Google and Linear (D2); **pictures, PDF pages and hnote pages as real pixels** (kitty / iTerm2 / sixel, PDF pages by CoreGraphics in `raven-pages`, half-blocks and Quick Look on Apple Terminal). Defaults kept while the owner's questions are open: bookmarks dropped, Enter on a graph node opens the note, `:export` / `:share` kept, Linear title lookup removed, `R` refine / `gR` replace. V8 closed it: the parity table (v2 plan appendix: v1's 125 rows → 63 kept, 32 replaced, 25 removed, 5 not possible; P2's export gap still open), the dead v1 chrome deleted (find bar, reading toggles, tab marks, graph node drag, fake `/api/connections`), the memory budget held on **live** memory (physical footprint minus the freed pages libmalloc still holds — the raw footprint flips ~64 ↔ ~90 MB between builds with an identical live heap of ~53 MB), the pty/graphics flake fixed (the server's echo of a file this device pushed carries a proxy URL with no extension, which rewrote the row's `pdf` to `bin` and pointed it at `original.bin` — "unavailable" until a needless re-download; a pull now keeps the row's extension), and every page recorded per `TERM` / `TERM_PROGRAM` by pty runs with the graphics escapes decoded back to PNGs. **Nothing has been looked at on a real graphics terminal yet.** Owner quick start: `tui/README.md`.
 
+
+### 2026-11-17 — ravenh: GoodNotes-smooth writing and erasing (branch `plan-ravenh-goodnotes-feel`, PR #144, plan `2026-11-17-ravenh-goodnotes-feel.md`)
+The owner wanted GoodNotes' smoothness ("build it all out in one branch. i want to test it exp locally on my ipad before merge"). The audit found the stalls were all ravenh's own code around PencilKit:
+- pen-up serialised the whole page twice (30–75 ms on a dense page);
+- the custom eraser re-set the whole `PKDrawing` per hit;
+- every pinch release re-scaled every page;
+- autosave rasterised on the main thread.
+
+**Decision D1: stay on PencilKit.** No Metal engine. Revisit only if the owner's slow-motion video shows a gap on an empty page.
+
+Built with the defaults D2–D5. Each is one constant in `InkPreferences.Defaults` and a row in Settings → pencil:
+- **D2:** the eraser is PencilKit's `PKEraserTool` (`.vector` whole stroke by default, `.fixedWidthBitmap` partial, 3 sizes). Auto-return is off by default.
+- **D3:** scribble-to-erase uses rules (`ScribbleDetector`) and is off by default.
+- **D4:** `UIPencilInteraction` double-tap / squeeze follows the system preference.
+- **D5:** the highlighter is its own tool, with its own colours and widths.
+
+Selective erase (highlighter / pen only) is ravenh's incremental `StrokeEraser`. Mechanics:
+- **Undo / pen-up:** undo entries keep display `DrawingSnapshot`s, so pen-up is O(1).
+- **Zoom:** off-screen pages re-scale lazily after a zoom (`pagesAwaitingDisplayScale`).
+- **Load gate:** waits for PencilKit's first render of on-screen pages.
+- **Test network:** `NetworkGuard` crashes any test run that requests a non-loopback host, after a 2026-11-17 manual simulator launch hit production.
+
+Three pre-existing UI-test bugs were fixed: the paged pinch-to-fit precondition, the max-zoom pinch landing off the page on a phone, and the post-pinch drag pulling to add a page. Simulator results: pen lift went from 75 ms to 0.4 ms, and an erase sweep from 30 hitches to 0 at 3000 strokes per page.

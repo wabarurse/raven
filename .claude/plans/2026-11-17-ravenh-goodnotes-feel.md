@@ -1,7 +1,7 @@
 ---
 id: plan-ravenh-goodnotes-feel
 date: 2026-11-17
-status: plan (no app behaviour changed; build phases wait for the owner's decisions below)
+status: built on PR #144 (owner 2026-11-17 17:13: "build it all out in one branch. i want to test it exp locally on my ipad before merge"); defaults D1–D5 in force; not merged — owner device test first
 builds_on: [feat-ravenh-app, fix-hnote-gestures-pencilkit-coordination]  # plus PRs #108/#110 (viewport-sized canvas), which have no plan file
 ---
 
@@ -24,6 +24,88 @@ This file is the audit, the measurements and the plan. The PR that carries it ad
   argument `-RAVENH_FRAME_HUD 1`. It is wired up by three lines in `RavenhApp.init`.
 
 Without the flag or argument, the app does exactly what it does today.
+
+## Build (2026-11-17, every phase on this branch)
+
+Owner (17:13): "build it all out in one branch. i want to test it exp locally on my ipad before
+merge". The five decisions were unanswered, so the plan defaults are built and each is one constant
+(`Canvas/Model/InkPreferences.swift` → `Defaults`) and a row in Settings → "pencil".
+
+**Shipped, per phase**
+- **Phase 0, gate.** `GestureMatrixTests:213` was a test bug. XCTest's synthesized pinch gives
+  about 0.37× scale for a 0.33× finger ratio, so from the ≈2.1× the earlier steps leave, one pinch
+  ended above the fit, where the page legitimately rests. The test now pinches until a pinch crosses
+  the fit, then asserts the rubber band. Two other pre-existing test bugs were also fixed; both
+  failed identically on `origin/main`:
+  - `WriteStabilityTests`, paged max-zoom: the pinch at the canvas centre put a finger off the
+    page on a phone, and under `.anyInput` that finger inked. The test now pinches over the page.
+  - The paged matrix's post-pinch drag: once really at the fit, a 160 pt drag up was a pull-to-add.
+    It is now kept short of the threshold, and pull-to-add is asserted relative to the page count.
+- **Phase 1.**
+  - Pen-up is O(1) (`DrawingSnapshot`: undo keeps display snapshots and converts them on undo; no
+    serialisation).
+  - The eraser is PencilKit's `PKEraserTool`: `.vector` whole stroke by default, `.fixedWidthBitmap`
+    for partial, 3 sizes. There is an eraser popover (tap the eraser again).
+  - Auto-return is a setting, off by default; lasso dismissal also returns when it is on.
+  - The highlighter is its own toolbar tool, with its own colours (`ravenh.highlighterColorPresets.v1`)
+    and widths. An old `ravenh.nib = highlighter` maps to it.
+  - `UIPencilInteraction`: tap and squeeze follow `preferredTapAction` / `preferredSqueezeAction`
+    (or always toggle, if the setting is off). "Show colours" / "ink attributes" open the popovers.
+  - Autosave serialises and rasterises off the main thread (`UnderInk` value snapshot) and never
+    starts under the Pencil.
+  - `CADisableMinimumFrameDurationOnPhone`, and the settle display link asks for 80–120 Hz.
+  - The old "Apple's eraser only trims" comment is corrected.
+- **Phase 2.**
+  - A pinch release re-scales only pages within one viewport (`pagesAwaitingDisplayScale`). The rest
+    are re-scaled as they come near, or one per idle frame (`displayScaleDrain`).
+  - The load gate also waits for PencilKit's first render of on-screen pages (bounded at 0.3 s).
+  - Pencil hover shows the eraser ring.
+- **Phase 3.** Selective erase: highlighter only / pen only, through ravenh's incremental
+  `StrokeEraser`:
+  - grid-bucketed;
+  - segment hit-test, so no gaps on fast sweeps;
+  - whole or partial;
+  - applied to PencilKit at most once per rendered frame, and never while it is still rendering.
+  It works with a finger too where a finger inks.
+- **Phase 4.** Scribble-to-erase by rules (`ScribbleDetector`: back-and-forth reversals along its
+  own axis, length/diagonal, speed, and it must cover ink). It is off by default. It is one undo
+  step, and a scribble over nothing stays ink. Pencil Pro squeeze is covered by the
+  `UIPencilInteraction` handler.
+- **Tests and safety.**
+  - `App/NetworkGuard.swift`: any non-loopback / non-`*.test` request under XCTest or
+    `-RAVENH_UI_TEST` crashes the run (`RAVENH_NETWORK_VIOLATION`).
+  - `OldNotebookTests`: a drawing written by the pre-build app opens with every stroke, re-exports
+    identically (count, bounds, ink types), and open-and-leave writes and queues nothing.
+  - New unit tests: `InkPreferencesTests`, `NetworkGuardTests`, `ScribbleDetectorTests` (with a
+    50-stroke handwriting false-positive suite), `StrokeEraserTests`, `QuickToolsTests` (E5, E6).
+  - `ravenhUITests/EraserMatrixTests` covers E1, E3, E4, E5, E7, E8 and the highlighter tool, with a
+    finger driving the real erasers under `.anyInput`.
+
+**Not done (deliberately)**
+- Canvas re-frame hysteresis during scroll: the simulator shows no cost, and it needs the
+  on-device HUD first.
+- Virtualising far pages: opening is already 0.4–0.5 s for 20 × 300 strokes, and it would change
+  the load-before-present invariant.
+- A fade animation on scribble-erase: it removes instantly.
+
+**Before → after, simulator probe** (iPad Pro 13" M5, iOS 26.5; `InkCostProbeTests`):
+
+| | 300 strokes/page × 20 | 1200 × 10 | 3000 × 3 |
+|---|---|---|---|
+| pen lift (main thread) | 7 ms → **0–0.1 ms** | 27–40 ms → **0.1–0.3 ms** | 69–75 ms → **0.3–0.5 ms** |
+| erase sweep, 30 hits: hitches | 0 → **0** | 14–23 → **0** | 30–31 → **0** |
+| erase, per hit frame (median / max) | 4 / 4.3 ms → 0.1 / 1 ms | 15–21 / 21 ms → 0.1 / 2.4 ms | 36–37 / 41 ms → 0.1 / 5 ms |
+| pinch release: bake ms, hitches | 23–28 ms, 3 → **8–24 ms, 0–1** | 29–36 ms, 2 → **12–15 ms, 0–2** | 20 ms, 4 → **19–25 ms, 1** |
+| autosave worst frame | 16.7 → 16.7 ms | 33 → **16.7 ms** | 70 → **16.7 ms** |
+
+Notes on the table:
+- **Erasing.** The default eraser is now PencilKit's own, which does no per-touch main-thread work
+  of ours, so the sweep row measures the filtered (selective) eraser. Before is the old custom
+  eraser.
+- **Pinch release.** One hitch remains on a 3000-stroke page: re-scaling the visible pages (about
+  3 ms each) plus PencilKit's re-tile.
+- **Device.** Real ink latency and ProMotion still need the owner's iPad (HUD + slow-motion
+  video, §2).
 
 ## Summary (plain English)
 

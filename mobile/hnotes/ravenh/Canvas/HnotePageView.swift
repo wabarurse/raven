@@ -176,7 +176,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// A loaded drawing PencilKit has not finished drawing yet — the load gate
   /// waits for it (no strokes popping in), bounded by `firstRenderTimeout`.
   private var awaitingFirstRender = false
-  static let firstRenderTimeout: TimeInterval = 0.4
+  static let firstRenderTimeout: TimeInterval = 0.3
   /// Hovering Pencil + eraser: the ring where the tip will erase.
   private var hoverRecognizer: UIHoverGestureRecognizer?
   private var imageRecords: [HnoteImageRecord] = []
@@ -1437,7 +1437,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// filling in; `firstRenderTimeout` bounds it (an off-window canvas may
   /// never report).
   private func awaitFirstRender(of drawing: PKDrawing) {
-    guard !drawing.strokes.isEmpty else { return }
+    // Only a canvas that is on screen: PencilKit may never report for one
+    // scrolled out of view, and waiting on it would only delay the open.
+    guard let window, !drawing.strokes.isEmpty,
+          canvasView.convert(canvasView.bounds, to: window).intersects(window.bounds) else { return }
     awaitingFirstRender = true
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstRenderTimeout) { [weak self] in
       guard let self, self.awaitingFirstRender else { return }

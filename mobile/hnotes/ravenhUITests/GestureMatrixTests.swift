@@ -233,7 +233,10 @@ final class GestureMatrixTests: XCTestCase {
     // A drag after the pinch: the paged document (at the fit, narrower than
     // the viewport) stays centred across, the infinite canvas keeps the new position.
     before = r
-    MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y - 60 * k), settle: 1.5)
+    // Paged, now really at the fit (see the pinch above): a page shorter than
+    // the viewport, so a long upward drag would be a pull past the last page
+    // and add one — keep this drag short of the pull-to-add threshold.
+    MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y + (infinite ? -60 : 40) * k), settle: 1.5)
     r = try settledReadout("after the post-pinch drag")
     if infinite {
       // (`centre`, not the offset: the window may re-place itself around the new position.)
@@ -250,7 +253,7 @@ final class GestureMatrixTests: XCTestCase {
       MultiTouch.drag(from: CGPoint(x: centre.x, y: canvas.maxY - 80), to: CGPoint(x: centre.x, y: canvas.minY + 120), duration: 0.6, settle: 1.5)
       // (Settled: on a short viewport both pages fit at this zoom, and the
       // #95 centring may hand `active` back to the first page after the add.)
-      r = try readout(where: { $0.pages == 2 }, "pull-to-add adds a second page (had \(before.pages))")
+      r = try readout(where: { $0.pages == before.pages + 1 }, "pull-to-add adds a page (had \(before.pages))")
       log("pull to add", r)
       try inkLands(&r, "after pull-to-add (on the active page)")
     } else {

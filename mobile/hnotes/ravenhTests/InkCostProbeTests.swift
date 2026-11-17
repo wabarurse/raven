@@ -266,6 +266,7 @@ final class InkCostProbeTests: XCTestCase {
     try await Task.sleep(nanoseconds: 400_000_000)
 
     // Scroll: a steady 1600 pt/s one-finger fling-speed pan down the notebook for 2 s.
+    let awaitingBeforeScroll = ground.pagesAwaitingDisplayScaleCount
     let reframesBefore = ground.pageViews.values.map(\.canvasReframeCount).reduce(0, +)
     let start = scroll.contentOffset
     let scrolled = await monitored(0.2) {
@@ -277,7 +278,7 @@ final class InkCostProbeTests: XCTestCase {
       }
     }
     let reframes = ground.pageViews.values.map(\.canvasReframeCount).reduce(0, +) - reframesBefore
-    report("scroll", with(["canvasReframes": reframes].merging(frames(scrolled)) { a, _ in a }))
+    report("scroll", with(["canvasReframes": reframes, "awaitingRescale": awaitingBeforeScroll].merging(frames(scrolled)) { a, _ in a }))
     scroll.contentOffset = start
 
     // Save: a stroke ends → 1 s debounce → export drawing + preview + repo write.

@@ -224,7 +224,14 @@ final class WriteStabilityTests: XCTestCase {
 
     let canvasFrame = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch.frame
     let area = canvasFrame.insetBy(dx: 60, dy: 120)
-    let centre = CGPoint(x: area.midX, y: area.midY)
+    var centre = CGPoint(x: area.midX, y: area.midY)
+    if !infinite, let top = Double(field(app, "pageTop") ?? ""), let width = Double(field(app, "pageWidth") ?? "") {
+      // Paged: pinch over the PAGE. At the fit it hangs from the tool bar and
+      // on a phone ends near the canvas's middle, so a pinch at the canvas
+      // centre put a finger off the page — under `.anyInput` the finger on the
+      // page then inked instead of zooming (this failed on main, Xcode 27.2).
+      centre.y = canvasFrame.minY + CGFloat(top + width * 11 / 8.5 / 2)
+    }
     // Pinch in until the zoom reaches its 5× ceiling (each pinch ≈ 2.5×).
     for _ in 0..<6 where zoom(app) < 4.99 {
       MultiTouch.pinch(at: centre, from: 120, to: 300)

@@ -248,6 +248,23 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
   1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
   notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
+- Writing feel (plan `2026-11-17-ravenh-goodnotes-feel.md`; defaults D1–D5 until the owner says
+  otherwise, every one in `Canvas/Model/InkPreferences.swift` `Defaults` + Settings → "pencil"):
+  tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`
+  `ravenh.highlighterColorPresets.v1`, own widths; the canvas sees PencilKit's pen tool with the
+  marker nib; an old `ravenh.nib = highlighter` reads as the highlighter tool) / eraser / lasso.
+  The eraser is PencilKit's `PKEraserTool` — `.vector` = whole strokes (default), `.fixedWidthBitmap`
+  = partial, 3 sizes — except when filtered (highlighter only / pen only), where ravenh's
+  incremental `StrokeEraser` overlay erases (segment hit-test over a grid, applied to PencilKit at
+  most once per rendered frame). Auto-return to the previous tool after an erase / lasso is a
+  setting, **off** by default (D2); scribble-to-erase (`ScribbleDetector`, rules, no ML) is a setting,
+  off (D3); `UIPencilInteraction` double-tap / squeeze follows the system's preferred action (D4).
+  Pen-up is O(1): undo entries keep display `DrawingSnapshot`s and convert to base coordinates only
+  on undo; autosave serialises and rasterises off the main thread; a pinch release re-scales only
+  pages within a viewport (`pagesAwaitingDisplayScale`, drained one page per idle frame);
+  `CADisableMinimumFrameDurationOnPhone`. The load gate also waits for PencilKit's first render of pages
+  on screen (bounded 0.3 s). Debug-only `-RAVENH_FRAME_HUD 1` = on-device frame-time overlay
+  (`App/FrameHUD.swift`); `TEST_RUNNER_RAVENH_PROBE=1` runs `ravenhTests/InkCostProbeTests`.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
   updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
   guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
@@ -285,7 +302,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   bookmarks aren't in the schema either.
 - Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
   argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
-  "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs.
+  "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs,
+  and `App/NetworkGuard.swift` crashes a test run (unit host or `-RAVENH_UI_TEST`) that requests
+  anything but loopback / `*.test` (`RAVENH_NETWORK_VIOLATION`).
   `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every touch begin/end with its `UITouch.type`, every
   canvas pan/pinch begin/end/refused, stroke begin/end, zoom bake and window placement as
   `HNOTE_GESTURE …` lines, each with PencilKit's drawing-recognizer state and the drawing policy.
@@ -337,7 +356,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   pinch→pan and pan→pinch in one gesture, pull-to-add, #95 centring, nothing moves while the
   "hold stroke" hook plays PencilKit's stroke-in-progress, and the test-ink hook lands after every
   step — all read through the `gesture-readout` label (`TwozeroHnoteGroundView.gestureReadout`).
-  Never a production request.
+  Never a production request. `ravenhUITests/EraserMatrixTests` (in `test.mjs matrix` too) = under
+  `.anyInput` a finger drives the real erasers: vector sweep + one-step undo/redo, partial bite,
+  highlighter tool + highlighter-only eraser, auto-return on, scribble-to-erase on (readout
+  `markers= masked= tool= scribbles=`).
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
