@@ -97,15 +97,17 @@ merge". The five decisions were unanswered, so the plan defaults are built and e
 | pen lift (main thread) | 7 ms → **0–0.1 ms** | 27–40 ms → **0.1–0.3 ms** | 69–75 ms → **0.3–0.5 ms** |
 | erase sweep, 30 hits: hitches | 0 → **0** | 14–23 → **0** | 30–31 → **0** |
 | erase, per hit frame (median / max) | 4 / 4.3 ms → 0.1 / 1 ms | 15–21 / 21 ms → 0.1 / 2.4 ms | 36–37 / 41 ms → 0.1 / 5 ms |
-| pinch release: bake ms, hitches | 23–28 ms, 3 → **8–24 ms, 0–1** | 29–36 ms, 2 → **12–15 ms, 0–2** | 20 ms, 4 → **19–25 ms, 1** |
-| autosave worst frame | 16.7 → 16.7 ms | 33 → **16.7 ms** | 70 → **16.7 ms** |
+| pinch release: bake ms, hitches | 23–28 ms, 3 → **7–24 ms, 0–2** | 29–36 ms, 2 → **12–15 ms, 0–2** | 20 ms, 4 → **19–25 ms, 1** |
+| autosave worst frame | 16.7 → 16.7 ms (one run 37 ms) | 33 → **16.7 ms** | 70 → **16.7 ms** |
+| open → load gate | 74 → 63 ms | 146 → 122 ms | 81 → 79 ms |
 
 Notes on the table:
 - **Erasing.** The default eraser is now PencilKit's own, which does no per-touch main-thread work
   of ours, so the sweep row measures the filtered (selective) eraser. Before is the old custom
   eraser.
-- **Pinch release.** One hitch remains on a 3000-stroke page: re-scaling the visible pages (about
-  3 ms each) plus PencilKit's re-tile.
+- **Pinch release.** It varies between runs (4 runs after the change). On a dense page one hitch
+  remains: re-scaling the visible pages (about 3 ms each) plus PencilKit's re-tile, which on the
+  simulator lands partly on the main thread.
 - **Device.** Real ink latency and ProMotion still need the owner's iPad (HUD + slow-motion
   video, §2).
 
