@@ -58,7 +58,9 @@ merge". The five decisions were unanswered, so the plan defaults are built and e
 - **Phase 2.**
   - A pinch release re-scales only pages within one viewport (`pagesAwaitingDisplayScale`). The rest
     are re-scaled as they come near, or one per idle frame (`displayScaleDrain`).
-  - The load gate also waits for PencilKit's first render of on-screen pages (bounded at 0.3 s).
+  - A load-gate wait for PencilKit's first render was built, measured and switched OFF
+    (`HnotePageView.gatesOnFirstRender`): `canvasViewDidFinishRendering` often missed the 0.3 s
+    bound, adding ~260 ms to every open (65–109 → 326–375 ms). Re-try after the device HUD.
   - Pencil hover shows the eraser ring.
 - **Phase 3.** Selective erase: highlighter only / pen only, through ravenh's incremental
   `StrokeEraser`:

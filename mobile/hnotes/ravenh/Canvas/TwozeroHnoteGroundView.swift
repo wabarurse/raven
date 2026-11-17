@@ -2284,8 +2284,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       rebuildPageConstraints()
     }
 
-    for page in pages {
+    let openingIndex = isInfinite ? 0 : max(activePageIndex, 0)
+    for (index, page) in pages.enumerated() {
       guard let pageView = pageViews[page.id] else { continue }
+      pageView.waitsForFirstRender = index == openingIndex
       pageView.setBackgroundUrl(page.backgroundUrl)
       pageView.setTemplate(page.template)
       pageView.setDrawingUrl(page.drawingUrl)

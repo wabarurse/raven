@@ -369,7 +369,7 @@ Built with the defaults D2–D5. Each is one constant in `InkPreferences.Default
 Selective erase (highlighter / pen only) is ravenh's incremental `StrokeEraser`. Mechanics:
 - **Undo / pen-up:** undo entries keep display `DrawingSnapshot`s, so pen-up is O(1).
 - **Zoom:** off-screen pages re-scale lazily after a zoom (`pagesAwaitingDisplayScale`).
-- **Load gate:** waits for PencilKit's first render of on-screen pages.
+- **Load gate:** a first-render wait was built but is off (`gatesOnFirstRender`); it cost about 260 ms per open on the simulator.
 - **Test network:** `NetworkGuard` crashes any test run that requests a non-loopback host, after a 2026-11-17 manual simulator launch hit production.
 
 Three pre-existing UI-test bugs were fixed: the paged pinch-to-fit precondition, the max-zoom pinch landing off the page on a phone, and the post-pinch drag pulling to add a page. Simulator results: pen lift went from 75 ms to 0.4 ms, and an erase sweep from 30 hitches to 0 at 3000 strokes per page.

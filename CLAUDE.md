@@ -262,8 +262,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   Pen-up is O(1): undo entries keep display `DrawingSnapshot`s and convert to base coordinates only
   on undo; autosave serialises and rasterises off the main thread; a pinch release re-scales only
   pages within a viewport (`pagesAwaitingDisplayScale`, drained one page per idle frame);
-  `CADisableMinimumFrameDurationOnPhone`. The load gate also waits for PencilKit's first render of pages
-  on screen (bounded 0.3 s). Debug-only `-RAVENH_FRAME_HUD 1` = on-device frame-time overlay
+  `CADisableMinimumFrameDurationOnPhone`. A load-gate wait for PencilKit's first render exists but is off
+  (`HnotePageView.gatesOnFirstRender`: it added ~260 ms to every open on the simulator). Debug-only `-RAVENH_FRAME_HUD 1` = on-device frame-time overlay
   (`App/FrameHUD.swift`); `TEST_RUNNER_RAVENH_PROBE=1` runs `ravenhTests/InkCostProbeTests`.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
   updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,

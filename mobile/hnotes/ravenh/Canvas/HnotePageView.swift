@@ -177,6 +177,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// waits for it (no strokes popping in), bounded by `firstRenderTimeout`.
   private var awaitingFirstRender = false
   static let firstRenderTimeout: TimeInterval = 0.3
+  /// Off: measured on the simulator, PencilKit's `canvasViewDidFinishRendering`
+  /// often did not arrive for the opening page before the timeout, so the gate
+  /// added ~260 ms to every open (65–109 ms → 326–375 ms) for no visible gain.
+  /// Kept behind this switch to re-try once the owner's device HUD says
+  /// whether strokes pop in on open.
+  static let gatesOnFirstRender = false
+  /// The page the notebook opens on: its first render gates the open.
+  var waitsForFirstRender = false
   /// Hovering Pencil + eraser: the ring where the tip will erase.
   private var hoverRecognizer: UIHoverGestureRecognizer?
   private var imageRecords: [HnoteImageRecord] = []
@@ -1437,10 +1445,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// filling in; `firstRenderTimeout` bounds it (an off-window canvas may
   /// never report).
   private func awaitFirstRender(of drawing: PKDrawing) {
-    // Only a canvas that is on screen: PencilKit may never report for one
-    // scrolled out of view, and waiting on it would only delay the open.
-    guard let window, !drawing.strokes.isEmpty,
-          canvasView.convert(canvasView.bounds, to: window).intersects(window.bounds) else { return }
+    // Only the page the notebook opens on (`waitsForFirstRender`, set by the
+    // ground view): PencilKit may never report for a canvas scrolled out of
+    // view, and waiting on those would only delay the open.
+    guard Self.gatesOnFirstRender, waitsForFirstRender, window != nil, !drawing.strokes.isEmpty else { return }
     awaitingFirstRender = true
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstRenderTimeout) { [weak self] in
       guard let self, self.awaitingFirstRender else { return }
@@ -2469,7 +2477,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     onContentExtentChanged?()
   }
 
+  /// How often PencilKit reported a finished render (test readout).
+  private(set) var renderFinishCount = 0
+
   public func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+    renderFinishCount += 1
     renderInFlight = false
     if awaitingFirstRender {
       awaitingFirstRender = false
