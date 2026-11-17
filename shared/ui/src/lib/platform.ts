@@ -1,11 +1,11 @@
 // The UI's only door to the native side. Each app supplies an implementation
 // of this contract — the desktop over Tauri `invoke` (desktop/src/lib/
-// tauriBridge.ts), mobile over Capacitor plugins (mobile/src/lib/
+// tauriBridge.ts), mobile over Capacitor plugins (mobile/raven/src/lib/
 // capacitorBridge.ts) — and registers it once at startup with initBridge().
 //
 // Browser-driven tests replace the whole bridge before the app boots by
 // defining `window.__RAVEN_BRIDGE__` (see desktop/e2e/harness.ts and
-// mobile/e2e/harness.ts).
+// mobile/raven/e2e/harness.ts).
 
 import type { RefineModel } from '@notes-engine/refine'
 
@@ -27,8 +27,9 @@ export type Bridge = {
     has: (rel: string) => Promise<boolean>
     writeBytes: (rel: string, bytes: Uint8Array) => Promise<void>
     readBytes: (rel: string) => Promise<Uint8Array | null>
-    downloadFromUrl: (url: string, rel: string) => Promise<void>
-    uploadTo: (url: string, rel: string, contentType: string) => Promise<void>
+    /** `headers` carries the api token (`authHeadersFor`) when the URL is on our API; the native side sends them verbatim. */
+    downloadFromUrl: (url: string, rel: string, headers?: Record<string, string>) => Promise<void>
+    uploadTo: (url: string, rel: string, contentType: string, headers?: Record<string, string>) => Promise<void>
     remove: (rel: string) => Promise<void>
     /** A URL the webview can load directly (the privileged blob scheme). */
     localUri: (rel: string) => string

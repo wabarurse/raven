@@ -14,11 +14,18 @@ npm run tauri:dev           # dev window (real server); or from the repo root: m
 npm run build               # release .app/.dmg in src-tauri/target/release/bundle (needs Xcode 26+ for the icon)
 ```
 
-**Which server.** First match wins: Settings → Server (per device, applied on restart);
-`VITE_API_URL` baked in at build time from `desktop/.env` (see `.env.example`; a git worktree
-without one falls back to the main checkout's) or the environment; else `http://localhost:8080`.
-`make dev-desktop-server` runs against that server; `make dev-desktop` forces the local stack
-with `IS_DEV=true`. A packaged build (`npm run build`) keeps the URL that was set when it was built.
+**Which server.** First match wins: Settings → Server (per device, applied on restart); the
+URL baked in at build time. A build resolves that URL (`shared/ui/src/lib/apiUrl.ts`, shared
+with mobile) as `VITE_API_URL` from the environment or `desktop/.env` (optional, see
+`.env.example`; a git worktree without one falls back to the main checkout's) → `http://localhost:8080`
+when `IS_DEV=true` → **production** (`https://twozero-api.wq0x2e82a.com`). A release build that
+resolves to a loopback address prints a loud warning: an installed app pointed at localhost
+never syncs (that happened once — the old default was localhost). `make dev-desktop-server`
+runs against the resolved server; `make dev-desktop` forces the local stack with `IS_DEV=true`.
+A packaged build (`npm run build`) keeps the URL that was set when it was built.
+
+`raven --self-test` keeps the build's server for its two reachability checks; the e2e suite pins
+it to a loopback fake with `RAVEN_TEST_API_URL` so tests never touch production.
 
 `IS_DEV=true` switches to `twozero-dev.db` / `blobs-dev`. Data lives in the app data dir for
 `com.twozero.desktop.v2` (the Tauri identifier; keep it, it is where users' data already is).

@@ -1,0 +1,42 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ new note (1)  report.pdf                       page 2 / 2 · 2 lines selected
+────────────────────────────────────────────────────────────────────────────────
+  TWOZERO / OBSIDIAN - ATTACHMENT AUDIT
+
+  Page 2 - Search target
+
+  A synthetic PDF for comparing note attachments.
+
+  Selectable text, two pages, an image, and an outline.
+
+  Search token: aurora-on-page-2.
+▸
+  Select this sentence and try copying a link to the selection.
+
+  Open Obsidian attachment documentation
+
+  Synthetic fixture - no personal content 2 / 2
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ VISUAL                       j/k extend  y copy link  Y copy quote  Esc cancel
+
+--
+cursor: hidden
+--
+  0    1..15   #a88bfa on -
+  0   17..27   #dadada on - bold
+  0   50..79   #999999 on -
+  1    0..80   #303030 on -
+ 10    2..78   #dadada on #473f60
+ 11    0..1    #a88bfa on -
+ 11    2..78   #dadada on #473f60
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..7    #dadada on - bold
+ 22    7..80   #999999 on -

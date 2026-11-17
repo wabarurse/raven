@@ -1,0 +1,1702 @@
+{
+ "parse": [
+  "",
+  "\n",
+  "---\ntags: [work, audit]\naliases:\n  - First note\n---\n# Intro\nA body-only needle.\n\n[[Beta#Destination|Explicit alias]]\n![[Beta#Destination]]\n\n`[[Fake]]`\n\n```md\n[[Code]]\n```\n%%[[Hidden]]%%\n\\[[Escaped]]",
+  "# Destination\nTarget text.\n\nAnother paragraph. ^target\n\n# Other\nOther text.",
+  "Preamble\n\n# Overview\n\n## **Plan**\n\n### Use `Cmd K`\n\n#### Fine details\n\n##### Five\n\n###### Six\n\n# \nNot a heading\n\n```md\n## Example only\n```",
+  "```\n[[No]]",
+  "%%[[No]]",
+  "`%%literal` then [[Beta]]",
+  "---\ntags: [a, \"b c\", 'd', #e, a]\naliases: One, Two ,, \"Three\"\n---\nbody #f",
+  "---\r\ntags: [a]\r\naliases:\r\n  - X\r\n---\r\nbody",
+  "---\ntags:\n  - one\n  - \"two\"\n  -   three  \n  - \nother: x\n  - lost\naliases:\n\n  - kept\n---\n",
+  "---\ntags: []\naliases:   \n---\n[[x]]",
+  "---\ntags: [\n---",
+  "---\ntags: a]\n---",
+  "---\ntags: x\n---",
+  "---\n---\n",
+  "---\n\n---",
+  "---\n\n---\n# H",
+  "---\ntags: a\n--- \n[[kept]]",
+  " ---\ntags: a\n---\n",
+  "---\ntags: a\n---x\n---\n[[y]]",
+  "---\nTags: a\ntags : b\ntagsx: c\n tags: d\n---\n",
+  "---\ntags: #x, ##y, \"#z\"\naliases: [a b]\n---",
+  "---\ntags: é, 😀\naliases:\n\t- tabbed\n -\tdash\n---\ntext #é",
+  "---\ntags: a\n---\n---\ntags: b\n---\n",
+  "---\ntags: nb\naliases:﻿\"q\"\n---",
+  "# One\n## Two ##\n### Three ###   \n#### Four#\n##### Five \\#\n###### Six\n####### Seven",
+  "#NoSpace\n#\tTab\n   # three\n    # four\n \t# mixed",
+  "# \n#\n#  \n# #\n# # #\n## ##",
+  "# [[Target|Alias]] and [[Plain]]\n# [text](url) ![img](src)\n# **b** __u__ ~~s~~ ==h== *i* _e_\n# \\*esc\\* \\# \\[x\\]",
+  "# a*b*c x_y_z *start end* _a b_\n# snake_case_name *\n# ***both*** ____ ****",
+  "# `a` `` b `` ```c\n# ` lone\n# `x``y`",
+  "x\r# After CR\r\n# After CRLF # After LS ## After PS\n",
+  "# Title still title\n",
+  "``# masked two\n`é`# masked three\n`😀` # masked astral\n`a` # four",
+  "# é😀 heading\ntext\n## 日本語\n",
+  "text # not heading\n\\# escaped\n > # quoted",
+  "#  spaced   title  \n#\t\ttabs\t\t#\t\n# a # b #\n# a#\n# #a",
+  "text ^id",
+  "text ^id  \n\nnext",
+  "abc\n^id",
+  "line one\nline two\nline three ^para\n\nseparate ^solo",
+  "a ^one\nb ^two\n\nc",
+  "^start",
+  "x ^id-2_a\ny ^bad!\nz ^é\nw ^ok \t ",
+  "x ^id\r\ny",
+  "x ^a ^b",
+  "x ^id\n\n\n",
+  "x ^id\n \n y",
+  "a\n\nb\nc ^d",
+  "\nfirst ^a",
+  "x y ^ls\n",
+  "x \n^next ^again",
+  "é😀 text ^uni\nmore",
+  "- item ^li\n- other",
+  "#a #b/c #d-e_f",
+  "##no a#no #1 (#paren) #-dash #/slash",
+  "#é #日本語 #हिंदी #😀 #𝒜bc #a😀b",
+  "\t#tab\n#line #nbsp #ls x#y",
+  "#a#b #c# # #",
+  "`#code` #real %%#hidden%% <!-- #gone --> #after",
+  "#dup #dup #Dup",
+  "text #tag.",
+  "#١٢٣ #Ⅳ #½ #a_b-c/d",
+  "[[A]] ![[A]] [[A|b|c]] [[A|]] [[|x]] [[]] [[ ]]",
+  "[[a\nb]] [[[x]] [[a]b]] [[a[[b]] !![[x]] [[ spaced ]]",
+  "\\[[esc]] \\\\[[kept]] \\\\\\[[esc3]] x\\![[bang]]",
+  "[[A#H]] [[A#^b]] [[note:id]] [[#self]] [[A.md]] [[A.md#H|a]]",
+  "[[x `code` y]] [[é😀|ü]] [[a]]]] [[[[b]]]]",
+  "[[a|b]] text [[c",
+  "]] [[ok]] [[",
+  "![[e]]![[f]]",
+  "[[a\r\nb]] [[c d]]",
+  "[a](b.md) ![a](b.md) [a](#h) [a](http://x/y.md) [a](//x.md) [a](B.MD#x)",
+  "[a](x.md.txt) [a](My%20Note.md#Top) [a](bad%zz.md) [a](%E0%A4%A.md) [a](%C3%A9.md)",
+  "[a]( b.md) [a](b.md ) [a](b c.md) [a]() [](b.md) [a](b.md)",
+  "[[w]](x.md) [x [[A]] y](b.md) [a][b](c.md) \\[a](b.md) \\\\[a](b.md)",
+  "[a](mailto:x.md) [a](c:x.md) [a](1:x.md) [a](x.md#) [a](.md) [a](a.md.md) [a](a.mdx) [a](%2Emd) [a](a.md?x)",
+  "[a\nb](c.md) [a](b\n.md) [a](b.md)(c.md) [[a](b.md)]",
+  "[é](é.md) [😀](😀.md#h) ![i](#^blk)",
+  "[a](x.md#one#two) [b](x.MD) [c](x.Md#y.md)",
+  "[a](b(c).md) [a](<b.md>) [a](b.md \"t\")",
+  "    code [[x]]\n\tcode [[y]]\n    - list [[z]]\n   - [[w]]\n    * [[s]]\n    +[[t]]\n     [[u]]",
+  "~~~\n[[a]]\n~~~\n[[b]]\n~~~~\n~~~\n[[c]]\n~~~~~\n[[d]]",
+  "````\n```\n[[a]]\n```\n````\n[[b]]",
+  "```js title\n[[a]]\n``` not close\n[[b]]\n```\n[[c]]",
+  "   ```\n[[a]]\n   ```\n    ```\n[[b]]",
+  "```\n[[a]]\n~~~\n[[b]]\n```\n[[c]]",
+  "x ```inline``` [[a]] ``` [[b]]\n```",
+  "`unclosed [[a]]\n\n[[b]]",
+  "``a`b`` [[x]] `` ` `` [[y]] ``` `` ``` [[z]]",
+  "`a\nb` [[x]] ``\n`` [[y]]",
+  "%% a %% [[b]] %% c",
+  "%%\n[[a]]\n%%\n[[b]]",
+  "<!-- a --> [[b]] <!-- c [[d]]",
+  "<!-- %% --> [[x]] %% [[y]]",
+  "%% <!-- %% [[x]] --> [[y]]",
+  "%%%[[a]]%%%[[b]]",
+  "`%%` [[a]] `<!--` [[b]]",
+  "```\ncode\n",
+  "``` ```\n[[a]]\n```",
+  "`é😀` [[a]] ```\né😀\n```",
+  "\t- [[tabbed list]]\n\t[[tab code]]\n \t[[space tab]]",
+  "a\r\n```\r\n[[x]]\r\n```\r\n[[y]]",
+  "````\n[[a]]\n```\n[[b]]",
+  "`` ` [[a]] ` ``",
+  "```` ``` ````",
+  "`",
+  "``",
+  "```",
+  "`a``b`",
+  "``a` [[x]] `b``"
+ ],
+ "strip": [
+  "",
+  "# Title\n\nSome **bold** and _em_ text.",
+  "See [[note:7ed6d20b-1111-2222-3333-444444444444]] and [tau3 bench](https://example.com/x) for **numbers**.",
+  "```js\ncode\n```\nafter",
+  "```unclosed\ncode",
+  "[[Target|Alias]] [[Plain]] ![[Embed]] [[file:abc|shown]] [[FILE:abc]] ![[note:x|y]]",
+  "[[a:b|]] [[a:b|c]x]] [[1:b]] [[a:]] [[:b]]",
+  "![img](src) [label](url) []() [a]()",
+  "<b>bold</b> <br/> < not> <a href=\"x\">y</a> a<b",
+  "> quote\n>> nested\n   > indented\n    > four",
+  "- item\n* star\n+ plus\n- [ ] todo\n- [x] done\n- [X] DONE\n  - nested\n-nospace\n1. numbered",
+  "#NoSpace\n####### seven\n   ### three\n    # four\n\n\n# after blanks",
+  "#\n\ntext",
+  "a_b*c~d`e",
+  "  spaced \t out \n\n lines  ",
+  "\n\n# T",
+  "\n   \n> q",
+  " \n-  \n[ ] x",
+  "* * *\n---\n- - -",
+  "x\r# cr > ls - ps",
+  "[a](b) [[c]] <d> `e` **f**",
+  "<<a>> <é> <😀x>",
+  "- [ ]no space\n- [y] other\n-\t[x]\ttabbed",
+  "[[a|b|c]] [[a\nb]] [[[x]]",
+  "![[a]]![b](c)!",
+  "``` a ``` b ``` c"
+ ],
+ "excerpt": [
+  {
+   "content": "Intro line\nSee [[note:7ed6d20b-1111-2222-3333-444444444444]] and [tau3 bench](https://example.com/x) for **numbers**.",
+   "offset": 66
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx needle yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 401
+  },
+  {
+   "content": "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo",
+   "offset": 0,
+   "length": 40
+  },
+  {
+   "content": "",
+   "offset": 0
+  },
+  {
+   "content": "\nfirst",
+   "offset": 0
+  },
+  {
+   "content": "a\nb\nc",
+   "offset": 2
+  },
+  {
+   "content": "a\nb\nc",
+   "offset": 3
+  },
+  {
+   "content": "a\nb\nc",
+   "offset": 99
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 0
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 59
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 60
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 61
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 62
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 100
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 149
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 150
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 151
+  },
+  {
+   "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+   "offset": 200
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 0
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 61
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 62
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 75
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 80
+  },
+  {
+   "content": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé 日本語 needle ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ü ",
+   "offset": 200
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "offset": 0
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "offset": 100
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 0
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 0
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 0
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 0
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "offset": 0
+  },
+  {
+   "content": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ",
+   "offset": 0,
+   "length": 10
+  },
+  {
+   "content": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ",
+   "offset": 0,
+   "length": 0
+  },
+  {
+   "content": "ab cd ef",
+   "offset": 3,
+   "length": 4
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+   "offset": 70
+  },
+  {
+   "content": "aaa bbb xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+   "offset": 68
+  },
+  {
+   "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyneedle rest",
+   "offset": 70
+  },
+  {
+   "content": "line one\n# Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** ",
+   "offset": 9
+  },
+  {
+   "content": "line one\n# Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** # Heading **bold** ",
+   "offset": 120
+  }
+ ],
+ "vaults": [
+  {
+   "name": "the vitest pair",
+   "notes": [
+    {
+     "id": "a",
+     "title": "Alpha",
+     "content": "---\ntags: [work, audit]\naliases:\n  - First note\n---\n# Intro\nA body-only needle.\n\n[[Beta#Destination|Explicit alias]]\n![[Beta#Destination]]\n\n`[[Fake]]`\n\n```md\n[[Code]]\n```\n%%[[Hidden]]%%\n\\[[Escaped]]"
+    },
+    {
+     "id": "b",
+     "title": "Beta",
+     "content": "# Destination\nTarget text.\n\nAnother paragraph. ^target\n\n# Other\nOther text."
+    }
+   ],
+   "resolve": [
+    [
+     "a",
+     "note:b#^target"
+    ],
+    [
+     "a",
+     "First note"
+    ],
+    [
+     "b",
+     "#Destination"
+    ],
+    [
+     "a",
+     "Beta#Absent"
+    ],
+    [
+     "a",
+     "Missing"
+    ],
+    [
+     "a",
+     ""
+    ],
+    [
+     "a",
+     "#"
+    ],
+    [
+     "a",
+     "beta"
+    ],
+    [
+     "a",
+     "  BETA  "
+    ],
+    [
+     "a",
+     "Beta.md"
+    ],
+    [
+     "a",
+     "Beta.MD#other"
+    ],
+    [
+     "a",
+     "note:"
+    ],
+    [
+     "a",
+     "note:zz"
+    ],
+    [
+     "a",
+     "Note:b"
+    ],
+    [
+     "a",
+     "note:b.md"
+    ],
+    [
+     "a",
+     "Beta#^missing"
+    ],
+    [
+     "a",
+     "Beta#^"
+    ],
+    [
+     "a",
+     "Beta#destination"
+    ],
+    [
+     "a",
+     "Beta#  Other "
+    ],
+    [
+     "a",
+     "Beta#Destination#x"
+    ],
+    [
+     "zz",
+     "#Intro"
+    ],
+    [
+     "a",
+     "Alpha#Intro"
+    ],
+    [
+     "a",
+     "first NOTE#intro"
+    ]
+   ],
+   "embed": [
+    [
+     "a",
+     "Beta#Destination"
+    ],
+    [
+     "a",
+     "Beta#^target"
+    ],
+    [
+     "a",
+     "Beta"
+    ],
+    [
+     "a",
+     "Beta#Other"
+    ],
+    [
+     "a",
+     "Beta#Nope"
+    ],
+    [
+     "a",
+     "Nope"
+    ],
+    [
+     "a",
+     "Beta#^nope"
+    ],
+    [
+     "b",
+     "#Other"
+    ],
+    [
+     "b",
+     ""
+    ]
+   ],
+   "rename": [
+    [
+     "b",
+     "Renamed"
+    ],
+    [
+     "a",
+     "Renamed"
+    ],
+    [
+     "zz",
+     "Renamed"
+    ],
+    [
+     "b",
+     "Cost $$ and $& and $` and $' and $1"
+    ],
+    [
+     "b",
+     "With # hash"
+    ],
+    [
+     "b",
+     "Pipe | and ] bracket"
+    ]
+   ],
+   "search": [
+    "\"body-only needle\" tag:work",
+    "tag:missing",
+    "tag:#WORK",
+    "tag:",
+    "path:alp",
+    "path:",
+    "alpha",
+    "ALPHA",
+    "beta",
+    "text",
+    "target other",
+    "first",
+    "first note",
+    "\"first note\"",
+    "'first note'",
+    "",
+    "  ",
+    "\"",
+    "\"\"",
+    "\"unclosed needle",
+    "a\"b c\"d",
+    "task:todo",
+    "task:done",
+    "destination",
+    "intro \"target\"",
+    "e"
+   ],
+   "quickSwitch": [
+    "frstnt",
+    "",
+    "a",
+    "alpha",
+    "ALPHA",
+    "bt",
+    "ab",
+    "eta",
+    "zz",
+    "first note",
+    " beta ",
+    "aa",
+    "tn"
+   ]
+  },
+  {
+   "name": "duplicate titles",
+   "notes": [
+    {
+     "id": "a",
+     "title": "Alpha",
+     "content": "---\ntags: [work, audit]\naliases:\n  - First note\n---\n# Intro\nA body-only needle.\n\n[[Beta#Destination|Explicit alias]]\n![[Beta#Destination]]\n\n`[[Fake]]`\n\n```md\n[[Code]]\n```\n%%[[Hidden]]%%\n\\[[Escaped]]"
+    },
+    {
+     "id": "b",
+     "title": "Beta",
+     "content": "# Destination\nTarget text.\n\nAnother paragraph. ^target\n\n# Other\nOther text."
+    },
+    {
+     "id": "c",
+     "title": "Beta",
+     "content": ""
+    }
+   ],
+   "resolve": [
+    [
+     "a",
+     "Beta"
+    ],
+    [
+     "a",
+     "note:b"
+    ],
+    [
+     "a",
+     "note:c"
+    ],
+    [
+     "a",
+     "Beta#Destination"
+    ]
+   ],
+   "embed": [
+    [
+     "a",
+     "Beta"
+    ]
+   ],
+   "rename": [
+    [
+     "b",
+     "Renamed"
+    ],
+    [
+     "c",
+     "Renamed"
+    ]
+   ],
+   "search": [
+    "beta"
+   ],
+   "quickSwitch": [
+    "beta"
+   ]
+  },
+  {
+   "name": "sections",
+   "notes": [
+    {
+     "id": "sections",
+     "title": "Project",
+     "content": "Preamble\n\n# Overview\n\n## **Plan**\n\n### Use `Cmd K`\n\n#### Fine details\n\n##### Five\n\n###### Six\n\n# \nNot a heading\n\n```md\n## Example only\n```"
+    }
+   ],
+   "resolve": [
+    [
+     "sections",
+     "#Overview"
+    ],
+    [
+     "source",
+     "Project#Overview"
+    ],
+    [
+     "sections",
+     "#Plan"
+    ],
+    [
+     "source",
+     "Project#Plan"
+    ],
+    [
+     "sections",
+     "#Use Cmd K"
+    ],
+    [
+     "source",
+     "Project#Use Cmd K"
+    ],
+    [
+     "sections",
+     "#Fine details"
+    ],
+    [
+     "source",
+     "Project#Fine details"
+    ],
+    [
+     "sections",
+     "#Five"
+    ],
+    [
+     "source",
+     "Project#Five"
+    ],
+    [
+     "sections",
+     "#Six"
+    ],
+    [
+     "source",
+     "Project#Six"
+    ],
+    [
+     "sections",
+     "#**Plan**"
+    ],
+    [
+     "source",
+     "Project#**Plan**"
+    ],
+    [
+     "sections",
+     "#Use `Cmd K`"
+    ],
+    [
+     "source",
+     "Project#Use `Cmd K`"
+    ],
+    [
+     "sections",
+     "#plan"
+    ],
+    [
+     "source",
+     "Project#plan"
+    ],
+    [
+     "sections",
+     "#Example only"
+    ],
+    [
+     "source",
+     "Project#Example only"
+    ],
+    [
+     "sections",
+     "#"
+    ],
+    [
+     "source",
+     "Project#"
+    ]
+   ],
+   "embed": [
+    [
+     "sections",
+     "#Overview"
+    ],
+    [
+     "sections",
+     "#Plan"
+    ],
+    [
+     "sections",
+     "#Six"
+    ],
+    [
+     "x",
+     "Project#Fine details"
+    ]
+   ]
+  },
+  {
+   "name": "markdown file links",
+   "notes": [
+    {
+     "id": "x",
+     "title": "Source",
+     "content": "[alias](My%20Note.md#Top) and [web](https://example.com/other.md)"
+    },
+    {
+     "id": "y",
+     "title": "My Note",
+     "content": "# Top\n[back](Source.md) [self](#Top) ![e](Source.md#x) [[Source|kept alias]] [up](SOURCE.MD)"
+    }
+   ],
+   "resolve": [
+    [
+     "x",
+     "My Note#Top"
+    ],
+    [
+     "y",
+     "Source"
+    ]
+   ],
+   "embed": [
+    [
+     "x",
+     "My Note#Top"
+    ]
+   ],
+   "rename": [
+    [
+     "y",
+     "New Name"
+    ],
+    [
+     "x",
+     "New Name"
+    ],
+    [
+     "x",
+     "A#B"
+    ],
+    [
+     "x",
+     "Ünï cödé 😀"
+    ],
+    [
+     "x",
+     "q?a=b&c;d,e+f:g@h$i!j~k*l'm(n)o[p]q\"r<s>t%u^v`w{x}y|z\\"
+    ],
+    [
+     "x",
+     "$& $$ $1"
+    ]
+   ]
+  },
+  {
+   "name": "tasks and unicode",
+   "notes": [
+    {
+     "id": "t1",
+     "title": "Task",
+     "content": "- [ ] pending\n- [x] done"
+    },
+    {
+     "id": "t2",
+     "title": "Only done",
+     "content": "- [X] DONE #Tag"
+    },
+    {
+     "id": "t3",
+     "title": "Café",
+     "content": "İstanbul needle\nCAFÉ au lait #café"
+    },
+    {
+     "id": "t4",
+     "title": "Café two",
+     "content": "---\naliases: [Café Alias, STRASSE]\ntags: [Café]\n---\nfinal ΟΔΟΣ sigma [[Café]] [[café TWO]] [[CAFÉ ALIAS]]"
+    },
+    {
+     "id": "t5",
+     "title": "日本語 ノート",
+     "content": "検索 needle 日本語 [[task]] [[Only Done#x]]"
+    },
+    {
+     "id": "t6",
+     "title": "task",
+     "content": "İİİİ needle after dotted capitals\n[[Task]]"
+    },
+    {
+     "id": "t7",
+     "title": "",
+     "content": "untitled body"
+    },
+    {
+     "id": "t8",
+     "title": "  Padded  ",
+     "content": "[[padded]] [[  Padded  ]] [[]]"
+    }
+   ],
+   "resolve": [
+    [
+     "t1",
+     "Café"
+    ],
+    [
+     "t1",
+     "café"
+    ],
+    [
+     "t1",
+     "CAFÉ TWO"
+    ],
+    [
+     "t1",
+     "Café two"
+    ],
+    [
+     "t1",
+     "strasse"
+    ],
+    [
+     "t1",
+     "Straße"
+    ],
+    [
+     "t1",
+     "task"
+    ],
+    [
+     "t1",
+     "TASK"
+    ],
+    [
+     "t1",
+     "padded"
+    ],
+    [
+     "t1",
+     "日本語 ノート"
+    ],
+    [
+     "t7",
+     ""
+    ],
+    [
+     "t1",
+     "note:t7"
+    ]
+   ],
+   "rename": [
+    [
+     "t3",
+     "Thé"
+    ],
+    [
+     "t1",
+     "Job"
+    ],
+    [
+     "t6",
+     "Job"
+    ],
+    [
+     "t4",
+     "x"
+    ]
+   ],
+   "search": [
+    "task:todo",
+    "task:done",
+    "TASK:TODO",
+    "needle",
+    "café",
+    "CAFÉ",
+    "café",
+    "tag:café",
+    "tag:CAFÉ",
+    "tag:tag",
+    "path:caf",
+    "path:CAFÉ",
+    "İ",
+    "i̇",
+    "οδοσ",
+    "οδος",
+    "strasse",
+    "straße",
+    "日本語",
+    "ノート",
+    "task",
+    "padded",
+    "untitled",
+    "needle after",
+    "task:todo needle",
+    "x",
+    "done"
+   ],
+   "quickSwitch": [
+    "",
+    "task",
+    "tsk",
+    "café",
+    "café",
+    "cf",
+    "caft",
+    "日本",
+    "ノ語",
+    "pd",
+    "padded",
+    "strasse",
+    "sts",
+    "CAFÉ ALIAS",
+    "İ",
+    "one",
+    "oe"
+   ]
+  },
+  {
+   "name": "attachments",
+   "notes": [
+    {
+     "id": "n1",
+     "title": "One",
+     "content": "see https://cdn.example/a.png and /files/f2/content plus `https://cdn.example/c.png`"
+    },
+    {
+     "id": "n2",
+     "title": "Two",
+     "content": "```\n/api/files/f1/thumbnail\n```\n/api/files/f3/original.PDF /FILES/f4/CONTENT /files/f5/other /files//content /files/f6/original. /files/f7/original.x9"
+    },
+    {
+     "id": "n3",
+     "title": "Three",
+     "content": "![x](/files/f1/content/files/f2/thumbnail) /files/files/content/content /files/a b/content /api/files/f8/content/"
+    },
+    {
+     "id": "n4",
+     "title": "Four",
+     "content": ""
+    }
+   ],
+   "files": [
+    {
+     "id": "f1",
+     "url": "https://cdn.example/a.png"
+    },
+    {
+     "id": "f2",
+     "url": "https://cdn.example/b.png"
+    },
+    {
+     "id": "f3",
+     "url": "https://cdn.example/c.png"
+    },
+    {
+     "id": "f4",
+     "url": "x"
+    },
+    {
+     "id": "f5",
+     "url": "y"
+    },
+    {
+     "id": "f6",
+     "url": "z"
+    },
+    {
+     "id": "f7",
+     "url": "w"
+    },
+    {
+     "id": "f8",
+     "url": "v"
+    },
+    {
+     "id": "files",
+     "url": "u"
+    },
+    {
+     "id": "a b",
+     "url": "t"
+    },
+    {
+     "id": "content",
+     "url": "s"
+    },
+    {
+     "id": "empty",
+     "url": ""
+    }
+   ]
+  },
+  {
+   "name": "sort ties",
+   "notes": [
+    {
+     "id": "n0",
+     "title": "beta",
+     "content": "shared body word"
+    },
+    {
+     "id": "n1",
+     "title": "Alpha",
+     "content": "shared body word"
+    },
+    {
+     "id": "n2",
+     "title": "alpha",
+     "content": "shared body word"
+    },
+    {
+     "id": "n3",
+     "title": "Beta",
+     "content": "shared body word"
+    },
+    {
+     "id": "n4",
+     "title": "résumé",
+     "content": "shared body word"
+    },
+    {
+     "id": "n5",
+     "title": "resume",
+     "content": "shared body word"
+    },
+    {
+     "id": "n6",
+     "title": "Resume",
+     "content": "shared body word"
+    },
+    {
+     "id": "n7",
+     "title": "a b",
+     "content": "shared body word"
+    },
+    {
+     "id": "n8",
+     "title": "ab",
+     "content": "shared body word"
+    },
+    {
+     "id": "n9",
+     "title": "a-b",
+     "content": "shared body word"
+    },
+    {
+     "id": "n10",
+     "title": "A_b",
+     "content": "shared body word"
+    },
+    {
+     "id": "n11",
+     "title": "note 10",
+     "content": "shared body word"
+    },
+    {
+     "id": "n12",
+     "title": "note 2",
+     "content": "shared body word"
+    },
+    {
+     "id": "n13",
+     "title": "Éclair",
+     "content": "shared body word"
+    },
+    {
+     "id": "n14",
+     "title": "eclair",
+     "content": "shared body word"
+    },
+    {
+     "id": "n15",
+     "title": "ø",
+     "content": "shared body word"
+    },
+    {
+     "id": "n16",
+     "title": "oz",
+     "content": "shared body word"
+    },
+    {
+     "id": "n17",
+     "title": "æther",
+     "content": "shared body word"
+    },
+    {
+     "id": "n18",
+     "title": "aether",
+     "content": "shared body word"
+    },
+    {
+     "id": "n19",
+     "title": "zebra",
+     "content": "shared body word"
+    },
+    {
+     "id": "n20",
+     "title": "10",
+     "content": "shared body word"
+    },
+    {
+     "id": "n21",
+     "title": "9",
+     "content": "shared body word"
+    },
+    {
+     "id": "n22",
+     "title": "_x",
+     "content": "shared body word"
+    },
+    {
+     "id": "n23",
+     "title": "(x)",
+     "content": "shared body word"
+    },
+    {
+     "id": "n24",
+     "title": "",
+     "content": "shared body word"
+    },
+    {
+     "id": "n25",
+     "title": "ab",
+     "content": "shared body word"
+    }
+   ],
+   "search": [
+    "shared",
+    "",
+    "word a",
+    "a",
+    "e"
+   ],
+   "quickSwitch": [
+    "",
+    "a",
+    "e"
+   ]
+  },
+  {
+   "name": "empty vault",
+   "notes": [],
+   "resolve": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "a",
+     ""
+    ]
+   ],
+   "embed": [
+    [
+     "a",
+     "b"
+    ]
+   ],
+   "rename": [
+    [
+     "a",
+     "b"
+    ]
+   ],
+   "search": [
+    "",
+    "x"
+   ],
+   "quickSwitch": [
+    "",
+    "x"
+   ]
+  }
+ ],
+ "compare": [
+  [
+   "Z",
+   "z",
+   "Y",
+   "y",
+   "X",
+   "x",
+   "W",
+   "w",
+   "V",
+   "v",
+   "U",
+   "u",
+   "T",
+   "t",
+   "S",
+   "s",
+   "R",
+   "r",
+   "Q",
+   "q",
+   "P",
+   "p",
+   "O",
+   "o",
+   "N",
+   "n",
+   "M",
+   "m",
+   "L",
+   "l",
+   "K",
+   "k",
+   "J",
+   "j",
+   "I",
+   "i",
+   "H",
+   "h",
+   "G",
+   "g",
+   "F",
+   "f",
+   "E",
+   "e",
+   "D",
+   "d",
+   "C",
+   "c",
+   "B",
+   "b",
+   "A",
+   "a",
+   "9",
+   "8",
+   "7",
+   "6",
+   "5",
+   "4",
+   "3",
+   "2",
+   "1",
+   "0",
+   "$",
+   "~",
+   "|",
+   ">",
+   "=",
+   "<",
+   "+",
+   "^",
+   "`",
+   "%",
+   "#",
+   "&",
+   "\\",
+   "/",
+   "*",
+   "@",
+   "}",
+   "{",
+   "]",
+   "[",
+   ")",
+   "(",
+   "\"",
+   "'",
+   ".",
+   "?",
+   "!",
+   ":",
+   ";",
+   ",",
+   "-",
+   "_",
+   " "
+  ],
+  [
+   "beta",
+   "Alpha",
+   "alpha",
+   "Beta",
+   "ALPHA",
+   "alPha",
+   "a",
+   "B",
+   "A",
+   "b",
+   "ab",
+   "Ab",
+   "aB",
+   "AB",
+   "",
+   "aa",
+   "a b",
+   "A b",
+   "a B",
+   "a-b",
+   "a_b",
+   "a.b",
+   "ab c",
+   "co-op",
+   "coop",
+   "coopa",
+   "Note 10",
+   "Note 2",
+   "note",
+   "Note",
+   "x1",
+   "x!",
+   "1",
+   "10",
+   "2",
+   "a1",
+   "a\tb",
+   "\t",
+   " a",
+   "a "
+  ],
+  [
+   "résumé",
+   "resume",
+   "resumf",
+   "Résumé",
+   "RESUME",
+   "a",
+   "á",
+   "à",
+   "ä",
+   "b",
+   "aé",
+   "áe",
+   "áb",
+   "ab",
+   "ác",
+   "é",
+   "é",
+   "e",
+   "f",
+   "ñ",
+   "n",
+   "o",
+   "Éclair",
+   "eclair",
+   "Eclair",
+   "éclair",
+   "ç",
+   "c",
+   "d",
+   "ü",
+   "u",
+   "v",
+   "Å",
+   "å",
+   "A",
+   "z",
+   "İ",
+   "i",
+   "I",
+   "j"
+  ],
+  [
+   "æ",
+   "ae",
+   "af",
+   "Æ",
+   "AE",
+   "ß",
+   "ss",
+   "st",
+   "ø",
+   "o",
+   "p",
+   "Ø",
+   "oz",
+   "øa",
+   "ł",
+   "l",
+   "m",
+   "đ",
+   "d",
+   "e",
+   "ð",
+   "þ",
+   "t",
+   "u",
+   "z",
+   "za",
+   "ı",
+   "i",
+   "j",
+   "œ",
+   "oe",
+   "of",
+   "ĳ",
+   "ij",
+   "ik",
+   "ħ",
+   "h",
+   "ŋ",
+   "n",
+   "ə",
+   "ſ",
+   "s",
+   "ǆ",
+   "dz",
+   "ẞ"
+  ],
+  [
+   "日本",
+   "中文",
+   "я",
+   "z",
+   "α",
+   "β",
+   "б",
+   "a",
+   "1",
+   "😀",
+   "~",
+   "$",
+   "€",
+   "–",
+   "-",
+   "a’b",
+   "ab",
+   "a…",
+   "a.",
+   "«q»",
+   "\"q\"",
+   "¿",
+   "?",
+   "©",
+   "§",
+   "™",
+   "°",
+   "あ",
+   "ア",
+   "한",
+   "א",
+   "ب",
+   " x",
+   " x",
+   "x"
+  ]
+ ],
+ "fuzz": {
+  "seed": 20261113,
+  "parse": {
+   "count": 1500,
+   "tokens": [
+    "a",
+    "b ",
+    " ",
+    "\n",
+    "\n",
+    "\n\n",
+    "\r\n",
+    "\t",
+    "    ",
+    "   ",
+    "#",
+    "# ",
+    "## ",
+    "#tag",
+    " #t/a-g_1",
+    "^",
+    " ^blk",
+    " ^b-2\n",
+    "[[",
+    "]]",
+    "[[Note]]",
+    "![[Note#H|al]]",
+    "[[n|",
+    "|",
+    "[",
+    "]",
+    "(",
+    ")",
+    "](",
+    "[x](y.md)",
+    "![i](z.md#h)",
+    "(a%20b.md)",
+    "(http://e.md)",
+    "`",
+    "``",
+    "```",
+    "```\n",
+    "~~~",
+    "~~~~\n",
+    "%%",
+    "<!--",
+    "-->",
+    "\\",
+    "\\\\",
+    "!",
+    "- ",
+    "* ",
+    "+ ",
+    "---\n",
+    "---",
+    "tags: ",
+    "aliases: ",
+    "[a, b]",
+    "  - q\n",
+    ": ",
+    "\"",
+    "'",
+    ",",
+    "é",
+    "😀",
+    "日",
+    " ",
+    " ",
+    "\r",
+    " ",
+    "*",
+    "**",
+    "_",
+    "__",
+    "~~",
+    "==",
+    ".md",
+    "%",
+    "%zz",
+    "-",
+    "/",
+    "x1",
+    "0",
+    ".",
+    "W ",
+    "note:",
+    "#h",
+    "\\#",
+    "\\["
+   ]
+  },
+  "strip": {
+   "count": 700,
+   "tokens": [
+    "a",
+    "b ",
+    "word ",
+    " ",
+    "  ",
+    "\n",
+    "\n",
+    "\n\n",
+    "\r",
+    "\t",
+    "   ",
+    "    ",
+    "#",
+    "# ",
+    "###### ",
+    "####### ",
+    ">",
+    "> ",
+    "-",
+    "- ",
+    "* ",
+    "+ ",
+    "[ ] ",
+    "[x] ",
+    "[X]",
+    "[[",
+    "]]",
+    "[[a]]",
+    "[[a|b]]",
+    "[[note:x]]",
+    "[[file:x|y]]",
+    "![[",
+    "|",
+    ":",
+    "[",
+    "]",
+    "(",
+    ")",
+    "[l](u)",
+    "![i](s)",
+    "()",
+    "<",
+    ">",
+    "<b>",
+    "</b>",
+    "< ",
+    "`",
+    "```",
+    "```\n",
+    "*",
+    "_",
+    "~",
+    "**",
+    "é",
+    "😀",
+    " ",
+    " ",
+    "!",
+    "A",
+    "z",
+    "1",
+    ".",
+    "x y z "
+   ]
+  },
+  "vaults": {
+   "count": 60,
+   "titles": [
+    "Alpha",
+    "Beta",
+    "alpha",
+    "Gamma Ray",
+    "Café",
+    "Delta",
+    "beta",
+    "Epsilon"
+   ],
+   "aliases": [
+    "First",
+    "beta",
+    "Gamma",
+    "\"Quoted one\"",
+    "café",
+    "Delta",
+    "Zed"
+   ],
+   "lines": [
+    "# Top",
+    "## Sub section",
+    "# Other",
+    "### Top",
+    "plain text with a needle in it.",
+    "another paragraph. ^blk",
+    "tail line ^b2",
+    "[[Alpha]]",
+    "[[alpha#Top]]",
+    "![[Beta#^blk]]",
+    "[[Gamma Ray|shown]]",
+    "[[Café#Sub section]]",
+    "[[First]] and [[Zed|z]]",
+    "[[note:n0]]",
+    "[[note:n1#Top]]",
+    "[[#Top]]",
+    "[[#^blk]]",
+    "[[Missing]]",
+    "[md](Alpha.md)",
+    "[md](Gamma%20Ray.md#Top)",
+    "![md](beta.md#^b2)",
+    "[here](#Other)",
+    "[ext](https://e.com/Alpha.md)",
+    "`[[Alpha]]`",
+    "%%[[Beta]]%%",
+    "- [ ] todo item",
+    "- [x] done item",
+    "#tag #other/tag",
+    "See /files/f1/content and https://files.example/f1",
+    "/local/f2.png",
+    "text **bold** [[Delta]] _em_ [[Beta|b]] end",
+    "[[Epsilon]] [[Epsilon#Top]] [[epsilon.md]]",
+    "```",
+    "[[Alpha#Top|a]][[Beta]]",
+    "a longer line of words that goes on for a while so that excerpts have something to cut when the match is far into it, needle here, and then it carries on a little further still."
+   ],
+   "renames": [
+    "Renamed",
+    "New Name",
+    "A#B",
+    "Cost $& $$",
+    "Ünï"
+   ],
+   "search": [
+    "needle",
+    "alpha",
+    "top",
+    "tag:tag",
+    "tag:first",
+    "task:todo",
+    "task:done",
+    "path:a",
+    "text needle",
+    "\"needle in\"",
+    "café",
+    "zed",
+    "",
+    "e",
+    "first",
+    "beta gamma",
+    "ray"
+   ],
+   "quickSwitch": [
+    "",
+    "a",
+    "alpha",
+    "bt",
+    "gr",
+    "café",
+    "zed",
+    "first",
+    "eps",
+    "x",
+    "ae",
+    "lp"
+   ]
+  }
+ }
+}

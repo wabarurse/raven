@@ -23,7 +23,8 @@ test('Settings has no Linear login, yet a pasted Linear URL still becomes an iss
   await expect(page.getByRole('region', { name: 'Linear' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /connect linear/i })).toHaveCount(0)
   await expect(page.getByLabel(/API key/i)).toHaveCount(0)
-  await expect(page.locator('input[type="password"]')).toHaveCount(0)
+  // The one password field left in Settings is the raven api token, not a Linear key.
+  await expect(page.locator('input[type="password"]:not([aria-label="api token"])')).toHaveCount(0)
   await expect(page.getByText(/linear/i)).toHaveCount(0)
   await expect(page.getByText('richard@example.com')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /disconnect richard@example\.com/i })).toHaveCount(0)

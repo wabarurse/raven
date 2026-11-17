@@ -50,6 +50,26 @@ fn loopback_origin(requested: &str) -> String {
     }
 }
 
+/// The API override a run gets, if any. Only headless runs with their own
+/// data dir (`RAVEN_USER_DATA_DIR`) are automated enough to be redirected, and
+/// only ever to loopback:
+///  - a print / headless run is always pinned (RAVEN_TEST_API_URL, else
+///    VITE_API_URL if loopback, else the local backend) — it must never sync
+///    anywhere real;
+///  - `--self-test` never syncs and checks that its server answers, so by
+///    default it keeps the one baked into the build (the installed app's
+///    reachability check), but an explicit RAVEN_TEST_API_URL pins it too,
+///    which is how the e2e suite keeps the self-test off production.
+fn test_api_override(headless: bool, self_test: bool, user_data_dir: Option<&str>, test_api_url: Option<&str>, vite_api_url: Option<&str>) -> Option<String> {
+    if !headless || user_data_dir.is_none() {
+        return None;
+    }
+    if self_test {
+        return test_api_url.map(loopback_origin);
+    }
+    Some(loopback_origin(test_api_url.or(vite_api_url).unwrap_or("http://localhost:8080")))
+}
+
 fn handle_deep_link(app: &AppHandle, url: &str) {
     let Some(link) = deep_link::parse(url) else {
         eprintln!("[main] ignoring unrecognised deep link {url}");
@@ -114,9 +134,13 @@ pub fn run() {
     let self_test = args.iter().any(|a| a == "--self-test");
     let headless = print_job.is_some() || self_test || headless::resolve(env_flag("RAVEN_HEADLESS").as_deref());
     let is_dev = env_flag("IS_DEV").as_deref() == Some("true");
-    // Self-test never syncs, so it keeps the configured server and can check it's reachable.
-    let test_api_base_url = (headless && !self_test && env_flag("RAVEN_USER_DATA_DIR").is_some())
-        .then(|| loopback_origin(&env_flag("RAVEN_TEST_API_URL").or_else(|| env_flag("VITE_API_URL")).unwrap_or_else(|| "http://localhost:8080".into())));
+    let test_api_base_url = test_api_override(
+        headless,
+        self_test,
+        env_flag("RAVEN_USER_DATA_DIR").as_deref(),
+        env_flag("RAVEN_TEST_API_URL").as_deref(),
+        env_flag("VITE_API_URL").as_deref(),
+    );
 
     let mut builder = tauri::Builder::default();
     // One running instance: a second launch (Windows/Linux deep link) forwards
@@ -218,7 +242,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{loopback_origin, print_args};
+    use super::{loopback_origin, print_args, test_api_override};
     use std::path::PathBuf;
 
     #[test]
@@ -235,5 +259,23 @@ mod tests {
         assert_eq!(loopback_origin("https://example.com"), "http://localhost:8080");
         assert_eq!(loopback_origin("file:///etc"), "http://localhost:8080");
         assert_eq!(loopback_origin("nonsense"), "http://localhost:8080");
+    }
+
+    #[test]
+    fn automated_runs_are_pinned_to_loopback_and_the_self_test_only_on_request() {
+        let dir = Some("/tmp/x");
+        let local = Some("http://127.0.0.1:4321");
+        // A window for a human is never redirected, nor is a headless run without its own data dir.
+        assert_eq!(test_api_override(false, false, dir, local, None), None);
+        assert_eq!(test_api_override(true, false, None, local, None), None);
+        // Print / headless runs: always pinned, never to a real host.
+        assert_eq!(test_api_override(true, false, dir, local, None), Some("http://127.0.0.1:4321".into()));
+        assert_eq!(test_api_override(true, false, dir, None, Some("http://localhost:9000")), Some("http://localhost:9000".into()));
+        assert_eq!(test_api_override(true, false, dir, None, Some("https://twozero-api.wq0x2e82a.com")), Some("http://localhost:8080".into()));
+        assert_eq!(test_api_override(true, false, dir, None, None), Some("http://localhost:8080".into()));
+        // Self-test: the build's server unless RAVEN_TEST_API_URL pins a loopback one (the e2e suite does).
+        assert_eq!(test_api_override(true, true, dir, None, Some("https://twozero-api.wq0x2e82a.com")), None);
+        assert_eq!(test_api_override(true, true, dir, local, None), Some("http://127.0.0.1:4321".into()));
+        assert_eq!(test_api_override(true, true, dir, Some("https://example.com"), None), Some("http://localhost:8080".into()));
     }
 }

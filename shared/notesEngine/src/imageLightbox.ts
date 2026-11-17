@@ -10,7 +10,26 @@ export type LightboxTarget = (
   | { kind: 'image'; src: string; label: string }
   | { kind: 'pdf'; src: string; label: string }
   | { kind: 'video'; src: string; label: string }
-) & { onClose?: () => void; share?: () => Promise<void> }
+) & {
+  onClose?: () => void
+  share?: () => Promise<void>
+  /**
+   * The top-right zoom / share / close buttons. Defaults to the page-wide
+   * setting (`configureImageLightbox`, true unless an app turns it off).
+   */
+  toolbar?: boolean
+}
+
+let imageToolbar = true
+/**
+ * App-wide default for image previews. The phone turns the top-right buttons
+ * off: they sit under the status bar and notch where taps never reach them.
+ * Pinch, double-tap, drag, Escape and a tap on the backdrop still work. PDF
+ * and video previews keep their buttons.
+ */
+export function configureImageLightbox(options: { toolbar: boolean }): void {
+  imageToolbar = options.toolbar
+}
 
 const ZOOM_STEP = 1.25
 const MIN_SCALE = 0.25
@@ -125,15 +144,17 @@ export function openEmbedLightbox(target: LightboxTarget): HTMLElement {
     apply()
   }
 
-  if (target.kind !== 'video') {
-    button('cm-embed-lightbox-zoom-out', '−', 'zoom out', () => zoomBy(1 / ZOOM_STEP))
-    bar.appendChild(zoomLabel)
-    button('cm-embed-lightbox-zoom-in', '+', 'zoom in', () => zoomBy(ZOOM_STEP))
-    button('cm-embed-lightbox-zoom-reset', '1:1', 'reset zoom', reset)
+  if (target.toolbar ?? (target.kind !== 'image' || imageToolbar)) {
+    if (target.kind !== 'video') {
+      button('cm-embed-lightbox-zoom-out', '−', 'zoom out', () => zoomBy(1 / ZOOM_STEP))
+      bar.appendChild(zoomLabel)
+      button('cm-embed-lightbox-zoom-in', '+', 'zoom in', () => zoomBy(ZOOM_STEP))
+      button('cm-embed-lightbox-zoom-reset', '1:1', 'reset zoom', reset)
+    }
+    if (target.share) button('cm-embed-lightbox-share', '↗', 'save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
+    button('cm-embed-lightbox-close', '✕', 'close preview', () => close())
+    root.appendChild(bar)
   }
-  if (target.share) button('cm-embed-lightbox-share', '↗', 'save or share ' + (target.kind === 'video' ? 'video' : 'image'), () => { void target.share!().catch(() => { zoomLabel.textContent = 'share failed'; if (!zoomLabel.isConnected) bar.prepend(zoomLabel) }) })
-  button('cm-embed-lightbox-close', '✕', 'close preview', () => close())
-  root.appendChild(bar)
 
   if (target.label) {
     const caption = document.createElement('div')

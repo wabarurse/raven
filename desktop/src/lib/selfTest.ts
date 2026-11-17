@@ -2,6 +2,7 @@
 // check each native seam the browser harness can only imitate, report, exit.
 // Loaded on demand, never in a normal launch.
 import { invoke } from '@tauri-apps/api/core'
+import { authHeaders } from '@notes-engine/apiFetch'
 import { getSql } from '@notes-engine/local/adapter'
 import { apiBaseUrl } from '@ui/lib/config'
 import type { Bridge } from '@ui/lib/platform'
@@ -59,7 +60,7 @@ export async function runSelfTest(bridge: Bridge): Promise<void> {
   }, true)
   await check('sync endpoint reachable', async () => {
     // "Changes since now": proves the sync API answers without downloading any notes.
-    const res = await fetch(apiBaseUrl() + '/api/sync/pull?since=' + encodeURIComponent(new Date().toISOString()))
+    const res = await fetch(apiBaseUrl() + '/api/sync/pull?since=' + encodeURIComponent(new Date().toISOString()), { headers: authHeaders() })
     expect(res.ok, 'status ' + res.status)
     const body = await res.json()
     expect(typeof body?.data?.serverTime === 'string', 'no serverTime in the pull envelope')

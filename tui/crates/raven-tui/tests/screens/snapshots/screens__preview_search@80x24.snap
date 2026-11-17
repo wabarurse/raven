@@ -1,0 +1,58 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 markup
+────────────────────────────────────────────────────────────────────────────────
+
+    markup
+
+    First heading
+    ────────────────────────────────────────────────────────────────────────
+    Second heading
+    Third
+
+    Plain text with bold, italic, struck, inline code, highlight,  and a
+    web link, plus an alias and 日本語 to wrap the line.
+
+    - bullet one
+        ◦ nested bullet that is long enough to wrap around the right edge
+          of a narrow pane, to show its hanging indent
+            • third level
+    1. numbered
+    ☐ open task
+    ☑ done task
+
+────────────────────────────────────────────────────────────────────────────────
+ SEARCH  ln 7, col 3                                         ⏎ find  Esc cancel
+ /item
+--
+cursor: column 6, row 23
+--
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..17   #a88bfa on - bold underline
+  6    4..76   #303030 on -
+  7    4..18   #a88bfa on - bold
+  8    4..9    #dadada on - bold
+ 10   20..24   #dadada on - bold
+ 10   26..32   #dadada on - italic
+ 10   34..40   #dadada on - strike
+ 10   42..53   #cccccc on -
+ 10   55..64   #dadada on #4a401f
+ 11    4..12   #a88bfa on - underline
+ 11   19..27   #999999 on - underline
+ 13    4..5    #999999 on -
+ 14    8..9    #999999 on -
+ 15    4..10   #999999 on -
+ 16   12..13   #999999 on -
+ 17    4..6    #999999 on -
+ 18    4..5    #a88bfa on -
+ 19    4..5    #a88bfa on -
+ 19    5..15   #999999 on - strike
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..20   #dadada on - bold
+ 22   20..80   #999999 on -

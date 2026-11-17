@@ -296,7 +296,11 @@ export class EditorSurface {
   update(next: SurfaceProps): void {
     const previous = this.props
     this.props = next
-    if (next.notes !== previous.notes || next.noteId !== previous.noteId || next.content !== previous.content) this.index = this.buildIndex()
+    // A refetch that only carries this note's own save (new array, same other
+    // notes) changes nothing the editor shows: the index already holds the
+    // local text, so neither it nor the view is rebuilt for that.
+    const othersChanged = next.notes !== previous.notes && !sameOtherNotes(previous.notes, next.notes, next.noteId)
+    if (othersChanged || next.noteId !== previous.noteId || next.content !== previous.content) this.index = this.buildIndex()
     const view = this.view
     if (next.content !== previous.content && view.state.doc.toString() !== next.content) {
       this.suppressChange = true
@@ -310,7 +314,7 @@ export class EditorSurface {
     }
     if (next.extensions !== previous.extensions) view.dispatch({ effects: this.extras.reconfigure(next.extensions ?? []) })
     if (next.title !== previous.title) view.dispatch({ effects: this.titleExtension.reconfigure(this.titleExtensions()) })
-    if (next.notes !== previous.notes || next.files !== previous.files) view.dispatch({})
+    if (othersChanged || next.files !== previous.files) view.dispatch({})
   }
 
   run(name: EditorCommand): void {
@@ -325,4 +329,16 @@ export class EditorSurface {
     for (const fn of this.cleanup) fn()
     this.view.destroy()
   }
+}
+
+/** Every note except `noteId` is the same (id, title, text) in both lists, in any order. */
+function sameOtherNotes(previous: readonly NoteDocument[], next: readonly NoteDocument[], noteId: string): boolean {
+  if (previous.length !== next.length) return false
+  const before = new Map(previous.map((n) => [n.id, n]))
+  for (const note of next) {
+    if (note.id === noteId) { if (!before.has(note.id)) return false; continue }
+    const old = before.get(note.id)
+    if (!old || old.title !== note.title || old.content !== note.content) return false
+  }
+  return true
 }

@@ -1,0 +1,10180 @@
+{
+ "degree": [
+  {
+   "links": [
+    {
+     "entityAType": "note",
+     "entityAId": "one",
+     "entityBType": "note",
+     "entityBId": "two"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "one",
+     "entityBType": "file",
+     "entityBId": "three"
+    }
+   ],
+   "probe": [
+    {
+     "type": "note",
+     "id": "one"
+    },
+    {
+     "type": "note",
+     "id": "two"
+    },
+    {
+     "type": "file",
+     "id": "three"
+    },
+    {
+     "type": "hnote",
+     "id": "missing"
+    }
+   ],
+   "sort": [
+    {
+     "type": "hnote",
+     "id": "missing"
+    },
+    {
+     "type": "note",
+     "id": "two"
+    },
+    {
+     "type": "note",
+     "id": "one"
+    },
+    {
+     "type": "file",
+     "id": "three"
+    }
+   ]
+  },
+  {
+   "links": [
+    {
+     "entityAType": "note",
+     "entityAId": "popular",
+     "entityBType": "note",
+     "entityBId": "one"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "popular",
+     "entityBType": "note",
+     "entityBId": "two"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "middle",
+     "entityBType": "note",
+     "entityBId": "three"
+    }
+   ],
+   "probe": [
+    {
+     "type": "note",
+     "id": "popular"
+    },
+    {
+     "type": "note",
+     "id": "middle"
+    },
+    {
+     "type": "note",
+     "id": "unlinked"
+    }
+   ],
+   "sort": [
+    {
+     "type": "note",
+     "id": "unlinked"
+    },
+    {
+     "type": "note",
+     "id": "middle"
+    },
+    {
+     "type": "note",
+     "id": "popular"
+    }
+   ]
+  },
+  {
+   "links": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "b"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "no",
+     "entityAId": "te:a",
+     "entityBType": "note",
+     "entityBId": "b"
+    }
+   ],
+   "probe": [
+    {
+     "type": "note",
+     "id": "a"
+    },
+    {
+     "type": "note",
+     "id": "b"
+    },
+    {
+     "type": "no",
+     "id": "te:a"
+    },
+    {
+     "type": "no:te",
+     "id": "a"
+    }
+   ],
+   "sort": [
+    {
+     "type": "note",
+     "id": "b"
+    },
+    {
+     "type": "note",
+     "id": "z"
+    },
+    {
+     "type": "note",
+     "id": "a"
+    },
+    {
+     "type": "note",
+     "id": "y"
+    }
+   ]
+  },
+  {
+   "links": [],
+   "probe": [
+    {
+     "type": "note",
+     "id": "a"
+    }
+   ],
+   "sort": [
+    {
+     "type": "note",
+     "id": "b"
+    },
+    {
+     "type": "note",
+     "id": "a"
+    }
+   ]
+  }
+ ],
+ "fontSizes": [
+  0,
+  1,
+  2,
+  5,
+  -3,
+  0.5,
+  100,
+  6830
+ ],
+ "strength": [
+  240,
+  800,
+  20,
+  0,
+  -240,
+  "NaN",
+  "Infinity",
+  "-Infinity",
+  1,
+  0.001
+ ],
+ "force": [
+  {
+   "strength": 0.1,
+   "alpha": 1,
+   "nodes": [
+    {
+     "x": 10,
+     "y": 0,
+     "vx": 0,
+     "vy": 0
+    },
+    {
+     "x": 100,
+     "y": -50,
+     "vx": 0,
+     "vy": 0
+    }
+   ]
+  },
+  {
+   "strength": 0.1,
+   "alpha": 0.5,
+   "nodes": [
+    {
+     "x": 100,
+     "y": 100,
+     "vx": 0,
+     "vy": 0
+    },
+    {
+     "x": 0,
+     "y": 0,
+     "vx": 0,
+     "vy": 0
+    }
+   ]
+  },
+  {
+   "strength": 0,
+   "alpha": 1,
+   "nodes": [
+    {
+     "x": 100,
+     "y": 100,
+     "vx": 3,
+     "vy": 4
+    }
+   ]
+  },
+  {
+   "strength": 0.1,
+   "alpha": 1,
+   "nodes": [
+    {},
+    {
+     "x": 5
+    },
+    {
+     "y": -7,
+     "vy": 1
+    },
+    {
+     "x": 3,
+     "y": 4
+    },
+    {
+     "vx": 2,
+     "vy": 2
+    }
+   ]
+  },
+  {
+   "strength": 0.1,
+   "alpha": 0,
+   "nodes": [
+    {
+     "x": 1,
+     "y": 1,
+     "vx": 1,
+     "vy": 1
+    }
+   ]
+  },
+  {
+   "strength": "NaN",
+   "alpha": 1,
+   "nodes": [
+    {
+     "x": 1,
+     "y": 1,
+     "vx": 1,
+     "vy": 1
+    }
+   ]
+  },
+  {
+   "strength": 0.1,
+   "alpha": "Infinity",
+   "nodes": [
+    {
+     "x": 1,
+     "y": 1,
+     "vx": 1,
+     "vy": 1
+    }
+   ]
+  },
+  {
+   "strength": -0.25,
+   "alpha": 0.3,
+   "nodes": [
+    {
+     "x": -12.5,
+     "y": 0.001,
+     "vx": -1,
+     "vy": 1e-09
+    },
+    {
+     "x": 1000000.0,
+     "y": -1000000.0,
+     "vx": 0.5,
+     "vy": 0.5
+    }
+   ]
+  },
+  {
+   "strength": 0.1,
+   "alpha": 0.0228,
+   "nodes": [
+    {
+     "x": -40.0,
+     "y": -5,
+     "vx": 0.0,
+     "vy": 0.0
+    },
+    {
+     "x": -32.7,
+     "y": -4,
+     "vx": 0.1,
+     "vy": -0.05
+    },
+    {
+     "x": -25.4,
+     "y": -1,
+     "vx": 0.2,
+     "vy": -0.1
+    },
+    {
+     "x": -18.1,
+     "y": 4,
+     "vx": 0.30000000000000004,
+     "vy": -0.15000000000000002
+    },
+    {
+     "x": -10.8,
+     "y": 0,
+     "vx": 0.4,
+     "vy": -0.2
+    },
+    {
+     "x": -3.5,
+     "y": -2,
+     "vx": 0.5,
+     "vy": -0.25
+    },
+    {
+     "x": 3.799999999999997,
+     "y": -2,
+     "vx": 0.6000000000000001,
+     "vy": -0.30000000000000004
+    },
+    {
+     "x": 11.100000000000001,
+     "y": 0,
+     "vx": 0.7000000000000001,
+     "vy": -0.35000000000000003
+    },
+    {
+     "x": 18.4,
+     "y": 4,
+     "vx": 0.8,
+     "vy": -0.4
+    },
+    {
+     "x": 25.700000000000003,
+     "y": -1,
+     "vx": 0.9,
+     "vy": -0.45
+    },
+    {
+     "x": 33.0,
+     "y": -4,
+     "vx": 1.0,
+     "vy": -0.5
+    },
+    {
+     "x": 40.3,
+     "y": -5,
+     "vx": 1.1,
+     "vy": -0.55
+    }
+   ]
+  }
+ ],
+ "settle": [
+  {
+   "repel": 240,
+   "cohesion": false
+  },
+  {
+   "repel": 240,
+   "cohesion": true
+  },
+  {
+   "repel": 800,
+   "cohesion": true
+  },
+  {
+   "repel": 20,
+   "cohesion": true
+  }
+ ],
+ "symbols": [
+  "note",
+  "hnote",
+  "file",
+  "tag",
+  "missing",
+  "email",
+  "Note",
+  ""
+ ],
+ "normalize": [
+  null,
+  1,
+  "x",
+  [],
+  {},
+  [
+   {
+    "scope": "notes"
+   }
+  ],
+  {
+   "scope": "notes"
+  },
+  {
+   "scope": "NOTES"
+  },
+  {
+   "scope": "all",
+   "query": 5,
+   "focus": null
+  },
+  {
+   "query": " q ",
+   "focus": "note:a"
+  },
+  {
+   "orphans": 1,
+   "existingOnly": "true",
+   "incoming": false,
+   "outgoing": false,
+   "neighbors": true,
+   "tags": true,
+   "arrows": true
+  },
+  {
+   "attachments": true
+  },
+  {
+   "attachments": true,
+   "version": 2
+  },
+  {
+   "attachments": false,
+   "version": 2
+  },
+  {
+   "attachments": true,
+   "version": "2"
+  },
+  {
+   "attachments": true,
+   "version": 1
+  },
+  {
+   "attachments": "yes",
+   "version": 2
+  },
+  {
+   "version": 7
+  },
+  {
+   "depth": -10,
+   "nodeSize": "bad",
+   "groups": [
+    {
+     "query": "x",
+     "color": "bad"
+    }
+   ]
+  },
+  {
+   "depth": 2.5,
+   "labels": 3,
+   "nodeSize": 0.1,
+   "linkWidth": 99,
+   "repel": 5
+  },
+  {
+   "depth": 1.49,
+   "labels": -1,
+   "nodeSize": 3.5,
+   "linkWidth": 0.5,
+   "repel": 800.5
+  },
+  {
+   "depth": 4.5
+  },
+  {
+   "depth": 3.4999
+  },
+  {
+   "depth": 99
+  },
+  {
+   "depth": "3"
+  },
+  {
+   "depth": null
+  },
+  {
+   "labels": 0,
+   "nodeSize": 2.25,
+   "linkWidth": 1.75,
+   "repel": 20
+  },
+  {
+   "groups": "x"
+  },
+  {
+   "groups": [
+    null,
+    1,
+    "s",
+    {},
+    {
+     "query": 1,
+     "color": "#aabbcc"
+    },
+    {
+     "query": "ok",
+     "color": "#AABBCC",
+     "extra": 1
+    },
+    {
+     "query": "",
+     "color": "#000000"
+    },
+    {
+     "query": "short",
+     "color": "#abc"
+    },
+    {
+     "query": "long",
+     "color": "#aabbccdd"
+    },
+    {
+     "query": "nohash",
+     "color": "aabbcc0"
+    },
+    {
+     "query": "hexless",
+     "color": "#gggggg"
+    },
+    {
+     "query": "num",
+     "color": 123456
+    },
+    {
+     "color": "#aabbcc"
+    }
+   ]
+  },
+  {
+   "scope": "notes",
+   "query": "Alpha",
+   "orphans": true,
+   "existingOnly": true,
+   "focus": "note:a",
+   "depth": 3,
+   "incoming": false,
+   "outgoing": false,
+   "neighbors": true,
+   "tags": true,
+   "attachments": true,
+   "arrows": true,
+   "labels": 2,
+   "nodeSize": 3,
+   "linkWidth": 5,
+   "repel": 800,
+   "groups": [
+    {
+     "query": "A",
+     "color": "#aabbcc"
+    }
+   ],
+   "version": 2
+  }
+ ],
+ "views": [
+  null,
+  "",
+  "[]",
+  "{}",
+  "not json",
+  "[null,1,{}]",
+  "[{\"id\": \"g\", \"name\": \"Work\", \"settings\": {\"scope\": \"notes\", \"depth\": 3, \"query\": \"Alpha\", \"groups\": [{\"query\": \"A\", \"color\": \"#aabbcc\"}], \"version\": 2}}]",
+  "[{\"id\": \"a\", \"name\": \"A\"}, {\"id\": 1, \"name\": \"B\"}, {\"id\": \"c\", \"name\": null}, {\"id\": \"d\", \"name\": \"D\", \"settings\": \"bad\"}, {\"id\": \"e\", \"name\": \"\", \"settings\": {\"attachments\": true}}, \"x\", [{\"id\": \"n\", \"name\": \"nested\"}]]",
+  "null",
+  "42"
+ ],
+ "build": [
+  {
+   "name": "derives note edges and hides isolated entities",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    }
+   ],
+   "settings": {}
+  },
+  {
+   "name": "no references, no nodes",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [],
+   "settings": {}
+  },
+  {
+   "name": "notes scope includes optional orphans and excludes cross-entity relations",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "scope": "notes",
+    "orphans": true
+   }
+  },
+  {
+   "name": "focus b incoming",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    }
+   ],
+   "settings": {
+    "focus": "note:b",
+    "incoming": true,
+    "outgoing": false
+   }
+  },
+  {
+   "name": "focus b outgoing",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    }
+   ],
+   "settings": {
+    "focus": "note:b",
+    "incoming": false,
+    "outgoing": true
+   }
+  },
+  {
+   "name": "focus a outgoing depth 2",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "incoming": false,
+    "outgoing": true,
+    "depth": 2
+   }
+  },
+  {
+   "name": "unresolved targets are missing nodes",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    }
+   ],
+   "settings": {}
+  },
+  {
+   "name": "existing only with a tag group",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    }
+   ],
+   "settings": {
+    "existingOnly": true,
+    "groups": [
+     {
+      "query": "tag:work",
+      "color": "#aabbcc"
+     }
+    ]
+   }
+  },
+  {
+   "name": "reverse edges hidden for outgoing only",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Alpha",
+     "targetId": "a"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "incoming": false,
+    "outgoing": true,
+    "depth": 2
+   }
+  },
+  {
+   "name": "query keeps filtered connected nodes",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "Alpha"
+   }
+  },
+  {
+   "name": "attachments in notes scope",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    }
+   ],
+   "settings": {
+    "scope": "notes",
+    "attachments": true
+   }
+  },
+  {
+   "name": "attachments off by default",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    }
+   ],
+   "settings": {
+    "scope": "notes"
+   }
+  },
+  {
+   "name": "attachments with a query",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    }
+   ],
+   "settings": {
+    "scope": "notes",
+    "attachments": true,
+    "query": "Alpha"
+   }
+  },
+  {
+   "name": "world 0: {}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {}
+  },
+  {
+   "name": "world 1: {\"scope\": \"notes\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "scope": "notes"
+   }
+  },
+  {
+   "name": "world 2: {\"orphans\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "orphans": true
+   }
+  },
+  {
+   "name": "world 3: {\"scope\": \"notes\", \"orphans\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "scope": "notes",
+    "orphans": true
+   }
+  },
+  {
+   "name": "world 4: {\"existingOnly\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "existingOnly": true
+   }
+  },
+  {
+   "name": "world 5: {\"existingOnly\": true, \"orphans\": true, \"attachments\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "existingOnly": true,
+    "orphans": true,
+    "attachments": true
+   }
+  },
+  {
+   "name": "world 6: {\"attachments\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "attachments": true
+   }
+  },
+  {
+   "name": "world 7: {\"scope\": \"notes\", \"attachments\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "scope": "notes",
+    "attachments": true
+   }
+  },
+  {
+   "name": "world 8: {\"tags\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "tags": true
+   }
+  },
+  {
+   "name": "world 9: {\"tags\": true, \"orphans\": true, \"scope\": \"notes\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "tags": true,
+    "orphans": true,
+    "scope": "notes"
+   }
+  },
+  {
+   "name": "world 10: {\"query\": \"alpha\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "alpha"
+   }
+  },
+  {
+   "name": "world 11: {\"query\": \"  ALPHA \"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "  ALPHA "
+   }
+  },
+  {
+   "name": "world 12: {\"query\": \"tag:work\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "tag:work"
+   }
+  },
+  {
+   "name": "world 13: {\"query\": \"tag:#WORK\", \"tags\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "tag:#WORK",
+    "tags": true
+   }
+  },
+  {
+   "name": "world 14: {\"query\": \"tag:\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "tag:"
+   }
+  },
+  {
+   "name": "world 15: {\"query\": \"tag:ünï\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "tag:ünï"
+   }
+  },
+  {
+   "name": "world 16: {\"query\": \"zzz\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "zzz"
+   }
+  },
+  {
+   "name": "world 17: {\"query\": \"é\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "é"
+   }
+  },
+  {
+   "name": "world 18: {\"query\": \"σας\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "σας"
+   }
+  },
+  {
+   "name": "world 19: {\"query\": \"#work\", \"tags\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "#work",
+    "tags": true
+   }
+  },
+  {
+   "name": "world 20: {\"query\": \"﻿\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "query": "﻿"
+   }
+  },
+  {
+   "name": "world 21: {\"focus\": \"note:b\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:b"
+   }
+  },
+  {
+   "name": "world 22: {\"focus\": \"note:b\", \"incoming\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:b",
+    "incoming": false
+   }
+  },
+  {
+   "name": "world 23: {\"focus\": \"note:b\", \"outgoing\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:b",
+    "outgoing": false
+   }
+  },
+  {
+   "name": "world 24: {\"focus\": \"note:b\", \"incoming\": false, \"outgoing\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:b",
+    "incoming": false,
+    "outgoing": false
+   }
+  },
+  {
+   "name": "world 25: {\"focus\": \"note:a\", \"depth\": 2}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "depth": 2
+   }
+  },
+  {
+   "name": "world 26: {\"focus\": \"note:a\", \"depth\": 3, \"incoming\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "depth": 3,
+    "incoming": false
+   }
+  },
+  {
+   "name": "world 27: {\"focus\": \"note:a\", \"depth\": 5, \"outgoing\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "depth": 5,
+    "outgoing": false
+   }
+  },
+  {
+   "name": "world 28: {\"focus\": \"note:a\", \"depth\": 2, \"neighbors\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:a",
+    "depth": 2,
+    "neighbors": true
+   }
+  },
+  {
+   "name": "world 29: {\"focus\": \"note:e\", \"depth\": 2, \"neighbors\": true, \"attachments\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:e",
+    "depth": 2,
+    "neighbors": true,
+    "attachments": true
+   }
+  },
+  {
+   "name": "world 30: {\"focus\": \"note:e\", \"depth\": 2, \"neighbors\": false, \"attachments\": true, \"scope\": \"notes\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:e",
+    "depth": 2,
+    "neighbors": false,
+    "attachments": true,
+    "scope": "notes"
+   }
+  },
+  {
+   "name": "world 31: {\"focus\": \"missing:Absent\", \"depth\": 2}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "missing:Absent",
+    "depth": 2
+   }
+  },
+  {
+   "name": "world 32: {\"focus\": \"note:nope\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:nope"
+   }
+  },
+  {
+   "name": "world 33: {\"focus\": \"note:lonely\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:lonely"
+   }
+  },
+  {
+   "name": "world 34: {\"focus\": \"note:lonely\", \"orphans\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:lonely",
+    "orphans": true
+   }
+  },
+  {
+   "name": "world 35: {\"focus\": \"tag:work\", \"tags\": true, \"depth\": 2}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "tag:work",
+    "tags": true,
+    "depth": 2
+   }
+  },
+  {
+   "name": "world 36: {\"focus\": \"hnote:t\", \"depth\": 1, \"incoming\": false, \"outgoing\": false}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "hnote:t",
+    "depth": 1,
+    "incoming": false,
+    "outgoing": false
+   }
+  },
+  {
+   "name": "world 37: {\"focus\": \"note:d\", \"depth\": 3, \"query\": \"a\"}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:d",
+    "depth": 3,
+    "query": "a"
+   }
+  },
+  {
+   "name": "world 38: {\"focus\": \"note:c\", \"existingOnly\": true, \"depth\": 4}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "focus": "note:c",
+    "existingOnly": true,
+    "depth": 4
+   }
+  },
+  {
+   "name": "world 39: {\"groups\": [{\"query\": \"tag:work\", \"color\": \"#aabbcc\"}, {\"query\": \"a\", \"color\": \"#112233\"}]}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "groups": [
+     {
+      "query": "tag:work",
+      "color": "#aabbcc"
+     },
+     {
+      "query": "a",
+      "color": "#112233"
+     }
+    ]
+   }
+  },
+  {
+   "name": "world 40: {\"groups\": [{\"query\": \"\", \"color\": \"#000000\"}, {\"query\": \"ALPHA\", \"color\": \"#AaBbCc\"}, {\"query\": \"tag:#Idea\", \"color\": \"#010203\"}], \"orphans\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "groups": [
+     {
+      "query": "",
+      "color": "#000000"
+     },
+     {
+      "query": "ALPHA",
+      "color": "#AaBbCc"
+     },
+     {
+      "query": "tag:#Idea",
+      "color": "#010203"
+     }
+    ],
+    "orphans": true
+   }
+  },
+  {
+   "name": "world 41: {\"groups\": [{\"query\": \"tag:idea\", \"color\": \"#111111\"}, {\"query\": \"σας\", \"color\": \"#222222\"}, {\"query\": \"#\", \"color\": \"#333333\"}], \"tags\": true, \"orphans\": true, \"attachments\": true}",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    }
+   ],
+   "relationships": [
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "b",
+     "entityBType": "note",
+     "entityBId": "c"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "file",
+     "entityBId": "zz"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "a",
+     "entityBType": "hnote",
+     "entityBId": "t"
+    },
+    {
+     "entityAType": "hnote",
+     "entityAId": "t",
+     "entityBType": "note",
+     "entityBId": "a"
+    },
+    {
+     "entityAType": "note",
+     "entityAId": "d",
+     "entityBType": "email",
+     "entityBId": "m"
+    },
+    {
+     "entityAType": "plain",
+     "entityAId": "x",
+     "entityBType": "nocolon",
+     "entityBId": "y"
+    }
+   ],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "groups": [
+     {
+      "query": "tag:idea",
+      "color": "#111111"
+     },
+     {
+      "query": "σας",
+      "color": "#222222"
+     },
+     {
+      "query": "#",
+      "color": "#333333"
+     }
+    ],
+    "tags": true,
+    "orphans": true,
+    "attachments": true
+   }
+  },
+  {
+   "name": "a repeated entity keeps its first place and its last label",
+   "entities": [
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha",
+     "tags": [
+      "work",
+      "Idea"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "b",
+     "label": "Beta"
+    },
+    {
+     "type": "note",
+     "id": "c",
+     "label": "Isolated"
+    },
+    {
+     "type": "note",
+     "id": "d",
+     "label": "Delta notes",
+     "tags": [
+      "work"
+     ]
+    },
+    {
+     "type": "note",
+     "id": "e",
+     "label": "Épsilon ΣΑΣ",
+     "tags": [
+      "Ünï",
+      "work/sub"
+     ]
+    },
+    {
+     "type": "hnote",
+     "id": "t",
+     "label": "Sketch"
+    },
+    {
+     "type": "file",
+     "id": "f",
+     "label": "Photo"
+    },
+    {
+     "type": "file",
+     "id": "g",
+     "label": "Report.pdf"
+    },
+    {
+     "type": "email",
+     "id": "m",
+     "label": "Hello alpha"
+    },
+    {
+     "type": "note",
+     "id": "lonely",
+     "label": "Lonely",
+     "tags": []
+    },
+    {
+     "type": "tag",
+     "id": "work",
+     "label": "entity named like a tag"
+    },
+    {
+     "type": "note",
+     "id": "a",
+     "label": "Alpha again",
+     "tags": [
+      "late"
+     ]
+    }
+   ],
+   "relationships": [],
+   "references": [
+    {
+     "sourceId": "a",
+     "target": "Beta",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Isolated",
+     "targetId": "c"
+    },
+    {
+     "sourceId": "c",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "a",
+     "target": "beta#Heading",
+     "targetId": "b"
+    },
+    {
+     "sourceId": "b",
+     "target": "Absent"
+    },
+    {
+     "sourceId": "d",
+     "target": "Absent#Section"
+    },
+    {
+     "sourceId": "d",
+     "target": "Other#^block"
+    },
+    {
+     "sourceId": "a",
+     "target": "file:f"
+    },
+    {
+     "sourceId": "d",
+     "target": "file:g#page=2"
+    },
+    {
+     "sourceId": "a",
+     "target": "hnote:t"
+    },
+    {
+     "sourceId": "b",
+     "target": "email:m"
+    },
+    {
+     "sourceId": "e",
+     "target": "hnote:gone"
+    },
+    {
+     "sourceId": "d",
+     "target": "Empty",
+     "targetId": ""
+    },
+    {
+     "sourceId": "e",
+     "target": "Delta notes",
+     "targetId": "d"
+    },
+    {
+     "sourceId": "e",
+     "target": "file:nowhere"
+    },
+    {
+     "sourceId": "zz",
+     "target": "Alpha",
+     "targetId": "a"
+    },
+    {
+     "sourceId": "c",
+     "target": "note:b",
+     "targetId": "b"
+    }
+   ],
+   "settings": {
+    "groups": [
+     {
+      "query": "tag:late",
+      "color": "#445566"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,93 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 markup
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+                markup
+
+                First heading
+                ────────────────────────────────────────────────────────────────────────────────────────
+                Second heading
+                Third
+
+                Plain text with bold, italic, struck, inline code, highlight,  and a web link, plus an
+                alias and 日本語 to wrap the line.
+
+                - bullet one
+                    ◦ nested bullet that is long enough to wrap around the right edge of a narrow pane,
+                      to show its hanging indent
+                        • third level
+                1. numbered
+                ☐ open task
+                ☑ done task
+
+                ▎ a quote that says something worth quoting
+
+                ────────────────────────────────────────────────────────────────────────────────────────
+
+                                                                                                   rust
+                fn main() {
+                    println!("hi"); // comment
+                }
+
+
+                last line
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ SEARCH  ln 7, col 3                                                                                 ⏎ find  Esc cancel
+ /item
+--
+cursor: column 6, row 39
+--
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..29   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  7   16..30   #a88bfa on - bold
+  8   16..21   #dadada on - bold
+ 10   32..36   #dadada on - bold
+ 10   38..44   #dadada on - italic
+ 10   46..52   #dadada on - strike
+ 10   54..65   #cccccc on -
+ 10   67..76   #dadada on #4a401f
+ 10   85..93   #a88bfa on - underline
+ 10  100..103  #999999 on - underline
+ 11   16..21   #999999 on - underline
+ 13   16..17   #999999 on -
+ 14   20..21   #999999 on -
+ 15   16..22   #999999 on -
+ 16   24..25   #999999 on -
+ 17   16..18   #999999 on -
+ 18   16..17   #a88bfa on -
+ 19   16..17   #a88bfa on -
+ 19   17..27   #999999 on - strike
+ 21   16..59   #999999 on -
+ 23   16..104  #999999 on -
+ 25   16..99   #cccccc on -
+ 25   99..103  #999999 on -
+ 25  103..104  #cccccc on -
+ 26   16..18   #c678dd on -
+ 26   18..19   #dcdfe4 on -
+ 26   19..23   #61afef on -
+ 26   23..27   #dcdfe4 on -
+ 26   27..104  #cccccc on -
+ 27   16..29   #dcdfe4 on -
+ 27   29..33   #98c379 on -
+ 27   33..36   #dcdfe4 on -
+ 27   36..46   #5c6370 on -
+ 27   46..104  #cccccc on -
+ 28   16..17   #dcdfe4 on -
+ 28   17..104  #cccccc on -
+ 29   16..104  #cccccc on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -

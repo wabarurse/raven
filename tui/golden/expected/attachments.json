@@ -1,0 +1,846 @@
+{
+  "constants": {
+    "MAX_VIDEO_BYTES": 67108864
+  },
+  "types": [
+    {
+      "name": "cat.png",
+      "mime": "image/png",
+      "inferred": "image/png",
+      "kind": "image"
+    },
+    {
+      "name": "cat.PNG",
+      "mime": "",
+      "inferred": "image/png",
+      "kind": "image"
+    },
+    {
+      "name": "photo.jpeg",
+      "mime": "application/octet-stream",
+      "inferred": "image/jpeg",
+      "kind": "image"
+    },
+    {
+      "name": "photo.JPG",
+      "mime": "APPLICATION/OCTET-STREAM",
+      "inferred": "image/jpeg",
+      "kind": "image"
+    },
+    {
+      "name": "anim.gif",
+      "mime": "",
+      "inferred": "image/gif",
+      "kind": "image"
+    },
+    {
+      "name": "pic.webp",
+      "mime": "",
+      "inferred": "image/webp",
+      "kind": "image"
+    },
+    {
+      "name": "vector.svg",
+      "mime": "",
+      "inferred": "image/svg+xml",
+      "kind": "image"
+    },
+    {
+      "name": "pic.avif",
+      "mime": "",
+      "inferred": "image/avif",
+      "kind": "image"
+    },
+    {
+      "name": "clip.mp4",
+      "mime": "",
+      "inferred": "video/mp4",
+      "kind": "video"
+    },
+    {
+      "name": "clip.m4v",
+      "mime": "",
+      "inferred": "video/mp4",
+      "kind": "video"
+    },
+    {
+      "name": "clip.MOV",
+      "mime": "",
+      "inferred": "video/quicktime",
+      "kind": "video"
+    },
+    {
+      "name": "clip.webm",
+      "mime": "",
+      "inferred": "video/webm",
+      "kind": "video"
+    },
+    {
+      "name": "clip.ogv",
+      "mime": "",
+      "inferred": "video/ogg",
+      "kind": "video"
+    },
+    {
+      "name": "report.pdf",
+      "mime": "",
+      "inferred": "application/pdf",
+      "kind": "pdf"
+    },
+    {
+      "name": "report.pdf?download=1",
+      "mime": "",
+      "inferred": "application/pdf",
+      "kind": "pdf"
+    },
+    {
+      "name": "report.pdf#page=2",
+      "mime": "",
+      "inferred": "application/pdf",
+      "kind": "pdf"
+    },
+    {
+      "name": "report",
+      "mime": "Application/PDF",
+      "inferred": "application/pdf",
+      "kind": "pdf"
+    },
+    {
+      "name": "notes.txt",
+      "mime": "",
+      "inferred": "application/octet-stream",
+      "kind": null
+    },
+    {
+      "name": "notes.txt",
+      "mime": "text/plain",
+      "inferred": "text/plain",
+      "kind": null
+    },
+    {
+      "name": "archive.tar.gz",
+      "mime": "",
+      "inferred": "application/octet-stream",
+      "kind": null
+    },
+    {
+      "name": "no extension",
+      "mime": "",
+      "inferred": "application/octet-stream",
+      "kind": null
+    },
+    {
+      "name": "",
+      "mime": "",
+      "inferred": "application/octet-stream",
+      "kind": null
+    },
+    {
+      "name": "trailing.",
+      "mime": "",
+      "inferred": "application/octet-stream",
+      "kind": null
+    },
+    {
+      "name": "movie.png",
+      "mime": "video/mp4",
+      "inferred": "video/mp4",
+      "kind": "video"
+    },
+    {
+      "name": "weird.pdf",
+      "mime": "image/x-thing",
+      "inferred": "image/x-thing",
+      "kind": "image"
+    }
+  ],
+  "alts": [
+    {
+      "alt": "cat",
+      "label": "cat",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|300",
+      "label": "cat",
+      "width": 300,
+      "height": null
+    },
+    {
+      "alt": "cat|300x200",
+      "label": "cat",
+      "width": 300,
+      "height": 200
+    },
+    {
+      "alt": "cat | 300 ",
+      "label": "cat",
+      "width": 300,
+      "height": null
+    },
+    {
+      "alt": "cat|  640x480  ",
+      "label": "cat",
+      "width": 640,
+      "height": 480
+    },
+    {
+      "alt": "a|b|120",
+      "label": "a|b",
+      "width": 120,
+      "height": null
+    },
+    {
+      "alt": "a|b",
+      "label": "a|b",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|",
+      "label": "cat|",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "|300",
+      "label": "",
+      "width": 300,
+      "height": null
+    },
+    {
+      "alt": "cat|0",
+      "label": "cat|0",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|300x0",
+      "label": "cat|300x0",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|0x10",
+      "label": "cat|0x10",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|x10",
+      "label": "cat|x10",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|300x",
+      "label": "cat|300x",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|1.5",
+      "label": "cat|1.5",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|-3",
+      "label": "cat|-3",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|3e2",
+      "label": "cat|3e2",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|300X200",
+      "label": "cat|300X200",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "cat|300 x 200",
+      "label": "cat|300 x 200",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "",
+      "label": "",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "|",
+      "label": "|",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "📄 report.pdf|400x600",
+      "label": "📄 report.pdf",
+      "width": 400,
+      "height": 600
+    },
+    {
+      "alt": "cat  |12",
+      "label": "cat",
+      "width": 12,
+      "height": null
+    },
+    {
+      "alt": "cat|007",
+      "label": "cat",
+      "width": 7,
+      "height": null
+    },
+    {
+      "alt": "cat|12|",
+      "label": "cat|12|",
+      "width": null,
+      "height": null
+    },
+    {
+      "alt": "wide|4096x2160",
+      "label": "wide",
+      "width": 4096,
+      "height": 2160
+    }
+  ],
+  "formats": [
+    {
+      "label": "cat",
+      "width": 300,
+      "height": null,
+      "alt": "cat|300"
+    },
+    {
+      "label": "cat",
+      "width": 300,
+      "height": 200,
+      "alt": "cat|300x200"
+    },
+    {
+      "label": "cat",
+      "width": null,
+      "height": 200,
+      "alt": "cat"
+    },
+    {
+      "label": "cat",
+      "width": 0,
+      "height": 200,
+      "alt": "cat"
+    },
+    {
+      "label": "cat",
+      "width": 300,
+      "height": 0,
+      "alt": "cat|300"
+    },
+    {
+      "label": "",
+      "width": 80,
+      "height": null,
+      "alt": "|80"
+    },
+    {
+      "label": "a|b",
+      "width": 120,
+      "height": 90,
+      "alt": "a|b|120x90"
+    }
+  ],
+  "resizes": [
+    {
+      "markdown": "![cat](http://h/api/files/abc/content)",
+      "width": 320,
+      "height": null,
+      "resized": "![cat|320](http://h/api/files/abc/content)"
+    },
+    {
+      "markdown": "![cat|100](http://h/api/files/abc/content)",
+      "width": 320,
+      "height": null,
+      "resized": "![cat|320](http://h/api/files/abc/content)"
+    },
+    {
+      "markdown": "![cat|100x50](http://h/api/files/abc/content)",
+      "width": 320,
+      "height": 240,
+      "resized": "![cat|320x240](http://h/api/files/abc/content)"
+    },
+    {
+      "markdown": "![cat|320](http://h/api/files/abc/content)",
+      "width": null,
+      "height": null,
+      "resized": "![cat](http://h/api/files/abc/content)"
+    },
+    {
+      "markdown": "![clip.mp4](u \"video\")",
+      "width": 200,
+      "height": null,
+      "resized": "![clip.mp4|200](u \"video\")"
+    },
+    {
+      "markdown": "![📄 report.pdf](u \"open:u\")",
+      "width": 400,
+      "height": 600,
+      "resized": "![📄 report.pdf|400x600](u \"open:u\")"
+    },
+    {
+      "markdown": "![](u)",
+      "width": 90,
+      "height": null,
+      "resized": "![|90](u)"
+    },
+    {
+      "markdown": "![a|b](u)",
+      "width": 90,
+      "height": null,
+      "resized": "![a|b|90](u)"
+    },
+    {
+      "markdown": "![[file:abc]]",
+      "width": 90,
+      "height": null,
+      "resized": "![[file:abc||90]]"
+    },
+    {
+      "markdown": "![[file:abc|doc]]",
+      "width": 90,
+      "height": 40,
+      "resized": "![[file:abc|doc|90x40]]"
+    },
+    {
+      "markdown": "![[file:abc|doc|10]]",
+      "width": null,
+      "height": null,
+      "resized": "![[file:abc|doc]]"
+    },
+    {
+      "markdown": "[cat](u)",
+      "width": 90,
+      "height": null,
+      "resized": "[cat](u)"
+    },
+    {
+      "markdown": "![cat]",
+      "width": 90,
+      "height": null,
+      "resized": "![cat]"
+    },
+    {
+      "markdown": "plain text",
+      "width": 90,
+      "height": null,
+      "resized": "plain text"
+    }
+  ],
+  "urls": [
+    {
+      "url": "http://127.0.0.1:8080/api/files/0f8fad5b-d9cb-469f-a165-70867728950e/content",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "https://other.example/api/files/0f8fad5b-d9cb-469f-a165-70867728950e/content#page=2",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "position": {
+        "page": 2
+      }
+    },
+    {
+      "url": "https://other.example/api/files/0f8fad5b-d9cb-469f-a165-70867728950e/content?x=1",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "/api/files/abc_1-2/content",
+      "id": "abc_1-2",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://minio:9000/bucket/files/0f8fad5b-d9cb-469f-a165-70867728950e/original.png",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://minio:9000/bucket/files/0f8fad5b-d9cb-469f-a165-70867728950e/original.PNG?sig=1",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/FILES/abc/CONTENT",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/api/files/abc/thumbnail",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/api/files/abc/contents",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/api/files/abc/original.",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/api/files//content",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "http://h/myfiles/abc/content",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "files/abc/content",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "https://example.com/cat.png",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc-1_2#page=3",
+      "id": "abc-1_2",
+      "position": {
+        "page": 3
+      }
+    },
+    {
+      "url": "file:abc#page=3&selection=4,19&text=second+page+%26+more",
+      "id": "abc",
+      "position": {
+        "page": 3,
+        "selection": [
+          4,
+          19
+        ],
+        "text": "second page & more"
+      }
+    },
+    {
+      "url": "file:abc def",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:",
+      "id": null,
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#page=0",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#page=-2",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#page=2.5",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#page=x",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#selection=5,5",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#selection=9,5",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#selection=1,2,3",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#selection=1",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#page=7&selection=0,12",
+      "id": "abc",
+      "position": {
+        "page": 7,
+        "selection": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "url": "file:abc#text=",
+      "id": "abc",
+      "position": {
+        "page": 1
+      }
+    },
+    {
+      "url": "file:abc#text=caf%C3%A9+au+lait",
+      "id": "abc",
+      "position": {
+        "page": 1,
+        "text": "café au lait"
+      }
+    },
+    {
+      "url": "file:abc#page=2&page=5",
+      "id": "abc",
+      "position": {
+        "page": 2
+      }
+    },
+    {
+      "url": "file:abc#other=1&page=4",
+      "id": "abc",
+      "position": {
+        "page": 4
+      }
+    }
+  ],
+  "ids": [
+    {
+      "base": "http://127.0.0.1:8080",
+      "id": "abc",
+      "file": "http://127.0.0.1:8080/api/files/abc/content",
+      "thumbnail": "http://127.0.0.1:8080/api/files/abc/thumbnail"
+    },
+    {
+      "base": "",
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "file": "/api/files/0f8fad5b-d9cb-469f-a165-70867728950e/content",
+      "thumbnail": "/api/files/0f8fad5b-d9cb-469f-a165-70867728950e/thumbnail"
+    },
+    {
+      "base": "https://twozero.example/",
+      "id": "x",
+      "file": "https://twozero.example//api/files/x/content",
+      "thumbnail": "https://twozero.example//api/files/x/thumbnail"
+    }
+  ],
+  "links": [
+    {
+      "src": "http://h/api/files/abc-1/content",
+      "label": "report.pdf",
+      "position": null,
+      "link": "[[file:abc-1|report.pdf]]"
+    },
+    {
+      "src": "http://h/api/files/abc-1/content",
+      "label": "report.pdf",
+      "position": {
+        "page": 2
+      },
+      "link": "[[file:abc-1#page=2|report.pdf, page 2]]"
+    },
+    {
+      "src": "http://h/api/files/abc-1/content#page=9",
+      "label": "report [v2].pdf",
+      "position": {
+        "page": 2,
+        "selection": [
+          4,
+          19
+        ],
+        "text": "second page & more"
+      },
+      "link": "[[file:abc-1#page=2&selection=4%2C19&text=second+page+%26+more|report  v2 .pdf, page 2]]"
+    },
+    {
+      "src": "http://h/api/files/abc-1/content",
+      "label": " a|b\nc ",
+      "position": {
+        "page": 1,
+        "text": "café ~ (au) lait! *x* 'q' 100% a+b=c/d?e#f"
+      },
+      "link": "[[file:abc-1#page=1&text=caf%C3%A9+%7E+%28au%29+lait%21+*x*+%27q%27+100%25+a%2Bb%3Dc%2Fd%3Fe%23f|a b c, page 1]]"
+    },
+    {
+      "src": "http://h/api/files/abc-1/content",
+      "label": "r.pdf",
+      "position": {
+        "page": 3,
+        "text": ""
+      },
+      "link": "[[file:abc-1#page=3|r.pdf, page 3]]"
+    },
+    {
+      "src": "file:abc#page=1",
+      "label": "r.pdf",
+      "position": {
+        "page": 4,
+        "selection": [
+          0,
+          3
+        ]
+      },
+      "link": "[[file:abc#page=4&selection=0%2C3|r.pdf, page 4]]"
+    },
+    {
+      "src": "https://example.com/doc.pdf#page=3",
+      "label": "doc.pdf",
+      "position": {
+        "page": 5
+      },
+      "link": "[doc.pdf, page 5](https://example.com/doc.pdf#page=5)"
+    },
+    {
+      "src": "https://example.com/doc.pdf",
+      "label": "doc.pdf",
+      "position": null,
+      "link": "[doc.pdf](https://example.com/doc.pdf)"
+    },
+    {
+      "src": "http://h/api/files/abc-1/content",
+      "label": "line one\nline two",
+      "position": {
+        "page": 2,
+        "text": "two\nlines\tand tab"
+      },
+      "link": "[[file:abc-1#page=2&text=two%0Alines%09and+tab|line one line two, page 2]]"
+    }
+  ],
+  "files": [
+    {
+      "name": "cat.png",
+      "url": "http://127.0.0.1:8080/api/files/abc/content",
+      "mimeType": "image/png",
+      "markdown": "![cat.png](http://127.0.0.1:8080/api/files/abc/content)"
+    },
+    {
+      "name": "clip.mp4",
+      "url": "http://127.0.0.1:8080/api/files/abc/content",
+      "mimeType": "video/mp4",
+      "markdown": "![clip.mp4](http://127.0.0.1:8080/api/files/abc/content \"video\")"
+    },
+    {
+      "name": "clip.mov",
+      "url": "u",
+      "mimeType": "application/octet-stream",
+      "markdown": "![clip.mov](u \"video\")"
+    },
+    {
+      "name": "report.pdf",
+      "url": "http://127.0.0.1:8080/api/files/abc/content",
+      "mimeType": "application/pdf",
+      "markdown": "![📄 report.pdf](http://127.0.0.1:8080/api/files/abc/content \"open:http://127.0.0.1:8080/api/files/abc/content\")"
+    },
+    {
+      "name": "REPORT.PDF",
+      "url": "u",
+      "mimeType": "application/octet-stream",
+      "markdown": "![📄 REPORT.PDF](u \"open:u\")"
+    },
+    {
+      "name": "Renamed report",
+      "url": "u",
+      "mimeType": "application/pdf",
+      "markdown": "![📄 Renamed report](u \"open:u\")"
+    },
+    {
+      "name": "a [b] | c.png",
+      "url": "http://h/with space/and\ttab",
+      "mimeType": "image/png",
+      "markdown": "![a  b    c.png](http://h/with%20space/and%09tab)"
+    },
+    {
+      "name": "  spaced.png  ",
+      "url": "u",
+      "mimeType": "",
+      "markdown": "![spaced.png](u)"
+    },
+    {
+      "name": "notes.txt",
+      "url": "u",
+      "mimeType": "text/plain",
+      "markdown": "![notes.txt](u)"
+    }
+  ]
+}

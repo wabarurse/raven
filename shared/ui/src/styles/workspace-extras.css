@@ -82,7 +82,7 @@
 .knowledge-setting-name { font-size: 14px; color: var(--workspace-text); }
 .knowledge-setting-description { margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--workspace-muted); overflow-wrap: anywhere; }
 .knowledge-setting-control { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.knowledge-setting-control input[type=text], .knowledge-setting-control input[type=url] { width: 280px; padding: 6px 10px; border: 1px solid var(--workspace-border); border-radius: 5px; background: var(--workspace-bg); color: var(--workspace-text); font-size: 13px; outline-color: var(--workspace-accent); }
+.knowledge-setting-control input[type=text], .knowledge-setting-control input[type=url], .knowledge-setting-control input[type=password] { width: 280px; padding: 6px 10px; border: 1px solid var(--workspace-border); border-radius: 5px; background: var(--workspace-bg); color: var(--workspace-text); font-size: 13px; outline-color: var(--workspace-accent); }
 .knowledge-button { padding: 6px 14px; border-radius: 5px; background: #363636; color: var(--workspace-text); font-size: 13px; cursor: pointer; }
 .knowledge-button:hover:not(:disabled) { background: #404040; }
 .knowledge-button:disabled { opacity: .5; cursor: default; }

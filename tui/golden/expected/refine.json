@@ -1,0 +1,2911 @@
+{
+  "constants": {
+    "REFINE_CHUNK_CHARS": 30000,
+    "REFINE_MIN_COVERAGE": 0.6,
+    "REFINE_MIN_SELECTION": 40,
+    "REFINE_SYSTEM_PROMPT": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+  },
+  "segment": [
+    {
+      "text": "---\ntags: [a]\n---\nsome notes here\n\n```js\nconst x  =  1\n```\nmore notes",
+      "result": [
+        {
+          "kind": "verbatim",
+          "text": "---\ntags: [a]\n---"
+        },
+        {
+          "kind": "text",
+          "text": "some notes here"
+        },
+        {
+          "kind": "verbatim",
+          "text": "```js\nconst x  =  1\n```"
+        },
+        {
+          "kind": "text",
+          "text": "more notes"
+        }
+      ]
+    },
+    {
+      "text": "paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0\n\nparagraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1\n\nparagraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2\n\nparagraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3\n\nparagraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4\n\nparagraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5",
+      "maxChars": 200,
+      "result": [
+        {
+          "kind": "text",
+          "text": "paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0 paragraph 0\n\nparagraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1 paragraph 1"
+        },
+        {
+          "kind": "text",
+          "text": "paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2 paragraph 2\n\nparagraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3 paragraph 3"
+        },
+        {
+          "kind": "text",
+          "text": "paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4 paragraph 4\n\nparagraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5 paragraph 5"
+        }
+      ]
+    },
+    {
+      "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. ",
+      "maxChars": 300,
+      "result": [
+        {
+          "kind": "text",
+          "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on."
+        },
+        {
+          "kind": "text",
+          "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on."
+        },
+        {
+          "kind": "text",
+          "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on."
+        },
+        {
+          "kind": "text",
+          "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on."
+        },
+        {
+          "kind": "text",
+          "text": "this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on. this is one sentence that goes on."
+        }
+      ]
+    },
+    {
+      "text": "---\nnot front matter, never closed\n\ntext",
+      "result": [
+        {
+          "kind": "text",
+          "text": "---\nnot front matter, never closed\n\ntext"
+        }
+      ]
+    },
+    {
+      "text": "a\r\nb\rc\n\n~~~~\ncode\n~~~\nstill code\n~~~~~\nafter\n```\nunclosed fence\nto the end",
+      "result": [
+        {
+          "kind": "text",
+          "text": "a\nb\nc"
+        },
+        {
+          "kind": "verbatim",
+          "text": "~~~~\ncode\n~~~\nstill code\n~~~~~"
+        },
+        {
+          "kind": "text",
+          "text": "after"
+        },
+        {
+          "kind": "verbatim",
+          "text": "```\nunclosed fence\nto the end"
+        }
+      ]
+    },
+    {
+      "text": "line one of a long paragraph\nline two of a long paragraph\nline three of a long paragraph\nline four",
+      "maxChars": 40,
+      "result": [
+        {
+          "kind": "text",
+          "text": "line one of a long paragraph"
+        },
+        {
+          "kind": "text",
+          "text": "line two of a long paragraph"
+        },
+        {
+          "kind": "text",
+          "text": "line three of a long paragraph"
+        },
+        {
+          "kind": "text",
+          "text": "line four"
+        }
+      ]
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "maxChars": 30,
+      "result": [
+        {
+          "kind": "text",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "kind": "text",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "kind": "text",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "kind": "text",
+          "text": "xxxxx"
+        }
+      ]
+    },
+    {
+      "text": "émoji 😀😀😀😀😀😀😀😀😀😀 and more words here. another sentence!  third one? yes.",
+      "maxChars": 24,
+      "result": [
+        {
+          "kind": "text",
+          "text": "émoji 😀😀😀😀😀😀😀😀😀"
+        },
+        {
+          "kind": "text",
+          "text": "😀 and more words here."
+        },
+        {
+          "kind": "text",
+          "text": "another sentence!"
+        },
+        {
+          "kind": "text",
+          "text": "third one? yes."
+        }
+      ]
+    },
+    {
+      "text": "    ```\nfour spaces is not a fence\n    ```\n\n   ```\nthree is\n   ```\n \n﻿\nend",
+      "result": [
+        {
+          "kind": "text",
+          "text": "```\nfour spaces is not a fence\n    ```"
+        },
+        {
+          "kind": "verbatim",
+          "text": "   ```\nthree is\n   ```"
+        },
+        {
+          "kind": "text",
+          "text": "end"
+        }
+      ]
+    },
+    {
+      "text": "",
+      "result": []
+    },
+    {
+      "text": "\n\n\n",
+      "result": []
+    }
+  ],
+  "clean": [
+    {
+      "output": "Here's the cleaned-up note:\n\n```markdown\n# Roadmap\n\n## Next\n- ship it\n```",
+      "title": "roadmap",
+      "result": "## Next\n- ship it"
+    },
+    {
+      "output": "# Other\ntext",
+      "title": "Roadmap",
+      "result": "# Other\ntext"
+    },
+    {
+      "output": "SURE, here you go:\n\n- a\n",
+      "title": "",
+      "result": "- a"
+    },
+    {
+      "output": "ok: \n\n~~~~MD\n- a\n\n- b\n~~~~  \n",
+      "title": "x",
+      "result": "- a\n\n- b"
+    },
+    {
+      "output": "okay then\n- not a preamble, no colon",
+      "title": "",
+      "result": "okay then\n- not a preamble, no colon"
+    },
+    {
+      "output": "Okra: a vegetable\n- the word only starts with ok",
+      "title": "",
+      "result": "Okra: a vegetable\n- the word only starts with ok"
+    },
+    {
+      "output": "```\ncode stays\n```\nand text after",
+      "title": "",
+      "result": "```\ncode stays\n```\nand text after"
+    },
+    {
+      "output": "#  Road-Map!  \n\n\nbody",
+      "title": "road map",
+      "result": "body"
+    },
+    {
+      "output": "# Roadmap\nbody",
+      "title": "",
+      "result": "# Roadmap\nbody"
+    },
+    {
+      "output": "﻿  # Über Straße\ntext ",
+      "title": "über strasse",
+      "result": "# Über Straße\ntext"
+    },
+    {
+      "output": "Certainly! Here is the note:\n# ÜBER\nx",
+      "title": "über",
+      "result": "x"
+    }
+  ],
+  "polish": [
+    {
+      "markdown": "# Trip\n\n**Flights**\n* $1400 before Feb\n+ check [[Aeroplan]]\n\n\n**Food:**\n- ramen\n##  \n",
+      "source": "flights 1400 before feb, check aeroplan, ramen",
+      "result": "## Trip\n### Flights\n- $1400 before Feb\n- check Aeroplan\n### Food\n- ramen"
+    },
+    {
+      "markdown": "## Burnout\nThings that help:\n- walking\n\nI think it is because of this: meetings.\n- x",
+      "result": "## Burnout\n### Things that help\n- walking\n\nI think it is because of this: meetings.\n- x"
+    },
+    {
+      "markdown": "## One\ntext\n## Two\n- a\n\n---\n\n## Three\nb",
+      "result": "## One\ntext\n\n---\n## Two\n- a\n---\n## Three\nb"
+    },
+    {
+      "markdown": "---\n## Feeling Burnt Out\n\n---\n\n## Causes\n- meetings\n---\n---\n## Solutions\n\n---\n## Addressing All Hands\n- talk to Dana\n\n---\n",
+      "result": "## Causes\n- meetings\n---\n## Addressing All Hands\n- talk to Dana"
+    },
+    {
+      "markdown": "## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |",
+      "result": "## Trip\n### Food\n| a | b |\n|---|---|\n| 1 | 2 |"
+    },
+    {
+      "markdown": "## Plan\n\nWe need to ship **sync**.\n\nIt blocks mobile.\n\n- a\n\n- b\n\n## Next\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n\n> quote\n\nAfter the quote.",
+      "result": "## Plan\nWe need to ship **sync**.\n\nIt blocks mobile.\n- a\n- b\n---\n## Next\n| x | y |\n|---|---|\n| 1 | 2 |\n\nAfter the table.\n> quote\n\nAfter the quote."
+    },
+    {
+      "markdown": "## offsite planning\n- book flights",
+      "source": "for the offsite: book flights",
+      "selection": true,
+      "result": "**offsite planning**\n- book flights"
+    },
+    {
+      "markdown": "## offsite planning\n- book flights",
+      "source": "for the offsite: book flights",
+      "result": "## offsite planning\n- book flights"
+    },
+    {
+      "markdown": "## description\n-\n-  \n- real item",
+      "result": "## description\n- real item"
+    },
+    {
+      "markdown": "## A\n- x\n\n---\n\n## Notes\n\n---\n",
+      "result": "## A\n- x"
+    },
+    {
+      "markdown": "##  Moving\n\n###  Why\ntext",
+      "result": "## Moving\n### Why\ntext"
+    },
+    {
+      "markdown": "## Things that help:\n- walking",
+      "result": "## Things that help\n- walking"
+    },
+    {
+      "markdown": "- tracked in [PHO-17648](https://linear.app/made/up)",
+      "source": "tracked in PHO-17648",
+      "result": "- tracked in PHO-17648"
+    },
+    {
+      "markdown": "- see [the plan](https://x.dev/a)",
+      "source": "see the plan https://x.dev/a",
+      "result": "- see [the plan](https://x.dev/a)"
+    },
+    {
+      "markdown": "- see [[Graph perf]]\n```\n**not a heading**\n```",
+      "source": "see [[Graph perf]]",
+      "result": "- see [[Graph perf]]\n```\n**not a heading**\n```"
+    },
+    {
+      "markdown": "# Title\n## A\n* [ ] todo\n+ [x] done\n  * nested\n1)\n2. \n- [ ]\n***\n___\n**Bold:**\n**Also bold**:\ntext",
+      "source": "# has a title\nbody",
+      "result": "# Title\n## A\n- [ ] todo\n- [x] done\n  - nested\n### Also bold\ntext"
+    },
+    {
+      "markdown": "a label that is exactly at the limit of 40.:\n- x\n\na label that is one over the limit of 40..:\n- y\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- z\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- w",
+      "result": "a label that is exactly at the limit of 40.:\n- x\n\na label that is one over the limit of 40..:\n- y\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- z\n\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 emoji:\n- w"
+    },
+    {
+      "markdown": "## Links\n- ![[image.png]] and [[Invented]] and [[Kept|alias]]\n- [a](https://a.dev) [b](http://b.dev/x) [c](mailto:c@d.e)",
+      "source": "see [[Kept|alias]] at http://b.dev/x",
+      "result": "## Links\n- ![[image.png]] and Invented and [[Kept|alias]]\n- a [b](http://b.dev/x) [c](mailto:c@d.e)"
+    },
+    {
+      "markdown": "~~~\n## in a fence\n* star\n~~~\n\n\n\npara one\n\n\npara two\n- item\n\n\n| t |\n|---|\ntext under table\n\n---\n\n## Second\n> q\n\n> r\n\n1. one\n\n2. two\n\nlast",
+      "result": "~~~\n## in a fence\n* star\n~~~\n\npara one\n\npara two\n- item\n| t |\n|---|\ntext under table\n## Second\n> q\n> r\n1. one\n2. two\n\nlast"
+    },
+    {
+      "markdown": "source h1 note\r\n# Kept As H1\n# Another",
+      "source": "intro\r# real title\rmore",
+      "result": "source h1 note"
+    },
+    {
+      "markdown": "## Só Título:  \n### sub:\n \n- x \n####### seven\n###### six\n- y",
+      "selection": false,
+      "result": "## Só Título\n### sub\n- x\n####### seven\n###### six\n- y"
+    },
+    {
+      "markdown": "**Section**\n**Part**\n- a\n**Other**:\n- b\n## Real\n**Third:**\n- c",
+      "selection": true,
+      "result": "**Section**\n**Part**\n- a\n**Other**:\n- b\n**Real**\n**Third:**\n- c"
+    },
+    {
+      "markdown": "",
+      "result": ""
+    },
+    {
+      "markdown": "---\n\n---\n",
+      "result": ""
+    }
+  ],
+  "structure": [
+    {
+      "markdown": "## A\ntext",
+      "hasStructure": true,
+      "startsBlock": true
+    },
+    {
+      "markdown": "- a",
+      "hasStructure": true,
+      "startsBlock": true
+    },
+    {
+      "markdown": "Just a paragraph.\nAnother one.",
+      "hasStructure": false,
+      "startsBlock": false
+    },
+    {
+      "markdown": "# only a title",
+      "hasStructure": false,
+      "startsBlock": true
+    },
+    {
+      "markdown": "text\n\n  1. item",
+      "hasStructure": true,
+      "startsBlock": false
+    },
+    {
+      "markdown": "text\n| a |",
+      "hasStructure": true,
+      "startsBlock": false
+    },
+    {
+      "markdown": "a - b",
+      "hasStructure": true,
+      "startsBlock": false
+    },
+    {
+      "markdown": "1) not counted",
+      "hasStructure": false,
+      "startsBlock": true
+    },
+    {
+      "markdown": "> quote",
+      "hasStructure": false,
+      "startsBlock": true
+    },
+    {
+      "markdown": "---",
+      "hasStructure": false,
+      "startsBlock": true
+    },
+    {
+      "markdown": "\n\n * star",
+      "hasStructure": true,
+      "startsBlock": true
+    }
+  ],
+  "lowercase": [
+    {
+      "markdown": "## What It Does\n- On Delete, Postgres reruns the SQL for Dana; the PDF export too. I think so.",
+      "result": "## what it does\n- on delete, postgres reruns the SQL for dana; the PDF export too. i think so.",
+      "again": "## what it does\n- on delete, postgres reruns the SQL for dana; the PDF export too. i think so."
+    },
+    {
+      "markdown": "- Run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [The Plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nAfter The Fence",
+      "result": "- run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [the plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nafter the fence",
+      "again": "- run `Make Dev` then see [[Graph Perf]] at https://X.dev/Path and [the plan](https://x.dev/Plan) #Money\n```sh\nMake Dev\n```\nafter the fence"
+    },
+    {
+      "markdown": "## Roadmap Meeting With Sam\n- We need to ship **Sync** first.",
+      "result": "## roadmap meeting with sam\n- we need to ship **sync** first.",
+      "again": "## roadmap meeting with sam\n- we need to ship **sync** first."
+    },
+    {
+      "markdown": "## roadmap meeting with sam\n- we need to ship **sync** first.",
+      "result": "## roadmap meeting with sam\n- we need to ship **sync** first.",
+      "again": "## roadmap meeting with sam\n- we need to ship **sync** first."
+    },
+    {
+      "markdown": "SOC2 and It's O'Brien's A/B Test, X is one letter; ÉCOLE Élan ΣΟΦΟΣ Straße İstanbul ǅ",
+      "result": "SOC2 and it's o'brien's a/b test, x is one letter; ÉCOLE élan ΣΟΦΟΣ straße i̇stanbul ǆ",
+      "again": "SOC2 and it's o'brien's a/b test, x is one letter; ÉCOLE élan ΣΟΦΟΣ straße i̇stanbul ǆ"
+    },
+    {
+      "markdown": "C#Sharp is not a tag, #Tag-One_2 is; [Empty]() [[Wiki]] `Co`de` http://A.b/C>D (https://E.f/G) [L](H) rest",
+      "result": "c#sharp is not a tag, #Tag-One_2 is; [empty]() [[Wiki]] `Co`de` http://A.b/C>d (https://E.f/G) [l](H) rest",
+      "again": "c#sharp is not a tag, #Tag-One_2 is; [empty]() [[Wiki]] `Co`de` http://A.b/C>d (https://E.f/G) [l](H) rest"
+    },
+    {
+      "markdown": "~~~\nKeep Me\n```\nStill Kept\n~~~~\nNow Lower\n    ```\nNot A Fence Line\n```` \nIn Fence\n```\nStill In Fence\n`````\nOut Again",
+      "result": "~~~\nKeep Me\n```\nStill Kept\n~~~~\nnow lower\n    ```\nnot a fence line\n```` \nIn Fence\n```\nStill In Fence\n`````\nout again",
+      "again": "~~~\nKeep Me\n```\nStill Kept\n~~~~\nnow lower\n    ```\nnot a fence line\n```` \nIn Fence\n```\nStill In Fence\n`````\nout again"
+    },
+    {
+      "markdown": "Ünïcödé Ωmega 123ABC ABC123 A1 a1B",
+      "result": "ünïcödé ωmega 123ABC ABC123 A1 a1b",
+      "again": "ünïcödé ωmega 123ABC ABC123 A1 a1b"
+    }
+  ],
+  "report": [
+    {
+      "original": "recieved feedback from sam, see [[Graph perf]] and https://x.dev/a. costs $15/mo #money",
+      "refined": "- Received feedback from Sam — see [[Graph perf]] and https://x.dev/a.\n- Costs: $15/mo #money",
+      "result": {
+        "missing": [],
+        "coverage": 1
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    },
+    {
+      "original": "recieved feedback from sam, see [[Graph perf]] and https://x.dev/a. costs $15/mo #money",
+      "refined": "- Received feedback.",
+      "result": {
+        "missing": [
+          "[[Graph perf]]",
+          "https://x.dev/a",
+          "#money",
+          "15"
+        ],
+        "coverage": 0.25
+      },
+      "summary": "4 items may be missing: [[Graph perf]], https://x.dev/a, #money…",
+      "needsCheck": true
+    },
+    {
+      "original": "my key vcp_0YbNOalXtsiDplth and prj_TsNxKPwjBtIILg0",
+      "refined": "nothing here",
+      "result": {
+        "missing": [
+          "vcp_0YbNOalXtsiDplth",
+          "prj_TsNxKPwjBtIILg0"
+        ],
+        "coverage": 0
+      },
+      "summary": "2 items may be missing: vcp_0YbNOalXtsiDplth, prj_TsNxKPwjBtIILg0",
+      "needsCheck": true
+    },
+    {
+      "original": "",
+      "refined": "anything",
+      "result": {
+        "missing": [],
+        "coverage": 1
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    },
+    {
+      "original": "a b c",
+      "refined": "",
+      "result": {
+        "missing": [],
+        "coverage": 1
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    },
+    {
+      "original": "meet at 10:30 on 2026/11/13, v1.2.3, 3,5 kg, room 12b, x9, 4. then `code here` ![[img.png]] #a/b ##no a#no #1no 100% 7.",
+      "refined": "meet at 10:30, v1.2.3",
+      "result": {
+        "missing": [
+          "![[img.png]]",
+          "`code here`",
+          "#a/b",
+          "2026/11/13",
+          "3,5",
+          "4",
+          "100",
+          "7"
+        ],
+        "coverage": 0.16666666666666666
+      },
+      "summary": "8 items may be missing: ![[img.png]], `code here`, #a/b…",
+      "needsCheck": true
+    },
+    {
+      "original": "definately seperate occured wierd beleive tommorow",
+      "refined": "definitely separate occurred weird believe tomorrow",
+      "result": {
+        "missing": [],
+        "coverage": 0.8333333333333334
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    },
+    {
+      "original": "the quick brown foxes jumped over the lazy dogs again and again",
+      "refined": "quick foxes",
+      "result": {
+        "missing": [],
+        "coverage": 0.2222222222222222
+      },
+      "summary": "only 22% of the original wording is left — check nothing important was lost",
+      "needsCheck": true
+    },
+    {
+      "original": "naïve café señor ÉCOLE 東京タワー😀😀 words",
+      "refined": "naive cafe senor école 東京タワー😀😀",
+      "result": {
+        "missing": [],
+        "coverage": 0.8333333333333334
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    },
+    {
+      "original": "one #tag two #tag three https://a.b/c, and https://a.b/c.",
+      "refined": "",
+      "result": {
+        "missing": [
+          "https://a.b/c",
+          "#tag"
+        ],
+        "coverage": 0
+      },
+      "summary": "2 items may be missing: https://a.b/c, #tag",
+      "needsCheck": true
+    },
+    {
+      "original": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj",
+      "refined": "aaaa bbbb cccc dddd eeee ffff",
+      "result": {
+        "missing": [],
+        "coverage": 0.6
+      },
+      "summary": "organized · spelling fixed · links and numbers kept",
+      "needsCheck": false
+    }
+  ],
+  "copied": [
+    {
+      "original": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "output": "## Saturday\n\nwent to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "result": 1
+    },
+    {
+      "original": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "output": "## Market\n- Went to the market and bought apples and pears.\n## Party\n- Called Mom about the party on Saturday; we decided on the park.",
+      "result": 0.16666666666666666
+    },
+    {
+      "original": "too short to count",
+      "output": "too short to count",
+      "result": 0
+    },
+    {
+      "original": "one two three four five six seven eight nine ten eleven twelve thirteen",
+      "output": "one  two\nthree four five six seven eight nine x ten eleven twelve thirteen",
+      "result": 0.6666666666666666
+    }
+  ],
+  "invented": [
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n- **Stats:** [Insert stats here]",
+      "result": true
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Stats\n- **Total Runs:** [Total Runs]",
+      "result": true
+    },
+    {
+      "original": "see [[Graph perf]] and [link](https://x.dev)",
+      "output": "- See [[Graph perf]] and [link](https://x.dev)",
+      "result": false
+    },
+    {
+      "original": "idea: a weekly review note",
+      "output": "- see https://www.example.com/weekly",
+      "result": true
+    },
+    {
+      "original": "see https://x.dev/a for the plan",
+      "output": "- See https://x.dev/a for the plan",
+      "result": false
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n### Stats\n- Summation of all runs\n### Description\n### Cases\n- Auto collapsed\n  - For each case: stats (summation of all runs), description, rubric info",
+      "result": false
+    },
+    {
+      "original": "plays: stats at the top (summation of all runs), description, cases (auto collapsed), for each case, stats the top (summation of all runs), description, rubric info",
+      "output": "## Plays\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n- The stats include runs, hits, errors and many other useful numbers for the team.\n",
+      "result": true
+    },
+    {
+      "original": "a todo list",
+      "output": "- [ ] task\n- [x] done\n- [ab]\n- [abc]\n",
+      "result": true
+    },
+    {
+      "original": "a todo list",
+      "output": "- [tbd]",
+      "result": true
+    },
+    {
+      "original": "a [TBD] list",
+      "output": "- [TBD]",
+      "result": false
+    },
+    {
+      "original": "kelvin",
+      "output": "[Key] [ſum] [key](url)",
+      "result": false
+    },
+    {
+      "original": "one two three four five six seven eight",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "result": false
+    },
+    {
+      "original": "one two three four five six seven eight",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "result": true
+    },
+    {
+      "original": "one two three four five six seven",
+      "output": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "result": false
+    }
+  ],
+  "messages": [
+    {
+      "text": "x",
+      "result": [
+        {
+          "role": "system",
+          "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+        },
+        {
+          "role": "user",
+          "content": "Organize these notes into well-structured Markdown. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nx"
+        }
+      ]
+    },
+    {
+      "text": "x",
+      "part": 2,
+      "parts": 3,
+      "result": [
+        {
+          "role": "system",
+          "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+        },
+        {
+          "role": "user",
+          "content": "Organize these notes into well-structured Markdown. This is part 2 of 3 of one note; organize just this part. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nx"
+        }
+      ]
+    },
+    {
+      "text": "x",
+      "part": 1,
+      "parts": 1,
+      "selection": true,
+      "result": [
+        {
+          "role": "system",
+          "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+        },
+        {
+          "role": "user",
+          "content": "Break this piece of a note into its separate points and write each as a \"- \" bullet (\"- [ ] \" if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nText:\nx"
+        }
+      ]
+    },
+    {
+      "text": "x",
+      "part": 2,
+      "parts": 3,
+      "selection": true,
+      "result": [
+        {
+          "role": "system",
+          "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+        },
+        {
+          "role": "user",
+          "content": "Break this piece of a note into its separate points and write each as a \"- \" bullet (\"- [ ] \" if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nText:\nx"
+        }
+      ]
+    }
+  ],
+  "markdown": [
+    {
+      "source": "ship teh sync rewrite\n\n```sh\nmake dev\n```\nthen mobile",
+      "title": "Plan",
+      "replies": [
+        "## Plan\n- ship the sync rewrite",
+        "```markdown\n- then mobile\n```"
+      ],
+      "result": "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile\n",
+      "outputs": [
+        "",
+        "",
+        "## plan\n- sh",
+        "## plan\n- ship t",
+        "## plan\n- ship the s",
+        "## plan\n- ship the sync",
+        "## plan\n- ship the sync rewr",
+        "## plan\n- ship the sync rewrite",
+        "## plan\n- ship the sync rewrite",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```m",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markd",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markdown",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markdown\n- th",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markdown\n- then m",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markdown\n- then mobil",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n```markdown\n- then mobile\n``",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile",
+        "## plan\n- ship the sync rewrite\n\n```sh\nmake dev\n```\n\n- then mobile\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. This is part 1 of 2 of one note; organize just this part. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nship teh sync rewrite"
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. This is part 2 of 2 of one note; organize just this part. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nthen mobile"
+          }
+        ]
+      ]
+    },
+    {
+      "source": "Met Sam about the roadmap. We need to ship sync first. Then mobile.",
+      "replies": [
+        "## Roadmap\n- Met Sam about the roadmap. Ship Sync first."
+      ],
+      "result": "## roadmap\n- met sam about the roadmap. ship sync first.\n",
+      "outputs": [
+        "",
+        "",
+        "",
+        "## roadmap\n- met",
+        "## roadmap\n- met sam",
+        "## roadmap\n- met sam abo",
+        "## roadmap\n- met sam about t",
+        "## roadmap\n- met sam about the r",
+        "## roadmap\n- met sam about the roadm",
+        "## roadmap\n- met sam about the roadmap.",
+        "## roadmap\n- met sam about the roadmap. ship",
+        "## roadmap\n- met sam about the roadmap. ship syn",
+        "## roadmap\n- met sam about the roadmap. ship sync fi",
+        "## roadmap\n- met sam about the roadmap. ship sync first.",
+        "## roadmap\n- met sam about the roadmap. ship sync first.",
+        "## roadmap\n- met sam about the roadmap. ship sync first.\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nMet Sam about the roadmap. We need to ship sync first. Then mobile."
+          }
+        ]
+      ]
+    },
+    {
+      "source": "went to the market and bought apples and pears then called mom about the party on saturday and we decided on the park",
+      "replies": [
+        "Went to the market and bought apples and pears, then called Mom about the party on Saturday; we decided on the park."
+      ],
+      "result": "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on the park.\n",
+      "outputs": [
+        "went",
+        "went to",
+        "went to the",
+        "went to the mark",
+        "went to the market a",
+        "went to the market and b",
+        "went to the market and bough",
+        "went to the market and bought ap",
+        "went to the market and bought apples",
+        "went to the market and bought apples and",
+        "went to the market and bought apples and pea",
+        "went to the market and bought apples and pears,",
+        "went to the market and bought apples and pears, then",
+        "went to the market and bought apples and pears, then cal",
+        "went to the market and bought apples and pears, then called",
+        "went to the market and bought apples and pears, then called mom",
+        "went to the market and bought apples and pears, then called mom abou",
+        "went to the market and bought apples and pears, then called mom about th",
+        "went to the market and bought apples and pears, then called mom about the pa",
+        "went to the market and bought apples and pears, then called mom about the party",
+        "went to the market and bought apples and pears, then called mom about the party on s",
+        "went to the market and bought apples and pears, then called mom about the party on satur",
+        "went to the market and bought apples and pears, then called mom about the party on saturday;",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we deci",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on t",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on the p",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on the park.",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on the park.",
+        "went to the market and bought apples and pears, then called mom about the party on saturday; we decided on the park.\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nwent to the market and bought apples and pears then called mom about the party on saturday and we decided on the park"
+          }
+        ]
+      ]
+    },
+    {
+      "source": "and talk to dana about shortening the all hands to 45 min",
+      "replies": [
+        "## Agenda\n> The all hands is 45 minutes.\n## Topics\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n- Review of Q2 performance and the sales figures for the team.\n"
+      ],
+      "error": "nothing to organize here — the note is unchanged.",
+      "outputs": [
+        "",
+        "",
+        "## agenda\n>",
+        "## agenda\n> the",
+        "## agenda\n> the all",
+        "## agenda\n> the all hand",
+        "## agenda\n> the all hands is",
+        "## agenda\n> the all hands is 45",
+        "## agenda\n> the all hands is 45 minu",
+        "## agenda\n> the all hands is 45 minutes.",
+        "## agenda\n> the all hands is 45 minutes.",
+        "## agenda\n> the all hands is 45 minutes.",
+        "## agenda\n> the all hands is 45 minutes.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- rev",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of q",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 pe",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 perfor",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performanc",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance an",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and th",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sa",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figu",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- revi",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review o",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 per",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 perform",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sal",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales f",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figur",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures f",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for t",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the t",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- r",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- revie",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 perf",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performa",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sale",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales fi",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figure",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures fo",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for th",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the te",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- re",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 p",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 perfo",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performan",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance a",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and t",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the s",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales fig",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the tea",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- rev",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of q",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 pe",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 perfor",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performanc",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance an",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and th",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sa",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figu",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- revi",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review o",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 per",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 perform",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sal",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales f",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figur",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures f",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for t",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the t",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "## agenda\n> the all hands is 45 minutes.\n---\n## topics\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.\n- review of Q2 performance and the sales figures for the team.",
+        "and talk to dana about shortening the all hands to 45 min"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nand talk to dana about shortening the all hands to 45 min"
+          }
+        ]
+      ]
+    },
+    {
+      "source": "for the offsite: book flights, find a venue near the lake, ask sam about the budget",
+      "selection": true,
+      "replies": [
+        "## Offsite\n* Book flights\n* Find a venue near the lake\n* Ask Sam about the budget"
+      ],
+      "result": "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the budget\n",
+      "outputs": [
+        "**o**",
+        "**offsi**",
+        "**offsite**",
+        "**offsite**\n- boo",
+        "**offsite**\n- book fl",
+        "**offsite**\n- book flight",
+        "**offsite**\n- book flights",
+        "**offsite**\n- book flights\n- find",
+        "**offsite**\n- book flights\n- find a v",
+        "**offsite**\n- book flights\n- find a venue",
+        "**offsite**\n- book flights\n- find a venue nea",
+        "**offsite**\n- book flights\n- find a venue near th",
+        "**offsite**\n- book flights\n- find a venue near the la",
+        "**offsite**\n- book flights\n- find a venue near the lake",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam abo",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about t",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the b",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the budge",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the budget",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the budget",
+        "**offsite**\n- book flights\n- find a venue near the lake\n- ask sam about the budget\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Break this piece of a note into its separate points and write each as a \"- \" bullet (\"- [ ] \" if it is something to do). Fix spelling, keep every detail, add nothing. Do not write a heading or any sentence of your own. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nText:\nfor the offsite: book flights, find a venue near the lake, ask sam about the budget"
+          }
+        ]
+      ]
+    },
+    {
+      "source": "---\ntags: [a]\n---\n```\nonly code\n```",
+      "replies": [],
+      "result": "---\ntags: [a]\n---\n\n```\nonly code\n```\n",
+      "outputs": [
+        "---\ntags: [a]\n---",
+        "---\ntags: [a]\n---\n\n```\nonly code\n```",
+        "---\ntags: [a]\n---\n\n```\nonly code\n```\n"
+      ],
+      "calls": []
+    },
+    {
+      "source": "---\ntags: [a]\n---\nfirst part stays\n\n```\ncode\n```\n\nsecond part chagnes",
+      "title": "T",
+      "replies": [
+        "first part stays",
+        "- second part changes"
+      ],
+      "result": "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part changes\n",
+      "outputs": [
+        "---\ntags: [a]\n---",
+        "---\ntags: [a]\n---\n\nfirs",
+        "---\ntags: [a]\n---\n\nfirst pa",
+        "---\ntags: [a]\n---\n\nfirst part s",
+        "---\ntags: [a]\n---\n\nfirst part stays",
+        "---\ntags: [a]\n---\n\nfirst part stays",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- se",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second par",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part ch",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part change",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part changes",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part changes",
+        "---\ntags: [a]\n---\n\nfirst part stays\n\n```\ncode\n```\n\n- second part changes\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. This is part 1 of 2 of one note; organize just this part. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nfirst part stays"
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. This is part 2 of 2 of one note; organize just this part. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\nsecond part chagnes"
+          }
+        ]
+      ]
+    },
+    {
+      "source": "",
+      "replies": [],
+      "result": "\n",
+      "outputs": [
+        "\n"
+      ],
+      "calls": []
+    },
+    {
+      "source": "gone",
+      "replies": [
+        ""
+      ],
+      "result": "\n",
+      "outputs": [
+        "",
+        "\n"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You rewrite a person's rough notes as clean, well-organized Markdown. The reader is the author, so the notes must say exactly what they said, only tidier.\n\nRules:\n- Keep every fact, name, number, date, link, id and to-do. Fix spelling and grammar. Add nothing: no advice, no examples, no filler, no introduction, no closing line, no title.\n- Group related points under short \"## \" headings, with \"### \" when a section has parts. Use \"- \" bullets for lists, \"1. \" for ordered steps, \"- [ ] \" for things to do, **bold** for key terms and \"> \" for quotes.\n- Always look for a chance to use a table. Whenever the notes compare things, pair names with values, list options with their pros and cons, or repeat the same kind of detail for several items (people and roles, dates and events, prices, specs, steps and owners), put them in a GFM table with a header row and one row per item. Keep it to a table only when that reads better than a list; cells hold short values, not sentences.\n- Keep `code`, [[wiki links]], [text](url) links, #tags and @mentions exactly as written. Never invent a link.\n- Short notes stay short: a line or two becomes a line or two, not an essay. A few scattered words stay a short list.\n- Reply with the Markdown only — no preamble and no code fence around the whole answer."
+          },
+          {
+            "role": "user",
+            "content": "Organize these notes into well-structured Markdown. The author writes everything in lowercase on purpose: write everything in lowercase too, headings and sentence starts included, names as well. Keep only all-caps acronyms (PDF, SQL), code and links as they are.\n\nNotes:\ngone"
+          }
+        ]
+      ]
+    }
+  ],
+  "manager": [
+    {
+      "name": "reports the model missing, installs it once for concurrent callers, then ready",
+      "replies": [],
+      "steps": [
+        {
+          "op": "check"
+        },
+        {
+          "op": "install"
+        },
+        {
+          "op": "install"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "remove"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 1,
+      "calls": 0,
+      "history": [
+        {
+          "model": {
+            "state": "missing"
+          },
+          "jobs": {}
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {}
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {}
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {}
+        },
+        {
+          "model": {
+            "state": "missing"
+          },
+          "jobs": {}
+        }
+      ]
+    },
+    {
+      "name": "refines in the background: queued → loading → refining → review, one job per note",
+      "installed": true,
+      "replies": [
+        "- Received the notes."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "recieved the notes",
+          "title": "Inbox"
+        },
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "something else"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "applied",
+          "noteId": "a",
+          "before": "recieved the notes",
+          "range": {
+            "from": 0,
+            "to": 21
+          }
+        },
+        {
+          "op": "dismiss",
+          "noteId": "a"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 1,
+      "calls": 1,
+      "history": [
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "refining"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "review",
+                "output": "- received the notes.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "Inbox",
+              "source": "recieved the notes",
+              "state": {
+                "phase": "applied",
+                "before": "recieved the notes",
+                "range": {
+                  "from": 0,
+                  "to": 21
+                },
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {}
+        }
+      ]
+    },
+    {
+      "name": "runs jobs one at a time, and the first refine installs a missing model",
+      "replies": [
+        "- One.",
+        "- Two."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "one"
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "two"
+        },
+        {
+          "op": "settle"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 2,
+      "calls": 2,
+      "history": [
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "refining"
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "starting Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "refining"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "review",
+                "output": "- two.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "surfaces a load failure on the job and the model",
+      "failLoad": "Refine needs WebGPU",
+      "replies": [],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "text"
+        },
+        {
+          "op": "settle"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 1,
+      "calls": 0,
+      "history": [
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "error",
+            "message": "Refine needs WebGPU"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "error",
+            "message": "Refine needs WebGPU"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "error",
+                "message": "Refine needs WebGPU"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancelling mid-stream drops the job without reaching review",
+      "installed": true,
+      "replies": [
+        "a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply "
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "text"
+        },
+        {
+          "op": "until",
+          "noteId": "a",
+          "phase": "refining"
+        },
+        {
+          "op": "dismiss",
+          "noteId": "a"
+        },
+        {
+          "op": "settle"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 1,
+      "calls": 1,
+      "history": [
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "text",
+              "state": {
+                "phase": "refining"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {}
+        }
+      ]
+    },
+    {
+      "name": "a checked, ready model starts instead of setting up; a selection keeps its range; an unchanged note is an error",
+      "installed": true,
+      "replies": [
+        "- Kept the range.",
+        "same text"
+      ],
+      "steps": [
+        {
+          "op": "check"
+        },
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "kept teh range",
+          "title": "T",
+          "range": {
+            "from": 4,
+            "to": 18
+          }
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "same text"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "applied",
+          "noteId": "b",
+          "before": "x",
+          "range": {
+            "from": 0,
+            "to": 1
+          }
+        },
+        {
+          "op": "applied",
+          "noteId": "a",
+          "before": "kept teh range",
+          "range": {
+            "from": 4,
+            "to": 21
+          }
+        },
+        {
+          "op": "remove"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 2,
+      "calls": 2,
+      "history": [
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {}
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "starting Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "refining"
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "review",
+                "output": "- kept the range.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "review",
+                "output": "- kept the range.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "starting Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "review",
+                "output": "- kept the range.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "review",
+                "output": "- kept the range.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "refining"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "review",
+                "output": "- kept the range.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "error",
+                "message": "nothing to organize here — the note is unchanged."
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "applied",
+                "before": "kept teh range",
+                "range": {
+                  "from": 4,
+                  "to": 21
+                },
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "error",
+                "message": "nothing to organize here — the note is unchanged."
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "missing"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "T",
+              "source": "kept teh range",
+              "range": {
+                "from": 4,
+                "to": 18
+              },
+              "state": {
+                "phase": "applied",
+                "before": "kept teh range",
+                "range": {
+                  "from": 4,
+                  "to": 21
+                },
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "same text",
+              "state": {
+                "phase": "error",
+                "message": "nothing to organize here — the note is unchanged."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "removing the model cancels what is running and keeps what is finished",
+      "installed": true,
+      "replies": [
+        "- One.",
+        "a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply a long reply ",
+        "- Three."
+      ],
+      "steps": [
+        {
+          "op": "refine",
+          "noteId": "a",
+          "source": "one"
+        },
+        {
+          "op": "settle"
+        },
+        {
+          "op": "refine",
+          "noteId": "b",
+          "source": "two"
+        },
+        {
+          "op": "refine",
+          "noteId": "c",
+          "source": "three"
+        },
+        {
+          "op": "until",
+          "noteId": "b",
+          "phase": "refining"
+        },
+        {
+          "op": "remove"
+        },
+        {
+          "op": "settle"
+        }
+      ],
+      "model": "Scripted",
+      "loads": 2,
+      "calls": 2,
+      "history": [
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "checking"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0,
+            "text": "setting up Scripted…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "setting up Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "installing",
+            "progress": 0.5,
+            "text": "checking your api key…"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "refining"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "loading",
+                "progress": 0,
+                "text": "starting Scripted…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "loading",
+                "progress": 0.5,
+                "text": "checking your api key…"
+              }
+            },
+            "c": {
+              "noteId": "c",
+              "title": "",
+              "source": "three",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "b": {
+              "noteId": "b",
+              "title": "",
+              "source": "two",
+              "state": {
+                "phase": "refining"
+              }
+            },
+            "c": {
+              "noteId": "c",
+              "title": "",
+              "source": "three",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            },
+            "c": {
+              "noteId": "c",
+              "title": "",
+              "source": "three",
+              "state": {
+                "phase": "queued"
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "ready"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "model": {
+            "state": "missing"
+          },
+          "jobs": {
+            "a": {
+              "noteId": "a",
+              "title": "",
+              "source": "one",
+              "state": {
+                "phase": "review",
+                "output": "- one.\n",
+                "report": {
+                  "missing": [],
+                  "coverage": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

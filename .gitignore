@@ -21,7 +21,7 @@ node_modules
 # Per-worktree dependency links (make link-deps) — symlinks, so the dir-only
 # `node_modules/` rules above and in the apps' .gitignore do not match them.
 desktop/node_modules
-mobile/node_modules
+mobile/raven/node_modules
 
 # Parallel agent worktrees (git checkouts under .worktrees/) and scratch output.
 # Untracked but unignored, they show up in every `git status` and a `git add -A`

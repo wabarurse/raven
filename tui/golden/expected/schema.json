@@ -1,0 +1,260 @@
+{
+  "migrations": [
+    "\n  CREATE TABLE IF NOT EXISTS notes (\n    id         TEXT PRIMARY KEY,\n    content    TEXT NOT NULL DEFAULT '',\n    is_pinned  INTEGER NOT NULL DEFAULT 0,\n    is_deleted INTEGER NOT NULL DEFAULT 0,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL,\n    dirty      INTEGER NOT NULL DEFAULT 1\n  );\n  CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at);\n\n  CREATE TABLE IF NOT EXISTS files (\n    id             TEXT PRIMARY KEY,\n    name           TEXT NOT NULL,\n    ext            TEXT NOT NULL DEFAULT 'bin',\n    mime_type      TEXT NOT NULL DEFAULT 'application/octet-stream',\n    size_bytes     INTEGER NOT NULL DEFAULT 0,\n    has_thumbnail  INTEGER NOT NULL DEFAULT 0,\n    is_pinned      INTEGER NOT NULL DEFAULT 0,\n    is_deleted     INTEGER NOT NULL DEFAULT 0,\n    storage_cached INTEGER NOT NULL DEFAULT 0,\n    created_at     TEXT NOT NULL,\n    updated_at     TEXT NOT NULL,\n    dirty          INTEGER NOT NULL DEFAULT 1,\n    blob_dirty     INTEGER NOT NULL DEFAULT 0\n  );\n  CREATE INDEX IF NOT EXISTS idx_files_updated ON files(updated_at);\n\n  CREATE TABLE IF NOT EXISTS sync_state (\n    key   TEXT PRIMARY KEY,\n    value TEXT NOT NULL\n  );\n  ",
+    "ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT '';\n   WITH numbered AS MATERIALIZED (\n    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n FROM notes\n    WHERE title IS NULL OR trim(title, char(9) || char(10) || char(13) || ' ') = ''\n  ), base AS MATERIALIZED (SELECT (SELECT 'new note (' || (COALESCE(MAX(CAST(substr(title, 11, length(title) - 11) AS INTEGER)), 0) + 1) || ')'\n    FROM notes WHERE title = 'new note (' || CAST(substr(title, 11, length(title) - 11) AS INTEGER) || ')') AS title)\n  UPDATE notes SET  title = 'new note (' ||\n    (CAST(substr((SELECT title FROM base), 11) AS INTEGER)\n      + (SELECT n FROM numbered WHERE numbered.id = notes.id) - 1) || ')'\n  WHERE id IN (SELECT id FROM numbered);\n   DELETE FROM sync_state WHERE key = 'delta_cursor';",
+    "ALTER TABLE notes ADD COLUMN base_updated_at TEXT;\n   UPDATE notes SET base_updated_at = updated_at WHERE dirty = 0;\n   DELETE FROM sync_state WHERE key = 'revision_cursor';",
+    "ALTER TABLE notes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;\n   DELETE FROM sync_state WHERE key = 'revision_cursor';"
+  ],
+  "userVersion": 4,
+  "tables": {
+    "files": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "ext",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'bin'",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "mime_type",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'application/octet-stream'",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "size_bytes",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "has_thumbnail",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "is_pinned",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "is_deleted",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "storage_cached",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "dirty",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 12,
+        "name": "blob_dirty",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      }
+    ],
+    "notes": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "content",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "is_pinned",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "is_deleted",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "dirty",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "title",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "base_updated_at",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "is_public",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      }
+    ],
+    "sync_state": [
+      {
+        "cid": 0,
+        "name": "key",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "value",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      }
+    ]
+  },
+  "indexes": {
+    "idx_files_updated": [
+      "updated_at"
+    ],
+    "idx_notes_updated": [
+      "updated_at"
+    ]
+  },
+  "upgraded": {
+    "userVersion": 4,
+    "notes": [
+      {
+        "id": "n1",
+        "content": "# Old body",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2020-01-02T00:00:00.000Z",
+        "updated_at": "2020-01-03T00:00:00.000Z",
+        "dirty": 1,
+        "title": "new note (2)",
+        "base_updated_at": null,
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "synced",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2020-01-01T00:00:00.000Z",
+        "updated_at": "2020-01-04T00:00:00.000Z",
+        "dirty": 0,
+        "title": "new note (1)",
+        "base_updated_at": "2020-01-04T00:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "syncState": [
+      {
+        "key": "device_id",
+        "value": "kept"
+      }
+    ]
+  }
+}

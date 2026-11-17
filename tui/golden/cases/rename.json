@@ -1,0 +1,330 @@
+[
+  {
+    "name": "similar titles: only links that resolve to the renamed note change",
+    "notes": [
+      {
+        "id": "plan",
+        "title": "Plan",
+        "content": "# Goals\nfirst ^one\n\nSee [[#Goals]] and [[Plan]] and [[Plan#Goals]]."
+      },
+      {
+        "id": "planb",
+        "title": "Plan B",
+        "content": "fallback"
+      },
+      {
+        "id": "planning",
+        "title": "Planning",
+        "content": "how"
+      },
+      {
+        "id": "src",
+        "title": "Source",
+        "content": "[[Plan]] [[Plan B]] [[Planning]] [[plan]] [[PLAN#Goals]] [[Plan |spaced]] [[ Plan ]] [[Plan#Goals|goals]] [[Plan#^one]] ![[Plan]] ![[Plan#Goals]] [[Plans]] [[Pla]] [[Plan B#Plan]]"
+      },
+      {
+        "id": "plain",
+        "title": "Unlinked",
+        "content": "Plan is a word here; so is Plan B. No links."
+      }
+    ],
+    "steps": [
+      {
+        "id": "plan",
+        "title": "Roadmap"
+      }
+    ]
+  },
+  {
+    "name": "aliases: an explicit alias is kept, a link by frontmatter alias follows the TypeScript",
+    "notes": [
+      {
+        "id": "t",
+        "title": "Target",
+        "content": "---\naliases: [Tgt, The Target]\n---\n# Top\nbody"
+      },
+      {
+        "id": "a",
+        "title": "A",
+        "content": "[[Target|shown]] [[Tgt]] [[The Target#Top]] [[Tgt|Target]] [[Target|Target]] ![[Target|w]]"
+      },
+      {
+        "id": "b",
+        "title": "Tgt",
+        "content": "another note that is called what the alias says: [[Target]] [[Tgt]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "t",
+        "title": "Destination"
+      }
+    ]
+  },
+  {
+    "name": "heading and block links keep their section",
+    "notes": [
+      {
+        "id": "h",
+        "title": "Doc",
+        "content": "# One\n## Two words\ntext ^blk\n"
+      },
+      {
+        "id": "s",
+        "title": "S",
+        "content": "[[Doc#One]] [[Doc#Two words]] [[Doc#^blk]] [[Doc#Missing]] [[Doc#One|x]] ![[Doc#Two words]] [[Doc#One#Two words]] [[Doc#]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "h",
+        "title": "Manual"
+      }
+    ]
+  },
+  {
+    "name": "legacy forms: typed ids stay, markdown file links are re-encoded",
+    "notes": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "My Note",
+        "content": "# Top\nbody"
+      },
+      {
+        "id": "l",
+        "title": "Legacy",
+        "content": "[[note:11111111-1111-4111-8111-111111111111]] [[note:11111111-1111-4111-8111-111111111111|named]] [[note:11111111-1111-4111-8111-111111111111#Top]] [alias](My%20Note.md#Top) [plain](My%20Note.md) [web](https://example.com/My%20Note.md) [raw](My Note.md) ![[note:11111111-1111-4111-8111-111111111111]] [a](My%20Note.md \"t\") [[My Note]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "New Name & Co #1"
+      }
+    ]
+  },
+  {
+    "name": "code, comments and escapes are not links",
+    "notes": [
+      {
+        "id": "c",
+        "title": "Code",
+        "content": "x"
+      },
+      {
+        "id": "d",
+        "title": "D",
+        "content": "[[Code]]\n\n`[[Code]]`\n\n```md\n[[Code]]\n```\n%%[[Code]]%%\n\\[[Code]]\n    [[Code]]\n> [[Code]]\n- [ ] [[Code]]\n| [[Code]] | [[Code\\|x]] |\n|---|---|\n"
+      }
+    ],
+    "steps": [
+      {
+        "id": "c",
+        "title": "Program"
+      }
+    ]
+  },
+  {
+    "name": "a rename and an edit in one write: the note's own links are rewritten in the new text",
+    "notes": [
+      {
+        "id": "me",
+        "title": "Me",
+        "content": "old [[Me]]"
+      },
+      {
+        "id": "o",
+        "title": "Other",
+        "content": "[[Me]] and [[Me#Part]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "me",
+        "title": "Myself",
+        "content": "# Part\nnew text linking [[Me]] and [[Me#Part]] and [[Other]]"
+      }
+    ]
+  },
+  {
+    "name": "a blank title takes the next default one and links follow it",
+    "notes": [
+      {
+        "id": "n1",
+        "title": "new note (1)",
+        "content": ""
+      },
+      {
+        "id": "n7",
+        "title": "new note (7)",
+        "content": "[[Named]]"
+      },
+      {
+        "id": "nm",
+        "title": "Named",
+        "content": "[[new note (7)]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "nm",
+        "title": "  \t "
+      },
+      {
+        "id": "n7",
+        "title": ""
+      }
+    ]
+  },
+  {
+    "name": "the same title, a padded title and a title-only change with no links write only the note",
+    "notes": [
+      {
+        "id": "x",
+        "title": "Same",
+        "content": "[[Same]]"
+      },
+      {
+        "id": "y",
+        "title": "Y",
+        "content": "[[Same]]"
+      },
+      {
+        "id": "z",
+        "title": "Lonely",
+        "content": "nobody links here"
+      }
+    ],
+    "steps": [
+      {
+        "id": "x",
+        "title": "Same"
+      },
+      {
+        "id": "x",
+        "title": "  Same  "
+      },
+      {
+        "id": "z",
+        "title": "Still lonely"
+      },
+      {
+        "id": "gone",
+        "title": "Nothing"
+      }
+    ]
+  },
+  {
+    "name": "trashed notes are neither rewritten nor renamed-through; duplicate titles are ambiguous",
+    "notes": [
+      {
+        "id": "k",
+        "title": "Keep",
+        "content": "x"
+      },
+      {
+        "id": "k2",
+        "title": "Keep",
+        "content": "second of the name"
+      },
+      {
+        "id": "tr",
+        "title": "Trash",
+        "content": "[[Keep]]",
+        "deleted": true
+      },
+      {
+        "id": "lv",
+        "title": "Live",
+        "content": "[[Keep]] [[Unique]]"
+      },
+      {
+        "id": "u",
+        "title": "Unique",
+        "content": "[[Keep]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "k",
+        "title": "Kept"
+      },
+      {
+        "id": "u",
+        "title": "Keep"
+      },
+      {
+        "id": "tr",
+        "title": "Bin"
+      }
+    ]
+  },
+  {
+    "name": "unicode, brackets and repeats: every occurrence, in order",
+    "notes": [
+      {
+        "id": "e",
+        "title": "Café ☕",
+        "content": ""
+      },
+      {
+        "id": "f",
+        "title": "F",
+        "content": "[[Café ☕]] 😀 [[Café ☕]] [[Café ☕#x]] [é](Caf%C3%A9%20%E2%98%95.md) [[Cafe ☕]] [[CAFÉ ☕]] [[[Café ☕]]] [[Café ☕]][[Café ☕]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "e",
+        "title": "Thé 🍵 | [x]"
+      },
+      {
+        "id": "e",
+        "title": "a]]b"
+      },
+      {
+        "id": "e",
+        "title": "Back"
+      }
+    ]
+  },
+  {
+    "name": "a chain of renames, each seeing the last one's rewrites",
+    "notes": [
+      {
+        "id": "p",
+        "title": "P",
+        "content": "[[Q]]"
+      },
+      {
+        "id": "q",
+        "title": "Q",
+        "content": "[[P]] [[Q]]"
+      },
+      {
+        "id": "r",
+        "title": "R",
+        "content": "[[P]] [[Q]] [[R]]"
+      }
+    ],
+    "steps": [
+      {
+        "id": "p",
+        "title": "Q2"
+      },
+      {
+        "id": "q",
+        "title": "P"
+      },
+      {
+        "id": "p",
+        "title": "Q"
+      },
+      {
+        "id": "r",
+        "title": "P",
+        "content": "[[P]] [[Q]] [[R]] now"
+      }
+    ]
+  }
+]

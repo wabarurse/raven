@@ -3,12 +3,13 @@
   // never covers data. It also answers "is it syncing?" with something
   // concrete — "Syncing… 24/126" while a delta lands, "Synced · 2m ago"
   // afterwards — plus a thin progress bar the footer positions for itself.
-  import { getLastSyncedAt, getSyncProgress, getSyncStatus, subscribeSyncStatus, syncNow } from '@notes-engine'
+  import { getLastSyncedAt, getSyncError, getSyncProgress, getSyncStatus, subscribeSyncStatus, syncNow } from '@notes-engine'
   import { Cloud, CloudOff, RefreshCw } from '@lucide/svelte'
 
   let { compact = false }: { compact?: boolean } = $props()
 
   let status = $state(getSyncStatus())
+  let errorKind = $state(getSyncError())
   let progress = $state(getSyncProgress())
   let syncedAt = $state(getLastSyncedAt())
   // Re-read the clock so "2m ago" stops being a lie a minute later.
@@ -16,6 +17,7 @@
 
   $effect(() => subscribeSyncStatus(() => {
     status = getSyncStatus()
+    errorKind = getSyncError()
     progress = getSyncProgress()
     syncedAt = getLastSyncedAt()
   }))
@@ -24,7 +26,20 @@
     return () => clearInterval(handle)
   })
 
-  const busy = $derived(status === 'pulling' || status === 'pushing')
+  // Every autosave runs the status through pending → pushing → idle within a
+  // couple of seconds; shown raw, the pill flips three labels and flashes a
+  // progress bar for each save. A transient state only shows once it has
+  // lasted a moment; a settled one (idle, error) shows at once.
+  const TRANSIENT_MS = 500
+  let shown = $state(getSyncStatus())
+  $effect(() => {
+    const next = status
+    if (next === 'idle' || next === 'error') { shown = next; return }
+    const handle = setTimeout(() => (shown = next), TRANSIENT_MS)
+    return () => clearTimeout(handle)
+  })
+
+  const busy = $derived(shown === 'pulling' || shown === 'pushing')
   /** 0…1 while a delta is being applied, or null for an indeterminate bar. */
   const ratio = $derived(busy && progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : null)
 
@@ -40,12 +55,13 @@
   const label = $derived(
     busy
       ? progress && progress.total > 0 ? `syncing… ${progress.done}/${progress.total}` : 'syncing…'
-      : status === 'error' ? 'saved locally · retry sync'
-      : status === 'pending' ? 'waiting to sync'
+      // A rejected api token is a Settings problem, not a connectivity one: say so, retrying alone won't fix it.
+      : shown === 'error' ? errorKind === 'token' ? 'api token rejected · check settings' : 'saved locally · retry sync'
+      : shown === 'pending' ? 'waiting to sync'
       : syncedAt ? `synced · ${ago(syncedAt, now)}`
       : 'synced',
   )
-  const Icon = $derived(busy ? RefreshCw : status === 'error' ? CloudOff : Cloud)
+  const Icon = $derived(busy ? RefreshCw : shown === 'error' ? CloudOff : Cloud)
 </script>
 
 {#if busy}

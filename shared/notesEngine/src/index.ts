@@ -3,7 +3,7 @@
 // CodeMirror extensions are imported by path (`@notes-engine/<module>`).
 export type { Note, FileAsset, ApiError, EntityType, Link } from './types'
 export { DEBOUNCE_MS, AUTOSAVE_MS } from './constants'
-export { apiFetch } from './apiFetch'
+export { apiFetch, setApiToken, getApiToken, authHeaders, authHeadersFor, isApiTokenRejected, ApiTokenRejectedError } from './apiFetch'
 export { stableFileUrl, stableThumbnailUrl, resolveFileUrl } from './fileUrls'
 // WAB-192: Obsidian-style `![alt|WxH](src)` embed sizing.
 export type { EmbedSize, ParsedEmbedAlt } from './embedSize'
@@ -21,8 +21,8 @@ export { configureSync, isConfigured } from './local/adapter'
 export { originalRel, thumbnailRel } from './local/repo'
 export { nextTitleSql, backfillTitlesSql } from './local/titles'
 export { initSyncEngine, syncNow, kickPush, startAutoSync } from './sync/scheduler'
-export { getSyncStatus, getSyncProgress, getLastSyncedAt, subscribeSyncStatus } from './sync/statusStore'
-export type { SyncStatus, SyncProgress } from './sync/statusStore'
+export { getSyncStatus, getSyncError, syncErrorLabel, getSyncProgress, getLastSyncedAt, subscribeSyncStatus } from './sync/statusStore'
+export type { SyncStatus, SyncErrorKind, SyncProgress } from './sync/statusStore'
 export { countPending } from './sync/push'
 export * from './knowledge'
 // WAB-252: the explorer's date groups when sorted by a time.

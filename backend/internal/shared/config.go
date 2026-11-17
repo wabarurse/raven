@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -23,6 +24,11 @@ type Config struct {
 	// used to build stable file proxy URLs returned to clients.
 	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
 	APIPublicBaseURL string
+
+	// APIToken is the shared bearer token every /api route (except the public
+	// share pages' needs and the OAuth callback) requires when set. Read from
+	// RAVEN_API_TOKEN; empty keeps the API open (with a startup warning).
+	APIToken string
 
 	// Google OAuth — optional. Not validated at boot so the server still starts
 	// without them; the connections service validates lazily when actually used.
@@ -129,6 +135,7 @@ func LoadConfig() (*Config, error) {
 	if cfg.APIPublicBaseURL == "" {
 		cfg.APIPublicBaseURL = "http://localhost:" + cfg.Port
 	}
+	cfg.APIToken = strings.TrimSpace(os.Getenv("RAVEN_API_TOKEN"))
 
 	return cfg, nil
 }

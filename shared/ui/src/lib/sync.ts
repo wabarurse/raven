@@ -1,4 +1,4 @@
-import { configureSync, initSyncEngine, startAutoSync, syncNow, type BlobStore, type SqlAdapter } from '@notes-engine'
+import { authHeadersFor, configureSync, initSyncEngine, startAutoSync, syncNow, type BlobStore, type SqlAdapter } from '@notes-engine'
 import type { Bridge } from './platform'
 import { queryCache } from './query.svelte'
 
@@ -18,10 +18,11 @@ export async function bootstrapSync(bridge: Bridge, baseUrl: string, autoSync = 
 
   const blobs: BlobStore = {
     has: (rel) => bridge.blob.has(rel),
-    downloadFromUrl: (url, rel) => bridge.blob.downloadFromUrl(url, rel),
+    // The api token rides along only to our own API, never to a presigned URL.
+    downloadFromUrl: (url, rel) => bridge.blob.downloadFromUrl(url, rel, authHeadersFor(url, baseUrl)),
     writeBytes: (rel, bytes) => bridge.blob.writeBytes(rel, bytes),
     readBytes: async (rel) => (await bridge.blob.readBytes(rel)) ?? null,
-    uploadTo: (url, rel, ct) => bridge.blob.uploadTo(url, rel, ct),
+    uploadTo: (url, rel, ct) => bridge.blob.uploadTo(url, rel, ct, authHeadersFor(url, baseUrl)),
     localUri: (rel) => bridge.blob.localUri(rel),
     remove: (rel) => bridge.blob.remove(rel),
   }

@@ -1,0 +1,511 @@
+{
+  "markdown": [
+    {
+      "name": "WAB-194 single newline",
+      "md": "hello1\nhello2"
+    },
+    {
+      "name": "three lines",
+      "md": "one\ntwo\nthree"
+    },
+    {
+      "name": "blank line splits",
+      "md": "hello1\n\nhello2"
+    },
+    {
+      "name": "CRLF",
+      "md": "hello1\r\nhello2"
+    },
+    {
+      "name": "blockquote lines",
+      "md": "> hello1\n> hello2"
+    },
+    {
+      "name": "heading and list after a paragraph",
+      "md": "intro\n# Title\n- item"
+    },
+    {
+      "name": "inline formatting per line",
+      "md": "**bold**\n`code`"
+    },
+    {
+      "name": "core formatting",
+      "md": "Inline $E=mc^2$.\n\n> [!info] Details\n> ==Highlighted==\n\n| A | B |\n| --- | --- |\n| One | Two |\n\n![[Target#Destination]]\n\nA footnote[^1].\n[^1]: Footnote detail.\n\nBefore %%secret%% after\n\n`%%literal%%`",
+      "notes": [
+        {
+          "id": "target",
+          "title": "Target",
+          "content": "# Destination\n\nEmbedded body.\n\n# Next\nExcluded section."
+        }
+      ],
+      "sourceId": "source"
+    },
+    {
+      "name": "pdf attachment link",
+      "md": "![report.pdf](https://example.test/thumbnail \"open:https://example.test/report.pdf\")"
+    },
+    {
+      "name": "video by title",
+      "md": "![Holiday|320](https://site/api/files/clip/content \"video\")"
+    },
+    {
+      "name": "video by name",
+      "md": "![clip.mp4](https://site/api/files/clip/content)"
+    },
+    {
+      "name": "video by url",
+      "md": "![clip](https://site/clip.MOV?x=1#t)"
+    },
+    {
+      "name": "a label that is an extension",
+      "md": "![mov](x) ![webm|10](y)"
+    },
+    {
+      "name": "image sizes",
+      "md": "![cat|640](a.png) ![cat|640x480](b.png) ![cat |  0640 ](c.png) ![cat|0](d.png) ![cat|640x0](e.png) ![a|b|12](f.png) ![cat|x480](g.png) ![|5](h.png)"
+    },
+    {
+      "name": "huge sizes",
+      "md": "![a|12345678901234567890](a.png) ![b|1000000000000000000000](b.png) ![c|123456789012345678901234567890x2](c.png) ![d|9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999](d.png)"
+    },
+    {
+      "name": "image with a plain title",
+      "md": "![alt](a.png \"a title\") ![alt](b.png \"\") ![x](c.png  \"open:\")"
+    },
+    {
+      "name": "pdf by name and url",
+      "md": "![doc.PDF|300](file:abc) ![doc](x/y.pdf#page=2) ![doc.pdf.txt](z) ![d](q.pdfx)"
+    },
+    {
+      "name": "links",
+      "md": "[label](https://e.test/a?b=1&c=2) [a](b c) [](x) [x]() [one](1)[two](2)"
+    },
+    {
+      "name": "html is escaped",
+      "md": "<b>bold</b> & \"quoted\" 'single' a < b > c"
+    },
+    {
+      "name": "emphasis",
+      "md": "**strong** ~~del~~ ==mark== *em* _em_ __x__ ***both*** a_b_c _a_ _b_ (_c_) _d_."
+    },
+    {
+      "name": "emphasis does not cross lines",
+      "md": "*open\nclose* **a\nb** _x\ny_"
+    },
+    {
+      "name": "underscore edges",
+      "md": "_start_ mid_word_ _\u00e9_ \u00e9_x_ _x_\u00e9 snake_case_name _a_ _b_"
+    },
+    {
+      "name": "wiki links",
+      "md": "[[Target]] [[Target|alias]] [[Target#Destination|d]] [[a|b|c]] [[]] [[x]"
+    },
+    {
+      "name": "footnotes",
+      "md": "text[^1] and[^note-2] and [^bad id]\n\n[^1]: first *one*\n[^note-2]:no space\n[^x]:\n[^\u00e9]: not ascii"
+    },
+    {
+      "name": "inline code and math",
+      "md": "`a*b*c` $x_1 + y_2$ `` `<tag>` $5 and $6 $a$b$ `unclosed $x$"
+    },
+    {
+      "name": "math block",
+      "md": "before\n$$\n\\frac{a}{b} < c\n$$\nafter\n  $$  \nx\n$$"
+    },
+    {
+      "name": "unterminated math block",
+      "md": "$$\nx = y"
+    },
+    {
+      "name": "code fence",
+      "md": "```js\nconst a = '<b>' && 1\n\n# not a heading\n```\nafter"
+    },
+    {
+      "name": "unterminated fence",
+      "md": "text\n```\ncode\n- x"
+    },
+    {
+      "name": "tilde fence is not a block",
+      "md": "~~~\n| a | b |\n| --- | --- |\n~~~"
+    },
+    {
+      "name": "indented fence",
+      "md": "  ```\n| a |\n|---|\n  ```"
+    },
+    {
+      "name": "comments",
+      "md": "a %%gone%% b\n%%\nmulti\nline\n%%\nc %%unterminated\nd"
+    },
+    {
+      "name": "comment markers in code stay",
+      "md": "```\n%%kept%%\n```\n`%%kept%%` ``%%kept%%`` ~~~\n%%kept%%\n~~~"
+    },
+    {
+      "name": "headings",
+      "md": "# One\n## Two  \n###### Six\n####### Seven\n#NoSpace\n#\t tab\n# \n#  **bold** `c`"
+    },
+    {
+      "name": "rules",
+      "md": "---\n***\n___\n - - -\n* * *\n--\n-*-\n_ _ _ _\n\u00a0---\u00a0\n----x"
+    },
+    {
+      "name": "lists",
+      "md": "- a\n* b\n+ c\n  - nested\n-no\n\n1. one\n2. two\n  10. ten\n1.no\n1) no"
+    },
+    {
+      "name": "tasks",
+      "md": "- [ ] todo\n- [x] done\n- [X] DONE\n- [x]no space\n- [y] other\n* [ ]   spaced **b**"
+    },
+    {
+      "name": "blockquote forms",
+      "md": ">a\n>  b\n> \n>\nplain\n> c"
+    },
+    {
+      "name": "callouts",
+      "md": "> [!note]\n> body\n\n> [!warning]+ Careful <now>\n> line 1\n> line 2\n>\n> - item\n\n>[!tip]- \n> x\n\n> [!a_b-c]title\nafter"
+    },
+    {
+      "name": "nested callout",
+      "md": "> [!info] Outer\n> > [!warning] Inner\n> > deep\n> text"
+    },
+    {
+      "name": "callout holding a table and an embed",
+      "md": "> [!info] T\n> | a | b |\n> | :-- | --: |\n> | 1 | 2 |\n> ![[Target]]",
+      "notes": [
+        {
+          "id": "target",
+          "title": "Target",
+          "content": "# Destination\n\nEmbedded body.\n\n# Next\nExcluded section."
+        }
+      ],
+      "sourceId": "source"
+    },
+    {
+      "name": "table alignment",
+      "md": "| L | C | R | D |\n| :--- | :---: | ---: | --- |\n| a | b | c | d |\n| only one |\n| 1 | 2 | 3 | 4 | 5 |\nafter"
+    },
+    {
+      "name": "table without outer pipes",
+      "md": "a | b\n--- | ---\n1 | 2\n\nnext"
+    },
+    {
+      "name": "table cells",
+      "md": "| `a|b` | [[n|alias]] | x \\| y | **b** |\n|---|---|---|---|\n| $x$ | ![i|20](u.png) | | \\|"
+    },
+    {
+      "name": "not a table",
+      "md": "a | b\n-- | --\n\n| a |\n| - |\n\nx | y"
+    },
+    {
+      "name": "table at the end",
+      "md": "| a |\n| --- |"
+    },
+    {
+      "name": "table after a paragraph",
+      "md": "para\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend"
+    },
+    {
+      "name": "embed without notes stays text",
+      "md": "![[Target]]"
+    },
+    {
+      "name": "embed forms",
+      "md": "![[Target]]\n  ![[Target#Next]]  \n![[Missing]]\n![[Target#Nope]]\ntext ![[Target]]\n![[Target|alias]]",
+      "notes": [
+        {
+          "id": "target",
+          "title": "Target",
+          "content": "# Destination\n\nEmbedded body.\n\n# Next\nExcluded section."
+        }
+      ],
+      "sourceId": "source"
+    },
+    {
+      "name": "block embed",
+      "md": "![[Loop B#^blk]]",
+      "notes": [
+        {
+          "id": "a",
+          "title": "Loop A",
+          "content": "start\n![[Loop B]]"
+        },
+        {
+          "id": "b",
+          "title": "Loop B",
+          "content": "middle\n![[Loop A]]\nend ^blk"
+        }
+      ],
+      "sourceId": "x"
+    },
+    {
+      "name": "circular embed",
+      "md": "![[Loop A]]",
+      "notes": [
+        {
+          "id": "a",
+          "title": "Loop A",
+          "content": "start\n![[Loop B]]"
+        },
+        {
+          "id": "b",
+          "title": "Loop B",
+          "content": "middle\n![[Loop A]]\nend ^blk"
+        }
+      ],
+      "sourceId": "x"
+    },
+    {
+      "name": "embed depth",
+      "md": "![[Chain 1]]",
+      "notes": [
+        {
+          "id": "c1",
+          "title": "Chain 1",
+          "content": "level 1\n![[Chain 2]]"
+        },
+        {
+          "id": "c2",
+          "title": "Chain 2",
+          "content": "level 2\n![[Chain 3]]"
+        },
+        {
+          "id": "c3",
+          "title": "Chain 3",
+          "content": "level 3\n![[Chain 4]]"
+        },
+        {
+          "id": "c4",
+          "title": "Chain 4",
+          "content": "level 4\n![[Chain 5]]"
+        },
+        {
+          "id": "c5",
+          "title": "Chain 5",
+          "content": "level 5\n![[Chain 6]]"
+        },
+        {
+          "id": "c6",
+          "title": "Chain 6",
+          "content": "level 6\n![[Chain 7]]"
+        }
+      ],
+      "sourceId": "x"
+    },
+    {
+      "name": "embed title is escaped",
+      "md": "![[A <b> & C]]",
+      "notes": [
+        {
+          "id": "e",
+          "title": "A <b> & C",
+          "content": "**in**"
+        }
+      ],
+      "sourceId": "x"
+    },
+    {
+      "name": "unicode space",
+      "md": "\u00a0\u00a0pad\u00a0\n\ufeffbom\n\u2003# not heading\n#\u00a0nbsp heading\n-\u3000wide list\n\u0085nel\u0085"
+    },
+    {
+      "name": "stray carriage return",
+      "md": "# head\rtail\n- item\rmore\n> [!x] a\rb\n> q"
+    },
+    {
+      "name": "line separators",
+      "md": "one\u2028two\n# h\u2029x\n[^1]: a\u2028b\n- [ ] t\u2028u"
+    },
+    {
+      "name": "astral",
+      "md": "\ud83d\ude00 **\ud83d\ude00** [\ud83d\ude00](u) ![\ud83d\ude00|10](x.png)\n| \ud83d\ude00 | \\\ud83d\ude00 |\n|---|---|"
+    },
+    {
+      "name": "empty",
+      "md": ""
+    },
+    {
+      "name": "only blank lines",
+      "md": "\n\n  \n"
+    }
+  ],
+  "documents": [
+    {
+      "note": {
+        "id": "n1",
+        "title": "Saved title",
+        "content": "hello1\nhello2"
+      }
+    },
+    {
+      "note": {
+        "id": "n2",
+        "title": "A <b> & \"C\"",
+        "content": "# Heading\n\ntext with [[Target]]\n\n![[Target#Destination]]\n\n- [x] done"
+      },
+      "notes": [
+        {
+          "id": "target",
+          "title": "Target",
+          "content": "# Destination\n\nEmbedded body.\n\n# Next\nExcluded section."
+        }
+      ]
+    },
+    {
+      "note": {
+        "id": "a",
+        "title": "Loop A",
+        "content": "start\n![[Loop B]]"
+      },
+      "notes": [
+        {
+          "id": "a",
+          "title": "Loop A",
+          "content": "start\n![[Loop B]]"
+        },
+        {
+          "id": "b",
+          "title": "Loop B",
+          "content": "middle\n![[Loop A]]\nend ^blk"
+        }
+      ]
+    },
+    {
+      "note": {
+        "id": "n3",
+        "title": "",
+        "content": ""
+      }
+    }
+  ],
+  "fileNames": [
+    "Saved title",
+    "a/b\\c?d%e*f:g|h\"i<j>k",
+    "  spaced \t\n out  ",
+    "",
+    "///",
+    " \u00a0\ufeff ",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+    "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+    "tab\there",
+    "dots..."
+  ],
+  "fuzz": {
+    "seed": 20261113,
+    "count": 3000,
+    "tokens": [
+      "a",
+      "b ",
+      "word",
+      " ",
+      "  ",
+      "\n",
+      "\n",
+      "\n",
+      "\n\n",
+      "\r\n",
+      "\r",
+      "\t",
+      "#",
+      "# ",
+      "## ",
+      "###### ",
+      ">",
+      "> ",
+      "> [!note] ",
+      "> [!x]",
+      ">[!tip]+ T\n",
+      "- ",
+      "* ",
+      "+ ",
+      "1. ",
+      "12. ",
+      "[ ] ",
+      "[x] ",
+      "---",
+      "***",
+      "_ _ _",
+      "|",
+      " | ",
+      "| a | b |\n",
+      "|---|---|\n",
+      "| :-: | --: |\n",
+      "--- | ---\n",
+      "\\|",
+      "`",
+      "``",
+      "```",
+      "```\n",
+      "~~~",
+      "~~~\n",
+      "%%",
+      "$",
+      "$$",
+      "$$\n",
+      "$x$",
+      "*",
+      "**",
+      "_",
+      "__",
+      "~~",
+      "==",
+      "[",
+      "]",
+      "(",
+      ")",
+      "[[",
+      "]]",
+      "[[Target]]",
+      "[[Target|al]]",
+      "![[Target]]",
+      "![[Target#Destination]]\n",
+      "![[Loop A]]\n",
+      "![[Nope]]\n",
+      "![",
+      "![i](u.png)",
+      "![i|40](u.png)",
+      "![i|40x30](u \"t\")",
+      "![d.pdf](u)",
+      "![v](c.mp4)",
+      "](",
+      "[l](u)",
+      " \"open:x\")",
+      " \"video\")",
+      "[^1]",
+      "[^1]: ",
+      "^",
+      "<",
+      ">",
+      "&",
+      "\"",
+      "\u00e9",
+      "\ud83d\ude00",
+      "\u2028",
+      "\u00a0",
+      "\ufeff",
+      "!",
+      "x",
+      "0",
+      ".",
+      ":",
+      "\\"
+    ],
+    "notes": [
+      {
+        "id": "target",
+        "title": "Target",
+        "content": "# Destination\n\nEmbedded body.\n\n# Next\nExcluded section."
+      },
+      {
+        "id": "a",
+        "title": "Loop A",
+        "content": "start\n![[Loop B]]"
+      },
+      {
+        "id": "b",
+        "title": "Loop B",
+        "content": "middle\n![[Loop A]]\nend ^blk"
+      }
+    ]
+  }
+}

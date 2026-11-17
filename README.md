@@ -20,7 +20,8 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 |------|------|
 | `backend/` | Go API, migrations, compose files |
 | `desktop/` | Svelte + Tauri desktop app (`src/` shell, `src-tauri/` Rust, `e2e/` Playwright) |
-| `mobile/` | Svelte + Capacitor iOS app (`src/`, `ios/`, `e2e/`) |
+| `mobile/raven/` | Svelte + Capacitor iOS notes app "raven" (`src/`, `ios/`, `e2e/`) |
+| `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
 | `shared/ui/` | The Svelte UI both apps render: screens, components, data layer, editor, attachments, styles |
 | `shared/notesEngine/` | Framework-free notes engine: local-first sync, knowledge index, CodeMirror extensions |
 | `shared/graph/` | Framework-free graph model, degrees, cohesion, symbols |
@@ -36,6 +37,17 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 Set `DATABASE_URL`, `S3_*`, and `ENCRYPTION_KEY` (`openssl rand -hex 32`) in
 Dokploy's Environment tab. Do not create a checkout `.env`; local development
 uses the throwaway `IS_DEV=true` stack described in `CLAUDE.md`.
+
+Set `RAVEN_API_TOKEN` (`openssl rand -hex 32`) to require `Authorization:
+Bearer <token>` on every `/api/*` route. `/health`, the public share pages
+(`/share/…`, including the attachment bytes they embed at
+`GET /api/files/{id}/content|thumbnail`) and the Google OAuth callback stay
+open. Unset, the API accepts unauthenticated requests and logs a warning at
+startup, so an existing deployment keeps syncing while you roll the token out:
+enter it under Settings → api token in the desktop app, the mobile notes app and
+ravenh first, then set it in Dokploy and redeploy — clients already carrying the
+token never miss a sync, and a wrong or missing token shows as "api token
+rejected" in each app's sync status.
 
 Set `DOKPLOY_NETWORK_EXTERNAL=true` in Dokploy so the backend attaches to its
 existing `dokploy-network`. When unset, Compose creates an isolated project

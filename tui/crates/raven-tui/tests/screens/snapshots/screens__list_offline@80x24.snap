@@ -1,0 +1,42 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   notes  [hnotes]                  0 hnotes · saved locally · retry sync
+────────────────────────────────────────────────────────────────────────────────
+
+  could not load handwritten notes: the server could not be reached
+  press enter to try again
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL                                    / search  ⏎ pages  Tab notes  ? help
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..14   #999999 on -
+  0   16..24   #a88bfa on - bold
+  0   42..79   #dc2626 on -
+  1    0..80   #303030 on -
+  3    2..67   #dc2626 on -
+  4    2..26   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..7    #dadada on - bold
+ 22    7..80   #999999 on -

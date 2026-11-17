@@ -1,0 +1,755 @@
+{
+  "messages": {
+    "LINK_OPEN_FAILED": "could not open the link",
+    "NOTE_NOT_PUBLIC": "this note is private. make it public to open its web page.",
+    "SUBGRAPH_NOT_PUBLIC": "this note is private. make it public to share its graph.",
+    "LINK_COPIED": "link copied",
+    "LINK_COPY_FAILED": "could not copy the link"
+  },
+  "graphPath": "/share/graph",
+  "paths": [
+    {
+      "id": "abc-123",
+      "note": "/share/note/abc-123",
+      "subgraph": "/share/graph/abc-123"
+    },
+    {
+      "id": "abc",
+      "note": "/share/note/abc",
+      "subgraph": "/share/graph/abc"
+    },
+    {
+      "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+      "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+      "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+    },
+    {
+      "id": "",
+      "note": "/share/note/",
+      "subgraph": "/share/graph/"
+    },
+    {
+      "id": "a b",
+      "note": "/share/note/a b",
+      "subgraph": "/share/graph/a b"
+    },
+    {
+      "id": "ünï/x",
+      "note": "/share/note/ünï/x",
+      "subgraph": "/share/graph/ünï/x"
+    },
+    {
+      "id": "?q#h",
+      "note": "/share/note/?q#h",
+      "subgraph": "/share/graph/?q#h"
+    }
+  ],
+  "urls": [
+    {
+      "base": "https://twozero.example",
+      "graph": "https://twozero.example/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "https://twozero.example/share/note/abc-123",
+          "subgraph": "https://twozero.example/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "https://twozero.example/share/note/abc",
+          "subgraph": "https://twozero.example/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "https://twozero.example/share/note/",
+          "subgraph": "https://twozero.example/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "https://twozero.example/share/note/a b",
+          "subgraph": "https://twozero.example/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "https://twozero.example/share/note/ünï/x",
+          "subgraph": "https://twozero.example/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "https://twozero.example/share/note/?q#h",
+          "subgraph": "https://twozero.example/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "https://twozero.example/",
+      "graph": "https://twozero.example/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "https://twozero.example/share/note/abc-123",
+          "subgraph": "https://twozero.example/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "https://twozero.example/share/note/abc",
+          "subgraph": "https://twozero.example/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "https://twozero.example/share/note/",
+          "subgraph": "https://twozero.example/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "https://twozero.example/share/note/a b",
+          "subgraph": "https://twozero.example/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "https://twozero.example/share/note/ünï/x",
+          "subgraph": "https://twozero.example/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "https://twozero.example/share/note/?q#h",
+          "subgraph": "https://twozero.example/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "https://twozero.example///",
+      "graph": "https://twozero.example/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "https://twozero.example/share/note/abc-123",
+          "subgraph": "https://twozero.example/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "https://twozero.example/share/note/abc",
+          "subgraph": "https://twozero.example/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "https://twozero.example/share/note/",
+          "subgraph": "https://twozero.example/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "https://twozero.example/share/note/a b",
+          "subgraph": "https://twozero.example/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "https://twozero.example/share/note/ünï/x",
+          "subgraph": "https://twozero.example/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "https://twozero.example/share/note/?q#h",
+          "subgraph": "https://twozero.example/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "http://127.0.0.1:8080",
+      "graph": "http://127.0.0.1:8080/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "http://127.0.0.1:8080/share/note/abc-123",
+          "subgraph": "http://127.0.0.1:8080/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "http://127.0.0.1:8080/share/note/abc",
+          "subgraph": "http://127.0.0.1:8080/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://127.0.0.1:8080/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "http://127.0.0.1:8080/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "http://127.0.0.1:8080/share/note/",
+          "subgraph": "http://127.0.0.1:8080/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "http://127.0.0.1:8080/share/note/a b",
+          "subgraph": "http://127.0.0.1:8080/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "http://127.0.0.1:8080/share/note/ünï/x",
+          "subgraph": "http://127.0.0.1:8080/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "http://127.0.0.1:8080/share/note/?q#h",
+          "subgraph": "http://127.0.0.1:8080/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "http://localhost:8080/api",
+      "graph": "http://localhost:8080/api/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "http://localhost:8080/api/share/note/abc-123",
+          "subgraph": "http://localhost:8080/api/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "http://localhost:8080/api/share/note/abc",
+          "subgraph": "http://localhost:8080/api/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://localhost:8080/api/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "http://localhost:8080/api/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "http://localhost:8080/api/share/note/",
+          "subgraph": "http://localhost:8080/api/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "http://localhost:8080/api/share/note/a b",
+          "subgraph": "http://localhost:8080/api/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "http://localhost:8080/api/share/note/ünï/x",
+          "subgraph": "http://localhost:8080/api/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "http://localhost:8080/api/share/note/?q#h",
+          "subgraph": "http://localhost:8080/api/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "http://localhost:8080/api/",
+      "graph": "http://localhost:8080/api/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "http://localhost:8080/api/share/note/abc-123",
+          "subgraph": "http://localhost:8080/api/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "http://localhost:8080/api/share/note/abc",
+          "subgraph": "http://localhost:8080/api/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://localhost:8080/api/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "http://localhost:8080/api/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "http://localhost:8080/api/share/note/",
+          "subgraph": "http://localhost:8080/api/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "http://localhost:8080/api/share/note/a b",
+          "subgraph": "http://localhost:8080/api/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "http://localhost:8080/api/share/note/ünï/x",
+          "subgraph": "http://localhost:8080/api/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "http://localhost:8080/api/share/note/?q#h",
+          "subgraph": "http://localhost:8080/api/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "https://twozero.example/ ",
+      "graph": "https://twozero.example/ /share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "https://twozero.example/ /share/note/abc-123",
+          "subgraph": "https://twozero.example/ /share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "https://twozero.example/ /share/note/abc",
+          "subgraph": "https://twozero.example/ /share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/ /share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "https://twozero.example/ /share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "https://twozero.example/ /share/note/",
+          "subgraph": "https://twozero.example/ /share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "https://twozero.example/ /share/note/a b",
+          "subgraph": "https://twozero.example/ /share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "https://twozero.example/ /share/note/ünï/x",
+          "subgraph": "https://twozero.example/ /share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "https://twozero.example/ /share/note/?q#h",
+          "subgraph": "https://twozero.example/ /share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "",
+      "graph": "/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "/share/note/abc-123",
+          "subgraph": "/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "/share/note/abc",
+          "subgraph": "/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "/share/note/",
+          "subgraph": "/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "/share/note/a b",
+          "subgraph": "/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "/share/note/ünï/x",
+          "subgraph": "/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "/share/note/?q#h",
+          "subgraph": "/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "/",
+      "graph": "/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "/share/note/abc-123",
+          "subgraph": "/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "/share/note/abc",
+          "subgraph": "/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "/share/note/",
+          "subgraph": "/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "/share/note/a b",
+          "subgraph": "/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "/share/note/ünï/x",
+          "subgraph": "/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "/share/note/?q#h",
+          "subgraph": "/share/graph/?q#h"
+        }
+      ]
+    },
+    {
+      "base": "//",
+      "graph": "/share/graph",
+      "ids": [
+        {
+          "id": "abc-123",
+          "note": "/share/note/abc-123",
+          "subgraph": "/share/graph/abc-123"
+        },
+        {
+          "id": "abc",
+          "note": "/share/note/abc",
+          "subgraph": "/share/graph/abc"
+        },
+        {
+          "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        },
+        {
+          "id": "",
+          "note": "/share/note/",
+          "subgraph": "/share/graph/"
+        },
+        {
+          "id": "a b",
+          "note": "/share/note/a b",
+          "subgraph": "/share/graph/a b"
+        },
+        {
+          "id": "ünï/x",
+          "note": "/share/note/ünï/x",
+          "subgraph": "/share/graph/ünï/x"
+        },
+        {
+          "id": "?q#h",
+          "note": "/share/note/?q#h",
+          "subgraph": "/share/graph/?q#h"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "action": "openNote",
+      "note": {
+        "id": "abc",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [
+        "https://twozero.example/share/note/abc"
+      ],
+      "copied": [],
+      "toasts": []
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "abc",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [],
+      "copied": [
+        "https://twozero.example/share/graph/abc"
+      ],
+      "toasts": [
+        {
+          "kind": "success",
+          "message": "link copied"
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "abc",
+        "isPublic": false
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "this note is private. make it public to open its web page."
+        }
+      ]
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "abc",
+        "isPublic": false
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "this note is private. make it public to share its graph."
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [
+        "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+      ],
+      "copied": [],
+      "toasts": []
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [],
+      "copied": [
+        "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+      ],
+      "toasts": [
+        {
+          "kind": "success",
+          "message": "link copied"
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [
+        "https://twozero.example/share/note/"
+      ],
+      "copied": [],
+      "toasts": []
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [],
+      "copied": [
+        "https://twozero.example/share/graph/"
+      ],
+      "toasts": [
+        {
+          "kind": "success",
+          "message": "link copied"
+        }
+      ]
+    },
+    {
+      "action": "openGraph",
+      "note": null,
+      "base": "https://twozero.example",
+      "bridgeFails": false,
+      "opened": [
+        "https://twozero.example/share/graph"
+      ],
+      "copied": [],
+      "toasts": []
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "abc",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not open the link"
+        }
+      ]
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "abc",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not copy the link"
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "abc",
+        "isPublic": false
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "this note is private. make it public to open its web page."
+        }
+      ]
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "abc",
+        "isPublic": false
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "this note is private. make it public to share its graph."
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not open the link"
+        }
+      ]
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not copy the link"
+        }
+      ]
+    },
+    {
+      "action": "openNote",
+      "note": {
+        "id": "",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not open the link"
+        }
+      ]
+    },
+    {
+      "action": "copySubgraph",
+      "note": {
+        "id": "",
+        "isPublic": true
+      },
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not copy the link"
+        }
+      ]
+    },
+    {
+      "action": "openGraph",
+      "note": null,
+      "base": "https://twozero.example",
+      "bridgeFails": true,
+      "opened": [],
+      "copied": [],
+      "toasts": [
+        {
+          "kind": "error",
+          "message": "could not open the link"
+        }
+      ]
+    }
+  ]
+}
