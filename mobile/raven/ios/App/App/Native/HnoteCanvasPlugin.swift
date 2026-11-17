@@ -114,6 +114,7 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
     let bar = UIStackView(arrangedSubviews: [
       button("test ink", "test-ink-button", #selector(uiTestInk)),
       button("hold stroke", "test-hold-stroke-button", #selector(uiTestHoldStroke)),
+      button("hold pencil", "test-hold-pencil-button", #selector(uiTestHoldPencil)),
       readout,
     ])
     bar.axis = .horizontal
@@ -143,6 +144,10 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
 
   @objc private func uiTestHoldStroke() {
     ground?.holdTestStroke(seconds: 4)
+  }
+
+  @objc private func uiTestHoldPencil() {
+    ground?.holdTestPencilContact(seconds: 8)
   }
 
   private func removeUITestBar() {
@@ -232,6 +237,8 @@ public class HnoteCanvasPlugin: CAPPlugin, CAPBridgedPlugin {
       (view.onSelectionScreenshot, "selectionScreenshot"),
       (view.onImageDeleteRequested, "imageDeleteRequested"),
       (view.onPasteImage, "pasteImage"),
+      // Palm rejection for the web half (penPriority.ts): Pencil down / up on the canvas.
+      (view.onPencilContact, "pencilContact"),
       // The load gate: HnoteScreen keeps the view `hidden` (mounted that way)
       // and its "loading…" placeholder up until this says the current page is ready.
       (view.onReadyChanged, "readyChanged"),

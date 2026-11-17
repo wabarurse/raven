@@ -82,6 +82,8 @@ export type CanvasEvents = {
   selectionScreenshot: { pageId: string; path: string }
   imageDeleteRequested: { pageId: string; imageId: string }
   pasteImage: { pageId: string; path: string; aspectRatio: number; x: number; y: number }
+  /** The Apple Pencil touched (`true`) or left (`false`) the native canvas. */
+  pencilContact: { active: boolean }
   /** The page under the viewport (the only page of an infinite note) and whether its
    * drawing, background and media are decoded and laid out. `failed`: a blob could not
    * be read and nothing else is loading (the next `pages` push retries). */

@@ -16,6 +16,7 @@
   import { impact, notify } from '../lib/haptics'
   import { hnoteCanvas, twozeroNative, type CanvasPage, type CanvasProps, type HnoteCanvasTool } from '../lib/native'
   import { onAppState } from '../lib/device.svelte'
+  import { installPalmGuard } from '../lib/penPriority'
   import { nav } from '../lib/nav.svelte'
   import { SCREEN_MS } from '../lib/screenTransition'
   import { PageSaveQueue } from '../hnotes/saveQueue'
@@ -46,6 +47,7 @@
   let exporting = $state(false)
   let addingPage = $state(false)
   let host: HTMLDivElement | undefined = $state()
+  let screenEl: HTMLDivElement | undefined = $state()
   let pdfInput: HTMLInputElement | undefined = $state()
   let imageInput: HTMLInputElement | undefined = $state()
   let mounted = $state(false)
@@ -127,16 +129,25 @@
     if (list.length && !list.some((p) => p.id === activePageId)) { activePageIndex = Math.min(activePageIndex, list.length - 1); activePageId = list[activePageIndex].id }
   })
 
-  // Mount once pages exist and the host has its size; afterwards push prop changes.
+  // Mount once pages exist and the host has its size; afterwards push prop
+  // changes. Pages and the ink (tool/colour/width) go in SEPARATE updates: a
+  // tool switch used to re-send every page, and native re-synced every page
+  // view (background, template, drawing URL, image layers) on the main thread
+  // before the new tool took — the pencil was dead for a beat after each
+  // pen/eraser/lasso tap.
+  let sentInk = ''
+  const inkKey = (ink: Pick<CanvasProps, 'tool' | 'color' | 'strokeWidth'>) => `${ink.tool}|${ink.color}|${ink.strokeWidth}`
   $effect(() => {
-    const props: CanvasProps = { pages: groundPages, tool, color, strokeWidth }
+    const groundProps: CanvasProps = { pages: groundPages }
     if (!host || !pages.isSuccess || !hnote.isSuccess) return
-    if (!mounted) {
+    if (!untrack(() => mounted)) {
       mounted = true
       // Mounted hidden: nothing of the canvas is visible before its page is loaded (see the load gate).
       armGateTimeout()
-      canvasReady = canvas.mount(plain({ rect: rect(), ...props, hidden: untrack(() => hidden), layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
-    } else canvasReady = canvasReady.then(() => canvas.update(plain(props)))
+      const ink = untrack(() => ({ tool, color, strokeWidth }))
+      sentInk = inkKey(ink)
+      canvasReady = canvas.mount(plain({ rect: rect(), ...groundProps, ...ink, hidden: untrack(() => hidden), layout: infinite ? 'infinite' : 'pages', minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, pageAspectRatio: PAGE_ASPECT_RATIO, pageMargin: infinite ? 0 : PAGE_MARGIN, pageGap: infinite ? 0 : PAGE_GAP }))
+    } else canvasReady = canvasReady.then(() => canvas.update(plain(groundProps)))
     // Ink, template and media must all reach desktop through a fresh composite.
     for (const page of groundPages) {
       const signature = JSON.stringify([page.template, page.backgroundUrl, page.images])
@@ -145,6 +156,12 @@
       if ((previous !== undefined && previous !== signature) || (previous === undefined && !(pages.data ?? []).find((p) => p.id === page.id)?.previewUrl)) saves.schedule(page.id)
     }
     for (const pageId of composites.keys()) if (!groundPages.some((p) => p.id === pageId)) { composites.delete(pageId); saves.forget(pageId) }
+  })
+  $effect(() => {
+    const ink = { tool, color, strokeWidth }
+    if (!mounted || inkKey(ink) === sentInk) return
+    sentInk = inkKey(ink)
+    canvasReady = canvasReady.then(() => canvas.update(ink))
   })
   $effect(() => { if (mounted) void canvas.update({ hidden }) })
 
@@ -157,7 +174,11 @@
     // The screen slides in over the list, so the rect it first reports is
     // mid-transform. Place the native view again once the push has settled.
     const settled = setTimeout(relayout, SCREEN_MS + 20)
+    // Palm rejection on the web half (toolbar/header): while the pencil is down
+    // — on the native canvas or the page — palm touches do nothing.
+    const palm = installPalmGuard(screenEl!)
     listeners = [
+      canvas.addListener('pencilContact', ({ active }) => palm.setNativePen(active)),
       canvas.addListener('historyChanged', ({ pageId, canUndo, canRedo }) => { histories = { ...histories, [pageId]: { canUndo, canRedo } } }),
       canvas.addListener('readyChanged', ({ pageId, state, elapsedMs }) => {
         canvasLoadState = state
@@ -179,7 +200,7 @@
     ]
     // Backgrounding doesn't leave this screen; flush so debounced saves aren't lost.
     const offLifecycle = onAppState((active) => { if (!active) void flushAll().catch(() => {}) })
-    return () => { clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
+    return () => { palm.destroy(); clearTimeout(settled); observer.disconnect(); window.removeEventListener('resize', relayout); offLifecycle() }
   })
   onDestroy(() => {
     clearTimeout(gateTimeout)
@@ -368,7 +389,7 @@
 <input bind:this={pdfInput} type="file" aria-label="choose a pdf to import" accept="application/pdf" hidden onchange={picked(importPdfFile)} />
 <input bind:this={imageInput} type="file" aria-label="choose an image" accept="image/*" hidden onchange={picked(addImageFile)} />
 
-<div class="mobile-screen mobile-safe-top mobile-hnote">
+<div bind:this={screenEl} class="mobile-screen mobile-safe-top mobile-hnote">
   <header class="mobile-header">
     <button type="button" class="mobile-text-button" aria-label="back to handwritten notes" onclick={() => void leave()}><ChevronLeft size={20} /><span class="mobile-hnote-back-label">handwritten</span></button>
     <div class="mobile-hnote-heading">

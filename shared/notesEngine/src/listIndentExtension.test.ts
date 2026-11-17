@@ -47,7 +47,8 @@ describe('WAB-44: Tab on a markdown list item', () => {
     ['* star', '    * star'],
     ['+ plus', '    + plus'],
     ['1. ordered', '    1. ordered'],
-    ['2) paren-ordered', '    2) paren-ordered'],
+    // a demoted numbered item starts its own sub-list, so it renumbers to 1
+    ['2) paren-ordered', '    1) paren-ordered'],
     ['- [ ] task', '    - [ ] task'],
     ['- [x] done task', '    - [x] done task'],
     ['    - already nested', '        - already nested'],
@@ -204,6 +205,78 @@ describe('WAB-227: a tab is four spaces', () => {
     view.contentDOM.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
     expect(view.state.doc.toString()).toBe('    text')
+    view.destroy()
+  })
+})
+
+describe('numbered lists demote like Google Docs (1. → a. → i.)', () => {
+  const at = (doc: string, text: string) => doc.indexOf(text) + text.length
+
+  it('Tab on the second item starts a sub-list at 1 and closes the gap behind it', () => {
+    const doc = '1. a\n2. b\n3. c'
+    const { state } = run(indentListItemOrInsertTab, doc, at(doc, 'b'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n2. c')
+    // the cursor stays after the item's text
+    expect(state.sliceDoc(state.selection.main.head - 1, state.selection.main.head)).toBe('b')
+  })
+
+  it('Tab on the next item continues the sub-list instead of the outer numbering', () => {
+    const doc = '1. a\n    1. b\n2. c\n3. d'
+    const { state } = run(indentListItemOrInsertTab, doc, at(doc, 'c'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n    2. c\n2. d')
+  })
+
+  it('Tab again nests a third level, which also starts at 1', () => {
+    const doc = '1. a\n    1. b\n    2. c'
+    const { state } = run(indentListItemOrInsertTab, doc, at(doc, 'c'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n        1. c')
+  })
+
+  it('Shift-Tab promotes back: the item continues the outer list and the items after it restart', () => {
+    const doc = '1. a\n    1. b\n    2. c\n    3. d\n2. e'
+    const { state } = run(dedentListItem, doc, at(doc, 'c'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n2. c\n    1. d\n3. e')
+  })
+
+  it('Tab then Shift-Tab round-trips the numbering', () => {
+    const doc = '1. a\n2. b\n3. c'
+    const nested = run(indentListItemOrInsertTab, doc, at(doc, 'b')).state.doc.toString()
+    const back = run(dedentListItem, nested, at(nested, 'b')).state.doc.toString()
+    expect(back).toBe(doc)
+  })
+
+  it('demotes a multi-line selection as one sub-list', () => {
+    const doc = '1. a\n2. b\n3. c\n4. d'
+    const { state } = run(indentListItemOrInsertTab, doc, doc.indexOf('2.'), at(doc, 'c'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n    2. c\n2. d')
+  })
+
+  it('keeps the `)` delimiter, a list that starts at 5, and leaves bullets alone', () => {
+    const paren = '1) a\n2) b'
+    expect(run(indentListItemOrInsertTab, paren, paren.length).state.doc.toString()).toBe('1) a\n    1) b')
+    const five = '5. a\n6. b\n7. c'
+    expect(run(indentListItemOrInsertTab, five, at(five, 'b')).state.doc.toString()).toBe('5. a\n    1. b\n6. c')
+    const bullets = '- a\n- b'
+    expect(run(indentListItemOrInsertTab, bullets, bullets.length).state.doc.toString()).toBe('- a\n    - b')
+  })
+
+  it('renumbers past blank lines and nested children of the outer list', () => {
+    const doc = '1. a\n2. b\n\n    - note\n3. c'
+    const { state } = run(indentListItemOrInsertTab, doc, at(doc, 'b'))
+    expect(state.doc.toString()).toBe('1. a\n    1. b\n\n    - note\n2. c')
+  })
+
+  it('is one undoable change in a real EditorView', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const doc = '1. a\n2. b\n3. c'
+    const view = new EditorView({
+      state: EditorState.create({ doc, selection: EditorSelection.cursor(at(doc, 'b')), extensions: [markdown(), listIndentKeymap()] }),
+      parent,
+    })
+    const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })
+    view.contentDOM.dispatchEvent(event)
+    expect(view.state.doc.toString()).toBe('1. a\n    1. b\n2. c')
     view.destroy()
   })
 })

@@ -66,9 +66,18 @@ class HnoteCanvasScrollView: UIScrollView {
 /// recognizer's state (plus, per touch sequence, how many move events UIKit
 /// delivered and how far apart the fingers ended — what a pinch or pan was
 /// really made of, so a short zoom can be told apart from a short gesture).
-/// It decides nothing about panning or zooming.
+/// It also reports Pencil CONTACT (`onPencilContact(true)` when the first
+/// pencil touch lands, `false` when the last one lifts), which the ground view
+/// uses to switch off the page's finger-only shortcuts (two-finger undo tap,
+/// paste long-press, two-finger page-delete long-press) under a resting palm.
+/// It decides nothing about panning or zooming — that stays PencilKit's
+/// arbitration (`HnoteCanvasScrollView`).
 final class HnoteTouchTypeWatcher: UIGestureRecognizer {
   var onPencilTouch: (() -> Void)?
+  var onPencilContact: ((Bool) -> Void)?
+  /// The pencil touches currently on the glass.
+  private var pencilTouches = Set<UITouch>()
+  var isPencilInContact: Bool { !pencilTouches.isEmpty }
   var describeState: () -> String = { "" }
   /// Move events seen since the first finger of the current sequence landed
   /// (gesture log only).
@@ -80,6 +89,21 @@ final class HnoteTouchTypeWatcher: UIGestureRecognizer {
     cancelsTouchesInView = false
     delaysTouchesBegan = false
     delaysTouchesEnded = false
+    // See finger and pencil touches together: a palm usually lands first, and
+    // an exclusive-type recognizer tracking it would never hear the pencil.
+    requiresExclusiveTouchType = false
+  }
+
+  private func pencilTouchesChanged(adding: Set<UITouch> = [], removing: Set<UITouch> = []) {
+    let wasActive = isPencilInContact
+    pencilTouches.formUnion(adding.filter { $0.type == .pencil })
+    pencilTouches.subtract(removing)
+    if wasActive != isPencilInContact { onPencilContact?(isPencilInContact) }
+  }
+
+  override func reset() {
+    super.reset()
+    pencilTouchesChanged(removing: pencilTouches)
   }
 
   static func name(_ type: UITouch.TouchType) -> String {
@@ -110,6 +134,7 @@ final class HnoteTouchTypeWatcher: UIGestureRecognizer {
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     if touches.contains(where: { $0.type == .pencil }) { onPencilTouch?() }
+    pencilTouchesChanged(adding: touches)
     if touchesDown == 0 { movesInSequence = 0 }
     touchesDown += touches.count
     log("began", touches, event, detail: spread(event).map { String(format: " spread=%.0f", $0) } ?? "")
@@ -117,10 +142,12 @@ final class HnoteTouchTypeWatcher: UIGestureRecognizer {
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { movesInSequence += 1 }
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
     touchesDown = max(0, touchesDown - touches.count)
+    pencilTouchesChanged(removing: touches)
     log("ended", touches, event, detail: " moves=\(movesInSequence)" + (spread(event).map { String(format: " spread=%.0f", $0) } ?? ""))
   }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
     touchesDown = max(0, touchesDown - touches.count)
+    pencilTouchesChanged(removing: touches)
     log("cancelled", touches, event, detail: " moves=\(movesInSequence)")
   }
   override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -350,6 +377,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   let onImageDeleteRequested = EventDispatcher()
   let onRequestPenTool = EventDispatcher()
   let onPasteImage = EventDispatcher()
+  /// `{active}` on each Apple Pencil touch-down / lift — the web half's palm
+  /// guard (mobile/raven/src/lib/penPriority.ts) cannot see touches that land
+  /// on this view.
+  let onPencilContact = EventDispatcher()
   /// `{ pageId, state: "loading" | "ready" | "failed", ready: Bool, elapsedMs }`
   /// for the page the viewport is on — the notebook screen's load gate. Fired
   /// whenever that page's `HnotePageView.loadState` changes or the viewport
@@ -802,6 +833,41 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       try check(drawingHost == nil || drawingHost!.isDescendant(of: page), "\(layout): PencilKit exposes the page's drawing recognizer (PKCanvasView.drawingGestureRecognizer, on \(drawingHost.map { String(describing: type(of: $0)) } ?? "no view yet"))")
       try check(ground.isCoordinatedWithPencilKit(page), "\(layout): the pan and pinch require PencilKit's drawing recognizer to fail (asked of the scroll view per attempt, from the page's creation)")
       try check(!scroll.gestureRecognizer(pan, shouldRequireFailureOf: pinch) && !scroll.gestureRecognizer(pinch, shouldRequireFailureOf: pan) && !scroll.gestureRecognizer(ground.touchWatcher, shouldRequireFailureOf: page.drawingGestureRecognizer), "\(layout): no other pair is given a failure requirement (pan and pinch still recognise together)")
+
+      // Pencil contact (palm rejection for the finger shortcuts): the watcher
+      // sees mixed touch types, and while the Pencil is down a page's
+      // two-finger undo, paste long-press and two-finger delete long-press are
+      // off — the document pan / pinch are left to PencilKit's arbitration.
+      func twoFingerLongPresses(_ p: HnotePageView) -> [UILongPressGestureRecognizer] {
+        (p.gestureRecognizers ?? []).compactMap { $0 as? UILongPressGestureRecognizer }.filter { $0.numberOfTouchesRequired == 2 }
+      }
+      func shortcutsEnabled(_ p: HnotePageView) -> Bool {
+        p.undoTap.isEnabled && p.pasteLongPress?.isEnabled == true && twoFingerLongPresses(p).allSatisfy(\.isEnabled)
+      }
+      try check(!ground.touchWatcher.requiresExclusiveTouchType, "\(layout): the touch watcher hears the Pencil even with a palm already down")
+      try check(!twoFingerLongPresses(page).isEmpty && shortcutsEnabled(page) && !ground.isPencilInContact, "\(layout): with no Pencil down the finger shortcuts are on")
+      var contactEvents: [Bool] = []
+      let previousContactHandler = ground.onPencilContact.handler
+      ground.onPencilContact.handler = { payload in if let active = payload["active"] as? Bool { contactEvents.append(active) } }
+      defer { ground.onPencilContact.handler = previousContactHandler }
+      ground.setPencilContact(true)
+      try check(!page.undoTap.isEnabled && page.pasteLongPress?.isEnabled == false && twoFingerLongPresses(page).allSatisfy { !$0.isEnabled }, "\(layout): Pencil down: two-finger undo, paste long-press and two-finger delete long-press are off")
+      try check(pan.isEnabled && pinch.isEnabled && panMayBegin() && pinchMayBegin(), "\(layout): Pencil down alone does not switch the document pan / pinch off (PencilKit's arbitration owns those)")
+      if layout == "pages" {
+        let lateId = "\(pageId)-late"
+        ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"]), HnotePageRecord(json: ["id": lateId, "template": "blank"])])
+        ground.layoutIfNeeded()
+        guard let late = ground.pageViews[lateId] else { throw NSError(domain: "HnotePencilGuardSelfTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "late page view missing"]) }
+        try check(!late.undoTap.isEnabled && twoFingerLongPresses(late).allSatisfy { !$0.isEnabled }, "\(layout): a page added while the Pencil is down adopts it")
+        ground.setPencilContact(false)
+        try check(shortcutsEnabled(late), "\(layout): the late page's shortcuts come back when the Pencil lifts")
+        ground.setPages([HnotePageRecord(json: ["id": pageId, "template": "blank"])])
+        ground.layoutIfNeeded()
+      } else {
+        ground.setPencilContact(false)
+      }
+      try check(shortcutsEnabled(page) && !ground.isPencilInContact, "\(layout): Pencil up: the finger shortcuts are back on")
+      try check(contactEvents == [true, false], "\(layout): pencilContact is reported to the web side once per down and once per lift (got \(contactEvents))")
       try check(class_getInstanceMethod(UIScrollView.self, #selector(HnoteCanvasScrollView.gestureRecognizer(_:shouldRequireFailureOf:))) == nil && pan.delegate === scroll && pinch.delegate === scroll, "\(layout): UIScrollView has no implementation of shouldRequireFailureOf of its own to shadow, and the pan and pinch ask the scroll view")
       try check(page.drawingPolicy == .anyInput || HnotePencilPresence.prefersPencilOnlyDrawing, "\(layout): before any Pencil is seen a finger may draw unless the system toggle says otherwise")
       try check(pan.minimumNumberOfTouches == panTouchCount(for: page.drawingPolicy), "\(layout): the pan's finger count follows the drawing policy from the start (\(page.drawingPolicy == .anyInput ? "finger inks: two-finger pan" : "pencil-only: one-finger pan"))")
@@ -1015,6 +1081,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       HnoteGestureLog.log("\(recognizer === self.scrollView.pinchGestureRecognizer ? "pinch" : "pan") refused (stroke in progress) \(self.gestureStateSummary)")
     }
     touchWatcher.onPencilTouch = { [weak self] in self?.notePencilSeen("touch") }
+    touchWatcher.onPencilContact = { [weak self] active in self?.setPencilContact(active) }
     touchWatcher.describeState = { [weak self] in self?.gestureStateSummary ?? "" }
     addGestureRecognizer(touchWatcher)
     // A hovering Pencil (2nd generation / Pro on iPads that report it) counts
@@ -1426,7 +1493,20 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f viewport=%.0fx%.0f", frame.midX - bounds.midX, frame.width, bounds.width, bounds.height))
     }
     parts.append(gestureStateSummary)
+    parts.append("pencil=\(isPencilInContact) tool=\(currentTool)")
     return parts.joined(separator: " ")
+  }
+
+  /// UI-test hook: Apple Pencil contact held for `seconds` (the simulator has
+  /// no Pencil), so the matrix can check that a palm's finger shortcuts and
+  /// web taps are ignored while it is down. Afterwards the real contact state
+  /// (`HnoteTouchTypeWatcher`) is restored.
+  func holdTestPencilContact(seconds: TimeInterval) {
+    setPencilContact(true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+      guard let self else { return }
+      self.setPencilContact(self.touchWatcher.isPencilInContact)
+    }
   }
 
   /// UI-test hook: PencilKit's stroke state held on the active page for
@@ -1932,6 +2012,35 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     settleWhenIdle()
   }
 
+  // MARK: - Pencil contact → palm rejection for the finger shortcuts
+
+  /// Whether an Apple Pencil is on the glass (`HnoteTouchTypeWatcher`, keyed
+  /// on `UITouch.type` only). Page views created mid-stroke adopt it in
+  /// `setPages`.
+  private(set) var isPencilInContact = false
+
+  /// While the Pencil is down, a resting palm is a `.direct` touch, and the
+  /// finger-only shortcuts on each page — the two-finger undo double-tap, the
+  /// one-finger paste long-press and the two-finger page-delete long-press —
+  /// would take it. Switch them off (`isEnabled`, which also cancels one in
+  /// flight) until the Pencil lifts. The document pan / pinch are NOT touched
+  /// here: PencilKit's arbitration in `HnoteCanvasScrollView` owns those.
+  func setPencilContact(_ active: Bool) {
+    guard active != isPencilInContact else { return }
+    isPencilInContact = active
+    HnoteGestureLog.log("pencil contact \(active ? "down" : "up") \(gestureStateSummary)")
+    onPencilContact(["active": active])
+    for pageView in pageViews.values { applyPencilContact(to: pageView) }
+  }
+
+  private func applyPencilContact(to pageView: HnotePageView) {
+    pageView.setPencilContact(isPencilInContact)
+    for case let longPress as UILongPressGestureRecognizer in pageView.gestureRecognizers ?? []
+    where longPress.numberOfTouchesRequired == 2 {
+      longPress.isEnabled = !isPencilInContact
+    }
+  }
+
   // MARK: - Page long-press → delete
 
   /// Two-finger, not one: a plain single-finger long-press on the page needs to
@@ -1939,7 +2048,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// or lasso-captured selection) — see `HnotePageView.setupUndoGesture` for the
   /// matching two-finger pattern already used for undo on this same surface.
   @objc private func handlePageLongPress(_ recognizer: UILongPressGestureRecognizer) {
-    guard recognizer.state == .began, let pageView = recognizer.view as? HnotePageView else { return }
+    guard recognizer.state == .began, !isPencilInContact, !isStrokeActive, let pageView = recognizer.view as? HnotePageView else { return }
     onPageLongPress(["pageId": pageView.pageId])
   }
 
@@ -2010,6 +2119,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         longPress.numberOfTouchesRequired = 2
       longPress.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
         pageView.addGestureRecognizer(longPress)
+        applyPencilContact(to: pageView)
 
         contentView.addSubview(pageView)
         pageViews[page.id] = pageView
@@ -2292,17 +2402,24 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     promise.resolve(nil)
   }
 
+  // Ink props are only pushed to the pages when they actually change: every
+  // page view re-applies its PencilKit tool on each call, so an update that
+  // merely repeats the current tool / colour / width must not touch every
+  // page again.
   func setTool(_ tool: String) {
+    guard tool != currentTool else { return }
     currentTool = tool
     for pageView in pageViews.values { pageView.setTool(tool) }
   }
 
   func setColor(_ hex: String) {
+    guard hex != currentColorHex else { return }
     currentColorHex = hex
     for pageView in pageViews.values { pageView.setColor(hex) }
   }
 
   func setStrokeWidth(_ width: Double) {
+    guard width != currentStrokeWidth else { return }
     currentStrokeWidth = width
     for pageView in pageViews.values { pageView.setStrokeWidth(width) }
   }

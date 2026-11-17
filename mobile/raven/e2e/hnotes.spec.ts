@@ -557,3 +557,42 @@ test('iPad layout keeps tools reachable and the native canvas aligned after rota
   await expect(p.getByRole('dialog', { name: 'pages', exact: true })).toBeVisible()
   expect(app.errors).toEqual([])
 })
+
+test('tool switches send only the ink (no page re-sync), and palm taps are ignored while the Pencil is down (#126)', async () => {
+  app = await launch()
+  const { page } = app
+  await page.getByRole('button', { name: 'handwritten', exact: true }).click()
+  await newNotebook(page)
+  await expect.poll(async () => (await app.canvas()).props.pages?.length).toBe(1)
+  const pen = page.getByRole('button', { name: 'pen', exact: true })
+  const eraser = page.getByRole('button', { name: 'eraser', exact: true })
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+
+  // A tool / colour switch is one small update with just the ink: the pages
+  // are not re-sent, so native does not re-sync every page view first.
+  const before = (await app.canvas()).calls.length
+  await eraser.click()
+  await page.getByRole('button', { name: 'red', exact: true }).click()
+  await expect.poll(async () => (await app.canvas()).props).toMatchObject({ tool: 'eraser', color: '#E11D2E' })
+  const updates = (await app.canvas()).calls.slice(before).filter(([name]) => name === 'update').map(([, o]) => o as Record<string, unknown>)
+  // (Layout `rect` updates from the screen settling may interleave; none carries pages.)
+  const ink = updates.filter((o) => 'tool' in o || 'color' in o)
+  expect(ink.length).toBeGreaterThan(0)
+  for (const o of ink) expect(Object.keys(o).sort()).toEqual(['color', 'strokeWidth', 'tool'])
+  expect(updates.filter((o) => 'pages' in o)).toEqual([])
+  await pen.click()
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+
+  // Pencil down on the native canvas: a palm's tap on the toolbar does nothing.
+  await app.canvasEmit('pencilContact', { active: true })
+  await eraser.click()
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+  await expect(eraser).toHaveAttribute('aria-pressed', 'false')
+  expect((await app.canvas()).props.tool).toBe('pen')
+  // Pencil up: the same tap switches tools again.
+  await app.canvasEmit('pencilContact', { active: false })
+  await eraser.click()
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await app.canvas()).props.tool).toBe('eraser')
+  expect(app.errors).toEqual([])
+})

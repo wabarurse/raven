@@ -26,6 +26,7 @@ import { noteEmbedExtension } from './noteEmbeds'
 import { referenceDecorations } from './referenceDecorations'
 import { editableTableExtension, type TableMenuItem } from './editableTables'
 import { inlineTitle } from './inlineTitle'
+import { orderedListMarkers } from './orderedListMarkers'
 import { openAttachment } from '../attachments/preview'
 import { platform } from '../platform'
 
@@ -247,6 +248,8 @@ export class EditorSurface {
       listHangingIndent(),
       // Bullets alternate solid / hollow with nesting depth.
       alternatingBullets(),
+      // Nested numbered items read 1. → a. → i. by depth (source keeps digits).
+      orderedListMarkers(),
       autocompletion({ override: [wikiLinkSource({ targets: this.targets, pick: () => {}, create: async (title) => {
         const note = await this.props.onCreate(title)
         return { type: 'note', id: note.id, label: note.title, target: note.title }

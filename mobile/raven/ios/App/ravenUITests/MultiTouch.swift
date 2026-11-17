@@ -19,6 +19,9 @@ enum MultiTouch {
     /// (point, seconds from the gesture's start) — strictly increasing times.
     var moves: [(CGPoint, TimeInterval)] = []
     var lift: TimeInterval
+    /// When the finger lands, in seconds from the gesture's start (later
+    /// fingers of one sequence: the second tap of a double-tap).
+    var landsAt: TimeInterval = 0
 
     /// A straight move from the last point to `to`, spread over `duration`
     /// seconds in ~60 Hz steps (UIKit sees a smooth drag, not one jump).
@@ -80,7 +83,7 @@ enum MultiTouch {
       return XCTFail("XCPointerEventPath lacks moveToPoint:atOffset: / liftUpAtOffset:", file: file, line: line)
     }
     for finger in fingers {
-      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, 0) }) else {
+      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, finger.landsAt) }) else {
         return XCTFail("could not create XCPointerEventPath", file: file, line: line)
       }
       for (point, at) in finger.moves { unsafeBitCast(moveImp, to: MoveTo.self)(path, moveSel, point, at) }
@@ -170,6 +173,27 @@ enum MultiTouch {
     a.move(to: offset(moved, -to / 2), over: duration)
     b.move(to: offset(moved, to / 2), over: duration)
     perform([a, b], settle: settle)
+  }
+
+  /// `taps` quick taps of two fingers `gap` points apart (two-finger
+  /// double-tap = undo on the canvas), played as one sequence so the taps
+  /// fall inside UIKit's multi-tap interval.
+  static func twoFingerTaps(at centre: CGPoint, taps: Int = 2, gap: CGFloat = 60, settle: TimeInterval = 0.8) {
+    var fingers: [Finger] = []
+    for i in 0..<taps {
+      let t = Double(i) * 0.18
+      for dx in [-gap / 2, gap / 2] {
+        fingers.append(Finger(start: CGPoint(x: centre.x + dx, y: centre.y), lift: t + 0.06, landsAt: t))
+      }
+    }
+    perform(fingers, settle: settle)
+  }
+
+  /// Two fingers `gap` points apart held still for `seconds` (the canvas's
+  /// two-finger long-press = delete page).
+  static func twoFingerHold(at centre: CGPoint, seconds: TimeInterval = 1.0, gap: CGFloat = 60, settle: TimeInterval = 0.8) {
+    let fingers = [-gap / 2, gap / 2].map { Finger(start: CGPoint(x: centre.x + $0, y: centre.y), lift: seconds) }
+    perform(fingers, settle: settle)
   }
 
   private static func pinchFingers(at centre: CGPoint, apart: CGFloat) -> (Finger, Finger) {

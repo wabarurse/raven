@@ -31,6 +31,10 @@ final class GestureMatrixTests: XCTestCase {
     /// How often UIKit asked the scroll view whether its pan / pinch must wait
     /// for PencilKit's drawing recognizer and was told yes (`rqf=`).
     var failureRequirements = 0
+    /// Apple Pencil contact as the ground view knows it (`pencil=`; the hold
+    /// hook plays it on the simulator) and the tool the web side last sent.
+    var pencil = false
+    var tool = ""
     var raw = ""
 
     init?(_ label: String) {
@@ -59,6 +63,8 @@ final class GestureMatrixTests: XCTestCase {
         case "drawing": drawing = value
         case "stroke": strokeActive = value == "true"
         case "rqf": failureRequirements = Int(value) ?? failureRequirements
+        case "pencil": pencil = value == "true"
+        case "tool": tool = value
         default: break
         }
       }
@@ -80,6 +86,7 @@ final class GestureMatrixTests: XCTestCase {
   func testPagedNotebookGestureMatrix() throws { try runMatrix(infinite: false) }
   func testInfiniteNoteGestureMatrix() throws { try runMatrix(infinite: true) }
   func testAnyInputFingerInksTwoFingersPanPinchZooms() throws { try runAnyInputMatrix() }
+  func testPalmWhilePencilDownIsIgnored() throws { try runPalmWhilePencilDown() }
 
   /// `-hnote.pencilSeen 1`: an Apple Pencil has been seen → `.pencilOnly`, one
   /// finger pans; `0`: never seen (an iPhone, a Pencil-less iPad) → `.anyInput`,
@@ -287,6 +294,54 @@ final class GestureMatrixTests: XCTestCase {
     // set (no `require(toFail:)`): with fingers reaching PencilKit's drawing
     // recognizer and the document pan alike, UIKit asked and was told to wait.
     XCTAssertGreaterThan(r.failureRequirements, start.failureRequirements, "UIKit consulted the pan / pinch failure requirement on PencilKit's drawing recognizer during real touches: \(r.raw)")
+
+    app.buttons["back to handwritten notes"].tap()
+    XCTAssertTrue(app.buttons["+ new"].waitForExistence(timeout: 10))
+  }
+
+  // MARK: - Palm while the Pencil is down (#126)
+
+  /// While an Apple Pencil is on the glass, a resting palm is just more
+  /// fingers: it must not two-finger double-tap an undo, two-finger long-press
+  /// a page delete, or tap a toolbar button in the web half. The simulator has
+  /// no Pencil, so the "hold pencil" hook plays Pencil contact for 8 s; the
+  /// same gestures are then repeated with the Pencil up to prove each one
+  /// really does something when it is allowed to.
+  private func runPalmWhilePencilDown() throws {
+    launch(pencilSeen: true)
+    try createNotebook(infinite: false)
+    var r = try readout(where: { $0.pages == 1 && !$0.pencil && $0.tool == "pen" }, "a fresh notebook, pen in hand, no Pencil down")
+    try inkLands(&r, "first stroke")
+    try inkLands(&r, "second stroke")
+    let strokes = r.strokes
+    let centre = CGPoint(x: canvas.midX, y: canvas.midY)
+    // The tool buttons carry `aria-pressed`, which WebKit exposes as a toggle, not a button.
+    let eraser = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "eraser")).firstMatch
+    XCTAssertTrue(eraser.waitForExistence(timeout: 5), app.debugDescription)
+
+    app.buttons["test-hold-pencil-button"].tap()
+    let held = Date()
+    r = try readout(where: { $0.pencil }, "the hold hook puts the Pencil down")
+    MultiTouch.twoFingerTaps(at: centre)
+    MultiTouch.twoFingerHold(at: centre, seconds: 1.0)
+    eraser.tap()
+    XCTAssertLessThan(Date().timeIntervalSince(held), 7, "the palm gestures were played while the Pencil was down")
+    r = try readout(where: { $0.pencil }, "the Pencil is still down")
+    log("palm while pencil down", r)
+    XCTAssertEqual(r.strokes, strokes, "a palm's two-finger double-tap does not undo while the Pencil is down: \(r.raw)")
+    XCTAssertEqual(r.tool, "pen", "a palm tap on the toolbar does not switch tools while the Pencil is down: \(r.raw)")
+    XCTAssertFalse(app.buttons["delete"].exists, "a palm's two-finger long-press does not ask to delete the page while the Pencil is down")
+
+    r = try readout(where: { !$0.pencil }, "the Pencil lifts", timeout: 12)
+    MultiTouch.twoFingerTaps(at: centre)
+    r = try readout(where: { $0.strokes == strokes - 1 }, "with the Pencil up a two-finger double-tap undoes (had \(strokes))")
+    eraser.tap()
+    r = try readout(where: { $0.tool == "eraser" }, "with the Pencil up a toolbar tap switches to the eraser")
+    MultiTouch.twoFingerHold(at: centre, seconds: 1.0)
+    XCTAssertTrue(app.buttons["delete"].waitForExistence(timeout: 5), "with the Pencil up a two-finger long-press asks to delete the page")
+    app.buttons["done"].tap()
+    r = try readout(where: { $0.pages == 1 }, "the page is kept (the sheet was dismissed)")
+    log("palm gestures with pencil up", r)
 
     app.buttons["back to handwritten notes"].tap()
     XCTAssertTrue(app.buttons["+ new"].waitForExistence(timeout: 10))

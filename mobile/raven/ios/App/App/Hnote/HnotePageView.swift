@@ -483,6 +483,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     addGestureRecognizer(undoTap)
   }
 
+  /// Palm rejection: while the Apple Pencil is on the glass, the finger-only
+  /// shortcuts here (two-finger undo, long-press Paste) must not react to the
+  /// resting palm. Disabling a recognizer also cancels one already in flight.
+  /// Driven by the ground view's `HnoteTouchTypeWatcher` pencil contact.
+  func setPencilContact(_ active: Bool) {
+    undoTap?.isEnabled = !active
+    pasteLongPress?.isEnabled = !active
+  }
+
   @objc private func handleUndoGesture() {
     performUndo()
   }
@@ -793,7 +802,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   private func deselectAllImages() {
+    // Only a layer that is selected (or otherwise lifted above the canvas)
+    // needs re-stacking; re-inserting every layer on each tool switch forced a
+    // needless re-stack / layout of the whole page (and shuffled the layers'
+    // relative order, a dictionary's).
+    let canvasIndex = subviews.firstIndex(of: canvasView) ?? -1
     for layerView in imageLayerViews.values {
+      let aboveCanvas = (subviews.firstIndex(of: layerView) ?? -1) > canvasIndex
+      guard layerView.selected || aboveCanvas else { continue }
       layerView.setSelected(false)
       // Back below the canvas so ink renders on top again.
       insertSubview(layerView, belowSubview: canvasView)
@@ -1781,8 +1797,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let lp = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteLongPress(_:)))
     lp.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     addGestureRecognizer(lp)
+    pasteLongPress = lp
     pageTapGesture?.require(toFail: lp)
   }
+  private(set) var pasteLongPress: UILongPressGestureRecognizer?
 
   @objc private func handlePasteLongPress(_ gesture: UILongPressGestureRecognizer) {
     // A palm resting beside a stroke in progress is not a request to paste.
