@@ -44,6 +44,11 @@ final class HnoteCanvasController: ObservableObject {
   var onActivePageChange: ((_ index: Int, _ pageId: String) -> Void)?
   var onRequestCreatePage: (() -> Void)?
   var onRequestPenTool: (() -> Void)?
+  /// An Apple Pencil double-tap (or Pencil Pro squeeze) with the system's
+  /// preferred action for it (`UIPencilInteraction.preferredTapAction` /
+  /// `preferredSqueezeAction`).
+  var onPencilShortcut: ((UIPencilPreferredAction) -> Void)?
+  private let pencilShortcuts = PencilShortcutHandler()
   var onPageLongPress: ((_ pageId: String) -> Void)?
   var onImageTransformChanged: ((_ pageId: String, _ imageId: String, _ geometry: ImageGeometry) -> Void)?
   var onSelectionScreenshot: ((_ path: String) -> Void)?
@@ -68,6 +73,8 @@ final class HnoteCanvasController: ObservableObject {
     self.readyTimeout = readyTimeout
     wire()
     armGateTimeout()
+    pencilShortcuts.onAction = { [weak self] action in self?.onPencilShortcut?(action) }
+    ground.addInteraction(pencilShortcuts.makeInteraction())
   }
 
   /// The safety net restarts whenever loading makes progress: a big notebook
@@ -156,7 +163,9 @@ final class HnoteCanvasController: ObservableObject {
     })
   }
 
-  func setTool(_ tool: CanvasTool) { ground.setTool(tool.rawValue) }
+  func setTool(_ tool: CanvasTool) { ground.setTool(tool.canvasName) }
+  func setEraser(_ config: EraserConfig) { ground.setEraser(config) }
+  func setScribbleToErase(_ on: Bool) { ground.setScribbleToErase(on) }
   func setColor(_ hex: String) { ground.setColor(hex) }
   func setStrokeWidth(_ width: Double) { ground.setStrokeWidth(width) }
   func setNib(_ nib: PenNib) { ground.setNib(nib) }
@@ -234,15 +243,21 @@ struct CanvasError: Error, LocalizedError {
 }
 
 enum CanvasTool: String, CaseIterable, Identifiable {
-  case pen, eraser, lasso
+  case pen, highlighter, eraser, lasso
   var id: String { rawValue }
   var symbol: String {
     switch self {
     case .pen: return "pencil.tip"
+    case .highlighter: return "highlighter"
     case .eraser: return "eraser"
     case .lasso: return "lasso"
     }
   }
+  /// What the canvas is told: the highlighter is PencilKit's pen tool with the
+  /// marker nib (`PenNib.highlighter`), so the page keeps one inking path.
+  var canvasName: String { self == .highlighter ? CanvasTool.pen.rawValue : rawValue }
+  /// The tools that put ink down (what "previous tool" returns to).
+  var inks: Bool { self == .pen || self == .highlighter }
 }
 
 /// Hosts the controller's ground view in SwiftUI, behind the load gate: until
@@ -289,4 +304,34 @@ private struct GroundViewHost: UIViewRepresentable {
 
   func makeUIView(context: Context) -> TwozeroHnoteGroundView { controller.ground }
   func updateUIView(_ uiView: TwozeroHnoteGroundView, context: Context) {}
+}
+
+/// Receives Apple Pencil double-taps and (Pencil Pro) squeezes for the canvas.
+/// Without it a double-tap did nothing in ravenh: the app never installed a
+/// `UIPencilInteraction` (plan finding 5).
+final class PencilShortcutHandler: NSObject, UIPencilInteractionDelegate {
+  var onAction: ((UIPencilPreferredAction) -> Void)?
+
+  func makeInteraction() -> UIPencilInteraction {
+    let interaction = UIPencilInteraction()
+    interaction.delegate = self
+    return interaction
+  }
+
+  @available(iOS 17.5, *)
+  func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+    onAction?(UIPencilInteraction.preferredTapAction)
+  }
+
+  @available(iOS 17.5, *)
+  func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+    guard squeeze.phase == .ended else { return }
+    onAction?(UIPencilInteraction.preferredSqueezeAction)
+  }
+
+  /// iOS 17.0–17.4 (the app's floor is 17.0).
+  @available(iOS, introduced: 12.1, deprecated: 17.5)
+  func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+    onAction?(UIPencilInteraction.preferredTapAction)
+  }
 }

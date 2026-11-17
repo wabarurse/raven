@@ -107,14 +107,28 @@ final class ColorPresetStore: ObservableObject {
   @Published private(set) var selectedID: UUID?
   private let persistence: PresetPersistence<ColorPreset>
 
-  init(defaults: UserDefaults = .standard, key: String = ColorPresetStore.defaultsKey) {
+  /// The highlighter's own swatches (D5: the highlighter keeps its own colour memory).
+  nonisolated static let highlighterDefaultsKey = "ravenh.highlighterColorPresets.v1"
+  static func highlighterDefaultColors() -> [ColorPreset] {
+    ["#FFE45C", "#8CE99A", "#FFA8C5", "#8BD3FF"].map { ColorPreset(hex: $0) }
+  }
+  /// The highlighter's store: own key, own defaults, no legacy pen migration.
+  static func highlighter(defaults: UserDefaults = .standard) -> ColorPresetStore {
+    ColorPresetStore(defaults: defaults, key: highlighterDefaultsKey, fallback: highlighterDefaultColors(), migrateLegacy: false)
+  }
+
+  init(defaults: UserDefaults = .standard, key: String = ColorPresetStore.defaultsKey,
+       fallback: [ColorPreset]? = nil, migrateLegacy: Bool = true) {
     persistence = PresetPersistence(defaults: defaults, key: key)
     if let saved = persistence.load(), !saved.items.isEmpty {
       colors = saved.items
       selectedID = saved.selected
+    } else if !migrateLegacy {
+      colors = fallback ?? Self.defaultColors()
+      selectedID = colors.first?.id
     } else {
       let migrated = LegacyToolPreset.load(from: defaults).map(Self.migratedColors) ?? []
-      colors = migrated.isEmpty ? Self.defaultColors() : migrated
+      colors = migrated.isEmpty ? (fallback ?? Self.defaultColors()) : migrated
       // The pen in hand's colour stays in hand (added if it was never saved).
       if let hand = defaults.string(forKey: Self.legacyColorKey).map({ ColorPreset(hex: $0) }) {
         if let match = colors.first(where: { $0.hex == hand.hex }) { selectedID = match.id }

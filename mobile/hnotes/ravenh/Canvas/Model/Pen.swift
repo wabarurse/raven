@@ -20,6 +20,9 @@ struct Pen: Equatable {
 /// curve or tip-sharpness knob — only the ink type and a base width — so each
 /// nib is a choice of ink type plus a width calibration.
 enum PenNib: String, CaseIterable, Equatable, Codable {
+  /// The pen tool's nibs (the highlighter has its own toolbar tool, D5).
+  static let penNibs: [PenNib] = [.fountain, .calligraphy, .monoline]
+
   /// GoodNotes' fountain pen at 100 % tip sharpness / 50 % pressure
   /// sensitivity, approximated with PencilKit's `.pen`: crisp edges and round
   /// ends with a moderate, pressure- and speed-driven taper. PencilKit's own

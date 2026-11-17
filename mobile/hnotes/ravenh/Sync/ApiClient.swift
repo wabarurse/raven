@@ -33,6 +33,7 @@ struct ApiClient {
     let data: Data
     let response: URLResponse
     do {
+      NetworkGuard.check(request.url)
       (data, response) = try await session.data(for: request)
     } catch {
       throw ApiError(status: 0, message: "network error for \(url.absoluteString): \(error.localizedDescription)")

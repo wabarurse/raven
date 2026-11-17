@@ -210,7 +210,22 @@ final class GestureMatrixTests: XCTestCase {
     if infinite {
       r = try readout(where: { $0.zoom < before.zoom * 0.6 }, "pinch in zooms out (was \(before.zoom))")
     } else {
-      r = try readout(where: { $0.zoom < before.zoom * 0.95 && $0.pageAtFitWidth && abs($0.pageDx) < 2 }, "pinch in zooms out to the fit, the page centred at the fit width (was \(before.zoom))")
+      // XCTest's synthesized pinch delivers ≈0.37× of scale for a 0.33× finger
+      // ratio (UIKit's pinch begins after its slop), so from the ≈2–2.3× the
+      // previous steps leave the page at (Xcode 27.2), ONE pinch ends at
+      // 0.74–0.87× — still above the 0.65× fit, where the page legitimately
+      // rests (no rubber band above the floor). The precondition, not the app,
+      // was wrong: pinch in until a pinch crosses the fit, then the page must
+      // rubber-band back to it, centred at the fit width.
+      r = try readout(where: { $0.zoom < before.zoom * 0.95 }, "pinch in zooms out (was \(before.zoom))")
+      var extra = 0
+      while !(r.pageAtFitWidth && abs(r.pageDx) < 2), r.pageWidth > r.fit * r.viewport.width + 1.5, extra < 3 {
+        extra += 1
+        MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
+        let prior = r
+        r = try readout(where: { $0.zoom < prior.zoom * 0.95 || $0.pageAtFitWidth }, "pinch in \(extra + 1) zooms out further (was \(prior.zoom))")
+      }
+      r = try readout(where: { $0.pageAtFitWidth && abs($0.pageDx) < 2 }, "pinch in past the fit rubber-bands back, the page centred at the fit width (was \(before.zoom), \(extra + 1) pinches)")
     }
     log("pinch in", r)
     try inkLands(&r, "after pinching in")

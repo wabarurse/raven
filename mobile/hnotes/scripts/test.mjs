@@ -5,7 +5,7 @@
 //   node mobile/hnotes/scripts/test.mjs            unit + UI tests
 //   node mobile/hnotes/scripts/test.mjs unit       store / sync / canvas tests only (fast)
 //   node mobile/hnotes/scripts/test.mjs ui         the simulator UI tests only (smoke + gesture matrix)
-//   node mobile/hnotes/scripts/test.mjs matrix     the gesture regression matrix only (GestureMatrixTests)
+//   node mobile/hnotes/scripts/test.mjs matrix     the gesture regression matrix only (GestureMatrixTests + EraserMatrixTests)
 //   node mobile/hnotes/scripts/test.mjs build      just build the app (unsigned)
 //
 // RAVEN_SIMULATOR picks the device (name or UDID; default: the first available
@@ -88,7 +88,7 @@ if (!booted) sh('xcrun', ['simctl', 'boot', device.udid])
 try {
   build(device)
   if (command === 'build') process.exit(0)
-  const targets = command === 'unit' ? ['ravenhTests'] : command === 'ui' ? ['ravenhUITests'] : command === 'matrix' ? ['ravenhUITests/GestureMatrixTests'] : ['ravenhTests', 'ravenhUITests']
+  const targets = command === 'unit' ? ['ravenhTests'] : command === 'ui' ? ['ravenhUITests'] : command === 'matrix' ? ['ravenhUITests/GestureMatrixTests', 'ravenhUITests/EraserMatrixTests'] : ['ravenhTests', 'ravenhUITests']
   await recording(device, async () => test(device, targets))
   console.log(`RAVENH TESTS PASSED on ${device.name} (${targets.join(', ')})`)
 } finally {

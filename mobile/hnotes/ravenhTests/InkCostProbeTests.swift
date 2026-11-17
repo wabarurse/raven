@@ -74,7 +74,9 @@ final class InkCostProbeTests: XCTestCase {
       try png.write(to: p)
       try app.repo.savePageDrawing(page.id, drawingTmp: d, previewTmp: p)
     }
-    return (app, NotebookModel(hnoteId: hnote.id, app: app))
+    let suite = "ravenh.probe.\(UUID().uuidString)"
+    addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    return (app, NotebookModel(hnoteId: hnote.id, app: app, prefs: InkPreferences(defaults: UserDefaults(suiteName: suite)!)))
   }
 
   private func waitUntil(_ timeout: TimeInterval = 30, _ condition: @MainActor () -> Bool) async {
@@ -177,17 +179,18 @@ final class InkCostProbeTests: XCTestCase {
     // runs on the main thread around every stroke), at rest zoom.
     let down = time(runs: 15) { page.beginTestStroke() }
     page.endTestStroke()
-    let up = time(runs: 15, before: { page.beginTestStroke() }) { page.endTestStroke() }
+    // Pen-up after a stroke that changed the drawing (PencilKit reports the change while the tool is down).
+    let up = time(runs: 15, before: { page.beginTestStroke(); page.markTestDrawingChanged() }) { page.endTestStroke() }
     report("strokeBookkeeping", with(["zoom": 1, "penDownMs": down.median, "penDownMaxMs": down.max, "penUpMs": up.median, "penUpMaxMs": up.max]))
     // Which part of pen-up it is: the same call with the page's host callbacks
     // detached one at a time (autosave schedule, extent sync, stroke-state).
     let hooks = (page.onDrawingChanged, page.onContentExtentChanged, page.onInkingStateChanged)
     page.onDrawingChanged = nil
-    let upNoSave = time(runs: 10, before: { page.beginTestStroke() }) { page.endTestStroke() }
+    let upNoSave = time(runs: 10, before: { page.beginTestStroke(); page.markTestDrawingChanged() }) { page.endTestStroke() }
     page.onContentExtentChanged = nil
-    let upNoExtent = time(runs: 10, before: { page.beginTestStroke() }) { page.endTestStroke() }
+    let upNoExtent = time(runs: 10, before: { page.beginTestStroke(); page.markTestDrawingChanged() }) { page.endTestStroke() }
     page.onInkingStateChanged = nil
-    let upBare = time(runs: 10, before: { page.beginTestStroke() }) { page.endTestStroke() }
+    let upBare = time(runs: 10, before: { page.beginTestStroke(); page.markTestDrawingChanged() }) { page.endTestStroke() }
     (page.onDrawingChanged, page.onContentExtentChanged, page.onInkingStateChanged) = hooks
     report("penUpBreakdown", with(["withoutAutosaveScheduleMs": upNoSave.median, "alsoWithoutExtentSyncMs": upNoExtent.median, "bareMs": upBare.median]))
 
@@ -196,25 +199,43 @@ final class InkCostProbeTests: XCTestCase {
     let toPen = time(runs: 10, before: { model.tool = .eraser }) { model.tool = .pen }
     report("toolSwitch", with(["toEraserMs": toEraser.median, "toPenMs": toPen.median]))
 
-    // Eraser: one pan frame that misses (the scan) and one that erases a
-    // stroke (scan + rebuild + re-set the whole drawing → full re-render).
+    // Eraser. The default eraser is PencilKit's own PKEraserTool (no main-thread
+    // work of ours per touch; it cannot be driven without a Pencil here). The
+    // filtered eraser (highlighter / pen only) is ravenh's: 30 short vertical
+    // strokes stand in a row at y 30…60; a sweep along y = 45 crosses one per
+    // frame, as when scrubbing out a line of writing.
+    model.prefs.eraserFilter = .penOnly
+    try await Task.sleep(nanoseconds: 30_000_000)
     model.tool = .eraser
-    // The fake pan sits at (40, 40) in page (display) points; strokes are appended in natural points.
-    let probe = page.naturalRect(fromPage: CGRect(x: 40, y: 40, width: 0, height: 0)).origin
-    let target = [CGPoint(x: probe.x - 20, y: probe.y), CGPoint(x: probe.x + 20, y: probe.y)]
+    let row = (0..<30).map { CGFloat(30 + $0 * 10) }
+    for x in row {
+      let top = page.naturalRect(fromPage: CGRect(x: x, y: 30, width: 0, height: 0)).origin
+      let bottom = page.naturalRect(fromPage: CGRect(x: x, y: 60, width: 0, height: 0)).origin
+      page.appendTestStroke(points: [top, bottom])
+    }
     let strokesBefore = page.strokeCount
-    let miss = time(runs: 15) { page.simulateGesture(.eraser, state: .changed) }
-    let hit = time(runs: 15, before: { page.appendTestStroke(points: target) }) { page.simulateGesture(.eraser, state: .changed) }
-    // A continuous 30-frame sweep that erases one stroke per frame (scribbling
-    // over a line of handwriting), as frames.
+    var beginMs = 0.0
+    var moveMs: [Double] = []
     let sweep = await monitored(0.4) {
-      for _ in 0..<30 {
-        page.appendTestStroke(points: target)
-        page.simulateGesture(.eraser, state: .changed)
+      let t0 = CACurrentMediaTime()
+      page.simulateGesture(.eraser, state: .began, at: CGPoint(x: 20, y: 45))
+      beginMs = ms(CACurrentMediaTime() - t0)
+      for x in row {
+        let t = CACurrentMediaTime()
+        page.simulateGesture(.eraser, state: .changed, at: CGPoint(x: x + 3, y: 45))
+        CATransaction.flush()
+        moveMs.append(ms(CACurrentMediaTime() - t))
         try? await Task.sleep(nanoseconds: 8_000_000)
       }
+      let t1 = CACurrentMediaTime()
+      page.simulateGesture(.eraser, state: .ended, at: CGPoint(x: 330, y: 45))
+      CATransaction.flush()
+      moveMs.append(ms(CACurrentMediaTime() - t1))
     }
-    report("eraser", with(["strokesLeftOver": page.strokeCount - strokesBefore, "missFrameMs": miss.median, "hitFrameMs": hit.median, "hitFrameMaxMs": hit.max].merging(frames(sweep)) { a, _ in a }))
+    moveMs.sort()
+    report("eraser", with(["erased": strokesBefore - page.strokeCount, "sweepBeginMs": beginMs,
+                           "hitFrameMs": moveMs[moveMs.count / 2], "hitFrameMaxMs": moveMs.last ?? 0].merging(frames(sweep)) { a, _ in a }))
+    model.prefs.eraserFilter = .everything
     model.tool = .pen
 
     // Zoom: a pinch released at 1.6× and back (the bake re-sets every page's drawing).
@@ -238,7 +259,7 @@ final class InkCostProbeTests: XCTestCase {
     try await Task.sleep(nanoseconds: 400_000_000)
     let downZ = time(runs: 15) { page.beginTestStroke() }
     page.endTestStroke()
-    let upZ = time(runs: 15, before: { page.beginTestStroke() }) { page.endTestStroke() }
+    let upZ = time(runs: 15, before: { page.beginTestStroke(); page.markTestDrawingChanged() }) { page.endTestStroke() }
     report("strokeBookkeeping", with(["zoom": 2, "penDownMs": downZ.median, "penDownMaxMs": downZ.max, "penUpMs": upZ.median, "penUpMaxMs": upZ.max]))
     scroll.zoomScale = 0.5
     ground.scrollViewDidEndZooming(scroll, with: nil, atScale: 0.5)
@@ -261,6 +282,10 @@ final class InkCostProbeTests: XCTestCase {
 
     // Save: a stroke ends → 1 s debounce → export drawing + preview + repo write.
     page.appendTestStroke(points: [CGPoint(x: 100, y: 40), CGPoint(x: 140, y: 44)])
+    // The test hook re-sets the whole drawing (a real stroke does not), and
+    // PencilKit re-renders the page for it: let that finish before measuring
+    // the save, which starts 1 s after the edit.
+    try await Task.sleep(nanoseconds: 600_000_000)
     let saved = await monitored(0.3) {
       await waitUntil(5) { model.saving }
       await waitUntil(10) { !model.saving }

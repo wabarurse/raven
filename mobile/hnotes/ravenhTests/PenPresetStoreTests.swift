@@ -171,7 +171,9 @@ final class PenPresetStoreTests: XCTestCase {
       hnoteId: hnote.id, app: app,
       colors: ColorPresetStore(defaults: defaults),
       penWidths: WidthPresetStore(kind: .pen, defaults: defaults),
-      highlighterWidths: WidthPresetStore(kind: .highlighter, defaults: defaults))
+      highlighterWidths: WidthPresetStore(kind: .highlighter, defaults: defaults),
+      highlighterColors: ColorPresetStore.highlighter(defaults: defaults),
+      prefs: InkPreferences(defaults: defaults))
     model.nib = .fountain
     model.tool = .eraser
     let pink = try XCTUnwrap(model.colors.colors.first { $0.displayName == "pink" })
@@ -188,14 +190,22 @@ final class PenPresetStoreTests: XCTestCase {
     XCTAssertEqual(model.currentPen, Pen(nib: .fountain, colorHex: "#00FF00", width: 7.5), "the wheel recolours the selected swatch")
     XCTAssertFalse(model.colors.colors.contains { $0.hex == pink.hex })
 
-    // The highlighter has its own widths; the colour carries over.
-    model.nib = .highlighter
+    // The highlighter is its own tool (D5) with its own widths AND colours.
+    model.tool = .highlighter
     XCTAssertEqual(model.strokeWidth, 5)
     model.selectWidth(model.highlighterWidths.widths[0])
-    XCTAssertEqual(model.currentPen, Pen(nib: .highlighter, colorHex: "#00FF00", width: 3))
+    let highlight = model.highlighterColors.selectedHex
+    XCTAssertEqual(model.currentPen, Pen(nib: .highlighter, colorHex: highlight, width: 3))
+    XCTAssertNotEqual(highlight, "#00FF00", "the highlighter keeps its own colour")
     XCTAssertEqual(model.penWidths.selectedWidth, 7.5, "the pens' width is untouched")
-    model.nib = .fountain
+    model.tool = .pen
     XCTAssertEqual(model.strokeWidth, 7.5)
+    XCTAssertEqual(model.currentPen, Pen(nib: .fountain, colorHex: "#00FF00", width: 7.5), "back to the pen: its colour and width")
+    // The old marker "nib" now means the highlighter tool.
+    model.nib = .highlighter
+    XCTAssertEqual(model.tool, .highlighter)
+    XCTAssertEqual(model.nib, .fountain)
+    model.tool = .pen
 
     let added = try XCTUnwrap(model.addColor())
     XCTAssertEqual(model.color, added.hex)

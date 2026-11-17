@@ -9,6 +9,8 @@ import SwiftUI
 /// pending changes, syncing, last error).
 struct SettingsScreen: View {
   @EnvironmentObject private var model: AppModel
+  /// The writing-feel preferences ("pencil" section; also the eraser popover).
+  @ObservedObject private var prefs = InkPreferences.shared
   @Environment(\.dismiss) private var dismiss
   @State private var draft = ""
   @State private var tokenDraft = ""
@@ -103,6 +105,36 @@ struct SettingsScreen: View {
               .accessibilityIdentifier("sync-error")
           }
 
+          heading("pencil")
+          setting("eraser", "whole stroke removes every stroke the tip touches; partial erases only what is under the tip.", first: true) {
+            Picker("eraser", selection: $prefs.eraserMode) {
+              ForEach(EraserMode.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented).frame(maxWidth: 320)
+            .accessibilityIdentifier("settings-eraser-mode")
+          }
+          setting("eraser size", "the tip's size on screen, at any zoom.") {
+            HStack(spacing: 8) {
+              ForEach(EraserSize.allCases) { size in
+                choice(size.rawValue, selected: prefs.eraserSize == size) { prefs.eraserSize = size }
+                  .accessibilityIdentifier("settings-eraser-size-\(size.rawValue)")
+              }
+            }
+          }
+          setting("erases", "erase only the highlighter (to clear highlights over writing) or only pen ink.") {
+            Picker("erases", selection: $prefs.eraserFilter) {
+              ForEach(EraserFilter.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented).frame(maxWidth: 420)
+            .accessibilityIdentifier("settings-eraser-filter")
+          }
+          toggle("return to previous tool", "after an eraser stroke or a lasso, go back to the tool you had (goodnotes' auto-deselect).", on: $prefs.autoReturn)
+            .accessibilityIdentifier("settings-auto-return")
+          toggle("scribble to erase", "scribble back and forth over writing to remove it, with the pen. new — off by default.", on: $prefs.scribbleToErase)
+            .accessibilityIdentifier("settings-scribble")
+          toggle("pencil double-tap follows system", "on: double-tap (and squeeze on apple pencil pro) does what settings → apple pencil says — now \(Self.describe(UIPencilInteraction.preferredTapAction)). off: double-tap always switches between pen and eraser.", on: $prefs.pencilFollowsSystem)
+            .accessibilityIdentifier("settings-pencil-system")
+
           heading("about")
           value("version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–", first: true)
           value("local store", "Documents/SQLite/hnotes.db")
@@ -143,6 +175,52 @@ struct SettingsScreen: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, 14)
     .overlay(alignment: .top) { if !first { Rectangle().fill(Theme.border).frame(height: 1) } }
+  }
+
+  /// A name / description row with a raven toggle on the right.
+  private func toggle(_ name: String, _ description: String, on: Binding<Bool>) -> some View {
+    Button { on.wrappedValue.toggle() } label: {
+      HStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(name).font(Type.settingName).foregroundStyle(Theme.text)
+          Text(description).font(Type.settingDescription).foregroundStyle(Theme.muted).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+        }
+        Spacer(minLength: 0)
+        RavenToggle(on: on.wrappedValue)
+      }
+      .padding(.vertical, 14)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.raven)
+    .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue(on.wrappedValue ? "on" : "off")
+    .accessibilityAddTraits(.isButton)
+  }
+
+  /// One of a few mutually exclusive small buttons (settings' grey button, accent when chosen).
+  private func choice(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title).font(Type.settingControl).foregroundStyle(selected ? Theme.onAccent : Theme.text)
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .frame(minHeight: 32)
+        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Theme.accent : Theme.button))
+    }
+    .buttonStyle(.raven)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  static func describe(_ action: UIPencilPreferredAction) -> String {
+    switch action {
+    case .switchEraser: return "switch to the eraser"
+    case .switchPrevious: return "switch to the previous tool"
+    case .showColorPalette: return "show the colours"
+    case .showInkAttributes: return "show ink widths"
+    case .ignore: return "nothing"
+    default: return "show the colours"
+    }
   }
 
   /// A read-only name / value row.
