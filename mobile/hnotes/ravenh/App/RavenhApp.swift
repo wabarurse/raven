@@ -11,6 +11,10 @@ struct RavenhApp: App {
     // The canvas is UIKit and never imports SwiftUI tokens: hand it the theme
     // before the first notebook (and its pages' templates) can exist.
     CanvasPalette.current = Theme.UIKit.canvasPalette
+    #if DEBUG
+    // `-RAVENH_FRAME_HUD 1`: the on-device frame-time overlay (App/FrameHUD.swift). Off by default.
+    FrameHUD.installIfRequested()
+    #endif
     do {
       let opened = try AppModel()
       _model = StateObject(wrappedValue: opened)
