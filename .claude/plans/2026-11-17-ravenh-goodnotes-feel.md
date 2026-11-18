@@ -642,3 +642,17 @@ change how pressure maps to width are (a) rewriting the stroke's point sizes aft
 visibly changes shape the moment the Pencil lifts (a pop), which the brief rules out — or (b) drawing
 the live and committed ink with our own renderer. (b) is the STOP rule's case, so F is not built; it
 waits for the owner's call on the hybrid renderer (open question "ravenh ink engine choice").
+
+### Measured (iPad Pro 13" sim, `InkCostProbeTests` "zoomSharpen", two releases per row, ~8 ms samples for 1 s after each)
+| strokes / page | PencilKit re-render after release | samples still re-rendering after 30 ms (what the old fixed fade exposed) | exposed with the render-gated cover |
+|---|---|---|---|
+| 300 | 79 ms | 8 | **0** |
+| 1200 | 235 ms | 41 | **0** |
+| 3000 | 577 ms | 106 | **0** |
+
+This confirms the release glitch: at 3000 strokes the old cover was gone ~0.4 s before PencilKit had
+finished drawing the page. Trade-off: the frozen (slightly soft) snapshot now stays up for the whole
+re-render, so the crisp ink arrives up to ~0.6 s after release on a 3000-stroke page — but never a
+blank or half-drawn frame. Other figures in the same run: pen lift 0 / 0.1 / 0.2 ms, erase-sweep
+hitches 0 / 0 / 0, pinch-release bake 10 / 13 / 21 ms with 0 / 0 / 2 hitches, autosave worst frame
+16.7 ms at every size.
