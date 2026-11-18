@@ -150,7 +150,7 @@ final class PenPresetsTests: XCTestCase {
 
     // No highlighter tool; the pen popover is the fountain pen only (no nib choice).
     XCTAssertFalse(app.buttons["tool-highlighter"].exists, "no highlighter (owner, 2026-11-18)")
-    app.buttons["tool-pen"].revealInToolbarAndTap(app)
+    // The pen is already in hand: one tap opens its popover.
     app.buttons["tool-pen"].revealInToolbarAndTap(app)
     XCTAssertTrue(app.staticTexts["pen-nib"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["pen-nib"].label, "fountain pen")
