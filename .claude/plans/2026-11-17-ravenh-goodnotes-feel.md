@@ -585,3 +585,60 @@ Acceptance: E8 green, with a false-positive suite of 50 recorded cursive and hat
   rule, the data format (`PKDrawing` blobs, base 1× coordinates) and sync.
 - The Capacitor app's canvas: it diverged on 2026-11-08, and nothing here is ported unless a bug
   exists there.
+
+## 7. Ink model: how ink lies on a page (owner feedback 2026-11-18)
+
+Owner: "page zoom in and out the text gliches as well, can you think more deeply on how ink lies on
+a page and how the underlying code should work."
+
+### Coordinate spaces
+| space | unit | who uses it |
+|---|---|---|
+| page (base, 1×) | page points; an A4-ish page is ~8.5 × 11 units × the page's unit width | the stored PKDrawing (`.drawing` files, sync), pen widths (§D), export/PDF |
+| layout (committed zoom) | page × `committedZoom` | the ground view's content (pages are laid out at the baked zoom) |
+| canvas (display) | page × `displayScale` − window origin | each page's viewport-sized `PKCanvasView`: its strokes are the page strokes transformed by `setViewport` (one `PKDrawing.transformed` per bake / window slide) |
+| screen | layout × live pinch `zoomScale` | only during a pinch: the scroll view scales the content view; at rest `zoomScale == 1` |
+
+So at rest canvas points == screen points (that is why the eraser width and ring are plain screen
+points), and a stroke drawn at zoom z has its points and widths in canvas = page × z; export divides z
+back out. Pen width is defined in page points (§D): the tool's width is page width × `displayScale`,
+and when PencilKit's cap (`.pen` 0.88–25.66 canvas pt) clips it, the finished stroke is resized at lift.
+
+### Where PencilKit rasterises
+- PencilKit draws committed strokes into its own tiles (Metal-backed) at the canvas's scale × the
+  screen scale, only for the canvas's bounds (viewport-sized, see PRs #108/#110).
+- During a pinch nothing is re-rasterised: the content view gets a transform, so the existing tiles are
+  scaled (blurry when zooming in, and zooming out shows the area around the viewport-sized canvas
+  where no tiles exist).
+- On release the bake (`bakeZoomIntoLayout`) resets `zoomScale` to 1, re-lays out the pages and
+  re-sets every near page's drawing at the new `displayScale`. PencilKit then re-tiles the visible
+  canvas asynchronously, over several frames on a dense page, and calls
+  `canvasViewDidFinishRendering` when done.
+
+### Why ink glitches
+1. On release (the main one): the bake lays a frozen snapshot (`zoomCoverView`) over the page, but it
+   used to fade out on a fixed timer (0.03 s delay + 0.15 s). On a dense page PencilKit's re-tile takes
+   longer, so the fade let blank / half-tiled frames show — a flash of missing ink, then a pop.
+2. During a pinch out: the canvas is only viewport-sized, so ink outside the old viewport is not drawn
+   until release (empty margins that fill in on release).
+3. During a pinch in: the scaled tiles are soft until release (the blur → crisp change is expected; it
+   must not flash).
+
+### The fix (within PencilKit)
+- Keep the existing raster scaled during the gesture (no change: no work during a pinch).
+- On release, keep the frozen cover fully opaque until every visible page reports that its rescaled
+  drawing finished rendering (`HnotePageView.isRescaleRenderPending` → `onRescaleRendered`), then
+  cross-fade (0.1 s) to the crisp render. A 1.5 s cap stops a stuck render freezing the view. No blank
+  frame can show, because the cover only goes once crisp ink is underneath.
+- Pinch-out margins (2) are not fixed here: it needs either a bigger-than-viewport canvas (more tile
+  memory and slower re-tiles on every bake) or a pre-rendered whole-page ink image kept under the
+  canvas. Both are possible with PencilKit (`PKDrawing.image(from:scale:)` off the main thread); left as
+  the next step.
+
+### Tip sensitivity and tip sharpness (item F)
+PencilKit has no pressure-curve or taper setting on `PKInkingTool`: the live stroke is rendered by
+PencilKit from its own ink model (`.pen`'s pressure and speed response is fixed). The only ways to
+change how pressure maps to width are (a) rewriting the stroke's point sizes after lift — the line
+visibly changes shape the moment the Pencil lifts (a pop), which the brief rules out — or (b) drawing
+the live and committed ink with our own renderer. (b) is the STOP rule's case, so F is not built; it
+waits for the owner's call on the hybrid renderer (open question "ravenh ink engine choice").

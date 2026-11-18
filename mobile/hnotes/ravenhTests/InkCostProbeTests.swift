@@ -239,6 +239,13 @@ final class InkCostProbeTests: XCTestCase {
 
     // Zoom: a pinch released at 1.6× and back (the bake re-sets every page's drawing).
     var bakeMs: [Double] = []
+    // Frame capture after each release: per frame, is PencilKit still
+    // re-rendering a visible page, and how opaque is the frozen cover? A frame
+    // is "exposed" when the re-render is unfinished and the cover lets it show.
+    // `oldTimerExposed` counts the frames the previous fixed fade (0.03 s delay
+    // + 0.15 s) would have exposed: still rendering after 30 ms.
+    var exposed = 0, oldTimerExposed = 0, renderFrames = 0, sampled = 0
+    var sharpenMs: [Double] = []
     let bakes = await monitored(0.5) {
       for scale in [1.6, 1 / 1.6] {
         scroll.zoomScale = scale
@@ -246,10 +253,21 @@ final class InkCostProbeTests: XCTestCase {
         ground.scrollViewDidEndZooming(scroll, with: nil, atScale: scale)
         CATransaction.flush()
         bakeMs.append(ms(CACurrentMediaTime() - t0))
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        while CACurrentMediaTime() - t0 < 1.0 {
+          try? await Task.sleep(nanoseconds: 8_000_000)
+          sampled += 1
+          let pending = ground.pagesAwaitingRescaleRender > 0
+          if pending { renderFrames += 1 }
+          if pending && ground.zoomCoverOpacity < 0.99 { exposed += 1 }
+          if pending && CACurrentMediaTime() - t0 > 0.03 { oldTimerExposed += 1 }
+        }
+        sharpenMs.append(ground.lastSharpenWaitMs)
       }
     }
     report("zoomBake", with(["bakeInMs": bakeMs.first ?? 0, "bakeOutMs": bakeMs.last ?? 0].merging(frames(bakes)) { a, _ in a }))
+    report("zoomSharpen", with(["samples": sampled, "renderPendingSamples": renderFrames, "exposedSamples": exposed,
+                                "oldTimerExposedSamples": oldTimerExposed, "sharpenWaitMs": sharpenMs.max() ?? 0,
+                                "timeouts": ground.sharpenTimeoutCount]))
 
     // Pen down / up again while zoomed (the drawing is now in scaled display
     // coordinates, so `baseFromDisplay` transforms it).

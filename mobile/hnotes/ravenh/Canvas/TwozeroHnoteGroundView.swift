@@ -2012,6 +2012,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// Bake → crisp ink revealed, last zoom (test readout, ms).
   private(set) var lastSharpenWaitMs: Double = 0
 
+  /// The zoom cover's on-screen opacity right now (0 = none; test readout).
+  var zoomCoverOpacity: Float { zoomCoverView.map { $0.layer.presentation()?.opacity ?? $0.layer.opacity } ?? 0 }
+
   /// Pages in or near the viewport still re-rendering a rescaled drawing.
   var pagesAwaitingRescaleRender: Int {
     let visible = scrollView.convert(scrollView.bounds, to: contentView)
