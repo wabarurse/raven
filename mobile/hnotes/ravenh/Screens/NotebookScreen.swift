@@ -185,11 +185,10 @@ struct NotebookScreen: View {
           ForEach(CanvasTool.allCases) { tool in
             ToolButton(pressed: model.tool == tool, label: tool.rawValue, action: {
               // Tapping the tool in hand again opens its popover: the pen's
-              // nib, the highlighter's widths, the eraser's options.
+              // settings, the eraser's options.
               guard model.tool == tool else { model.tool = tool; return }
               switch tool {
               case .pen: nibSettings = true
-              case .highlighter: widthSettings = true
               case .eraser: eraserSettings = true
               case .lasso: break
               }
@@ -343,7 +342,6 @@ extension CanvasTool {
   var lucide: String {
     switch self {
     case .pen: return "pen"
-    case .highlighter: return "highlighter"
     case .eraser: return "eraser"
     case .lasso: return "lasso"
     }

@@ -104,7 +104,7 @@ struct WidthSettingsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      PenPopoverSection(title: model.currentPen.nib == .highlighter ? "highlighter widths" : "widths")
+      PenPopoverSection(title: "widths")
       HStack(spacing: 8) {
         ForEach(model.widths.widths) { preset in
           let selected = model.widths.selectedID == preset.id
@@ -139,19 +139,15 @@ struct WidthSettingsView: View {
   }
 }
 
-/// The pen tool's own popover (tap the selected pen tool again): the nib.
-/// The highlighter is its own toolbar tool with its own colours and widths.
+/// The pen tool's own popover (tap the selected pen tool again). The pen is
+/// the fountain pen only (owner, 2026-11-18): no nib choice.
 struct PenNibSettingsView: View {
   @ObservedObject var model: NotebookModel
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      PenPopoverSection(title: "pen")
-      Picker("nib", selection: $model.nib) {
-        ForEach(PenNib.penNibs, id: \.self) { nib in Text(nib.shortLabel).tag(nib) }
-      }
-      .pickerStyle(.segmented)
-      .accessibilityIdentifier("pen-nib")
+      PenPopoverSection(title: "fountain pen")
+        .accessibilityIdentifier("pen-nib")
       StrokePreview(pen: model.currentPen).frame(height: 34)
     }
     .padding(16)
@@ -275,7 +271,7 @@ private struct StrokePreview: View {
         to: CGPoint(x: size.width - 8, y: mid),
         control1: CGPoint(x: size.width * 0.35, y: mid - 14),
         control2: CGPoint(x: size.width * 0.65, y: mid + 14))
-      let color = Color(hex: pen.colorHex).opacity(pen.nib == .highlighter ? 0.45 : 1)
+      let color = Color(hex: pen.colorHex)
       context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: pen.nib.pencilKitWidth(nominal: pen.width), lineCap: .round))
     }
     .background(RoundedRectangle(cornerRadius: Theme.radiusTool).fill(Theme.pageDark))
@@ -323,13 +319,6 @@ struct EraserSettingsView: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
           }
         }
-      }
-      PenPopoverLabelled(title: "erases") {
-        Picker("erases", selection: $prefs.eraserFilter) {
-          ForEach(EraserFilter.allCases) { filter in Text(filter == .everything ? "all" : filter == .highlighterOnly ? "highlighter" : "pen").tag(filter) }
-        }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("eraser-filter")
       }
       Button { prefs.autoReturn.toggle() } label: {
         HStack(spacing: 10) {

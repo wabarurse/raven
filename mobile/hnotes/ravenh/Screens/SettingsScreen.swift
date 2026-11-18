@@ -121,13 +121,6 @@ struct SettingsScreen: View {
               }
             }
           }
-          setting("erases", "erase only the highlighter (to clear highlights over writing) or only pen ink.") {
-            Picker("erases", selection: $prefs.eraserFilter) {
-              ForEach(EraserFilter.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented).frame(maxWidth: 420)
-            .accessibilityIdentifier("settings-eraser-filter")
-          }
           toggle("return to previous tool", "after an eraser stroke or a lasso, go back to the tool you had (goodnotes' auto-deselect).", on: $prefs.autoReturn)
             .accessibilityIdentifier("settings-auto-return")
           toggle("scribble to erase", "scribble back and forth over writing to remove it, with the pen. new — off by default.", on: $prefs.scribbleToErase)

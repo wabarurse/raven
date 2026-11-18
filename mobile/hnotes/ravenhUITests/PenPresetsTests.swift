@@ -5,7 +5,7 @@ import XCTest
 /// separate popovers: the colour popover (swatches + wheel) and the width
 /// popover (only the three widths + slider), neither scrolling. Add
 /// a colour and recolour it with the wheel, resize a width with the slider,
-/// relaunch and still have both, remove the colour; the highlighter's widths.
+/// relaunch and still have both, remove the colour; the fountain pen only.
 final class PenPresetsTests: XCTestCase {
   override func setUp() {
     super.setUp()
@@ -148,22 +148,13 @@ final class PenPresetsTests: XCTestCase {
     XCTAssertEqual(labels(app.buttons.matching(identifier: "width-preset")), ["2 pt", "5 pt", resized])
     XCTAssertEqual(selectedLabel(app, "width-preset"), resized)
 
-    // The highlighter is its own toolbar tool (D5) with its own widths AND
-    // colours; the pen's rows come back with the pen.
-    app.buttons["tool-highlighter"].revealInToolbarAndTap(app)
-    expectation(for: NSPredicate(format: "label == '3 pt'"), evaluatedWith: app.buttons.matching(identifier: "width-preset").firstMatch)
-    waitForExpectations(timeout: 3)
-    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-preset")), ["3 pt", "5 pt", "8 pt"])
-    XCTAssertFalse(labels(app.buttons.matching(identifier: "color-swatch")).contains(newColour), "the highlighter has its own colours")
-    app.buttons["width-settings"].revealInToolbarAndTap(app)
-    XCTAssertTrue(app.sliders["pen-width"].waitForExistence(timeout: 5))
-    XCTAssertEqual(labels(app.buttons.matching(identifier: "width-option")), ["3 pt", "5 pt", "8 pt"])
-    dismissPopover(app)
-    // The pen's nib popover no longer offers the marker.
+    // No highlighter tool; the pen popover is the fountain pen only (no nib choice).
+    XCTAssertFalse(app.buttons["tool-highlighter"].exists, "no highlighter (owner, 2026-11-18)")
     app.buttons["tool-pen"].revealInToolbarAndTap(app)
     app.buttons["tool-pen"].revealInToolbarAndTap(app)
-    XCTAssertTrue(app.segmentedControls["pen-nib"].buttons["fountain"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.segmentedControls["pen-nib"].buttons["marker"].exists)
+    XCTAssertTrue(app.staticTexts["pen-nib"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["pen-nib"].label, "fountain pen")
+    XCTAssertFalse(app.segmentedControls["pen-nib"].exists, "no ink type choice")
     dismissPopover(app)
     expectation(for: NSPredicate(format: "label == '2 pt'"), evaluatedWith: app.buttons.matching(identifier: "width-preset").firstMatch)
     waitForExpectations(timeout: 3)

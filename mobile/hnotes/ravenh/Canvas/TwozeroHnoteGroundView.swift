@@ -1987,20 +1987,56 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Any later offset change is tracked against this in `scrollViewDidScroll`.
     coverAnchorOffset = scrollView.contentOffset
 
-    // The cover already follows contentOffset in scrollViewDidScroll. Sharpen
-    // and recenter together, without a pause or a second spring after the fade.
-    // The fade owns only its snapshot; cancellation cannot move the document or
-    // remove a newer pinch's snapshot.
+    // The cover already follows contentOffset in scrollViewDidScroll. It stays
+    // fully opaque until PencilKit has finished rendering every visible page's
+    // rescaled drawing (`onRescaleRendered`), then cross-fades to the crisp
+    // ink: no blank or half-tiled frame can show through. A fixed fade (the old
+    // 0.03 s + 0.15 s) let a dense page's unfinished re-tile show — the
+    // "glitch on release". A cap keeps a stuck render from freezing the view.
     if let cover = zoomCoverView {
-      UIView.animate(
-        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
-        animations: { cover.alpha = 0 },
-        completion: { [weak self] _ in
-          cover.removeFromSuperview()
-          if self?.zoomCoverView === cover { self?.zoomCoverView = nil }
-        }
-      )
+      coverBakeTime = CACurrentMediaTime()
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
+        guard let self, self.zoomCoverView === cover else { return }
+        self.sharpenTimeoutCount += 1
+        self.fadeOutZoomCover(cover)
+      }
+      revealSharpenedInkIfReady()
     }
+  }
+
+  /// The longest the frozen cover may wait for PencilKit's re-render.
+  static let sharpenTimeout: TimeInterval = 1.5
+  private var coverBakeTime: CFTimeInterval = 0
+  /// Covers dropped by the timeout rather than a finished render (test readout).
+  private(set) var sharpenTimeoutCount = 0
+  /// Bake → crisp ink revealed, last zoom (test readout, ms).
+  private(set) var lastSharpenWaitMs: Double = 0
+
+  /// Pages in or near the viewport still re-rendering a rescaled drawing.
+  var pagesAwaitingRescaleRender: Int {
+    let visible = scrollView.convert(scrollView.bounds, to: contentView)
+    return pageViews.values.filter { $0.isRescaleRenderPending && $0.frame.intersects(visible) }.count
+  }
+
+  /// Drops the zoom cover once nothing visible is still re-rendering.
+  private func revealSharpenedInkIfReady() {
+    guard let cover = zoomCoverView, cover.alpha == 1, !isBakingZoom, pagesAwaitingRescaleRender == 0 else { return }
+    fadeOutZoomCover(cover)
+  }
+
+  /// The fade owns only its snapshot; cancellation cannot move the document or
+  /// remove a newer pinch's snapshot.
+  private func fadeOutZoomCover(_ cover: UIView) {
+    guard cover.alpha == 1 else { return }
+    lastSharpenWaitMs = (CACurrentMediaTime() - coverBakeTime) * 1000
+    UIView.animate(
+      withDuration: 0.1, delay: 0, options: [.curveEaseOut],
+      animations: { cover.alpha = 0 },
+      completion: { [weak self] _ in
+        cover.removeFromSuperview()
+        if self?.zoomCoverView === cover { self?.zoomCoverView = nil }
+      }
+    )
   }
 
   /// Clamps a proposed content offset to the scroll view's valid range (its
@@ -2237,6 +2273,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
         }
+        pageView.onRescaleRendered = { [weak self] in self?.revealSharpenedInkIfReady() }
         pageView.onContentExtentChanged = { [weak self] in
           self?.syncInfiniteWindow()
         }

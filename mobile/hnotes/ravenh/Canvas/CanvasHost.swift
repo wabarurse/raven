@@ -243,21 +243,19 @@ struct CanvasError: Error, LocalizedError {
 }
 
 enum CanvasTool: String, CaseIterable, Identifiable {
-  case pen, highlighter, eraser, lasso
+  case pen, eraser, lasso
   var id: String { rawValue }
   var symbol: String {
     switch self {
     case .pen: return "pencil.tip"
-    case .highlighter: return "highlighter"
     case .eraser: return "eraser"
     case .lasso: return "lasso"
     }
   }
-  /// What the canvas is told: the highlighter is PencilKit's pen tool with the
-  /// marker nib (`PenNib.highlighter`), so the page keeps one inking path.
-  var canvasName: String { self == .highlighter ? CanvasTool.pen.rawValue : rawValue }
+  /// What the canvas is told.
+  var canvasName: String { rawValue }
   /// The tools that put ink down (what "previous tool" returns to).
-  var inks: Bool { self == .pen || self == .highlighter }
+  var inks: Bool { self == .pen }
 }
 
 /// Hosts the controller's ground view in SwiftUI, behind the load gate: until

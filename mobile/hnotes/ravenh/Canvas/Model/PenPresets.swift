@@ -4,8 +4,8 @@ import UIKit
 
 // Pen presets, GoodNotes-style (canvas feedback round 3): colours and stroke
 // widths are separate, independent rows. The pen in hand is the selected
-// colour × the selected width (of the nib's width set; the highlighter has its
-// own). Each row is an observable store persisted as JSON in `UserDefaults`
+// colour × the selected width. (The highlighter's own rows were removed with
+// the tool; its saved rows are left in `UserDefaults` untouched.) Each row is an observable store persisted as JSON in `UserDefaults`
 // (this device's pens, no sync); `NotebookModel` composes them into the active
 // tool. Round 2's combined nib + colour + width presets are migrated once.
 
@@ -107,16 +107,6 @@ final class ColorPresetStore: ObservableObject {
   @Published private(set) var selectedID: UUID?
   private let persistence: PresetPersistence<ColorPreset>
 
-  /// The highlighter's own swatches (D5: the highlighter keeps its own colour memory).
-  nonisolated static let highlighterDefaultsKey = "ravenh.highlighterColorPresets.v1"
-  static func highlighterDefaultColors() -> [ColorPreset] {
-    ["#FFE45C", "#8CE99A", "#FFA8C5", "#8BD3FF"].map { ColorPreset(hex: $0) }
-  }
-  /// The highlighter's store: own key, own defaults, no legacy pen migration.
-  static func highlighter(defaults: UserDefaults = .standard) -> ColorPresetStore {
-    ColorPresetStore(defaults: defaults, key: highlighterDefaultsKey, fallback: highlighterDefaultColors(), migrateLegacy: false)
-  }
-
   init(defaults: UserDefaults = .standard, key: String = ColorPresetStore.defaultsKey,
        fallback: [ColorPreset]? = nil, migrateLegacy: Bool = true) {
     persistence = PresetPersistence(defaults: defaults, key: key)
@@ -208,24 +198,22 @@ final class ColorPresetStore: ObservableObject {
 // MARK: - Widths
 
 /// A fixed set of stroke widths (thin / medium / thick by default), each
-/// editable by slider. The pen nibs share one set; the highlighter has its own.
+/// editable by slider.
 @MainActor
 final class WidthPresetStore: ObservableObject {
   enum Kind: String, CaseIterable {
     case pen
-    case highlighter
 
-    init(nib: PenNib) { self = nib == .highlighter ? .highlighter : .pen }
+    /// Round 2 presets of the removed highlighter migrate nowhere.
+    init?(nib: PenNib) {
+      guard nib != .highlighter else { return nil }
+      self = .pen
+    }
 
     var defaultsKey: String { "ravenh.widthPresets.\(rawValue).v1" }
 
-    /// Nominal widths. The highlighter's are multiplied by its nib (×3 in PencilKit).
-    var defaultWidths: [Double] {
-      switch self {
-      case .pen: return [2, 5, 10]
-      case .highlighter: return [3, 5, 8]
-      }
-    }
+    /// Nominal widths, in page points (the same on the page at every zoom).
+    var defaultWidths: [Double] { [2, 5, 10] }
   }
 
   /// One button per width in the toolbar, like GoodNotes.

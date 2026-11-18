@@ -29,25 +29,27 @@ final class InkPreferencesTests: XCTestCase {
   func testDefaultsAreThePlanDefaults() {
     let prefs = InkPreferences(defaults: defaults)
     XCTAssertEqual(prefs.eraserMode, .stroke, "D2: the stroke eraser by default")
-    XCTAssertEqual(prefs.eraserFilter, .everything)
     XCTAssertFalse(prefs.autoReturn, "D2: auto-return off by default")
     XCTAssertFalse(prefs.scribbleToErase, "D3: scribble-to-erase off by default")
     XCTAssertTrue(prefs.pencilFollowsSystem, "D4: double-tap follows the system preference")
-    XCTAssertTrue(prefs.eraser.usesPencilKit)
-    XCTAssertEqual(prefs.eraser.pencilKitTool().eraserType, .vector)
+    XCTAssertFalse(prefs.eraser.usesPencilKit, "whole-stroke erase is ravenh's sized eraser (.vector has no size)")
   }
 
   func testChoicesPersist() {
     let prefs = InkPreferences(defaults: defaults)
-    prefs.eraserMode = .partial; prefs.eraserSize = .large; prefs.eraserFilter = .highlighterOnly
+    prefs.eraserMode = .partial; prefs.eraserSize = .large
     prefs.autoReturn = true; prefs.scribbleToErase = true; prefs.pencilFollowsSystem = false
     let again = InkPreferences(defaults: defaults)
-    XCTAssertEqual(again.eraser, EraserConfig(mode: .partial, size: .large, filter: .highlighterOnly))
+    XCTAssertEqual(again.eraser, EraserConfig(mode: .partial, size: .large))
     XCTAssertTrue(again.autoReturn && again.scribbleToErase && !again.pencilFollowsSystem)
-    XCTAssertFalse(again.eraser.usesPencilKit, "a filter needs ravenh's eraser")
+    XCTAssertTrue(again.eraser.usesPencilKit, "partial erase is PencilKit's bitmap eraser")
     XCTAssertEqual(EraserConfig(mode: .partial).pencilKitTool().eraserType, .fixedWidthBitmap)
+    // Every size is inside PencilKit's range: the ring shown is the true erased width.
     let range = PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
-    XCTAssertEqual(EraserConfig(mode: .partial, size: .large).pencilKitTool().width, min(max(36, range.lowerBound), range.upperBound), accuracy: 0.01)
+    for size in EraserSize.allCases {
+      XCTAssertTrue(range.contains(size.width), "\(size) fits PencilKit's bitmap eraser")
+      XCTAssertEqual(EraserConfig(mode: .partial, size: size).pencilKitTool().width, size.width, accuracy: 0.01)
+    }
     XCTAssertLessThan(EraserConfig(mode: .partial, size: .small).pencilKitTool().width, EraserConfig(mode: .partial, size: .large).pencilKitTool().width)
   }
 
@@ -62,12 +64,6 @@ final class InkPreferencesTests: XCTestCase {
     XCTAssertEqual(prefs.shortcut(for: .ignore), .toggleEraser, "off: double-tap always toggles the eraser")
   }
 
-  func testFilters() {
-    XCTAssertTrue(EraserFilter.highlighterOnly.erases(.marker))
-    XCTAssertFalse(EraserFilter.highlighterOnly.erases(.pen))
-    XCTAssertTrue(EraserFilter.penOnly.erases(.fountainPen))
-    XCTAssertFalse(EraserFilter.penOnly.erases(.marker))
-  }
 }
 
 final class NetworkGuardTests: XCTestCase {
@@ -159,30 +155,27 @@ final class ScribbleDetectorTests: XCTestCase {
 final class StrokeEraserTests: XCTestCase {
   func testWholeStrokeModeRemovesWhatTheTipCrosses() {
     let strokes = [makeStroke(hline(y: 50)), makeStroke(hline(y: 100)), makeStroke(hline(y: 300))]
-    let eraser = StrokeEraser(strokes: strokes, mode: .stroke, filter: .everything, radius: 4)
+    let eraser = StrokeEraser(strokes: strokes, mode: .stroke, radius: 4)
     XCTAssertTrue(eraser.erase(from: CGPoint(x: 120, y: 20), to: CGPoint(x: 120, y: 130)))
     XCTAssertEqual(eraser.strokes.count, 1, "both lines between the two samples are erased (segment, not point, hit-test)")
   }
 
   func testAFastSweepCannotJumpOverAThinStroke() {
     // Two samples 300pt apart, a hairline between them.
-    let eraser = StrokeEraser(strokes: [makeStroke(hline(y: 150), width: 0.5)], mode: .stroke, filter: .everything, radius: 2)
+    let eraser = StrokeEraser(strokes: [makeStroke(hline(y: 150), width: 0.5)], mode: .stroke, radius: 2)
     eraser.erase(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 101, y: 300))
     XCTAssertTrue(eraser.strokes.isEmpty)
   }
 
-  func testHighlighterOnlyLeavesPenInk() {
+  func testWholeStrokeEraseTakesOldHighlighterInkToo() {
     let pen = makeStroke(hline(y: 100)), marker = makeStroke(hline(y: 104), ink: .marker, width: 14)
-    let eraser = StrokeEraser(strokes: [pen, marker], mode: .stroke, filter: .highlighterOnly, radius: 6)
+    let eraser = StrokeEraser(strokes: [pen, marker], mode: .stroke, radius: 6)
     eraser.erase(from: CGPoint(x: 120, y: 60), to: CGPoint(x: 120, y: 140))
-    XCTAssertEqual(eraser.strokes.map(\.ink.inkType), [.pen])
-    let penOnly = StrokeEraser(strokes: [pen, marker], mode: .stroke, filter: .penOnly, radius: 6)
-    penOnly.erase(from: CGPoint(x: 120, y: 60), to: CGPoint(x: 120, y: 140))
-    XCTAssertEqual(penOnly.strokes.map(\.ink.inkType), [.marker])
+    XCTAssertTrue(eraser.strokes.isEmpty, "no filter: every ink under the tip goes")
   }
 
   func testPartialModeCutsAStrokeInTwo() {
-    let eraser = StrokeEraser(strokes: [makeStroke(hline(y: 100))], mode: .partial, filter: .penOnly, radius: 6)
+    let eraser = StrokeEraser(strokes: [makeStroke(hline(y: 100))], mode: .partial, radius: 6)
     eraser.erase(from: CGPoint(x: 120, y: 60), to: CGPoint(x: 120, y: 140))
     let pieces = eraser.strokes
     XCTAssertEqual(pieces.count, 2)
@@ -193,7 +186,7 @@ final class StrokeEraserTests: XCTestCase {
   func testTransformedStrokesHitTestWhereTheyAreDrawn() {
     // A zoom bake stores the scale in the stroke's transform.
     let stroke = makeStroke(hline(y: 50, from: 10, to: 110), transform: CGAffineTransform(scaleX: 2, y: 2))
-    let eraser = StrokeEraser(strokes: [stroke], mode: .stroke, filter: .everything, radius: 4)
+    let eraser = StrokeEraser(strokes: [stroke], mode: .stroke, radius: 4)
     XCTAssertFalse(eraser.erase(from: CGPoint(x: 120, y: 30), to: CGPoint(x: 120, y: 70)), "not at the untransformed y")
     XCTAssertTrue(eraser.erase(from: CGPoint(x: 120, y: 80), to: CGPoint(x: 120, y: 120)), "at the drawn (×2) y")
   }
@@ -203,7 +196,7 @@ final class StrokeEraserTests: XCTestCase {
   func testSweepCostDoesNotScaleWithThePage() {
     var strokes: [PKStroke] = []
     for i in 0..<3000 { strokes.append(makeStroke(hline(y: CGFloat(20 + (i / 6) * 12), from: CGFloat(i % 6) * 60, to: CGFloat(i % 6) * 60 + 48, step: 1.2))) }
-    let eraser = StrokeEraser(strokes: strokes, mode: .stroke, filter: .penOnly, radius: 6)
+    let eraser = StrokeEraser(strokes: strokes, mode: .stroke, radius: 6)
     let t0 = CACurrentMediaTime()
     for i in 0..<30 { eraser.erase(from: CGPoint(x: 10 + CGFloat(i) * 10, y: 100), to: CGPoint(x: 20 + CGFloat(i) * 10, y: 140)) }
     let perSegment = (CACurrentMediaTime() - t0) / 30 * 1000
@@ -227,8 +220,8 @@ final class QuickToolsTests: XCTestCase {
     app = try AppModel(root: root, session: MockServer.session)
     let hnote = try app.repo.createHnote(layout: .pages)
     model = NotebookModel(hnoteId: hnote.id, app: app, colors: ColorPresetStore(defaults: defaults),
-                          penWidths: WidthPresetStore(kind: .pen, defaults: defaults), highlighterWidths: WidthPresetStore(kind: .highlighter, defaults: defaults),
-                          highlighterColors: ColorPresetStore.highlighter(defaults: defaults), prefs: InkPreferences(defaults: defaults))
+                          penWidths: WidthPresetStore(kind: .pen, defaults: defaults),
+                          prefs: InkPreferences(defaults: defaults))
   }
 
   override func tearDown() async throws {
@@ -239,18 +232,18 @@ final class QuickToolsTests: XCTestCase {
   private var page: HnotePageView? { model.pages.first.flatMap { model.canvas.ground.pageViews[$0.id] } }
 
   func testAutoReturnIsOffByDefaultAndReturnsToThePreviousToolWhenOn() {
-    model.tool = .highlighter
+    model.tool = .pen
     model.tool = .eraser
     model.toolUseFinished()
     XCTAssertEqual(model.tool, .eraser, "E5: off by default — the eraser stays in hand")
     model.prefs.autoReturn = true
     model.toolUseFinished()
-    XCTAssertEqual(model.tool, .highlighter, "E5: on — back to the previous tool")
+    XCTAssertEqual(model.tool, .pen, "E5: on — back to the previous tool")
     model.tool = .lasso
     model.toolUseFinished()
-    XCTAssertEqual(model.tool, .highlighter, "the lasso returns too")
+    XCTAssertEqual(model.tool, .pen, "the lasso returns too")
     model.toolUseFinished()
-    XCTAssertEqual(model.tool, .highlighter, "an ink tool is never auto-returned")
+    XCTAssertEqual(model.tool, .pen, "an ink tool is never auto-returned")
   }
 
   func testPencilDoubleTapFollowsTheSystemPreference() {
@@ -259,15 +252,11 @@ final class QuickToolsTests: XCTestCase {
     XCTAssertEqual(model.tool, .eraser, "E6: switch eraser")
     model.pencilShortcut(.switchEraser)
     XCTAssertEqual(model.tool, .pen, "E6: and back")
-    model.tool = .highlighter
-    model.pencilShortcut(.switchEraser)
-    model.pencilShortcut(.switchEraser)
-    XCTAssertEqual(model.tool, .highlighter, "toggles back to the highlighter it came from")
     model.tool = .lasso
     model.pencilShortcut(.switchPrevious)
-    XCTAssertEqual(model.tool, .highlighter, "switch previous")
+    XCTAssertEqual(model.tool, .pen, "switch previous")
     model.pencilShortcut(.ignore)
-    XCTAssertEqual(model.tool, .highlighter, "ignore does nothing")
+    XCTAssertEqual(model.tool, .pen, "ignore does nothing")
     model.pencilShortcut(.showColorPalette)
     XCTAssertEqual(model.requestedPopover, .colors)
     model.prefs.pencilFollowsSystem = false
@@ -278,19 +267,17 @@ final class QuickToolsTests: XCTestCase {
   func testPreferencesReachTheCanvas() async throws {
     let page = try XCTUnwrap(page)
     model.tool = .eraser
-    XCTAssertEqual(page.toolReadout, "vector")
+    XCTAssertEqual(page.toolReadout, "stroke")
     model.prefs.eraserMode = .partial
     try await Task.sleep(nanoseconds: 50_000_000)
     XCTAssertEqual(page.toolReadout, "bitmap")
-    model.prefs.eraserFilter = .highlighterOnly
-    try await Task.sleep(nanoseconds: 50_000_000)
-    XCTAssertEqual(page.toolReadout, "filtered-highlighterOnly")
     XCTAssertEqual(page.eraserConfig.mode, .partial)
+    model.prefs.eraserSize = .large
+    try await Task.sleep(nanoseconds: 50_000_000)
+    XCTAssertEqual(page.eraserConfig.width, EraserSize.large.width)
     model.prefs.scribbleToErase = true
     try await Task.sleep(nanoseconds: 50_000_000)
     XCTAssertTrue(page.scribbleToErase)
-    model.tool = .highlighter
-    XCTAssertEqual(page.toolReadout, "marker", "the highlighter is PencilKit's marker on the pen tool")
     model.tool = .pen
     XCTAssertEqual(page.toolReadout, "pen")
   }

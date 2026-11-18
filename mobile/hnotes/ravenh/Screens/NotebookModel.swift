@@ -30,9 +30,8 @@ final class NotebookModel: ObservableObject {
   private var subscriptions: Set<AnyCancellable> = []
   @Published var saveError: String?
   @Published var toast: String?
-  /// The tool in hand. Pen and highlighter are two toolbar tools (D5), each
-  /// with its own colour and width memory; the canvas sees the highlighter as
-  /// PencilKit's pen tool with the marker nib.
+  /// The tool in hand: pen, eraser or lasso (the owner removed the highlighter;
+  /// old highlighter strokes still render as they are).
   @Published var tool: CanvasTool = .pen {
     didSet {
       guard tool != oldValue else { return }
@@ -44,41 +43,27 @@ final class NotebookModel: ObservableObject {
   }
   /// The tool before the current one ("switch to previous", auto-return).
   private(set) var previousTool: CanvasTool = .pen
-  /// The last inking tool (pen or highlighter) — what the eraser toggles back to.
+  /// The last inking tool — what the eraser toggles back to.
   private(set) var lastInkTool: CanvasTool = .pen
-  /// The pen's nib (fountain / chisel / ball). An old `ravenh.nib` of
-  /// "highlighter" (before the highlighter got its own tool) reads as the fountain pen.
-  @Published var nib: PenNib = {
-    let stored = UserDefaults.standard.string(forKey: "ravenh.nib").flatMap(PenNib.init(rawValue:)) ?? .fountain
-    return stored == .highlighter ? .fountain : stored
-  }() {
-    didSet {
-      // Compatibility: picking the marker "nib" means the highlighter tool.
-      if nib == .highlighter { nib = oldValue == .highlighter ? .fountain : oldValue; tool = .highlighter; return }
-      UserDefaults.standard.set(nib.rawValue, forKey: "ravenh.nib")
-      if tool == .pen { canvas.setNib(nib) }
-    }
-  }
+  /// The pen's nib: the fountain pen only (owner, 2026-11-18). An old
+  /// `ravenh.nib` choice is ignored; strokes drawn with other inks keep them.
+  let nib: PenNib = .fountain
 
   /// The writing-feel preferences (eraser, auto-return, scribble, Pencil).
   let prefs: InkPreferences
 
   // The active tool, composed GoodNotes-style from two independent rows: the
-  // selected colour × the selected width (of the tool's own sets). This device only.
+  // selected colour × the selected width. This device only.
   let colors: ColorPresetStore
-  let highlighterColors: ColorPresetStore
   let penWidths: WidthPresetStore
-  let highlighterWidths: WidthPresetStore
 
-  /// The colour / width rows the toolbar shows: the highlighter's while it is
-  /// in hand, else the pen's.
-  var colorStore: ColorPresetStore { showsHighlighterRows ? highlighterColors : colors }
-  var widths: WidthPresetStore { showsHighlighterRows ? highlighterWidths : penWidths }
-  private var showsHighlighterRows: Bool { tool == .highlighter || (!tool.inks && lastInkTool == .highlighter) }
+  /// The colour / width rows the toolbar shows.
+  var colorStore: ColorPresetStore { colors }
+  var widths: WidthPresetStore { penWidths }
   var color: String { colorStore.selectedHex }
   var strokeWidth: Double { widths.selectedWidth }
   /// The ink in hand (nib + colour + width).
-  var currentPen: Pen { Pen(nib: showsHighlighterRows ? .highlighter : nib, colorHex: color, width: CGFloat(strokeWidth)) }
+  var currentPen: Pen { Pen(nib: nib, colorHex: color, width: CGFloat(strokeWidth)) }
 
   /// Pushes the tool and the ink that goes with it to the canvas.
   private func applyToolToCanvas() {
@@ -177,14 +162,11 @@ final class NotebookModel: ObservableObject {
 
   init(
     hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore(),
-    colors: ColorPresetStore? = nil, penWidths: WidthPresetStore? = nil, highlighterWidths: WidthPresetStore? = nil,
-    highlighterColors: ColorPresetStore? = nil, prefs: InkPreferences? = nil
+    colors: ColorPresetStore? = nil, penWidths: WidthPresetStore? = nil, prefs: InkPreferences? = nil
   ) {
     self.colors = colors ?? ColorPresetStore()
-    self.highlighterColors = highlighterColors ?? ColorPresetStore.highlighter()
     self.prefs = prefs ?? InkPreferences.shared
     self.penWidths = penWidths ?? WidthPresetStore(kind: .pen)
-    self.highlighterWidths = highlighterWidths ?? WidthPresetStore(kind: .highlighter)
     self.hnoteId = hnoteId
     self.app = app
     self.viewports = viewports
@@ -200,7 +182,7 @@ final class NotebookModel: ObservableObject {
     applyPrefs()
     wireCanvas()
     // The toolbar and popover observe this model; the rows change underneath it.
-    for store in [self.colors.objectWillChange, self.highlighterColors.objectWillChange, self.penWidths.objectWillChange, self.highlighterWidths.objectWillChange] {
+    for store in [self.colors.objectWillChange, self.penWidths.objectWillChange] {
       store.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
     }
     // Settings / the eraser popover change the preferences; the canvas follows

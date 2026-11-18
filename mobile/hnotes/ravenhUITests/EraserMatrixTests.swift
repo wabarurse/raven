@@ -4,7 +4,7 @@ import XCTest
 /// §5, E1–E8), on the real app with real touches. The simulator has no Apple
 /// Pencil, so these run under `.anyInput` (`-hnote.pencilSeen 0`: a finger
 /// inks, exactly as on an iPhone or a Pencil-less iPad) — the finger then
-/// drives PencilKit's own `PKEraserTool` and ravenh's filtered eraser through
+/// drives PencilKit's own `PKEraserTool` and ravenh's sized stroke eraser through
 /// the same recognizers a Pencil does. Preferences are set with launch
 /// arguments (the UserDefaults argument domain), as a user would in Settings.
 /// Everything is read back through `gesture-readout`
@@ -141,8 +141,8 @@ final class EraserMatrixTests: XCTestCase {
 
   // MARK: Cases
 
-  /// E1 + E5 (off) + E7 + E8 (off): the default stroke eraser is PencilKit's
-  /// vector eraser; one sweep across three strokes removes all three as ONE
+  /// E1 + E5 (off) + E7 + E8 (off): the default stroke eraser is ravenh's
+  /// sized whole-stroke eraser; one sweep across three strokes removes all three as ONE
   /// undo step; the eraser stays in hand (auto-return off by default);
   /// erasing never moves the document; scribbling with the setting off is ink.
   func testStrokeEraserSweepUndoAndDefaults() throws {
@@ -157,14 +157,14 @@ final class EraserMatrixTests: XCTestCase {
     for dy in [-40.0, 0.0, 40.0] { line(dy: dy) }
     r = try readout(where: { $0.strokes == 5 }, "three lines drawn")
     tapTool("eraser")
-    r = try readout(where: { $0.tool == "vector" }, "the default eraser is PencilKit's vector (whole-stroke) eraser")
+    r = try readout(where: { $0.tool == "stroke" }, "the default eraser is the sized whole-stroke eraser")
     let before = r
     sweep(from: -80, to: 80)
     r = try readout(where: { $0.strokes == 2 && !$0.strokeActive }, "one sweep removes the three lines it crosses (whole strokes)")
     log("stroke eraser sweep", r)
     XCTAssertEqual(r.offset, before.offset, "erasing did not move the document")
     XCTAssertEqual(r.zoom, before.zoom, "erasing did not zoom")
-    XCTAssertEqual(r.tool, "vector", "auto-return is off by default: the eraser stays in hand")
+    XCTAssertEqual(r.tool, "stroke", "auto-return is off by default: the eraser stays in hand")
     tapToolbar("undo")
     r = try readout(where: { $0.strokes == 5 }, "one undo restores the whole sweep")
     tapToolbar("redo")
@@ -186,38 +186,40 @@ final class EraserMatrixTests: XCTestCase {
     log("partial eraser", r)
   }
 
-  /// D5 + E4: the highlighter is its own tool; the highlighter-only eraser
-  /// (ravenh's filtered eraser) removes the highlight and leaves the pen ink.
-  func testHighlighterToolAndHighlighterOnlyEraser() throws {
-    try launch(["-ravenh.eraser.filter", "highlighterOnly"])
-    line(dy: 0)
-    var r = try readout(where: { $0.strokes == 1 && $0.markers == 0 && $0.tool == "pen" }, "a pen line")
-    tapTool("highlighter")
-    r = try readout(where: { $0.tool == "marker" }, "the highlighter tool inks with the marker")
-    line(dy: 8)
-    r = try readout(where: { $0.strokes == 2 && $0.markers == 1 }, "a highlighter stroke over the pen line")
-    tapTool("eraser")
-    r = try readout(where: { $0.tool == "filtered-highlighterOnly" }, "a filtered eraser is ravenh's own")
-    sweep(from: -60, to: 60)
-    r = try readout(where: { $0.markers == 0 && !$0.strokeActive }, "the highlighter-only eraser removes the highlight")
-    XCTAssertEqual(r.strokes, 1, "the pen line under it survives: \(r.raw)")
-    log("highlighter-only eraser", r)
-    tapToolbar("undo")
-    r = try readout(where: { $0.markers == 1 && $0.strokes == 2 }, "undo brings the highlight back")
+  /// The eraser has a size (owner, 2026-11-18): a sweep 16 screen points past
+  /// the end of a line misses it with the small tip (radius 8.5) and takes it
+  /// with the large one (radius 24). Both modes.
+  func testEraserSizeDecidesWhatTheTipReaches() throws {
+    for mode in ["stroke", "partial"] {
+      try launch(["-ravenh.eraser.mode", mode, "-ravenh.eraser.size", "small"])
+      line(dy: 0)
+      var r = try readout(where: { $0.strokes == 1 }, "\(mode): a line")
+      tapTool("eraser")
+      let past = 80 + 16 / k
+      sweep(from: -50, to: 50, dx: past)
+      r = try readout(where: { $0.strokes == 1 && $0.masked == 0 && !$0.strokeActive }, "\(mode): the small tip misses the line's end")
+      app.terminate()
+      try launch(["-ravenh.eraser.mode", mode, "-ravenh.eraser.size", "large"])
+      line(dy: 0)
+      r = try readout(where: { $0.strokes == 1 }, "\(mode): a line")
+      tapTool("eraser")
+      sweep(from: -50, to: 50, dx: past)
+      r = try readout(where: { ($0.strokes == 0 || $0.masked >= 1) && !$0.strokeActive }, "\(mode): the large tip reaches the line's end")
+      log("eraser size \(mode)", r)
+      app.terminate()
+    }
   }
 
   /// E5 (on): with auto-return on, lifting the eraser goes back to the
-  /// previous tool (here the highlighter).
+  /// previous tool (the pen).
   func testAutoReturnGoesBackToThePreviousTool() throws {
     try launch(["-ravenh.autoReturn", "1"])
     line(dy: 0)
     _ = try readout(where: { $0.strokes == 1 }, "a line")
-    tapTool("highlighter")
-    _ = try readout(where: { $0.tool == "marker" }, "highlighter in hand")
     tapTool("eraser")
-    _ = try readout(where: { $0.tool == "vector" }, "eraser in hand")
+    _ = try readout(where: { $0.tool == "stroke" }, "eraser in hand")
     sweep(from: -60, to: 60)
-    let r = try readout(where: { $0.strokes == 0 && $0.tool == "marker" }, "after the erase the highlighter is back in hand")
+    let r = try readout(where: { $0.strokes == 0 && $0.tool == "pen" }, "after the erase the pen is back in hand")
     log("auto-return", r)
   }
 

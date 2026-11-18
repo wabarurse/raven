@@ -201,10 +201,10 @@ final class InkCostProbeTests: XCTestCase {
 
     // Eraser. The default eraser is PencilKit's own PKEraserTool (no main-thread
     // work of ours per touch; it cannot be driven without a Pencil here). The
-    // filtered eraser (highlighter / pen only) is ravenh's: 30 short vertical
+    // whole-stroke eraser (sized) is ravenh's: 30 short vertical
     // strokes stand in a row at y 30…60; a sweep along y = 45 crosses one per
     // frame, as when scrubbing out a line of writing.
-    model.prefs.eraserFilter = .penOnly
+    model.prefs.eraserMode = .stroke
     try await Task.sleep(nanoseconds: 30_000_000)
     model.tool = .eraser
     let row = (0..<30).map { CGFloat(30 + $0 * 10) }
@@ -235,7 +235,6 @@ final class InkCostProbeTests: XCTestCase {
     moveMs.sort()
     report("eraser", with(["erased": strokesBefore - page.strokeCount, "sweepBeginMs": beginMs,
                            "hitFrameMs": moveMs[moveMs.count / 2], "hitFrameMaxMs": moveMs.last ?? 0].merging(frames(sweep)) { a, _ in a }))
-    model.prefs.eraserFilter = .everything
     model.tool = .pen
 
     // Zoom: a pinch released at 1.6× and back (the bake re-sets every page's drawing).

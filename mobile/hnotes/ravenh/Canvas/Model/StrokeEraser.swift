@@ -1,8 +1,8 @@
 import CoreGraphics
 import PencilKit
 
-/// ravenh's own eraser, used only when the eraser has a filter (highlighter
-/// only / pen only — PencilKit's `PKEraserTool` cannot filter). Incremental,
+/// ravenh's own eraser, used for whole-stroke erase (PencilKit's `.vector`
+/// eraser has no size; this one erases within the tip's radius). Incremental,
 /// so a sweep costs per stroke touched, never per stroke on the page:
 ///  - the page's strokes are read ONCE when the sweep begins (`init`) and
 ///    bucketed by their render bounds into a coarse grid;
@@ -17,7 +17,6 @@ import PencilKit
 /// coordinates (`PKStroke.transform` applied).
 final class StrokeEraser {
   let mode: EraserMode
-  let filter: EraserFilter
   /// Tip radius in display points.
   let radius: CGFloat
   /// The live stroke list; nil = erased.
@@ -30,9 +29,8 @@ final class StrokeEraser {
 
   private struct Cell: Hashable { let x: Int; let y: Int }
 
-  init(strokes: [PKStroke], mode: EraserMode, filter: EraserFilter, radius: CGFloat) {
+  init(strokes: [PKStroke], mode: EraserMode, radius: CGFloat) {
     self.mode = mode
-    self.filter = filter
     self.radius = radius
     slots = strokes
     bounds = []
@@ -40,8 +38,7 @@ final class StrokeEraser {
     for (index, stroke) in strokes.enumerated() {
       let box = stroke.renderBounds
       bounds.append(box)
-      // Strokes the filter protects are never candidates: not even indexed.
-      if filter.erases(stroke.ink.inkType) { insert(index, box) }
+      insert(index, box)
     }
   }
 
