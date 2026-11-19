@@ -344,8 +344,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 ## Terminal app (Bun + TypeScript + OpenTUI, `tui/`)
 
 - **Rebuilt in Bun + TypeScript on OpenTUI core** (owner 2026-11-19; plan
-  `.claude/plans/2026-11-19-raven-tui-bun-opentui.md`; the Rust app was removed after its flow, pty
-  and screen suites were ported and passed — it is in git history before the removal commit).
+  `.claude/plans/2026-11-19-raven-tui-bun-opentui.md`; the Rust app is archived in
+  `archive/raven-tui-rust/` (owner 2026-11-19: "archive the rust app, dont need to remove it") — not
+  built, tested or referenced by any default path; `cargo build` inside it by hand, see its README).
   **The desktop app is the behaviour reference** (owner 2026-11-19): where the terminal app differs
   from desktop it is either a v2 terminal choice (vim keys, one page at a time, settings.toml,
   OpenAI refine, no connections, view-only graph) or a bug; plan §5.1 lists every area.

@@ -263,4 +263,6 @@ of text in both).
   removed.
 - 8 perf: §5.2. Over budget: launch, binary size, memory, graph, index, search.
 - 9 `make install-tui`: compiled binary; the whole pty suite passes against it.
-- 10 the Rust app removed (8b49377); `npm run check:tui` green.
+- 10 the Rust app removed from `tui/` (8b49377); owner 2026-11-19 23:47 then asked to archive it
+  instead: it is in `archive/raven-tui-rust/`, out of every default build and check (README there);
+  `npm run check:tui` green.
