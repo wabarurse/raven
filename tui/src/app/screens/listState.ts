@@ -1,4 +1,5 @@
-import { groupByDate } from "../../../../shared/notesEngine/src/dateGroups";
+import { groupByDate } from "../../core/dateGroups";
+import type { Zone } from "../../core/time";
 
 export type ListMode = "notes" | "hnotes" | "trash";
 
@@ -101,10 +102,11 @@ export function groupLines(
   order: readonly number[],
   timeOf: (at: number) => string,
   nowMs: number,
+  zone: Zone,
   folded: ReadonlySet<string> | null,
 ): [ListLine[], number[], number[]] {
   const timed = order.map((at): [number, string] => [at, timeOf(at)]);
-  const groups = groupByDate(timed, (item) => item[1], new Date(nowMs));
+  const groups = groupByDate(timed, (item) => item[1], nowMs, zone);
   const lines: ListLine[] = [];
   const lineOf: number[] = [];
   const rows: number[] = [];
