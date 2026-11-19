@@ -35,7 +35,7 @@ function chunk(kind: string, body: Uint8Array): Uint8Array {
   return out;
 }
 
-export function encodePng(image: Raster): Uint8Array {
+export function encodePng(image: Raster, level = 6): Uint8Array {
   const header = new Uint8Array(13);
   const hv = new DataView(header.buffer);
   hv.setUint32(0, image.width);
@@ -47,7 +47,7 @@ export function encodePng(image: Raster): Uint8Array {
     raw[y * (row + 1)] = 0;
     raw.set(image.data.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
   }
-  const parts = [SIGNATURE, chunk("IHDR", header), chunk("IDAT", new Uint8Array(deflateSync(raw))), chunk("IEND", new Uint8Array(0))];
+  const parts = [SIGNATURE, chunk("IHDR", header), chunk("IDAT", new Uint8Array(deflateSync(raw, { level }))), chunk("IEND", new Uint8Array(0))];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

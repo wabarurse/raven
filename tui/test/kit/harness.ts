@@ -13,7 +13,9 @@ import type { FilesRequest } from "../../src/app/attach/files";
 import { FilesService } from "../../src/runtime/files/service";
 import type { ClipboardPictures } from "../../src/runtime/files/clipboardImage";
 import type { Raster } from "../../src/core/image/raster";
-import type { Printer } from "../../src/runtime/printer";
+import { defaultDir, type Printer } from "../../src/runtime/printer";
+import { start as startAttach } from "../../src/app/attach/flow";
+import { AUTO, MODE_KEY, modeNamed } from "../../src/app/attach/probe";
 import { State, STATE_KEYS } from "../../src/store/state";
 import { handle as storeHandle } from "../../src/runtime/storeWorker";
 import { Frame } from "../../src/view/frame";
@@ -96,6 +98,9 @@ export class Harness {
       this.app.modes = modesFromSetting(saved.data.get(STATE_KEYS.NOTES_MODES));
     }
     this.app.shell.clock.wallBase = WALL_BASE;
+    const savedMode = saved.ok ? saved.data.get(MODE_KEY) : null;
+    const mode = typeof savedMode === "string" ? (modeNamed(savedMode) ?? AUTO) : AUTO;
+    startAttach(this.app, { mode, probe: null, terminal: "test", cache: null, saveDir: defaultDir(this.printer), textSizing: null });
     startRefine(this.app, { config: defaultConfig(), fromEnv: false });
     this.carryOut(this.app.init());
   }

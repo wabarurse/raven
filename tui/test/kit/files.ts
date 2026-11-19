@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { label, mode } from "../../src/app/vim/session";
+import { rgb } from "../../src/view/buffer";
 import { flat, key, screen, vim } from "./drive";
 import { answerFiles, type Harness } from "./harness";
 
@@ -45,4 +46,25 @@ export function append(h: Harness): void {
     key(h, "esc");
   }
   vim(h, "GA");
+}
+
+export async function coloured(h: Harness, c: [number, number, number]): Promise<[number, number, number][]> {
+  await answerFiles(h);
+  const buffer = h.frame.buffer;
+  const colour = rgb(c[0], c[1], c[2]);
+  const out: [number, number, number][] = [];
+  for (let y = buffer.area.y; y < buffer.area.y + buffer.area.height; y++) {
+    const cells: number[] = [];
+    for (let x = buffer.area.x; x < buffer.area.x + buffer.area.width; x++) {
+      const cell = buffer.cell(x, y);
+      if (cell !== null && (cell.bg === colour || (cell.fg === colour && cell.symbol.trim() !== ""))) {
+        cells.push(x);
+      }
+    }
+    const first = cells[0];
+    if (first !== undefined) {
+      out.push([y, first, cells.length]);
+    }
+  }
+  return out;
 }
