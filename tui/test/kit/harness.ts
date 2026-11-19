@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../../src/app/app";
-import type { Command, StoreRequest } from "../../src/app/event";
+import type { Command, StoreRequest, SyncRequest } from "../../src/app/event";
 import { IndexWorker, type IndexRequest } from "../../src/app/indexWorker";
 import { start as startRefine } from "../../src/app/refine/flow";
 import { defaultConfig } from "../../src/app/refine/state";
@@ -54,6 +54,7 @@ export class Harness {
   files: FilesService;
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
+  syncSent: SyncRequest[] = [];
 
   static withNotes(width: number, height: number, notes: [string, string][] = []): Harness {
     const dir = mkdtempSync(join(tmpdir(), "raven-tui-"));
@@ -176,6 +177,10 @@ export class Harness {
         }
         return out;
       }
+      case "sync":
+        this.syncSent.push(command.request);
+        this.other.push(command);
+        return [];
       case "quit":
         this.quit = true;
         return [];
