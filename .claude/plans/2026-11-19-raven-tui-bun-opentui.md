@@ -190,10 +190,10 @@ settings screen, refine on OpenAI, no Google, view-only graph) and everything el
 | # | area | desktop | TS terminal app | mark |
 |---|---|---|---|---|
 | 1 | list order | bookmarked first, then the sort (`NotesList.svelte:63-71`) | bookmarked first, then updated (`screens/list.ts` `rebuild`) | same |
-| 2 | sort | menu: updated / created / title, kept as `twozero.notes.sort` (`NotesList.svelte:53,158`, `LibraryHeader.svelte`) | updated only; the key is dropped on the v1 move (`store/migrate.ts:423`) | differs: fix to match desktop |
-| 3 | bookmarks | row menu toggles `is_bookmarked`; a bookmarks section (`NotesList.svelte:65,128`, `LibraryHeader.svelte:27-32`) | bookmarked notes lead the list, but nothing toggles a bookmark and there is no bookmarks list | differs: fix to match desktop |
+| 2 | sort | menu: updated / created / title, kept as `twozero.notes.sort` (`NotesList.svelte:53,158`, `LibraryHeader.svelte`) | updated only; the key is dropped on the v1 move (`store/migrate.ts:423`) | fixed — fixed 3/7 (3e1d6fd): `:sort updated|created|title` |
+| 3 | bookmarks | row menu toggles `is_bookmarked`; a bookmarks section (`NotesList.svelte:65,128`, `LibraryHeader.svelte:27-32`) | bookmarked notes lead the list, but nothing toggles a bookmark and there is no bookmarks list | fixed — fixed 4/7 (4c0d5fa): `b`, `:bookmarks`, bookmark mark |
 | 4 | trash | trash section: restore, delete forever (`LibraryHeader.svelte:28-37`) | `:trash` list, enter restores, `dd` deletes forever | same |
-| 5 | list search | `searchNotes` from `shared/notesEngine/src/knowledge.ts`, ranked by score, flat (no date groups) while searching (`NotesList.svelte:64,67,91`) | same hits (shared search), but kept in date order and grouped by date | differs: fix to match desktop |
+| 5 | list search | `searchNotes` from `shared/notesEngine/src/knowledge.ts`, ranked by score, flat (no date groups) while searching (`NotesList.svelte:64,67,91`) | same hits (shared search), but kept in date order and grouped by date | fixed — fixed 1/7 (6d6e533): ranked by score, flat |
 | 6 | date groups | `groupByDate` (`shared/notesEngine/src/dateGroups.ts`), only when sorted by a time (`NotesList.svelte:91-92`) | same labels and counts (golden `dateGroups.json`); always on, since updated is the only sort | same (row 2 makes it conditional) |
 | 7 | group folds | collapsed set in memory (`NotesList.svelte:55`) | kept in `state.json` (`twozero.tui.listFolds`, owner feedback #143) | differs: v2 terminal choice |
 | 8 | editing keys | modeless CodeMirror key map (`shared/notesEngine/src/editorExtensions.ts`, `shared/ui/src/lib/editor/surface.ts`) | vim | differs: v2 terminal choice |
@@ -204,10 +204,10 @@ settings screen, refine on OpenAI, no Google, view-only graph) and everything el
 | 13 | tags | `#tag`, `tag:` search (`knowledge.ts`) | same (shared search) | same |
 | 14 | quick switcher | `QuickSwitcher.svelte` popup | `:e` with Tab completion (shared quick-switch ranking) | differs: v2 terminal choice |
 | 15 | graph model | `shared/graph/src/model.ts`, `degree.ts`, `cohesion.ts`, d3 sim | imports the same model/degree/cohesion; sim checked against the d3 golden (`graphSim.json`) | same |
-| 16 | graph defaults | `DEFAULT_GRAPH_SETTINGS`: tags off, orphans off, attachments off, labels 1 (`shared/graph/src/model.ts:15`) | tags on, orphans on (`store/settings.ts:85`) | differs: fix to match desktop |
-| 17 | graph views | scope all / notes only, local graph around a note (focus + depth), tag click filters `tag:x` (`GraphPane.svelte:33,52,71,108`); colour groups, saved views, settings pane, node drag | whole graph only, `/` filter, `[graph]` in settings.toml | colour groups / saved views / pane / drag: v2 terminal choice (view-only, no settings screen); scope and local graph: differs: fix to match desktop |
+| 16 | graph defaults | `DEFAULT_GRAPH_SETTINGS`: tags off, orphans off, attachments off, labels 1 (`shared/graph/src/model.ts:15`) | tags on, orphans on (`store/settings.ts:85`) | fixed — fixed 2/7 (622dbe2): desktop defaults; an untouched Rust `[graph]` block is moved |
+| 17 | graph views | scope all / notes only, local graph around a note (focus + depth), tag click filters `tag:x` (`GraphPane.svelte:33,52,71,108`); colour groups, saved views, settings pane, node drag | whole graph only, `/` filter, `[graph]` in settings.toml | colour groups / saved views / pane / drag: v2 terminal choice (view-only, no settings screen); scope and local graph: fixed 6/7 (2a54d5a): `[graph] scope`/`depth`, `:graph` in a note |
 | 18 | attachments | `attachments.ts`, `embedSize.ts`, `fileUrls.ts` | same rules (golden `attachments.json`) | same |
-| 19 | attachment catalog | collapsible section: open, insert, rename, save original, delete (`components/AttachmentCatalog.svelte:54-72`) | none; files are reached from their notes, `:attach` reuses by name | differs: fix to match desktop |
+| 19 | attachment catalog | collapsible section, sorted by name, search; a row opens the file; row actions rename and save original (`components/AttachmentCatalog.svelte:24-27,66-73`); no delete there | fixed 7/7: `:files` — the same list (sorted by name, search as you type), enter → open / rename / save original | fixed (was: differs: fix to match desktop) |
 | 20 | PDFs | reader with pages and text (`shared/ui/src/lib/attachments`) | viewer pages (real pixels), pdf.js text, outline | same |
 | 21 | handwritten notes | list with date groups, sort, bookmarks first, bookmark toggle, bookmarks section; pane with "link..." (the link picker: `components/LinkPicker.svelte`, POST/DELETE `/api/links`) (`features/hnotes/HnotePane.svelte:28`, `HnoteList.svelte:21-36`). Delete is not offered on desktop (`NoteScreen.svelte:427` passes no `ondelete`; only mobile does) | fixed in 5a/5b: `b`, `:bookmarks`, `:sort`, bookmark mark; `:link <name>` / `:unlink <name>` on a handwritten note with Tab completion by degree | fixed (was: differs: fix to match desktop) |
 | 22 | export | `shared/ui/src/lib/exportNotePdf.ts` → `raven-desktop --print-pdf` | same HTML (golden `exportHtml.json`, 3059 cases), printed by the desktop binary or saved as HTML | same |
@@ -220,7 +220,7 @@ settings screen, refine on OpenAI, no Google, view-only graph) and everything el
 | 29 | Linear paste | URL becomes `[title](url)` with the title from the server's Linear connection (`linearLinks.ts`) | URL formatted, no title lookup (needs the connection) | differs: v2 terminal choice |
 
 Counts: same 14 · v2 terminal choice 9 (rows 7, 8, 14, 25-29, and the pane parts of 17) · fix to
-match desktop 7 (rows 2, 3, 5, 16, 17 scope/local graph, 19, 21).
+match desktop 7 (rows 2, 3, 5, 16, 17 scope/local graph, 19, 21) — all 7 fixed (2026-11-19, 6d6e533…, see the rows).
 
 Fix order (each a small commit with a test asserting desktop behaviour): 5 list search ranked by
 score, flat → 16 graph defaults from `DEFAULT_GRAPH_SETTINGS` (graph snapshots updated, noted) →

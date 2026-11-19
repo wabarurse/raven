@@ -15,7 +15,7 @@ export type Dialog =
   | { t: "save"; src: string; name: string; path: string; exists: boolean; hints: string[] }
   | { t: "rename"; id: string; name: string; error: string | null }
   | { t: "picker"; note: string; query: string; selected: number }
-  | { t: "actions"; id: string; name: string; selected: number }
+  | { t: "actions"; id: string; name: string; selected: number; catalog: boolean }
   | { t: "find"; query: string };
 
 export type Find = { query: string; pages: number[]; at: number };

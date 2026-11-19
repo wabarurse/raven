@@ -16,6 +16,12 @@ export const NO_MATCH = "no matching attachments";
 export const NOTHING_YET = "photos, videos and pdfs you import appear here.";
 export const EXISTS = "a file is already there \u2014 enter replaces it";
 export const ACTIONS = ["open", "rename", "save original", "delete"];
+export const CATALOG_ACTIONS = ["open", "rename", "save original"];
+export const CATALOG_TITLE = "attachments";
+
+function actionsOf(d: { catalog: boolean }): string[] {
+  return d.catalog ? CATALOG_ACTIONS : ACTIONS;
+}
 
 export function title(d: Dialog): string {
   switch (d.t) {
@@ -26,7 +32,7 @@ export function title(d: Dialog): string {
     case "rename":
       return RENAME_TITLE;
     case "picker":
-      return REUSE_TITLE;
+      return d.note === "" ? CATALOG_TITLE : REUSE_TITLE;
     case "actions":
       return d.name;
     case "find":
@@ -98,7 +104,7 @@ export function list(app: App, d: Dialog): [string, string][] {
     case "picker":
       return app.attach.listedFiles(d.query).map((f) => [f.name, kindOf(f)]);
     case "actions":
-      return ACTIONS.map((a) => [a, ""]);
+      return actionsOf(d).map((a) => [a, ""]);
     case "attach":
     case "save":
       return d.hints.map((h) => [h, ""]);
@@ -168,11 +174,15 @@ export function accept(app: App): Command[] {
         return [];
       }
       close(app);
+      if (d.note === "") {
+        open(app, { t: "actions", id: file.id, name: file.name, selected: 0, catalog: true });
+        return [];
+      }
       return insertFile(app, d.note, file.id);
     }
     case "actions": {
       close(app);
-      const action = ACTIONS[d.selected];
+      const action = actionsOf(d)[d.selected];
       if (action === "open") {
         return viewer.openFile(app, d.id);
       }
@@ -306,7 +316,7 @@ export function saveFile(app: App, id: string): Command[] {
 export function actions(app: App, id: string): Command[] {
   const file = app.attach.file(id);
   if (file !== null) {
-    open(app, { t: "actions", id: file.id, name: file.name, selected: 0 });
+    open(app, { t: "actions", id: file.id, name: file.name, selected: 0, catalog: false });
   }
   return [];
 }
@@ -316,4 +326,9 @@ export function askReplace(app: App, typed: string): void {
   if (last !== null) {
     open(app, { t: "save", src: last[0], name: last[1], path: typed, exists: true, hints: [] });
   }
+}
+
+export function catalog(app: App): Command[] {
+  open(app, { t: "picker", note: "", query: "", selected: 0 });
+  return [];
 }

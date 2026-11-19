@@ -4,6 +4,7 @@ import { store, type Command } from "../event";
 import { confirm as exportConfirm } from "../export";
 import { hnoteOnTop, link as hnoteLink, unlink as hnoteUnlink } from "../hnotes/linking";
 import { open as openGraph, openLocal } from "../graph/flow";
+import { catalog } from "../attach/dialog";
 import { NOTE } from "../screens/ids";
 import { setMode as listMode, setSort, showBookmarks } from "../screens/list";
 import { SORTS } from "../screens/listState";
@@ -182,6 +183,7 @@ export const CORE_EX: readonly ExSpec[] = [
     }
     return openGraph(app);
   }),
+  ex("files", 3, "the attachments: open, rename, save original", (app) => catalog(app)),
   ex("sort", 3, "sort the notes by updated, created or title", sortCmd),
   ex("trash", 2, "the notes in the trash; in a note, trash it", trashCmd),
   ex("help", 1, "the keys of this page", (app) => app.runCommand("help.open")),
