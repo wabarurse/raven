@@ -41,7 +41,7 @@ export type Position = { anchor: number; head: number; scrollTop: number };
 export type PopupHelp = { t: "help"; scroll: number; page: ScreenId };
 export type PopupPeek = { t: "peek"; title: string; lines: string[]; scroll: number };
 
-export type Popup = PopupHelp | PopupPeek | { t: "share"; menu: unknown };
+export type Popup = PopupHelp | PopupPeek | { t: "share"; menu: { id: string; selected: number } };
 
 export type Pending = { count: number | null; key: Chord | null };
 

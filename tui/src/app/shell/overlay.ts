@@ -4,6 +4,7 @@ import { borderedBlock, clear, fit } from "../../view/widgets";
 import type { App } from "../app";
 import type { Command, MouseEvent } from "../event";
 import * as share from "../share";
+import * as shareView from "../shareView";
 import { area as helpArea, render as renderHelp, scroll as helpScroll } from "./help";
 import { closePopup } from "./update";
 
@@ -15,7 +16,7 @@ export function render(app: App, frame: Frame, area: Rect): void {
   if (popup.t === "help") {
     renderHelp(app, frame, area);
   } else if (popup.t === "share") {
-    share.render(app, frame, area);
+    shareView.render(app, frame, area);
   } else {
     renderPeek(app, frame, area);
   }
@@ -115,7 +116,7 @@ export function mouse(app: App, event: MouseEvent): Command[] | null {
   const k = event.kind;
   if (k.t === "down" && k.button === "left") {
     if (popup.t === "share") {
-      return share.click(app, screen, event.column, event.row);
+      return shareView.click(app, screen, event.column, event.row);
     }
     const a = helpArea(screen);
     const inside = event.column >= a.x && event.column < right(a) && event.row >= a.y && event.row < bottom(a);
