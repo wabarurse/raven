@@ -1,0 +1,88 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 Trip
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+                Trip
+
+                Trip
+                ────────────────────────────────────────────────────────────────────────────────────────
+
+                see Plan, Nowhere and the docs
+
+                ┌───────────────┬───────┐
+                │ item          │ count │
+                ├───────────────┼───────┤
+                │ socks         │     2 │
+                │ a longer item │    10 │
+                └───────────────┴───────┘
+
+                │ Plan
+                │ plan text with a link back
+                │
+                │ • one
+                │ • two
+
+                Packing
+
+                • bag
+                    ◦ straps
+                • shoes
+
+                Later
+
+                later text
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ NORMAL  ln 21, col 1                  1 backlinks  live preview  43 words  R refine  gd follow  ⏎ open  Q back  ? help
+
+--
+cursor: column 16, row 32
+--
+  0    1..8    #a88bfa on -
+  0   10..17   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..20   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  8   20..24   #a88bfa on - underline
+  8   26..33   #999999 on - underline
+  8   38..46   #a88bfa on - underline
+ 10   16..41   #303030 on -
+ 11   16..18   #303030 on -
+ 11   18..22   #dadada on - bold
+ 11   22..34   #303030 on -
+ 11   34..39   #dadada on - bold
+ 11   39..41   #303030 on -
+ 12   16..41   #303030 on -
+ 13   16..18   #303030 on -
+ 13   23..38   #303030 on -
+ 13   39..41   #303030 on -
+ 14   16..18   #303030 on -
+ 14   31..37   #303030 on -
+ 14   39..41   #303030 on -
+ 15   16..41   #303030 on -
+ 17   16..17   #a88bfa on - bold
+ 17   18..22   #a88bfa on - bold
+ 18   16..17   #a88bfa on - bold
+ 18   35..44   #a88bfa on - underline
+ 19   16..17   #a88bfa on - bold
+ 20   16..17   #a88bfa on - bold
+ 20   18..19   #999999 on -
+ 21   16..17   #a88bfa on - bold
+ 21   18..19   #999999 on -
+ 23   16..23   #a88bfa on - bold
+ 25   16..17   #999999 on -
+ 26   20..21   #999999 on -
+ 27   16..17   #999999 on -
+ 29   16..21   #a88bfa on - bold
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..21   #dadada on - bold
+ 38   21..120  #999999 on -

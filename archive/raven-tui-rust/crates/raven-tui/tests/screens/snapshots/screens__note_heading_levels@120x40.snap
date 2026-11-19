@@ -1,0 +1,59 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 levels
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+                levels
+
+                One
+                ────────────────────────────────────────────────────────────────────────────────────────
+                Two
+                Three
+                body
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ NORMAL  ln 4, col 1                    0 backlinks  live preview  7 words  R refine  gd follow  ⏎ open  Q back  ? help
+
+--
+cursor: column 16, row 9
+--
+  0    1..8    #a88bfa on -
+  0   10..19   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..19   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  7   16..19   #a88bfa on - bold
+  8   16..21   #dadada on - bold
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -

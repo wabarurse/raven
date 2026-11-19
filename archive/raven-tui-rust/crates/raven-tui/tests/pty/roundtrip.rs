@@ -1,0 +1,129 @@
+//! `npm run test:tui:sync`, on the real binary: a note typed in the terminal app reaches the
+//! real Go API (the throwaway `docker-compose.dev.yml` stack on loopback, started and torn
+//! down by `tui/scripts/sync-roundtrip.mjs`), then a second device running the TypeScript
+//! engine the desktop app runs, and that device's edit comes back onto this screen.
+//!
+//! v2: the token is not typed into a settings screen (there is none since V1); it goes into
+//! `settings.toml` in the run's temp `RAVEN_USER_DATA_DIR` through `raven-tui settings set
+//! api_token -` (stdin, as the owner would), while the app is running, and `:settings` on the
+//! list page (V3) reads the file again — with `EDITOR=true` the editor step changes nothing.
+//!
+//! Ignored by `cargo test`: there is no server unless the runner started one.
+
+use std::time::{Duration, Instant};
+
+use raven_testkit::TempData;
+use raven_testkit::dev_stack::{DevStack, by_id};
+use serde_json::{Value, json};
+
+use crate::Keys as _;
+use crate::settings_toml::cli;
+use crate::sync::{internet_sockets, is_loopback_socket, wait_for_pill};
+use crate::{keys, start_with};
+
+/// Syncs the second device until `found` picks something out of what it holds.
+fn second_device_sees<T>(what: &str, sync: impl Fn() -> Value, found: impl Fn(&Value) -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let state = sync();
+        if let Some(value) = found(&state) {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "the second device never saw {what}: {state}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the dev stack: npm run test:tui:sync"]
+fn a_note_typed_in_the_terminal_reaches_the_server_and_a_second_device_and_comes_back() {
+    let stack = DevStack::from_env();
+    let second = stack.second_device();
+    let data = TempData::new();
+    // The server is pinned and nothing else is given: no token yet. `true` is the editor
+    // `:settings` runs, so it only reads the file again.
+    let mut session = start_with(&data, 100, 30, &[("RAVEN_TEST_API_URL", stack.url()), ("EDITOR", "true")]);
+
+    // The real server's 401, in the app's words, on the list page's header.
+    session.wait_for("the list page", |screen| screen.contains("[notes]"));
+    wait_for_pill(&session, "api token rejected");
+
+    // The token goes into settings.toml from another shell, as the owner would put it there …
+    let data_dir = data.path().to_string_lossy().into_owned();
+    let output = cli(
+        data.path(),
+        &["settings", "set", "api_token", "-"],
+        &[("RAVEN_USER_DATA_DIR", &data_dir)],
+        Some(&format!("{}\n", stack.token())),
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains(stack.token()), "the token was echoed");
+    let toml = std::fs::read_to_string(data.path().join("settings.toml")).expect("settings.toml");
+    assert!(toml.contains(&format!("api_token = \"{}\"", stack.token())), "{toml}");
+
+    // … and `:settings` on the list reads it again: the real server accepts it.
+    session.ex("settings");
+    wait_for_pill(&session, "synced");
+
+    // Typed here …
+    let marker = format!("typed in the terminal {}", std::process::id());
+    session.send(keys::NEW);
+    session.wait_for("a new note to open", |screen| screen.contains("new note ("));
+    session.send(&marker);
+    session.wait_for_text(&marker);
+
+    // … it is on the server and on a second device, which never talked to this one.
+    let id = second_device_sees(
+        "the terminal's note",
+        || second.sync(),
+        |state| {
+            state["notes"]
+                .as_array()?
+                .iter()
+                .find(|note| note["content"] == json!(marker))
+                .and_then(|note| note["id"].as_str().map(str::to_owned))
+        },
+    );
+
+    // While the app is connected, the OS says where: this machine, the API's port.
+    let sockets = internet_sockets(session.pid());
+    assert!(sockets.iter().all(|name| is_loopback_socket(name)), "{sockets:?}");
+
+    // The second device rewrites it, and after a sync the open note shows that text.
+    let back = format!("{marker} — and back from the second device");
+    let state = second.run(json!([{ "op": "update", "id": id, "content": back }, { "op": "sync" }]));
+    assert_eq!(state["pending"], json!(0));
+    session.editor_ex("sync");
+    session.wait_for_text("and back from the second device");
+
+    // Both ends agree, nothing is queued, and the text exists once on each: no copy was made.
+    // (The server is shared with the engine tests, so other notes — their conflict copies
+    // among them — are on both devices too; this note is told apart by what was typed.)
+    let store = raven_store::Store::open(&data.db_path()).expect("the database opens");
+    assert_eq!(store.get_note(&id).expect("reads").expect("the note is here").content, back);
+    assert_eq!(raven_net::count_pending(&store).expect("the queue is read"), 0);
+    let mine: Vec<String> = store
+        .list_notes()
+        .expect("lists")
+        .into_iter()
+        .filter(|note| note.content.contains(&marker))
+        .map(|note| note.id)
+        .collect();
+    assert_eq!(mine, std::slice::from_ref(&id));
+    drop(store);
+    let state = second.sync();
+    assert_eq!(by_id(&state["notes"], &id).expect("still there")["content"], json!(back));
+    let theirs = state["notes"]
+        .as_array()
+        .expect("notes")
+        .iter()
+        .filter(|note| note["content"].as_str().is_some_and(|content| content.contains(&marker)));
+    assert_eq!(theirs.count(), 1);
+
+    // The token never reached the terminal.
+    let written = String::from_utf8_lossy(&session.raw()).into_owned();
+    assert!(!written.contains(stack.token()), "the token was written to the terminal");
+    session.quit();
+    assert_eq!(session.wait_exit(), 0);
+}

@@ -1,0 +1,50 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   notes  [hnotes]                                               3 hnotes
+────────────────────────────────────────────────────────────────────────────────
+  yesterday  3 notes
+  ✎ Whiteboard                                              2 pages   yesterday
+▌ ✎ untitled                                                          yesterday
+  ✎ Sketches                                                          yesterday
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  2/3                               / search  ⏎ pages  Tab notes  ? help
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..14   #999999 on -
+  0   16..24   #a88bfa on - bold
+  0   71..79   #999999 on -
+  1    0..80   #303030 on -
+  2    2..11   #999999 on - bold
+  2   13..20   #999999 on -
+  3   60..79   #999999 on -
+  4    0..1    #a88bfa on #333333
+  4    1..2    #dadada on #333333
+  4    2..12   #dadada on #333333 bold
+  4   12..70   #dadada on #333333
+  4   70..79   #999999 on #333333
+  4   79..80   #dadada on #333333
+  5   70..79   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..12   #dadada on - bold
+ 22   12..80   #999999 on -

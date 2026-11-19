@@ -1,0 +1,53 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 Trip
+────────────────────────────────────────────────────────────────────────────────
+
+    Trip
+
+    │ Plan
+    │ plan text with a link back
+    │
+    │ • one
+    │ • two
+
+    Packing
+
+    • bag
+        ◦ straps
+    • shoes
+
+    Later
+
+    later text
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  ln 21, col 1             1 backlinks  live preview  43 words  R refine
+
+--
+cursor: column 4, row 20
+--
+  0    1..8    #a88bfa on -
+  0   10..17   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..5    #a88bfa on - bold
+  5    6..10   #a88bfa on - bold
+  6    4..5    #a88bfa on - bold
+  6   23..32   #a88bfa on - underline
+  7    4..5    #a88bfa on - bold
+  8    4..5    #a88bfa on - bold
+  8    6..7    #999999 on -
+  9    4..5    #a88bfa on - bold
+  9    6..7    #999999 on -
+ 11    4..11   #a88bfa on - bold
+ 13    4..5    #999999 on -
+ 14    8..9    #999999 on -
+ 15    4..5    #999999 on -
+ 17    4..9    #a88bfa on - bold
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..21   #dadada on - bold
+ 22   21..80   #999999 on -

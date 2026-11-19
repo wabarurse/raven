@@ -1,0 +1,49 @@
+---
+source: crates/raven-tui/tests/screens/refine.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 standup                                 saved locally · retry sync
+────────────────────────────────────────────────────────────────────────────────
+
+    standup
+
+    ## standup
+    • yesterday: the key map.
+    • today: the store thread.
+
+
+
+
+
+
+
+
+
+
+
+
+ ✦ refined   u revert   esc close   gpt-6-luna · 1 712 in · 1 540 out · $0.0009
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  ln 1, col 1              0 backlinks  live preview  12 words  R refine
+
+--
+cursor: column 4, row 5
+--
+  0    1..8    #a88bfa on -
+  0   10..20   #dadada on - bold
+  0   53..79   #dc2626 on -
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..7    #999999 on - bold
+  5    7..14   #a88bfa on - bold
+  6    4..5    #999999 on -
+  7    4..5    #999999 on -
+ 20    1..2    #a88bfa on -
+ 20    3..10   #dadada on - bold
+ 20   12..22   #dadada on #333333
+ 20   23..34   #dadada on #333333
+ 20   36..79   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..20   #dadada on - bold
+ 22   20..80   #999999 on -

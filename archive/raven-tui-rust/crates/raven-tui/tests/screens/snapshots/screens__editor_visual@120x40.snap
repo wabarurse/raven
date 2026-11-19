@@ -1,0 +1,67 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 reading list
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+                reading list
+
+                reading list
+                ────────────────────────────────────────────────────────────────────────────────────────
+
+                A long line that has to wrap somewhere before the right edge of the pane, because a
+                note is prose and prose does not stop at eighty columns; it goes on, clause after
+                clause, until the sentence is done.
+
+                                                                                                   rust
+                fn main() {}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ VISUAL  ln 3, col 11                                               d delete  y copy  R refine  Ctrl-B bold  Esc normal
+
+--
+cursor: column 26, row 8
+--
+  0    1..8    #a88bfa on -
+  0   10..25   #dadada on - bold
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+  5   16..28   #a88bfa on - bold underline
+  6   16..104  #303030 on -
+  8   18..26   #dadada on #473f60
+ 12   16..99   #cccccc on -
+ 12   99..103  #999999 on -
+ 12  103..104  #cccccc on -
+ 13   16..18   #c678dd on -
+ 13   18..19   #dcdfe4 on -
+ 13   19..23   #61afef on -
+ 13   23..28   #dcdfe4 on -
+ 13   28..104  #cccccc on -
+ 14   16..104  #cccccc on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..21   #dadada on - bold
+ 38   21..120  #999999 on -

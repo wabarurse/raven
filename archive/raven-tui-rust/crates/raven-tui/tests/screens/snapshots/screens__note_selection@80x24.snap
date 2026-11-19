@@ -1,0 +1,47 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 groceries
+────────────────────────────────────────────────────────────────────────────────
+
+    groceries
+
+    ☐ oat milk
+    - ☑ coffee beans
+    - ☐ 柚子 and 生姜
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ VISUAL  ln 2, col 19       d delete  y copy  R refine  Ctrl-B bold  Esc normal
+
+--
+cursor: column 20, row 6
+--
+  0    1..8    #a88bfa on -
+  0   10..22   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  5    4..5    #a88bfa on -
+  6    4..6    #999999 on -
+  6    6..7    #a88bfa on -
+  6    7..20   #999999 on - strike
+  6   20..21   #dadada on #473f60
+  7    4..6    #999999 on #473f60
+  7    6..7    #a88bfa on #473f60
+  7    7..22   #dadada on #473f60
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..21   #dadada on - bold
+ 22   21..80   #999999 on -

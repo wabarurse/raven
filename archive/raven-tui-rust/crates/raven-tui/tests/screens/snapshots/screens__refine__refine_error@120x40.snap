@@ -1,0 +1,59 @@
+---
+source: crates/raven-tui/tests/screens/refine.rs
+expression: harness.snapshot()
+---
+ ‹ notes  🔒 standup                                                                         saved locally · retry sync
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+                standup
+
+                yesterday: the key map
+                today: the store thread
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ✦ add openai_api_key to ~/.raven/settings.toml (:settings).   close esc
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ NORMAL  ln 1, col 1                    0 backlinks  live preview  8 words  R refine  gd follow  ⏎ open  Q back  ? help
+
+--
+cursor: column 16, row 5
+--
+  0    1..8    #a88bfa on -
+  0   10..20   #dadada on - bold
+  0   93..119  #dc2626 on -
+  1    0..120  #303030 on -
+  3   16..104  #dadada on - bold
+ 36    1..2    #a88bfa on -
+ 36    3..60   #dc2626 on -
+ 36   62..73   #dadada on #333333
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..20   #dadada on - bold
+ 38   20..120  #999999 on -
