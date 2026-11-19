@@ -6,7 +6,7 @@ import { App } from "../app/app";
 import type { Event } from "../app/event";
 import { init as initLocks } from "../app/notelock";
 import { start as startRefine } from "../app/refine/flow";
-import { restoreFolds } from "../app/screens/list";
+import { restoreFolds, restoreSort } from "../app/screens/list";
 import { modesFromSetting } from "../app/screens/open";
 import { effective, notice, readFailed, setIcons, type SettingsEnv } from "../app/settings";
 import { restore } from "../app/shell/pages";
@@ -98,6 +98,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   setIcons(app, eff.icons);
   app.modes = modesFromSetting(state.get(STATE_KEYS.NOTES_MODES));
   restoreFolds(app, state.get(STATE_KEYS.LIST_FOLDS));
+  restoreSort(app, state.get(STATE_KEYS.NOTES_SORT));
   restore(app, state.get(STATE_KEYS.NOTES_POSITIONS));
   const printer = printerFromEnv(envVar);
   app.export.dir = defaultDir(printer);

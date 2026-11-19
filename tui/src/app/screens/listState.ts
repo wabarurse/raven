@@ -3,6 +3,10 @@ import type { Zone } from "../../core/time";
 
 export type ListMode = "notes" | "hnotes" | "trash";
 
+export type ListSort = "updated" | "created" | "title";
+
+export const SORTS: ListSort[] = ["updated", "created", "title"];
+
 export type Scroll = "center" | "top" | "bottom";
 
 export type ListLine = { t: "group"; label: string; count: number; key: string; folded: boolean } | { t: "row"; row: number };
@@ -13,6 +17,7 @@ export type Backlinks = { id: string; title: string; sources: Set<string> };
 
 export class ListState {
   mode: ListMode = "notes";
+  sort: ListSort = "updated";
   rows: number[] = [];
   lines: ListLine[] = [];
   lineOfRow: number[] = [];

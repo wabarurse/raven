@@ -1,3 +1,4 @@
+import { SORTS } from "../../src/app/screens/listState";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,6 +131,7 @@ export class Harness {
     if (saved.ok) {
       restore(this.app, saved.data.get(STATE_KEYS.NOTES_POSITIONS));
       this.app.modes = modesFromSetting(saved.data.get(STATE_KEYS.NOTES_MODES));
+      this.app.list.sort = SORTS.find((s) => s === saved.data.get(STATE_KEYS.NOTES_SORT)) ?? "updated";
     }
     this.app.shell.clock.wallBase = WALL_BASE;
     const toml = join(this.dir, "settings.toml");

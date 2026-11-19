@@ -75,7 +75,8 @@ function assertMoved(c: Case): void {
   expect(state.get("twozero.notes.positions")).toBeDefined();
   expect(state.get("twozero.tui.graphics")).toBeDefined();
   expect(state.get("twozero.graph.settings")).toBeDefined();
-  for (const dropped of ["twozero.notes.workspace", "twozero.notes.filesWidth", "twozero.notes.sort", "twozero.notes.modes", "twozero.server", "twozero.tui.images"]) {
+  expect(state.get("twozero.notes.sort")).toBe("title");
+  for (const dropped of ["twozero.notes.workspace", "twozero.notes.filesWidth", "twozero.notes.modes", "twozero.server", "twozero.tui.images"]) {
     expect(state.get(dropped)).toBeUndefined();
   }
   for (const d of [base, join(base, "blobs"), join(base, "dev")]) {

@@ -3,7 +3,8 @@ import type { App } from "../app";
 import { store, type Command } from "../event";
 import { confirm as exportConfirm } from "../export";
 import { NOTE } from "../screens/ids";
-import { setMode as listMode } from "../screens/list";
+import { setMode as listMode, setSort } from "../screens/list";
+import { SORTS } from "../screens/listState";
 import { leaveBacklinks, trashed } from "../screens/listActions";
 import { tableMenu, tableMenuAtCursor } from "../screens/note";
 import { setPublic } from "../share";
@@ -24,6 +25,20 @@ function onNote(app: App, id: string): Command[] {
   }
   app.setFocus(NOTE);
   return app.runCommand(id);
+}
+
+function sortCmd(app: App, args: string): Command[] {
+  const want = args.trim();
+  if (want === "") {
+    app.notice = `sorted by ${app.list.sort}`;
+    return [];
+  }
+  const found = SORTS.find((s) => s === want);
+  if (found === undefined) {
+    toast.error(app, "sort by updated, created or title");
+    return [];
+  }
+  return setSort(app, found);
 }
 
 function quit(app: App, _args: string, bang: boolean): Command[] {
@@ -148,6 +163,7 @@ export const CORE_EX: readonly ExSpec[] = [
   ex("write", 1, "save the note now", (app) => app.flushDraft()),
   ex("sync", 2, "sync now", (app) => app.runCommand("sync.now")),
   ex("settings", 5, "edit settings.toml (`check`: what is in use)", settings),
+  ex("sort", 3, "sort the notes by updated, created or title", sortCmd),
   ex("trash", 2, "the notes in the trash; in a note, trash it", trashCmd),
   ex("help", 1, "the keys of this page", (app) => app.runCommand("help.open")),
   ex("refine", 3, "refine the note (or the selection)", (app) => onNote(app, "note.refine")),

@@ -5,7 +5,7 @@ import type { App } from "../app";
 import type { Command } from "../event";
 import { ensureList } from "../hnotes/flow";
 import { wall } from "../shell/state";
-import { groupLines, heldOrder, HEADER_ROW, type ListMode } from "./listState";
+import { groupLines, heldOrder, HEADER_ROW, SORTS, type ListMode, type ListSort } from "./listState";
 
 export function noteAt(app: App, row: number): Note | null {
   const at = app.list.rows[row];
@@ -57,7 +57,7 @@ type Item = [number, string, string, string];
 
 function items(app: App): Item[] {
   if (app.list.mode === "notes") {
-    return app.notes.map((n, at): Item => [at, n.id, n.updatedAt, n.title]);
+    return app.notes.map((n, at): Item => [at, n.id, app.list.sort === "created" ? n.createdAt : n.updatedAt, n.title]);
   }
   if (app.list.mode === "trash") {
     return app.shell.trash.map((n, at): Item => [at, n.id, n.updatedAt, n.title]);
@@ -83,7 +83,8 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   if (hits !== null) {
     found.sort((a, b) => (hits.get(a[1]) ?? 0) - (hits.get(b[1]) ?? 0));
   } else {
-    found.sort((a, b) => bookmarked(b[0]) - bookmarked(a[0]) || byteCompare(b[2], a[2]));
+    const byTitle = list.mode === "notes" && list.sort === "title";
+    found.sort((a, b) => bookmarked(b[0]) - bookmarked(a[0]) || (byTitle ? a[3].localeCompare(b[3]) : byteCompare(b[2], a[2])));
   }
   let order = found.map((item) => item[0]);
   if (list.hold && list.mode === "notes" && filter === "") {
@@ -97,7 +98,7 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   } else {
     list.held = null;
   }
-  if (list.mode === "trash" || hits !== null) {
+  if (list.mode === "trash" || hits !== null || (list.mode === "notes" && list.sort === "title")) {
     list.lines = [];
     list.lineOfRow = [];
   } else {
@@ -266,4 +267,16 @@ export function rowsArea(area: { x: number; y: number; width: number; height: nu
 export function visibleRows(app: App): number {
   const layout = app.layout();
   return layout.content === "list" ? rowsArea(layout.page).height : 0;
+}
+
+export function setSort(app: App, sort: ListSort): Command[] {
+  app.list.sort = sort;
+  rebuild(app, null, true);
+  return [{ t: "saveSetting", key: STATE_KEYS.NOTES_SORT, value: sort }];
+}
+
+export function restoreSort(app: App, saved: unknown): void {
+  const found = SORTS.find((s) => s === saved);
+  app.list.sort = found ?? "updated";
+  rebuild(app, null, false);
 }

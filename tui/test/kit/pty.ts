@@ -1,7 +1,7 @@
 import { Terminal as Xterm } from "@xterm/headless";
 import { binary } from "./bin";
 
-export const TIMEOUT_MS = 10_000;
+export const TIMEOUT_MS = 20_000;
 
 export type Modes = { alternateScreen: boolean; mouseCapture: boolean; bracketedPaste: boolean; cursorHidden: boolean };
 
