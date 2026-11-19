@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { attachmentMarkdown, FILE_GONE, stableFileUrl, validFileName } from "../../core/attachments";
 import { encodePng } from "../../core/image/png";
 import type { FilesEvent, FilesRequest } from "../../app/attach/files";
+import type { Answer, Picture, PictureKey } from "../../app/attach/graphics";
 import { cleanPath } from "../../app/attach/paths";
 import { storeErrorText } from "../../store/errors";
 import type { BlobDir, Store } from "../../store/repo";
@@ -98,6 +99,28 @@ export class FilesService {
   }
 
   async answer(request: FilesRequest): Promise<FilesEvent[]> {
+    const now = this.answerNow(request);
+    if (now !== null) {
+      return now;
+    }
+    if (request.t === "inspect") {
+      return [{ t: "info", src: request.src, info: await this.pictures.inspect(request.src) }];
+    }
+    if (request.t === "picture") {
+      return [this.pictureEvent(request.key, await this.pictures.picture(request.key))];
+    }
+    return [];
+  }
+
+  pictureEvent(key: PictureKey, picture: Answer<Picture>): FilesEvent {
+    if (picture.ok) {
+      this.pictures.hand(key);
+      this.pictures.planNeighbours(key);
+    }
+    return { t: "picture", key, picture };
+  }
+
+  answerNow(request: FilesRequest): FilesEvent[] | null {
     switch (request.t) {
       case "list":
         return [this.list()];
@@ -151,15 +174,13 @@ export class FilesService {
         const event: FilesEvent = d.ok ? { t: "deleted", deleted: { ok: true, data: file === null ? "" : file.name } } : { t: "deleted", deleted: { ok: false, error: storeErrorText(d.error) } };
         return [event, this.list()];
       }
-      case "inspect":
-        return [{ t: "info", src: request.src, info: await this.pictures.inspect(request.src) }];
+      case "inspect": {
+        const info = this.pictures.inspectNow(request.src);
+        return info === null ? null : [{ t: "info", src: request.src, info }];
+      }
       case "picture": {
-        const picture = await this.pictures.picture(request.key);
-        if (picture.ok) {
-          this.pictures.hand(request.key);
-          this.pictures.planNeighbours(request.key);
-        }
-        return [{ t: "picture", key: request.key, picture }];
+        const picture = this.pictures.pictureNow(request.key);
+        return picture === null ? null : [this.pictureEvent(request.key, picture)];
       }
       case "save":
         return [{ t: "saved", saved: save(this.store, this.blobs, this.printer, request.src, request.name, request.path, request.replace) }];

@@ -9,7 +9,7 @@ import { chain, openPdf } from "../../pages/index";
 import type { Document, PageRenderer } from "../../pages/types";
 import { err, ok, type Result } from "../../result";
 import type { BlobDir, Store } from "../../store/repo";
-import { load, pictureBytes } from "./load";
+import { load, pictureBytes, type Loaded } from "./load";
 import { pdfText } from "./pdfText";
 
 export const PAGES_KEPT_BYTES = 64 * 1024 * 1024;
@@ -113,19 +113,34 @@ export class Pictures {
     return ok([this.document[1], this.document[2]]);
   }
 
+  inspectNow(src: string): Result<Info, string> | null {
+    const loaded = load(this.store, this.blobs, src);
+    if (!loaded.ok) {
+      return loaded;
+    }
+    if (loaded.data.kind === "pdf") {
+      return this.pdf !== null && this.pdf[0] === src ? ok({ t: "pdf", pdf: this.pdf[1] }) : null;
+    }
+    return this.inspectLoaded(loaded.data);
+  }
+
+  inspectLoaded(loaded: Loaded): Result<Info, string> {
+    if (loaded.kind === "image") {
+      const size = dimensions(loaded.bytes);
+      return size.ok ? ok({ t: "image", width: size.data[0], height: size.data[1] }) : size;
+    }
+    const bytes = pictureBytes(this.blobs, loaded);
+    const size = bytes.ok ? dimensions(bytes.data) : null;
+    return ok({ t: "video", thumbnail: size !== null && size.ok ? size.data : null });
+  }
+
   async inspect(src: string): Promise<Result<Info, string>> {
     const loaded = load(this.store, this.blobs, src);
     if (!loaded.ok) {
       return loaded;
     }
-    if (loaded.data.kind === "image") {
-      const size = dimensions(loaded.data.bytes);
-      return size.ok ? ok({ t: "image", width: size.data[0], height: size.data[1] }) : size;
-    }
-    if (loaded.data.kind === "video") {
-      const bytes = pictureBytes(this.blobs, loaded.data);
-      const size = bytes.ok ? dimensions(bytes.data) : null;
-      return ok({ t: "video", thumbnail: size !== null && size.ok ? size.data : null });
+    if (loaded.data.kind !== "pdf") {
+      return this.inspectLoaded(loaded.data);
     }
     if (this.pdf !== null && this.pdf[0] === src) {
       return ok({ t: "pdf", pdf: this.pdf[1] });
@@ -194,12 +209,26 @@ export class Pictures {
   }
 
   async picture(key: PictureKey): Promise<Result<Picture, string>> {
+    if (key.page > 0 && key.graphics !== "off") {
+      const info = await this.inspect(key.src);
+      if (!info.ok) {
+        return info;
+      }
+    }
+    const now = this.pictureNow(key);
+    return now ?? err("this pdf's pages cannot be drawn here");
+  }
+
+  pictureNow(key: PictureKey): Result<Picture, string> | null {
     if (key.graphics === "off") {
       return err("images are switched off");
     }
     let source: Raster;
     if (key.page > 0) {
-      const info = await this.inspect(key.src);
+      const info = this.inspectNow(key.src);
+      if (info === null) {
+        return null;
+      }
       if (!info.ok) {
         return info;
       }

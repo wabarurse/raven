@@ -164,10 +164,18 @@ export class Harness {
       case "editSettings":
         this.edits += 1;
         return [];
-      case "files":
+      case "files": {
         this.filesSent.push(command.request);
-        this.filesPending.push(command.request);
-        return [];
+        const now = this.filesPending.length === 0 ? this.files.answerNow(command.request) : null;
+        if (now === null) {
+          this.filesPending.push(command.request);
+          return [];
+        }
+        for (const event of now) {
+          out.push(...this.app.update({ t: "files", event }, this.now));
+        }
+        return out;
+      }
       case "quit":
         this.quit = true;
         return [];
