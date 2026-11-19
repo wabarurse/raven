@@ -79,7 +79,9 @@ function run(program: [string, string[]], input: string | null): Promise<string 
   return new Promise((resolve) => {
     const child = spawn(program[0], program[1], { stdio: [input === null ? "ignore" : "pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    if (child.stdout !== null) {
+      child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    }
     child.on("error", () => resolve(null));
     child.on("close", (status) => resolve(status === 0 ? Buffer.concat(chunks).toString("utf8") : null));
     if (input !== null && child.stdin !== null) {
