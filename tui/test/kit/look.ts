@@ -1,0 +1,71 @@
+import { selFrom, selTo } from "../../src/core/editor/core";
+import { strWidth } from "../../src/core/text";
+import { areas, chrome } from "../../src/app/screens/noteLayout";
+import { visualText } from "../../src/app/vim/session";
+import { bottom, right, type Rect } from "../../src/view/buffer";
+import { draw, screen } from "./drive";
+import type { Harness } from "./harness";
+
+export function textArea(h: Harness): Rect {
+  return areas(h.app.layout().note, chrome(h.app)).text;
+}
+
+export function find(h: Harness, needle: string): [number, number] | null {
+  const buffer = draw(h).buffer;
+  const area = buffer.area;
+  for (let y = area.y; y < bottom(area); y++) {
+    let line = "";
+    const columns: number[] = [];
+    let skip = 0;
+    for (let x = area.x; x < right(area); x++) {
+      if (skip > 0) {
+        skip -= 1;
+        continue;
+      }
+      const symbol = buffer.cell(x, y)?.symbol ?? " ";
+      for (let i = 0; i < symbol.length; i++) {
+        columns.push(x);
+      }
+      line += symbol;
+      skip = Math.max(0, strWidth(symbol) - 1);
+    }
+    const at = line.indexOf(needle);
+    if (at !== -1) {
+      return [columns[at] ?? 0, y];
+    }
+  }
+  return null;
+}
+
+export function cellOf(h: Harness, needle: string): [number, number] {
+  const found = find(h, needle);
+  if (found === null) {
+    throw new Error(`${needle} is not on screen:\n${screen(h)}`);
+  }
+  return found;
+}
+
+export function region(h: Harness, area: Rect): string {
+  return screen(h)
+    .split("\n")
+    .slice(area.y, area.y + area.height)
+    .map((line) => [...line].slice(area.x, area.x + area.width).join(""))
+    .join("\n");
+}
+
+export function selected(h: Harness): string | null {
+  const v = visualText(h.app);
+  if (v !== null) {
+    return v;
+  }
+  const open = h.app.note;
+  if (open === null) {
+    throw new Error("a note is open");
+  }
+  const s = open.editor.selection();
+  return selFrom(s) === selTo(s) ? null : open.editor.rope().slice(selFrom(s), selTo(s));
+}
+
+export function count(h: Harness, needle: string): number {
+  return screen(h).split(needle).length - 1;
+}

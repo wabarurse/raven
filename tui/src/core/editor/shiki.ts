@@ -85,12 +85,14 @@ const NAMES: Record<string, string> = {
   csharp: "csharp",
 };
 
+const SUBLIME_ALIGNMENT = [{ scope: ["entity.name.function.macro.rust"], settings: { foreground: ONE_HALF_DARK.fg } }];
+
 let core: HighlighterCore | null = null;
 
 function highlighter(): HighlighterCore {
   if (core === null) {
     core = createHighlighterCoreSync({
-      themes: [{ name: ONE_HALF_DARK.name, type: "dark", fg: ONE_HALF_DARK.fg, bg: ONE_HALF_DARK.bg, settings: ONE_HALF_DARK.settings }],
+      themes: [{ name: ONE_HALF_DARK.name, type: "dark", fg: ONE_HALF_DARK.fg, bg: ONE_HALF_DARK.bg, settings: [...ONE_HALF_DARK.settings, ...SUBLIME_ALIGNMENT] }],
       langs: LANGS,
       engine: createJavaScriptRegexEngine({ forgiving: true }),
     });
