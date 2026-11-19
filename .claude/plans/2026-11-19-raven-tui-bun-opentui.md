@@ -131,6 +131,16 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   tmTheme bat/two_face embed + one alignment rule (rust macros) so colours match syntect.
 - Runtime pieces done: `runtime/storeWorker.ts`, `runtime/syncWorker.ts` (handle, connection test,
   leader status file). Reference Rust tests copied to `.rs-tests/` (git-excluded) for porting.
-- Next: remote/refine/export workers + settings + runtime loop + OpenTUI mount + main/cli; then the
-  refine/sync screen tests and flows; graph (T7); attach/viewer/hnote pane (T8); pty/perf; Rust removal.
+- T9 partly done (run 4): `src/main.ts` (args, settings subcommands, HEADLESS/tty checks),
+  `cli/settingsCli.ts` (prepare + v1 move, path/set/check/edit), `app/settings.ts` (effective,
+  reload), `runtime/{run,loop,carry,services,terminal,screen,keys,mouse,clipboard,browser,
+  refineWorker,remoteWorker,syncWorker,storeWorker}.ts`. OpenTUI core (`createCliRenderer`, a post
+  process fn blits the App's cell grid; keyInput/paste/root mouse → app events; cursor style + title).
+  Checked in a pty: launch, `A`, type, `:wq`, `q` → exit 0. React binding not used (B5 changed: the
+  core renderer is enough and keeps the frame identical to the snapshots).
+- Not ported yet (each behind `app.attachHooks` no-ops or ignored commands): attachments (attach/*,
+  embeds, pictures kitty/iTerm2/sixel/half-blocks, viewer, dialog, quick look, PDF pages), graph
+  (graph/* + worker + canvas), hnote pane (+ its commands; list help snapshot is test.todo), export
+  worker + `core/export` HTML (golden), `--self-test`, the flows suite (`.rs-tests/flows`), the pty
+  suite, perf budgets, sync on the real Go API, install target. Then delete the Rust app.
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
