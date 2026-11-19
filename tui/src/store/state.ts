@@ -6,6 +6,7 @@ import { writeOwnerOnly } from "./fsx";
 
 export const STATE_KEYS = {
   NOTES_SORT: "twozero.notes.sort",
+  HNOTES_SORT: "twozero.hnotes.sort",
   NOTES_MODES: "twozero.notes.modes",
   SERVER: "twozero.server",
   NOTES_WORKSPACE: "twozero.notes.workspace",

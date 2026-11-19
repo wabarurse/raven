@@ -1,7 +1,7 @@
 import { hnoteLabel } from "../../net/remote";
 import type { App } from "../app";
 import { store, type Command } from "../event";
-import { open as openHnote, refetchList } from "../hnotes/flow";
+import { bookmark as bookmarkHnote, open as openHnote, refetchList } from "../hnotes/flow";
 import { back, isTop, trash } from "../shell/pages";
 import type { Confirm } from "../shell/state";
 import * as toast from "../shell/toast";
@@ -154,6 +154,10 @@ export function copyLink(app: App): Command[] {
 
 export function toggleBookmark(app: App): Command[] {
   const row = app.list.selected;
+  if (app.list.mode === "hnotes") {
+    const h = hnoteAt(app, row);
+    return h === null ? [] : bookmarkHnote(h.id, !h.isPinned);
+  }
   if (app.list.mode !== "notes") {
     return [];
   }

@@ -82,7 +82,7 @@ export function render(app: App, frame: Frame, area: Rect): void {
       if (pages !== undefined && pages.ok) {
         extra = pages.data.length === 1 ? "1 page" : `${pages.data.length} pages`;
       }
-      title = `${hnoteMark()} ${hnoteLabel(h)}`;
+      title = h.isPinned ? `${glyph("bookmark")} ${hnoteMark()} ${hnoteLabel(h)}` : `${hnoteMark()} ${hnoteLabel(h)}`;
       updated = h.updatedAt;
     } else {
       const source = app.list.mode === "trash" ? app.shell.trash : app.notes;

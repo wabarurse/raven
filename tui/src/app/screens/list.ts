@@ -62,7 +62,18 @@ function items(app: App): Item[] {
   if (app.list.mode === "trash") {
     return app.shell.trash.map((n, at): Item => [at, n.id, n.updatedAt, n.title]);
   }
-  return app.hnotes.listed().map((h, at): Item => [at, h.id, h.updatedAt, hnoteLabel(h)]);
+  return app.hnotes.listed().map((h, at): Item => [at, h.id, app.list.hnoteSort === "created" ? h.createdAt : h.updatedAt, hnoteLabel(h)]);
+}
+
+function bookmarkedAt(app: App, at: number): boolean {
+  if (app.list.mode === "notes") {
+    return app.notes[at]?.isBookmarked === true;
+  }
+  return app.list.mode === "hnotes" && app.hnotes.listed()[at]?.isPinned === true;
+}
+
+export function sortOf(app: App): ListSort | null {
+  return app.list.mode === "notes" ? app.list.sort : app.list.mode === "hnotes" ? app.list.hnoteSort : null;
 }
 
 function byteCompare(a: string, b: string): number {
@@ -78,13 +89,13 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   const backlinks = list.backlinks;
   const found = items(app)
     .filter(([, id]) => !(backlinks !== null && list.mode === "notes") || backlinks.sources.has(id))
-    .filter(([at]) => !(list.bookmarksOnly && list.mode === "notes") || app.notes[at]?.isBookmarked === true)
+    .filter(([at]) => !list.bookmarksOnly || bookmarkedAt(app, at))
     .filter(([, id, , title]) => filter === "" || (hits !== null ? hits.has(id) : title.toLowerCase().includes(filter)));
-  const bookmarked = (at: number): number => (list.mode === "notes" && app.notes[at]?.isBookmarked === true ? 1 : 0);
+  const bookmarked = (at: number): number => (bookmarkedAt(app, at) ? 1 : 0);
   if (hits !== null) {
     found.sort((a, b) => (hits.get(a[1]) ?? 0) - (hits.get(b[1]) ?? 0));
   } else {
-    const byTitle = list.mode === "notes" && list.sort === "title";
+    const byTitle = sortOf(app) === "title";
     found.sort((a, b) => bookmarked(b[0]) - bookmarked(a[0]) || (byTitle ? a[3].localeCompare(b[3]) : byteCompare(b[2], a[2])));
   }
   let order = found.map((item) => item[0]);
@@ -99,7 +110,7 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   } else {
     list.held = null;
   }
-  if (list.mode === "trash" || hits !== null || (list.mode === "notes" && (list.sort === "title" || list.bookmarksOnly))) {
+  if (list.mode === "trash" || hits !== null || sortOf(app) === "title" || list.bookmarksOnly) {
     list.lines = [];
     list.lineOfRow = [];
   } else {
@@ -272,19 +283,24 @@ export function visibleRows(app: App): number {
 }
 
 export function setSort(app: App, sort: ListSort): Command[] {
-  app.list.sort = sort;
+  const hnotes = app.list.mode === "hnotes";
+  if (hnotes) {
+    app.list.hnoteSort = sort;
+  } else {
+    app.list.sort = sort;
+  }
   rebuild(app, null, true);
-  return [{ t: "saveSetting", key: STATE_KEYS.NOTES_SORT, value: sort }];
+  return [{ t: "saveSetting", key: hnotes ? STATE_KEYS.HNOTES_SORT : STATE_KEYS.NOTES_SORT, value: sort }];
 }
 
-export function restoreSort(app: App, saved: unknown): void {
-  const found = SORTS.find((s) => s === saved);
-  app.list.sort = found ?? "updated";
+export function restoreSort(app: App, saved: unknown, savedHnotes: unknown = null): void {
+  app.list.sort = SORTS.find((s) => s === saved) ?? "updated";
+  app.list.hnoteSort = SORTS.find((s) => s === savedHnotes) ?? "updated";
   rebuild(app, null, false);
 }
 
 export function showBookmarks(app: App, on: boolean): void {
-  setMode(app, "notes");
+  setMode(app, app.list.mode === "hnotes" ? "hnotes" : "notes");
   app.list.bookmarksOnly = on;
   app.list.filter = "";
   app.list.selected = 0;

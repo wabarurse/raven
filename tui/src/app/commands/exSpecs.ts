@@ -30,7 +30,7 @@ function onNote(app: App, id: string): Command[] {
 function sortCmd(app: App, args: string): Command[] {
   const want = args.trim();
   if (want === "") {
-    app.notice = `sorted by ${app.list.sort}`;
+    app.notice = `sorted by ${app.list.mode === "hnotes" ? app.list.hnoteSort : app.list.sort}`;
     return [];
   }
   const found = SORTS.find((s) => s === want);

@@ -98,7 +98,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   setIcons(app, eff.icons);
   app.modes = modesFromSetting(state.get(STATE_KEYS.NOTES_MODES));
   restoreFolds(app, state.get(STATE_KEYS.LIST_FOLDS));
-  restoreSort(app, state.get(STATE_KEYS.NOTES_SORT));
+  restoreSort(app, state.get(STATE_KEYS.NOTES_SORT), state.get(STATE_KEYS.HNOTES_SORT));
   restore(app, state.get(STATE_KEYS.NOTES_POSITIONS));
   const printer = printerFromEnv(envVar);
   app.export.dir = defaultDir(printer);

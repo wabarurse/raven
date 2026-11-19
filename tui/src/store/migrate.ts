@@ -420,7 +420,7 @@ function linkTree(from: string, to: string): Result<number, StoreError> {
   return ok(done);
 }
 
-const DROPPED = [STATE_KEYS.NOTES_WORKSPACE, STATE_KEYS.NOTES_FILES_WIDTH, STATE_KEYS.NOTES_MODES, "twozero.hnotes.sort"];
+const DROPPED = [STATE_KEYS.NOTES_WORKSPACE, STATE_KEYS.NOTES_FILES_WIDTH, STATE_KEYS.NOTES_MODES];
 const IMAGES_KEY = "twozero.tui.images";
 
 function carrySettings(legacy: string, dir: string, names: Names, report: Report): Result<null, StoreError> {

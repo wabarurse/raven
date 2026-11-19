@@ -132,6 +132,7 @@ export class Harness {
       restore(this.app, saved.data.get(STATE_KEYS.NOTES_POSITIONS));
       this.app.modes = modesFromSetting(saved.data.get(STATE_KEYS.NOTES_MODES));
       this.app.list.sort = SORTS.find((s) => s === saved.data.get(STATE_KEYS.NOTES_SORT)) ?? "updated";
+      this.app.list.hnoteSort = SORTS.find((s) => s === saved.data.get(STATE_KEYS.HNOTES_SORT)) ?? "updated";
     }
     this.app.shell.clock.wallBase = WALL_BASE;
     const toml = join(this.dir, "settings.toml");

@@ -18,6 +18,7 @@ export type Backlinks = { id: string; title: string; sources: Set<string> };
 export class ListState {
   mode: ListMode = "notes";
   sort: ListSort = "updated";
+  hnoteSort: ListSort = "updated";
   bookmarksOnly = false;
   rows: number[] = [];
   lines: ListLine[] = [];

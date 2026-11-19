@@ -77,7 +77,7 @@ export function header(app: App, area: Rect, frame: Frame | null): Header {
   }
   for (const mode of modes) {
     const active = mode === app.list.mode;
-    const name = mode === "notes" && app.list.bookmarksOnly ? "bookmarks" : mode;
+    const name = active && app.list.bookmarksOnly ? (mode === "hnotes" ? "hnote bookmarks" : "bookmarks") : mode;
     const text = active ? `[${name}]` : name;
     const width = strWidth(text);
     labels.push([x, width, mode]);
@@ -119,7 +119,7 @@ export function emptyText(app: App): [string[], Style] {
   if (filter !== "") {
     return [[`no matches for “${filter}”`, "esc clears the search"], base];
   }
-  if (app.list.mode === "notes" && app.list.bookmarksOnly) {
+  if (app.list.bookmarksOnly) {
     return [[EMPTY_BOOKMARKS, "b on a note's row bookmarks it · q goes back"], base];
   }
   if (app.list.mode === "notes") {
