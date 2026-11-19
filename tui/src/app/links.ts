@@ -2,6 +2,7 @@ import type { Link } from "../net/remote";
 import type { App } from "./app";
 import type { Command } from "./event";
 import type { RemoteEvent } from "./remote/types";
+import * as toast from "./shell/toast";
 
 const STALE_MS = 30_000;
 
@@ -34,7 +35,27 @@ export function onEvent(app: App, event: RemoteEvent): Command[] | null {
     }
     return [];
   }
-  if (event.t === "linksFor" || event.t === "linkCreated" || event.t === "linkDeleted") {
+  if (event.t === "linkCreated") {
+    if (event.answer.ok) {
+      app.links.all = [...(app.links.all ?? []), event.answer.data];
+      app.attachHooks.linksChanged(app);
+      toast.success(app, "linked");
+    } else {
+      toast.error(app, `could not link: ${event.answer.error.message}`);
+    }
+    return [];
+  }
+  if (event.t === "linkDeleted") {
+    if (event.answer.ok) {
+      app.links.all = (app.links.all ?? []).filter((l) => l.id !== event.id);
+      app.attachHooks.linksChanged(app);
+      toast.success(app, "link removed");
+    } else {
+      toast.error(app, `could not remove the link: ${event.answer.error.message}`);
+    }
+    return [];
+  }
+  if (event.t === "linksFor") {
     return [];
   }
   return null;

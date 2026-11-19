@@ -2,6 +2,7 @@ import { TABLE_MENU } from "../../core/editor/table";
 import type { App } from "../app";
 import { store, type Command } from "../event";
 import { confirm as exportConfirm } from "../export";
+import { hnoteOnTop, link as hnoteLink, unlink as hnoteUnlink } from "../hnotes/linking";
 import { NOTE } from "../screens/ids";
 import { setMode as listMode, setSort, showBookmarks } from "../screens/list";
 import { SORTS } from "../screens/listState";
@@ -177,7 +178,18 @@ export const CORE_EX: readonly ExSpec[] = [
   ex("export", 3, "export the note as pdf (`:export path` at once)", exportCmd),
   ex("share", 2, "the share settings: public / private, open in browser, export pdf", (app) => app.runCommand("note.share")),
   ex("unshare", 3, "make the note private", (app) => share(app, false)),
-  ex("link", 2, "copy the note's public link", (app) => onNote(app, "note.copy_link")),
+  ex("link", 2, "copy the note's public link; on a handwritten note, link it to a note (Tab completes)", (app, args) => {
+    const hnote = hnoteOnTop(app);
+    return hnote === null ? onNote(app, "note.copy_link") : hnoteLink(app, hnote, args);
+  }),
+  ex("unlink", 3, "on a handwritten note, remove its link to a note (Tab completes)", (app, args) => {
+    const hnote = hnoteOnTop(app);
+    if (hnote === null) {
+      toast.error(app, "open a handwritten note first");
+      return [];
+    }
+    return hnoteUnlink(app, hnote, args);
+  }),
   ex("open", 2, "open the note's public page in the browser", (app) => onNote(app, "note.open_in_browser")),
   ex("rename", 3, "rename the note (links to it follow)", rename),
   ex("table", 2, "a table cell's operations: insert / delete / move a row or column, align", table),

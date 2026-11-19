@@ -2,7 +2,7 @@ import { TABLE_MENU } from "../../core/editor/table";
 import type { App } from "../app";
 import type { Command } from "../event";
 import { isControlChar } from "../keys";
-import { completeName, runLine } from "../commands/ex";
+import { completeLine, completeName, runLine } from "../commands/ex";
 import { setFilter as graphFilter } from "../graph/filter";
 import { COMMAND_ROW, GRAPH, LIST, type ScreenId } from "../screens/ids";
 import { commitFilter, setFilter as listFilter } from "../screens/list";
@@ -177,6 +177,10 @@ export function complete(app: App): Command[] {
     return [];
   }
   if (input.text.includes(" ")) {
+    const line = completeLine(app, input.text);
+    if (line !== null) {
+      input.text = line;
+    }
     return [];
   }
   const name = completeName(input.text);

@@ -1,3 +1,4 @@
+import { candidates, hnoteOnTop, linked } from "../hnotes/linking";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { TABLE_MENU } from "../../core/editor/table";
@@ -90,6 +91,10 @@ export function completeLine(app: App, typed: string): string | null {
     done = pick(SET_OPTIONS);
   } else if (spec.name === "table") {
     done = pick([...TABLE_MENU]);
+  } else if (spec.name === "link" && hnoteOnTop(app) !== null) {
+    done = pick(candidates(app, hnoteOnTop(app) ?? "").map((e) => e.label));
+  } else if (spec.name === "unlink" && hnoteOnTop(app) !== null) {
+    done = pick(linked(app, hnoteOnTop(app) ?? "").map((e) => e.label));
   } else if (spec.name === "attach" || spec.name === "export") {
     done = completePath(rest);
   }

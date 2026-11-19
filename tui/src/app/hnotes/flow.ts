@@ -1,3 +1,4 @@
+import { ensureAll as ensureLinks } from "../links";
 import { hnoteLabel, pageShownUrl, type HnotePage } from "../../net/remote";
 import type { App } from "../app";
 import type { Command } from "../event";
@@ -41,7 +42,7 @@ export function open(app: App, id: string): Command[] {
     commands.push(...back(app));
   }
   push(app, { t: "hnote", id });
-  commands.push(...afterPageChange(app));
+  commands.push(...afterPageChange(app), ...ensureLinks(app));
   if (app.focus !== POPUP) {
     app.setFocus(HNOTE);
   }
