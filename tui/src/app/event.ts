@@ -6,6 +6,7 @@ import type { Secret } from "../store/settings";
 import type { ExportEvent, ExportRequest } from "./export";
 import type { RefineEvent, RefineRequest } from "./refine/state";
 import type { RemoteEvent, RemoteRequest } from "./remote/types";
+import type { FilesEvent, FilesRequest } from "./attach/files";
 
 export type MouseButton = "left" | "right" | "middle";
 
@@ -82,7 +83,7 @@ export type Event =
   | { t: "remote"; event: RemoteEvent }
   | FilesEventLike;
 
-export type FilesEventLike = { t: "files"; event: unknown } | { t: "graph"; event: unknown };
+export type FilesEventLike = { t: "files"; event: FilesEvent } | { t: "graph"; event: unknown };
 
 export type Command =
   | { t: "store"; request: StoreRequest }
@@ -99,7 +100,7 @@ export type Command =
   | { t: "refine"; request: RefineRequest }
   | { t: "export"; request: ExportRequest }
   | { t: "remote"; request: RemoteRequest }
-  | { t: "files"; request: unknown }
+  | { t: "files"; request: FilesRequest }
   | { t: "graph"; request: unknown }
   | { t: "quit" };
 

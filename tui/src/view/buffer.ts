@@ -1,5 +1,6 @@
 import { graphemes } from "../core/graphemes";
 import { strWidth } from "../core/text";
+import type { Placement } from "./picture";
 
 export type Color = number;
 
@@ -148,6 +149,7 @@ function hasControl(g: string): boolean {
 export class Buffer {
   area: Rect;
   content: Cell[];
+  pictures: Placement[] = [];
 
   constructor(area: Rect) {
     this.area = area;
@@ -173,6 +175,7 @@ export class Buffer {
     for (const c of this.content) {
       c.reset();
     }
+    this.pictures = [];
   }
 
   resize(area: Rect): void {
