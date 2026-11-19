@@ -10,6 +10,7 @@ import { Theme } from "../view/theme";
 import { NO_ATTACH, type AttachHooks } from "./attach/hooks";
 import { attachHooks, installAttach } from "./attach/install";
 import { graphHooks, installGraph } from "./graph/install";
+import { hnoteHooks, installHnotes } from "./hnotes/install";
 import { AttachState } from "./attach/state";
 import type { Command, Event, MouseButton } from "./event";
 import { ExportState } from "./export";
@@ -78,11 +79,12 @@ export class App {
   hnotes = new HnotesState();
   links = new LinksState();
   vim = new VimState();
-  attachHooks: AttachHooks = graphHooks(attachHooks(NO_ATTACH));
+  attachHooks: AttachHooks = hnoteHooks(graphHooks(attachHooks(NO_ATTACH)));
 
   constructor(theme: Theme = Theme.truecolor(), size: [number, number] = [80, 24]) {
     installAttach();
     installGraph();
+    installHnotes();
     this.theme = theme;
     this.size = size;
   }

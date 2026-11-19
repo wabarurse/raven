@@ -55,7 +55,7 @@ test("the trash", () =>
     ex(h, "trash");
     keys(h, "dd");
   }));
-test.todo("the keys of the page (lists the hnote pane commands, port pending)", () =>
+test("the keys of the page", () =>
   snapshotAtBothSizes("list_help", [], (h) => {
     sketch(h);
     key(h, "?");
