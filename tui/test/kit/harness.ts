@@ -10,6 +10,7 @@ import { modesFromSetting } from "../../src/app/screens/open";
 import { restore } from "../../src/app/shell/pages";
 import { BlobDir, Store } from "../../src/store/repo";
 import type { FilesRequest } from "../../src/app/attach/files";
+import { GraphWorker, type GraphRequest } from "../../src/app/graph/model";
 import { FilesService } from "../../src/runtime/files/service";
 import type { ClipboardPictures } from "../../src/runtime/files/clipboardImage";
 import type { Raster } from "../../src/core/image/raster";
@@ -57,6 +58,8 @@ export class Harness {
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
   syncSent: SyncRequest[] = [];
+  graph = new GraphWorker();
+  graphSent: GraphRequest[] = [];
 
   static withNotes(width: number, height: number, notes: [string, string][] = []): Harness {
     const dir = mkdtempSync(join(tmpdir(), "raven-tui-"));
@@ -179,6 +182,17 @@ export class Harness {
         }
         for (const event of now) {
           out.push(...this.app.update({ t: "files", event }, this.now));
+        }
+        return out;
+      }
+      case "graph": {
+        this.graphSent.push(command.request);
+        for (const event of this.graph.handle(command.request)) {
+          out.push(...this.app.update({ t: "graph", event }, this.now));
+        }
+        const frame = this.graph.settle();
+        if (frame !== null) {
+          out.push(...this.app.update({ t: "graph", event: frame }, this.now));
         }
         return out;
       }
