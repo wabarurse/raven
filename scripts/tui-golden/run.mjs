@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..', '..')
-const expected = join(here, 'expected')
+const golden = join(repo, 'tui', 'golden')
+const expected = join(golden, 'expected')
 const write = process.argv.includes('--write')
 
 const require = createRequire(join(repo, 'desktop', 'package.json'))
@@ -64,9 +65,9 @@ try {
   await bundle.write({ file: join(work, 'generate.mjs'), format: 'esm', codeSplitting: false })
   await bundle.close()
   const out = join(work, 'out')
-  execFileSync(process.execPath, ['--no-warnings', join(work, 'generate.mjs'), join(here, 'cases'), out], { stdio: 'inherit' })
+  execFileSync(process.execPath, ['--no-warnings', join(work, 'generate.mjs'), join(golden, 'cases'), out], { stdio: 'inherit' })
   // The vim engine's golden comes from the real vim, not from TypeScript (vim.mjs).
-  execFileSync(process.execPath, [join(here, 'vim.mjs'), join(here, 'cases'), out], { stdio: 'inherit' })
+  execFileSync(process.execPath, [join(here, 'vim.mjs'), join(golden, 'cases'), out], { stdio: 'inherit' })
 
   const produced = readdirSync(out).sort()
   if (write) {
@@ -82,7 +83,7 @@ try {
       failed = true
       console.error(`golden: tui/golden/expected/${name} ${then === null ? 'is missing' : now === null ? 'is no longer generated' : 'differs from what the TypeScript (or, for vim.json, the real vim) produces now'}`)
     }
-    if (failed) console.error('golden: review the TypeScript change, update the Rust port, then run `node tui/golden/run.mjs --write`')
+    if (failed) console.error('golden: review the TypeScript change, update the TypeScript port, then run `node scripts/tui-golden/run.mjs --write`')
     else console.log(`golden: ${produced.length} file(s) match the TypeScript originals`)
   }
 } finally {

@@ -1,0 +1,94 @@
+---
+id: feat-raven-tui-bun-opentui
+date: 2026-11-19
+status: building (owner 2026-11-19, branch tui-bun-opentui, one PR, owner merges)
+builds_on: [feat-raven-tui-v2, feat-raven-tui]
+---
+
+# raven-tui on Bun + TypeScript + OpenTUI
+
+Owner (2026-11-19, verbatim): "the tui that we built, it wasnt supposed to be in rust, i wanted to
+use bun+ts and https://github.com/anomalyco/opentui. can you rebuild the raven-tui in that and
+ensure identical functioanlity … open a pr when youre done".
+
+## 0. Decisions in force (orchestrator defaults, not yet confirmed by the owner)
+
+| # | decision |
+|---|---|
+| B1 | Behaviour reference: the Rust app at `tui-v2-owner-feedback-2` head `bfa836f8` (PR #143 = main + Nerd Font icons with `icons ascii`, editor-header lock/globe only, scrolloff 5, heading purples `#a88bfa/#bfa6fd/#d4c2ff`, Option word/line keys, pbcopy copy, per-note locks + one sync leader, date groups with folds `za zc zo zM zR` in state.json, title `raven · <title>`, j/k by drawn row). |
+| B2 | The TS app replaces the Rust app in `tui/`. The Rust code stays runnable (from main, and as the extracted oracle at `/tmp/rref`) until the parity suites pass, then the final commits delete it. |
+| B3 | Same binary name `raven-tui`; `make install-tui` installs a `bun build --compile` single binary to `~/.local/bin`. |
+| B4 | Same on-disk formats: `~/.raven/{settings.toml,raven.db,blobs/,state.json,undo/,lock,locks/}` and `dev/`. A test opens a data dir the Rust binary wrote (`tui/test/fixtures/rust-datadir`). |
+| B5 | OpenTUI's React binding (`@opentui/react`), TanStack Query for server reads, Zod for every outside value. No JSX: the owner's exact tsconfig has no `jsx` option, so views call `createElement`. |
+| B6 | No Ctrl+V image paste (owner undecided). Option+V clipboard image, `:attach`, file drop stay. |
+| B7 | Shared TypeScript is imported, not ported: where the Rust app ported a `shared/` module by copy (knowledge, refine core, export HTML, graph model, date groups, workspace, app/share links, tables, attachment helpers, titles, schema migrations, sync push/pull), the TS app imports the original through an adapter, and the golden expectations still run against what the app calls. Modules that need CodeMirror or the DOM are ported (the editor helpers, held to `golden/expected/editor.json`). |
+| B8 | The owner's rules (no any / as / !, no useEffect for derived values or fetching, `type` + `{ok}` results, Zod, no comments, explicit checks, no floating promises) hold for every file under `tui/`. Bar: `tsc --noEmit && eslint . --max-warnings 0 && bun test` from `tui/`. The golden generators (they run the TypeScript originals and real vim, and need CodeMirror from `desktop/node_modules`) move to `scripts/tui-golden/` so the `tui/` project holds only rule-abiding code. |
+
+## 1. Pinned versions
+
+bun 1.4.2 (runtime + compiler), `@opentui/core` 0.9.3, `@opentui/react` 0.9.3, `react` 19.3.1,
+`@tanstack/react-query` 5.108.0, `zod` 4.6.7; dev: `typescript` 6.0.3 (typescript-eslint 8.73
+supports `<6.1`), `typescript-eslint` 8.73.0, `eslint` 10.15.0, `jiti` 2.7.0 (eslint.config.ts),
+`@types/bun` 1.4.4, `@types/react` 19.2.7. Exact versions, `bun.lock` committed.
+
+## 2. Architecture
+
+- `src/core/` — no IO, port of `raven-core`: `vim/` (engine, held to vim 9.1 by the 914 golden
+  cases), `editor/` (scan, inline, layout, actions, table, fold, links, complete, embed, find,
+  paste, history), `icons`, `text`, `time`, `ident`. Shared TS imported through `src/shared.ts`.
+- `src/store/` — port of `raven-store` on `bun:sqlite`: schema (shared `MIGRATIONS`), repo,
+  paths, fsx (0700/0600), settings.toml (parse + comment-keeping set), state.json, undo files,
+  data-dir and per-note locks (`flock` through `bun:ffi`), the v1 migration, sync_state.
+- `src/net/` — port of `raven-net`: server resolution, the loopback / no-production / no-OpenAI
+  guard, the API client (Bearer token), sync engine (+ `bind_sync_server`), scheduler, status,
+  remote reads (hnotes, links: TanStack Query), OpenAI Responses client + SSE decoder.
+- `src/app/` — the app state machine (port of `app.rs`, `shell/`, `commands/`, `keymap/`,
+  `vim_editor.rs`, `refine.rs`, `share.rs`, `export.rs`, `settings.rs`): `update` does no IO and
+  returns effects; `src/runtime/` carries them out (store, sync, index, graph, files, refine,
+  export — async tasks / Bun Workers instead of threads).
+- `src/view/` — rendering: every page draws into a cell grid (`Frame`) exactly like the ratatui
+  views did (so snapshots compare 1:1), and `src/ui/` mounts that grid as OpenTUI React
+  `<box>`/`<text>` rows; the App is read with `useSyncExternalStore`.
+- `src/term/` — what OpenTUI does not do, written as escapes beside it: kitty / iTerm2 / sixel /
+  half-block pictures (OpenTUI 0.9.3 has kitty and sixel but no iTerm2 and no cropped strips),
+  the graphics probe, OSC 66 sized headings, OSC 52 / pbcopy, OSC 2 title push/pop, DECSCUSR.
+- `src/pages/` — PDF pages to pixels: CoreGraphics through `bun:ffi`, `pdftoppm`, `qlmanage`.
+- `test/` — `golden/` (vim 914, editor, every shared module), `screens/` (the Rust snapshots
+  re-run on the TS view), `flows/` (keys into the real App on a temp store), `pty/` (the compiled
+  binary in a pty), `perf/`, `sync/` (real Go API on docker-compose.dev.yml).
+
+## 3. Parity inventory (from the Rust code and tests at bfa836f8)
+
+Rust size: 86 118 lines, 917 `#[test]`, 100 screen snapshots, 914 vim cases, 16 golden files.
+The feature rows are the v2 plan's V8 parity table (`2026-11-15-raven-tui-v2.md` appendix) plus
+the PR #143 rows (B1). Each row is checked off in §5 with the TS test that proves it.
+
+| area | Rust | TS | Rust tests to port |
+|---|---|---|---|
+| vim engine | raven-core/vim (9.6k) | src/core/vim | vim golden 914, vim/tests.rs |
+| editor core | raven-core/editor (12k) | src/core/editor | editor golden, tests_* |
+| knowledge / refine / export / graph model / date groups / workspace / links / tables / attachments | raven-core (8k) | shared/ imports | their golden files |
+| store | raven-store (3.3k) | src/store | migrate.rs, unit tests |
+| net | raven-net (3.1k) | src/net | sync.rs, remote.rs, refine unit |
+| PDF pages | raven-pages | src/pages | render.rs |
+| app | raven-tui/src (25k) | src/app, src/view, src/runtime | flows/*, screens/* |
+| pty | tests/pty (5.8k) | test/pty | every file |
+| perf | tests/perf | test/perf | budgets |
+
+## 4. Phases (each one a commit + push on the draft PR)
+
+- T0 plan, scaffold, golden generators moved, draft PR.
+- T1 shared reuse + golden drift tests for the reused modules; core small ports.
+- T2 store + Rust data-dir fixture test.
+- T3 net: guard, API, sync, scheduler, refine client.
+- T4 vim engine + 914 golden cases.
+- T5 editor core + editor golden + unit tests.
+- T6 app shell, list page, editor page, rows, popups, help, `:` commands; screen snapshots; flows.
+- T7 graph page.
+- T8 attachments, pictures, viewer, PDF pages, hnotes, Quick Look, clipboard.
+- T9 refine, share, export, settings CLI, self-test, v1 migration, install.
+- T10 pty suite, sync on the real Go API, pdf, perf; docs; delete the Rust app; mark ready.
+
+## 5. Status
+
+(filled in per phase)
