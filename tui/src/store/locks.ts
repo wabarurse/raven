@@ -22,6 +22,15 @@ function load(): Libc {
   return libc;
 }
 
+function writePid(fd: number): void {
+  try {
+    ftruncateSync(fd, 0);
+    writeSync(fd, `${String(process.pid)}\n`, 0);
+  } catch {
+    return;
+  }
+}
+
 export class FileLock {
   readonly path: string;
   private fd: number | null;
@@ -56,12 +65,7 @@ export function tryLock(path: string): Result<FileLock | null, StoreError> {
     closeSync(fd);
     return ok(null);
   }
-  try {
-    ftruncateSync(fd, 0);
-    writeSync(fd, `${String(process.pid)}\n`, 0);
-  } catch {
-    void path;
-  }
+  writePid(fd);
   return ok(new FileLock(path, fd));
 }
 
@@ -79,4 +83,22 @@ export function noteLockPath(locksDir: string, id: string): string {
     .map((c) => (/^[A-Za-z0-9-]$/.test(c) ? c : "_"))
     .join("");
   return join(locksDir, `note-${safe}`);
+}
+
+export function lockExisting(path: string): Result<FileLock | null | "missing", StoreError> {
+  let fd: number;
+  try {
+    fd = openSync(path, "r+");
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+      return ok("missing");
+    }
+    return err(ioError(path, e));
+  }
+  const rc = load().flock(fd, LOCK_EX | LOCK_NB);
+  if (rc !== 0) {
+    closeSync(fd);
+    return ok(null);
+  }
+  return ok(new FileLock(path, fd));
 }
