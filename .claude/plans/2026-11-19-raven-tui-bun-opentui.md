@@ -104,5 +104,16 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   app-links all pass. Code-block syntax colours: `highlight.ts` is a stub (no colours yet; the
   Rust used syntect OneHalfDark) — differs until a TS highlighter is wired.
 - Editor unit tests: only 5 of the 132 Rust editor tests are ported so far (test/core/editor.test.ts).
-- Next: T2 store, T3 net, then the app (vim_editor bridge, pages, view), then attach/graph.
+- T2 done: `src/store/*` incl. `migrate.ts` (v1 data move); every raven-store test ported
+  (store.test.ts, migrate.test.ts incl. two processes racing). `test/store/rust-data-dir.test.ts`
+  opens `test/fixtures/rust-data-dir` (written by the Rust app via `test/fixtures/write_fixture.rs`)
+  and checks settings.toml, state.json and the undo file the TS app writes are byte-identical.
+- T3 done: `src/net/{guard,server,api,wire,status,scheduler,sync,remote,openai,openaiWire}.ts`;
+  loopback fake API (`test/kit/fakeApi.ts`, raw TCP so "server down" drops the socket); all of
+  tests/sync.rs (25), remote.rs, guard/api/server/status/scheduler/wire/refine unit tests pass.
+  `test/setup.ts` (bunfig preload) forces RAVEN_TUI_LOOPBACK_ONLY=1 and refuses any non-loopback
+  fetch. Refine logic is `shared/notesEngine/src/refine.ts` imported directly (the Rust was a port).
+- Rules test also bans `as`, `as const` and `!` via the TS AST (eslint allows `as const`).
+- Next: T6 app (Frame cell grid = ratatui Buffer port, theme, App state machine, pages), then
+  screens snapshots + flows, then graph/attach.
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
