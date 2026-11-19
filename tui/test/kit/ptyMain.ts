@@ -140,3 +140,58 @@ export function answering(a: Answers): (chunk: string) => string {
     return out;
   };
 }
+
+export function internetSockets(pid: number): string[] {
+  const out = Bun.spawnSync(["lsof", "-a", "-n", "-P", "-i", "-p", String(pid), "-F", "n"]);
+  return new TextDecoder().decode(out.stdout).split("\n").flatMap((l) => (l.startsWith("n") ? [l.slice(1)] : []));
+}
+
+export function isLoopbackSocket(name: string): boolean {
+  return name.split("->").every((end) => end.startsWith("127.0.0.1:") || end.startsWith("[::1]:"));
+}
+
+export async function until(what: string, ready: () => boolean, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!ready()) {
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await Bun.sleep(20);
+  }
+}
+
+export function pill(screen: string): string {
+  const header = screen.split("\n")[0] ?? "";
+  const at = ["synced", "syncing", "saved locally", "waiting to sync", "api token rejected"].map((l) => header.indexOf(l)).filter((i) => i !== -1);
+  return at.length === 0 ? "" : header.slice(Math.min(...at)).trim();
+}
+
+export function waitForPill(s: Session, startsWith: string): Promise<string> {
+  return s.waitFor(`the pill to read ${JSON.stringify(startsWith)}`, (x) => pill(x).startsWith(startsWith));
+}
+
+export function storedContent(data: TempData, id: string): string {
+  const opened = Store.open(data.dbPath());
+  if (!opened.ok) {
+    throw new Error("the store opens");
+  }
+  const content = opened.data.getNote(id)?.content ?? "";
+  opened.data.close();
+  return content;
+}
+
+export function seedIds(data: TempData, notes: [string, string][]): string[] {
+  const opened = Store.open(data.dbPath());
+  if (!opened.ok) {
+    throw new Error("the store opens");
+  }
+  const ids = notes.map(([title, content]) => {
+    const made = opened.data.createNote({ title, content });
+    if (!made.ok) {
+      throw new Error("a note");
+    }
+    return made.data.id;
+  });
+  opened.data.close();
+  return ids;
+}
