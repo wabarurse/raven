@@ -8,6 +8,7 @@ import type { Screen } from "./loop";
 import { toMouseEvent } from "./mouse";
 import { blit } from "./screen";
 import { PictureCache } from "./pictures";
+import { SizedOverlay } from "./sized";
 
 const SHAPES: Record<CursorShape, "block" | "line" | "underline"> = { block: "block", bar: "line", underline: "underline" };
 
@@ -24,6 +25,7 @@ export class OpenTuiScreen implements Screen {
   private shownTitle: string | null = null;
   private shownShape: CursorShape | null = null;
   private pictures = new PictureCache();
+  private sized = new SizedOverlay();
   private forcePictures = false;
 
   constructor(private renderer: CliRenderer) {
@@ -35,7 +37,7 @@ export class OpenTuiScreen implements Screen {
     });
     renderer.on("frame", () => {
       if (this.last !== null) {
-        const out = this.pictures.iterm2(this.last.buffer.pictures, this.forcePictures);
+        const out = this.pictures.iterm2(this.last.buffer.pictures, this.forcePictures) + this.sized.frame(this.last.buffer);
         this.forcePictures = false;
         if (out !== "") {
           process.stdout.write(out);

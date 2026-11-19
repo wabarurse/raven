@@ -1,5 +1,6 @@
 import { RGBA, TextAttributes, type OptimizedBuffer } from "@opentui/core";
 import { strWidth } from "../core/text";
+import { isSized } from "./sized";
 import { BOLD, CROSSED_OUT, DIM, indexOf, isIndexed, ITALIC, RESET, REVERSED, rgbOf, UNDERLINED, type Buffer, type Color } from "../view/buffer";
 
 const cache = new Map<string, RGBA>();
@@ -60,7 +61,8 @@ export function blit(from: Buffer, to: OptimizedBuffer): void {
         continue;
       }
       covered = cell.forcedWidth === null ? Math.max(0, strWidth(cell.symbol) - 1) : cell.forcedWidth - 1;
-      to.setCell(x, y, cell.symbol === "" ? " " : cell.symbol, rgba(cell.fg, true), rgba(cell.bg, false), attributes(cell.modifier));
+      const symbol = cell.symbol === "" || isSized(cell.symbol) ? " " : cell.symbol;
+      to.setCell(x, y, symbol, rgba(cell.fg, true), rgba(cell.bg, false), attributes(cell.modifier));
     }
   }
 }

@@ -39,6 +39,8 @@ export function startGraphics(app: App, renderer: CliRenderer, v: Var, images: s
   return { env, ask };
 }
 
+const SETTLE_MS = 150;
+
 export function askTerminal(renderer: CliRenderer, graphics: Graphics, send: (e: Event) => void): void {
   if (!graphics.ask) {
     return;
@@ -55,6 +57,12 @@ export function askTerminal(renderer: CliRenderer, graphics: Graphics, send: (e:
     const cell = answers.cell ?? windowCell(renderer);
     send({ t: "files", event: { t: "probed", probe: cell === null ? probe : { ...probe, cell } } });
   };
-  renderer.on("capabilities", answer);
-  setTimeout(answer, 400);
+  let quiet: ReturnType<typeof setTimeout> | null = null;
+  renderer.on("capabilities", () => {
+    if (quiet !== null) {
+      clearTimeout(quiet);
+    }
+    quiet = setTimeout(answer, SETTLE_MS);
+  });
+  setTimeout(answer, 400 + SETTLE_MS);
 }

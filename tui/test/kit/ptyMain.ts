@@ -113,3 +113,30 @@ export function notesIn(data: TempData): { id: string; title: string; content: s
   opened.data.close();
   return notes;
 }
+
+export type Answers = { sizing: boolean; kitty: boolean; cell: [number, number]; size: [number, number]; version?: string };
+
+export function answering(a: Answers): (chunk: string) => string {
+  const query = /\x1b\[>0q|\x1b\[6n|\x1b\[c|\x1b_Gi=31337[^\x1b]*\x1b\\|\x1b\[14t/gu;
+  return (chunk) => {
+    let out = "";
+    for (const m of chunk.matchAll(query)) {
+      const q = m[0];
+      const before = chunk.slice(Math.max(0, m.index - 24), m.index);
+      if (q === "\x1b[>0q") {
+        out += a.version === undefined ? "" : `\x1bP>|${a.version}\x1b\\`;
+      } else if (q === "\x1b[6n") {
+        const width = before.includes("]66;w=1; \x1b\\") || before.includes("]66;w=1; \x07");
+        const scaled = before.includes("]66;s=2; \x1b\\") || before.includes("]66;s=2; \x07");
+        out += width ? `\x1b[2;${a.sizing ? 2 : 1}R` : scaled ? `\x1b[2;${a.sizing ? 3 : 1}R` : "\x1b[1;1R";
+      } else if (q === "\x1b[c") {
+        out += "\x1b[?62;c";
+      } else if (q === "\x1b[14t") {
+        out += `\x1b[4;${a.size[1] * a.cell[1]};${a.size[0] * a.cell[0]}t`;
+      } else if (a.kitty) {
+        out += "\x1b_Gi=31337;OK\x1b\\";
+      }
+    }
+    return out;
+  };
+}

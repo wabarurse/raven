@@ -22,6 +22,7 @@ export class Session {
   private closed = false;
   private pending = 0;
   private exitCode: number | null = null;
+  private responder: ((chunk: string) => string) | null = null;
 
   private constructor(
     private readonly proc: Bun.Subprocess,
@@ -79,9 +80,19 @@ export class Session {
     return false;
   }
 
+  respond(handler: (chunk: string) => string): void {
+    this.responder = handler;
+  }
+
   private take(data: Uint8Array): void {
     for (const b of data) {
       this.bytes.push(b);
+    }
+    if (this.responder !== null) {
+      const reply = this.responder(new TextDecoder().decode(data));
+      if (reply !== "") {
+        this.term.write(reply);
+      }
     }
     this.pending += 1;
     this.vt.write(data, () => {
