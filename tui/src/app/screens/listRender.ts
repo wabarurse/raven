@@ -83,7 +83,7 @@ export function render(app: App, frame: Frame, area: Rect): void {
         extra = pages.data.length === 1 ? "1 page" : `${pages.data.length} pages`;
       }
       title = `${hnoteMark()} ${hnoteLabel(h)}`;
-      updated = h.updated_at;
+      updated = h.updatedAt;
     } else {
       const source = app.list.mode === "trash" ? app.shell.trash : app.notes;
       const note = source[at];

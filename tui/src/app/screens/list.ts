@@ -62,7 +62,7 @@ function items(app: App): Item[] {
   if (app.list.mode === "trash") {
     return app.shell.trash.map((n, at): Item => [at, n.id, n.updatedAt, n.title]);
   }
-  return app.hnotes.listed().map((h, at): Item => [at, h.id, h.updated_at, hnoteLabel(h)]);
+  return app.hnotes.listed().map((h, at): Item => [at, h.id, h.updatedAt, hnoteLabel(h)]);
 }
 
 function byteCompare(a: string, b: string): number {
