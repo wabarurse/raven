@@ -1,3 +1,5 @@
+import { viewRowText } from "../../src/core/editor/core";
+import { label, mode } from "../../src/app/vim/session";
 import { selFrom, selTo } from "../../src/core/editor/core";
 import { strWidth } from "../../src/core/text";
 import { areas, chrome } from "../../src/app/screens/noteLayout";
@@ -68,4 +70,25 @@ export function selected(h: Harness): string | null {
 
 export function count(h: Harness, needle: string): number {
   return screen(h).split(needle).length - 1;
+}
+
+export function editorRows(h: Harness): string[] {
+  draw(h);
+  const open = h.app.note;
+  if (open === null) {
+    throw new Error("a note is open");
+  }
+  return open.editor.view().rows.map((r) => viewRowText(r));
+}
+
+export function caret(h: Harness): number {
+  const open = h.app.note;
+  if (open === null) {
+    throw new Error("a note is open");
+  }
+  return open.editor.selection().head;
+}
+
+export function modeName(h: Harness): string {
+  return label(mode(h.app));
 }
