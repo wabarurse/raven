@@ -1,6 +1,7 @@
 import type { View } from "../../core/editor/core";
 import type { Buffer, Rect } from "../../view/buffer";
 import type { Frame } from "../../view/frame";
+import type { Settings } from "../../store/settings";
 import type { App } from "../app";
 import type { Command, MouseButton, MouseEvent, FilesEventLike } from "../event";
 import type { Open } from "../screens/open";
@@ -27,6 +28,7 @@ export type AttachHooks = {
   extraEvent(app: App, event: FilesEventLike): Command[] | null;
   linksChanged(app: App): void;
   graphFilter(app: App, text: string): Command[];
+  applySettings(app: App, settings: Settings, images: string | null, commands: Command[]): void;
 };
 
 export const NO_ATTACH: AttachHooks = {
@@ -51,4 +53,5 @@ export const NO_ATTACH: AttachHooks = {
   extraEvent: () => null,
   linksChanged: () => undefined,
   graphFilter: () => [],
+  applySettings: () => undefined,
 };
