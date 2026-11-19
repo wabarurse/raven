@@ -1,4 +1,4 @@
-import { writeSync } from "node:fs";
+import { writeFileSync, writeSync } from "node:fs";
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -145,6 +145,9 @@ export async function run(config: RunConfig): Promise<string | null> {
     graphRunner.stop();
     loop.stop();
     const close = (): void => {
+      if (config.statsFile !== null) {
+        writeStats(config.statsFile, loop);
+      }
       store.data.close();
       renderer.destroy();
       restoreStderr();
@@ -156,6 +159,15 @@ export async function run(config: RunConfig): Promise<string | null> {
   loop.run([...app.init(), ...app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: config.env.testApiUrl !== null, dev: data.isDev, token: eff.token, tokenFromEnv: eff.tokenFromEnv, wallBase })]);
   askTerminal(renderer, graphics, send);
   return done;
+}
+
+function writeStats(path: string, loop: Loop): void {
+  const stats = { frames: loop.frames, firstFrameMs: loop.firstFrameMs, firstListedFrameMs: loop.firstListedFrameMs, drawTotalMs: loop.drawTotalMs, drawMaxMs: loop.drawMaxMs, reloadMs: loop.reloadMs };
+  try {
+    writeFileSync(path, JSON.stringify(stats));
+  } catch {
+    return;
+  }
 }
 
 function watchStore(store: Store, kick: string, send: (e: Event) => void): ReturnType<typeof setInterval> {

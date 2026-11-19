@@ -61,7 +61,7 @@ export class PictureCache {
       const ch = Math.max(1, p.rows.cell[1]);
       const top = Math.min(p.skip * ch, Math.max(0, image.height - 1));
       const height = Math.max(1, Math.min(p.area.height * ch, image.height - top));
-      buffer.drawImage(image, p.area.x, p.area.y, p.area.width, p.area.height, undefined, undefined, 0, top, image.width, height, p.rows.graphics);
+      buffer.drawImage(image, p.area.x, p.area.y, p.area.width, p.area.height, p.area.width * Math.max(1, p.rows.cell[0]), p.area.height * ch, 0, top, image.width, height, p.rows.graphics);
     }
   }
 

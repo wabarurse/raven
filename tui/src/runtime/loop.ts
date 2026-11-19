@@ -21,6 +21,7 @@ export class Loop {
   drawMaxMs = 0;
   firstFrameMs: number | null = null;
   firstListedFrameMs: number | null = null;
+  reloadMs: number | null = null;
 
   constructor(
     private app: App,

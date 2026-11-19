@@ -184,7 +184,9 @@ function editSettings(ctx: CarryContext): void {
           } else {
             const loop = ctx.loopBox.loop;
             if (loop !== null) {
+              const began = performance.now();
               loop.pendingAfter.push(...reload(ctx.app, ctx.settingsFile, ctx.env));
+              loop.reloadMs = performance.now() - began;
             }
           }
           ctx.app.requestDraw();
