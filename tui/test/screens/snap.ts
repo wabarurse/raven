@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Harness } from "../kit/harness";
+import { answerFiles, Harness } from "../kit/harness";
 import { snapshot } from "../kit/drive";
 
 const DIR = join(import.meta.dir, "snapshots");
@@ -39,5 +39,26 @@ export function snapshotAtBothSizes(name: string, notes: [string, string][], arr
       }
     }
     expect(snapshot(h).replace(/\n+$/, "")).toBe(expectedSnap(`${name}@${width}x${height}`).replace(/\n+$/, ""));
+  }
+}
+
+export async function snapshotAtBothSizesAsync(name: string, notes: [string, string][], arrange: (h: Harness) => Promise<void>): Promise<void> {
+  for (const [width, height] of SIZES) {
+    const h = Harness.withNotes(width, height, notes);
+    await arrange(h);
+    await answerFiles(h);
+    const got = snapshot(h).replace(/\n+$/, "");
+    const want = expectedSnap(`${name}@${width}x${height}`).replace(/\n+$/, "");
+    if (got !== want && process.env.SNAP_DIFF === "1") {
+      const g = got.split("\n");
+      const w = want.split("\n");
+      for (let i = 0, shown = 0; i < Math.max(g.length, w.length) && shown < 8; i++) {
+        if (g[i] !== w[i]) {
+          shown += 1;
+          process.stdout.write(`${name}@${width} line ${String(i)}\n got  ${JSON.stringify(g[i])}\n want ${JSON.stringify(w[i])}\n`);
+        }
+      }
+    }
+    expect(got).toBe(want);
   }
 }

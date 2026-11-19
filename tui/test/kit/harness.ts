@@ -8,7 +8,12 @@ import { start as startRefine } from "../../src/app/refine/flow";
 import { defaultConfig } from "../../src/app/refine/state";
 import { modesFromSetting } from "../../src/app/screens/open";
 import { restore } from "../../src/app/shell/pages";
-import { Store } from "../../src/store/repo";
+import { BlobDir, Store } from "../../src/store/repo";
+import type { FilesRequest } from "../../src/app/attach/files";
+import { FilesService } from "../../src/runtime/files/service";
+import type { ClipboardPictures } from "../../src/runtime/files/clipboardImage";
+import type { Raster } from "../../src/core/image/raster";
+import type { Printer } from "../../src/runtime/printer";
 import { State, STATE_KEYS } from "../../src/store/state";
 import { handle as storeHandle } from "../../src/runtime/storeWorker";
 import { Frame } from "../../src/view/frame";
@@ -43,6 +48,12 @@ export class Harness {
   edits = 0;
   other: Command[] = [];
   frame: Frame;
+  blobs: BlobDir;
+  printer: Printer;
+  pictureClipboard: { image: Raster | null; set: Raster[] } = { image: null, set: [] };
+  files: FilesService;
+  filesSent: FilesRequest[] = [];
+  filesPending: FilesRequest[] = [];
 
   static withNotes(width: number, height: number, notes: [string, string][] = []): Harness {
     const dir = mkdtempSync(join(tmpdir(), "raven-tui-"));
@@ -64,6 +75,17 @@ export class Harness {
     });
     this.app = new App(Theme.truecolor(), [width, height]);
     this.frame = new Frame({ x: 0, y: 0, width, height });
+    this.blobs = new BlobDir(join(dir, "blobs"));
+    this.printer = { desktopBin: "none", opener: { t: "none" }, home: dir, pathVar: null, cwd: dir };
+    const clip = this.pictureClipboard;
+    const pictures: ClipboardPictures = {
+      get: () => clip.image,
+      set: (image) => {
+        clip.set.push(image);
+        return { ok: true, data: null };
+      },
+    };
+    this.files = new FilesService(this.store, this.blobs, this.printer, pictures, null);
   }
 
   private launch(): void {
@@ -142,6 +164,10 @@ export class Harness {
       case "editSettings":
         this.edits += 1;
         return [];
+      case "files":
+        this.filesSent.push(command.request);
+        this.filesPending.push(command.request);
+        return [];
       case "quit":
         this.quit = true;
         return [];
@@ -151,6 +177,33 @@ export class Harness {
       default:
         this.other.push(command);
         return [];
+    }
+  }
+}
+
+export async function runFiles(h: Harness): Promise<void> {
+  for (let request = h.filesPending.shift(); request !== undefined; request = h.filesPending.shift()) {
+    for (const event of await h.files.answer(request)) {
+      h.carryOut(h.app.update({ t: "files", event }, h.now));
+    }
+  }
+}
+
+export async function answerFiles(h: Harness): Promise<void> {
+  for (let round = 0; round < 64; round++) {
+    const [width, height] = h.app.size;
+    h.frame = new Frame({ x: 0, y: 0, width, height });
+    h.app.view(h.frame);
+    for (const request of h.app.attach.takeWanted()) {
+      h.filesSent.push(request);
+      h.filesPending.push(request);
+    }
+    const request = h.filesPending.shift();
+    if (request === undefined) {
+      return;
+    }
+    for (const event of await h.files.answer(request)) {
+      h.carryOut(h.app.update({ t: "files", event }, h.now));
     }
   }
 }
