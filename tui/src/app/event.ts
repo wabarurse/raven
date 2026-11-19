@@ -2,6 +2,9 @@ import type { Note } from "../core/knowledge";
 import type { ErrorKind, Progress, Status } from "../net/status";
 import type { IndexEvent, IndexRequest } from "./indexWorker";
 import type { KeyEvent } from "./keys";
+import type { ExportEvent, ExportRequest } from "./export";
+import type { RefineEvent, RefineRequest } from "./refine/state";
+import type { RemoteEvent, RemoteRequest } from "./remote/types";
 
 export type MouseButton = "left" | "right" | "middle";
 
@@ -72,7 +75,13 @@ export type Event =
   | { t: "notice"; text: string }
   | { t: "copyFailed" }
   | { t: "focusGained" }
-  | { t: "terminate" };
+  | { t: "terminate" }
+  | { t: "refine"; event: RefineEvent }
+  | { t: "export"; event: ExportEvent }
+  | { t: "remote"; event: RemoteEvent }
+  | FilesEventLike;
+
+export type FilesEventLike = { t: "files"; event: unknown } | { t: "graph"; event: unknown };
 
 export type Command =
   | { t: "store"; request: StoreRequest }
@@ -86,6 +95,11 @@ export type Command =
   | { t: "removeSetting"; key: string }
   | { t: "editSettings" }
   | { t: "sync"; request: SyncRequest }
+  | { t: "refine"; request: RefineRequest }
+  | { t: "export"; request: ExportRequest }
+  | { t: "remote"; request: RemoteRequest }
+  | { t: "files"; request: unknown }
+  | { t: "graph"; request: unknown }
   | { t: "quit" };
 
 export function store(request: StoreRequest): Command {

@@ -1,7 +1,8 @@
 import type { View } from "../../core/editor/core";
 import type { Buffer, Rect } from "../../view/buffer";
+import type { Frame } from "../../view/frame";
 import type { App } from "../app";
-import type { Command, MouseButton } from "../event";
+import type { Command, MouseButton, MouseEvent, FilesEventLike } from "../event";
 import type { Open } from "../screens/open";
 
 export type AttachHooks = {
@@ -16,6 +17,15 @@ export type AttachHooks = {
   graphHints(app: App): string[];
   hnoteHints(app: App): string[];
   viewerHints(app: App): string[];
+  dialogRender(app: App, frame: Frame, area: Rect): void;
+  dialogMouse(app: App, event: MouseEvent): Command[] | null;
+  paste(app: App, text: string): Command[] | null;
+  afterUpdate(app: App, commands: Command[]): void;
+  graphAfterUpdate(app: App, commands: Command[]): void;
+  graphHover(app: App, event: MouseEvent): boolean;
+  onSync(app: App): Command[];
+  extraEvent(app: App, event: FilesEventLike): Command[] | null;
+  linksChanged(app: App): void;
 };
 
 export const NO_ATTACH: AttachHooks = {
@@ -30,4 +40,13 @@ export const NO_ATTACH: AttachHooks = {
   graphHints: () => [],
   hnoteHints: () => [],
   viewerHints: () => [],
+  dialogRender: () => undefined,
+  dialogMouse: () => null,
+  paste: () => null,
+  afterUpdate: () => undefined,
+  graphAfterUpdate: () => undefined,
+  graphHover: () => false,
+  onSync: () => [],
+  extraEvent: () => null,
+  linksChanged: () => undefined,
 };
