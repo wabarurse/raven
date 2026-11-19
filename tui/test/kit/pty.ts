@@ -113,6 +113,22 @@ export class Session {
     return rows.join("\n").trimEnd();
   }
 
+  colouredRows(c: [number, number, number]): number {
+    const want = (c[0] << 16) | (c[1] << 8) | c[2];
+    const buffer = this.vt.buffer.active;
+    let rows = 0;
+    for (let y = 0; y < this.vt.rows; y++) {
+      const line = buffer.getLine(buffer.viewportY + y);
+      let hit = false;
+      for (let x = 0; line !== undefined && x < this.vt.cols && !hit; x++) {
+        const cell = line.getCell(x);
+        hit = cell !== undefined && ((cell.isFgRGB() && cell.getFgColor() === want) || (cell.isBgRGB() && cell.getBgColor() === want));
+      }
+      rows += hit ? 1 : 0;
+    }
+    return rows;
+  }
+
   modes(): Modes {
     const m = this.vt.modes;
     return { alternateScreen: this.vt.buffer.active.type === "alternate", mouseCapture: m.mouseTrackingMode !== "none", bracketedPaste: m.bracketedPasteMode, cursorHidden: this.hidden };
