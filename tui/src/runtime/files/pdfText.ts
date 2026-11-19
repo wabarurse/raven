@@ -1,3 +1,4 @@
+import "./pdfSetup";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { z } from "zod";
 import { errorText } from "../../result";
