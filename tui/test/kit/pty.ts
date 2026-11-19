@@ -57,6 +57,7 @@ export class Session {
         RAVEN_DESKTOP_BIN: "none",
         RAVEN_TUI_OPENER: "none",
         RAVEN_TUI_IMAGES: "halfblocks",
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
         ...env,
       },
     });

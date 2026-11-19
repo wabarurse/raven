@@ -10,7 +10,7 @@ export function binary(): string[] {
 export type Output = { code: number; stdout: string; stderr: string };
 
 export async function runBinary(args: string[], env: Record<string, string>): Promise<Output> {
-  const child = Bun.spawn([...binary(), ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/tmp", ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn([...binary(), ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/tmp", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { code, stdout, stderr };
 }
