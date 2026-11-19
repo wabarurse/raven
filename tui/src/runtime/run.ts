@@ -27,7 +27,7 @@ import { makeCarry } from "./carry";
 import { Loop } from "./loop";
 import { RefineHandle, RefineService } from "./refineWorker";
 import { RemoteService, SyncService } from "./services";
-import { attachInput, OpenTuiScreen } from "./terminal";
+import { attachInput, OpenTuiScreen, POP_TITLE, PUSH_TITLE } from "./terminal";
 import { askTerminal, startGraphics } from "./graphics";
 import { defaultDir, printerFromEnv } from "./printer";
 import { FilesService, closeQuickLookNow } from "./files/service";
@@ -77,6 +77,7 @@ export async function run(config: RunConfig): Promise<string | null> {
     return `${data.dbPath()}: could not open the notes`;
   }
   const renderer: CliRenderer = await createCliRenderer({ exitOnCtrlC: false, useMouse: true, enableMouseMovement: true, screenMode: "alternate-screen", exitSignals: [], targetFps: 60, useKittyKeyboard: {}, kittyImageTransport: "zlib" });
+  process.stdout.write(PUSH_TITLE);
   const screen = new OpenTuiScreen(renderer);
   const app = new App(config.theme, screen.size());
   app.notice = notice([config.notice, ...settingsNotices, stateError].filter((n): n is string => n !== null));
@@ -118,6 +119,7 @@ export async function run(config: RunConfig): Promise<string | null> {
     const close = (): void => {
       store.data.close();
       renderer.destroy();
+      process.stdout.write(POP_TITLE);
       finished(app.fatal);
     };
     sync.stop().then(close, close);

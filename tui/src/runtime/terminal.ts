@@ -11,6 +11,9 @@ import { PictureCache } from "./pictures";
 
 const SHAPES: Record<CursorShape, "block" | "line" | "underline"> = { block: "block", bar: "line", underline: "underline" };
 
+export const PUSH_TITLE = "\x1b[22;0t";
+export const POP_TITLE = "\x1b[23;0t";
+
 export function titleSequence(title: string): string {
   const clean = [...title].filter((c) => (c.codePointAt(0) ?? 0) >= 0x20 && c !== "\x7f").join("");
   return `\x1b]2;${clean}\x07`;
@@ -72,7 +75,7 @@ export class OpenTuiScreen implements Screen {
     }
     const title = app.windowTitle();
     if (title !== this.shownTitle) {
-      this.renderer.setTerminalTitle(title);
+      process.stdout.write(titleSequence(title));
       this.shownTitle = title;
     }
     this.renderer.requestRender();
