@@ -99,6 +99,7 @@ export class Cell {
   underline: Color = RESET;
   modifier = 0;
   skip = false;
+  forcedWidth: number | null = null;
 
   reset(): void {
     this.symbol = " ";
@@ -107,6 +108,7 @@ export class Cell {
     this.underline = RESET;
     this.modifier = 0;
     this.skip = false;
+    this.forcedWidth = null;
   }
 
   setStyle(s: Style): this {
