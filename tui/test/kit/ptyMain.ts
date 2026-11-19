@@ -91,3 +91,25 @@ export function seedNotes(data: TempData, notes: [string, string][]): void {
   }
   opened.data.close();
 }
+
+export function cellOfScreen(screen: string, needle: string): [number, number] {
+  const lines = screen.split("\n");
+  for (let y = 0; y < lines.length; y++) {
+    const line = lines[y] ?? "";
+    const at = line.indexOf(needle);
+    if (at !== -1) {
+      return [[...line.slice(0, at)].length, y];
+    }
+  }
+  throw new Error(`${needle} is not on screen:\n${screen}`);
+}
+
+export function notesIn(data: TempData): { id: string; title: string; content: string }[] {
+  const opened = Store.open(data.dbPath());
+  if (!opened.ok) {
+    throw new Error("the database opens");
+  }
+  const notes = opened.data.listNotes();
+  opened.data.close();
+  return notes;
+}

@@ -1,0 +1,44 @@
+import { expect, test } from "bun:test";
+import { alignedTable, findMarkdownTables } from "../../src/core/tables";
+import { cellOfScreen, keys, notesIn, quit, seedNotes, start, tempDirs } from "../kit/ptyMain";
+
+const temp = tempDirs();
+const TRIP = "# Trip\n\nintro with [[Plan]] link\n\n| item | count |\n| --- | --- |\n| socks | 2 |\n\n![[Plan]]\n\n## Later\n\nlater text\n";
+const PLAN = "plan text\n\n- one\n- two";
+
+test("a section folds, a cell is edited and a link is followed", async () => {
+  const data = temp();
+  seedNotes(data, [["Plan", PLAN], ["Trip", TRIP]]);
+  const s = start(data, 110, 40);
+  await s.waitForText("Trip");
+  s.send("/Trip");
+  await s.waitForText("/Trip");
+  s.send(keys.ENTER);
+  await Bun.sleep(60);
+  s.send(keys.ENTER);
+  let screen = await s.waitForText("│ plan text");
+  expect(screen.includes("intro with Plan link") && !screen.includes("[[Plan]]")).toBe(true);
+  expect(screen.includes("│ socks │") && screen.includes("┌──")).toBe(true);
+  expect(screen.includes("│ Plan") && screen.includes("│ • one")).toBe(true);
+  s.send("zc");
+  screen = await s.waitFor("the section folded", (x) => x.includes("# Trip …") && !x.includes("socks"));
+  expect(screen).toContain("▸ # Trip …");
+  s.send("zo");
+  screen = await s.waitForText("socks");
+  let [x, y] = cellOfScreen(screen, "socks");
+  s.send(keys.click(x, y));
+  s.send("iwool ");
+  screen = await s.waitForText("| wool socks |");
+  await Bun.sleep(80);
+  s.send(keys.ESC);
+  await s.waitForText("NORMAL");
+  [x, y] = cellOfScreen(screen, "Plan link");
+  s.send(keys.click(x + 1, y));
+  await s.waitFor("the linked note open", (t) => t.includes("plan text") && !t.includes("intro with"));
+  await quit(s);
+  expect(await s.waitExit()).toBe(0);
+  const trip = notesIn(data).find((n) => n.title === "Trip");
+  const found = findMarkdownTables(TRIP.replace("| socks |", "| wool socks |"))[0];
+  expect(found).toBeDefined();
+  expect(trip?.content).toContain(found === undefined ? "?" : alignedTable(found));
+}, 30_000);
