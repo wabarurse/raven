@@ -5,8 +5,7 @@ import { mode } from "../../src/store/fsx";
 import { cli } from "../kit/bin";
 import { FakeOpenAi } from "../kit/fakeOpenai";
 import type { Session } from "../kit/pty";
-import { internetSockets, isLoopbackSocket, keys, quit, start, tempDirs } from "../kit/ptyMain";
-import type { TempData } from "../kit/tempData";
+import { internetSockets, isLoopbackSocket, keys, quit, start, startWithNote, tempDirs } from "../kit/ptyMain";
 
 const temp = tempDirs();
 const KEY = "sk-proj-pty-secret-0123456789";
@@ -14,21 +13,6 @@ const ROUGH_1 = "met w/ sam abt the roadmap - need too ship sync first";
 const ROUGH_2 = "todo ask jess abt settings";
 const REFINED = "## Roadmap meeting with Sam\n\n- We need to ship **sync** first.\n\n## To do\n\n- [ ] Ask Jess about settings.\n";
 const NO_KEY = "add openai_api_key to ~/.raven/settings.toml (:settings).";
-
-export async function startWithNote(data: TempData, env: Record<string, string>, lines: [string, string]): Promise<Session> {
-  const s = start(data, 110, 32, env);
-  await s.waitForText("no notes yet");
-  s.send(keys.NEW);
-  await s.waitForText("new note (1)");
-  s.send(lines[0]);
-  s.send(keys.ENTER);
-  s.send(lines[1]);
-  await s.waitForText(lines[1]);
-  await Bun.sleep(80);
-  s.send(keys.ESC);
-  await s.waitForText("NORMAL");
-  return s;
-}
 
 const done = async (s: Session): Promise<void> => {
   await quit(s);
