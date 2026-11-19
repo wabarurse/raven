@@ -65,6 +65,7 @@ test("the graph works in a real terminal", async () => {
     const data = temp();
     seed(data);
     const stats = join(data.path, "stats.json");
+    expect((await cli(data.path, ["settings", "set", "graph.tags", "true"], { RAVEN_USER_DATA_DIR: data.path })).code).toBe(0);
     const s = start(data, 120, 36, { RAVEN_TEST_API_URL: api.url(), RAVEN_TUI_STATS_FILE: stats });
     await s.waitFor("the notes", (t) => t.includes("Hub") && t.includes("11 notes"));
     s.send("M");

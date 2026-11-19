@@ -52,10 +52,10 @@ inline_max_rows = 24
 line_numbers = "off"       # off | absolute | relative
 icons = "nerd"             # nerd (Nerd Font symbols) | ascii (no symbol font needed)
 
-[graph]                    # what the view-only graph shows (v1 G10–G13 defaults)
-tags = true
+[graph]                    # what the view-only graph shows (desktop's defaults)
+tags = false
 attachments = false
-orphans = true
+orphans = false
 labels = 1                 # 0 none, 1 hubs, 2 all
 `;
 
@@ -82,7 +82,7 @@ export function defaultSettings(): Settings {
     openaiApiKey: new Secret(),
     refine: { model: "gpt-6-luna", effort: "low" },
     display: { images: "auto", enterOnAttachment: "auto", inlineMaxRows: 24, lineNumbers: "off", icons: "nerd" },
-    graph: { tags: true, attachments: false, orphans: true, labels: 1 },
+    graph: { tags: false, attachments: false, orphans: false, labels: 1 },
   };
 }
 
@@ -434,8 +434,32 @@ export function setInText(text: string, keyIn: string, valueIn: string): Result<
   return ok(written);
 }
 
+const UNTOUCHED_V2_GRAPH = `[graph]                    # what the view-only graph shows (v1 G10–G13 defaults)
+tags = true
+attachments = false
+orphans = true
+labels = 1                 # 0 none, 1 hubs, 2 all
+`;
+
+function upgradeUntouchedGraph(path: string): void {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return;
+  }
+  if (text.includes(UNTOUCHED_V2_GRAPH)) {
+    const graph = TEMPLATE.slice(TEMPLATE.indexOf("[graph]"));
+    writeOwnerOnly(path, text.replace(UNTOUCHED_V2_GRAPH, graph));
+  }
+}
+
 export function createIfMissing(path: string): Result<boolean, StoreError> {
-  return createOwnerOnly(path, TEMPLATE);
+  const made = createOwnerOnly(path, TEMPLATE);
+  if (made.ok && !made.data) {
+    upgradeUntouchedGraph(path);
+  }
+  return made;
 }
 
 export function setSetting(path: string, key: string, value: string): Result<null, string> {

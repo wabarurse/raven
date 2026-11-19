@@ -20,6 +20,9 @@ const NOTES: [string, string][] = [
 
 function graph(): Harness {
   const h = Harness.withNotes(120, 40, NOTES);
+  set(h, "graph.tags", "true");
+  set(h, "graph.orphans", "true");
+  ex(h, "settings");
   showGraph(h);
   expect(h.app.focus).toBe(GRAPH);
   return h;
@@ -355,4 +358,11 @@ test("a handwritten node opens its page", () => {
   click(h, column, row);
   expect(lastToast(h)).not.toBe(CANNOT_OPEN);
   expect(pages(h)).toEqual(["list", "graph", "hnote"]);
+});
+
+test("by default the graph is desktop's: no tags, no orphans", () => {
+  const h = Harness.withNotes(120, 40, NOTES);
+  showGraph(h);
+  expect(sorted(graphNodes(h))).toEqual(["East", "Far", "Hub", "North", "Nowhere", "South", "West"]);
+  expect(screen(h)).toContain("6 notes \u00b7 11 links");
 });
