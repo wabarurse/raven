@@ -1,5 +1,4 @@
-import "./pdfSetup";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { z } from "zod";
 import { errorText } from "../../result";
 import type { PdfText } from "../../app/attach/graphics";
@@ -89,7 +88,9 @@ async function outline(doc: Doc, items: unknown[], level: number, out: [string, 
 
 export async function pdfText(bytes: Uint8Array): Promise<{ ok: true; data: PdfText } | { ok: false; error: string }> {
   try {
-    const task = getDocument({ data: bytes.slice(), verbosity: 0, disableFontFace: true });
+    await import("./pdfSetup");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, disableFontFace: true });
     const doc = await task.promise;
     const pdf = emptyPdf();
     for (let i = 1; i <= doc.numPages; i++) {

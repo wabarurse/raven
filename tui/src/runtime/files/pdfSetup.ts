@@ -26,8 +26,11 @@ function canvasLoads(): boolean {
   }
 }
 
+class PlainPath {}
+
 if (!("DOMMatrix" in globalThis) && !canvasLoads()) {
   Object.defineProperty(globalThis, "DOMMatrix", { value: PlainMatrix, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "Path2D", { value: PlainPath, configurable: true, writable: true });
 }
 
 Object.defineProperty(globalThis, "pdfjsWorker", { value: worker, configurable: true, writable: true });
