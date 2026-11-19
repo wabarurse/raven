@@ -26,6 +26,7 @@ export type AttachHooks = {
   onSync(app: App): Command[];
   extraEvent(app: App, event: FilesEventLike): Command[] | null;
   linksChanged(app: App): void;
+  graphFilter(app: App, text: string): Command[];
 };
 
 export const NO_ATTACH: AttachHooks = {
@@ -49,4 +50,5 @@ export const NO_ATTACH: AttachHooks = {
   onSync: () => [],
   extraEvent: () => null,
   linksChanged: () => undefined,
+  graphFilter: () => [],
 };

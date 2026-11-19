@@ -16,7 +16,7 @@ const Golden = z.object({
       action: z.string(),
       opened: z.array(z.string()),
       copied: z.array(z.string()),
-      toasts: z.array(z.object({ kind: z.string(), message: z.string() })),
+      toasts: z.array(z.object({ kind: z.enum(["success", "error"]), message: z.string() })),
     }),
   ),
 });

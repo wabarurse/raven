@@ -1,7 +1,8 @@
 import { caret } from "../../core/editor/core";
 import type { Action } from "../../core/editor/types";
 import type { Effect } from "../../core/vim/engine";
-import { sameKey, type Key } from "../../core/vim/key";
+import { sameKey } from "../../core/vim/engine";
+import type { Key } from "../../core/vim/key";
 import type { App } from "../app";
 import type { Command } from "../event";
 import { afterEdit } from "../screens/complete";
