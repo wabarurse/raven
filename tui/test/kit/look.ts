@@ -113,3 +113,8 @@ export function fgAt(h: Harness, x: number, y: number): number | null {
   const c = draw(h).buffer.cell(x, y);
   return c === null ? null : c.fg;
 }
+
+export function styleAt(h: Harness, x: number, y: number): { fg: number; bg: number } {
+  const c = draw(h).buffer.cell(x, y);
+  return c === null ? { fg: -99, bg: -99 } : { fg: c.fg, bg: c.bg };
+}
