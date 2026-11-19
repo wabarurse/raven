@@ -51,7 +51,8 @@ test("an old database upgrades to the same rows as the TypeScript", () => {
   const seed = cases("schema", z.object({ notes: z.array(z.record(z.string(), z.unknown())), sync_state: z.array(z.record(z.string(), z.unknown())) }));
   const db = new Database(":memory:");
   db.run(`${MIGRATIONS[0] ?? ""}; PRAGMA user_version = 1`);
-  for (const [table, list] of [["notes", seed.notes], ["sync_state", seed.sync_state]] as const satisfies ReadonlyArray<readonly [string, Array<Record<string, unknown>>]>) {
+  const tables: Array<[string, Array<Record<string, unknown>>]> = [["notes", seed.notes], ["sync_state", seed.sync_state]];
+  for (const [table, list] of tables) {
     for (const row of list) {
       const columns = Object.keys(row);
       const values = Object.values(row).map((v) => (typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : JSON.stringify(v)));

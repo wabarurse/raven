@@ -37,9 +37,20 @@ export function netErrorText(e: NetError): string {
   }
 }
 
-export type HttpInit = { method: string; headers: Record<string, string>; body?: string | Uint8Array; timeoutMs: number };
+export type HttpInit = { method: string; headers: Record<string, string>; body?: string | Uint8Array; timeoutMs: number; signal?: AbortSignal };
 
 export type HttpFailure = { t: "guard"; error: NetError } | { t: "network"; message: string };
+
+function signalFor(init: HttpInit): AbortSignal | undefined {
+  const parts: AbortSignal[] = [];
+  if (init.timeoutMs > 0) {
+    parts.push(AbortSignal.timeout(init.timeoutMs));
+  }
+  if (init.signal !== undefined) {
+    parts.push(init.signal);
+  }
+  return parts.length === 0 ? undefined : AbortSignal.any(parts);
+}
 
 export class HttpClient {
   readonly policy: Policy;
@@ -79,7 +90,7 @@ export class HttpClient {
           headers: init.headers,
           body: init.body,
           redirect: this.policy === "open" ? "follow" : "manual",
-          signal: AbortSignal.timeout(init.timeoutMs),
+          signal: signalFor(init),
         });
       } catch (e) {
         const name = e instanceof Error ? e.name : "";

@@ -55,3 +55,31 @@ test("no comments anywhere in the app or its tests", () => {
 test("the comment finder sees both kinds", () => {
   expect(comments("x.ts", "const a = 1 // x\n/* y */ const b = 2\nfunction f() {\n  // z\n}\n").length).toBe(3);
 });
+
+function assertions(name: string, text: string): string[] {
+  const program = ts.createSourceFile(name, text, ts.ScriptTarget.ESNext, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isNonNullExpression(node)) {
+      found.push(node.getText(program));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(program);
+  return found;
+}
+
+test("no as, as const or non-null assertions anywhere", () => {
+  const offenders: string[] = [];
+  for (const file of sources(root)) {
+    const seen = assertions(file, readFileSync(file, "utf8"));
+    if (seen.length > 0) {
+      offenders.push(`${file.slice(root.length + 1)}: ${seen[0] ?? ""}`);
+    }
+  }
+  expect(offenders).toEqual([]);
+});
+
+test("the assertion finder sees every kind", () => {
+  expect(assertions("x.ts", "const a = b as string\nconst c = [1] as const\nconst d = e!\nconst f = <number>g\n").length).toBe(4);
+});

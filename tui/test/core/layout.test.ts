@@ -133,7 +133,8 @@ test("wrapped rows of a list item hang under its text", () => {
 
 test("rows cover the line and boundaries stick as asked", () => {
   const text = "alpha **beta** gamma delta epsilon";
-  for (const form of ["source", "revealed", "rendered"] as const satisfies readonly Form[]) {
+  const forms: Form[] = ["source", "revealed", "rendered"];
+  for (const form of forms) {
     for (let width = 4; width < 30; width++) {
       const l = build(text, form, width);
       expect(l.rows[0]?.start).toBe(0);
