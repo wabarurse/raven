@@ -91,4 +91,18 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
 
 ## 5. Status
 
-(filled in per phase)
+- T0 done (draft PR #145). eslint: `files: ["**/*.ts","**/*.tsx"]` added to the owner's config
+  (owner: "you choose best sol"); TypeScript 5.9.3 (6.0 drops @types/bun under the exact tsconfig).
+- T4 done: `src/core/vim/*`, 914/914 vim golden + the engine unit tests.
+- T5 in progress: done `core/{rope,text,tables,attachments,icons,markdown}.ts`,
+  `core/editor/{scan,inline}.ts`. `core/markdown.ts` is a port of pulldown-cmark 0.13.6's inline
+  pass (strikethrough + wikilinks + math), checked against the real crate on 140 000 fuzzed lines
+  (dev oracle `/tmp/pdump`, not committed).
+- T5 done: `core/editor/{core,table,text,editor}.ts` is the Editor as a class chain
+  (EditorCore = mod/view/fold/find/replace → EditorTable → EditorText = format/markup/paste/
+  complete/links/embed → Editor = actions). Golden: editor, tables, attachments, knowledge,
+  app-links all pass. Code-block syntax colours: `highlight.ts` is a stub (no colours yet; the
+  Rust used syntect OneHalfDark) — differs until a TS highlighter is wired.
+- Editor unit tests: only 5 of the 132 Rust editor tests are ported so far (test/core/editor.test.ts).
+- Next: T2 store, T3 net, then the app (vim_editor bridge, pages, view), then attach/graph.
+- Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
