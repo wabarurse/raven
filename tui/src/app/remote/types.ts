@@ -1,3 +1,4 @@
+import type { Secret } from "../../store/settings";
 import type { Hnote, HnotePage, Link, LinkBody } from "../../net/remote";
 
 export type RemoteError = { message: string; tokenRejected: boolean };
@@ -17,7 +18,7 @@ export type RemoteRequest =
   | { t: "createLink"; body: LinkBody }
   | { t: "deleteLink"; id: string }
   | { t: "setServer"; server: string }
-  | { t: "setToken"; token: string };
+  | { t: "setToken"; token: Secret };
 
 export type RemoteEvent =
   | { t: "hnotes"; answer: Answer<Hnote[]> }

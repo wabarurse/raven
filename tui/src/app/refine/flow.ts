@@ -19,7 +19,7 @@ function cancelCmd(run: number): Command {
 export function start(app: App, setup: RefineSetup): void {
   app.refine.keyFromEnv = setup.fromEnv;
   app.refine.manager.setName(setup.config.model);
-  app.refine.manager.checkModel({ ok: true, data: setup.config.key !== "" });
+  app.refine.manager.checkModel({ ok: true, data: !setup.config.key.isEmpty() });
   app.refine.config = setup.config;
 }
 
@@ -29,7 +29,7 @@ export function configure(app: App, config: RefineConfig): Command[] {
   }
   const commands: Command[] = [];
   app.refine.manager.setName(config.model);
-  if (config.key === "") {
+  if (config.key.isEmpty()) {
     commands.push(...app.refine.manager.remove().map(cancelCmd));
   } else {
     app.refine.manager.checkModel({ ok: true, data: true });

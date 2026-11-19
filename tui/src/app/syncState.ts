@@ -2,6 +2,7 @@ import { Scheduler } from "../net/scheduler";
 import { StatusStore, type ErrorKind, type Status } from "../net/status";
 import { writeOwnerOnly } from "../store/fsx";
 import type { Command } from "./event";
+import { Secret } from "../store/settings";
 
 export const TRANSIENT_MS = 500;
 export const FOLLOW_MS = 2_000;
@@ -11,13 +12,13 @@ export type Setup = {
   defaultServer: string;
   pinned: boolean;
   dev: boolean;
-  token: string;
+  token: Secret;
   tokenFromEnv: boolean;
   wallBase: number;
 };
 
 export function defaultSetup(): Setup {
-  return { server: "", defaultServer: "", pinned: false, dev: false, token: "", tokenFromEnv: false, wallBase: 0 };
+  return { server: "", defaultServer: "", pinned: false, dev: false, token: new Secret(), tokenFromEnv: false, wallBase: 0 };
 }
 
 const RUN: Command = { t: "sync", request: { t: "run" } };
@@ -57,7 +58,7 @@ export class SyncState {
   defaultServer = "";
   pinned = false;
   dev = false;
-  token = "";
+  token = new Secret();
   tokenFromEnv = false;
   again = false;
   wallBase = 0;
