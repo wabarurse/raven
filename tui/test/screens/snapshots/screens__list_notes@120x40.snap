@@ -1,0 +1,99 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                                                                                       12 notes
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  today  2 notes
+  meeting notes 2026-11-14                    #work #q4                                                           02:02
+▌ budget                                      #money                                                              01:40
+  yesterday  2 notes
+  raven tui v2 ideas                          #raven                                                          yesterday
+  reading list                                                                                                yesterday
+  this week  1 note
+  sam 1:1                                     #work                                                                 mon
+  last week  2 notes
+  trip to lisbon                              #travel                                                               sun
+  physics: waves recap                        #school                                                               sat
+  this month  1 note
+  recipes                                                                                                         nov 2
+  october  4 notes
+  books 2026                                  #reading                                                           oct 30
+  garden plan                                                                                                    oct 21
+  quotes                                                                                                         oct 12
+  new note (3)                                                                                                    oct 3
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ NORMAL  2/12                                                      / search  ⏎ open  A new  M graph  Tab hnotes  ? help
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0  111..119  #999999 on -
+  1    0..120  #303030 on -
+  2    1..2    #999999 on -
+  2    3..8    #999999 on - bold
+  2   10..17   #999999 on -
+  3   46..55   #a88bfa on -
+  3  114..119  #999999 on -
+  4    0..1    #a88bfa on #333333
+  4    1..2    #dadada on #333333
+  4    2..8    #dadada on #333333 bold
+  4    8..46   #dadada on #333333
+  4   46..52   #a88bfa on #333333
+  4   52..114  #dadada on #333333
+  4  114..119  #999999 on #333333
+  4  119..120  #dadada on #333333
+  5    1..2    #999999 on -
+  5    3..12   #999999 on - bold
+  5   14..21   #999999 on -
+  6   46..52   #a88bfa on -
+  6  110..119  #999999 on -
+  7  110..119  #999999 on -
+  8    1..2    #999999 on -
+  8    3..12   #999999 on - bold
+  8   14..20   #999999 on -
+  9   46..51   #a88bfa on -
+  9  116..119  #999999 on -
+ 10    1..2    #999999 on -
+ 10    3..12   #999999 on - bold
+ 10   14..21   #999999 on -
+ 11   46..53   #a88bfa on -
+ 11  116..119  #999999 on -
+ 12   46..53   #a88bfa on -
+ 12  116..119  #999999 on -
+ 13    1..2    #999999 on -
+ 13    3..13   #999999 on - bold
+ 13   15..21   #999999 on -
+ 14  114..119  #999999 on -
+ 15    1..2    #999999 on -
+ 15    3..10   #999999 on - bold
+ 15   12..19   #999999 on -
+ 16   46..54   #a88bfa on -
+ 16  113..119  #999999 on -
+ 17  113..119  #999999 on -
+ 18  113..119  #999999 on -
+ 19  114..119  #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..13   #dadada on - bold
+ 38   13..120  #999999 on -

@@ -1,0 +1,174 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ new note (1)  pages.pdf                                                                       page 2 / 3 · fit width
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+
+
+
+
+
+
+
+
+
+                           ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                           ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ VIEW                       j/k scroll  ]/[ page  12G page 12  +/- zoom  0 fit  / find  ␣ quick look  o preview  q back
+
+--
+cursor: hidden
+--
+  0    1..15   #a88bfa on -
+  0   17..26   #dadada on - bold
+  0   97..119  #999999 on -
+  1    0..120  #303030 on -
+  2    0..120  #ffffff on #ffffff
+  3    0..120  #ffffff on #ffffff
+  4    0..120  #ffffff on #ffffff
+  5    0..120  #ffffff on #ffffff
+  6    0..120  #ffffff on #ffffff
+  7    0..120  #ffffff on #ffffff
+  8    0..120  #ffffff on #ffffff
+  9    0..27   #ffffff on #ffffff
+  9   27..28   #ffffff on #fbfbfb
+  9   28..29   #ffffff on #e3e3e3
+  9   29..51   #ffffff on #dfdfdf
+  9   51..52   #ffffff on #e3e3e3
+  9   52..53   #ffffff on #fbfbfb
+  9   53..120  #ffffff on #ffffff
+ 10    0..27   #ffffff on #ffffff
+ 10   27..28   #e3e3e3 on #dfdfdf
+ 10   28..29   #3c3c3c on #202020
+ 10   29..51   #202020 on #000000
+ 10   51..52   #3c3c3c on #202020
+ 10   52..53   #e3e3e3 on #dfdfdf
+ 10   53..120  #ffffff on #ffffff
+ 11    0..27   #ffffff on #ffffff
+ 11   27..28   #dfdfdf on #dfdfdf
+ 11   28..29   #202020 on #202020
+ 11   29..51   #000000 on #000000
+ 11   51..52   #202020 on #202020
+ 11   52..53   #dfdfdf on #dfdfdf
+ 11   53..120  #ffffff on #ffffff
+ 12    0..27   #ffffff on #ffffff
+ 12   27..28   #dfdfdf on #dfdfdf
+ 12   28..29   #202020 on #202020
+ 12   29..51   #000000 on #000000
+ 12   51..52   #202020 on #202020
+ 12   52..53   #dfdfdf on #dfdfdf
+ 12   53..120  #ffffff on #ffffff
+ 13    0..27   #ffffff on #ffffff
+ 13   27..28   #dfdfdf on #dfdfdf
+ 13   28..29   #202020 on #202020
+ 13   29..51   #000000 on #000000
+ 13   51..52   #202020 on #202020
+ 13   52..53   #dfdfdf on #dfdfdf
+ 13   53..120  #ffffff on #ffffff
+ 14    0..27   #ffffff on #ffffff
+ 14   27..28   #dfdfdf on #dfdfdf
+ 14   28..29   #202020 on #202020
+ 14   29..51   #000000 on #000000
+ 14   51..52   #202020 on #202020
+ 14   52..53   #dfdfdf on #dfdfdf
+ 14   53..120  #ffffff on #ffffff
+ 15    0..27   #ffffff on #ffffff
+ 15   27..28   #dfdfdf on #dfdfdf
+ 15   28..29   #202020 on #202020
+ 15   29..51   #000000 on #000000
+ 15   51..52   #202020 on #202020
+ 15   52..53   #dfdfdf on #dfdfdf
+ 15   53..120  #ffffff on #ffffff
+ 16    0..27   #ffffff on #ffffff
+ 16   27..28   #dfdfdf on #dfdfdf
+ 16   28..29   #202020 on #202020
+ 16   29..51   #000000 on #000000
+ 16   51..52   #202020 on #202020
+ 16   52..53   #dfdfdf on #dfdfdf
+ 16   53..120  #ffffff on #ffffff
+ 17    0..27   #ffffff on #ffffff
+ 17   27..28   #dfdfdf on #dfdfdf
+ 17   28..29   #202020 on #202020
+ 17   29..51   #000000 on #000000
+ 17   51..52   #202020 on #202020
+ 17   52..53   #dfdfdf on #dfdfdf
+ 17   53..120  #ffffff on #ffffff
+ 18    0..27   #ffffff on #ffffff
+ 18   27..28   #dfdfdf on #dfdfdf
+ 18   28..29   #202020 on #202020
+ 18   29..51   #000000 on #000000
+ 18   51..52   #202020 on #202020
+ 18   52..53   #dfdfdf on #dfdfdf
+ 18   53..120  #ffffff on #ffffff
+ 19    0..27   #ffffff on #ffffff
+ 19   27..28   #dfdfdf on #dfdfdf
+ 19   28..29   #202020 on #202020
+ 19   29..51   #000000 on #000000
+ 19   51..52   #202020 on #202020
+ 19   52..53   #dfdfdf on #dfdfdf
+ 19   53..120  #ffffff on #ffffff
+ 20    0..27   #ffffff on #ffffff
+ 20   27..28   #dfdfdf on #dfdfdf
+ 20   28..29   #202020 on #202020
+ 20   29..51   #000000 on #000000
+ 20   51..52   #202020 on #202020
+ 20   52..53   #dfdfdf on #dfdfdf
+ 20   53..120  #ffffff on #ffffff
+ 21    0..27   #ffffff on #ffffff
+ 21   27..28   #e3e3e3 on #dfdfdf
+ 21   28..29   #3c3c3c on #202020
+ 21   29..51   #202020 on #000000
+ 21   51..52   #3c3c3c on #202020
+ 21   52..53   #e3e3e3 on #dfdfdf
+ 21   53..120  #ffffff on #ffffff
+ 22    0..27   #ffffff on #ffffff
+ 22   27..28   #ffffff on #fbfbfb
+ 22   28..29   #ffffff on #e3e3e3
+ 22   29..51   #ffffff on #dfdfdf
+ 22   51..52   #ffffff on #e3e3e3
+ 22   52..53   #ffffff on #fbfbfb
+ 22   53..120  #ffffff on #ffffff
+ 23    0..120  #ffffff on #ffffff
+ 24    0..120  #ffffff on #ffffff
+ 25    0..120  #ffffff on #ffffff
+ 26    0..120  #ffffff on #ffffff
+ 27    0..120  #ffffff on #ffffff
+ 28    0..120  #ffffff on #ffffff
+ 29    0..120  #ffffff on #ffffff
+ 30    0..120  #ffffff on #ffffff
+ 31    0..120  #ffffff on #ffffff
+ 32    0..120  #ffffff on #ffffff
+ 33    0..120  #ffffff on #ffffff
+ 34    0..120  #ffffff on #ffffff
+ 35    0..120  #ffffff on #ffffff
+ 36    0..120  #ffffff on #ffffff
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..5    #dadada on - bold
+ 38    5..120  #999999 on -

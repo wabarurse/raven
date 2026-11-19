@@ -1,0 +1,54 @@
+---
+source: crates/raven-tui/tests/screens/sync_pill.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                            6 notes · synced · just now
+────────────────────────────────────────────────────────────────────────────────
+  today  6 notes
+▌ standup                                                                 02:13
+  standup                                                                 02:13
+  reading list                                                            02:13
+  reading list                                                            02:13
+  groceries                                                               02:13
+  groceries                                                               02:13
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL  1/6               / search  ⏎ open  A new  M graph  Tab hnotes  ? help
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0   52..79   #999999 on -
+  1    0..80   #303030 on -
+  2    1..2    #999999 on -
+  2    3..8    #999999 on - bold
+  2   10..17   #999999 on -
+  3    0..1    #a88bfa on #333333
+  3    1..2    #dadada on #333333
+  3    2..9    #dadada on #333333 bold
+  3    9..74   #dadada on #333333
+  3   74..79   #999999 on #333333
+  3   79..80   #dadada on #333333
+  4   74..79   #999999 on -
+  5   74..79   #999999 on -
+  6   74..79   #999999 on -
+  7   74..79   #999999 on -
+  8   74..79   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..12   #dadada on - bold
+ 22   12..80   #999999 on -

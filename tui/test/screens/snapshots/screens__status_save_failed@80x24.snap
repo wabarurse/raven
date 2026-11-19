@@ -1,0 +1,40 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes   new note (1)
+────────────────────────────────────────────────────────────────────────────────
+
+    new note (1)
+
+    kept
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ INSERT  ln 1, col 5             0 backlinks  live preview  1 words  Esc normal
+ could not save: disk full
+--
+cursor: column 8, row 5
+--
+  0    1..8    #a88bfa on -
+  0   10..24   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..20   #dadada on - bold
+ 22   20..80   #999999 on -
+ 23    1..26   #dc2626 on -

@@ -1,0 +1,158 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { App } from "../../src/app/app";
+import type { Command, StoreRequest } from "../../src/app/event";
+import { IndexWorker, type IndexRequest } from "../../src/app/indexWorker";
+import { start as startRefine } from "../../src/app/refine/flow";
+import { defaultConfig } from "../../src/app/refine/state";
+import { modesFromSetting } from "../../src/app/screens/open";
+import { restore } from "../../src/app/shell/pages";
+import { Store } from "../../src/store/repo";
+import { State, STATE_KEYS } from "../../src/store/state";
+import { handle as storeHandle } from "../../src/runtime/storeWorker";
+import { Frame } from "../../src/view/frame";
+import { Theme } from "../../src/view/theme";
+
+export const WALL_BASE = 1_763_000_000_000;
+
+function must<T>(r: { ok: true; data: T } | { ok: false; error: unknown }): T {
+  if (!r.ok) {
+    throw new Error(`expected ok: ${JSON.stringify(r.error)}`);
+  }
+  return r.data;
+}
+
+export class Harness {
+  app: App;
+  store: Store;
+  dir: string;
+  now = 0;
+  storeNow = WALL_BASE;
+  sent: StoreRequest[] = [];
+  index = new IndexWorker();
+  indexHeld: IndexRequest[] | null = null;
+  savesHeld: StoreRequest[] | null = null;
+  settings: [string, unknown][] = [];
+  opened: string[] = [];
+  copied: string[] = [];
+  clipboard: string | null = null;
+  quit = false;
+  frames = 0;
+  suspended = 0;
+  edits = 0;
+  other: Command[] = [];
+  frame: Frame;
+
+  static withNotes(width: number, height: number, notes: [string, string][] = []): Harness {
+    const dir = mkdtempSync(join(tmpdir(), "raven-tui-"));
+    const h = new Harness(dir, width, height);
+    for (const [title, content] of notes) {
+      must(h.store.createNote({ title, content }));
+    }
+    h.launch();
+    return h;
+  }
+
+  private constructor(dir: string, width: number, height: number) {
+    this.dir = dir;
+    this.store = must(Store.open(join(dir, "raven.db")));
+    this.store.setClock(() => {
+      const at = this.storeNow;
+      this.storeNow += 1000;
+      return at;
+    });
+    this.app = new App(Theme.truecolor(), [width, height]);
+    this.frame = new Frame({ x: 0, y: 0, width, height });
+  }
+
+  private launch(): void {
+    const saved = State.load(join(this.dir, "state.json"));
+    if (saved.ok) {
+      restore(this.app, saved.data.get(STATE_KEYS.NOTES_POSITIONS));
+      this.app.modes = modesFromSetting(saved.data.get(STATE_KEYS.NOTES_MODES));
+    }
+    this.app.shell.clock.wallBase = WALL_BASE;
+    startRefine(this.app, { config: defaultConfig(), fromEnv: false });
+    this.carryOut(this.app.init());
+  }
+
+  relaunch(): Harness {
+    this.store.close();
+    const h = new Harness(this.dir, this.app.size[0], this.app.size[1]);
+    h.storeNow = this.storeNow;
+    h.launch();
+    return h;
+  }
+
+  savedSettings(): State {
+    const r = State.load(join(this.dir, "state.json"));
+    return r.ok ? r.data : new State(join(this.dir, "state.json"), {});
+  }
+
+  carryOut(commands: Command[]): void {
+    const queue = [...commands];
+    for (let command = queue.shift(); command !== undefined; command = queue.shift()) {
+      queue.push(...this.carryOne(command));
+    }
+  }
+
+  private carryOne(command: Command): Command[] {
+    const out: Command[] = [];
+    switch (command.t) {
+      case "store":
+        this.sent.push(command.request);
+        if (command.request.t === "save" && this.savesHeld !== null) {
+          this.savesHeld.push(command.request);
+          return [];
+        }
+        for (const event of storeHandle(this.store, command.request)) {
+          out.push(...this.app.update({ t: "store", event }, this.now));
+        }
+        return out;
+      case "index":
+        if (this.indexHeld !== null) {
+          this.indexHeld.push(command.request);
+          return [];
+        }
+        return this.app.update({ t: "index", event: this.index.handle(command.request) }, this.now);
+      case "openUrl":
+        this.opened.push(command.url);
+        return [];
+      case "copy":
+        this.copied.push(command.text);
+        return [];
+      case "readClipboard":
+        return this.app.update({ t: "clipboard", text: this.clipboard }, this.now);
+      case "refreshClipboard":
+        return this.clipboard === null ? [] : this.app.update({ t: "clipboard", text: this.clipboard }, this.now);
+      case "saveSetting": {
+        const s = this.savedSettings();
+        s.set(command.key, command.value);
+        must(s.save());
+        this.settings.push([command.key, command.value]);
+        return [];
+      }
+      case "removeSetting": {
+        const s = this.savedSettings();
+        s.remove(command.key);
+        must(s.save());
+        return [];
+      }
+      case "editSettings":
+        this.edits += 1;
+        return [];
+      case "quit":
+        this.quit = true;
+        return [];
+      case "suspend":
+        this.suspended += 1;
+        return [];
+      default:
+        this.other.push(command);
+        return [];
+    }
+  }
+}
+
+export { must };

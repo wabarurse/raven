@@ -1,0 +1,194 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                                                                                       12 notes
+──────────────────────┌ keys · list ─────────────────────────────────────────────────────────────┐──────────────────────
+  today  2 notes     │ list (normal mode)                                                       │
+  meeting notes 2026-1│ j, ↓                            next row                                 │                02:02
+▌ budget              │ k, ↑                            previous row                             │                01:40
+  yesterday  2 notes │ gg, home                        first row (a count: that row)            │
+  raven tui v2 ideas  │ G, end                          last row (a count: that row)             │            yesterday
+  reading list        │ ctrl-d                          half a page down                         │            yesterday
+  this week  1 note  │ ctrl-u                          half a page up                           │
+  sam 1:1             │ ctrl-f, pgdn                    a page down                              │                  mon
+  last week  2 notes │ ctrl-b, pgup                    a page up                                │
+  trip to lisbon      │ zz                              selected row to the middle               │                  sun
+  physics: waves recap│ zt                              selected row to the top                  │                  sat
+  this month  1 note │ zb                              selected row to the bottom               │
+  recipes             │ za                              fold / unfold the date group             │                nov 2
+  october  4 notes   │ zc                              fold the date group                      │
+  books 2026          │ zo                              unfold the date group                    │               oct 30
+  garden plan         │ zM                              fold every date group                    │               oct 21
+  quotes              │ zR                              unfold every date group                  │               oct 12
+  new note (3)        │ enter, l, →                     open (trash: restore; a folded group: u… │                oct 3
+                      │ space                           quick look of the hnote's pages          │
+                      │ tab                             notes ↔ hnotes                           │
+                      │ /                               search this list (/)                     │
+                      │ n                               next match                               │
+                      │ N                               previous match                           │
+                      │ A                               new note                                 │
+                      │ dd                              move to trash (trash: delete forever)    │
+                      │ u                               restore the last note trashed            │
+                      │ yy                              copy [[title]]                           │
+                      │ M                               the graph                                │
+                      │ S                               share settings: public / private, open … │
+                      │ :                               command row (:)                          │
+                      │ q, ZZ                           quit (trash: back to notes)              │
+                      │ esc                             clear the search                         │
+                      │ j/k or ↑↓ to scroll   esc, q or ? to close                               │
+                      └──────────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ HELP                                                                                              ↑↓ scroll  Esc close
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0  111..119  #999999 on -
+  1    0..22   #303030 on -
+  1   22..98   #999999 on -
+  1   98..120  #303030 on -
+  2    1..2    #999999 on -
+  2    3..8    #999999 on - bold
+  2   10..17   #999999 on -
+  2   22..23   #999999 on -
+  2   24..42   #999999 on - bold
+  2   97..98   #999999 on -
+  3   22..23   #999999 on -
+  3   24..28   #a88bfa on -
+  3   97..98   #999999 on -
+  3  114..119  #999999 on -
+  4    0..1    #a88bfa on #333333
+  4    1..2    #dadada on #333333
+  4    2..8    #dadada on #333333 bold
+  4    8..22   #dadada on #333333
+  4   22..23   #999999 on -
+  4   24..28   #a88bfa on -
+  4   97..98   #999999 on -
+  4   98..114  #dadada on #333333
+  4  114..119  #999999 on #333333
+  4  119..120  #dadada on #333333
+  5    1..2    #999999 on -
+  5    3..12   #999999 on - bold
+  5   14..21   #999999 on -
+  5   22..23   #999999 on -
+  5   24..32   #a88bfa on -
+  5   97..98   #999999 on -
+  6   22..23   #999999 on -
+  6   24..30   #a88bfa on -
+  6   97..98   #999999 on -
+  6  110..119  #999999 on -
+  7   22..23   #999999 on -
+  7   24..30   #a88bfa on -
+  7   97..98   #999999 on -
+  7  110..119  #999999 on -
+  8    1..2    #999999 on -
+  8    3..12   #999999 on - bold
+  8   14..20   #999999 on -
+  8   22..23   #999999 on -
+  8   24..30   #a88bfa on -
+  8   97..98   #999999 on -
+  9   22..23   #999999 on -
+  9   24..36   #a88bfa on -
+  9   97..98   #999999 on -
+  9  116..119  #999999 on -
+ 10    1..2    #999999 on -
+ 10    3..12   #999999 on - bold
+ 10   14..21   #999999 on -
+ 10   22..23   #999999 on -
+ 10   24..36   #a88bfa on -
+ 10   97..98   #999999 on -
+ 11   22..23   #999999 on -
+ 11   24..26   #a88bfa on -
+ 11   97..98   #999999 on -
+ 11  116..119  #999999 on -
+ 12   22..23   #999999 on -
+ 12   24..26   #a88bfa on -
+ 12   97..98   #999999 on -
+ 12  116..119  #999999 on -
+ 13    1..2    #999999 on -
+ 13    3..13   #999999 on - bold
+ 13   15..21   #999999 on -
+ 13   22..23   #999999 on -
+ 13   24..26   #a88bfa on -
+ 13   97..98   #999999 on -
+ 14   22..23   #999999 on -
+ 14   24..26   #a88bfa on -
+ 14   97..98   #999999 on -
+ 14  114..119  #999999 on -
+ 15    1..2    #999999 on -
+ 15    3..10   #999999 on - bold
+ 15   12..19   #999999 on -
+ 15   22..23   #999999 on -
+ 15   24..26   #a88bfa on -
+ 15   97..98   #999999 on -
+ 16   22..23   #999999 on -
+ 16   24..26   #a88bfa on -
+ 16   97..98   #999999 on -
+ 16  113..119  #999999 on -
+ 17   22..23   #999999 on -
+ 17   24..26   #a88bfa on -
+ 17   97..98   #999999 on -
+ 17  113..119  #999999 on -
+ 18   22..23   #999999 on -
+ 18   24..26   #a88bfa on -
+ 18   97..98   #999999 on -
+ 18  113..119  #999999 on -
+ 19   22..23   #999999 on -
+ 19   24..35   #a88bfa on -
+ 19   97..98   #999999 on -
+ 19  114..119  #999999 on -
+ 20   22..23   #999999 on -
+ 20   24..29   #a88bfa on -
+ 20   97..98   #999999 on -
+ 21   22..23   #999999 on -
+ 21   24..27   #a88bfa on -
+ 21   97..98   #999999 on -
+ 22   22..23   #999999 on -
+ 22   24..25   #a88bfa on -
+ 22   97..98   #999999 on -
+ 23   22..23   #999999 on -
+ 23   24..25   #a88bfa on -
+ 23   97..98   #999999 on -
+ 24   22..23   #999999 on -
+ 24   24..25   #a88bfa on -
+ 24   97..98   #999999 on -
+ 25   22..23   #999999 on -
+ 25   24..25   #a88bfa on -
+ 25   97..98   #999999 on -
+ 26   22..23   #999999 on -
+ 26   24..26   #a88bfa on -
+ 26   97..98   #999999 on -
+ 27   22..23   #999999 on -
+ 27   24..25   #a88bfa on -
+ 27   97..98   #999999 on -
+ 28   22..23   #999999 on -
+ 28   24..26   #a88bfa on -
+ 28   97..98   #999999 on -
+ 29   22..23   #999999 on -
+ 29   24..25   #a88bfa on -
+ 29   97..98   #999999 on -
+ 30   22..23   #999999 on -
+ 30   24..25   #a88bfa on -
+ 30   97..98   #999999 on -
+ 31   22..23   #999999 on -
+ 31   24..25   #a88bfa on -
+ 31   97..98   #999999 on -
+ 32   22..23   #999999 on -
+ 32   24..29   #a88bfa on -
+ 32   97..98   #999999 on -
+ 33   22..23   #999999 on -
+ 33   24..27   #a88bfa on -
+ 33   97..98   #999999 on -
+ 34   22..23   #999999 on -
+ 34   24..66   #999999 on -
+ 34   97..98   #999999 on -
+ 35   22..98   #999999 on -
+ 37    0..120  #303030 on -
+ 38    0..1    #999999 on -
+ 38    1..5    #dadada on - bold
+ 38    5..120  #999999 on -

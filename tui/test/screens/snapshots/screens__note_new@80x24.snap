@@ -1,0 +1,39 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes   new note (1)
+────────────────────────────────────────────────────────────────────────────────
+
+    new note (1)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ INSERT  ln 1, col 1             0 backlinks  live preview  0 words  Esc normal
+
+--
+cursor: column 4, row 5
+--
+  0    1..8    #a88bfa on -
+  0   10..24   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..20   #dadada on - bold
+ 22   20..80   #999999 on -
