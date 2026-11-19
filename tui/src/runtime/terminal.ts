@@ -1,4 +1,4 @@
-import type { CliRenderer, OptimizedBuffer } from "@opentui/core";
+import { BoxRenderable, type CliRenderer, type OptimizedBuffer } from "@opentui/core";
 import type { App } from "../app/app";
 import type { Event } from "../app/event";
 import { cursorShape, type CursorShape } from "../app/vim/session";
@@ -99,12 +99,14 @@ export function attachInput(renderer: CliRenderer, send: (e: Event) => void, cra
   renderer.keyInput.on("paste", (p) => {
     guarded({ t: "paste", text: new TextDecoder().decode(p.bytes) });
   });
-  renderer.root.onMouse = (e): void => {
+  const surface = new BoxRenderable(renderer, { id: "raven-input", position: "absolute", left: 0, top: 0, width: "100%", height: "100%", shouldFill: false });
+  surface.onMouse = (e): void => {
     const mouse = toMouseEvent(e);
     if (mouse !== null) {
       guarded({ t: "mouse", mouse });
     }
   };
+  renderer.root.add(surface);
   renderer.on("resize", (width: number, height: number) => {
     guarded({ t: "resize", width, height });
   });

@@ -1,4 +1,5 @@
 import { afterEach, expect } from "bun:test";
+import { Store } from "../../src/store/repo";
 import { closeAll, Session } from "./pty";
 import { TempData } from "./tempData";
 
@@ -75,4 +76,18 @@ export function tempDirs(): () => TempData {
     made.push(t);
     return t;
   };
+}
+
+export function seedNotes(data: TempData, notes: [string, string][]): void {
+  const opened = Store.open(data.dbPath());
+  if (!opened.ok) {
+    throw new Error("the store opens");
+  }
+  for (const [title, content] of notes) {
+    const made = opened.data.createNote({ title, content });
+    if (!made.ok) {
+      throw new Error("a note");
+    }
+  }
+  opened.data.close();
 }
