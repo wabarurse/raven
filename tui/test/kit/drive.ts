@@ -248,3 +248,7 @@ export function vim(h: Harness, notation: string): void {
     }
   }
 }
+
+export function pages(h: Harness): string[] {
+  return h.app.shell.stack.map((p) => (p.t === "editor" ? (h.app.note === null ? "untitled" : h.app.note.title) : p.t === "list" ? "list" : p.t));
+}

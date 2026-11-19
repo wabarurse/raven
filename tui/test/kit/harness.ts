@@ -15,6 +15,10 @@ import { FilesService } from "../../src/runtime/files/service";
 import type { ClipboardPictures } from "../../src/runtime/files/clipboardImage";
 import type { Raster } from "../../src/core/image/raster";
 import { defaultDir, type Printer } from "../../src/runtime/printer";
+import { existsSync } from "node:fs";
+import { SettingsFile } from "../../src/store/settings";
+import { configure as configureGraph } from "../../src/app/graph/flow";
+import { defaultEnv, reload } from "../../src/app/settings";
 import { start as startAttach } from "../../src/app/attach/flow";
 import { AUTO, MODE_KEY, modeNamed } from "../../src/app/attach/probe";
 import { State, STATE_KEYS } from "../../src/store/state";
@@ -58,6 +62,7 @@ export class Harness {
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
   syncSent: SyncRequest[] = [];
+  settingsFile: SettingsFile | null = null;
   graph = new GraphWorker();
   graphSent: GraphRequest[] = [];
 
@@ -101,6 +106,13 @@ export class Harness {
       this.app.modes = modesFromSetting(saved.data.get(STATE_KEYS.NOTES_MODES));
     }
     this.app.shell.clock.wallBase = WALL_BASE;
+    const toml = join(this.dir, "settings.toml");
+    if (existsSync(toml)) {
+      const file = SettingsFile.open(toml);
+      if (file.ok) {
+        configureGraph(this.app, file.data[0].current.graph);
+      }
+    }
     const savedMode = saved.ok ? saved.data.get(MODE_KEY) : null;
     const mode = typeof savedMode === "string" ? (modeNamed(savedMode) ?? AUTO) : AUTO;
     startAttach(this.app, { mode, probe: null, terminal: "test", cache: null, saveDir: defaultDir(this.printer), textSizing: null });
@@ -170,9 +182,14 @@ export class Harness {
         must(s.save());
         return [];
       }
-      case "editSettings":
+      case "editSettings": {
         this.edits += 1;
-        return [];
+        if (this.settingsFile === null) {
+          const file = SettingsFile.open(join(this.dir, "settings.toml"));
+          this.settingsFile = file.ok ? file.data[0] : null;
+        }
+        return this.settingsFile === null ? [] : reload(this.app, this.settingsFile, defaultEnv());
+      }
       case "files": {
         this.filesSent.push(command.request);
         const now = this.filesPending.length === 0 ? this.files.answerNow(command.request) : null;

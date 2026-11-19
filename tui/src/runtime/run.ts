@@ -32,6 +32,8 @@ import { askTerminal, startGraphics } from "./graphics";
 import { defaultDir, printerFromEnv } from "./printer";
 import { FilesService, closeQuickLookNow } from "./files/service";
 import { FilesRunner } from "./files/runner";
+import { GraphRunner } from "./graphRunner";
+import { configure as configureGraph } from "../app/graph/flow";
 import { systemPictures } from "./files/clipboardImage";
 import { RENDERER_ENV } from "./files/worker";
 import { BlobDir } from "../store/repo";
@@ -86,6 +88,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   restore(app, state.get(STATE_KEYS.NOTES_POSITIONS));
   const printer = printerFromEnv(envVar);
   app.export.dir = defaultDir(printer);
+  configureGraph(app, settingsFile.current.graph);
   const graphics = startGraphics(app, renderer, envVar, eff.images, state, settingsFile.current, app.export.dir);
   const wallBase = Date.now() - Math.floor(performance.now() - config.started);
   app.shell.clock = systemClock(wallBase);
@@ -100,7 +103,8 @@ export async function run(config: RunConfig): Promise<string | null> {
   const refine = new RefineHandle(new RefineService(new HttpClient(policy), apiBase(config.testOpenaiUrl), eff.refine), (e) => send({ t: "refine", event: e }));
   const filesService = new FilesService(store.data, new BlobDir(data.blobsDir()), printer, systemPictures, envVar(RENDERER_ENV));
   const files = new FilesRunner(filesService, send);
-  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null }, files });
+  const graphRunner = new GraphRunner(send);
+  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null }, files, graph: graphRunner });
   const loop = new Loop(app, screen, carry.carry, () => undefined, config.started);
   carry.ctx.loopBox.loop = loop;
   sendBox.send = (e) => loop.send(e);
@@ -109,6 +113,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   carry.onQuit = (): void => {
     clearInterval(watch);
     closeQuickLookNow();
+    graphRunner.stop();
     loop.stop();
     const close = (): void => {
       store.data.close();
