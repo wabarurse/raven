@@ -11,7 +11,7 @@ import { FakeApi } from "../kit/fakeApi";
 import { coloured } from "../kit/files";
 import { graphCell, graphNodes } from "../kit/graph";
 import { connect, Harness, net } from "../kit/harness";
-import { cellIn, explorerText } from "../kit/hnotes";
+import { cellIn, explorerText, hnoteRows, openHnoteRow, showHnotes } from "../kit/hnotes";
 import { cellOf, region } from "../kit/look";
 import { writtenPagePng } from "../kit/pages";
 import { replyError } from "../kit/reply";
@@ -65,42 +65,8 @@ async function launch(api: FakeApi, notes: [string, string][]): Promise<Harness>
   return h;
 }
 
-function rows(h: Harness): string[] {
-  const out: string[] = [];
-  for (let row = 0; row < h.app.listLen(); row++) {
-    const hn = hnoteAt(h.app, row);
-    if (hn !== null) {
-      out.push(hnoteLabel(hn));
-    }
-  }
-  return out;
-}
-
-async function showHnotes(h: Harness): Promise<void> {
-  backToList(h);
-  if (h.app.list.mode !== "hnotes") {
-    key(h, "tab");
-  }
-  await net(h);
-  expect(h.app.list.mode).toBe("hnotes");
-}
-
-async function openHnote(h: Harness, label: string): Promise<void> {
-  await showHnotes(h);
-  key(h, "g");
-  key(h, "g");
-  for (let i = 0; i < rows(h).length; i++) {
-    const hn = hnoteAt(h.app, h.app.list.selected);
-    if (hn !== null && hnoteLabel(hn) === label) {
-      break;
-    }
-    key(h, "j");
-  }
-  key(h, "enter");
-  await net(h);
-  const id = h.app.hnotes.listed().find((x) => hnoteLabel(x) === label)?.id ?? "";
-  expect(top(h.app)).toEqual({ t: "hnote", id });
-}
+const rows = hnoteRows;
+const openHnote = openHnoteRow;
 
 const calls = (api: FakeApi, method: string, path: string): ReturnType<FakeApi["apiCalls"]> => api.apiCalls().filter((c) => c.method === method && c.path() === path);
 

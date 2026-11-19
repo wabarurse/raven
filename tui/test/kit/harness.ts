@@ -66,6 +66,7 @@ export class Harness {
   frames = 0;
   suspended = 0;
   edits = 0;
+  editor: ((path: string) => void) | null = null;
   other: Command[] = [];
   frame: Frame;
   blobs: BlobDir;
@@ -210,6 +211,9 @@ export class Harness {
       }
       case "editSettings": {
         this.edits += 1;
+        if (this.editor !== null) {
+          this.editor(join(this.dir, "settings.toml"));
+        }
         if (this.settingsFile === null) {
           const file = SettingsFile.open(join(this.dir, "settings.toml"));
           this.settingsFile = file.ok ? file.data[0] : null;

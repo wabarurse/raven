@@ -1,7 +1,9 @@
-import type { Hnote, HnotePage } from "../../src/net/remote";
+import { hnoteLabel, type Hnote, type HnotePage } from "../../src/net/remote";
+import { hnoteAt } from "../../src/app/screens/list";
+import { top } from "../../src/app/shell/pages";
 import { open as openHnote, previewStem } from "../../src/app/hnotes/flow";
-import { event, key } from "./drive";
-import { answerFiles, must, type Harness } from "./harness";
+import { backToList, event, key } from "./drive";
+import { answerFiles, must, net, type Harness } from "./harness";
 import { writtenPagePng } from "./pages";
 import { region } from "./look";
 import type { Rect } from "../../src/view/buffer";
@@ -44,4 +46,46 @@ export function cellIn(h: Harness, area: Rect, needle: string): [number, number]
     }
   }
   throw new Error(`${needle} is not in the area`);
+}
+
+export function hnoteRows(h: Harness): string[] {
+  const out: string[] = [];
+  for (let row = 0; row < h.app.listLen(); row++) {
+    const hn = hnoteAt(h.app, row);
+    if (hn !== null) {
+      out.push(hnoteLabel(hn));
+    }
+  }
+  return out;
+}
+
+export async function showHnotes(h: Harness): Promise<void> {
+  backToList(h);
+  if (h.app.list.mode !== "hnotes") {
+    key(h, "tab");
+  }
+  await net(h);
+  if (h.app.list.mode !== "hnotes") {
+    throw new Error("the list did not switch to hnotes");
+  }
+}
+
+export async function openHnoteRow(h: Harness, label: string): Promise<void> {
+  await showHnotes(h);
+  key(h, "g");
+  key(h, "g");
+  for (let i = 0; i < hnoteRows(h).length; i++) {
+    const hn = hnoteAt(h.app, h.app.list.selected);
+    if (hn !== null && hnoteLabel(hn) === label) {
+      break;
+    }
+    key(h, "j");
+  }
+  key(h, "enter");
+  await net(h);
+  const id = h.app.hnotes.listed().find((x) => hnoteLabel(x) === label)?.id ?? "";
+  const page = top(h.app);
+  if (page.t !== "hnote" || page.id !== id) {
+    throw new Error(`${label} did not open`);
+  }
 }
