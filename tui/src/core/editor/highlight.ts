@@ -1,4 +1,5 @@
 import type { Rgb } from "./inline";
+import { shikiLine } from "./shiki";
 
 export type Tokens = Array<readonly [number, Rgb]>;
 
@@ -30,7 +31,7 @@ export function line(state: CodeState, text: string): Tokens {
 
 export type Highlighter = (state: CodeState, text: string) => Tokens;
 
-let highlighter: Highlighter = () => [];
+let highlighter: Highlighter = shikiLine;
 
 export function setHighlighter(h: Highlighter): void {
   highlighter = h;

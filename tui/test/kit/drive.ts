@@ -1,4 +1,5 @@
 import type { Event, MouseKind } from "../../src/app/event";
+import { parseKeys } from "../../src/core/vim/key";
 import { newest } from "../../src/app/indexWorker";
 import { charCode, code, isUpper, keyEvent, type KeyCode, type Modifiers, type NamedCode } from "../../src/app/keys";
 import { isTop } from "../../src/app/shell/pages";
@@ -222,4 +223,28 @@ export function setTimes(h: Harness, title: string, created: string | null, upda
     h.store.db.run("UPDATE notes SET updated_at = ?1 WHERE title = ?2", [updated, title]);
   }
   reload(h);
+}
+
+export function vim(h: Harness, notation: string): void {
+  for (const k of parseKeys(notation)) {
+    switch (k.t) {
+      case "char":
+        chord(h, k.c, isUpper(k.c) ? { shift: true } : {});
+        break;
+      case "ctrl":
+        chord(h, k.c, { ctrl: true });
+        break;
+      case "shiftTab":
+        chord(h, "backTab", { shift: true });
+        break;
+      case "wordLeft":
+        chord(h, "left", { alt: true });
+        break;
+      case "wordRight":
+        chord(h, "right", { alt: true });
+        break;
+      default:
+        chord(h, k.t);
+    }
+  }
 }
