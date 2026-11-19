@@ -14,6 +14,8 @@ import { copyText, detectBackend, detectMode, Osc52, osc52, readText, terminalTa
 import type { Loop } from "./loop";
 import type { FilesRunner } from "./files/runner";
 import type { GraphRunner } from "./graphRunner";
+import { exportNote } from "./exportWorker";
+import type { Printer } from "./printer";
 import type { RefineHandle } from "./refineWorker";
 import type { RemoteService, SyncService } from "./services";
 import { handle as storeHandle } from "./storeWorker";
@@ -32,6 +34,7 @@ export type CarryContext = {
   loopBox: { loop: Loop | null };
   files: FilesRunner;
   graph: GraphRunner;
+  printer: Printer;
 };
 
 function variable(name: string): string | null {
@@ -143,6 +146,7 @@ export function makeCarry(ctx: CarryContext): { carry: (c: Command) => boolean; 
         ctx.graph.request(command.request);
         return true;
       case "export":
+        later(exportNote(ctx.printer, command.request).then((event): Event => ({ t: "export", event })));
         return true;
       case "quit":
         out.onQuit();

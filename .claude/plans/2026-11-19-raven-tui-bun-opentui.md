@@ -169,4 +169,11 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   mouse, 21 hnote commands). The list help snapshot now matches (test.todo closed: 0 todo).
   Harness: `connect(h, url)` + `net(h)` answer remote requests against the fake API. Tests: hnotes_pane and
   list_hnotes screens byte-identical; flows hnotes (7); viewer_pages now 11/11 (the two hnote ones).
+- Item 4 done (run 5): export. `core/export/html.ts` = markdownToHtml/buildNoteHtml from
+  shared/ui/src/lib/exportNotePdf.ts (same regexes; math as `<code>` as the Rust did; the document text
+  extracted byte for byte into `document.ts`; embed sizes through shared/notesEngine/src/embedSize.ts).
+  exportHtml golden: all 3059 markdown cases, documents, file names. `runtime/exportWorker.ts` prints
+  through `raven-desktop --print-pdf` on its own scratch data dir (60 s timeout) or saves HTML and opens it.
+  Tests: export worker unit tests (4), flow export_pdf_newlines (4 of 5; the 5th tested only the Rust
+  harness's file-wait helper).
 

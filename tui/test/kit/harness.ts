@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { App } from "../../src/app/app";
 import type { Command, StoreRequest, SyncRequest } from "../../src/app/event";
 import type { RemoteRequest } from "../../src/app/remote/types";
+import type { ExportEvent, ExportRequest } from "../../src/app/export";
+import { exportNote } from "../../src/runtime/exportWorker";
 import { ApiClient } from "../../src/net/api";
 import { HttpClient } from "../../src/net/guard";
 import { Secret } from "../../src/store/settings";
@@ -67,6 +69,8 @@ export class Harness {
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
   syncSent: SyncRequest[] = [];
+  exportsPending: ExportRequest[] = [];
+  exports: ExportEvent[] = [];
   remoteApi: ApiClient | null = null;
   remoteSent: RemoteRequest[] = [];
   remotePending: RemoteRequest[] = [];
@@ -123,6 +127,7 @@ export class Harness {
     }
     const savedMode = saved.ok ? saved.data.get(MODE_KEY) : null;
     const mode = typeof savedMode === "string" ? (modeNamed(savedMode) ?? AUTO) : AUTO;
+    this.app.export.dir = defaultDir(this.printer);
     startAttach(this.app, { mode, probe: null, terminal: "test", cache: null, saveDir: defaultDir(this.printer), textSizing: null });
     startRefine(this.app, { config: defaultConfig(), fromEnv: false });
     this.carryOut(this.app.init());
@@ -221,6 +226,9 @@ export class Harness {
         }
         return out;
       }
+      case "export":
+        this.exportsPending.push(command.request);
+        return [];
       case "remote":
         this.remoteSent.push(command.request);
         this.remotePending.push(command.request);
@@ -248,6 +256,11 @@ export function connect(h: Harness, url: string, token = ""): void {
 }
 
 export async function net(h: Harness): Promise<void> {
+  for (let request = h.exportsPending.shift(); request !== undefined; request = h.exportsPending.shift()) {
+    const event = await exportNote(h.printer, request);
+    h.exports.push(event);
+    h.carryOut(h.app.update({ t: "export", event }, h.now));
+  }
   for (let round = 0; round < 64; round++) {
     const request = h.remotePending.shift();
     if (request === undefined) {

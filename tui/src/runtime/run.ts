@@ -104,7 +104,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   const filesService = new FilesService(store.data, new BlobDir(data.blobsDir()), printer, systemPictures, envVar(RENDERER_ENV));
   const files = new FilesRunner(filesService, send);
   const graphRunner = new GraphRunner(send);
-  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null }, files, graph: graphRunner });
+  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null }, files, graph: graphRunner, printer });
   const loop = new Loop(app, screen, carry.carry, () => undefined, config.started);
   carry.ctx.loopBox.loop = loop;
   sendBox.send = (e) => loop.send(e);
