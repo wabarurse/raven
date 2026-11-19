@@ -7,6 +7,7 @@ import { toKeyEvent } from "./keys";
 import type { Screen } from "./loop";
 import { toMouseEvent } from "./mouse";
 import { blit } from "./screen";
+import { PictureCache } from "./pictures";
 
 const SHAPES: Record<CursorShape, "block" | "line" | "underline"> = { block: "block", bar: "line", underline: "underline" };
 
@@ -19,13 +20,32 @@ export class OpenTuiScreen implements Screen {
   private last: Frame | null = null;
   private shownTitle: string | null = null;
   private shownShape: CursorShape | null = null;
+  private pictures = new PictureCache();
+  private forcePictures = false;
 
   constructor(private renderer: CliRenderer) {
     renderer.addPostProcessFn((buffer: OptimizedBuffer) => {
       if (this.last !== null) {
         blit(this.last.buffer, buffer);
+        this.pictures.draw(buffer, this.last.buffer.pictures);
       }
     });
+    renderer.on("frame", () => {
+      if (this.last !== null) {
+        const out = this.pictures.iterm2(this.last.buffer.pictures, this.forcePictures);
+        this.forcePictures = false;
+        if (out !== "") {
+          process.stdout.write(out);
+        }
+      }
+    });
+    renderer.on("resize", () => {
+      this.forcePictures = true;
+    });
+  }
+
+  redrawPictures(): void {
+    this.forcePictures = true;
   }
 
   size(): [number, number] {
@@ -34,6 +54,11 @@ export class OpenTuiScreen implements Screen {
 
   show(frame: Frame, app: App): void {
     this.last = frame;
+    if (app.clearScreen) {
+      app.clearScreen = false;
+      this.forcePictures = true;
+      this.renderer.resize(this.renderer.width, this.renderer.height);
+    }
     const cursor = frame.cursor;
     if (cursor === null) {
       this.renderer.setCursorPosition(0, 0, false);

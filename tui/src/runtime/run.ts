@@ -28,6 +28,18 @@ import { Loop } from "./loop";
 import { RefineHandle, RefineService } from "./refineWorker";
 import { RemoteService, SyncService } from "./services";
 import { attachInput, OpenTuiScreen } from "./terminal";
+import { askTerminal, startGraphics } from "./graphics";
+import { defaultDir, printerFromEnv } from "./printer";
+import { FilesService, closeQuickLookNow } from "./files/service";
+import { FilesRunner } from "./files/runner";
+import { systemPictures } from "./files/clipboardImage";
+import { RENDERER_ENV } from "./files/worker";
+import { BlobDir } from "../store/repo";
+
+function envVar(name: string): string | null {
+  const v = process.env[name];
+  return v === undefined || v === "" ? null : v;
+}
 
 export type RunConfig = {
   data: DataDir;
@@ -62,7 +74,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   if (!store.ok) {
     return `${data.dbPath()}: could not open the notes`;
   }
-  const renderer: CliRenderer = await createCliRenderer({ exitOnCtrlC: false, useMouse: true, enableMouseMovement: true, screenMode: "alternate-screen", exitSignals: [], targetFps: 60, useKittyKeyboard: {} });
+  const renderer: CliRenderer = await createCliRenderer({ exitOnCtrlC: false, useMouse: true, enableMouseMovement: true, screenMode: "alternate-screen", exitSignals: [], targetFps: 60, useKittyKeyboard: {}, kittyImageTransport: "zlib" });
   const screen = new OpenTuiScreen(renderer);
   const app = new App(config.theme, screen.size());
   app.notice = notice([config.notice, ...settingsNotices, stateError].filter((n): n is string => n !== null));
@@ -72,6 +84,9 @@ export async function run(config: RunConfig): Promise<string | null> {
   app.modes = modesFromSetting(state.get(STATE_KEYS.NOTES_MODES));
   restoreFolds(app, state.get(STATE_KEYS.LIST_FOLDS));
   restore(app, state.get(STATE_KEYS.NOTES_POSITIONS));
+  const printer = printerFromEnv(envVar);
+  app.export.dir = defaultDir(printer);
+  const graphics = startGraphics(app, renderer, envVar, eff.images, state, settingsFile.current, app.export.dir);
   const wallBase = Date.now() - Math.floor(performance.now() - config.started);
   app.shell.clock = systemClock(wallBase);
   let finished: (fatal: string | null) => void = () => undefined;
@@ -83,7 +98,9 @@ export async function run(config: RunConfig): Promise<string | null> {
   const sync = new SyncService({ dbPath: data.dbPath(), blobsDir: data.blobsDir(), policy, server: eff.server, token: eff.token, leader: [data.syncLockPath(), data.syncStatusPath()] }, send);
   const remote = new RemoteService(data.blobsDir(), policy, eff.server, eff.token, send);
   const refine = new RefineHandle(new RefineService(new HttpClient(policy), apiBase(config.testOpenaiUrl), eff.refine), (e) => send({ t: "refine", event: e }));
-  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null } });
+  const filesService = new FilesService(store.data, new BlobDir(data.blobsDir()), printer, systemPictures, envVar(RENDERER_ENV));
+  const files = new FilesRunner(filesService, send);
+  const carry = makeCarry({ app, store: store.data, state, settingsFile, env: config.env, sync, remote, refine, renderer, send, loopBox: { loop: null }, files });
   const loop = new Loop(app, screen, carry.carry, () => undefined, config.started);
   carry.ctx.loopBox.loop = loop;
   sendBox.send = (e) => loop.send(e);
@@ -91,6 +108,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   const watch = watchStore(store.data, join(data.locksDir(), "sync-kick"), send);
   carry.onQuit = (): void => {
     clearInterval(watch);
+    closeQuickLookNow();
     loop.stop();
     const close = (): void => {
       store.data.close();
@@ -100,6 +118,7 @@ export async function run(config: RunConfig): Promise<string | null> {
     sync.stop().then(close, close);
   };
   loop.run([...app.init(), ...app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: config.env.testApiUrl !== null, dev: data.isDev, token: eff.token, tokenFromEnv: eff.tokenFromEnv, wallBase })]);
+  askTerminal(renderer, graphics, send);
   return done;
 }
 

@@ -144,3 +144,16 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   worker + `core/export` HTML (golden), `--self-test`, the flows suite (`.rs-tests/flows`), the pty
   suite, perf budgets, sync on the real Go API, install target. Then delete the Rust app.
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
+- Item 1 done (run 5): attachments, pictures, viewer, PDF pages. `core/image/{raster,ink,png,decode}`
+  (resize = the image crate's Triangle filter, byte-identical, checked against the real crate),
+  `app/attach/*` (state, sizer, embed paint, viewer + screen, dialogs, actions, 48 commands, hooks),
+  `pages/` (CoreGraphics through bun:ffi `cc` + `dlsym`, pdftoppm, qlmanage, fixture), files worker
+  `runtime/files/*` (inspect, pictures, strips, page cache, PDF text through pdf.js laid out with
+  pdf-extract's rules, quick look, save/open/reveal, clipboard pictures through osascript).
+  Real pixels: kitty and sixel through OpenTUI's `drawImage` (zlib transport), iTerm2 escapes written
+  after each frame (`runtime/pictures.ts`); the probe reads OpenTUI's terminal capabilities
+  (`answersFrom`) instead of its own query (the Rust byte parser's tests do not apply). Checked in a pty:
+  kitty transmit/place/delete, one iTerm2 File escape, half-block cells.
+  Tests: 5 attachment screens byte-identical; flows attachments (4), note_images (6), viewer_pages (9 of 12;
+  the 3 hnote-preview ones wait on the hnote pane), video (2), picture_rows (1); attach unit tests.
+

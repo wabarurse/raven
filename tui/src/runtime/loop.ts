@@ -96,6 +96,9 @@ export class Loop {
     const frame = new Frame({ x: 0, y: 0, width, height });
     this.app.view(frame);
     this.screen.show(frame, this.app);
+    for (const request of this.app.attach.takeWanted()) {
+      this.carry({ t: "files", request });
+    }
     const took = performance.now() - began;
     this.frames += 1;
     this.drawTotalMs += took;

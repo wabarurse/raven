@@ -12,6 +12,7 @@ import type { State } from "../store/state";
 import { chooseOpener, fileOpenerFromEnv, LOG_ENV, OPENER_ENV, openUrl } from "./browser";
 import { copyText, detectBackend, detectMode, Osc52, osc52, readText, terminalTakesOsc52 } from "./clipboard";
 import type { Loop } from "./loop";
+import type { FilesRunner } from "./files/runner";
 import type { RefineHandle } from "./refineWorker";
 import type { RemoteService, SyncService } from "./services";
 import { handle as storeHandle } from "./storeWorker";
@@ -28,6 +29,7 @@ export type CarryContext = {
   renderer: CliRenderer;
   send: (e: Event) => void;
   loopBox: { loop: Loop | null };
+  files: FilesRunner;
 };
 
 function variable(name: string): string | null {
@@ -132,8 +134,10 @@ export function makeCarry(ctx: CarryContext): { carry: (c: Command) => boolean; 
       case "refine":
         ctx.refine.handle(command.request);
         return true;
-      case "export":
       case "files":
+        ctx.files.request(command.request);
+        return true;
+      case "export":
       case "graph":
         return true;
       case "quit":
