@@ -3,7 +3,7 @@ import type { Buffer, Rect } from "../../view/buffer";
 import type { Frame } from "../../view/frame";
 import type { Settings } from "../../store/settings";
 import type { App } from "../app";
-import type { Command, MouseButton, MouseEvent, FilesEventLike } from "../event";
+import type { Command, MouseButton, MouseEvent, FilesEventLike, SyncEvent } from "../event";
 import type { Open } from "../screens/open";
 
 export type AttachHooks = {
@@ -24,7 +24,7 @@ export type AttachHooks = {
   afterUpdate(app: App, commands: Command[]): void;
   graphAfterUpdate(app: App, commands: Command[]): void;
   graphHover(app: App, event: MouseEvent): boolean;
-  onSync(app: App): Command[];
+  onSync(app: App, event: SyncEvent): Command[];
   extraEvent(app: App, event: FilesEventLike): Command[] | null;
   linksChanged(app: App): void;
   graphFilter(app: App, text: string): Command[];

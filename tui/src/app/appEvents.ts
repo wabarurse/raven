@@ -87,7 +87,7 @@ function dispatch(app: App, event: Event, now: number): Command[] {
     case "store":
       return onStore(app, event.event);
     case "sync": {
-      const commands = app.attachHooks.onSync(app);
+      const commands = app.attachHooks.onSync(app, event.event);
       commands.push(...onSyncEvent(app, event.event));
       return commands;
     }
