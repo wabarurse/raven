@@ -114,6 +114,8 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   `test/setup.ts` (bunfig preload) forces RAVEN_TUI_LOOPBACK_ONLY=1 and refuses any non-loopback
   fetch. Refine logic is `shared/notesEngine/src/refine.ts` imported directly (the Rust was a port).
 - Rules test also bans `as`, `as const` and `!` via the TS AST (eslint allows `as const`).
-- Next: T6 app (Frame cell grid = ratatui Buffer port, theme, App state machine, pages), then
-  screens snapshots + flows, then graph/attach.
+- T6a done (ad0896a): `view/{buffer,screen,theme}.ts` = ratatui Buffer port, screen dump,
+  theme tokens (nearest-256, COLORFGBG headings) + tests.
+- Next: T6b app state (App state machine), then pages (list, editor), rows, popups, help,
+  `:` commands, screen snapshots + flows, then graph/attach.
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
