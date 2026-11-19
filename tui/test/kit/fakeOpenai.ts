@@ -116,6 +116,16 @@ export class FakeOpenAi {
     return this.waitingNow;
   }
 
+  async waitFor(what: string, ready: (openai: FakeOpenAi) => boolean): Promise<void> {
+    const deadline = Date.now() + 20_000;
+    while (!ready(this)) {
+      if (Date.now() > deadline) {
+        throw new Error(`timed out waiting for ${what}`);
+      }
+      await Bun.sleep(10);
+    }
+  }
+
   calls(): OpenAiCall[] {
     return [...this.callsMade];
   }
