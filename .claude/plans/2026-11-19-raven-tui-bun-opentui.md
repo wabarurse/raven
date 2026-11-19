@@ -116,6 +116,15 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
 - Rules test also bans `as`, `as const` and `!` via the TS AST (eslint allows `as const`).
 - T6a done (ad0896a): `view/{buffer,screen,theme}.ts` = ratatui Buffer port, screen dump,
   theme tokens (nearest-256, COLORFGBG headings) + tests.
-- Next: T6b app state (App state machine), then pages (list, editor), rows, popups, help,
-  `:` commands, screen snapshots + flows, then graph/attach.
+- T6b done (run 4): `src/app/` = keys/keymap (tables + resolver, keymap tests ported), App class
+  (`app.ts` + `appCore/appEvents/appStore`), shell (pages, layout, toast, row, overlay, help),
+  screens (list, note, title, completion, strip, rows, registry), vim session/keys/feed/appKeys/
+  pointer, refine (Rust manager ported in `core/refineManager.ts`), export prompt, share, notelock,
+  hnotes state/flow, links, sync state, commands registry + ex. `core/{time,dateGroups,shareLinks}`
+  ported with golden tests. Not ported yet sit behind `app.attachHooks` (`attach/hooks.ts`,
+  default no-ops): attachments/viewer/dialog/embeds, graph, hnote pane. Smoke test runs list → editor
+  → insert.
+- Next: port the screen snapshot tests (tests/screens, insta files) onto the TS view and the flow
+  tests; then graph (T7), attach/pictures/viewer/hnote pane (T8), runtime + workers + OpenTUI mount
+  + main/cli (T9), pty/perf/Rust removal (T10).
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
