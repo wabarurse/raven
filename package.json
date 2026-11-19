@@ -24,7 +24,7 @@
     "test:tui": "INSTA_UPDATE=no cargo test --manifest-path tui/Cargo.toml --workspace",
     "pretest:tui:golden": "node scripts/link-deps.mjs",
     "test:tui:golden": "node scripts/tui-golden/run.mjs",
-    "test:tui:perf": "cargo test --manifest-path tui/Cargo.toml --release -p raven-tui --test perf -- --ignored --nocapture --test-threads=1",
+    "test:tui:perf": "cd tui && bun build src/main.ts --compile --outfile dist/raven-tui && RAVEN_TUI_PERF=1 RAVEN_TUI_TEST_BIN=dist/raven-tui bun test test/perf",
     "precheck:tui": "node scripts/link-deps.mjs",
     "check:tui": "cargo fmt --manifest-path tui/Cargo.toml --all --check && cargo clippy --manifest-path tui/Cargo.toml --workspace --all-targets -- -D warnings && npm run test:tui && node scripts/tui-golden/run.mjs",
     "pretest:tui:sync": "node scripts/link-deps.mjs",

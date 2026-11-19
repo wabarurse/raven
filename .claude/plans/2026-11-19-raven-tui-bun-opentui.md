@@ -227,3 +227,26 @@ score, flat → 16 graph defaults from `DEFAULT_GRAPH_SETTINGS` (graph snapshots
 2 `:sort updated|created|title` kept as `twozero.notes.sort`, groups only for time sorts → 3
 bookmark toggle (`b`) and a bookmarks list (`:bookmarks`) → 21 hnote bookmark / delete / link →
 17 graph scope and local graph from a note → 19 attachment catalog (`:files`).
+
+### 5.2 Perf, TS next to Rust (item 8, 2026-11-19, same machine, same corpora)
+
+TS: `npm run test:tui:perf` (compiled `dist/raven-tui`, `RAVEN_TUI_PERF=1 bun test test/perf`).
+Rust: `cargo test --release -p raven-tui --test perf -- --ignored` at the same tree (log kept in the
+item-8 commit message). The 5 000-note corpus is the Rust generator ported value for value (10.3 MB
+of text in both).
+
+| figure | budget | Rust | TS | |
+|---|---|---|---|---|
+| keystroke → frame, 10 000 lines, 200x60 | 4 ms p99 | avg 0.127, p99 0.156 | avg 0.584, p99 1.779 | within |
+| full frame, 200x60, 1 001 notes | 2 ms avg | avg 0.144 | avg 0.235 | within |
+| real binary typing, 10 000 lines (draw per frame) | 2 ms avg | avg 0.200, worst 10.1 | avg 0.539, worst 107.6 | avg within; one GC-sized worst |
+| main() → first frame, 1 000 notes | — | median 1.01 | median 51.75 | |
+| spawn → list read off the pty, 1 000 notes | 50 ms | median 18.8 | median 217.5 | **over** (Bun start + module load) |
+| binary size | 15 MB | 13.87 MB | 79.63 MB | **over** (the Bun runtime is in the binary) |
+| memory, 5 000 notes, one note open | 80 MB live | RSS 88.8 (live 54.1) | RSS 550.5 (150 with no notes) | **over** |
+| idle, a note open, 5 s | 0 % | 0.00 s CPU, 0 bytes | 0.03 s CPU, 0 bytes | nearly (no frames; a timer wakes) |
+| graph step, 5 000 nodes | 2 ms | avg 1.295 | avg 2.934 | **over** |
+| graph settle, 1 000 nodes | 100 ms | median 42.2 | median 106.2 | **over** (slightly) |
+| index rebuild, 5 000 notes | 50 ms | median 29.1 | median 138.9 | **over** (off the UI path) |
+| search, 5 000 notes | 30 ms | median 0.5–4.7 by query | median 33.4 over the mix | **over** (worker thread in Rust; main thread here) |
+| quick switch, 5 000 notes | 30 ms | median 0.18 | median 1.40 | within |
