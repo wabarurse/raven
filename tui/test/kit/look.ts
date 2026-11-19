@@ -4,7 +4,7 @@ import { selFrom, selTo } from "../../src/core/editor/core";
 import { strWidth } from "../../src/core/text";
 import { areas, chrome } from "../../src/app/screens/noteLayout";
 import { visualText } from "../../src/app/vim/session";
-import { bottom, right, type Rect } from "../../src/view/buffer";
+import { BOLD, bottom, right, type Rect } from "../../src/view/buffer";
 import { draw, screen } from "./drive";
 import type { Harness } from "./harness";
 
@@ -117,4 +117,9 @@ export function fgAt(h: Harness, x: number, y: number): number | null {
 export function styleAt(h: Harness, x: number, y: number): { fg: number; bg: number } {
   const c = draw(h).buffer.cell(x, y);
   return c === null ? { fg: -99, bg: -99 } : { fg: c.fg, bg: c.bg };
+}
+
+export function boldAt(h: Harness, x: number, y: number): boolean {
+  const c = draw(h).buffer.cell(x, y);
+  return c !== null && (c.modifier & BOLD) !== 0;
 }
