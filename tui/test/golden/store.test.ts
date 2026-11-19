@@ -101,7 +101,7 @@ test("a rename leaves the rows the TypeScript leaves", () => {
       expect(r.ok).toBe(true);
       const note = r.ok ? r.data : null;
       const returned = note === null ? null : { id: note.id, title: note.title, content: note.content, updatedAt: note.updatedAt };
-      expect(returned).toEqual(want?.returned ?? null);
+      expect(JSON.parse(JSON.stringify(returned))).toEqual(want?.returned ?? null);
       expect(rows(store.db, "SELECT id, title, content, is_deleted, updated_at, dirty FROM notes ORDER BY id")).toEqual(want?.rows ?? []);
     });
     store.close();

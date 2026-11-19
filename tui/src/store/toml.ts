@@ -45,19 +45,19 @@ class Lexer {
     return new Fail({ line: this.line(at), message });
   }
 
-  get c(): string | undefined {
+  ch(): string | undefined {
     return this.s[this.i];
   }
 
   ws(): void {
-    while (this.c === " " || this.c === "\t") {
+    while (this.ch() === " " || this.ch() === "\t") {
       this.i++;
     }
   }
 
   comment(): void {
-    if (this.c === "#") {
-      while (this.c !== undefined && this.c !== "\n") {
+    if (this.ch() === "#") {
+      while (this.ch() !== undefined && this.ch() !== "\n") {
         this.i++;
       }
     }
@@ -66,15 +66,15 @@ class Lexer {
   eol(): void {
     this.ws();
     this.comment();
-    if (this.c === "\r" && this.s[this.i + 1] === "\n") {
+    if (this.ch() === "\r" && this.s[this.i + 1] === "\n") {
       this.i += 2;
       return;
     }
-    if (this.c === "\n") {
+    if (this.ch() === "\n") {
       this.i++;
       return;
     }
-    if (this.c !== undefined) {
+    if (this.ch() !== undefined) {
       throw this.fail(`invalid key-value pair\nexpected newline, \`#\``);
     }
   }
@@ -83,14 +83,14 @@ class Lexer {
     const parts: string[] = [];
     for (;;) {
       this.ws();
-      const c = this.c;
+      const c = this.ch();
       if (c === '"') {
         parts.push(this.basic());
       } else if (c === "'") {
         parts.push(this.literal());
       } else {
         const start = this.i;
-        while (this.c !== undefined && /[A-Za-z0-9_-]/.test(this.c)) {
+        while (/[A-Za-z0-9_-]/.test(this.ch() ?? "\n")) {
           this.i++;
         }
         if (this.i === start) {
@@ -99,7 +99,7 @@ class Lexer {
         parts.push(this.s.slice(start, this.i));
       }
       this.ws();
-      if (this.c === ".") {
+      if (this.ch() === ".") {
         this.i++;
         continue;
       }
@@ -110,23 +110,23 @@ class Lexer {
   basic(): string {
     if (this.s.startsWith('"""', this.i)) {
       this.i += 3;
-      if (this.c === "\n") {
+      if (this.ch() === "\n") {
         this.i++;
       }
       let out = "";
       for (;;) {
-        if (this.c === undefined) {
+        if (this.ch() === undefined) {
           throw this.fail("invalid multiline basic string");
         }
         if (this.s.startsWith('"""', this.i)) {
           this.i += 3;
           return out;
         }
-        if (this.c === "\\") {
+        if (this.ch() === "\\") {
           out += this.escape();
           continue;
         }
-        out += this.c;
+        out += this.ch();
         this.i++;
       }
     }
@@ -134,7 +134,7 @@ class Lexer {
     this.i++;
     let out = "";
     for (;;) {
-      const c = this.c;
+      const c = this.ch();
       if (c === undefined || c === "\n") {
         throw this.fail("invalid basic string", start);
       }
@@ -153,7 +153,7 @@ class Lexer {
 
   escape(): string {
     this.i++;
-    const c = this.c;
+    const c = this.ch();
     this.i++;
     switch (c) {
       case "b":
@@ -188,7 +188,7 @@ class Lexer {
   literal(): string {
     if (this.s.startsWith("'''", this.i)) {
       this.i += 3;
-      if (this.c === "\n") {
+      if (this.ch() === "\n") {
         this.i++;
       }
       const end = this.s.indexOf("'''", this.i);
@@ -213,7 +213,7 @@ class Lexer {
 
   value(): TomlValue {
     this.ws();
-    const c = this.c;
+    const c = this.ch();
     if (c === '"') {
       return { t: "string", value: this.basic() };
     }
@@ -225,17 +225,17 @@ class Lexer {
       const items: TomlValue[] = [];
       for (;;) {
         this.skipBlank();
-        if (this.c === "]") {
+        if (this.ch() === "]") {
           this.i++;
           return { t: "array", items };
         }
         items.push(this.value());
         this.skipBlank();
-        if (this.c === ",") {
+        if (this.ch() === ",") {
           this.i++;
           continue;
         }
-        if (this.c === "]") {
+        if (this.ch() === "]") {
           this.i++;
           return { t: "array", items };
         }
@@ -246,25 +246,25 @@ class Lexer {
       this.i++;
       const table: TomlTable = { entries: [], line: this.line() };
       this.ws();
-      if (this.c === "}") {
+      if (this.ch() === "}") {
         this.i++;
         return { t: "inline", table };
       }
       for (;;) {
         const keyLine = this.line();
         const key = this.key();
-        if (this.c !== "=") {
+        if (this.ch() !== "=") {
           throw this.fail("invalid inline table\nexpected `=`");
         }
         this.i++;
         const v = this.value();
         insert(table, key, { key: key[key.length - 1] ?? "", line: keyLine, keyLine, value: v, table: null }, this);
         this.ws();
-        if (this.c === ",") {
+        if (this.ch() === ",") {
           this.i++;
           continue;
         }
-        if (this.c === "}") {
+        if (this.ch() === "}") {
           this.i++;
           return { t: "inline", table };
         }
@@ -272,7 +272,7 @@ class Lexer {
       }
     }
     const start = this.i;
-    while (this.c !== undefined && /[A-Za-z0-9_+\-.:]/.test(this.c)) {
+    while (/[A-Za-z0-9_+\-.:]/.test(this.ch() ?? "\n")) {
       this.i++;
     }
     const word = this.s.slice(start, this.i);
@@ -307,7 +307,7 @@ class Lexer {
     for (;;) {
       this.ws();
       this.comment();
-      if (this.c === "\n" || this.c === "\r") {
+      if (this.ch() === "\n" || this.ch() === "\r") {
         this.i++;
         continue;
       }
@@ -343,23 +343,23 @@ export function parseToml(text: string): TomlParse {
   try {
     for (;;) {
       lx.skipBlank();
-      if (lx.c === undefined) {
+      if (lx.ch() === undefined) {
         return { ok: true, data: root };
       }
-      if (lx.c === "[") {
+      if (lx.ch() === "[") {
         const line = lx.line();
         lx.i++;
-        const array = lx.c === "[";
+        const array = lx.ch() === "[";
         if (array) {
           lx.i++;
         }
         const key = lx.key();
-        if (lx.c !== "]") {
+        if (lx.ch() !== "]") {
           throw lx.fail("invalid table header\nexpected `.`, `]`");
         }
         lx.i++;
         if (array) {
-          if (lx.c !== "]") {
+          if (lx.ch() !== "]") {
             throw lx.fail("invalid array of tables header");
           }
           lx.i++;
@@ -382,7 +382,7 @@ export function parseToml(text: string): TomlParse {
       }
       const keyLine = lx.line();
       const key = lx.key();
-      if (lx.c !== "=") {
+      if (lx.ch() !== "=") {
         throw lx.fail("invalid key-value pair\nexpected `.`, `=`");
       }
       lx.i++;

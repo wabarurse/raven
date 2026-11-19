@@ -8,7 +8,11 @@ export class Secret {
   readonly #value: string;
 
   constructor(value = "") {
-    this.#value = value;
+    this.#value = value.trim();
+  }
+
+  masked(): string {
+    return "•".repeat(Array.from(this.#value).length);
   }
 
   expose(): string {
@@ -24,11 +28,11 @@ export class Secret {
   }
 
   toString(): string {
-    return "Secret(…)";
+    return this.#value === "" ? "Secret(empty)" : "Secret(…)";
   }
 
   toJSON(): string {
-    return "Secret(…)";
+    return this.toString();
   }
 }
 
