@@ -1,0 +1,79 @@
+import type { CliRenderer, OptimizedBuffer } from "@opentui/core";
+import type { App } from "../app/app";
+import type { Event } from "../app/event";
+import { cursorShape, type CursorShape } from "../app/vim/session";
+import type { Frame } from "../view/frame";
+import { toKeyEvent } from "./keys";
+import type { Screen } from "./loop";
+import { toMouseEvent } from "./mouse";
+import { blit } from "./screen";
+
+const SHAPES: Record<CursorShape, "block" | "line" | "underline"> = { block: "block", bar: "line", underline: "underline" };
+
+export function titleSequence(title: string): string {
+  const clean = [...title].filter((c) => (c.codePointAt(0) ?? 0) >= 0x20 && c !== "\x7f").join("");
+  return `\x1b]2;${clean}\x07`;
+}
+
+export class OpenTuiScreen implements Screen {
+  private last: Frame | null = null;
+  private shownTitle: string | null = null;
+  private shownShape: CursorShape | null = null;
+
+  constructor(private renderer: CliRenderer) {
+    renderer.addPostProcessFn((buffer: OptimizedBuffer) => {
+      if (this.last !== null) {
+        blit(this.last.buffer, buffer);
+      }
+    });
+  }
+
+  size(): [number, number] {
+    return [this.renderer.width, this.renderer.height];
+  }
+
+  show(frame: Frame, app: App): void {
+    this.last = frame;
+    const cursor = frame.cursor;
+    if (cursor === null) {
+      this.renderer.setCursorPosition(0, 0, false);
+    } else {
+      this.renderer.setCursorPosition(cursor[0] + 1, cursor[1] + 1, true);
+    }
+    const shape = cursorShape(app);
+    if (shape !== this.shownShape) {
+      this.renderer.setCursorStyle({ style: SHAPES[shape], blinking: false });
+      this.shownShape = shape;
+    }
+    const title = app.windowTitle();
+    if (title !== this.shownTitle) {
+      this.renderer.setTerminalTitle(title);
+      this.shownTitle = title;
+    }
+    this.renderer.requestRender();
+  }
+}
+
+export function attachInput(renderer: CliRenderer, send: (e: Event) => void): void {
+  renderer.keyInput.on("keypress", (k) => {
+    const key = toKeyEvent(k);
+    if (key !== null) {
+      send({ t: "key", key });
+    }
+  });
+  renderer.keyInput.on("paste", (p) => {
+    send({ t: "paste", text: new TextDecoder().decode(p.bytes) });
+  });
+  renderer.root.onMouse = (e): void => {
+    const mouse = toMouseEvent(e);
+    if (mouse !== null) {
+      send({ t: "mouse", mouse });
+    }
+  };
+  renderer.on("resize", (width: number, height: number) => {
+    send({ t: "resize", width, height });
+  });
+  renderer.on("focus", () => send({ t: "focusGained" }));
+  process.on("SIGTERM", () => send({ t: "terminate" }));
+  process.on("SIGHUP", () => send({ t: "terminate" }));
+}
