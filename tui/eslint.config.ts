@@ -4,6 +4,7 @@ import tseslint from "typescript-eslint";
 export default defineConfig(
   tseslint.configs.base,
   {
+    files: ["**/*.ts", "**/*.tsx"],
     languageOptions: {
       parserOptions: {
         projectService: true,

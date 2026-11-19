@@ -5,7 +5,7 @@
   "type": "module",
   "bin": { "raven-tui": "src/main.ts" },
   "scripts": {
-    "check": "tsc --noEmit && eslint . --ext .ts --max-warnings 0 && bun test",
+    "check": "tsc --noEmit && eslint . --max-warnings 0 && bun test",
     "build": "bun build src/main.ts --compile --outfile dist/raven-tui"
   },
   "dependencies": {
