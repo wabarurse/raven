@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../../src/app/app";
 import type { Command, StoreRequest, SyncRequest } from "../../src/app/event";
+import type { RemoteRequest } from "../../src/app/remote/types";
+import { ApiClient } from "../../src/net/api";
+import { HttpClient } from "../../src/net/guard";
+import { Secret } from "../../src/store/settings";
+import { handle as remoteHandle } from "../../src/runtime/remoteWorker";
 import { IndexWorker, type IndexRequest } from "../../src/app/indexWorker";
 import { start as startRefine } from "../../src/app/refine/flow";
 import { defaultConfig } from "../../src/app/refine/state";
@@ -62,6 +67,9 @@ export class Harness {
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
   syncSent: SyncRequest[] = [];
+  remoteApi: ApiClient | null = null;
+  remoteSent: RemoteRequest[] = [];
+  remotePending: RemoteRequest[] = [];
   settingsFile: SettingsFile | null = null;
   graph = new GraphWorker();
   graphSent: GraphRequest[] = [];
@@ -213,6 +221,10 @@ export class Harness {
         }
         return out;
       }
+      case "remote":
+        this.remoteSent.push(command.request);
+        this.remotePending.push(command.request);
+        return [];
       case "sync":
         this.syncSent.push(command.request);
         this.other.push(command);
@@ -226,6 +238,31 @@ export class Harness {
       default:
         this.other.push(command);
         return [];
+    }
+  }
+}
+
+export function connect(h: Harness, url: string, token = ""): void {
+  h.remoteApi = new ApiClient(new HttpClient("loopbackOnly"), url, new Secret(token));
+  h.carryOut(h.app.startSync({ server: url, defaultServer: url, pinned: true, dev: false, token: new Secret(token), tokenFromEnv: false, wallBase: WALL_BASE }));
+}
+
+export async function net(h: Harness): Promise<void> {
+  for (let round = 0; round < 64; round++) {
+    const request = h.remotePending.shift();
+    if (request === undefined) {
+      await answerFiles(h);
+      if (h.remotePending.length === 0) {
+        return;
+      }
+      continue;
+    }
+    if (h.remoteApi === null) {
+      continue;
+    }
+    const event = await remoteHandle(h.remoteApi, h.blobs, request);
+    if (event !== null) {
+      h.carryOut(h.app.update({ t: "remote", event }, h.now));
     }
   }
 }

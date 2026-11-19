@@ -12,11 +12,14 @@ import { closeQuickLook } from "../../src/app/attach/quick";
 import { SELECT_FIRST } from "../../src/app/attach/viewer";
 import { viewerOpen } from "../../src/app/shell/pages";
 import { pdf } from "../../src/pages/fixture";
+import type { Hnote, HnotePage } from "../../src/net/remote";
+import { open as openHnote } from "../../src/app/hnotes/flow";
+import { onBackground } from "../../src/runtime/files/worker";
 import { defaultSettings } from "../../src/store/settings";
 import { alt, chord, click, ctrl, event, key, newNote, paste, text } from "../kit/drive";
 import { answerFiles, Harness, must, runFiles } from "../kit/harness";
 import { textArea } from "../kit/look";
-import { flatShown, shown } from "../kit/files";
+import { coloured, flatShown, shown } from "../kit/files";
 
 async function withPdf(h: Harness, pages: number): Promise<string> {
   const id = must(h.store.createFileFromBytes(h.blobs, "pages.pdf", "application/pdf", pdf(pages)));
@@ -278,4 +281,94 @@ test.if(Bun.which("pdftoppm") !== null)("pdftoppm draws the pages where coregrap
   expect(await shown(h)).toContain("page 2 / 2 \u00b7 fit width");
   expect(rendered(h, 2, 960)).toBe(true);
   expect(existsSync(join(h.dir, `blobs/files/${id}/pages/2-960.png`))).toBe(true);
+});
+
+const hnoteOne = (): Hnote => ({ id: "hn-a", title: "Imported", previewUrl: null, isPinned: false, layout: "pages", createdAt: "2025-11-12T09:00:00.000Z", updatedAt: "2025-11-12T09:00:00.000Z" });
+
+function previewPage(background: boolean): HnotePage {
+  return { id: "p1", hnoteId: "hn-a", position: 0, previewUrl: "http://127.0.0.1:9/api/hnotes/hn-a/pages/p1/blobs/preview?v=1", drawingUrl: null, backgroundUrl: background ? "http://127.0.0.1:9/api/hnotes/hn-a/pages/p1/blobs/background?v=1" : null, template: "blank", createdAt: "2025-11-12T09:00:00.000Z", updatedAt: "2025-11-12T09:00:00.000Z" };
+}
+
+function answerPreviews(h: Harness, bytes: (key: string) => Uint8Array): void {
+  const asked = h.remoteSent.flatMap((r) => (r.t === "preview" ? [r.key] : []));
+  h.remotePending = [];
+  for (const key of asked) {
+    const rel = `${key}.png`;
+    must(h.blobs.write(rel, bytes(key)));
+    event(h, { t: "remote", event: { t: "preview", key, answer: { ok: true, data: rel } } });
+  }
+}
+
+test("an ink-only preview is drawn on its imported background", async () => {
+  const h = Harness.withNotes(100, 40);
+  event(h, { t: "remote", event: { t: "hnotes", answer: { ok: true, data: [hnoteOne()] } } });
+  key(h, "tab");
+  h.carryOut(openHnote(h.app, "hn-a"));
+  event(h, { t: "remote", event: { t: "pages", id: "hn-a", answer: { ok: true, data: [previewPage(true)] } } });
+  expect(h.remoteSent.filter((r) => r.t === "preview").length).toBe(2);
+  const PAPER: [number, number, number, number] = [240, 160, 60, 255];
+  answerPreviews(h, (k) => {
+    if (k.endsWith("-bg")) {
+      return encodePng(raster(300, 400, PAPER));
+    }
+    const ink = raster(300, 400, [0, 0, 0, 0]);
+    for (let y = 0; y < 400; y++) {
+      for (let x = 140; x < 160; x++) {
+        ink.data.set([20, 20, 30, 255], (y * 300 + x) * 4);
+      }
+    }
+    return encodePng(ink);
+  });
+  await answerFiles(h);
+  const src = [...h.app.attach.pictures.keys()].find((k) => k.startsWith("hnote:")) ?? "";
+  expect(src).toContain("|bg=");
+  expect((await coloured(h, [PAPER[0], PAPER[1], PAPER[2]])).length).toBeGreaterThan(0);
+  const opaque = raster(4, 4, [1, 2, 3, 255]);
+  expect(onBackground(opaque, raster(4, 4, PAPER))).toEqual(opaque);
+});
+
+test("the hnote column zooms, goes by page and space shows every page in quick look", async () => {
+  const h = Harness.withNotes(100, 40);
+  event(h, { t: "remote", event: { t: "hnotes", answer: { ok: true, data: [hnoteOne()] } } });
+  key(h, "tab");
+  key(h, " ");
+  expect(h.remoteSent.some((r) => r.t === "pages" && r.id === "hn-a")).toBe(true);
+  const pages = [0, 1].map((n): HnotePage => ({ ...previewPage(false), id: `p${String(n + 1)}`, position: n, previewUrl: `http://127.0.0.1:9/api/hnotes/hn-a/pages/p${String(n + 1)}/blobs/preview?v=1` }));
+  event(h, { t: "remote", event: { t: "pages", id: "hn-a", answer: { ok: true, data: pages } } });
+  await runFiles(h);
+  expect(h.files.quickLooks).toEqual([]);
+  const paper = encodePng(raster(300, 400, [250, 250, 240, 255]));
+  answerPreviews(h, () => paper);
+  await runFiles(h);
+  expect(h.files.quickLooks.length).toBe(1);
+  const shownPaths = h.files.quickLooks[0] ?? [];
+  expect(shownPaths.length).toBe(2);
+  expect(shownPaths.every((p) => p.endsWith(".png"))).toBe(true);
+  key(h, " ");
+  await runFiles(h);
+  expect(h.files.quickLooksClosed).toBe(1);
+  key(h, "enter");
+  await answerFiles(h);
+  expect(await shown(h)).toContain("page 1 / 2");
+  const cols = (): number[] => [...h.app.attach.pictures.keys()].filter((k) => k.startsWith("hnote:")).map((k) => Number.parseInt(k.split("|")[2] ?? "0", 10));
+  const full = Math.max(...cols());
+  await keys(h, "0");
+  expect(Math.min(...cols())).toBeLessThan(full);
+  await keys(h, "w]");
+  expect(await shown(h)).toContain("page 2 / 2");
+  await keys(h, "gg");
+  expect(await shown(h)).toContain("page 1 / 2");
+  await keys(h, "2G");
+  expect(await shown(h)).toContain("page 2 / 2");
+  await keys(h, "yy");
+  expect(h.filesSent.some((r) => r.t === "copyImage" && r.src.startsWith("hnote:"))).toBe(true);
+  await keys(h, "F");
+  expect(h.files.revealed.length).toBe(1);
+  await keys(h, " ");
+  expect(h.files.quickLooks.length).toBe(2);
+  await keys(h, "q");
+  expect(h.files.quickLooksClosed).toBe(2);
+  expect(await shown(h)).toContain("page 2 / 2");
+  await keys(h, "q");
+  expect(await shown(h)).toContain("[hnotes]");
 });

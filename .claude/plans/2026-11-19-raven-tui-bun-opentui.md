@@ -164,4 +164,9 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   graph_names (1), disconnected groups (1); sim, canvas, screen and worker unit tests. Checked in a pty.
   The node symbols are a copy of `shared/graph/src/core/symbols.ts` (that file needs DOM types) with a
   golden check.
+- Item 3 done (run 5): hnote pane. `app/hnotes/{pane,paneActions,install}.ts` (page blocks, ink-shrunk
+  pictures, captions, retry/try-again hits, scroll/page/zoom/fit, view/open/reveal/copy/quick look,
+  mouse, 21 hnote commands). The list help snapshot now matches (test.todo closed: 0 todo).
+  Harness: `connect(h, url)` + `net(h)` answer remote requests against the fake API. Tests: hnotes_pane and
+  list_hnotes screens byte-identical; flows hnotes (7); viewer_pages now 11/11 (the two hnote ones).
 
