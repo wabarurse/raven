@@ -1,7 +1,9 @@
 import { test } from "bun:test";
-import { ex, key, setTimes } from "../kit/drive";
+import { event, ex, key, setTimes } from "../kit/drive";
 import { must, type Harness } from "../kit/harness";
-import { snapshotAtBothSizes } from "./snap";
+import { snapshotAtBothSizes, snapshotAtBothSizesAsync } from "./snap";
+import { FakeApi } from "../kit/fakeApi";
+import { connect, net } from "../kit/harness";
 
 const NOTES: [string, string, string][] = [
   ["new note (3)", "", "2025-10-03T09:00:00.000Z"],
@@ -72,3 +74,27 @@ test("a count being typed", () =>
     sketch(h);
     keys(h, "12");
   }));
+
+test("offline", () =>
+  snapshotAtBothSizesAsync("list_offline", [], async (h) => {
+    sketch(h);
+    connect(h, { apiUrl: "http://127.0.0.1:9" });
+    await net(h);
+    key(h, "tab");
+    event(h, { t: "remote", event: { t: "hnotes", answer: { ok: false, error: { message: "the server could not be reached", tokenRejected: false } } } });
+  }));
+
+test("synced", async () => {
+  const apis: FakeApi[] = [];
+  try {
+    await snapshotAtBothSizesAsync("list_synced", [], async (h) => {
+      const api = FakeApi.start();
+      apis.push(api);
+      sketch(h);
+      connect(h, { testApiUrl: api.url() });
+      await net(h);
+    });
+  } finally {
+    apis.forEach((a) => a.stop());
+  }
+});

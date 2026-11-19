@@ -43,3 +43,9 @@ test("a 256 colour terminal gets no rgb in the note with code and highlights", (
   expect(cells.every((c) => c.bg !== indexed(234))).toBe(true);
   expect(isIndexed(indexed(1))).toBe(true);
 });
+
+test("the search line of the editor", () =>
+  snapshotAtBothSizes("preview_search", MARKUP, (h) => {
+    open(h, "markup");
+    vim(h, "/bullet<CR>/item");
+  }));

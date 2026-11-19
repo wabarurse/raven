@@ -60,7 +60,7 @@ function start(): FakeApi {
 
 async function launch(api: FakeApi, notes: [string, string][]): Promise<Harness> {
   const h = Harness.withNotes(120, 40, notes);
-  connect(h, api.url());
+  connect(h, { testApiUrl: api.url() });
   await net(h);
   return h;
 }

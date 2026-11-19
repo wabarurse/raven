@@ -2,7 +2,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../../src/app/app";
-import type { Command, StoreRequest, SyncRequest } from "../../src/app/event";
+import type { Command, StoreRequest, SyncEvent, SyncRequest } from "../../src/app/event";
+import { Engine } from "../../src/net/sync";
+import { RefineHandle, RefineService } from "../../src/runtime/refineWorker";
+import type { RefineEvent, RefineRequest } from "../../src/app/refine/state";
+import { apiBase } from "../../src/net/openai";
+import { start as startRefineFlow } from "../../src/app/refine/flow";
+import { handle as syncHandle } from "../../src/runtime/syncWorker";
 import type { RemoteRequest } from "../../src/app/remote/types";
 import type { ExportEvent, ExportRequest } from "../../src/app/export";
 import { exportNote } from "../../src/runtime/exportWorker";
@@ -23,9 +29,9 @@ import type { ClipboardPictures } from "../../src/runtime/files/clipboardImage";
 import type { Raster } from "../../src/core/image/raster";
 import { defaultDir, type Printer } from "../../src/runtime/printer";
 import { existsSync } from "node:fs";
-import { SettingsFile } from "../../src/store/settings";
+import { defaultSettings, SettingsFile } from "../../src/store/settings";
 import { configure as configureGraph } from "../../src/app/graph/flow";
-import { defaultEnv, reload } from "../../src/app/settings";
+import { defaultEnv, effective, reload, type SettingsEnv } from "../../src/app/settings";
 import { start as startAttach } from "../../src/app/attach/flow";
 import { AUTO, MODE_KEY, modeNamed } from "../../src/app/attach/probe";
 import { State, STATE_KEYS } from "../../src/store/state";
@@ -69,6 +75,13 @@ export class Harness {
   filesSent: FilesRequest[] = [];
   filesPending: FilesRequest[] = [];
   syncSent: SyncRequest[] = [];
+  refiner: RefineHandle | null = null;
+  refineSent: RefineRequest[] = [];
+  refineEvents: RefineEvent[] = [];
+  syncPending: SyncRequest[] = [];
+  engine: Engine | null = null;
+  settingsEnv: SettingsEnv = defaultEnv();
+  envOpenaiKey: Secret | null = null;
   exportsPending: ExportRequest[] = [];
   exports: ExportEvent[] = [];
   remoteApi: ApiClient | null = null;
@@ -201,7 +214,7 @@ export class Harness {
           const file = SettingsFile.open(join(this.dir, "settings.toml"));
           this.settingsFile = file.ok ? file.data[0] : null;
         }
-        return this.settingsFile === null ? [] : reload(this.app, this.settingsFile, defaultEnv());
+        return this.settingsFile === null ? [] : reload(this.app, this.settingsFile, this.settingsEnv);
       }
       case "files": {
         this.filesSent.push(command.request);
@@ -229,12 +242,19 @@ export class Harness {
       case "export":
         this.exportsPending.push(command.request);
         return [];
+      case "refine":
+        this.refineSent.push(command.request);
+        if (this.refiner !== null) {
+          this.refiner.handle(command.request);
+        }
+        return [];
       case "remote":
         this.remoteSent.push(command.request);
         this.remotePending.push(command.request);
         return [];
       case "sync":
         this.syncSent.push(command.request);
+        this.syncPending.push(command.request);
         this.other.push(command);
         return [];
       case "quit":
@@ -250,12 +270,74 @@ export class Harness {
   }
 }
 
-export function connect(h: Harness, url: string, token = ""): void {
-  h.remoteApi = new ApiClient(new HttpClient("loopbackOnly"), url, new Secret(token));
-  h.carryOut(h.app.startSync({ server: url, defaultServer: url, pinned: true, dev: false, token: new Secret(token), tokenFromEnv: false, wallBase: WALL_BASE }));
+export type Env = { testApiUrl?: string; apiUrl?: string; apiToken?: string; isDev?: boolean };
+
+export function connect(h: Harness, env: Env): void {
+  const file = SettingsFile.open(join(h.dir, "settings.toml"));
+  const settingsEnv: SettingsEnv = {
+    testApiUrl: env.testApiUrl ?? null,
+    envApiUrl: env.apiUrl ?? null,
+    envToken: env.apiToken === undefined || env.apiToken === "" ? null : new Secret(env.apiToken),
+    dev: env.isDev ?? false,
+    envOpenaiKey: h.envOpenaiKey,
+  };
+  const eff = effective(settingsEnv, file.ok ? file.data[0].current : defaultSettings());
+  h.settingsFile = file.ok ? file.data[0] : null;
+  h.settingsEnv = settingsEnv;
+  h.remoteApi = new ApiClient(new HttpClient("loopbackOnly"), eff.server, eff.token);
+  h.engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), eff.server, eff.token), h.blobs);
+  h.carryOut(h.app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: env.testApiUrl !== undefined, dev: env.isDev ?? false, token: eff.token, tokenFromEnv: eff.tokenFromEnv, wallBase: WALL_BASE }));
+}
+
+export function connectRefine(h: Harness, url: string | null, envKey: string | null = null): void {
+  const key = envKey === null || envKey === "" ? null : new Secret(envKey);
+  const file = SettingsFile.open(join(h.dir, "settings.toml"));
+  const settings = file.ok ? file.data[0].current : defaultSettings();
+  const eff = effective({ ...defaultEnv(), envOpenaiKey: key }, settings);
+  h.envOpenaiKey = key;
+  h.settingsEnv = { ...h.settingsEnv, envOpenaiKey: key };
+  if (h.settingsFile === null && file.ok) {
+    h.settingsFile = file.data[0];
+  }
+  h.refiner = new RefineHandle(new RefineService(new HttpClient("loopbackOnly"), apiBase(url), eff.refine), (e) => h.refineEvents.push(e));
+  startRefineFlow(h.app, { config: eff.refine, fromEnv: eff.refineKeyFromEnv });
+}
+
+export function takeRefineEvents(h: Harness): void {
+  for (let e = h.refineEvents.shift(); e !== undefined; e = h.refineEvents.shift()) {
+    h.carryOut(h.app.update({ t: "refine", event: e }, h.now));
+  }
+}
+
+export async function refineUntil(h: Harness, what: string, done: (h: Harness) => boolean): Promise<void> {
+  const deadline = performance.now() + 20_000;
+  for (;;) {
+    takeRefineEvents(h);
+    if (done(h)) {
+      return;
+    }
+    if (performance.now() > deadline) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await Bun.sleep(20);
+  }
+}
+
+export function blocked(h: Harness): string[] {
+  return h.engine === null ? [] : [...h.engine.api.http.blocked(), ...(h.remoteApi === null ? [] : h.remoteApi.http.blocked())];
 }
 
 export async function net(h: Harness): Promise<void> {
+  for (let request = h.syncPending.shift(); request !== undefined; request = h.syncPending.shift()) {
+    if (h.engine === null) {
+      continue;
+    }
+    const events: SyncEvent[] = [];
+    await syncHandle(h.engine, h.store, request, (e) => events.push(e));
+    for (const event of events) {
+      h.carryOut(h.app.update({ t: "sync", event }, h.now));
+    }
+  }
   for (let request = h.exportsPending.shift(); request !== undefined; request = h.exportsPending.shift()) {
     const event = await exportNote(h.printer, request);
     h.exports.push(event);
