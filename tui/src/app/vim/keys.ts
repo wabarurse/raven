@@ -7,7 +7,7 @@ import { resolveIn } from "../keymap";
 import type { Context, Target } from "../keymap/types";
 import type { KeyEvent } from "../keys";
 import { isOpen as completionOpen } from "../screens/complete";
-import { keyContext as refineContext } from "../refine/keys";
+import { keyContext as refineContext } from "../refine/flow";
 import * as toast from "../shell/toast";
 import { feed, insertKey, normalKey, pendingKey, visualKey } from "./feed";
 import { active, keyMode, SELECT_FIRST, syncEditor, visualSelection } from "./session";
