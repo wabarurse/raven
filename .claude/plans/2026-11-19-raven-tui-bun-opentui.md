@@ -156,4 +156,12 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   kitty transmit/place/delete, one iTerm2 File escape, half-block cells.
   Tests: 5 attachment screens byte-identical; flows attachments (4), note_images (6), viewer_pages (9 of 12;
   the 3 hnote-preview ones wait on the hnote pane), video (2), picture_rows (1); attach unit tests.
+- Item 2 done (run 5): graph page. `app/graph/sim.ts` = port of sim.rs (Barnes-Hut over a Z-order tree,
+  f32 throughout), checked against the d3 golden (graphSim); `model.ts` builds with
+  `shared/graph/src/model.ts` directly (golden drift test), `canvas.ts`/`draw.ts` braille canvas,
+  `flow.ts`/`focus.ts`/`screen.ts`/`commands.ts`/`install.ts`; `runtime/graphRunner.ts` steps the layout on
+  the event loop (33 ms frames, 16 ms slices). Tests: 3 graph screens byte-identical; flows graph (11),
+  graph_names (1), disconnected groups (1); sim, canvas, screen and worker unit tests. Checked in a pty.
+  The node symbols are a copy of `shared/graph/src/core/symbols.ts` (that file needs DOM types) with a
+  golden check.
 
