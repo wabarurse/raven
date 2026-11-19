@@ -177,3 +177,53 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   Tests: export worker unit tests (4), flow export_pdf_newlines (4 of 5; the 5th tested only the Rust
   harness's file-wait helper).
 
+
+### 5.1 Desktop vs terminal (owner 2026-11-19 19:28: "the desktop app is the source of truth")
+
+Reference is now desktop (`desktop/` + `shared/ui`, `shared/notesEngine`, `shared/graph`); the Rust
+app stays a byte-level oracle for terminal formats and data files. Until the owner answers the
+A/B question, A holds: the v2 terminal choices stay (vim keys, single pages with no tabs, no
+settings screen, refine on OpenAI, no Google, view-only graph) and everything else follows desktop.
+"golden" = the TS app is checked against expectations generated from the shared module itself
+(`tui/golden/expected/*.json`, `scripts/tui-golden`).
+
+| # | area | desktop | TS terminal app | mark |
+|---|---|---|---|---|
+| 1 | list order | bookmarked first, then the sort (`NotesList.svelte:63-71`) | bookmarked first, then updated (`screens/list.ts` `rebuild`) | same |
+| 2 | sort | menu: updated / created / title, kept as `twozero.notes.sort` (`NotesList.svelte:53,158`, `LibraryHeader.svelte`) | updated only; the key is dropped on the v1 move (`store/migrate.ts:423`) | differs: fix to match desktop |
+| 3 | bookmarks | row menu toggles `is_bookmarked`; a bookmarks section (`NotesList.svelte:65,128`, `LibraryHeader.svelte:27-32`) | bookmarked notes lead the list, but nothing toggles a bookmark and there is no bookmarks list | differs: fix to match desktop |
+| 4 | trash | trash section: restore, delete forever (`LibraryHeader.svelte:28-37`) | `:trash` list, enter restores, `dd` deletes forever | same |
+| 5 | list search | `searchNotes` from `shared/notesEngine/src/knowledge.ts`, ranked by score, flat (no date groups) while searching (`NotesList.svelte:64,67,91`) | same hits (shared search), but kept in date order and grouped by date | differs: fix to match desktop |
+| 6 | date groups | `groupByDate` (`shared/notesEngine/src/dateGroups.ts`), only when sorted by a time (`NotesList.svelte:91-92`) | same labels and counts (golden `dateGroups.json`); always on, since updated is the only sort | same (row 2 makes it conditional) |
+| 7 | group folds | collapsed set in memory (`NotesList.svelte:55`) | kept in `state.json` (`twozero.tui.listFolds`, owner feedback #143) | differs: v2 terminal choice |
+| 8 | editing keys | modeless CodeMirror key map (`shared/notesEngine/src/editorExtensions.ts`, `shared/ui/src/lib/editor/surface.ts`) | vim | differs: v2 terminal choice |
+| 9 | editing behaviour | `formattingCommands.ts`, `listIndentExtension.ts`, `taskListShortcut.ts`, `tables.ts`, `listBulletStyle.ts` | same rules (golden `editor.json`, `tables.json`) | same |
+| 10 | markdown rendering | live preview with strata + `shared/ui/src/lib/editor` decorations; reading mode | live preview, source and reading modes; checked against the Rust snapshots, not against a desktop render | same (no desktop golden for decorations) |
+| 11 | titles, rename | `local/titles.ts`, rename rewrites links (`knowledge.ts`) | imports `local/titles`; rename golden (`rename.json`, `titles.json`) | same |
+| 12 | links, backlinks | `knowledge.ts` resolve, completion, create-on-link | same parser (golden `knowledge.json`), `gr` backlinks, count in the status row | same |
+| 13 | tags | `#tag`, `tag:` search (`knowledge.ts`) | same (shared search) | same |
+| 14 | quick switcher | `QuickSwitcher.svelte` popup | `:e` with Tab completion (shared quick-switch ranking) | differs: v2 terminal choice |
+| 15 | graph model | `shared/graph/src/model.ts`, `degree.ts`, `cohesion.ts`, d3 sim | imports the same model/degree/cohesion; sim checked against the d3 golden (`graphSim.json`) | same |
+| 16 | graph defaults | `DEFAULT_GRAPH_SETTINGS`: tags off, orphans off, attachments off, labels 1 (`shared/graph/src/model.ts:15`) | tags on, orphans on (`store/settings.ts:85`) | differs: fix to match desktop |
+| 17 | graph views | scope all / notes only, local graph around a note (focus + depth), tag click filters `tag:x` (`GraphPane.svelte:33,52,71,108`); colour groups, saved views, settings pane, node drag | whole graph only, `/` filter, `[graph]` in settings.toml | colour groups / saved views / pane / drag: v2 terminal choice (view-only, no settings screen); scope and local graph: differs: fix to match desktop |
+| 18 | attachments | `attachments.ts`, `embedSize.ts`, `fileUrls.ts` | same rules (golden `attachments.json`) | same |
+| 19 | attachment catalog | collapsible section: open, insert, rename, save original, delete (`components/AttachmentCatalog.svelte:54-72`) | none; files are reached from their notes, `:attach` reuses by name | differs: fix to match desktop |
+| 20 | PDFs | reader with pages and text (`shared/ui/src/lib/attachments`) | viewer pages (real pixels), pdf.js text, outline | same |
+| 21 | handwritten notes | list with date groups, pages, bookmark, delete, link to a note (`features/hnotes/HnotePane.svelte:28,35-36`, `HnoteList.svelte:55`) | list, pages, view, open externally; bookmark exists in the flow (`hnotes/flow.ts:51`) but no key; no delete, no link | differs: fix to match desktop |
+| 22 | export | `shared/ui/src/lib/exportNotePdf.ts` → `raven-desktop --print-pdf` | same HTML (golden `exportHtml.json`, 3059 cases), printed by the desktop binary or saved as HTML | same |
+| 23 | sync, conflicts | `shared/notesEngine/src/sync` (`push.ts:133` conflict copy title) | port of the same queue, cursor and conflict copy (`net/sync.ts:268`) | same |
+| 24 | share | `shared/ui/src/lib/shareLinks.ts`, share menu | same links (golden `shareLinks.json`), `S` share popup, `:link`, `:share` | same |
+| 25 | refine | Anthropic through `desktop/src-tauri/src/refine.rs`; prompt and manager from `shared/notesEngine/src/refine.ts` | OpenAI; same prompt and manager (imports `refine.ts`) | differs: v2 terminal choice |
+| 26 | settings | settings screen (server, token, key) | `~/.raven/settings.toml`, `:settings`, `raven-tui settings` | differs: v2 terminal choice |
+| 27 | workspace | tabs, history, split pane (`workspace.ts`) | one page at a time, back stack, jump list | differs: v2 terminal choice |
+| 28 | connections | Google connect, connections list | none | differs: v2 terminal choice |
+| 29 | Linear paste | URL becomes `[title](url)` with the title from the server's Linear connection (`linearLinks.ts`) | URL formatted, no title lookup (needs the connection) | differs: v2 terminal choice |
+
+Counts: same 14 · v2 terminal choice 9 (rows 7, 8, 14, 25-29, and the pane parts of 17) · fix to
+match desktop 7 (rows 2, 3, 5, 16, 17 scope/local graph, 19, 21).
+
+Fix order (each a small commit with a test asserting desktop behaviour): 5 list search ranked by
+score, flat → 16 graph defaults from `DEFAULT_GRAPH_SETTINGS` (graph snapshots updated, noted) →
+2 `:sort updated|created|title` kept as `twozero.notes.sort`, groups only for time sorts → 3
+bookmark toggle (`b`) and a bookmarks list (`:bookmarks`) → 21 hnote bookmark / delete / link →
+17 graph scope and local graph from a note → 19 attachment catalog (`:files`).
