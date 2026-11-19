@@ -124,7 +124,13 @@ the PR #143 rows (B1). Each row is checked off in §5 with the TS test that prov
   ported with golden tests. Not ported yet sit behind `app.attachHooks` (`attach/hooks.ts`,
   default no-ops): attachments/viewer/dialog/embeds, graph, hnote pane. Smoke test runs list → editor
   → insert.
-- Next: port the screen snapshot tests (tests/screens, insta files) onto the TS view and the flow
-  tests; then graph (T7), attach/pictures/viewer/hnote pane (T8), runtime + workers + OpenTUI mount
-  + main/cli (T9), pty/perf/Rust removal (T10).
+- Screens: the reference snapshots (bfa836f8, copied from /tmp/rref into `tui/test/screens/snapshots`;
+  the worktree's `tui/crates` is main and older) run on the TS view via `test/kit/{harness,drive,look}.ts`.
+  Matching byte for byte: list (7/8, help waits on hnote commands → test.todo), editor, note, status,
+  blocks, preview, 256-colour. Code blocks use shiki 4.6.0 (JS regex engine) with the OneHalfDark
+  tmTheme bat/two_face embed + one alignment rule (rust macros) so colours match syntect.
+- Runtime pieces done: `runtime/storeWorker.ts`, `runtime/syncWorker.ts` (handle, connection test,
+  leader status file). Reference Rust tests copied to `.rs-tests/` (git-excluded) for porting.
+- Next: remote/refine/export workers + settings + runtime loop + OpenTUI mount + main/cli; then the
+  refine/sync screen tests and flows; graph (T7); attach/viewer/hnote pane (T8); pty/perf; Rust removal.
 - Rust sources stripped of comments for reading: `.rs/` in the worktree (git-excluded).
