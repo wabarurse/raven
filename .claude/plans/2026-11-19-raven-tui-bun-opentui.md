@@ -250,3 +250,17 @@ of text in both).
 | index rebuild, 5 000 notes | 50 ms | median 29.1 | median 138.9 | **over** (off the UI path) |
 | search, 5 000 notes | 30 ms | median 0.5–4.7 by query | median 33.4 over the mix | **over** (worker thread in Rust; main thread here) |
 | quick switch, 5 000 notes | 30 ms | median 0.18 | median 1.40 | within |
+
+### 5.3 Items 6–10 done (2026-11-19)
+
+- 6 flows and pty: every Rust flow, screen and pty file ported (pty on Bun.Terminal +
+  @xterm/headless; a graphics terminal emulator for kitty / sixel / iTerm2 pixels). Bugs the pty
+  suite found and fixed: mouse never reached the app, sixel never drew, sized headings and iTerm2
+  pictures were wiped by OpenTUI's own frame, the probe used its first incomplete answer, crashes in
+  input handlers were swallowed, SIGINT did not save, copies raced, title push/pop, stderr log,
+  stats file. Desktop parity: §5.1 (7 fixes).
+- 7 `npm run test:tui:sync`: 6 engine round trips + 1 on the binary against the real Go API, stack
+  removed.
+- 8 perf: §5.2. Over budget: launch, binary size, memory, graph, index, search.
+- 9 `make install-tui`: compiled binary; the whole pty suite passes against it.
+- 10 the Rust app removed (8b49377); `npm run check:tui` green.
