@@ -2,8 +2,8 @@
 // Golden pipeline for raven-tui: bundle generate.ts (which imports the TypeScript originals under
 // shared/) with the rolldown that desktop/node_modules already has, run it, and either compare the
 // result with golden/expected (default; what `npm run test:tui:golden` does) or rewrite it (--write).
-// The Rust tests read golden/expected, so a TypeScript change that the port has not followed fails
-// here first and names the file.
+// The terminal app's tests (tui/test/golden) read golden/expected, so a change in shared/ that the
+// app has not followed fails here first and names the file.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, cpSync } from 'node:fs'
 import { createRequire } from 'node:module'

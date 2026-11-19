@@ -7,7 +7,7 @@ your notes in `~/.raven`.
 ## Install
 
 ```sh
-make install-tui                 # release build → ~/.local/bin/raven-tui  (BINDIR=/elsewhere make install-tui)
+make install-tui                 # bun build --compile → ~/.local/bin/raven-tui  (BINDIR=/elsewhere make install-tui)
 raven-tui                        # make sure ~/.local/bin is on your PATH
 ```
 
