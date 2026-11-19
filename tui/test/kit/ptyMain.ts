@@ -1,6 +1,6 @@
-import { expect } from "bun:test";
-import { Session } from "./pty";
-import type { TempData } from "./tempData";
+import { afterEach, expect } from "bun:test";
+import { closeAll, Session } from "./pty";
+import { TempData } from "./tempData";
 
 export const keys = {
   NEW: "A",
@@ -60,4 +60,19 @@ export async function relaunchAndRead(data: TempData, want: string): Promise<str
   await quit(s);
   expect(await s.waitExit()).toBe(0);
   return screen;
+}
+
+export function tempDirs(): () => TempData {
+  const made: TempData[] = [];
+  afterEach(() => {
+    closeAll();
+    for (const t of made.splice(0)) {
+      t.remove();
+    }
+  });
+  return () => {
+    const t = new TempData();
+    made.push(t);
+    return t;
+  };
 }

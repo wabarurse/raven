@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs";
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { setLineNumbers } from "../app/vim/session";
 import { forDev, HttpClient, type Policy } from "../net/guard";
 import { apiBase } from "../net/openai";
 import { createOwnerOnly } from "../store/fsx";
-import type { DataDir } from "../store/paths";
+import { APP_NAME, type DataDir } from "../store/paths";
 import { Store } from "../store/repo";
 import { defaultSettings, SettingsFile } from "../store/settings";
 import { State, STATE_KEYS } from "../store/state";
@@ -43,6 +44,9 @@ function envVar(name: string): string | null {
   return v === undefined || v === "" ? null : v;
 }
 
+export const FORCED_PANIC = "forced panic (RAVEN_TUI_FORCE_PANIC=1 and F12)";
+export const PANIC_EXIT = 101;
+
 export type RunConfig = {
   data: DataDir;
   theme: Theme;
@@ -52,6 +56,7 @@ export type RunConfig = {
   notice: string | null;
   started: number;
   statsFile: string | null;
+  forcePanic: boolean;
 };
 
 export async function run(config: RunConfig): Promise<string | null> {
@@ -98,7 +103,22 @@ export async function run(config: RunConfig): Promise<string | null> {
     finished = resolve;
   });
   const sendBox: { send: (e: Event) => void } = { send: () => undefined };
-  const send = (e: Event): void => sendBox.send(e);
+  const send = (e: Event): void => {
+    if (config.forcePanic && e.t === "key" && e.key.code.t === "f" && e.key.code.n === 12 && e.key.kind !== "release") {
+      throw new Error(FORCED_PANIC);
+    }
+    sendBox.send(e);
+  };
+  const crash = (e: unknown): void => {
+    const message = e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e);
+    process.once("exit", () => {
+      writeSync(1, POP_TITLE);
+      writeSync(2, `${APP_NAME} panicked: ${message}\n`);
+    });
+    renderer.destroy();
+    process.exit(PANIC_EXIT);
+  };
+  process.on("uncaughtException", crash);
   const sync = new SyncService({ dbPath: data.dbPath(), blobsDir: data.blobsDir(), policy, server: eff.server, token: eff.token, leader: [data.syncLockPath(), data.syncStatusPath()] }, send);
   const remote = new RemoteService(data.blobsDir(), policy, eff.server, eff.token, send);
   const refine = new RefineHandle(new RefineService(new HttpClient(policy), apiBase(config.testOpenaiUrl), eff.refine), (e) => send({ t: "refine", event: e }));
@@ -109,7 +129,7 @@ export async function run(config: RunConfig): Promise<string | null> {
   const loop = new Loop(app, screen, carry.carry, () => undefined, config.started);
   carry.ctx.loopBox.loop = loop;
   sendBox.send = (e) => loop.send(e);
-  attachInput(renderer, send);
+  attachInput(renderer, send, crash);
   const watch = watchStore(store.data, join(data.locksDir(), "sync-kick"), send);
   carry.onQuit = (): void => {
     clearInterval(watch);

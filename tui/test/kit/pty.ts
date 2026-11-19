@@ -96,7 +96,7 @@ export class Session {
     const buffer = this.vt.buffer.active;
     const rows: string[] = [];
     for (let y = 0; y < this.vt.rows; y++) {
-      rows.push((buffer.getLine(buffer.viewportY + y)?.translateToString(true) ?? "").trimEnd());
+      rows.push((buffer.getLine(buffer.viewportY + y)?.translateToString(true, 0, this.vt.cols) ?? "").trimEnd());
     }
     return rows.join("\n").trimEnd();
   }
@@ -140,6 +140,9 @@ export class Session {
   resize(cols: number, rows: number): void {
     this.term.resize(cols, rows);
     this.vt.resize(cols, rows);
+    if (this.exitCode === null) {
+      process.kill(this.proc.pid, "SIGWINCH");
+    }
   }
 
   pid(): number {

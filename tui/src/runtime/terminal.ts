@@ -82,26 +82,34 @@ export class OpenTuiScreen implements Screen {
   }
 }
 
-export function attachInput(renderer: CliRenderer, send: (e: Event) => void): void {
+export function attachInput(renderer: CliRenderer, send: (e: Event) => void, crash: (e: unknown) => void): void {
+  const guarded = (e: Event): void => {
+    try {
+      send(e);
+    } catch (error) {
+      crash(error);
+    }
+  };
   renderer.keyInput.on("keypress", (k) => {
     const key = toKeyEvent(k);
     if (key !== null) {
-      send({ t: "key", key });
+      guarded({ t: "key", key });
     }
   });
   renderer.keyInput.on("paste", (p) => {
-    send({ t: "paste", text: new TextDecoder().decode(p.bytes) });
+    guarded({ t: "paste", text: new TextDecoder().decode(p.bytes) });
   });
   renderer.root.onMouse = (e): void => {
     const mouse = toMouseEvent(e);
     if (mouse !== null) {
-      send({ t: "mouse", mouse });
+      guarded({ t: "mouse", mouse });
     }
   };
   renderer.on("resize", (width: number, height: number) => {
-    send({ t: "resize", width, height });
+    guarded({ t: "resize", width, height });
   });
-  renderer.on("focus", () => send({ t: "focusGained" }));
-  process.on("SIGTERM", () => send({ t: "terminate" }));
-  process.on("SIGHUP", () => send({ t: "terminate" }));
+  renderer.on("focus", () => guarded({ t: "focusGained" }));
+  process.on("SIGTERM", () => guarded({ t: "terminate" }));
+  process.on("SIGHUP", () => guarded({ t: "terminate" }));
+  process.on("SIGINT", () => guarded({ t: "terminate" }));
 }

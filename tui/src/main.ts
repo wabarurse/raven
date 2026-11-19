@@ -118,6 +118,7 @@ async function main(): Promise<number> {
     notice,
     started,
     statsFile: variable("RAVEN_TUI_STATS_FILE"),
+    forcePanic: variable("RAVEN_TUI_FORCE_PANIC") === "1",
   });
   if (fatal !== null) {
     process.stderr.write(`${APP_NAME}: ${fatal}\n`);
