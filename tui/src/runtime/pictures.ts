@@ -1,6 +1,7 @@
 import { NativeImage, type OptimizedBuffer } from "@opentui/core";
 import { encodePng } from "../core/image/png";
 import { crop } from "../core/image/raster";
+import type { Buffer as Grid } from "../view/buffer";
 import type { Placement, PixelRows } from "../view/picture";
 
 const KEPT = 64;
@@ -19,6 +20,17 @@ export function iterm2Sequence(p: Placement): string {
   const body = `\x1b]1337;File=inline=1;size=${String(png.length)};width=${String(p.area.width)};height=${String(p.area.height)};preserveAspectRatio=0;doNotMoveCursor=1:${Buffer.from(png).toString("base64")}\x07`;
   const escape = rows.tmux ? tmuxWrap(body) : body;
   return `\x1b7\x1b[${String(p.area.y + 1)};${String(p.area.x + 1)}H${escape}\x1b8`;
+}
+
+function underneath(buffer: Grid, p: Placement): string {
+  let sig = "";
+  for (let y = p.area.y; y < p.area.y + p.area.height; y++) {
+    for (let x = p.area.x; x < p.area.x + p.area.width; x++) {
+      const c = buffer.cell(x, y);
+      sig += c === null ? "." : `${c.symbol}${String(c.fg)}/${String(c.bg)}/${String(c.modifier)}${c.skip ? "s" : ""}|`;
+    }
+  }
+  return String(Bun.hash(sig));
 }
 
 export class PictureCache {
@@ -65,9 +77,9 @@ export class PictureCache {
     }
   }
 
-  iterm2(pictures: Placement[], force: boolean): string {
+  iterm2(pictures: Placement[], force: boolean, buffer: Grid): string {
     const wanted = pictures.filter((p) => p.rows.graphics === "iterm2");
-    const key = wanted.map((p) => `${String(p.rows.id)}@${String(p.area.x)},${String(p.area.y)},${String(p.area.width)},${String(p.area.height)}+${String(p.skip)}`).join(";");
+    const key = wanted.map((p) => `${String(p.rows.id)}@${String(p.area.x)},${String(p.area.y)},${String(p.area.width)},${String(p.area.height)}+${String(p.skip)}:${underneath(buffer, p)}`).join(";");
     if (key === this.shown && !force) {
       return "";
     }

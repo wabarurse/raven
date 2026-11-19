@@ -57,7 +57,11 @@ export function blit(from: Buffer, to: OptimizedBuffer): void {
         covered -= 1;
         continue;
       }
-      if (cell === undefined || cell.skip) {
+      if (cell === undefined) {
+        continue;
+      }
+      if (cell.skip) {
+        to.setCell(x, y, " ", rgba(cell.fg, true), rgba(cell.bg, false), 0);
         continue;
       }
       covered = cell.forcedWidth === null ? Math.max(0, strWidth(cell.symbol) - 1) : cell.forcedWidth - 1;

@@ -37,10 +37,13 @@ export class OpenTuiScreen implements Screen {
     });
     renderer.on("frame", () => {
       if (this.last !== null) {
-        const out = this.pictures.iterm2(this.last.buffer.pictures, this.forcePictures) + this.sized.frame(this.last.buffer);
+        const out = this.pictures.iterm2(this.last.buffer.pictures, this.forcePictures, this.last.buffer) + this.sized.frame(this.last.buffer);
         this.forcePictures = false;
         if (out !== "") {
-          process.stdout.write(out);
+          renderer.idle().then(
+            () => process.stdout.write(out),
+            () => undefined,
+          );
         }
       }
     });
