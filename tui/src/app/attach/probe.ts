@@ -136,3 +136,10 @@ export function withCached(cache: unknown, id: string, probe: Probe): Record<str
   entries[id] = { cell: [probe.cell[0], probe.cell[1]], protocol: probe.graphics, textSizing: probe.textSizing };
   return entries;
 }
+
+export type Capabilities = { kittyGraphics: boolean; sixel: boolean; scaledText: boolean; explicitWidth: boolean };
+
+export function answersFrom(caps: Capabilities, pixels: [number, number] | null, cells: [number, number]): Answers {
+  const cell: [number, number] | null = pixels !== null && cells[0] > 0 && cells[1] > 0 && pixels[0] >= cells[0] && pixels[1] >= cells[1] ? [Math.floor(pixels[0] / cells[0]), Math.floor(pixels[1] / cells[1])] : null;
+  return { kitty: caps.kittyGraphics, sixel: caps.sixel, cell, textSizing: caps.scaledText && caps.explicitWidth };
+}

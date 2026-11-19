@@ -134,7 +134,7 @@ export function close(app: App): Command[] {
   return leave(app);
 }
 
-function lineAt(page: string, at: number): number {
+export function lineAt(page: string, at: number): number {
   let seen = 0;
   const lines = page.split("\n");
   for (let index = 0; index < lines.length; index++) {
