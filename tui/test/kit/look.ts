@@ -92,3 +92,24 @@ export function caret(h: Harness): number {
 export function modeName(h: Harness): string {
   return label(mode(h.app));
 }
+
+export function cursorLine(h: Harness): number {
+  const open = h.app.note;
+  if (open === null) {
+    throw new Error("a note is open");
+  }
+  return open.editor.rope().charToLine(h.app.vim.engine.cursorOffset(open.editor));
+}
+
+export function cursorCell(h: Harness): [number, number] {
+  const c = draw(h).cursor;
+  if (c === null) {
+    throw new Error("the caret is shown");
+  }
+  return c;
+}
+
+export function fgAt(h: Harness, x: number, y: number): number | null {
+  const c = draw(h).buffer.cell(x, y);
+  return c === null ? null : c.fg;
+}
