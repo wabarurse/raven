@@ -3,6 +3,7 @@ import { policyFromEnv } from "./net/guard";
 import { TEST_URL_ENV } from "./net/openai";
 import { run } from "./runtime/run";
 import { APP_NAME, runEnvFromProcess } from "./store/paths";
+import { selfTest } from "./cli/selfTest";
 import { lightBackground, Theme } from "./view/theme";
 
 const VERSION = "0.2.0";
@@ -68,8 +69,13 @@ async function main(): Promise<number> {
   const env = runEnvFromProcess();
   const prepared = prepare(env, variable);
   if (args[0] === "--self-test") {
-    process.stdout.write(`${APP_NAME}: the self-test is not ported yet\n`);
-    return 1;
+    if (!prepared.ok) {
+      process.stdout.write(`${APP_NAME}: ${prepared.error}\n`);
+      return 1;
+    }
+    const report = await selfTest(env, variable, VERSION);
+    process.stdout.write(report.text);
+    return report.passed ? 0 : 1;
   }
   if (!prepared.ok) {
     process.stderr.write(`${APP_NAME}: ${prepared.error}\n`);
