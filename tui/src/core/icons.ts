@@ -25,7 +25,8 @@ export type Icon =
   | "question"
   | "quote"
   | "example"
-  | "bug";
+  | "bug"
+  | "bookmark";
 
 const TABLE: Record<Icon, readonly [string, string, string]> = {
   private: ["fa-lock", "\u{f023}", "-"],
@@ -47,11 +48,12 @@ const TABLE: Record<Icon, readonly [string, string, string]> = {
   quote: ["fa-quote_left", "\u{f10d}", "\""],
   example: ["fa-list_ul", "\u{f0ca}", "="],
   bug: ["fa-bug", "\u{f188}", "#"],
+  bookmark: ["fa-bookmark", "\u{f02e}", "^"],
 };
 
 export const ALL_ICONS: readonly Icon[] = [
   "private", "public", "handwritten", "picture", "pdf", "video", "refine", "folded", "unfolded",
-  "note", "info", "tip", "warning", "danger", "success", "question", "quote", "example", "bug",
+  "note", "info", "tip", "warning", "danger", "success", "question", "quote", "example", "bug", "bookmark",
 ];
 
 export function nerd(icon: Icon): readonly [string, string] {

@@ -31,11 +31,11 @@ expression: harness.snapshot()
                       │ dd                              move to trash (trash: delete forever)    │
                       │ u                               restore the last note trashed            │
                       │ yy                              copy [[title]]                           │
+                      │ b                               bookmark / remove bookmark               │
                       │ M                               the graph                                │
                       │ S                               share settings: public / private, open … │
                       │ :                               command row (:)                          │
                       │ q, ZZ                           quit (trash: back to notes)              │
-                      │ esc                             clear the search                         │
                       │ j/k or ↑↓ to scroll   esc, q or ? to close                               │
                       └──────────────────────────────────────────────────────────────────────────┘
 
@@ -179,10 +179,10 @@ cursor: hidden
  31   24..25   #a88bfa on -
  31   97..98   #999999 on -
  32   22..23   #999999 on -
- 32   24..29   #a88bfa on -
+ 32   24..25   #a88bfa on -
  32   97..98   #999999 on -
  33   22..23   #999999 on -
- 33   24..27   #a88bfa on -
+ 33   24..29   #a88bfa on -
  33   97..98   #999999 on -
  34   22..23   #999999 on -
  34   24..66   #999999 on -

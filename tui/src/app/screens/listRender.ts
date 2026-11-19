@@ -93,7 +93,7 @@ export function render(app: App, frame: Frame, area: Rect): void {
       if (tagsShown) {
         tags = app.index.metadata(note.id)?.tags ?? [];
       }
-      title = shownTitle(note.title);
+      title = app.list.mode === "notes" && note.isBookmarked ? `${glyph("bookmark")} ${shownTitle(note.title)}` : shownTitle(note.title);
       updated = note.updatedAt;
     }
     const time = when(updated, nowMs, zone);

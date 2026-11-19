@@ -6,7 +6,7 @@ import { back, isTop, trash } from "../shell/pages";
 import type { Confirm } from "../shell/state";
 import * as toast from "../shell/toast";
 import { discard } from "../vim/appKeys";
-import { fold, hnoteAt, isHeader, noteAt, rebuild, setMode } from "./list";
+import { fold, hnoteAt, isHeader, noteAt, rebuild, setMode, showBookmarks } from "./list";
 
 export const MOVED_TO_TRASH = "moved to trash · u to undo";
 
@@ -152,9 +152,25 @@ export function copyLink(app: App): Command[] {
   return [{ t: "copy", text: link }];
 }
 
+export function toggleBookmark(app: App): Command[] {
+  const row = app.list.selected;
+  if (app.list.mode !== "notes") {
+    return [];
+  }
+  const note = noteAt(app, row);
+  if (note === null) {
+    return [];
+  }
+  return [store({ t: "bookmark", id: note.id, on: !note.isBookmarked })];
+}
+
 export function quit(app: App): Command[] {
   if (app.list.backlinks !== null) {
     return leaveBacklinks(app);
+  }
+  if (app.list.bookmarksOnly) {
+    showBookmarks(app, false);
+    return [];
   }
   if (app.list.mode === "trash") {
     setMode(app, "notes");

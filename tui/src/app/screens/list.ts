@@ -78,6 +78,7 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   const backlinks = list.backlinks;
   const found = items(app)
     .filter(([, id]) => !(backlinks !== null && list.mode === "notes") || backlinks.sources.has(id))
+    .filter(([at]) => !(list.bookmarksOnly && list.mode === "notes") || app.notes[at]?.isBookmarked === true)
     .filter(([, id, , title]) => filter === "" || (hits !== null ? hits.has(id) : title.toLowerCase().includes(filter)));
   const bookmarked = (at: number): number => (list.mode === "notes" && app.notes[at]?.isBookmarked === true ? 1 : 0);
   if (hits !== null) {
@@ -98,7 +99,7 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   } else {
     list.held = null;
   }
-  if (list.mode === "trash" || hits !== null || (list.mode === "notes" && list.sort === "title")) {
+  if (list.mode === "trash" || hits !== null || (list.mode === "notes" && (list.sort === "title" || list.bookmarksOnly))) {
     list.lines = [];
     list.lineOfRow = [];
   } else {
@@ -207,6 +208,7 @@ export function setMode(app: App, mode: ListMode): void {
     list.remembered.set(list.mode, id);
   }
   list.mode = mode;
+  list.bookmarksOnly = false;
   list.backlinks = null;
   list.filter = "";
   list.hold = false;
@@ -279,4 +281,13 @@ export function restoreSort(app: App, saved: unknown): void {
   const found = SORTS.find((s) => s === saved);
   app.list.sort = found ?? "updated";
   rebuild(app, null, false);
+}
+
+export function showBookmarks(app: App, on: boolean): void {
+  setMode(app, "notes");
+  app.list.bookmarksOnly = on;
+  app.list.filter = "";
+  app.list.selected = 0;
+  app.list.offset = 0;
+  rebuild(app, null, true);
 }

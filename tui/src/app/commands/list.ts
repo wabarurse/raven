@@ -1,7 +1,7 @@
 import type { App } from "../app";
 import type { Command } from "../event";
 import { fold, goTo, setFilter, toggle, visibleRows } from "../screens/list";
-import { activate, copyLink, leaveBacklinks, quit, trashSelected, undoTrash } from "../screens/listActions";
+import { activate, copyLink, leaveBacklinks, quit, toggleBookmark, trashSelected, undoTrash } from "../screens/listActions";
 import type { Scroll } from "../screens/listState";
 import { spec, type CommandSpec } from "./core";
 
@@ -71,6 +71,7 @@ export const LIST_COMMANDS: readonly CommandSpec[] = [
   spec("list.trash", "move to trash (trash: delete forever)", trashSelected),
   spec("list.undo_trash", "restore the last note trashed", undoTrash),
   spec("list.copy_link", "copy [[title]]", copyLink),
+  spec("list.bookmark", "bookmark / remove bookmark", toggleBookmark),
   spec("list.quit", "quit (trash: back to notes)", quit),
   spec("list.clear", "clear the search", (app) => (app.list.backlinks !== null && app.list.filter === "" ? leaveBacklinks(app) : setFilter(app, ""))),
 ];

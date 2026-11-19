@@ -64,6 +64,7 @@ export const LIST: readonly Binding[] = [
   normal("list", c("d"), cmd("list.trash"), { after: c("d") }),
   normal("list", c("u"), cmd("list.undo_trash")),
   normal("list", c("y"), cmd("list.copy_link"), { after: c("y") }),
+  normal("list", c("b"), cmd("list.bookmark")),
   normal("list", c("M"), cmd("graph.open")),
   normal("list", c("S"), cmd("note.share")),
   normal("list", c(":"), cmd("row.command")),

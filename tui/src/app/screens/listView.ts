@@ -15,6 +15,7 @@ export function hnoteMark(): string {
 export const EMPTY = "no notes yet. press A to write one.";
 export const EMPTY_HNOTES = "no handwritten notes yet. they are written on the ipad (ravenh).";
 export const EMPTY_TRASH = "nothing in trash.";
+export const EMPTY_BOOKMARKS = "bookmark a note to see it here.";
 export const LOADING_HNOTES = "loading handwritten notes…";
 export const TRY_AGAIN = "press enter to try again";
 export const TAGS_COLUMN = 46;
@@ -58,7 +59,7 @@ function countLabel(app: App): string {
   const plural = (n: number, one: string, many: string): string => (n === 1 ? `1 ${one}` : `${n} ${many}`);
   const shown = app.list.rows.length;
   const [total, one, many]: [number, string, string] =
-    app.list.mode === "notes" ? [app.notes.length, "note", "notes"] : app.list.mode === "hnotes" ? [app.hnotes.listed().length, "hnote", "hnotes"] : [app.shell.trash.length, "note in trash", "notes in trash"];
+    app.list.mode === "notes" && app.list.bookmarksOnly ? [app.notes.filter((n) => n.isBookmarked).length, "bookmark", "bookmarks"] : app.list.mode === "notes" ? [app.notes.length, "note", "notes"] : app.list.mode === "hnotes" ? [app.hnotes.listed().length, "hnote", "hnotes"] : [app.shell.trash.length, "note in trash", "notes in trash"];
   return app.list.filter.trim() === "" ? plural(total, one, many) : `${shown} of ${plural(total, one, many)}`;
 }
 
@@ -76,7 +77,8 @@ export function header(app: App, area: Rect, frame: Frame | null): Header {
   }
   for (const mode of modes) {
     const active = mode === app.list.mode;
-    const text = active ? `[${mode}]` : mode;
+    const name = mode === "notes" && app.list.bookmarksOnly ? "bookmarks" : mode;
+    const text = active ? `[${name}]` : name;
     const width = strWidth(text);
     labels.push([x, width, mode]);
     draws.push([x, text, active ? addMod(fg(base, theme.accent), BOLD) : quiet]);
@@ -116,6 +118,9 @@ export function emptyText(app: App): [string[], Style] {
   const filter = app.list.filter.trim();
   if (filter !== "") {
     return [[`no matches for “${filter}”`, "esc clears the search"], base];
+  }
+  if (app.list.mode === "notes" && app.list.bookmarksOnly) {
+    return [[EMPTY_BOOKMARKS, "b on a note's row bookmarks it · q goes back"], base];
   }
   if (app.list.mode === "notes") {
     const error = app.shell.loadError;
