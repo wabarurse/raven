@@ -42,7 +42,7 @@ function idAt(app: App, row: number): string | null {
   return n === null ? null : n.id;
 }
 
-function searchHits(app: App): Set<string> | null {
+function searchHits(app: App): Map<string, number> | null {
   if (app.list.filter.trim() === "" || app.list.mode !== "notes") {
     return null;
   }
@@ -50,7 +50,7 @@ function searchHits(app: App): Set<string> | null {
   if (answer === null) {
     return null;
   }
-  return new Set(answer.found.map((hit) => answer.index.note(hit.position).id));
+  return new Map(answer.found.map((hit, rank): [string, number] => [answer.index.note(hit.position).id, rank]));
 }
 
 type Item = [number, string, string, string];
@@ -80,7 +80,11 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
     .filter(([, id]) => !(backlinks !== null && list.mode === "notes") || backlinks.sources.has(id))
     .filter(([, id, , title]) => filter === "" || (hits !== null ? hits.has(id) : title.toLowerCase().includes(filter)));
   const bookmarked = (at: number): number => (list.mode === "notes" && app.notes[at]?.isBookmarked === true ? 1 : 0);
-  found.sort((a, b) => bookmarked(b[0]) - bookmarked(a[0]) || byteCompare(b[2], a[2]));
+  if (hits !== null) {
+    found.sort((a, b) => (hits.get(a[1]) ?? 0) - (hits.get(b[1]) ?? 0));
+  } else {
+    found.sort((a, b) => bookmarked(b[0]) - bookmarked(a[0]) || byteCompare(b[2], a[2]));
+  }
   let order = found.map((item) => item[0]);
   if (list.hold && list.mode === "notes" && filter === "") {
     const ids = found.map((item) => item[1]);
@@ -93,7 +97,7 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
   } else {
     list.held = null;
   }
-  if (list.mode === "trash") {
+  if (list.mode === "trash" || hits !== null) {
     list.lines = [];
     list.lineOfRow = [];
   } else {
@@ -106,6 +110,15 @@ export function rebuild(app: App, keepIn: string | null, reveal: boolean): void 
     order = rows;
   }
   const idOf = (at: number): string | null => found.find((item) => item[0] === at)?.[1] ?? null;
+  if (hits !== null && list.rankedFor !== filter) {
+    list.rankedFor = filter;
+    list.rows = order;
+    list.select(0);
+    return;
+  }
+  if (hits === null) {
+    list.rankedFor = null;
+  }
   const foundRow = keep === null ? -1 : order.findIndex((at) => idOf(at) === keep);
   list.rows = order;
   if (foundRow !== -1 && (reveal || foundRow !== list.selected)) {

@@ -20,6 +20,7 @@ export class ListState {
   offset = 0;
   follow = false;
   filter = "";
+  rankedFor: string | null = null;
   hold = false;
   held: string[] | null = null;
   remembered = new Map<ListMode, string>();

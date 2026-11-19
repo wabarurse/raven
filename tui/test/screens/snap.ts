@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answerFiles, Harness } from "../kit/harness";
 import { snapshot } from "../kit/drive";
@@ -22,11 +22,22 @@ export function expectedSnap(name: string): string {
   return body.endsWith("\n") ? body.slice(0, -1) : body;
 }
 
+function update(name: string, got: string): void {
+  if (process.env.SNAP_UPDATE !== "1") {
+    return;
+  }
+  const path = join(DIR, `screens__${name}.snap`);
+  const text = readFileSync(path, "utf8");
+  const start = text.indexOf("---\n", 4);
+  writeFileSync(path, `${text.slice(0, start + 4)}${got}\n`);
+}
+
 export function snapshotAtBothSizes(name: string, notes: [string, string][], arrange: (h: Harness) => void): void {
   for (const [width, height] of SIZES) {
     const h = Harness.withNotes(width, height, notes);
     arrange(h);
     const got = snapshot(h).replace(/\n+$/, "");
+    update(`${name}@${width}x${height}`, got);
     const want = expectedSnap(`${name}@${width}x${height}`).replace(/\n+$/, "");
     if (got !== want && process.env.SNAP_DIFF === "1") {
       const g = got.split("\n");
@@ -48,6 +59,7 @@ export async function snapshotAtBothSizesAsync(name: string, notes: [string, str
     await arrange(h);
     await answerFiles(h);
     const got = snapshot(h).replace(/\n+$/, "");
+    update(`${name}@${width}x${height}`, got);
     const want = expectedSnap(`${name}@${width}x${height}`).replace(/\n+$/, "");
     if (got !== want && process.env.SNAP_DIFF === "1") {
       const g = got.split("\n");
