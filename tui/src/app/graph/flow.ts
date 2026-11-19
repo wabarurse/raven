@@ -12,7 +12,7 @@ import { DOTS_X, DOTS_Y, fitView, zoomAt } from "./canvas";
 import { hnoteLabel } from "../../net/remote";
 import type { Extra, GraphEvent, GraphNode, Model } from "./model";
 import { position } from "./model";
-import { settingsOf, type Counts, type GraphState } from "./state";
+import { localOf, settingsOf, type Counts, type GraphState } from "./state";
 
 export const NO_LINKS = "no linked items yet. link items to see them in the graph.";
 export const CANNOT_OPEN = "this item cannot be opened in this build yet.";
@@ -25,12 +25,22 @@ export const DOUBLE_CLICK_MS = 400;
 
 export function configure(app: App, graph: Settings["graph"]): void {
   const [settings, allLabels] = settingsOf(graph);
+  app.graph.base = settings;
+  app.graph.allLabels = allLabels;
+  apply(app, false);
+}
+
+function apply(app: App, relayout: boolean): void {
   const s = app.graph;
+  const settings = localOf(s.base, s.local);
   if (JSON.stringify(s.settings) !== JSON.stringify(settings)) {
     s.settings = settings;
     s.dirty = true;
+    if (relayout) {
+      s.reset = true;
+      s.fitPending = true;
+    }
   }
-  s.allLabels = allLabels;
 }
 
 export function isShown(app: App): boolean {
@@ -38,6 +48,16 @@ export function isShown(app: App): boolean {
 }
 
 export function open(app: App): Command[] {
+  app.graph.local = null;
+  apply(app, true);
+  push(app, { t: "graph" });
+  return [];
+}
+
+export function openLocal(app: App, noteId: string): Command[] {
+  app.graph.local = noteId;
+  app.graph.focused = null;
+  apply(app, true);
   push(app, { t: "graph" });
   return [];
 }

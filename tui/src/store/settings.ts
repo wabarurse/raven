@@ -57,10 +57,13 @@ tags = false
 attachments = false
 orphans = false
 labels = 1                 # 0 none, 1 hubs, 2 all
+scope = "all"              # all, or notes (notes only)
+depth = 1                  # a local graph (:graph in a note) reaches this many links away (1-5)
 `;
 
 export const FILE_NAME = "settings.toml";
 export const EFFORTS = ["none", "low", "medium", "high"];
+export const GRAPH_SCOPES = ["all", "notes"];
 export const IMAGES = ["auto", "kitty", "iterm2", "sixel", "blocks", "off"];
 export const ENTER_ON_ATTACHMENT = ["auto", "viewer", "quicklook"];
 export const LINE_NUMBERS = ["off", "absolute", "relative"];
@@ -72,7 +75,7 @@ export type Settings = {
   openaiApiKey: Secret;
   refine: { model: string; effort: string };
   display: { images: string; enterOnAttachment: string; inlineMaxRows: number; lineNumbers: string; icons: string };
-  graph: { tags: boolean; attachments: boolean; orphans: boolean; labels: number };
+  graph: { tags: boolean; attachments: boolean; orphans: boolean; labels: number; scope: string; depth: number };
 };
 
 export function defaultSettings(): Settings {
@@ -82,7 +85,7 @@ export function defaultSettings(): Settings {
     openaiApiKey: new Secret(),
     refine: { model: "gpt-6-luna", effort: "low" },
     display: { images: "auto", enterOnAttachment: "auto", inlineMaxRows: 24, lineNumbers: "off", icons: "nerd" },
-    graph: { tags: false, attachments: false, orphans: false, labels: 1 },
+    graph: { tags: false, attachments: false, orphans: false, labels: 1, scope: "all", depth: 1 },
   };
 }
 
@@ -262,11 +265,13 @@ export function parseSettings(text: string): Result<Parsed, Problem> {
       step(r.bool(t, "graph.tags", "tags", g.tags), (v) => (g.tags = v)) ??
       step(r.bool(t, "graph.attachments", "attachments", g.attachments), (v) => (g.attachments = v)) ??
       step(r.bool(t, "graph.orphans", "orphans", g.orphans), (v) => (g.orphans = v)) ??
-      step(r.integer(t, "graph.labels", "labels", [0, 2], g.labels), (v) => (g.labels = v));
+      step(r.integer(t, "graph.labels", "labels", [0, 2], g.labels), (v) => (g.labels = v)) ??
+      step(r.choice(t, "graph.scope", "scope", GRAPH_SCOPES, g.scope), (v) => (g.scope = v)) ??
+      step(r.integer(t, "graph.depth", "depth", [1, 5], g.depth), (v) => (g.depth = v));
     if (a !== null) {
       return err(a);
     }
-    r.noteUnknown(t, "graph.", ["tags", "attachments", "orphans", "labels"]);
+    r.noteUnknown(t, "graph.", ["tags", "attachments", "orphans", "labels", "scope", "depth"]);
   }
   return ok({ settings: s, unknown: r.unknown });
 }
@@ -304,6 +309,8 @@ export const KEYS = [
   "graph.attachments",
   "graph.orphans",
   "graph.labels",
+  "graph.scope",
+  "graph.depth",
 ];
 
 function kindOf(key: string): Kind | null {
@@ -313,7 +320,7 @@ function kindOf(key: string): Kind | null {
   if (key === "graph.tags" || key === "graph.attachments" || key === "graph.orphans") {
     return "bool";
   }
-  if (key === "display.inline_max_rows" || key === "graph.labels") {
+  if (key === "display.inline_max_rows" || key === "graph.labels" || key === "graph.depth") {
     return "integer";
   }
   return "text";

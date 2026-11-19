@@ -87,8 +87,10 @@ export function render(app: App, frame: Frame, area: Rect): void {
   if (parts.header.height > 0 && area.width >= 12) {
     buffer.setString(area.x + 1, parts.header.y, BACK, fg(base, theme.accent));
     const titleX = area.x + 1 + strWidth(BACK) + 2;
-    buffer.setString(titleX, parts.header.y, TITLE, addMod(base, BOLD));
-    const used = titleX - area.x + strWidth(TITLE) + 3;
+    const around = s.local === null ? null : (app.notes.find((n) => n.id === s.local)?.title ?? null);
+    const title = around === null ? TITLE : `${TITLE} · ${around}`;
+    buffer.setString(titleX, parts.header.y, title, addMod(base, BOLD));
+    const used = titleX - area.x + strWidth(title) + 3;
     const room = Math.max(0, area.width - (used + 1));
     if (s.built && room >= 8) {
       const counts = countsText(s.counts, room);

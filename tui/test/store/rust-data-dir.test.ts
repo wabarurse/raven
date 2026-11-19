@@ -95,7 +95,8 @@ test("the files the TypeScript app writes are byte for byte the Rust app's", () 
     text = must(setInText(text, k ?? "", v ?? ""));
   }
   const rust = readFileSync(c.data.settingsPath(), "utf8");
-  expect(text).toBe(rust.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n"));
+  const graphTail = TEMPLATE.slice(TEMPLATE.indexOf("\nscope = ") + 1);
+  expect(text).toBe(`${rust.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n")}${graphTail}`);
   const state = State.inMemory().movedTo(join(c.base, "state-ts.json"));
   state.set("twozero.notes.sort", "title");
   state.set("twozero.notes.modes", { [ids.trip]: "source" });

@@ -10,12 +10,18 @@ export type Drag = { from: [number, number]; origin: Viewport; node: number | nu
 export type Counts = { notes: number; hnotes: number; files: number; tags: number; links: number };
 
 export function settingsOf(graph: Settings["graph"]): [GraphSettings, boolean] {
-  const settings: GraphSettings = { ...DEFAULT_GRAPH_SETTINGS, groups: [], scope: "all", tags: graph.tags, attachments: graph.attachments, orphans: graph.orphans, labels: graph.labels === 0 ? 0 : 1 };
+  const settings: GraphSettings = { ...DEFAULT_GRAPH_SETTINGS, groups: [], scope: graph.scope === "notes" ? "notes" : "all", depth: graph.depth, tags: graph.tags, attachments: graph.attachments, orphans: graph.orphans, labels: graph.labels === 0 ? 0 : 1 };
   return [settings, graph.labels >= 2];
+}
+
+export function localOf(base: GraphSettings, focus: string | null): GraphSettings {
+  return focus === null ? base : { ...base, scope: "notes", focus: `note:${focus}`, orphans: true, query: "" };
 }
 
 export class GraphState {
   settings: GraphSettings;
+  base: GraphSettings;
+  local: string | null = null;
   allLabels: boolean;
   filter = "";
   matches: boolean[] = [];
@@ -44,6 +50,7 @@ export class GraphState {
   constructor() {
     const [settings, allLabels] = settingsOf(defaultSettings().graph);
     this.settings = settings;
+    this.base = settings;
     this.allLabels = allLabels;
   }
 

@@ -3,6 +3,7 @@ import type { App } from "../app";
 import { store, type Command } from "../event";
 import { confirm as exportConfirm } from "../export";
 import { hnoteOnTop, link as hnoteLink, unlink as hnoteUnlink } from "../hnotes/linking";
+import { open as openGraph, openLocal } from "../graph/flow";
 import { NOTE } from "../screens/ids";
 import { setMode as listMode, setSort, showBookmarks } from "../screens/list";
 import { SORTS } from "../screens/listState";
@@ -170,6 +171,16 @@ export const CORE_EX: readonly ExSpec[] = [
     }
     showBookmarks(app, true);
     return [];
+  }),
+  ex("graph", 2, "the graph; in a note, the local graph around it", (app) => {
+    const open = app.note;
+    if (open !== null && isTop(app, "editor")) {
+      return openLocal(app, open.id);
+    }
+    while (!isTop(app, "list")) {
+      back(app);
+    }
+    return openGraph(app);
   }),
   ex("sort", 3, "sort the notes by updated, created or title", sortCmd),
   ex("trash", 2, "the notes in the trash; in a note, trash it", trashCmd),

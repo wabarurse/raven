@@ -54,7 +54,7 @@ test("a problem names its line", () => {
 test("unknown keys are listed with their line", () => {
   const text = `${TEMPLATE}colour = "red"\n`.replace("[display]\n", "[display]\nfont = 3\n");
   const p = parsed(text);
-  expect(p.ok ? p.data.unknown : null).toEqual([[11, "display.font"], [23, "graph.colour"]]);
+  expect(p.ok ? p.data.unknown : null).toEqual([[11, "display.font"], [25, "graph.colour"]]);
 });
 
 test("set edits one line and keeps every comment", () => {
@@ -110,7 +110,7 @@ test("the file keeps the last good values and is tightened", () => {
   chmodSync(path, 0o644);
   const r3 = file.reload();
   expect(r3.ok && r3.data.changed).toBe(true);
-  expect(r3.ok ? r3.data.notices : null).toEqual(["settings.toml was readable by others; it is owner-only (0600) again", "settings.toml:22: unknown setting graph.odd (ignored)"]);
+  expect(r3.ok ? r3.data.notices : null).toEqual(["settings.toml was readable by others; it is owner-only (0600) again", "settings.toml:24: unknown setting graph.odd (ignored)"]);
   expect(mode(path)).toBe(0o600);
   const r4 = file.reload();
   expect(r4.ok ? r4.data.notices : null).toEqual([]);
