@@ -29,7 +29,7 @@ import { onKey as vimKey } from "./vim/keys";
 import { afterUpdate as vimAfterUpdate } from "./vim/session";
 import { onIndex } from "./appStore";
 
-export const COPY_FAILED = "could not copy: the clipboard did not take it";
+export const COPY_FAILED = "couldn't copy";
 
 export function update(app: App, event: Event, now: number): Command[] {
   app.now = now;

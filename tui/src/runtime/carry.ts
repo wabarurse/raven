@@ -51,6 +51,12 @@ export function makeCarry(ctx: CarryContext): { carry: (c: Command) => boolean; 
   const confined = ctx.env.testApiUrl !== null;
   const opener = chooseOpener(variable(LOG_ENV), confined, fileOpenerFromEnv(variable(OPENER_ENV)));
   const out = { onQuit: (): void => undefined };
+  let clipboardQueue: Promise<unknown> = Promise.resolve();
+  const inTurn = (job: () => Promise<Event | null>): Promise<Event | null> => {
+    const next = clipboardQueue.then(job, job);
+    clipboardQueue = next;
+    return next;
+  };
   const later = (p: Promise<Event | null>): void => {
     p.then(
       (e) => {
@@ -83,21 +89,21 @@ export function makeCarry(ctx: CarryContext): { carry: (c: Command) => boolean; 
       case "copy":
         if (mode === "system") {
           process.stdout.write(osc52(command.text));
-          later(copyText(backend, command.text, osc52Backup));
+          later(inTurn(() => copyText(backend, command.text, osc52Backup)));
         } else {
           process.stdout.write(osc.copy(command.text));
         }
         return true;
       case "readClipboard":
         if (mode === "system") {
-          later(readText(backend, false));
+          later(inTurn(() => readText(backend, false)));
         } else {
           ctx.send(osc.read());
         }
         return true;
       case "refreshClipboard":
         if (mode === "system") {
-          later(readText(backend, true));
+          later(inTurn(() => readText(backend, true)));
         }
         return true;
       case "saveSetting":

@@ -23,7 +23,6 @@ export function osc52(text: string): string {
 }
 
 export const OSC52_PASTE_HINT = "nothing copied here yet: paste with your terminal's own paste key";
-export const COPY_FAILED = "couldn't copy";
 
 export class Osc52 {
   private last: string | null = null;

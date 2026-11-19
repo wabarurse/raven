@@ -47,6 +47,7 @@ function envVar(name: string): string | null {
 
 export const FORCED_PANIC = "forced panic (RAVEN_TUI_FORCE_PANIC=1 and F12)";
 export const PANIC_EXIT = 101;
+export const STDERR_PROBE_ENV = "RAVEN_TUI_STDERR_PROBE";
 
 export type RunConfig = {
   data: DataDir;
@@ -85,6 +86,10 @@ export async function run(config: RunConfig): Promise<string | null> {
   const renderer: CliRenderer = await createCliRenderer({ exitOnCtrlC: false, useMouse: true, enableMouseMovement: true, screenMode: "alternate-screen", exitSignals: [], targetFps: 60, useKittyKeyboard: {}, kittyImageTransport: "zlib" });
   redirectStderr(data.stderrLogPath());
   process.stdout.write(PUSH_TITLE);
+  const probe = process.env[STDERR_PROBE_ENV];
+  if (probe !== undefined && probe !== "") {
+    setTimeout(() => writeSync(2, `${probe}\n`), 400);
+  }
   const screen = new OpenTuiScreen(renderer);
   const app = new App(config.theme, screen.size());
   app.notice = notice([config.notice, ...settingsNotices, stateError].filter((n): n is string => n !== null));
