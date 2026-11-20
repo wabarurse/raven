@@ -1,0 +1,31 @@
+import { expect, test } from "bun:test";
+import { CATALOG_TITLE, NOTHING_YET, title } from "../../src/app/attach/dialog";
+import { ex, key, screen, typeText } from "../kit/drive";
+import { answerFiles, Harness, must } from "../kit/harness";
+import { quarters, reportPdf } from "../kit/attachments";
+
+test(":files is desktop's attachment catalog: sorted by name, searchable, open / rename / save original and no delete", async () => {
+  const h = Harness.withNotes(120, 40, [["a", "body"]]);
+  ex(h, "files");
+  expect(screen(h)).toContain(NOTHING_YET);
+  key(h, "esc");
+  must(h.store.createFileFromBytes(h.blobs, "zebra.png", "image/png", quarters()));
+  must(h.store.createFileFromBytes(h.blobs, "Report.pdf", "application/pdf", reportPdf()));
+  h.carryOut([{ t: "files", request: { t: "list" } }]);
+  await answerFiles(h);
+  ex(h, "files");
+  const d = h.app.attach.dialog;
+  expect(d !== null && title(d)).toBe(CATALOG_TITLE);
+  expect(h.app.attach.listedFiles("").map((f) => f.name)).toEqual(["Report.pdf", "zebra.png"]);
+  const s = screen(h);
+  expect(s.indexOf("Report.pdf")).toBeLessThan(s.indexOf("zebra.png"));
+  typeText(h, "zeb");
+  key(h, "enter");
+  const actions = h.app.attach.dialog;
+  expect(actions?.t).toBe("actions");
+  expect(screen(h)).toContain("save original");
+  expect(screen(h)).not.toContain("delete");
+  key(h, "down");
+  key(h, "enter");
+  expect(h.app.attach.dialog?.t).toBe("rename");
+});

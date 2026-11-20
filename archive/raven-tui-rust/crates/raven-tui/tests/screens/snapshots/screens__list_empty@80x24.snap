@@ -1,0 +1,41 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ raven   [notes]  hnotes                                                0 notes
+────────────────────────────────────────────────────────────────────────────────
+
+  no notes yet. press A to write one.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ NORMAL                    / search  ⏎ open  A new  M graph  Tab hnotes  ? help
+
+--
+cursor: hidden
+--
+  0    1..6    #dadada on - bold
+  0    9..16   #a88bfa on - bold
+  0   18..24   #999999 on -
+  0   72..79   #999999 on -
+  1    0..80   #303030 on -
+  3    2..37   #999999 on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..7    #dadada on - bold
+ 22    7..80   #999999 on -

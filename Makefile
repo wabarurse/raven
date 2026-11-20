@@ -79,9 +79,9 @@ dev: require-lan-ip dev-infra
 # The terminal app (tui/, plan 2026-11-13-raven-tui). IS_DEV=true keeps it on its dev database
 # and on the local API address, never production by accident. Pass flags with ARGS="…".
 tui:
-	IS_DEV=true cargo run --manifest-path tui/Cargo.toml -p raven-tui -- $(ARGS)
+	cd tui && IS_DEV=true bun src/main.ts $(ARGS)
 
-# Release build of the terminal app, installed as one binary: ~/.local/bin/raven-tui by default,
+# Compiled build of the terminal app (bun build --compile), installed as one binary: ~/.local/bin/raven-tui by default,
 # BINDIR=… for another directory you can write (no root needed). Touches no data dir or setting.
 install-tui:
 	@BINDIR="$(BINDIR)" sh tui/scripts/install.sh

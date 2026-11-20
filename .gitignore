@@ -29,3 +29,6 @@ mobile/raven/node_modules
 .worktrees/
 tmp/
 output/
+
+# the archived Rust terminal app (archive/raven-tui-rust): build output only
+/archive/raven-tui-rust/target

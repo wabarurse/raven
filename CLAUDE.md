@@ -42,8 +42,8 @@ npm run test:e2e:mobile                         # vite build, then Playwright We
 npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test, then the XCUITest gesture matrix (ios/App/ravenUITests).
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
-npm run check:tui                               # terminal app (tui/): cargo fmt --check, clippy -D warnings, cargo test over the workspace (unit, TestBackend screen snapshots with INSTA_UPDATE=no, scripted flows, the pty suite on the real binary), then test:tui:golden (TypeScript-generated expectations in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed.
-npm run test:tui:perf                           # optional: the terminal app's budgets (launch, keystroke, frame, binary size, graph step / settle / frame, index, search, memory, idle CPU) on a release build; prints the figures.
+npm run check:tui                               # terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit, screen snapshots, scripted flows, the pty suite on the app, desktop-parity tests in test/desktop), then test:tui:golden (expectations generated from shared/ in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
+npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
 npm run test:tui:pdf                            # optional (needs the desktop debug build — `npm run test:e2e` or `cd desktop && npx tauri build --debug --no-bundle` makes it — or RAVEN_TUI_TEST_DESKTOP_BIN): the terminal app's "export pdf…" on the real binary in a pty, printed by the REAL `raven-desktop --print-pdf`, lines read back by pdf.js. Bar: 1 passed; a missing desktop binary FAILS.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, notes, shared and sync have tests; every other package prints "no test files".)
@@ -341,7 +341,31 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
 
-## Terminal app (Rust + ratatui, `tui/`)
+## Terminal app (Bun + TypeScript + OpenTUI, `tui/`)
+
+- **Rebuilt in Bun + TypeScript on OpenTUI core** (owner 2026-11-19; plan
+  `.claude/plans/2026-11-19-raven-tui-bun-opentui.md`; the Rust app is archived in
+  `archive/raven-tui-rust/` (owner 2026-11-19: "archive the rust app, dont need to remove it") — not
+  built, tested or referenced by any default path; `cargo build` inside it by hand, see its README).
+  **The desktop app is the behaviour reference** (owner 2026-11-19): where the terminal app differs
+  from desktop it is either a v2 terminal choice (vim keys, one page at a time, settings.toml,
+  OpenAI refine, no connections, view-only graph) or a bug; plan §5.1 lists every area.
+  Owner's TS rules: no `any` / `as` / `!`, Zod for outside data, Result unions, no comments, no
+  floating promises; done = `tsc --noEmit && eslint . --max-warnings 0 && bun test` (`npm run check:tui`).
+- Layout: `src/core` (no IO: editor core, vim engine, knowledge, tables, export HTML, images),
+  `src/store` (bun:sqlite store, paths, settings.toml, state.json, the v1 move), `src/net` (the one
+  HTTP client with the loopback guard, the API client, sync, OpenAI), `src/app` (the pure
+  `update` — no IO, returns commands — pages, screens, keymaps, commands), `src/runtime` (OpenTUI
+  screen, workers, carry-out of commands), `src/view` (the cell buffer drawn each frame and blitted
+  into OpenTUI), `src/pages` (PDF pages via CoreGraphics / pdftoppm / qlmanage), `src/cli`
+  (`settings`, `--self-test`). Tests: `tui/test` (`kit/` is the harness, fake API / OpenAI, the pty
+  session on Bun.Terminal + @xterm/headless, and a graphics terminal emulator for kitty / sixel /
+  iTerm2 pixels). Shared TypeScript is imported directly from `shared/` (refine, titles, schema,
+  knowledge, graph model/degree/cohesion); the rest is held to `shared/` by `tui/golden`.
+- The bullets below were written for the Rust app; the behaviour they describe is the TS app's
+  too, and the Rust paths map as `raven-core` → `src/core`, `raven-store` → `src/store`,
+  `raven-net` → `src/net`, `raven-tui` → `src/app` + `src/runtime`, `raven-pages` → `src/pages`,
+  `raven-testkit` → `test/kit`, `tests/{flows,pty,screens}` → `test/{flows,pty,screens}`.
 - raven in a terminal, **vim-first, one focus per page**: the list (notes ↔ hnotes) is the root,
   and Enter / `M` / an embed push the editor, the graph or the attachment viewer on a back stack.
   No tabs, no settings screen, no connections, no menus (v2, plan

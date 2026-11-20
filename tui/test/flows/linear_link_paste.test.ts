@@ -1,0 +1,42 @@
+import { afterEach, expect, test } from "bun:test";
+import { AUTOSAVE_MS } from "../../src/app/app";
+import { advance, click, key, newNote, paste, stored, text, typeText } from "../kit/drive";
+import { FakeApi } from "../kit/fakeApi";
+import { blocked, connect, Harness } from "../kit/harness";
+import { editorRows, find } from "../kit/look";
+
+const TOKEN = "flows-linear-token";
+const URL = "https://linear.app/wabarurse/issue/WAB-217/linear";
+const UNKNOWN = "https://linear.app/wabarurse/issue/ZZ-1";
+const apis: FakeApi[] = [];
+afterEach(() => apis.splice(0).forEach((a) => a.stop()));
+
+test("a pasted linear issue url becomes a link and renders as an issue tag without asking the server", () => {
+  const api = FakeApi.start();
+  apis.push(api);
+  const h = Harness.withNotes(120, 40);
+  connect(h, { testApiUrl: api.url(), apiToken: TOKEN });
+  newNote(h);
+  typeText(h, "wab217 ticket ");
+  paste(h, URL);
+  const linked = `wab217 ticket [WAB-217](${URL})`;
+  expect(text(h)).toBe(linked);
+  typeText(h, " done");
+  key(h, "enter");
+  typeText(h, "next");
+  expect(editorRows(h)).toEqual(["wab217 ticket LI WAB-217 done", "next"]);
+  const at = find(h, "WAB-217");
+  click(h, (at?.[0] ?? 0) + 2, at?.[1] ?? 0);
+  expect(h.opened).toEqual([URL]);
+  paste(h, UNKNOWN);
+  key(h, "enter");
+  typeText(h, "bare https://linear.app/wabarurse/issue/WAB-5/slug here");
+  key(h, "enter");
+  expect(editorRows(h)).toEqual(["wab217 ticket LI WAB-217 done", "nextLI ZZ-1", "bare LI WAB-5 here", ""]);
+  paste(h, "see https://example.com/x");
+  expect(editorRows(h)[3]).toBe("see https://example.com/x");
+  advance(h, AUTOSAVE_MS);
+  expect(stored(h, "new note (1)")).toBe(`${linked} done\nnext[ZZ-1](${UNKNOWN})\nbare https://linear.app/wabarurse/issue/WAB-5/slug here\nsee https://example.com/x`);
+  expect(api.apiCalls().filter((c) => c.path().includes("/linear/"))).toEqual([]);
+  expect(blocked(h)).toEqual([]);
+});

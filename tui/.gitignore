@@ -1,2 +1,5 @@
 /target
 *.snap.new
+node_modules/
+dist/
+*.bun-build

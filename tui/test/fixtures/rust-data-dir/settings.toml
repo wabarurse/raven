@@ -1,0 +1,21 @@
+# raven-tui settings. Edit with `:settings` or `raven-tui settings`; changes apply on save.
+server_url = "http://127.0.0.1:47011"            # empty = the production server (http://localhost:8080 under IS_DEV)
+api_token = "tok-rust-fixture-0123"             # the server's RAVEN_API_TOKEN, sent as Authorization: Bearer
+openai_api_key = "sk-rust-fixture-0123"        # refine (Shift+R)
+
+[refine]
+model = "gpt-6-luna"
+effort = "low"             # none | low | medium | high
+
+[display]
+images = "blocks"            # auto | kitty | iterm2 | sixel | blocks | off
+enter_on_attachment = "auto"   # auto | viewer | quicklook   (D7)
+inline_max_rows = 24
+line_numbers = "off"       # off | absolute | relative
+icons = "ascii"             # nerd (Nerd Font symbols) | ascii (no symbol font needed)
+
+[graph]                    # what the view-only graph shows (v1 G10–G13 defaults)
+tags = true
+attachments = false
+orphans = false
+labels = 1                 # 0 none, 1 hubs, 2 all

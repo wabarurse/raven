@@ -1,0 +1,50 @@
+import { expect, test } from "bun:test";
+import { AUTOSAVE_MS } from "../../src/app/app";
+import { NOTE } from "../../src/app/screens/ids";
+import { advance, click, ex, key, newNote, open, stored, text, typeText, vim } from "../kit/drive";
+import { Harness } from "../kit/harness";
+import { caret, editorRows, find, textArea } from "../kit/look";
+
+test("a text url link renders as its text and opens the url when clicked", () => {
+  const h = Harness.withNotes(120, 40);
+  newNote(h);
+  const url = "https://app.phoebe-staging.dev/outreaches/wab193-token";
+  const raw = `see [here](${url}) now`;
+  typeText(h, raw);
+  expect(editorRows(h)).toEqual([raw]);
+  key(h, "enter");
+  typeText(h, "next");
+  expect(editorRows(h)).toEqual(["see here now", "next"]);
+  const before = caret(h);
+  const at = find(h, "here");
+  expect(at).not.toBeNull();
+  click(h, (at?.[0] ?? 0) + 1, at?.[1] ?? 0);
+  expect(h.opened).toEqual([url]);
+  expect(editorRows(h)).toEqual(["see here now", "next"]);
+  expect(caret(h)).toBe(before);
+  expect(h.app.focus).toBe(NOTE);
+  const area = textArea(h);
+  click(h, area.x + 1, area.y);
+  expect(editorRows(h)[0]).toBe(raw);
+  expect(h.opened.length).toBe(1);
+  advance(h, AUTOSAVE_MS);
+  expect(stored(h, "new note (1)")).toBe(`${raw}\nnext`);
+});
+
+test("enter or gx opens the link under the cursor and source mode never follows a click", () => {
+  const h = Harness.withNotes(120, 40, [["links", "a [site](https://example.com/a) here\nnext"]]);
+  open(h, "links");
+  vim(h, "4l");
+  key(h, "enter");
+  expect(h.opened).toEqual(["https://example.com/a"]);
+  vim(h, "gx");
+  vim(h, "gd");
+  expect(h.opened.length).toBe(3);
+  expect(text(h)).toBe("a [site](https://example.com/a) here\nnext");
+  vim(h, "j");
+  ex(h, "set raw");
+  const at = find(h, "site");
+  click(h, (at?.[0] ?? 0) + 1, at?.[1] ?? 0);
+  expect(h.opened.length).toBe(3);
+  expect(caret(h)).toBe(4);
+});

@@ -1,0 +1,33 @@
+{
+  "twozero.notes.sort": "title",
+  "twozero.notes.modes": {
+    "51504575-3710-44fa-8235-aa33604406c1": "source"
+  },
+  "twozero.notes.positions": {
+    "51504575-3710-44fa-8235-aa33604406c1": {
+      "anchor": 12,
+      "head": 12,
+      "scrollTop": 0
+    }
+  },
+  "twozero.tui.listFolds": [
+    "yesterday",
+    "month:2025-11"
+  ],
+  "twozero.tui.graphics": {
+    "ghostty": {
+      "graphics": "kitty"
+    }
+  },
+  "twozero.saved-graphs": [
+    {
+      "id": "g1",
+      "name": "lisbon",
+      "settings": {
+        "tags": true,
+        "attachments": false,
+        "orphans": false
+      }
+    }
+  ]
+}

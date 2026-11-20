@@ -1,0 +1,67 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ notes   reading list
+────────────────────────────────────────────────────────────────────────────────
+
+    reading list
+                  ┌ share · reading list ────────────────────┐
+    # reading list│ private · only your devices              │
+    ──────────────│▌p  make public                           │──────────────
+                  │ e  export as pdf…                        │
+    A long line th│                                          │ge of the
+    pane, because │ j/k move · ⏎ choose · p o e · esc close  │ighty
+    columns; it go└──────────────────────────────────────────┘ce is done.
+
+                                                                       rust
+    fn main() {}
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ SHARE        j/k move  ⏎ choose  p public/private  o open  e export  Esc close
+
+--
+cursor: hidden
+--
+  0    1..8    #a88bfa on -
+  0   10..24   #dadada on - bold
+  1    0..80   #303030 on -
+  3    4..76   #dadada on - bold
+  4   18..62   #999999 on -
+  5    4..6    #999999 on - bold
+  5    6..18   #a88bfa on - bold underline
+  5   18..19   #999999 on -
+  5   61..62   #999999 on -
+  6    4..18   #303030 on -
+  6   18..19   #999999 on -
+  6   19..20   #a88bfa on #333333 bold
+  6   20..61   #dadada on #333333 bold
+  6   61..62   #999999 on -
+  6   62..76   #303030 on -
+  7   18..19   #999999 on -
+  7   61..62   #999999 on -
+  8   18..19   #999999 on -
+  8   61..62   #999999 on -
+  9   18..19   #999999 on -
+  9   20..59   #999999 on -
+  9   61..62   #999999 on -
+ 10   18..62   #999999 on -
+ 12    4..71   #cccccc on -
+ 12   71..75   #999999 on -
+ 12   75..76   #cccccc on -
+ 13    4..6    #c678dd on -
+ 13    6..7    #dcdfe4 on -
+ 13    7..11   #61afef on -
+ 13   11..16   #dcdfe4 on -
+ 13   16..76   #cccccc on -
+ 14    4..76   #cccccc on -
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..6    #dadada on - bold
+ 22    6..80   #999999 on -

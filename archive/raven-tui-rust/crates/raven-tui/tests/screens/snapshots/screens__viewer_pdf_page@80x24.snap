@@ -1,0 +1,112 @@
+---
+source: crates/raven-tui/tests/screens/main.rs
+expression: harness.snapshot()
+---
+ ‹ new note (1)  pages.pdf                               page 2 / 3 · fit width
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+
+
+
+
+
+
+                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ VIEW                j/k scroll  ]/[ page  12G page 12  +/- zoom  0 fit  / find
+
+--
+cursor: hidden
+--
+  0    1..15   #a88bfa on -
+  0   17..26   #dadada on - bold
+  0   57..79   #999999 on -
+  1    0..80   #303030 on -
+  2    0..80   #ffffff on #ffffff
+  3    0..80   #ffffff on #ffffff
+  4    0..80   #ffffff on #ffffff
+  5    0..80   #ffffff on #ffffff
+  6    0..80   #ffffff on #ffffff
+  7    0..18   #ffffff on #ffffff
+  7   18..19   #e9e9e9 on #aaaaaa
+  7   19..20   #c1c1c1 on #101010
+  7   20..34   #c0c0c0 on #0c0c0c
+  7   34..35   #d6d6d6 on #616161
+  7   35..36   #fefefe on #fbfbfb
+  7   36..80   #ffffff on #ffffff
+  8    0..18   #ffffff on #ffffff
+  8   18..19   #a6a6a6 on #a6a6a6
+  8   19..20   #040404 on #040404
+  8   20..34   #000000 on #000000
+  8   34..35   #595959 on #595959
+  8   35..36   #fbfbfb on #fbfbfb
+  8   36..80   #ffffff on #ffffff
+  9    0..18   #ffffff on #ffffff
+  9   18..19   #a6a6a6 on #a6a6a6
+  9   19..20   #040404 on #040404
+  9   20..34   #000000 on #000000
+  9   34..35   #595959 on #595959
+  9   35..36   #fbfbfb on #fbfbfb
+  9   36..80   #ffffff on #ffffff
+ 10    0..18   #ffffff on #ffffff
+ 10   18..19   #a6a6a6 on #a6a6a6
+ 10   19..20   #040404 on #040404
+ 10   20..34   #000000 on #000000
+ 10   34..35   #595959 on #595959
+ 10   35..36   #fbfbfb on #fbfbfb
+ 10   36..80   #ffffff on #ffffff
+ 11    0..18   #ffffff on #ffffff
+ 11   18..19   #a6a6a6 on #a6a6a6
+ 11   19..20   #040404 on #040404
+ 11   20..34   #000000 on #000000
+ 11   34..35   #595959 on #595959
+ 11   35..36   #fbfbfb on #fbfbfb
+ 11   36..80   #ffffff on #ffffff
+ 12    0..18   #ffffff on #ffffff
+ 12   18..19   #a6a6a6 on #a6a6a6
+ 12   19..20   #040404 on #040404
+ 12   20..34   #000000 on #000000
+ 12   34..35   #595959 on #595959
+ 12   35..36   #fbfbfb on #fbfbfb
+ 12   36..80   #ffffff on #ffffff
+ 13    0..18   #ffffff on #ffffff
+ 13   18..19   #a6a6a6 on #a6a6a6
+ 13   19..20   #040404 on #040404
+ 13   20..34   #000000 on #000000
+ 13   34..35   #595959 on #595959
+ 13   35..36   #fbfbfb on #fbfbfb
+ 13   36..80   #ffffff on #ffffff
+ 14    0..18   #ffffff on #ffffff
+ 14   18..19   #a6a6a6 on #a6a6a6
+ 14   19..20   #040404 on #040404
+ 14   20..34   #000000 on #000000
+ 14   34..35   #595959 on #595959
+ 14   35..36   #fbfbfb on #fbfbfb
+ 14   36..80   #ffffff on #ffffff
+ 15    0..18   #ffffff on #ffffff
+ 15   18..19   #f4f4f4 on #b1b1b1
+ 15   19..20   #dfdfdf on #242424
+ 15   20..34   #dfdfdf on #202020
+ 15   34..35   #eaeaea on #6e6e6e
+ 15   35..36   #fefefe on #fcfcfc
+ 15   36..80   #ffffff on #ffffff
+ 16    0..80   #ffffff on #ffffff
+ 17    0..80   #ffffff on #ffffff
+ 18    0..80   #ffffff on #ffffff
+ 19    0..80   #ffffff on #ffffff
+ 20    0..80   #ffffff on #ffffff
+ 21    0..80   #303030 on -
+ 22    0..1    #999999 on -
+ 22    1..5    #dadada on - bold
+ 22    5..80   #999999 on -
