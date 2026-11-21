@@ -1,0 +1,411 @@
+[
+  {
+    "name": "first pull hydrates notes and files, downloads blobs and stores the cursor",
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          {
+            "data": {
+              "cursor": "42",
+              "serverTime": "2026-11-21T11:59:00Z",
+              "notes": [
+                { "id": "n1", "title": "Alpha", "content": "# Alpha\nbody", "isPinned": true, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00.123456Z", "updatedAt": "2026-11-20T09:30:00.654321Z" },
+                { "id": "n2", "title": "Beta", "content": "", "isPinned": false, "isPublic": true, "isDeleted": false, "createdAt": "2026-11-02T08:00:00Z", "updatedAt": "2026-11-19T09:30:00Z" },
+                { "id": "n3", "title": "Gone", "content": "old", "isPinned": false, "isPublic": false, "isDeleted": true, "createdAt": "2026-10-02T08:00:00Z", "updatedAt": "2026-11-18T09:30:00Z" }
+              ],
+              "files": [
+                { "id": "f1", "name": "photo.png", "mimeType": "image/png", "sizeBytes": 1234, "url": "http://127.0.0.1:9/api/files/f1/content", "thumbnailUrl": null, "isPinned": false, "isDeleted": false, "createdAt": "2026-11-03T08:00:00Z", "updatedAt": "2026-11-03T08:00:00Z" },
+                { "id": "f2", "name": "paper.pdf", "mimeType": "application/pdf", "sizeBytes": 99999, "url": "http://minio.internal:9000/bucket/files/f2/original.PDF?X-Amz-Signature=abc", "thumbnailUrl": "http://127.0.0.1:9/api/files/f2/thumbnail", "isPinned": true, "isDeleted": false, "createdAt": "2026-11-04T08:00:00Z", "updatedAt": "2026-11-04T08:00:00Z" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a pulled note with a blank title gets the next default title, and a known note keeps its own",
+    "notes": [
+      { "id": "n1", "title": "Mine", "content": "local", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-01T08:00:00.000Z", "base_updated_at": "2026-11-01T08:00:00.000Z", "dirty": 0 },
+      { "id": "n9", "title": "new note (3)", "content": "", "is_pinned": 0, "is_public": 0, "is_deleted": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-01T08:00:00.000Z", "base_updated_at": "2026-11-01T08:00:00.000Z", "dirty": 0 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "7" }],
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          {
+            "data": {
+              "cursor": "8",
+              "notes": [
+                { "id": "n1", "title": "  ", "content": "remote", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:00:00Z" },
+                { "id": "n2", "title": "", "content": "untitled from an old client", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-05T08:00:00Z", "updatedAt": "2026-11-21T09:00:01Z" },
+                { "id": "n3", "title": "\tPadded title \n", "content": "", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-05T08:00:00Z", "updatedAt": "2026-11-21T09:00:02Z" }
+              ],
+              "files": []
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a pull leaves a locally edited note alone and holds the cursor so the row is offered again",
+    "notes": [
+      { "id": "n1", "title": "Draft", "content": "typed offline", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T10:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 },
+      { "id": "n2", "title": "Clean", "content": "old", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-10T08:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 0 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "10" }],
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          {
+            "data": {
+              "cursor": "11",
+              "notes": [
+                { "id": "n1", "title": "Draft", "content": "another device", "isPinned": true, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:59:00Z" },
+                { "id": "n2", "title": "Clean renamed", "content": "new", "isPinned": true, "isPublic": true, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:59:30Z" }
+              ],
+              "files": []
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a pull applies a remote deletion, drops a deleted file's blobs and keeps a dirty file",
+    "notes": [
+      { "id": "n1", "title": "Doomed", "content": "x", "is_pinned": 1, "is_public": 1, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-10T08:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 0 }
+    ],
+    "files": [
+      { "id": "f1", "name": "a.png", "ext": "png", "mime_type": "image/png", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 0, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-01T08:00:00.000Z", "dirty": 0, "blob_dirty": 0 },
+      { "id": "f2", "name": "renamed-here.pdf", "ext": "pdf", "mime_type": "application/pdf", "size_bytes": 20, "has_thumbnail": 1, "is_pinned": 0, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T10:00:00.000Z", "dirty": 1, "blob_dirty": 0 }
+    ],
+    "blobs": ["files/f1/original.png", "files/f1/thumbnail.png", "files/f2/original.pdf", "files/f2/thumbnail.png"],
+    "syncState": [{ "key": "revision_cursor", "value": "3" }],
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          {
+            "data": {
+              "cursor": "4",
+              "notes": [
+                { "id": "n1", "title": "Doomed", "content": "x", "isPinned": true, "isPublic": true, "isDeleted": true, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:00:00Z" }
+              ],
+              "files": [
+                { "id": "f1", "name": "a.png", "mimeType": "image/png", "sizeBytes": 10, "url": "http://127.0.0.1:9/api/files/f1/content", "thumbnailUrl": null, "isPinned": false, "isDeleted": true, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:00:00Z" },
+                { "id": "f2", "name": "paper.pdf", "mimeType": "application/pdf", "sizeBytes": 20, "url": "http://127.0.0.1:9/api/files/f2/content", "thumbnailUrl": "http://127.0.0.1:9/api/files/f2/thumbnail", "isPinned": false, "isDeleted": true, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T09:00:00Z" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a legacy server without a cursor is hydrated in full again next time",
+    "syncState": [{ "key": "revision_cursor", "value": "5" }],
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          { "data": { "serverTime": "2026-11-21T11:59:00Z", "notes": [{ "id": "n1", "title": "One", "content": "1", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-01T08:00:00Z" }], "files": [] } }
+        ]
+      },
+      { "op": "pull", "replies": [{ "data": { "cursor": "", "notes": [], "files": [] } }] }
+    ]
+  },
+  {
+    "name": "a failed blob download leaves the file uncached and the next pull retries it without a new delta",
+    "steps": [
+      {
+        "op": "pull",
+        "blobFail": [{ "match": "/api/files/f1/content", "status": 500 }],
+        "replies": [
+          {
+            "data": {
+              "cursor": "2",
+              "notes": [],
+              "files": [
+                { "id": "f1", "name": "scan.pdf", "mimeType": "application/pdf", "sizeBytes": 5, "url": "http://127.0.0.1:9/api/files/f1/content", "thumbnailUrl": "http://127.0.0.1:9/api/files/f1/thumbnail", "isPinned": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-01T08:00:00Z" },
+                { "id": "f2", "name": "ok.jpg", "mimeType": "image/jpeg", "sizeBytes": 6, "url": "http://127.0.0.1:9/api/files/f2/content", "thumbnailUrl": null, "isPinned": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-01T08:00:00Z" }
+              ]
+            }
+          }
+        ]
+      },
+      { "op": "pull", "blobFail": [{ "match": "/thumbnail", "status": 404 }], "replies": [{ "data": { "cursor": "2", "notes": [], "files": [] } }] },
+      { "op": "pull", "replies": [{ "data": { "cursor": "2", "notes": [], "files": [] } }] }
+    ]
+  },
+  {
+    "name": "an edit that lands while the pull request is in flight is not overwritten and holds the cursor",
+    "notes": [
+      { "id": "n1", "title": "Live", "content": "before", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-10T08:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 0 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "20" }],
+    "steps": [
+      {
+        "op": "pull",
+        "replies": [
+          {
+            "during": [{ "sql": "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ?", "params": ["typed mid-pull", "2026-11-21T11:59:59.000Z", "n1"] }],
+            "data": {
+              "cursor": "21",
+              "notes": [{ "id": "n1", "title": "Live", "content": "remote edit", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T11:00:00Z" }],
+              "files": []
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "repo writes: default titles, edits, bookmark, publish, trash, restore, hard delete, then the manifest that goes out",
+    "notes": [
+      { "id": "n0", "title": "new note (4)", "content": "", "is_pinned": 0, "is_public": 0, "is_deleted": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-01T08:00:00.000Z", "base_updated_at": "2026-11-01T08:00:00.000Z", "dirty": 0 }
+    ],
+    "steps": [
+      { "op": "create" },
+      { "op": "create", "title": "  Named  ", "content": "# hi", "bookmarked": true },
+      { "op": "create", "title": "   " },
+      { "op": "update", "id": "00000000-0000-4000-8000-000000000001", "content": "first body" },
+      { "op": "update", "id": "00000000-0000-4000-8000-000000000001", "bookmarked": true, "public": true },
+      { "op": "update", "id": "00000000-0000-4000-8000-000000000002", "bookmarked": false },
+      { "op": "update", "id": "00000000-0000-4000-8000-000000000002" },
+      { "op": "delete", "id": "00000000-0000-4000-8000-000000000003" },
+      { "op": "restore", "id": "n0" },
+      { "op": "create" },
+      { "op": "delete", "id": "00000000-0000-4000-8000-000000000004" },
+      { "op": "hardDelete", "id": "00000000-0000-4000-8000-000000000004" },
+      { "op": "push", "replies": [{ "data": { "serverTime": "2026-11-21T12:00:01Z", "applied": { "notes": 4, "files": 0 }, "notes": "$echo" } }] },
+      { "op": "push" }
+    ]
+  },
+  {
+    "name": "repo files: import, rename (and its refusals), delete; bytes go up before the manifest and a pdf gains a thumbnail",
+    "steps": [
+      { "op": "createFile", "name": "Scan Final.PDF", "mime": "application/pdf", "text": "%PDF-1.7 fake" },
+      { "op": "createFile", "name": "no-extension", "mime": "", "text": "abc" },
+      { "op": "createFile", "name": "weird.ext-ension!", "mime": "image/png", "text": "png" },
+      { "op": "createFile", "name": "trailing.", "mime": "image/jpeg", "text": "jpg" },
+      { "op": "renameFile", "id": "00000000-0000-4000-8000-000000000001", "name": "  Renamed scan.pdf " },
+      { "op": "renameFile", "id": "00000000-0000-4000-8000-000000000002", "name": "bad/name" },
+      { "op": "renameFile", "id": "00000000-0000-4000-8000-000000000002", "name": "   " },
+      { "op": "renameFile", "id": "missing", "name": "x.png" },
+      { "op": "deleteFile", "id": "00000000-0000-4000-8000-000000000004" },
+      { "op": "push", "replies": [{ "data": { "serverTime": "2026-11-21T12:00:01Z", "applied": { "notes": 0, "files": 4 }, "notes": [] } }] }
+    ]
+  },
+  {
+    "name": "a push the server accepts clears the flags and records the acknowledged revision",
+    "notes": [
+      { "id": "n1", "title": "Edited", "content": "new text", "is_pinned": 1, "is_public": 1, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 },
+      { "id": "n2", "title": "Trashed here", "content": "bye", "is_pinned": 0, "is_public": 0, "is_deleted": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:01.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 },
+      { "id": "n3", "title": "Untouched", "content": "same", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-10T08:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 0 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "30" }],
+    "steps": [
+      {
+        "op": "push",
+        "replies": [
+          {
+            "data": {
+              "serverTime": "2026-11-21T12:00:01Z",
+              "applied": { "notes": 2, "files": 0 },
+              "notes": [
+                { "id": "n1", "title": "Edited", "content": "new text", "isPinned": true, "isPublic": true, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T12:00:01.111111Z" },
+                { "id": "n2", "title": "Trashed here", "content": "bye", "isPinned": false, "isPublic": false, "isDeleted": true, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T12:00:01.222222Z" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "another device's text wins the push: the local text is kept as a conflict copy and the row takes the server's",
+    "notes": [
+      { "id": "n1", "title": "Plan", "content": "my offline edit", "is_pinned": 1, "is_public": 1, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 }
+    ],
+    "steps": [
+      {
+        "op": "push",
+        "replies": [
+          {
+            "data": {
+              "applied": { "notes": 0, "files": 0 },
+              "notes": [{ "id": "n1", "title": "Plan", "content": "their edit", "isPinned": false, "isPublic": true, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T10:30:00Z" }]
+            }
+          }
+        ]
+      },
+      { "op": "push", "replies": [{ "data": { "applied": { "notes": 1, "files": 0 }, "notes": "$echo" } }] }
+    ]
+  },
+  {
+    "name": "a rename elsewhere, a deletion elsewhere and an empty server title each resolve by the same rule",
+    "notes": [
+      { "id": "n1", "title": "Old name", "content": "same text", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 },
+      { "id": "n2", "title": "Edited here", "content": "kept text", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:01.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 },
+      { "id": "n3", "title": "Keeps its title", "content": "t", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:02.000Z", "base_updated_at": null, "dirty": 1 },
+      { "id": "n4", "title": "Deleted here, edited there", "content": "mine", "is_pinned": 0, "is_public": 0, "is_deleted": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:03.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 }
+    ],
+    "steps": [
+      {
+        "op": "push",
+        "replies": [
+          {
+            "data": {
+              "applied": { "notes": 1, "files": 0 },
+              "notes": [
+                { "id": "n1", "title": "New name", "content": "same text", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T10:30:00Z" },
+                { "id": "n2", "title": "Edited here", "content": "kept text", "isPinned": false, "isPublic": false, "isDeleted": true, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T10:31:00Z" },
+                { "id": "n3", "title": "", "content": "t", "isPinned": true, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T12:00:01Z" },
+                { "id": "n4", "title": "Deleted here, edited there", "content": "theirs", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T10:32:00Z" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a keystroke made while the push is in flight stays dirty and builds on the acknowledged revision",
+    "notes": [
+      { "id": "n1", "title": "Typing", "content": "sent text", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 }
+    ],
+    "steps": [
+      {
+        "op": "push",
+        "replies": [
+          {
+            "during": [{ "sql": "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ?", "params": ["sent text plus more", "2026-11-21T11:59:59.500Z", "n1"] }],
+            "data": {
+              "applied": { "notes": 1, "files": 0 },
+              "notes": [{ "id": "n1", "title": "Typing", "content": "sent text", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T12:00:01Z" }]
+            }
+          }
+        ]
+      },
+      { "op": "push", "replies": [{ "data": { "applied": { "notes": 1, "files": 0 }, "notes": "$echo" } }] }
+    ]
+  },
+  {
+    "name": "a displaced row edited mid-push keeps its old base, so the competing text is still preserved on retry",
+    "notes": [
+      { "id": "n1", "title": "Clash", "content": "mine v1", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": "2026-11-10T08:00:00.000Z", "dirty": 1 }
+    ],
+    "steps": [
+      {
+        "op": "push",
+        "replies": [
+          {
+            "during": [{ "sql": "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ?", "params": ["mine v2", "2026-11-21T11:59:59.500Z", "n1"] }],
+            "data": {
+              "applied": { "notes": 0, "files": 0 },
+              "notes": [{ "id": "n1", "title": "Clash", "content": "theirs", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-21T10:30:00Z" }]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a legacy server without canonical rows: flags clear, and a rejected write asks for a full replay",
+    "notes": [
+      { "id": "n1", "title": "A", "content": "a", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 },
+      { "id": "n2", "title": "B", "content": "b", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:01.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "77" }],
+    "steps": [
+      { "op": "push", "replies": [{ "data": { "serverTime": "2026-11-21T12:00:01Z", "applied": { "notes": 1, "files": 0 } } }] }
+    ]
+  },
+  {
+    "name": "a stale file write the server rejected asks for a full replay; an empty reply changes no cursor",
+    "notes": [
+      { "id": "n1", "title": "A", "content": "a", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "files": [
+      { "id": "f1", "name": "old-name.png", "ext": "png", "mime_type": "image/png", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 1, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "dirty": 1, "blob_dirty": 0 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "77" }],
+    "steps": [
+      { "op": "push", "replies": [{ "data": {} }] },
+      { "op": "sql", "sql": "UPDATE files SET dirty = 1 WHERE id = 'f1'" },
+      { "op": "push", "replies": [{ "data": { "applied": { "notes": 0, "files": 0 }, "notes": [] } }] }
+    ]
+  },
+  {
+    "name": "a file whose bytes are missing locally stops the push before anything is sent",
+    "notes": [
+      { "id": "n1", "title": "A", "content": "a", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "files": [
+      { "id": "f1", "name": "lost.png", "ext": "png", "mime_type": "image/png", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 0, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "dirty": 1, "blob_dirty": 1 },
+      { "id": "f2", "name": "deleted-before-upload.png", "ext": "", "mime_type": "image/png", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 0, "is_deleted": 1, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "dirty": 1, "blob_dirty": 1 }
+    ],
+    "steps": [{ "op": "push" }, { "op": "sync" }]
+  },
+  {
+    "name": "a rejected api token: on a blob upload, on the manifest and on a pull; everything stays queued",
+    "notes": [
+      { "id": "n1", "title": "A", "content": "a", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "files": [
+      { "id": "f1", "name": "a b&c.png", "ext": "png", "mime_type": "image/svg+xml", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 0, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "dirty": 1, "blob_dirty": 1 }
+    ],
+    "blobs": ["files/f1/original.png"],
+    "syncState": [{ "key": "revision_cursor", "value": "a b/c?d=é" }],
+    "steps": [
+      { "op": "push", "blobFail": [{ "match": "/blob", "status": 401 }] },
+      { "op": "push", "replies": [{ "status": 401, "body": { "error": { "code": "UNAUTHORIZED", "message": "missing or invalid api token" } } }] },
+      { "op": "pull", "replies": [{ "status": 401 }] },
+      { "op": "sync", "replies": [{ "status": 403, "body": { "code": "UNAUTHORIZED", "message": "no" } }] },
+      { "op": "sync", "blobFail": [{ "match": "/blob", "status": 503 }] }
+    ]
+  },
+  {
+    "name": "a server error and a dropped connection are plain failures; the retry goes through and settles to idle",
+    "notes": [
+      { "id": "n1", "title": "Offline", "content": "keep me", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "steps": [
+      { "op": "sync", "replies": [{ "status": 500, "body": { "code": "INTERNAL", "message": "boom" } }] },
+      { "op": "sync", "replies": [{ "status": 502, "body": "<html>bad gateway</html>" }] },
+      { "op": "sync", "replies": [{ "network": true }] },
+      { "op": "sync", "replies": [{ "data": { "applied": { "notes": 1, "files": 0 }, "notes": "$echo" } }, { "network": true }] },
+      {
+        "op": "sync",
+        "replies": [
+          { "data": { "cursor": "9", "notes": [{ "id": "n2", "title": "From the server", "content": "hello", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-01T08:00:00Z" }], "files": [] } }
+        ]
+      },
+      { "op": "sync", "replies": [{ "data": { "cursor": "9", "notes": [], "files": [] } }] }
+    ]
+  },
+  {
+    "name": "a sync that leaves an edit queued reports pending, not idle",
+    "notes": [
+      { "id": "n1", "title": "Busy", "content": "v1", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
+    ],
+    "syncState": [{ "key": "revision_cursor", "value": "50" }],
+    "steps": [
+      {
+        "op": "sync",
+        "replies": [
+          { "data": { "applied": { "notes": 1, "files": 0 }, "notes": "$echo" } },
+          {
+            "during": [{ "sql": "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ?", "params": ["v2", "2026-11-21T11:59:59.900Z", "n1"] }],
+            "data": { "cursor": "51", "notes": [], "files": [] }
+          }
+        ]
+      }
+    ]
+  }
+]
