@@ -34,14 +34,43 @@ struct NotesRepo {
   }
 
   @discardableResult
-  func updateNote(_ id: String, _ body: NoteWrite) throws -> Note? {
+  func updateNote(_ id: String, _ write: NoteWrite) throws -> Note? {
+    var body = write
+    // A rename rewrites the links that point at this note, in every note, in
+    // the same transaction: [[Old]] → [[New]], headings and aliases kept.
+    var referenceWrites: [(sql: String, params: [Any?])] = []
+    if let requested = body.title {
+      let all = try listNotes()
+      let current = all.first { $0.id == id }
+      let title = try Self.cleanTitle(requested) ?? db.get("SELECT \(Titles.nextSql) AS title")?.string("title") ?? ""
+      body.title = title
+      if let current, current.title != title {
+        let index = Knowledge.buildIndex(all.map { note in
+          NoteDocument(id: note.id, title: note.title, content: note.id == id ? body.content ?? note.content : note.content)
+        })
+        for change in Knowledge.renameReferences(index, targetId: id, title: title) {
+          if change.id == id {
+            body.content = change.content
+          } else {
+            referenceWrites.append((
+              "UPDATE notes SET content = ?, updated_at = ?, dirty = 1 WHERE id = ? AND content = ? AND is_deleted = 0",
+              [change.content, clock.nowISO(), change.id, all.first { $0.id == change.id }?.content]))
+          }
+        }
+      }
+    }
     var sets: [String] = []
     var args: [Any?] = []
+    if let title = body.title { sets.append("title = COALESCE(?, \(Titles.nextSql))"); args.append(Self.cleanTitle(title)) }
     if let content = body.content { sets.append("content = ?"); args.append(content) }
     if let bookmarked = body.isBookmarked { sets.append("is_pinned = ?"); args.append(bookmarked ? 1 : 0) }
     if let isPublic = body.isPublic { sets.append("is_public = ?"); args.append(isPublic ? 1 : 0) }
     if sets.isEmpty { return try getNote(id) }
-    try db.run("UPDATE notes SET \(sets.joined(separator: ", ")), updated_at = ?, dirty = 1 WHERE id = ?", args + [clock.nowISO(), id])
+    let stamp = clock.nowISO()
+    try db.transaction {
+      try db.run("UPDATE notes SET \(sets.joined(separator: ", ")), updated_at = ?, dirty = 1 WHERE id = ?", args + [stamp, id])
+      for op in referenceWrites { try db.run(op.sql, op.params) }
+    }
     return try getNote(id)
   }
 

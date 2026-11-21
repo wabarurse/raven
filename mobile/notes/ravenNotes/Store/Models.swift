@@ -66,6 +66,8 @@ enum NotePaths {
 
 /// What a note write may change (repo.ts `NoteWrite`); nil = leave as is.
 struct NoteWrite {
+  /// A blank title takes the next default one ("new note (n)").
+  var title: String?
   var content: String?
   var isBookmarked: Bool?
   var isPublic: Bool?
