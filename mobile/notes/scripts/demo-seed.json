@@ -1,0 +1,11 @@
+{
+  "notes": [
+    { "id": "11111111-1111-4111-8111-111111111101", "title": "Reading list", "content": "# Reading list\n\nBooks for the **winter** and a few *articles*.\n\n## Now\n\n- [x] The Pragmatic Programmer\n- [ ] A Philosophy of Software Design\n- [ ] Designing Data-Intensive Applications\n\n## Later\n\n1. Crafting Interpreters\n2. The Art of Doing Science and Engineering\n\n> A note is a place to think, not a place to file.\n\nSee [[Project Atlas]] and [the docs](https://example.com/docs).\n\n`inline code` and a block:\n\n```swift\nlet answer = 42\nprint(answer)\n```\n", "isPinned": true, "isPublic": false, "isDeleted": false, "createdAt": "2026-10-02T09:00:00Z", "updatedAt": "2026-11-21T08:30:00Z" },
+    { "id": "11111111-1111-4111-8111-111111111102", "title": "Project Atlas", "content": "# Project Atlas\n\nKickoff notes. ==Budget== is ~~fixed~~ flexible.\n\n- scope\n  - phone app\n  - sync\n- [ ] write the plan\n\nBack to [[Reading list]].\n", "isPinned": false, "isPublic": true, "isDeleted": false, "createdAt": "2026-10-05T09:00:00Z", "updatedAt": "2026-11-20T17:45:00Z" },
+    { "id": "11111111-1111-4111-8111-111111111103", "title": "Groceries", "content": "- [ ] oat milk\n- [ ] coffee beans\n- [x] lemons\n", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-10T09:00:00Z", "updatedAt": "2026-11-19T07:10:00Z" },
+    { "id": "11111111-1111-4111-8111-111111111104", "title": "Meeting notes 2026-11-12", "content": "## Attendees\n\nA, B, C\n\n## Decisions\n\n1. ship the native app next to the web one\n2. keep the server as is\n", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-12T09:00:00Z", "updatedAt": "2026-11-12T10:00:00Z" },
+    { "id": "11111111-1111-4111-8111-111111111105", "title": "Ideas", "content": "A long line that wraps on a phone screen so the paragraph has more than one visual line and the editor has something to lay out.\n\nAnother paragraph.\n", "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-09-01T09:00:00Z", "updatedAt": "2026-10-30T10:00:00Z" },
+    { "id": "11111111-1111-4111-8111-111111111106", "title": "Old draft", "content": "trashed on another device", "isPinned": false, "isPublic": false, "isDeleted": true, "createdAt": "2026-08-01T09:00:00Z", "updatedAt": "2026-11-01T10:00:00Z" }
+  ],
+  "files": []
+}
