@@ -45,14 +45,23 @@ final class MarkdownLayoutManager: NSLayoutManager {
     return rect
   }
 
+  /// The container the drawn glyphs are in: the editor has one, a PDF one per page.
+  private func container(for glyphs: NSRange) -> NSTextContainer? {
+    guard glyphs.length > 0, textContainers.count > 1 else { return textContainers.first }
+    return textContainer(forGlyphAt: glyphs.location, effectiveRange: nil)
+  }
+
   private func drawBlocks(_ glyphs: NSRange, _ origin: CGPoint) {
-    guard let storage = textStorage, let container = textContainers.first, let context = UIGraphicsGetCurrentContext() else { return }
+    guard let storage = textStorage, let container = container(for: glyphs), let context = UIGraphicsGetCurrentContext() else { return }
     let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    // On a page of a PDF a block is drawn as far as that page holds it.
+    let page = textContainers.count > 1 ? characterRange(forGlyphRange: glyphRange(for: container), actualGlyphRange: nil) : nil
     storage.enumerateAttribute(.ravenBlock, in: characters, options: []) { value, range, _ in
       guard let raw = value as? String, let block = MarkdownBlock(rawValue: raw) else { return }
       // The attribute run is cut at the drawn range: take the whole block so its corners are right.
       var whole = NSRange()
       _ = storage.attribute(.ravenBlock, at: range.location, longestEffectiveRange: &whole, in: NSRange(location: 0, length: storage.length))
+      if let page { whole = NSIntersectionRange(whole, page) }
       var rect = self.lineRect(forCharacterRange: whole, in: container)
       guard !rect.isNull else { return }
       rect.origin.x = origin.x
@@ -80,7 +89,7 @@ final class MarkdownLayoutManager: NSLayoutManager {
   }
 
   private func drawMarks(_ glyphs: NSRange, _ origin: CGPoint) {
-    guard let storage = textStorage, let container = textContainers.first, let context = UIGraphicsGetCurrentContext() else { return }
+    guard let storage = textStorage, let container = container(for: glyphs), let context = UIGraphicsGetCurrentContext() else { return }
     let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
     storage.enumerateAttribute(.ravenCheckbox, in: characters, options: []) { value, range, _ in
       guard let checked = (value as? NSNumber)?.boolValue else { return }

@@ -40,7 +40,7 @@ final class AppModel: ObservableObject {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
         try? FileManager.default.removeItem(at: item)
       }
-      for key in [AppConfig.serverUrlKey, AppConfig.sortKey, NoteScreenModel.modesKey, NoteScreenModel.positionsKey] { UserDefaults.standard.removeObject(forKey: key) }
+      for key in [AppConfig.serverUrlKey, AppConfig.sortKey, NoteScreenModel.modesKey, NoteScreenModel.positionsKey, NotesListModel.attachmentsCollapsedKey] { UserDefaults.standard.removeObject(forKey: key) }
       ApiTokenStore.write(nil)
     }
     let setting = AppConfig.normalizedServerUrl(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? "") ?? AppConfig.defaultServerUrl

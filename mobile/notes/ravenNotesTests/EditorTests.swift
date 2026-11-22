@@ -1,3 +1,4 @@
+import PDFKit
 import XCTest
 @testable import ravenNotes
 
@@ -299,6 +300,39 @@ final class EditorTests: XCTestCase {
     XCTAssertNil(attribute(.ravenImage, "![harbour"))
     XCTAssertEqual((attribute(.font, "harbour.png") as? UIFont)?.pointSize, 16)
     XCTAssertEqual((attribute(.paragraphStyle, "![harbour") as? NSParagraphStyle)?.minimumLineHeight, 0)
+  }
+
+  // MARK: Export pdf
+
+  /// The exported PDF holds the title and the note's words as real text,
+  /// without the Markdown marks, and runs over as many pages as it needs.
+  @MainActor
+  func testExportPdfTypesetsTheNoteAsTextOnPages() throws {
+    let short = NotePDF.render(title: "Trip plan", markdown: "Some **bold** words and a [link](https://example.com).\n\n- [ ] pack\n- [x] book\n\n```\nlet x = 1\n```\n")
+    XCTAssertEqual(String(decoding: short.prefix(5), as: UTF8.self), "%PDF-")
+    let document = try XCTUnwrap(PDFDocument(data: short))
+    XCTAssertEqual(document.pageCount, 1)
+    XCTAssertEqual(document.page(at: 0)?.bounds(for: .mediaBox).size, CGSize(width: 595, height: 842))
+    let text = try XCTUnwrap(document.string)
+    for words in ["Trip plan", "Some bold words and a link.", "pack", "book", "let x = 1"] {
+      XCTAssertTrue(text.contains(words), "the page says \(words.debugDescription): \(text.debugDescription)")
+    }
+    for mark in ["**", "# ", "]("] {
+      XCTAssertFalse(text.contains(mark), "no Markdown mark \(mark.debugDescription) in the PDF's text: \(text.debugDescription)")
+    }
+    // Known and accepted: a task's `[ ]` and a code block's fence lines hold
+    // the room their box and panel are drawn in, so they stay in the PDF as
+    // text that is not visible but is copied along.
+    XCTAssertTrue(text.contains("[ ] pack") && text.contains("```"), text.debugDescription)
+
+    let long = NotePDF.render(title: "Long", markdown: String(repeating: "A paragraph of the long note.\n\n", count: 200) + "the last line")
+    let pages = try XCTUnwrap(PDFDocument(data: long))
+    XCTAssertGreaterThan(pages.pageCount, 3)
+    XCTAssertTrue(pages.page(at: pages.pageCount - 1)?.string?.contains("the last line") ?? false, "nothing is cut off at the end")
+
+    let url = try NotePDF.write(title: "a/b: c?", markdown: "x")
+    XCTAssertEqual(url.lastPathComponent, "a b  c.pdf")
+    XCTAssertNotNil(PDFDocument(url: url))
   }
 
   // MARK: A long note

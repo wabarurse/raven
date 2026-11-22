@@ -12,6 +12,7 @@ struct NotesListScreen: View {
   @EnvironmentObject private var app: AppModel
   @ObservedObject var list: NotesListModel
   let onOpen: (NoteRoute) -> Void
+  let onOpenFile: (FileRoute) -> Void
   let onSettings: () -> Void
 
   @State private var actionSheet: ActionSheetRequest?
@@ -123,6 +124,82 @@ struct NotesListScreen: View {
     }
   }
 
+  // MARK: Attachments (AttachmentCatalog.svelte)
+
+  /// The images, videos and PDFs imported into notes: a section under the
+  /// notes that folds (and remembers). A row opens the file; a long press
+  /// offers rename and save original. While searching, it lists the files
+  /// whose name matches and disappears when none does.
+  @ViewBuilder
+  private var catalog: some View {
+    let query = section == .search ? list.query : ""
+    let visible = NotesListModel.attachments(app.files, query: query)
+    if query.isEmpty || !visible.isEmpty {
+      VStack(spacing: 1) {
+        Button { list.attachmentsCollapsed.toggle() } label: {
+          HStack(spacing: 5) {
+            LucideIcon(name: list.attachmentsCollapsed ? "chevron-right" : "chevron-down", size: 13)
+            Text("attachments").font(.system(size: 12, weight: .semibold))
+            Text("\(visible.count)").font(Type.rowSmall).opacity(0.7)
+            Spacer(minLength: 0)
+          }
+          .foregroundStyle(Theme.muted)
+          .padding(.horizontal, 12).frame(minHeight: 40)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.raven)
+        .accessibilityLabel("attachments")
+        .accessibilityValue("\(visible.count), " + (list.attachmentsCollapsed ? "collapsed" : "expanded"))
+        .accessibilityIdentifier("attachments-toggle")
+        if !list.attachmentsCollapsed {
+          ForEach(visible) { file in attachmentRow(file) }
+          if visible.isEmpty {
+            Text("photos, videos and pdfs you import appear here.")
+              .font(Type.empty).foregroundStyle(Theme.muted)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, 12).padding(.vertical, 10)
+          }
+        }
+      }
+      .padding(.horizontal, 8).padding(.top, 14)
+    }
+  }
+
+  private func attachmentRow(_ file: FileAsset) -> some View {
+    let kind = Attachments.kind(mime: file.mimeType, name: file.name)
+    return HStack(spacing: 8) {
+      LucideIcon(name: kind == .pdf ? "file-text" : kind == .video ? "film" : "file-image", size: 15).foregroundStyle(Theme.muted)
+      Text(file.name).font(Type.row).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.leading, 12).padding(.trailing, 11)
+    .frame(minHeight: 46)
+    .contentShape(Rectangle())
+    .onTapGesture {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      searching = false
+      onOpenFile(FileRoute(id: file.id))
+    }
+    .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
+      guard menu == nil else { return }
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      menu = ([
+        MenuEntry(label: "rename", icon: "pencil") { onOpenFile(FileRoute(id: file.id, rename: true)) },
+        MenuEntry(label: "save original", icon: "download") {
+          Task {
+            if let url = await app.localFile(file) { ShareSheet.present([url]) } else { app.error = "could not open this attachment. sync and retry." }
+          }
+        },
+      ], frames["file-" + file.id] ?? .zero)
+    }
+    .reportFrame("file-" + file.id, in: "screen")
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel("open attachment " + file.name)
+    .accessibilityIdentifier("attachment-row")
+    .accessibilityAction(named: "rename") { onOpenFile(FileRoute(id: file.id, rename: true)) }
+  }
+
   // MARK: Rows (`.knowledge-file-scroll`)
 
   private var scroll: some View {
@@ -141,6 +218,7 @@ struct NotesListScreen: View {
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("empty-list")
       }
+      if section == .files || section == .search { catalog }
       Color.clear.frame(height: 24)
     }
     .scrollDismissesKeyboard(.immediately)

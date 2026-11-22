@@ -27,7 +27,7 @@ struct RootScreen: View {
         if firstRun {
           FirstRunScreen(sync: app.sync)
         } else {
-          NotesListScreen(list: list, onOpen: { path.append(.note($0)) }, onSettings: { settings = true })
+          NotesListScreen(list: list, onOpen: { path.append(.note($0)) }, onOpenFile: { path.append(.file($0)) }, onSettings: { settings = true })
         }
       }
       .toolbar(.hidden, for: .navigationBar)

@@ -219,6 +219,11 @@ private struct NoteBody: View {
           if let url = app.shareUrl(note.id) { UIApplication.shared.open(url) }
         }
         .accessibilityIdentifier("action-open")
+        SheetRow("export pdf") {
+          menu = false
+          model.exportPdf()
+        }
+        .accessibilityIdentifier("action-export")
         SheetRow("delete", destructive: true) {
           menu = false
           UINotificationFeedbackGenerator().notificationOccurred(.warning)

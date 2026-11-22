@@ -155,6 +155,29 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(markdown, "")
   }
 
+  /// A note is open for editing when another device changes it: the periodic
+  /// sync (every 30 s) brings the new text into the open editor, and the
+  /// caret stays where it was, so typing continues in the same place.
+  func testASyncUpdateReachesAnOpenNoteAndTheCaretStays() throws {
+    open("Groceries")
+    app.buttons["mode-button"].tap()
+    // The caret goes to the end of the second line, as in the edit test.
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: 84 + 25.6)).tap()
+    app.buttons["done-button"].waitToExist()
+
+    let remote = "- [ ] oat milk\n- [ ] coffee beans\n- [x] lemons\n- [ ] bread\n"
+    try FakeApi.seed(notes: [[
+      "id": "11111111-1111-4111-8111-111111111103", "title": "Groceries", "content": remote,
+      "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-19T09:00:00Z", "updatedAt": "2031-01-01T00:00:00Z",
+    ]])
+    let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", remote), object: editor)
+    XCTAssertEqual(XCTWaiter().wait(for: [arrived], timeout: 45), .completed, "the other device's edit never reached the open note: \(markdown.debugDescription)")
+    XCTAssertTrue(app.buttons["done-button"].exists, "the keyboard stayed up")
+
+    editor.typeText(" and tea")
+    waitForMarkdown("- [ ] oat milk\n- [ ] coffee beans and tea\n- [x] lemons\n- [ ] bread\n")
+  }
+
   /// A picture embedded in a note (pushed from another device) is fetched and
   /// drawn in the text; a tap on it opens the attachment screen; back returns to the note.
   func testAnEmbeddedPictureShowsInTheNoteAndOpens() throws {
@@ -189,6 +212,71 @@ final class NoteScreenTests: XCTestCase {
     app.buttons["back-button"].tap()
     editor.waitToExist()
     XCTAssertEqual(titleField.value as? String, "Trip", "back returns to the note")
+  }
+
+  /// The attachments section under the notes lists the files by name; a PDF
+  /// opens in the attachment screen; renaming it there reaches the list and the server.
+  func testTheAttachmentListOpensAPdfAndRenamesIt() throws {
+    let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).pdfData { context in
+      context.beginPage()
+      ("Quarterly report" as NSString).draw(at: CGPoint(x: 30, y: 40), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+    }
+    let stamp = "2026-11-21T10:00:00Z"
+    try FakeApi.seed(files: [
+      ["id": "22222222-2222-4222-8222-222222222202", "name": "report.pdf", "mimeType": "application/pdf", "sizeBytes": pdf.count, "contentBase64": pdf.base64EncodedString(), "createdAt": stamp, "updatedAt": stamp],
+      ["id": "22222222-2222-4222-8222-222222222203", "name": "harbour.png", "mimeType": "image/png", "sizeBytes": 68, "createdAt": stamp, "updatedAt": stamp],
+      ["id": "22222222-2222-4222-8222-222222222204", "name": "notes.txt", "mimeType": "text/plain", "sizeBytes": 3, "createdAt": stamp, "updatedAt": stamp],
+    ])
+    app.buttons["sync-pill"].tap()
+
+    // Folded until asked for; only what the app can show is listed, by name.
+    let toggle = app.buttons["attachments-toggle"]
+    let listed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "2, collapsed"), object: toggle.waitToExist())
+    XCTAssertEqual(XCTWaiter().wait(for: [listed], timeout: 10), .completed, "the section counts the two files: \(toggle.value ?? "")")
+    let rows = app.buttons.matching(identifier: "attachment-row")
+    XCTAssertEqual(rows.count, 0)
+    app.swipeUp()
+    toggle.tap()
+    XCTAssertEqual(rows.element(boundBy: 0).waitToExist().label, "open attachment harbour.png")
+    XCTAssertEqual(rows.element(boundBy: 1).label, "open attachment report.pdf")
+    XCTAssertEqual(rows.count, 2)
+    Shots.save("attachments-list")
+
+    rows.element(boundBy: 1).tap()
+    XCTAssertEqual(app.staticTexts["file-name"].waitToExist().label, "report.pdf")
+    XCTAssertTrue(app.descendants(matching: .any)["file-pdf"].waitForExistence(timeout: 8), "the PDF reader is shown")
+    Thread.sleep(forTimeInterval: 1)
+    Shots.save("file-pdf")
+
+    app.buttons["rename-file-button"].tap()
+    let field = app.textFields["file-name-field"]
+    XCTAssertEqual(field.waitToExist().value as? String, "report.pdf")
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "report.pdf".count) + "q3.pdf\n")
+    let renamed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "q3.pdf"), object: app.staticTexts["file-name"])
+    XCTAssertEqual(XCTWaiter().wait(for: [renamed], timeout: 6), .completed, "the header shows the new name")
+    XCTAssertFalse(field.exists, "the name field closed")
+
+    app.buttons["back-button"].tap()
+    XCTAssertEqual(rows.element(boundBy: 1).waitToExist().label, "open attachment q3.pdf")
+    let deadline = Date().addingTimeInterval(12)
+    var names: [String] = []
+    while Date() < deadline {
+      names = try FakeApi.files().compactMap { $0["name"] as? String }
+      if names.contains("q3.pdf") { break }
+      Thread.sleep(forTimeInterval: 0.3)
+    }
+    XCTAssertTrue(names.contains("q3.pdf"), "the rename was pushed: the server holds \(names)")
+  }
+
+  /// "export pdf" hands the note to the system share sheet as "<title>.pdf".
+  func testExportPdfOpensTheShareSheet() throws {
+    open("Groceries")
+    app.buttons["note-actions-button"].tap()
+    app.buttons["action-export"].waitToExist().tap()
+    let sheet = app.otherElements["ActivityListView"]
+    XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the share sheet opened")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Groceries")).firstMatch.waitForExistence(timeout: 5), "it offers Groceries.pdf")
+    Shots.save("export-pdf")
   }
 
   /// The search place: typing narrows the list to the notes that match, each

@@ -55,6 +55,22 @@ final class NotesListModel: ObservableObject {
   /// What the search field holds (the search place only).
   @Published var query = ""
 
+  /// The attachments section under the notes starts folded and remembers
+  /// (AttachmentCatalog.svelte, `twozero.attachments.collapsed` = "true" / "false").
+  @Published var attachmentsCollapsed = UserDefaults.standard.string(forKey: NotesListModel.attachmentsCollapsedKey) != "false" {
+    didSet { UserDefaults.standard.set(String(attachmentsCollapsed), forKey: Self.attachmentsCollapsedKey) }
+  }
+  static let attachmentsCollapsedKey = "twozero.attachments.collapsed"
+
+  /// AttachmentCatalog.svelte `visible`: the files the apps can show (image,
+  /// video, PDF) whose name contains the query, by name.
+  nonisolated static func attachments(_ files: [FileAsset], query: String) -> [FileAsset] {
+    let needle = query.lowercased()
+    return files
+      .filter { Attachments.kind(mime: $0.mimeType, name: $0.name) != nil && (needle.isEmpty || $0.name.lowercased().contains(needle)) }
+      .sorted { Collation.compare($0.name, $1.name) == .orderedAscending }
+  }
+
   /// `index` is only asked for when a search needs it.
   func rows(notes: [Note], trashed: [Note], index: () -> NoteIndex) -> [NoteRow] {
     if section == .search, !query.isEmpty { return Self.searchRows(notes, index: index(), query: query) }

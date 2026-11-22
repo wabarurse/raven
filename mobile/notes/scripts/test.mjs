@@ -87,7 +87,8 @@ async function fakeApi() {
 }
 
 async function test(device, targets) {
-  const only = targets.flatMap((t) => ['-only-testing:' + t])
+  // RealApiTests needs the real Go API (scripts/sync-roundtrip.mjs runs it); here it would only skip.
+  const only = [...targets.flatMap((t) => ['-only-testing:' + t]), '-skip-testing:ravenNotesUITests/RealApiTests']
   const shown = process.env.RAVEN_TEST_VERBOSE ? /Test Case .* (passed|failed)|error:|Executed \d+ tests?,|\*\* TEST|^EDITOR PERF/ : /Test Case .* failed|error:|Executed \d+ tests?,|\*\* TEST/
   const log = await xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], shown)
   // A bundle that ran nothing is not a pass.

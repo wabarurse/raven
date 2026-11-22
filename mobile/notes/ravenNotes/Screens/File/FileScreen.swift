@@ -4,6 +4,23 @@ import SwiftUI
 
 struct FileRoute: Hashable {
   let id: String
+  /// Open with the name being edited (the list's "rename").
+  var rename = false
+}
+
+/// The system share sheet over whatever is on screen (save original, export pdf).
+enum ShareSheet {
+  @MainActor
+  static func present(_ items: [Any]) {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+    guard var top = scene?.keyWindow?.rootViewController else { return }
+    while let next = top.presentedViewController { top = next }
+    let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    // An iPad shows it as a popover and needs somewhere to point.
+    sheet.popoverPresentationController?.sourceView = top.view
+    sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 80, width: 1, height: 1)
+    top.present(sheet, animated: true)
+  }
 }
 
 /// One attachment on the phone (FileScreen.svelte): back, its name, rename,
@@ -45,6 +62,12 @@ struct FileScreen: View {
     }
     .background(Theme.bg)
     .task(id: attempt) { await load() }
+    .onAppear {
+      guard route.rename, !renaming, let file else { return }
+      name = file.name
+      renaming = true
+      nameFocused = true
+    }
   }
 
   private func load() async {

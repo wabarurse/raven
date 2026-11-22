@@ -61,6 +61,21 @@ struct EditorTheme {
   /// The tallest an embedded picture is drawn in the text.
   var embedMaxHeight: CGFloat = 420
 
+  /// The same look on paper: dark text on white ("export pdf").
+  static var print: EditorTheme {
+    var theme = EditorTheme()
+    theme.fontSize = 12
+    theme.text = UIColor(hex: "#1a1a1a")
+    theme.muted = UIColor(hex: "#6b6b6b")
+    theme.accent = UIColor(hex: "#5b3fb8")
+    theme.codeText = UIColor(hex: "#222222")
+    theme.codeBackground = UIColor(hex: "#f1f1f1")
+    theme.rule = UIColor(hex: "#cfcfcf")
+    theme.highlight = UIColor(red: 1, green: 0.9, blue: 0.4, alpha: 0.6)
+    theme.embedMaxHeight = 360
+    return theme
+  }
+
   var body: UIFont { .systemFont(ofSize: fontSize) }
   var mono: UIFont { .monospacedSystemFont(ofSize: (fontSize * 0.9).rounded(), weight: .regular) }
   func heading(_ level: Int) -> UIFont { .systemFont(ofSize: (fontSize * headingScale[min(max(level, 1), 6) - 1]).rounded(), weight: .bold) }

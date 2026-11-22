@@ -256,6 +256,20 @@ final class NoteScreenModel: ObservableObject {
     UIApplication.shared.open(url)
   }
 
+  // MARK: Export
+
+  /// "export pdf": the note as it reads now (typing not yet saved included),
+  /// handed to the share sheet as "<title>.pdf".
+  func exportPdf() {
+    flush()
+    guard let note = app.note(id) else { return }
+    do {
+      ShareSheet.present([try NotePDF.write(title: note.title, markdown: editor.text, images: embedImages)])
+    } catch {
+      self.error = "could not export the pdf."
+    }
+  }
+
   // MARK: Embedded pictures
 
   private var embedImages: [String: UIImage] = [:]

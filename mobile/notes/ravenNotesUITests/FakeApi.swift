@@ -53,6 +53,7 @@ enum FakeApi {
   }
 
   static func notes() throws -> [[String: Any]] { try call("GET", "/__state")["notes"] as? [[String: Any]] ?? [] }
+  static func files() throws -> [[String: Any]] { try call("GET", "/__state")["files"] as? [[String: Any]] ?? [] }
   static func requests() throws -> [[String: Any]] { try call("GET", "/__state")["requests"] as? [[String: Any]] ?? [] }
 
   /// Wait until the server holds a note that satisfies `match` (the app pushes after a short debounce).

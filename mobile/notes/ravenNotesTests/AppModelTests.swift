@@ -194,6 +194,21 @@ final class AppModelTests: XCTestCase {
     XCTAssertNil(JSONDiff.first(expected, actual))
   }
 
+  /// AttachmentCatalog.svelte `visible`: only what the apps can show, the
+  /// name containing the query whatever its case, by name.
+  func testTheAttachmentListShowsViewableFilesByName() throws {
+    let app = try model()
+    for (name, mime) in [("Zebra.PNG", ""), ("notes.txt", "text/plain"), ("apple.pdf", "application/pdf"), ("clip.mov", "")] {
+      XCTAssertNotNil(app.importFile(name: name, mimeType: Attachments.inferredMime(name, mime), bytes: Data([1])))
+    }
+    XCTAssertEqual(NotesListModel.attachments(app.files, query: "").map(\.name), ["apple.pdf", "clip.mov", "Zebra.PNG"])
+    XCTAssertEqual(NotesListModel.attachments(app.files, query: "ZEB").map(\.name), ["Zebra.PNG"])
+    XCTAssertEqual(NotesListModel.attachments(app.files, query: "notes").count, 0)
+    XCTAssertNil(app.renameFile(try XCTUnwrap(app.files.first { $0.name == "clip.mov" }).id, "holiday.mov"))
+    XCTAssertEqual(app.renameFile(try XCTUnwrap(app.files.first { $0.name == "apple.pdf" }).id, "a/b.pdf"), "use a file name without slashes or control characters.")
+    XCTAssertEqual(NotesListModel.attachments(app.files, query: "").map(\.name), ["apple.pdf", "holiday.mov", "Zebra.PNG"])
+  }
+
   /// Picked files become files on this phone (to upload on the next push) and
   /// embeds at the caret; the note is saved with them.
   func testImportedFilesAreEmbeddedAtTheCaretAndSaved() throws {
@@ -222,6 +237,48 @@ final class AppModelTests: XCTestCase {
     screen.flush()
     XCTAssertEqual(app.note(note.id)?.content, expected)
     XCTAssertEqual(Attachments.id(of: app.fileUrl(picture.id)), picture.id)
+  }
+
+  // MARK: A sync landing on an open note
+
+  /// A pull that changes the open note shows the new text and leaves the
+  /// caret where it was; while typing is unsaved the stored copy never
+  /// replaces it, and the typing is what gets saved.
+  func testARemoteEditReachesAnOpenNoteWithoutLosingTypingOrTheCaret() throws {
+    let app = try model()
+    let note = try XCTUnwrap(app.createNote())
+    XCTAssertTrue(app.saveContent(note.id, "one\ntwo\nthree"))
+    let screen = NoteScreenModel(id: note.id, app: app, initialMode: .live, focusBody: false, offset: nil)
+    screen.editor.textView.selectedRange = NSRange(location: 5, length: 0)
+
+    /// What a pull does to a clean row: the server's copy replaces it.
+    func pulled(_ content: String, at stamp: String) throws {
+      try app.db.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", [content, stamp, note.id])
+      app.reload()
+      screen.noteChanged(app.note(note.id))
+    }
+    func turn() {
+      let turned = expectation(description: "the main queue turned")
+      DispatchQueue.main.async { turned.fulfill() }
+      wait(for: [turned], timeout: 2)
+    }
+
+    try pulled("one\ntwo\nthree\nfour from elsewhere", at: "2030-01-01T00:00:00.000Z")
+    XCTAssertEqual(screen.editor.text, "one\ntwo\nthree\nfour from elsewhere")
+    XCTAssertEqual(screen.editor.textView.selectedRange, NSRange(location: 5, length: 0), "the caret did not move")
+
+    // Typing that is not saved yet…
+    screen.editor.insert("X")
+    turn()
+    XCTAssertEqual(screen.editor.text, "one\ntXwo\nthree\nfour from elsewhere")
+    // …is never replaced by a stored copy arriving under it,
+    try pulled("replaced elsewhere", at: "2030-01-02T00:00:00.000Z")
+    XCTAssertEqual(screen.editor.text, "one\ntXwo\nthree\nfour from elsewhere")
+    XCTAssertEqual(screen.editor.textView.selectedRange, NSRange(location: 6, length: 0))
+    // and it is what leaving the note saves.
+    screen.flush()
+    XCTAssertEqual(app.note(note.id)?.content, "one\ntXwo\nthree\nfour from elsewhere")
+    XCTAssertNil(screen.error)
   }
 
   func testTheSortIsRememberedUnderTheSharedKey() {
