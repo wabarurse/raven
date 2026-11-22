@@ -1,0 +1,112 @@
+import UIKit
+
+/// Draws what Markdown shows that is not a glyph: the panel behind a fenced
+/// code block, the bar beside a quote, a thematic break's line, a task's
+/// checkbox and a list item's dot. The text itself is untouched; these are
+/// painted where the styler's `.raven…` attributes say (TextKit 1).
+final class MarkdownLayoutManager: NSLayoutManager {
+  var theme = EditorTheme()
+
+  override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+    drawBlocks(glyphsToShow, origin)
+    super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    drawMarks(glyphsToShow, origin)
+  }
+
+  /// The rect a run of whole lines covers, container-wide.
+  private func lineRect(forCharacterRange range: NSRange, in container: NSTextContainer) -> CGRect {
+    let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+    var rect = CGRect.null
+    enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, _, _ in rect = rect.union(fragment) }
+    return rect
+  }
+
+  private func drawBlocks(_ glyphs: NSRange, _ origin: CGPoint) {
+    guard let storage = textStorage, let container = textContainers.first, let context = UIGraphicsGetCurrentContext() else { return }
+    let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    storage.enumerateAttribute(.ravenBlock, in: characters, options: []) { value, range, _ in
+      guard let raw = value as? String, let block = MarkdownBlock(rawValue: raw) else { return }
+      // The attribute run is cut at the drawn range: take the whole block so its corners are right.
+      var whole = NSRange()
+      _ = storage.attribute(.ravenBlock, at: range.location, longestEffectiveRange: &whole, in: NSRange(location: 0, length: storage.length))
+      var rect = self.lineRect(forCharacterRange: whole, in: container)
+      guard !rect.isNull else { return }
+      rect.origin.x = origin.x
+      rect.origin.y += origin.y
+      rect.size.width = container.size.width
+      context.saveGState()
+      switch block {
+      case .code:
+        context.setFillColor(self.theme.codeBackground.cgColor)
+        context.addPath(UIBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), cornerRadius: 6).cgPath)
+        context.fillPath()
+      case .quote:
+        context.setFillColor(self.theme.muted.withAlphaComponent(0.6).cgColor)
+        context.fill(CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height))
+      case .rule:
+        context.setFillColor(self.theme.rule.cgColor)
+        // One line per rule line, through its middle.
+        self.enumerateLineFragments(forGlyphRange: self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)) { fragment, used, _, _, _ in
+          let y = origin.y + fragment.minY + min(used.height, fragment.height) / 2
+          context.fill(CGRect(x: rect.minX, y: y, width: rect.width, height: 1))
+        }
+      }
+      context.restoreGState()
+    }
+  }
+
+  private func drawMarks(_ glyphs: NSRange, _ origin: CGPoint) {
+    guard let storage = textStorage, let container = textContainers.first, let context = UIGraphicsGetCurrentContext() else { return }
+    let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    storage.enumerateAttribute(.ravenCheckbox, in: characters, options: []) { value, range, _ in
+      guard let checked = (value as? NSNumber)?.boolValue else { return }
+      guard let box = self.checkboxRect(forCharacterAt: range.location, in: container) else { return }
+      let rect = box.offsetBy(dx: origin.x, dy: origin.y)
+      context.saveGState()
+      let path = UIBezierPath(roundedRect: rect, cornerRadius: 3.5)
+      if checked {
+        context.setFillColor(self.theme.checkbox.cgColor)
+        context.addPath(path.cgPath)
+        context.fillPath()
+        context.setStrokeColor(UIColor.white.cgColor)
+        context.setLineWidth(1.8)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.move(to: CGPoint(x: rect.minX + rect.width * 0.24, y: rect.minY + rect.height * 0.53))
+        context.addLine(to: CGPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.71))
+        context.addLine(to: CGPoint(x: rect.minX + rect.width * 0.77, y: rect.minY + rect.height * 0.31))
+        context.strokePath()
+      } else {
+        context.setStrokeColor(self.theme.muted.cgColor)
+        context.setLineWidth(1.5)
+        context.addPath(UIBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3).cgPath)
+        context.strokePath()
+      }
+      context.restoreGState()
+    }
+    storage.enumerateAttribute(.ravenBullet, in: characters, options: []) { value, range, _ in
+      guard value != nil else { return }
+      let glyph = self.glyphRange(forCharacterRange: NSRange(location: range.location, length: 1), actualCharacterRange: nil)
+      let bounds = self.boundingRect(forGlyphRange: glyph, in: container)
+      let size: CGFloat = 5
+      let line = self.lineFragmentUsedRect(forGlyphAt: glyph.location, effectiveRange: nil)
+      let height = min(bounds.height, self.theme.body.lineHeight)
+      let dot = CGRect(x: origin.x + bounds.midX - size / 2, y: origin.y + line.minY + (height - size) / 2 + 1, width: size, height: size)
+      context.setFillColor(self.theme.muted.cgColor)
+      context.fillEllipse(in: dot)
+    }
+  }
+
+  /// Where the 15pt checkbox for the task box starting at `location` is drawn
+  /// (text container coordinates). Also what a tap is tested against.
+  func checkboxRect(forCharacterAt location: Int, in container: NSTextContainer) -> CGRect? {
+    guard let storage = textStorage, location < storage.length else { return nil }
+    let glyph = glyphRange(forCharacterRange: NSRange(location: location, length: 1), actualCharacterRange: nil)
+    guard glyph.length > 0 else { return nil }
+    let bounds = boundingRect(forGlyphRange: glyph, in: container)
+    let line = lineFragmentUsedRect(forGlyphAt: glyph.location, effectiveRange: nil)
+    let size: CGFloat = 15
+    let height = min(line.height, theme.body.lineHeight)
+    return CGRect(x: bounds.minX + 1, y: line.minY + (height - size) / 2, width: size, height: size)
+  }
+}

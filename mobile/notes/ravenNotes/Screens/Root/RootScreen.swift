@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Route: Hashable {
-  case note(String)
+  case note(NoteRoute)
 }
 
 /// The app's one navigation stack: the notes list, with a note pushed over
@@ -26,13 +26,15 @@ struct RootScreen: View {
         if firstRun {
           FirstRunScreen(sync: app.sync)
         } else {
-          NotesListScreen(list: list, onOpen: { path.append(.note($0.id)) }, onSettings: { settings = true })
+          NotesListScreen(list: list, onOpen: { path.append(.note($0)) }, onSettings: { settings = true })
         }
       }
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(for: Route.self) { route in
         switch route {
-        case .note(let id): NoteScreen(id: id).toolbar(.hidden, for: .navigationBar)
+        case .note(let note):
+          NoteScreen(route: note) { path.append(.note($0)) }
+            .toolbar(.hidden, for: .navigationBar)
         }
       }
     }

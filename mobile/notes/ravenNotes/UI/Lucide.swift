@@ -27,6 +27,23 @@ enum Lucide {
   private static var cache: [String: Path] = [:]
   private static let lock = NSLock()
 
+  /// The glyph as a template image for UIKit (the editor's formatting bar).
+  static func image(_ name: String, size: CGFloat, strokeWidth: CGFloat = 2) -> UIImage {
+    let scale = size / 24
+    var transform = CGAffineTransform(scaleX: scale, y: scale)
+    let outline = path(name).cgPath.copy(using: &transform) ?? path(name).cgPath
+    let image = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
+      let cg = context.cgContext
+      cg.addPath(outline)
+      cg.setLineWidth(strokeWidth * scale)
+      cg.setLineCap(.round)
+      cg.setLineJoin(.round)
+      cg.setStrokeColor(UIColor.black.cgColor)
+      cg.strokePath()
+    }
+    return image.withRenderingMode(.alwaysTemplate)
+  }
+
   static func path(_ name: String) -> Path {
     lock.lock(); defer { lock.unlock() }
     if let hit = cache[name] { return hit }

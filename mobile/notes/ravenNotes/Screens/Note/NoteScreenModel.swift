@@ -1,0 +1,223 @@
+import Foundation
+import SwiftUI
+
+/// The save queue of one open note: port of shared/ui `noteDraft.svelte.ts`.
+/// Typing debounces a save (AUTOSAVE_MS); leaving the screen, the app or the
+/// keyboard flushes it. A failed save keeps the text pending and shows a
+/// retry message instead of dropping the edit.
+@MainActor
+final class NoteDraft {
+  static let autosave: Duration = .milliseconds(800)
+
+  private var committed: String
+  private var pending: String?
+  private var timer: Task<Void, Never>?
+  private let save: (String) -> Bool
+  private(set) var error: String?
+  var onError: (String?) -> Void = { _ in }
+
+  init(content: String, save: @escaping (String) -> Bool) {
+    committed = content
+    self.save = save
+  }
+
+  var hasPending: Bool { pending != nil }
+
+  func change(_ text: String) {
+    pending = text
+    timer?.cancel()
+    timer = Task { [weak self] in
+      try? await Task.sleep(for: Self.autosave)
+      if !Task.isCancelled { self?.flush() }
+    }
+  }
+
+  func flush() {
+    timer?.cancel()
+    timer = nil
+    guard let next = pending else { return }
+    if next == committed || save(next) {
+      committed = next
+      pending = nil
+      setError(nil)
+    } else {
+      setError("your changes could not be saved. retry before leaving.")
+    }
+  }
+
+  /// A newer stored copy (sync, a rename that rewrote links) replaces the text
+  /// only when nothing local is unsaved. Returns the text to show, or nil.
+  func receive(_ stored: String) -> String? {
+    guard pending == nil, stored != committed else { return nil }
+    committed = stored
+    return stored
+  }
+
+  private func setError(_ next: String?) {
+    guard next != error else { return }
+    error = next
+    onError(next)
+  }
+}
+
+/// What one open note's screen holds: the editor, its save queue, the mode
+/// (reading or editing, remembered per note like the other apps do under
+/// `twozero.notes.modes`) and where the reader was.
+@MainActor
+final class NoteScreenModel: ObservableObject {
+  let id: String
+  let editor = NoteEditorController()
+  private let app: AppModel
+  private var draft: NoteDraft?
+
+  @Published private(set) var mode = EditorMode.read
+  @Published private(set) var editing = false
+  @Published private(set) var titleHidden = false
+  @Published var error: String?
+  /// A fade over the swap between reading and editing, so it is not a cut.
+  @Published private(set) var swapping = false
+
+  /// A wiki link or a link to another note was followed.
+  var onNavigate: (_ noteId: String, _ offset: Int?) -> Void = { _, _ in }
+  var onAttach: () -> Void = {}
+
+  static let modesKey = "twozero.notes.modes"
+  static let positionsKey = "raven.notes.positions"
+
+  init(id: String, app: AppModel, initialMode: EditorMode?, focusBody: Bool, offset: Int?) {
+    self.id = id
+    self.app = app
+    let stored = (UserDefaults.standard.dictionary(forKey: Self.modesKey) as? [String: String])?[id].flatMap(EditorMode.init)
+    // A note tapped in the list opens in reading view: a tap on a row should
+    // never drop a caret mid-word with the keyboard up.
+    mode = stored ?? initialMode ?? .read
+
+    guard let note = app.note(id) else { return }
+    draft = NoteDraft(content: note.content) { [weak app] text in app?.saveContent(id, text) ?? false }
+    draft?.onError = { [weak self] message in self?.error = message }
+    editor.load(title: note.title, text: note.content)
+    editor.setMode(mode)
+    refreshLinks()
+
+    editor.onChange = { [weak self] text in self?.draft?.change(text) }
+    editor.onEditingChange = { [weak self] editing in
+      guard let self else { return }
+      self.editing = editing
+      // Giving up the keyboard is a good moment to save.
+      if !editing { self.draft?.flush() }
+    }
+    editor.onRename = { [weak self] title in self?.rename(title) }
+    editor.onTitleHidden = { [weak self] hidden in self?.titleHidden = hidden }
+    editor.onRequestEdit = { [weak self] in self?.setMode(.live) }
+    editor.onOpenWiki = { [weak self] target in self?.follow(target) }
+    editor.onOpenLink = { [weak self] url in self?.open(url) }
+    editor.onAttach = { [weak self] in self?.onAttach() }
+
+    if let offset {
+      DispatchQueue.main.async { [editor] in editor.jump(to: offset) }
+    } else if focusBody {
+      // A new note opens ready to type.
+      DispatchQueue.main.async { [editor] in editor.focus() }
+    } else if let saved = Self.position(for: id) {
+      DispatchQueue.main.async { [editor] in editor.position = (NSRange(location: saved.selection, length: 0), saved.scroll) }
+    }
+  }
+
+  // MARK: Mode
+
+  func setMode(_ next: EditorMode) {
+    guard next != mode else { return }
+    if next == .read { editor.dismissKeyboard() }
+    mode = next
+    editor.setMode(next)
+    var modes = UserDefaults.standard.dictionary(forKey: Self.modesKey) as? [String: String] ?? [:]
+    modes[id] = next.rawValue
+    UserDefaults.standard.set(modes, forKey: Self.modesKey)
+    swapping = true
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(120))
+      self?.swapping = false
+    }
+  }
+
+  func toggleMode() {
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    editor.dismissKeyboard()
+    setMode(mode == .read ? .live : .read)
+  }
+
+  // MARK: Saving
+
+  /// Save what is pending now (leaving the screen or the app, before a rename).
+  func flush() { draft?.flush() }
+
+  /// The stored note changed under the screen (a sync, a rename elsewhere).
+  func noteChanged(_ note: Note?) {
+    guard let note else { return }
+    if let text = draft?.receive(note.content) { editor.receive(text: text) }
+    editor.receive(title: note.title)
+  }
+
+  /// Other notes came or went: links to them are drawn as found or missing.
+  func refreshLinks() {
+    var names = Set<String>()
+    var ids = Set<String>()
+    for note in app.notes {
+      names.insert(Knowledge.normalize(note.title))
+      ids.insert(note.id)
+    }
+    let sourceId = id
+    editor.setLinkResolver { [weak app] target in
+      // Titles and typed ids are decided here, cheaply; anything else (a
+      // frontmatter alias, a file) asks the index.
+      let name = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? target
+      if name.isEmpty { return true }
+      if name.hasPrefix("note:") { return ids.contains(String(name.dropFirst(5))) }
+      if name.hasPrefix("file:") { return true }
+      if names.contains(Knowledge.normalize(name.hasSuffix(".md") ? String(name.dropLast(3)) : name)) { return true }
+      return app?.resolveLink(target, from: sourceId).note != nil
+    }
+  }
+
+  private func rename(_ title: String) {
+    flush()
+    if !app.rename(id, title) { editor.receive(title: app.note(id)?.title ?? title) }
+  }
+
+  // MARK: Links
+
+  private func follow(_ target: String) {
+    flush()
+    if target.hasPrefix("file:") { return }
+    let found = app.resolveLink(target, from: id)
+    if let note = found.note {
+      if note.id == id { if let offset = found.offset { editor.jump(to: offset) }; return }
+      onNavigate(note.id, found.offset)
+      return
+    }
+    if found.ambiguous { error = "more than one note is called that."; return }
+    // A link to a note that does not exist yet creates it (NoteEditor.svelte `onCreate`).
+    let name = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? target
+    if let created = app.createNote(title: name) { onNavigate(created.id, nil) }
+  }
+
+  private func open(_ link: String) {
+    guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) else { return }
+    UIApplication.shared.open(url)
+  }
+
+  // MARK: Position
+
+  private static func position(for id: String) -> (selection: Int, scroll: CGFloat)? {
+    guard let saved = (UserDefaults.standard.dictionary(forKey: positionsKey) as? [String: [String: Double]])?[id] else { return nil }
+    return (Int(saved["anchor"] ?? 0), CGFloat(saved["scrollTop"] ?? 0))
+  }
+
+  /// Remember where the reader was, for the next time this note opens.
+  func savePosition() {
+    var all = UserDefaults.standard.dictionary(forKey: Self.positionsKey) as? [String: [String: Double]] ?? [:]
+    let position = editor.position
+    all[id] = ["anchor": Double(position.selection.location), "scrollTop": Double(position.scroll)]
+    UserDefaults.standard.set(all, forKey: Self.positionsKey)
+  }
+}

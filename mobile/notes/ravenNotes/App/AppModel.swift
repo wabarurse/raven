@@ -40,7 +40,7 @@ final class AppModel: ObservableObject {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
         try? FileManager.default.removeItem(at: item)
       }
-      for key in [AppConfig.serverUrlKey, AppConfig.sortKey] { UserDefaults.standard.removeObject(forKey: key) }
+      for key in [AppConfig.serverUrlKey, AppConfig.sortKey, NoteScreenModel.modesKey, NoteScreenModel.positionsKey] { UserDefaults.standard.removeObject(forKey: key) }
       ApiTokenStore.write(nil)
     }
     let setting = AppConfig.normalizedServerUrl(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? "") ?? AppConfig.defaultServerUrl
@@ -102,7 +102,10 @@ final class AppModel: ObservableObject {
     let notes = (try? repo.listNotes()) ?? []
     let trashed = (try? repo.listTrashedNotes()) ?? []
     let files = (try? repo.listFiles()) ?? []
-    if notes != self.notes { self.notes = notes }
+    if notes != self.notes {
+      self.notes = notes
+      cachedIndex = nil
+    }
     if trashed != self.trashed { self.trashed = trashed }
     if files != self.files { self.files = files }
     if !loaded { loaded = true }
@@ -130,11 +133,55 @@ final class AppModel: ObservableObject {
 
   func note(_ id: String) -> Note? { notes.first { $0.id == id } }
 
+  private var cachedIndex: NoteIndex?
+  /// Links, headings, tags and aliases of every note (search and link
+  /// resolution read it). Built on first use after the notes change.
+  var noteIndex: NoteIndex {
+    if let cachedIndex { return cachedIndex }
+    let built = Knowledge.buildIndex(notes.map { NoteDocument(id: $0.id, title: $0.title, content: $0.content) })
+    cachedIndex = built
+    return built
+  }
+
   func createNote() -> Note? { write("could not create note.") { try repo.createNote() } }
 
   func setBookmarked(_ id: String, _ bookmarked: Bool) {
     write("could not update the bookmark.") { try repo.updateNote(id, NoteWrite(isBookmarked: bookmarked)) }
   }
+
+  func setPublic(_ id: String, _ isPublic: Bool) {
+    write("could not change who can see the note.") { try repo.updateNote(id, NoteWrite(isPublic: isPublic)) }
+  }
+
+  /// The editor's autosave. False when the write failed (the draft keeps the text and retries).
+  func saveContent(_ id: String, _ content: String) -> Bool {
+    do {
+      try repo.updateNote(id, NoteWrite(content: content))
+      changed()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// Rename a note; links to it in other notes follow (repo.ts `updateNote`).
+  @discardableResult
+  func rename(_ id: String, _ title: String) -> Bool {
+    write("could not rename this note. please retry.") { try repo.updateNote(id, NoteWrite(title: title)) } != nil
+  }
+
+  /// The note a wiki link points at: by title or frontmatter alias, or `note:<id>`.
+  /// `offset` is where its heading or block starts, when the link names one.
+  func resolveLink(_ target: String, from sourceId: String) -> (note: Note?, offset: Int?, ambiguous: Bool) {
+    let found = Knowledge.resolveTarget(noteIndex, sourceId: sourceId, target: target)
+    return (found.note.flatMap { note($0.id) }, found.destination, found.ambiguous)
+  }
+
+  /// Create the note a link to a missing title asked for.
+  func createNote(title: String) -> Note? { write("could not create note.") { try repo.createNote(title: title) } }
+
+  /// The note's read-only web page (shareLinks.ts `shareNoteUrl`): served only while the note is public.
+  func shareUrl(_ id: String) -> URL? { URL(string: serverUrl + "/share/note/" + id) }
 
   func moveToTrash(_ id: String) { write("could not move the note to trash.") { try repo.deleteNote(id) } }
 

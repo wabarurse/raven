@@ -11,7 +11,7 @@ import SwiftUI
 struct NotesListScreen: View {
   @EnvironmentObject private var app: AppModel
   @ObservedObject var list: NotesListModel
-  let onOpen: (Note) -> Void
+  let onOpen: (NoteRoute) -> Void
   let onSettings: () -> Void
 
   @State private var actionSheet: ActionSheetRequest?
@@ -117,7 +117,7 @@ struct NotesListScreen: View {
     .padding(.leading, 12).padding(.trailing, 3)
     .frame(minHeight: 46)
     .contentShape(Rectangle())
-    .onTapGesture { onOpen(note) }
+    .onTapGesture { open(note) }
     .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
       openRowMenu(note, haptic: .medium)
     }
@@ -188,7 +188,13 @@ struct NotesListScreen: View {
 
   private func create() {
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    if let note = app.createNote() { onOpen(note) }
+    // A note the user just created opens ready to type, not to read.
+    if let note = app.createNote() { onOpen(NoteRoute(id: note.id, mode: .live, focusBody: true)) }
+  }
+
+  private func open(_ note: Note) {
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    onOpen(NoteRoute(id: note.id))
   }
 
   /// `toLocaleDateString(undefined, { month: 'short', day: 'numeric' })`.

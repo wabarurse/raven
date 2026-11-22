@@ -12,7 +12,7 @@
 // golden files generated from shared/ (mobile/notes/golden, tui/golden), and the UI tests pin
 // RAVEN_TEST_API_URL to loopback. RAVEN_TEST_VERBOSE=1 prints every passing test case too.
 // RAVEN_IOS_VIDEO=<file.mp4> records the simulator screen through the UI tests.
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,9 +32,15 @@ function simulator() {
   return device
 }
 
-function xcodebuild(action, extra, filter) {
+async function xcodebuild(action, extra, filter) {
   const args = ['-project', project, '-scheme', 'ravenNotes', '-derivedDataPath', derived, ...extra, action]
-  const result = spawnSync('xcodebuild', args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 })
+  const result = await new Promise((done) => {
+    const child = spawn('xcodebuild', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = '', stderr = ''
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    child.on('exit', (status) => done({ status, stdout, stderr }))
+  })
   const log = result.stdout + result.stderr
   const lines = log.split('\n').filter((l) => filter.test(l))
   if (lines.length) console.log(lines.join('\n'))
@@ -45,11 +51,11 @@ function xcodebuild(action, extra, filter) {
   return log
 }
 
-function build(device) {
+async function build(device) {
   // Simulator builds sign with "Sign to Run Locally" (no certificate or profile needed). Keep
   // signing on: without the application-identifier entitlement the Keychain refuses every write
   // (-34018) and the api-token tests cannot pass.
-  xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`], /error:|BUILD FAILED|\*\* /)
+  await xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`], /error:|BUILD FAILED|\*\* /)
   // The app icon is desktop/src-tauri/icons/icon.icon (shared with the other apps), compiled into the asset catalog.
   const info = JSON.parse(sh('plutil', ['-convert', 'json', '-o', '-', join(app, 'Info.plist')]))
   const icon = info.CFBundleIcons?.CFBundlePrimaryIcon?.CFBundleIconName
@@ -58,10 +64,32 @@ function build(device) {
   console.log(`BUILD SUCCEEDED: ${app} (${info.CFBundleIdentifier}, icon: ${icon})`)
 }
 
-function test(device, targets) {
+/// The loopback stand-in for the Go API (scripts/fake-api.mjs) on an ephemeral port, for the UI
+/// tests: they seed it, point the app at it and read back what the app pushed. xcodebuild hands
+/// `TEST_RUNNER_<NAME>` variables to the test runner as `<NAME>`.
+async function fakeApi() {
+  const child = spawn(process.execPath, [join(root, 'scripts', 'fake-api.mjs'), '0'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  process.once('exit', () => child.kill('SIGTERM'))
+  const url = await new Promise((resolveUrl, reject) => {
+    let out = ''
+    child.stdout.on('data', (chunk) => {
+      out += chunk
+      const match = /FAKE_API (http:\/\/127\.0\.0\.1:\d+)/.exec(out)
+      if (match) resolveUrl(match[1])
+    })
+    child.on('exit', (code) => reject(new Error('fake api exited early (' + code + ')')))
+  })
+  process.env.TEST_RUNNER_RAVEN_FAKE_API = url
+  process.env.TEST_RUNNER_RAVEN_SEED = join(root, 'scripts', 'demo-seed.json')
+  // RAVEN_SHOTS_DIR=<dir>: the UI tests also write screenshots of each screen there.
+  if (process.env.RAVEN_SHOTS_DIR) process.env.TEST_RUNNER_RAVEN_SHOTS_DIR = resolve(process.env.RAVEN_SHOTS_DIR)
+  console.log(`fake api: ${url} (loopback, in memory)`)
+}
+
+async function test(device, targets) {
   const only = targets.flatMap((t) => ['-only-testing:' + t])
   const shown = process.env.RAVEN_TEST_VERBOSE ? /Test Case .* (passed|failed)|error:|Executed \d+ tests|\*\* TEST/ : /Test Case .* failed|error:|Executed \d+ tests|\*\* TEST/
-  const log = xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], shown)
+  const log = await xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], shown)
   // A bundle that ran nothing is not a pass.
   const ran = [...log.matchAll(/Executed (\d+) tests?, with (\d+) failures?/g)].map((m) => Number(m[1]))
   if (!ran.length || Math.max(...ran) === 0) { console.error('No tests ran.'); process.exit(1) }
@@ -92,11 +120,16 @@ const device = simulator()
 const booted = device.state === 'Booted'
 if (!booted) sh('xcrun', ['simctl', 'boot', device.udid])
 try {
-  build(device)
+  await build(device)
   if (command === 'build') process.exit(0)
-  const targets = command === 'unit' ? ['ravenNotesTests'] : command === 'ui' ? ['ravenNotesUITests'] : ['ravenNotesTests', 'ravenNotesUITests']
-  await recording(device, async () => test(device, targets))
+  // `ui <Class>[/<test>]` runs one UI test class or case.
+  const only = process.argv[3]
+  const targets = command === 'unit' ? ['ravenNotesTests'] : command === 'ui' ? [only ? 'ravenNotesUITests/' + only : 'ravenNotesUITests'] : ['ravenNotesTests', 'ravenNotesUITests']
+  if (command !== 'unit') await fakeApi()
+  await recording(device, () => test(device, targets))
   console.log(`RAVEN NOTES TESTS PASSED on ${device.name} (${targets.join(', ')})`)
 } finally {
   if (!booted) sh('xcrun', ['simctl', 'shutdown', device.udid])
 }
+// The fake API child would keep this process alive: leave explicitly (the exit hook stops it).
+process.exit(0)

@@ -42,7 +42,7 @@ final class SmokeTests: XCTestCase {
 
     // + new creates "new note (1)" and opens it.
     app.buttons["new-note-button"].tap()
-    XCTAssertEqual(app.staticTexts["note-title"].waitToExist().label, "new note (1)")
+    XCTAssertEqual(app.textFields["note-title"].waitToExist().value as? String, "new note (1)")
     app.buttons["back-button"].tap()
     let row = app.buttons.matching(identifier: "note-row").element(boundBy: 0)
     XCTAssertEqual(row.waitToExist().label, "new note (1)")
