@@ -7,6 +7,9 @@ struct RavenNotesApp: App {
   private let openError: String?
 
   init() {
+    // System screens shown over the app (the photo picker) take raven's violet. The find bar over a
+    // note does NOT follow it (its done button stays blue, checked 2026-11-22): it would need a bar of our own.
+    UIWindow.appearance().tintColor = Theme.UIKit.accent
     do {
       let opened = try AppModel()
       _model = StateObject(wrappedValue: opened)

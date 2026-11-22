@@ -1,7 +1,7 @@
 ---
 id: raven-notes-swift
 date: 2026-11-21
-status: in progress (P1, P2 done on the simulator; P3 next)
+status: P1 to P4 built and checked on the simulator (2026-11-22); not run on a device; draft PR #146, owner merges
 builds_on: [feat-ravenh-app, api-token, move-mobile-to-raven]
 ---
 
@@ -64,6 +64,31 @@ migrates, the server hydrates it on first launch.
   `http://localhost:8080` unless a server is set; only Release defaults to production.
 - **E2E encryption** (PRs #139–#141, unmerged) is not wired. The sync client keeps note content
   behind one encode/decode seam (`NoteWire`) so E4+ can add it without reshaping the store.
+
+## State after P4 (2026-11-22, simulator only)
+
+Checks: `npm run test:ravennotes` (unit 51, UI 15), `npm run test:ravennotes:golden` (sync +
+attachments against the TypeScript engine), `npm run test:ravennotes:sync` (the app against the real
+Go API on a throwaway stack: token, notes both ways, a picture through MinIO).
+
+Next to the phone app (`mobile/raven`), still missing or different:
+
+- Tables, math, callouts and embeds of other notes show as Markdown source.
+- While editing, the caret's line shows its source (a task's `- [ ]`, a picture's embed).
+- Find in note is the system find bar; its done button stays blue (window tint does not reach it).
+- Photos from the picker have no file name: `photo.jpg` / `video.mov`.
+- The exported PDF keeps a task's `[ ]` and a code block's fence lines as invisible text.
+- No Handwritten tab (by decision).
+
+Found on the way and fixed: a note was styled twice on opening; a video pulled from the server
+could not be played, because the cache keeps pulled files as `original.bin` and the player goes by
+the extension (`AppModel.namedFile`). The second was hidden by a UI test that only checked that the
+player existed: look at the screenshot, or assert what the user sees.
+
+Not checked by anything: a real iPhone or iPad, iPad layout, IME and dictation, the Files picker
+(the simulator's cannot be driven), actual video playback (only that the player accepts the file),
+the app's own upload of a file to the real API (done against the fake API only), Release build
+against production.
 
 ## Open owner decisions (defaults in force)
 

@@ -310,6 +310,11 @@ final class EditorTests: XCTestCase {
   func testExportPdfTypesetsTheNoteAsTextOnPages() throws {
     let short = NotePDF.render(title: "Trip plan", markdown: "Some **bold** words and a [link](https://example.com).\n\n- [ ] pack\n- [x] book\n\n```\nlet x = 1\n```\n")
     XCTAssertEqual(String(decoding: short.prefix(5), as: UTF8.self), "%PDF-")
+    // RAVEN_SHOTS_DIR (through scripts/test.mjs): keep the PDF, to look at the page.
+    if let shots = ProcessInfo.processInfo.environment["RAVEN_SHOTS_DIR"], !shots.isEmpty {
+      try? FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true)
+      try? short.write(to: URL(fileURLWithPath: shots).appendingPathComponent("export-sample.pdf"))
+    }
     let document = try XCTUnwrap(PDFDocument(data: short))
     XCTAssertEqual(document.pageCount, 1)
     XCTAssertEqual(document.page(at: 0)?.bounds(for: .mediaBox).size, CGSize(width: 595, height: 842))

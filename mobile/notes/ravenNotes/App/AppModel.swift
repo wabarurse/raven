@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The app's one shared state object: store + sync + settings. Views read
 /// `notes` / `trashed` / `files` / `sync`; every write goes through the repo
@@ -220,6 +221,31 @@ final class AppModel: ObservableObject {
       do { try await blobs.download(from: fileUrl(file.id), to: rel) } catch { return nil }
     }
     return blobs.localUrl(rel)
+  }
+
+  /// The file under its own name. The cache keeps a file pulled from the
+  /// server as `original.bin` (the engine's layout: the content URL has no
+  /// extension), which is fine for pictures and PDFs, read by their content,
+  /// but the video player and the share sheet go by the name: they get a
+  /// link to the cached bytes called what the file is called.
+  func namedFile(_ file: FileAsset) async -> URL? {
+    guard let cached = await localFile(file) else { return nil }
+    var name = file.name.replacingOccurrences(of: "/", with: " ")
+    if (name as NSString).pathExtension.isEmpty,
+       let ext = UTType(mimeType: Attachments.inferredMime(file.name, file.mimeType))?.preferredFilenameExtension {
+      name += "." + ext
+    }
+    let disk = FileManager.default
+    let directory = disk.temporaryDirectory.appendingPathComponent("open/\(file.id)", isDirectory: true)
+    let target = directory.appendingPathComponent(name)
+    do {
+      try? disk.removeItem(at: directory)
+      try disk.createDirectory(at: directory, withIntermediateDirectories: true)
+      do { try disk.linkItem(at: cached, to: target) } catch { try disk.copyItem(at: cached, to: target) }
+      return target
+    } catch {
+      return nil
+    }
   }
 
   func moveToTrash(_ id: String) { write("could not move the note to trash.") { try repo.deleteNote(id) } }

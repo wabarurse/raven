@@ -187,7 +187,7 @@ struct NotesListScreen: View {
         MenuEntry(label: "rename", icon: "pencil") { onOpenFile(FileRoute(id: file.id, rename: true)) },
         MenuEntry(label: "save original", icon: "download") {
           Task {
-            if let url = await app.localFile(file) { ShareSheet.present([url]) } else { app.error = "could not open this attachment. sync and retry." }
+            if let url = await app.namedFile(file) { ShareSheet.present([url]) } else { app.error = "could not open this attachment. sync and retry." }
           }
         },
       ], frames["file-" + file.id] ?? .zero)

@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 
 /// The note screen and the native Markdown editor, on the simulator, against
@@ -266,6 +267,108 @@ final class NoteScreenTests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.3)
     }
     XCTAssertTrue(names.contains("q3.pdf"), "the rename was pushed: the server holds \(names)")
+  }
+
+  /// A one-second 64x64 H.264 movie, made here: there is no camera roll to borrow one from.
+  private func makeMovie() throws -> Data {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64,
+    ])
+    writer.add(input)
+    XCTAssertTrue(writer.startWriting(), "\(String(describing: writer.error))")
+    writer.startSession(atSourceTime: .zero)
+    for frame in 0..<10 {
+      var buffer: CVPixelBuffer?
+      CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32ARGB, nil, &buffer)
+      guard let buffer else { continue }
+      CVPixelBufferLockBaseAddress(buffer, [])
+      memset(CVPixelBufferGetBaseAddress(buffer), Int32(60 + frame * 15), CVPixelBufferGetDataSize(buffer))
+      CVPixelBufferUnlockBaseAddress(buffer, [])
+      let deadline = Date().addingTimeInterval(5)
+      while !input.isReadyForMoreMediaData, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+      XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10)))
+    }
+    input.markAsFinished()
+    let done = DispatchSemaphore(value: 0)
+    writer.finishWriting { done.signal() }
+    done.wait()
+    XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    // The movie itself must be sound, or the test below would prove nothing about the app.
+    let asset = AVURLAsset(url: url)
+    XCTAssertTrue(asset.isPlayable, "the generated movie is not playable")
+    XCTAssertEqual(asset.tracks(withMediaType: .video).count, 1)
+    return try Data(contentsOf: url)
+  }
+
+  /// A video opens on the attachment screen in the system player.
+  func testAVideoOpensOnTheAttachmentScreen() throws {
+    let movie = try makeMovie()
+    XCTAssertGreaterThan(movie.count, 500)
+    let stamp = "2026-11-21T10:00:00Z"
+    try FakeApi.seed(files: [
+      ["id": "22222222-2222-4222-8222-222222222205", "name": "clip.mp4", "mimeType": "video/mp4", "sizeBytes": movie.count, "contentBase64": movie.base64EncodedString(), "createdAt": stamp, "updatedAt": stamp],
+    ])
+    app.buttons["sync-pill"].tap()
+    let toggle = app.buttons["attachments-toggle"]
+    let listed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1, collapsed"), object: toggle.waitToExist())
+    XCTAssertEqual(XCTWaiter().wait(for: [listed], timeout: 10), .completed, "the section counts the video: \(toggle.value ?? "")")
+    app.swipeUp()
+    toggle.tap()
+    let row = app.buttons.matching(identifier: "attachment-row").firstMatch
+    XCTAssertEqual(row.waitToExist().label, "open attachment clip.mp4")
+    row.tap()
+    XCTAssertEqual(app.staticTexts["file-name"].waitToExist().label, "clip.mp4")
+    XCTAssertTrue(app.descendants(matching: .any)["file-video"].waitForExistence(timeout: 8), "the player is shown")
+    XCTAssertFalse(app.staticTexts["file-note"].exists, "no 'cannot be shown' note")
+    Thread.sleep(forTimeInterval: 1.5)
+    Shots.save("file-video")
+  }
+
+  /// The photo picker, driven as far as the simulator allows: attach from the
+  /// formatting bar, pick the first photo of the simulator's library, and the
+  /// note gets an embed whose bytes reach the server.
+  func testAttachingAPhotoFromThePicker() throws {
+    app.buttons["new-note-button"].tap()
+    editor.waitToExist()
+    app.buttons["format-attach-file"].waitToExist().tap()
+    app.buttons["attach-photo"].waitToExist().tap()
+
+    // The system picker (out of process): its photos are images in a scroll view.
+    let photo = app.scrollViews.images.firstMatch
+    guard photo.waitForExistence(timeout: 15) else {
+      Shots.save("picker-missing")
+      return XCTFail("the photo picker showed no photo to pick (see picker-missing.png)")
+    }
+    // The picker's cells and its confirm button carry no stable identifiers
+    // (they changed between iOS versions): tap where iOS 26 on an iPhone puts
+    // the first photo of the grid, then the checkmark at the top right.
+    let window = app.windows.firstMatch
+    window.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.43)).tap()
+    Thread.sleep(forTimeInterval: 1)
+    Shots.save("picker-picked")
+    window.coordinate(withNormalizedOffset: CGVector(dx: 0.905, dy: 0.126)).tap()
+
+    let embedded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "/content)"), object: editor)
+    let outcome = XCTWaiter().wait(for: [embedded], timeout: 20)
+    if outcome != .completed { Shots.save("picker-after") }
+    XCTAssertEqual(outcome, .completed, "the picked photo was not embedded: \(markdown.debugDescription)")
+    XCTAssertTrue(markdown.contains("![photo."), markdown)
+    Thread.sleep(forTimeInterval: 2)
+    Shots.save("note-attached-photo")
+
+    let deadline = Date().addingTimeInterval(15)
+    var held: [[String: Any]] = [], uploaded: [[String: Any]] = []
+    while Date() < deadline {
+      held = try FakeApi.files()
+      uploaded = held.filter { ($0["bytes"] as? Int ?? 0) > 0 }
+      if !uploaded.isEmpty { break }
+      Thread.sleep(forTimeInterval: 0.4)
+    }
+    XCTAssertEqual(uploaded.count, 1, "the photo's bytes were pushed: \(held)")
+    XCTAssertTrue((uploaded.first?["mimeType"] as? String ?? "").hasPrefix("image/"))
   }
 
   /// "export pdf" hands the note to the system share sheet as "<title>.pdf".

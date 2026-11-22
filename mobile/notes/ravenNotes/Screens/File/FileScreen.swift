@@ -72,7 +72,9 @@ struct FileScreen: View {
 
   private func load() async {
     guard let file, local == nil else { return }
-    if let url = await app.localFile(file) { local = url } else { failed = true }
+    // The player goes by the file's extension; the cache does not keep one for pulled files.
+    let video = Attachments.kind(mime: file.mimeType, name: file.name) == .video
+    if let url = video ? await app.namedFile(file) : await app.localFile(file) { local = url } else { failed = true }
   }
 
   // MARK: Header (`.mobile-header`)
@@ -162,7 +164,7 @@ struct FileScreen: View {
             note("this image could not be shown.")
           }
         case .pdf: PDFPages(url: local).accessibilityIdentifier("file-pdf")
-        case .video: VideoPlayer(player: AVPlayer(url: local)).accessibilityIdentifier("file-video")
+        case .video: VideoPane(url: local)
         case nil: note("this kind of file cannot be shown here.")
         }
       } else if !failed {
@@ -214,6 +216,35 @@ private struct ZoomableImage: UIViewRepresentable {
     @objc func doubleTapped(_ recognizer: UITapGestureRecognizer) {
       guard let scroll = recognizer.view as? UIScrollView else { return }
       scroll.setZoomScale(scroll.zoomScale > 1 ? 1 : 2.5, animated: true)
+    }
+  }
+}
+
+/// The system player, once the file is known to be playable; a file it
+/// cannot play says so in words instead of a struck-out play button.
+private struct VideoPane: View {
+  let url: URL
+  @State private var player: AVPlayer?
+  @State private var unplayable = false
+
+  var body: some View {
+    Group {
+      if unplayable {
+        Text("this video could not be played on this phone.").font(Type.empty).foregroundStyle(Theme.muted).padding(24)
+          .accessibilityIdentifier("file-note")
+      } else if let player {
+        VideoPlayer(player: player).accessibilityIdentifier("file-video")
+      } else {
+        Color.clear
+      }
+    }
+    .task {
+      let asset = AVURLAsset(url: url)
+      if (try? await asset.load(.isPlayable)) == true {
+        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+      } else {
+        unplayable = true
+      }
     }
   }
 }
