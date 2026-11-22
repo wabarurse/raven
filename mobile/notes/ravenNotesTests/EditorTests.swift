@@ -263,6 +263,41 @@ final class EditorTests: XCTestCase {
     XCTAssertEqual(edit.map(9), 10)
   }
 
+  // MARK: A long note
+
+  /// A long note opens and types without a hitch: styling all of it is one
+  /// short pass, and a keystroke restyles its own line, not the note.
+  @MainActor
+  func testALongNoteStylesWithinBudget() {
+    let block = "## Section\n\nSome **bold** text with a [[Link]] and `code`, then [a link](https://example.com).\n\n- [ ] a task\n- [x] done\n1. one\n\n```\nlet x = 1\n```\n> quoted\n\n"
+    let source = String(repeating: block, count: 400)
+    let storage = NSTextStorage(string: source)
+    let styler = MarkdownStyler()
+    let length = storage.length
+    XCTAssertGreaterThan(length, 60_000)
+
+    // The way the editor styles a note it opens: one editing group. (Outside
+    // a group every attribute change is its own edit: measured 9x slower.)
+    var started = CFAbsoluteTimeGetCurrent()
+    storage.beginEditing()
+    styler.style(storage, range: NSRange(location: 0, length: length), reveal: [])
+    storage.endEditing()
+    let full = CFAbsoluteTimeGetCurrent() - started
+    XCTAssertEqual(storage.string, source)
+
+    // One keystroke in the last paragraph.
+    let text = source as NSString
+    let line = text.lineRange(for: NSRange(location: text.range(of: "> quoted", options: .backwards).location, length: 0))
+    started = CFAbsoluteTimeGetCurrent()
+    for _ in 0..<20 { styler.style(storage, range: NSRange(location: line.location + 3, length: 1), reveal: [line]) }
+    let keystroke = (CFAbsoluteTimeGetCurrent() - started) / 20
+    print(String(format: "EDITOR PERF chars=%d full=%.1fms keystroke=%.2fms", length, full * 1000, keystroke * 1000))
+
+    // Measured on the simulator (debug build, 2026-11-22): 143ms and 2.6ms.
+    XCTAssertLessThan(full, 0.5, "styling a \(length)-character note took \(full)s")
+    XCTAssertLessThan(keystroke, 0.008, "a keystroke at the end of a long note took \(keystroke)s to restyle")
+  }
+
   // MARK: The save queue (noteDraft.svelte.ts)
 
   @MainActor

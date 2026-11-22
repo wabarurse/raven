@@ -1,7 +1,7 @@
 ---
 id: raven-notes-swift
 date: 2026-11-21
-status: in progress (P1)
+status: in progress (P1, P2 done on the simulator; P3 next)
 builds_on: [feat-ravenh-app, api-token, move-mobile-to-raven]
 ---
 

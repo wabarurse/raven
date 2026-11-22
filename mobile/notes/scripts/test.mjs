@@ -88,7 +88,7 @@ async function fakeApi() {
 
 async function test(device, targets) {
   const only = targets.flatMap((t) => ['-only-testing:' + t])
-  const shown = process.env.RAVEN_TEST_VERBOSE ? /Test Case .* (passed|failed)|error:|Executed \d+ tests|\*\* TEST/ : /Test Case .* failed|error:|Executed \d+ tests|\*\* TEST/
+  const shown = process.env.RAVEN_TEST_VERBOSE ? /Test Case .* (passed|failed)|error:|Executed \d+ tests?,|\*\* TEST|^EDITOR PERF/ : /Test Case .* failed|error:|Executed \d+ tests?,|\*\* TEST/
   const log = await xcodebuild('test-without-building', ['-destination', `platform=iOS Simulator,id=${device.udid}`, ...only], shown)
   // A bundle that ran nothing is not a pass.
   const ran = [...log.matchAll(/Executed (\d+) tests?, with (\d+) failures?/g)].map((m) => Number(m[1]))

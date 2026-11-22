@@ -155,6 +155,21 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(markdown, "")
   }
 
+  /// "find in note" closes the sheet and opens the system's find bar over
+  /// the note's text, in reading view too; the note's text is not changed by it.
+  func testFindInNoteOpensTheFindBar() throws {
+    open("Reading list")
+    let before = markdown
+    app.buttons["note-actions-button"].tap()
+    app.buttons["find in note"].waitToExist().tap()
+    let field = app.searchFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 6), "the find bar has a search field")
+    field.typeText("Atlas")
+    Shots.save("note-find")
+    XCTAssertFalse(app.buttons["action-bookmark"].exists, "the actions sheet closed")
+    XCTAssertEqual(markdown, before)
+  }
+
   /// The actions sheet: bookmark, make public, delete (confirmed) and back to the list.
   func testTheActionsSheetBookmarksPublishesAndDeletes() throws {
     open("Ideas")

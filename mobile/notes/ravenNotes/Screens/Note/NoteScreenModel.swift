@@ -95,9 +95,11 @@ final class NoteScreenModel: ObservableObject {
     guard let note = app.note(id) else { return }
     draft = NoteDraft(content: note.content) { [weak app] text in app?.saveContent(id, text) ?? false }
     draft?.onError = { [weak self] message in self?.error = message }
+    // The link resolver goes in before the text: setting it restyles the
+    // whole note, and a long note should be styled once on opening, not twice.
+    refreshLinks()
     editor.load(title: note.title, text: note.content)
     editor.setMode(mode)
-    refreshLinks()
 
     editor.onChange = { [weak self] text in self?.draft?.change(text) }
     editor.onEditingChange = { [weak self] editing in
