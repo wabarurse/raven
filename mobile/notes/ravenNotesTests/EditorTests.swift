@@ -263,6 +263,44 @@ final class EditorTests: XCTestCase {
     XCTAssertEqual(edit.map(9), 10)
   }
 
+  // MARK: Embeds
+
+  /// An embed on a line of its own shows its picture once it is loaded: the
+  /// source stays in the text and takes no room, the line is as tall as the
+  /// picture. Without a picture (a PDF, not loaded yet) it reads as its label.
+  @MainActor
+  func testAnEmbedShowsItsPictureOrItsLabel() {
+    let source = "before\n![harbour.png](http://h/api/files/1/content)\n![📄 paper.pdf](http://h/api/files/2/content \"open:x\")\nafter\n"
+    let text = source as NSString
+    let storage = NSTextStorage(string: source)
+    var styler = MarkdownStyler()
+    styler.embedWidth = 300
+    let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { _ in }
+    styler.embedImage = { $0 == "http://h/api/files/1/content" ? picture : nil }
+    styler.style(storage, range: NSRange(location: 0, length: storage.length), reveal: [])
+    XCTAssertEqual(storage.string, source)
+
+    func attribute(_ key: NSAttributedString.Key, _ needle: String) -> Any? { storage.attribute(key, at: text.range(of: needle).location, effectiveRange: nil) }
+    let embed = attribute(.ravenImage, "![harbour") as? EmbedImage
+    XCTAssertEqual(embed?.size, CGSize(width: 300, height: 200), "fitted to the text column")
+    XCTAssertEqual(embed?.url, "http://h/api/files/1/content")
+    XCTAssertEqual((attribute(.font, "harbour.png") as? UIFont)?.pointSize, 0.01, "the picture's source takes no room")
+    XCTAssertEqual((attribute(.paragraphStyle, "![harbour") as? NSParagraphStyle)?.minimumLineHeight, 200)
+
+    XCTAssertNil(attribute(.ravenImage, "![📄"))
+    XCTAssertEqual((attribute(.font, "paper.pdf") as? UIFont)?.pointSize, 16, "no picture: the label shows")
+    XCTAssertEqual((attribute(.font, "![📄") as? UIFont)?.pointSize, 0.01)
+    XCTAssertEqual((attribute(.font, "](http://h/api/files/2") as? UIFont)?.pointSize, 0.01)
+    XCTAssertEqual(attribute(.ravenLink, "paper.pdf") as? String, "http://h/api/files/2/content")
+
+    // On the caret's line the embed is its source again.
+    let line = text.lineRange(for: text.range(of: "harbour"))
+    styler.style(storage, range: line, reveal: [line])
+    XCTAssertNil(attribute(.ravenImage, "![harbour"))
+    XCTAssertEqual((attribute(.font, "harbour.png") as? UIFont)?.pointSize, 16)
+    XCTAssertEqual((attribute(.paragraphStyle, "![harbour") as? NSParagraphStyle)?.minimumLineHeight, 0)
+  }
+
   // MARK: A long note
 
   /// A long note opens and types without a hitch: styling all of it is one

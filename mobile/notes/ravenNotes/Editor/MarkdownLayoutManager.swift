@@ -11,6 +11,30 @@ final class MarkdownLayoutManager: NSLayoutManager {
     drawBlocks(glyphsToShow, origin)
     super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     drawMarks(glyphsToShow, origin)
+    drawImages(glyphsToShow, origin)
+  }
+
+  /// An embedded picture, in the line the styler made tall enough for it.
+  private func drawImages(_ glyphs: NSRange, _ origin: CGPoint) {
+    guard let storage = textStorage, let context = UIGraphicsGetCurrentContext() else { return }
+    let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    storage.enumerateAttribute(.ravenImage, in: characters, options: []) { value, range, _ in
+      guard let embed = value as? EmbedImage, let rect = self.imageRect(forCharacterAt: range.location) else { return }
+      let drawn = rect.offsetBy(dx: origin.x, dy: origin.y)
+      context.saveGState()
+      UIBezierPath(roundedRect: drawn, cornerRadius: 6).addClip()
+      embed.image.draw(in: drawn)
+      context.restoreGState()
+    }
+  }
+
+  /// Where the picture of the embed at `location` is drawn (text container
+  /// coordinates). Also what a tap is tested against.
+  func imageRect(forCharacterAt location: Int) -> CGRect? {
+    guard let storage = textStorage, location < storage.length,
+          let embed = storage.attribute(.ravenImage, at: location, effectiveRange: nil) as? EmbedImage else { return nil }
+    let line = lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: location), effectiveRange: nil)
+    return CGRect(x: line.minX + (textContainers.first?.lineFragmentPadding ?? 0), y: line.minY, width: embed.size.width, height: embed.size.height)
   }
 
   /// The rect a run of whole lines covers, container-wide.

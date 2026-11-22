@@ -85,7 +85,15 @@ final class NoteTextView: UITextView {
     super.layoutSubviews()
     let frame = CGRect(x: gutter, y: Self.titleTop, width: max(0, bounds.width - 2 * gutter), height: Self.titleHeight)
     if titleField.frame != frame { titleField.frame = frame }
+    if frame.width != column {
+      column = frame.width
+      onColumnWidth(column)
+    }
   }
+
+  /// The width of the text column, reported when it changes (embedded pictures are sized to it).
+  var onColumnWidth: (CGFloat) -> Void = { _ in }
+  private var column: CGFloat = 0
 }
 
 /// One mounted note's editor: the text view, its styling, the commands, taps
@@ -144,7 +152,37 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     double.name = "raven.double"
     textView.addGestureRecognizer(double)
     textView.claimsTap = { [weak self] tap in self?.claims(tap) ?? false }
+    textView.onColumnWidth = { [weak self] width in self?.columnChanged(width) }
     apply(mode: .read)
+  }
+
+  // MARK: - Embedded pictures
+
+  private var hasEmbedImages = false
+
+  /// The URLs of the embeds in the text (`![label](url)`), for the screen to load their pictures.
+  var embedUrls: [String] {
+    let text = textView.textStorage.string as NSString
+    guard text.length > 0 else { return [] }
+    return MarkdownSyntax.parse(text, range: NSRange(location: 0, length: text.length), fence: nil).lines
+      .flatMap(\.spans)
+      .compactMap { if case .embed(let url, _) = $0.kind { return url } else { return nil } }
+  }
+
+  /// The loaded pictures, by embed URL. An embed on a line of its own shows its picture in the text.
+  func setEmbedImages(_ images: [String: UIImage]) {
+    hasEmbedImages = !images.isEmpty
+    styler.embedImage = { images[$0] }
+    restyleAll()
+  }
+
+  /// Pictures are sized to the text column: a new width (first layout, rotation) restyles them.
+  private func columnChanged(_ width: CGFloat) {
+    guard width > 0, width != styler.embedWidth else { return }
+    styler.embedWidth = width
+    guard hasEmbedImages else { return }
+    // Not from inside the layout pass that reported the width.
+    DispatchQueue.main.async { [weak self] in self?.restyleAll() }
   }
 
   // MARK: - Content
@@ -461,6 +499,13 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     }
     if let hit { return hit }
     guard mode == .read else { return nil }
+    // A picture is tapped anywhere on it (its characters take no room).
+    storage.enumerateAttribute(.ravenImage, in: line, options: []) { value, range, stop in
+      guard let embed = value as? EmbedImage, let rect = layout.imageRect(forCharacterAt: range.location), rect.contains(inContainer) else { return }
+      hit = .link(embed.url)
+      stop.pointee = true
+    }
+    if let hit { return hit }
     // A link only counts where its text is drawn, not in the empty space after a line.
     let bounds = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textView.textContainer)
     guard bounds.insetBy(dx: -4, dy: -4).contains(inContainer) else { return nil }

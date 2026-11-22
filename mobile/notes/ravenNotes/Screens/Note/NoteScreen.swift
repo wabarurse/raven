@@ -111,6 +111,8 @@ private struct NoteBody: View {
     }
     .onChange(of: note) { _, next in model.noteChanged(next) }
     .onChange(of: app.notes.map(\.title)) { _, _ in model.refreshLinks() }
+    // A file's row can arrive after the note that embeds it.
+    .onChange(of: app.files.map(\.id)) { _, _ in model.refreshEmbeds() }
     .onChange(of: scenePhase) { _, phase in
       // Leaving the app ends editing and saves.
       if phase != .active {

@@ -155,6 +155,42 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(markdown, "")
   }
 
+  /// A picture embedded in a note (pushed from another device) is fetched and
+  /// drawn in the text; a tap on it opens the attachment screen; back returns to the note.
+  func testAnEmbeddedPictureShowsInTheNoteAndOpens() throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let png = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200), format: format).pngData { context in
+      UIColor(red: 0.42, green: 0.3, blue: 0.72, alpha: 1).setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+      UIColor.white.setFill()
+      context.cgContext.fillEllipse(in: CGRect(x: 110, y: 60, width: 80, height: 80))
+    }
+    let fileId = "22222222-2222-4222-8222-222222222201"
+    let server = try FakeApi.require()
+    try FakeApi.seed(notes: [[
+      "id": "11111111-1111-4111-8111-111111111198", "title": "Trip", "content": "A picture:\n\n![harbour.png](\(server)/api/files/\(fileId)/content)\n\nand text after.\n",
+      "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-20T09:00:00Z", "updatedAt": "2026-11-21T10:00:00Z",
+    ]], files: [[
+      "id": fileId, "name": "harbour.png", "mimeType": "image/png", "sizeBytes": png.count, "contentBase64": png.base64EncodedString(),
+      "createdAt": "2026-11-20T09:00:00Z", "updatedAt": "2026-11-21T10:00:00Z",
+    ]])
+    app.buttons["sync-pill"].tap()
+    open("Trip")
+    // The picture is loaded off the main thread, then drawn in its line.
+    Thread.sleep(forTimeInterval: 2)
+    Shots.save("note-picture")
+
+    // Third line of the body, 200pt tall: tap its middle.
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: 71 + 2 * 25.6 + 100)).tap()
+    XCTAssertEqual(app.staticTexts["file-name"].waitToExist().label, "harbour.png")
+    XCTAssertTrue(app.descendants(matching: .any)["file-image"].waitForExistence(timeout: 6), "the attachment screen shows the image")
+    Shots.save("file-image")
+    app.buttons["back-button"].tap()
+    editor.waitToExist()
+    XCTAssertEqual(titleField.value as? String, "Trip", "back returns to the note")
+  }
+
   /// The search place: typing narrows the list to the notes that match, each
   /// with the line it matched on; a hit opens its note; clearing brings every note back.
   func testSearchFindsNotesByTheirText() throws {

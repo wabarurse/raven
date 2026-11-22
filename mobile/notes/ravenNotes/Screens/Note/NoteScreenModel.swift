@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 
 /// The save queue of one open note: port of shared/ui `noteDraft.svelte.ts`.
@@ -109,6 +110,7 @@ final class NoteScreenModel: ObservableObject {
     if !imported.isEmpty {
       if mode != .live { setMode(.live) }
       editor.insert("\n" + imported.joined(separator: "\n\n") + "\n")
+      refreshEmbeds()
     }
     if !failed.isEmpty { error = "could not import: " + failed.joined(separator: ", ") + ". select these files again." }
     attaching = false
@@ -133,6 +135,7 @@ final class NoteScreenModel: ObservableObject {
     refreshLinks()
     editor.load(title: note.title, text: note.content)
     editor.setMode(mode)
+    refreshEmbeds()
 
     editor.onChange = { [weak self] text in self?.draft?.change(text) }
     editor.onEditingChange = { [weak self] editing in
@@ -189,7 +192,10 @@ final class NoteScreenModel: ObservableObject {
   /// The stored note changed under the screen (a sync, a rename elsewhere).
   func noteChanged(_ note: Note?) {
     guard let note else { return }
-    if let text = draft?.receive(note.content) { editor.receive(text: text) }
+    if let text = draft?.receive(note.content) {
+      editor.receive(text: text)
+      refreshEmbeds()
+    }
     editor.receive(title: note.title)
   }
 
@@ -248,6 +254,44 @@ final class NoteScreenModel: ObservableObject {
     }
     guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) else { return }
     UIApplication.shared.open(url)
+  }
+
+  // MARK: Embedded pictures
+
+  private var embedImages: [String: UIImage] = [:]
+  private var embedTask: Task<Void, Never>?
+
+  /// Load the pictures of the note's image embeds (the copy cached on this
+  /// phone, fetched when a pull has not brought it yet) and show them in the text.
+  func refreshEmbeds() {
+    let wanted = Set(editor.embedUrls).filter { embedImages[$0] == nil }
+    guard !wanted.isEmpty else { return }
+    embedTask?.cancel()
+    embedTask = Task { [weak self] in
+      var loaded: [String: UIImage] = [:]
+      for url in wanted {
+        guard let self, let id = Attachments.id(of: url), let file = self.app.file(id),
+              Attachments.kind(mime: file.mimeType, name: file.name) == .image,
+              let local = await self.app.localFile(file), let image = Self.picture(local) else { continue }
+        loaded[url] = image
+      }
+      guard let self, !Task.isCancelled, !loaded.isEmpty else { return }
+      self.embedImages.merge(loaded) { _, new in new }
+      self.editor.setEmbedImages(self.embedImages)
+    }
+  }
+
+  /// A screen-sized copy, one point per pixel like the other apps draw it: a
+  /// 12-megapixel photo is not decoded whole to be shown a few hundred points wide.
+  private static func picture(_ url: URL) -> UIImage? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 1600,
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    return UIImage(cgImage: image, scale: 1, orientation: .up)
   }
 
   // MARK: Position

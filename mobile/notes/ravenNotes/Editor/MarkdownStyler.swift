@@ -19,6 +19,24 @@ enum MarkdownBlock: String {
   case code, quote, rule
 }
 
+extension NSAttributedString.Key {
+  /// `EmbedImage` on an embed whose picture is drawn in its line.
+  static let ravenImage = NSAttributedString.Key("raven.image")
+}
+
+/// A picture embedded in a note, at the size it is drawn.
+final class EmbedImage: NSObject {
+  let url: String
+  let image: UIImage
+  let size: CGSize
+
+  init(url: String, image: UIImage, size: CGSize) {
+    self.url = url
+    self.image = image
+    self.size = size
+  }
+}
+
 /// The editor's look: raven's editor theme (shared/ui `editorTheme.ts` +
 /// `styles/notes.css`) as TextKit attributes. 16pt system text at a 1.6 line
 /// rhythm on the editor ground, violet links, grey list marks, code on the
@@ -40,6 +58,8 @@ struct EditorTheme {
   var headingScale: [CGFloat] = [1.625, 1.45, 1.25, 1.1, 1, 1]
   /// The width given to a task box (`.cm-task-checkbox` 15px + 5px margin).
   var checkboxWidth: CGFloat = 22
+  /// The tallest an embedded picture is drawn in the text.
+  var embedMaxHeight: CGFloat = 420
 
   var body: UIFont { .systemFont(ofSize: fontSize) }
   var mono: UIFont { .monospacedSystemFont(ofSize: (fontSize * 0.9).rounded(), weight: .regular) }
@@ -63,6 +83,10 @@ struct MarkdownStyler {
   var theme = EditorTheme()
   /// Whether a wiki link's target exists (a missing one is drawn dimmed and dashed).
   var linkExists: (String) -> Bool = { _ in true }
+  /// The picture an embed's URL shows, once it is loaded (nil: show the label).
+  var embedImage: (String) -> UIImage? = { _ in nil }
+  /// The width a picture may take: the text column.
+  var embedWidth: CGFloat = 320
 
   var baseAttributes: [NSAttributedString.Key: Any] {
     [.font: theme.body, .foregroundColor: theme.text, .paragraphStyle: theme.paragraph(for: theme.body)]
@@ -118,6 +142,7 @@ struct MarkdownStyler {
     var headIndent: CGFloat = 0
     var markers: [NSRange] = []
     var hideListMarker: NSRange?
+    var embedHeight: CGFloat?
 
     // Blocks first (they set the line's font), then inline marks on top.
     for span in line.spans {
@@ -190,8 +215,23 @@ struct MarkdownStyler {
             .underlineColor: theme.accent.withAlphaComponent(0.65),
           ], range: span.range)
         }
-      case .embed(let url, _):
+      case .embed(let url, let label):
         storage.addAttributes([.foregroundColor: theme.accent, .ravenLink: url], range: span.range)
+        // Away from the caret an embed is not its source: a loaded picture is
+        // drawn in the line (the layout manager paints it; the characters stay
+        // and take no room), anything else shows its label like a link.
+        guard !show else { break }
+        let labelRange = NSRange(location: span.range.location + 2, length: min((label as NSString).length, max(0, span.range.length - 2)))
+        if let image = embedImage(url), image.size.width > 0, image.size.height > 0, span.range == line.range {
+          let scale = min(1, embedWidth / image.size.width, theme.embedMaxHeight / image.size.height)
+          let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+          hide(span.range, storage)
+          storage.addAttribute(.ravenImage, value: EmbedImage(url: url, image: image, size: size), range: span.range)
+          embedHeight = size.height
+        } else {
+          markers.append(NSRange(location: span.range.location, length: 2))
+          markers.append(NSRange(location: NSMaxRange(labelRange), length: NSMaxRange(span.range) - NSMaxRange(labelRange)))
+        }
       case .heading, .codeBlock, .quote, .rule: break
       }
     }
@@ -209,7 +249,14 @@ struct MarkdownStyler {
       let prefix = NSRange(location: line.range.location, length: min(line.hangingPrefix, line.range.length))
       headIndent = storage.attributedSubstring(from: prefix).size().width
     }
-    storage.addAttribute(.paragraphStyle, value: theme.paragraph(for: lineFont, headIndent: headIndent, firstLineIndent: firstLineIndent), range: paragraph)
+    var style = theme.paragraph(for: lineFont, headIndent: headIndent, firstLineIndent: firstLineIndent)
+    if let embedHeight, let tall = style.mutableCopy() as? NSMutableParagraphStyle {
+      // The line is as tall as its picture, with a little air under it.
+      tall.minimumLineHeight = embedHeight
+      tall.paragraphSpacing = 8
+      style = tall
+    }
+    storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
   }
 
   private func hide(_ range: NSRange, _ storage: NSTextStorage) {
