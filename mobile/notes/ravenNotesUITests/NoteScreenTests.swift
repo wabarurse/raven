@@ -155,6 +155,33 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(markdown, "")
   }
 
+  /// The search place: typing narrows the list to the notes that match, each
+  /// with the line it matched on; a hit opens its note; clearing brings every note back.
+  func testSearchFindsNotesByTheirText() throws {
+    app.buttons["search-tab"].tap()
+    XCTAssertEqual(app.staticTexts["pane-title"].label, "search")
+    let field = app.textFields["search-field"]
+    field.waitToExist().typeText("coffee")
+    let hit = row("Groceries")
+    XCTAssertTrue(hit.waitToExist().exists)
+    XCTAssertTrue((hit.value as? String ?? "").contains("coffee beans"), "the row shows where it matched: \(hit.value ?? "")")
+    XCTAssertFalse(row("Reading list").exists)
+    Shots.save("search")
+
+    hit.tap()
+    editor.waitToExist()
+    XCTAssertEqual(titleField.value as? String, "Groceries")
+    app.buttons["back-button"].tap()
+
+    field.waitToExist().tap()
+    field.typeText("zzz")
+    XCTAssertEqual(app.staticTexts["empty-list"].waitToExist().label, "no notes match that search.")
+    app.buttons["search-clear"].tap()
+    XCTAssertTrue(row("Reading list").waitToExist().exists)
+    app.buttons["files"].tap()
+    XCTAssertEqual(app.staticTexts["pane-title"].label, "notes")
+  }
+
   /// "find in note" closes the sheet and opens the system's find bar over
   /// the note's text, in reading view too; the note's text is not changed by it.
   func testFindInNoteOpensTheFindBar() throws {

@@ -21,11 +21,13 @@ struct NotesListScreen: View {
   @State private var frames: [String: CGRect] = [:]
 
   private var section: ListSection { list.section }
-  private var rows: [NoteRow] { list.rows(notes: app.notes, trashed: app.trashed) }
+  private var rows: [NoteRow] { list.rows(notes: app.notes, trashed: app.trashed) { app.noteIndex } }
+  @FocusState private var searching: Bool
 
   var body: some View {
     VStack(spacing: 0) {
       header
+      if section == .search { searchField }
       if section == .bookmarks || section == .trash {
         Text(section.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16).padding(.bottom, 12)
@@ -53,6 +55,12 @@ struct NotesListScreen: View {
         IconButton(icon: "arrow-left", label: "back to files") { list.section = .files }
       } else {
         IconButton(icon: "files", pressed: section == .files, label: "files") { list.section = .files }
+        IconButton(icon: "search", pressed: section == .search, label: "search notes") {
+          list.section = .search
+          // The search place opens ready to type.
+          searching = true
+        }
+        .accessibilityIdentifier("search-tab")
         IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { list.section = .bookmarks }
       }
       Spacer(minLength: 8)
@@ -70,6 +78,49 @@ struct NotesListScreen: View {
       }
     }
     .padding(.horizontal, 12).padding(.vertical, 4)
+  }
+
+  // MARK: Search (`.knowledge-search`, is-full)
+
+  private var searchField: some View {
+    HStack(spacing: 6) {
+      LucideIcon(name: "search", size: 15).foregroundStyle(Theme.muted)
+      TextField("", text: $list.query, prompt: Text("search notes").foregroundStyle(Theme.muted))
+        .font(Type.row).foregroundStyle(Theme.text).tint(Theme.accent)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .submitLabel(.search)
+        .focused($searching)
+        .onSubmit { searching = false }
+        .padding(.vertical, 10)
+        .accessibilityLabel("search notes")
+        .accessibilityIdentifier("search-field")
+      if !list.query.isEmpty {
+        Button {
+          list.query = ""
+          searching = true
+        } label: {
+          LucideIcon(name: "x", size: 15).foregroundStyle(Theme.muted).frame(width: 28, height: 28)
+        }
+        .buttonStyle(.raven)
+        .accessibilityLabel("clear search")
+        .accessibilityIdentifier("search-clear")
+      }
+    }
+    .padding(.leading, 10).padding(.trailing, 4)
+    .overlay { RoundedRectangle(cornerRadius: 6).stroke(Theme.border, lineWidth: 1) }
+    .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+  }
+
+  /// The excerpt under a search hit, the matched words on `.knowledge-file-name mark`.
+  private func excerpt(_ text: String) -> Text {
+    NotesListModel.highlight(text, term: list.query).reduce(Text("")) { line, part in
+      var piece = AttributedString(part.text)
+      if part.match {
+        piece.backgroundColor = Theme.mark
+        piece.foregroundColor = Theme.text
+      }
+      return line + Text(piece)
+    }
   }
 
   // MARK: Rows (`.knowledge-file-scroll`)
@@ -106,8 +157,15 @@ struct NotesListScreen: View {
     let note = row.note
     return HStack(spacing: 5) {
       if note.isBookmarked { LucideIcon(name: "bookmark", size: 11, filled: true).foregroundStyle(Theme.text) }
-      Text(note.title).font(Type.row).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(note.title).font(Type.row).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
+        // A search hit says where it matched.
+        if let found = row.excerpt, !found.isEmpty {
+          excerpt(found).font(Type.rowSmall).foregroundStyle(Theme.muted).lineLimit(2)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.vertical, row.excerpt == nil ? 0 : 7)
       if note.isPublic {
         LucideIcon(name: "globe", size: 12).foregroundStyle(Theme.muted).opacity(0.55).padding(.leading, 6)
           .accessibilityLabel("public")
@@ -117,7 +175,7 @@ struct NotesListScreen: View {
     .padding(.leading, 12).padding(.trailing, 3)
     .frame(minHeight: 46)
     .contentShape(Rectangle())
-    .onTapGesture { open(note) }
+    .onTapGesture { open(note, offset: row.offset) }
     .onLongPressGesture(minimumDuration: Self.holdSeconds, maximumDistance: Self.holdSlop) {
       openRowMenu(note, haptic: .medium)
     }
@@ -136,7 +194,7 @@ struct NotesListScreen: View {
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(note.title)
     .accessibilityIdentifier("note-row")
-    .accessibilityValue((note.isBookmarked ? "bookmarked, " : "") + Self.shortDate(note.updatedAt))
+    .accessibilityValue((note.isBookmarked ? "bookmarked, " : "") + Self.shortDate(note.updatedAt) + (row.excerpt.map { $0.isEmpty ? "" : ", " + $0 } ?? ""))
     .accessibilityAction(named: note.isBookmarked ? "remove bookmark" : "bookmark") { app.setBookmarked(note.id, !note.isBookmarked) }
     .accessibilityAction(named: "move to trash") { app.moveToTrash(note.id) }
   }
@@ -192,9 +250,11 @@ struct NotesListScreen: View {
     if let note = app.createNote() { onOpen(NoteRoute(id: note.id, mode: .live, focusBody: true)) }
   }
 
-  private func open(_ note: Note) {
+  /// A search hit opens at its match.
+  private func open(_ note: Note, offset: Int? = nil) {
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    onOpen(NoteRoute(id: note.id))
+    searching = false
+    onOpen(NoteRoute(id: note.id, offset: offset))
   }
 
   /// `toLocaleDateString(undefined, { month: 'short', day: 'numeric' })`.

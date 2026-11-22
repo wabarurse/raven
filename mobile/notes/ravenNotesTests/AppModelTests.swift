@@ -124,6 +124,30 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(ids(.trash, .updated), ["c", "b", "d", "a"])
   }
 
+  /// The search place: the engine's hits, best first, each with where it
+  /// matched; the excerpt splits around the term like NotesList.svelte `highlight`.
+  func testSearchRowsRankAndCarryTheMatch() {
+    var groceries = note("a", "Groceries", created: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z")
+    groceries.content = "- [ ] oat milk\n- [ ] coffee beans\n"
+    var cafes = note("b", "Coffee places", created: "2026-01-02T00:00:00.000Z", updated: "2026-01-02T00:00:00.000Z")
+    cafes.content = "none yet\n"
+    var other = note("c", "Ideas", created: "2026-01-03T00:00:00.000Z", updated: "2026-01-03T00:00:00.000Z")
+    other.content = "nothing here\n"
+    let notes = [groceries, cafes, other]
+    let index = Knowledge.buildIndex(notes.map { NoteDocument(id: $0.id, title: $0.title, content: $0.content) })
+
+    let rows = NotesListModel.searchRows(notes, index: index, query: "coffee")
+    XCTAssertEqual(rows.map(\.id), ["b", "a"], "a title match outranks a match in the text")
+    XCTAssertEqual(rows.last?.excerpt, "coffee beans")
+    XCTAssertEqual(rows.last?.offset, ("- [ ] oat milk\n- [ ] " as NSString).length)
+    XCTAssertEqual(NotesListModel.searchRows(notes, index: index, query: "zebra").count, 0)
+
+    let parts = NotesListModel.highlight("Coffee and more coffee.", term: " \"coffee\" ")
+    XCTAssertEqual(parts.map(\.text), ["Coffee", " and more ", "coffee", "."])
+    XCTAssertEqual(parts.map(\.match), [true, false, true, false])
+    XCTAssertEqual(NotesListModel.highlight("plain", term: "  ").map(\.text), ["plain"])
+  }
+
   func testTheSortIsRememberedUnderTheSharedKey() {
     let list = NotesListModel()
     XCTAssertEqual(list.sort, .updated)
