@@ -148,6 +148,82 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(NotesListModel.highlight("plain", term: "  ").map(\.text), ["plain"])
   }
 
+  // MARK: Attachments
+
+  /// attachmentTypes.ts / attachments.ts: what a file is, which file a URL
+  /// points at, and the embed a note gets for it.
+  func testAttachmentKindsIdsAndEmbedsMatchTheEngine() {
+    XCTAssertEqual(Attachments.inferredMime("a.PNG"), "image/png")
+    XCTAssertEqual(Attachments.inferredMime("a.png?x=1#y", "application/octet-stream"), "image/png")
+    XCTAssertEqual(Attachments.inferredMime("a.png", "Image/HEIC"), "image/heic", "a given type wins over the name")
+    XCTAssertEqual(Attachments.inferredMime("notes"), "application/octet-stream")
+    XCTAssertEqual(Attachments.kind(mime: "", name: "clip.mov"), .video)
+    XCTAssertEqual(Attachments.kind(mime: "application/pdf"), .pdf)
+    XCTAssertEqual(Attachments.kind(mime: "image/svg+xml"), .image)
+    XCTAssertNil(Attachments.kind(mime: "text/plain", name: "a.txt"))
+
+    XCTAssertEqual(Attachments.id(of: "file:abc-123"), "abc-123")
+    XCTAssertEqual(Attachments.id(of: "file:abc#page=2"), "abc")
+    XCTAssertEqual(Attachments.id(of: "http://h:1/api/files/11111111-1111-4111-8111-111111111111/content"), "11111111-1111-4111-8111-111111111111")
+    XCTAssertEqual(Attachments.id(of: "http://minio/bucket/files/abc/original.PNG?sig=1"), "abc")
+    XCTAssertNil(Attachments.id(of: "http://h/api/files/abc/thumbnail"))
+    XCTAssertNil(Attachments.id(of: "https://example.com/picture.png"))
+
+    let url = "http://h/api/files/1/content"
+    XCTAssertEqual(Attachments.markdown(name: "a [b].png", url: url, mimeType: "image/png"), "![a  b .png](\(url))")
+    XCTAssertEqual(Attachments.markdown(name: "doc.PDF", url: url, mimeType: "application/octet-stream"), "![📄 doc.PDF](\(url) \"open:\(url)\")")
+    XCTAssertEqual(Attachments.markdown(name: "clip.mov", url: "http://h/a b", mimeType: ""), "![clip.mov](http://h/a%20b \"video\")")
+  }
+
+  /// The same inputs through the TypeScript engine (golden/cases/attachments.json
+  /// → golden/expected/attachments.json, written by scripts/notes-swift-golden).
+  func testAttachmentsMatchTheEngineOnTheGoldenCases() throws {
+    let cases = try XCTUnwrap(try Golden.notes("cases/attachments.json") as? [String: Any])
+    let expected = try XCTUnwrap(try Golden.notes("expected/attachments.json") as? [String: Any])
+    let mimes = try XCTUnwrap(cases["mimes"] as? [[Any]])
+    let kinds = try XCTUnwrap(cases["kinds"] as? [[String]])
+    let ids = try XCTUnwrap(cases["ids"] as? [String])
+    let files = try XCTUnwrap(cases["markdown"] as? [[String: String]])
+    XCTAssertEqual([mimes.count, kinds.count, ids.count, files.count], [7, 7, 12, 6], "every case is replayed")
+    let actual: [String: Any] = [
+      "mimes": mimes.map { Attachments.inferredMime($0[0] as? String ?? "", $0[1] as? String) },
+      "kinds": kinds.map { Attachments.kind(mime: $0[0], name: $0[1])?.rawValue as Any? ?? NSNull() },
+      "ids": ids.map { Attachments.id(of: $0) as Any? ?? NSNull() },
+      "markdown": files.map { Attachments.markdown(name: $0["name"] ?? "", url: $0["url"] ?? "", mimeType: $0["mimeType"] ?? "") },
+    ]
+    XCTAssertNil(JSONDiff.first(expected, actual))
+  }
+
+  /// Picked files become files on this phone (to upload on the next push) and
+  /// embeds at the caret; the note is saved with them.
+  func testImportedFilesAreEmbeddedAtTheCaretAndSaved() throws {
+    let app = try model()
+    let note = try XCTUnwrap(app.createNote())
+    XCTAssertTrue(app.saveContent(note.id, "before\nafter"))
+    let screen = NoteScreenModel(id: note.id, app: app, initialMode: .live, focusBody: false, offset: nil)
+    screen.editor.textView.selectedRange = NSRange(location: 6, length: 0)
+
+    screen.importFiles([.init(name: "pic.png", mimeType: "", bytes: Data([1, 2, 3])), .init(name: "paper.pdf", mimeType: "application/pdf", bytes: Data([4]))])
+
+    XCTAssertEqual(app.files.map(\.name).sorted(), ["paper.pdf", "pic.png"])
+    let picture = try XCTUnwrap(app.files.first { $0.name == "pic.png" })
+    let paper = try XCTUnwrap(app.files.first { $0.name == "paper.pdf" })
+    XCTAssertEqual(picture.mimeType, "image/png", "the type comes from the name when the picker gives none")
+    XCTAssertEqual(picture.sizeBytes, 3)
+    let paperUrl = app.fileUrl(paper.id)
+    let expected = "before\n![pic.png](\(app.fileUrl(picture.id)))\n\n![📄 paper.pdf](\(paperUrl) \"open:\(paperUrl)\")\n\nafter"
+    XCTAssertEqual(screen.editor.text, expected)
+    XCTAssertNil(screen.error)
+
+    // The editor reports a change once per run-loop turn; then leaving saves it.
+    let turned = expectation(description: "the main queue turned")
+    DispatchQueue.main.async { turned.fulfill() }
+    wait(for: [turned], timeout: 2)
+    screen.flush()
+    XCTAssertEqual(app.note(note.id)?.content, expected)
+    XCTAssertEqual(Attachments.id(of: app.fileUrl(picture.id)), picture.id)
+  }
+
   func testTheSortIsRememberedUnderTheSharedKey() {
     let list = NotesListModel()
     XCTAssertEqual(list.sort, .updated)

@@ -266,6 +266,16 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     }
   }
 
+  /// Put `text` in place of the selection (an imported attachment's embed),
+  /// the caret after it. Editing only.
+  func insert(_ text: String) {
+    guard mode == .live else { return }
+    let length = textView.textStorage.length
+    let selection = textView.selectedRange.location == NSNotFound ? NSRange(location: length, length: 0) : textView.selectedRange
+    let end = selection.location + (text as NSString).length
+    apply(TextEdit(replacements: [.init(range: selection, text: text)], selection: NSRange(location: end, length: 0)))
+  }
+
   /// Apply an edit through the text view, so the keyboard's undo covers it as one step.
   private func apply(_ edit: TextEdit) {
     if textView.isEditable {

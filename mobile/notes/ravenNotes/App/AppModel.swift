@@ -183,6 +183,45 @@ final class AppModel: ObservableObject {
   /// The note's read-only web page (shareLinks.ts `shareNoteUrl`): served only while the note is public.
   func shareUrl(_ id: String) -> URL? { URL(string: serverUrl + "/share/note/" + id) }
 
+  // MARK: Attachments
+
+  func file(_ id: String) -> FileAsset? { files.first { $0.id == id } }
+
+  /// The URL a note stores for a file (repo.ts `rowToFile`).
+  func fileUrl(_ id: String) -> String { Attachments.stableUrl(base: serverUrl, id: id) }
+
+  /// Import bytes as a new file: cached on this phone at once, uploaded by the next push.
+  func importFile(name: String, mimeType: String, bytes: Data) -> FileAsset? {
+    do {
+      let file = try repo.createFile(name: name, mimeType: mimeType, bytes: bytes)
+      changed()
+      return file
+    } catch {
+      return nil
+    }
+  }
+
+  /// Rename a file; returns what is wrong with the name, or nil when it was saved.
+  func renameFile(_ id: String, _ name: String) -> String? {
+    do {
+      _ = try repo.renameFile(id, name)
+      changed()
+      return nil
+    } catch {
+      return (error as? RepoError)?.message ?? "could not rename the attachment."
+    }
+  }
+
+  /// The file's bytes on this phone: the cached copy, fetched first (with the
+  /// api token, through the blob store) when a pull has not brought it yet.
+  func localFile(_ file: FileAsset) async -> URL? {
+    let rel = NotePaths.original(file.id, file.ext)
+    if !blobs.has(rel) {
+      do { try await blobs.download(from: fileUrl(file.id), to: rel) } catch { return nil }
+    }
+    return blobs.localUrl(rel)
+  }
+
   func moveToTrash(_ id: String) { write("could not move the note to trash.") { try repo.deleteNote(id) } }
 
   func restore(_ id: String) { write("could not restore the note.") { try repo.restoreNote(id) } }

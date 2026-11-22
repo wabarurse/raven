@@ -80,6 +80,39 @@ final class NoteScreenModel: ObservableObject {
   /// A wiki link or a link to another note was followed.
   var onNavigate: (_ noteId: String, _ offset: Int?) -> Void = { _, _ in }
   var onAttach: () -> Void = {}
+  /// An embed or a `[[file:…]]` link was tapped.
+  var onOpenFile: (_ fileId: String) -> Void = { _ in }
+  /// Files are being imported (the attach rows wait for it).
+  @Published private(set) var attaching = false
+
+  /// One picked file: its name, type and bytes (NoteScreen.svelte `importFiles`).
+  struct Picked {
+    let name: String
+    let mimeType: String
+    let bytes: Data
+  }
+
+  /// Import the picked files and embed them at the caret, one per paragraph.
+  /// What could not be imported is named in the error line; the rest still lands.
+  func importFiles(_ files: [Picked], failed alreadyFailed: [String] = []) {
+    guard !files.isEmpty || !alreadyFailed.isEmpty else { return }
+    attaching = true
+    var imported: [String] = [], failed = alreadyFailed
+    for file in files {
+      let mime = Attachments.inferredMime(file.name, file.mimeType)
+      if let asset = app.importFile(name: file.name, mimeType: mime, bytes: file.bytes) {
+        imported.append(Attachments.markdown(name: asset.name, url: app.fileUrl(asset.id), mimeType: asset.mimeType))
+      } else {
+        failed.append(file.name)
+      }
+    }
+    if !imported.isEmpty {
+      if mode != .live { setMode(.live) }
+      editor.insert("\n" + imported.joined(separator: "\n\n") + "\n")
+    }
+    if !failed.isEmpty { error = "could not import: " + failed.joined(separator: ", ") + ". select these files again." }
+    attaching = false
+  }
 
   static let modesKey = "twozero.notes.modes"
   static let positionsKey = "raven.notes.positions"
@@ -190,7 +223,10 @@ final class NoteScreenModel: ObservableObject {
 
   private func follow(_ target: String) {
     flush()
-    if target.hasPrefix("file:") { return }
+    if target.hasPrefix("file:") {
+      if let file = Attachments.id(of: target) { onOpenFile(file) }
+      return
+    }
     let found = app.resolveLink(target, from: id)
     if let note = found.note {
       if note.id == id { if let offset = found.offset { editor.jump(to: offset) }; return }
@@ -204,6 +240,12 @@ final class NoteScreenModel: ObservableObject {
   }
 
   private func open(_ link: String) {
+    // An embed or a link to one of our files opens the attachment screen.
+    if let file = Attachments.id(of: link) {
+      flush()
+      onOpenFile(file)
+      return
+    }
     guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) else { return }
     UIApplication.shared.open(url)
   }

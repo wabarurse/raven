@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Route: Hashable {
   case note(NoteRoute)
+  case file(FileRoute)
 }
 
 /// The app's one navigation stack: the notes list, with a note pushed over
@@ -33,7 +34,10 @@ struct RootScreen: View {
       .navigationDestination(for: Route.self) { route in
         switch route {
         case .note(let note):
-          NoteScreen(route: note) { path.append(.note($0)) }
+          NoteScreen(route: note, onNavigate: { path.append(.note($0)) }, onOpenFile: { path.append(.file(FileRoute(id: $0))) })
+            .toolbar(.hidden, for: .navigationBar)
+        case .file(let file):
+          FileScreen(route: file)
             .toolbar(.hidden, for: .navigationBar)
         }
       }

@@ -1,0 +1,42 @@
+{
+  "mimes": [
+    ["a.PNG", null],
+    ["a.png?x=1#y", "application/octet-stream"],
+    ["a.png", "Image/HEIC"],
+    ["notes", null],
+    ["archive.tar.gz", ""],
+    ["clip.MOV", null],
+    ["paper.pdf#page=2", null]
+  ],
+  "kinds": [
+    ["", "clip.mov"],
+    ["application/pdf", ""],
+    ["image/svg+xml", ""],
+    ["text/plain", "a.txt"],
+    ["application/octet-stream", "scan.JPEG"],
+    ["video/webm", "x.bin"],
+    ["", ""]
+  ],
+  "ids": [
+    "file:abc-123",
+    "file:abc#page=2",
+    "file:",
+    "http://h:1/api/files/11111111-1111-4111-8111-111111111111/content",
+    "http://h:1/api/files/11111111-1111-4111-8111-111111111111/content?x=1",
+    "/api/files/abc/content#page=3",
+    "http://minio/bucket/files/abc/original.PNG?sig=1",
+    "http://h/files/abc/content",
+    "http://h/api/files/abc/thumbnail",
+    "http://h/api/files/abc/contents",
+    "https://example.com/picture.png",
+    ""
+  ],
+  "markdown": [
+    { "name": "a [b].png", "url": "http://h/api/files/1/content", "mimeType": "image/png" },
+    { "name": "doc.PDF", "url": "http://h/api/files/1/content", "mimeType": "application/octet-stream" },
+    { "name": "paper", "url": "http://h/api/files/1/content", "mimeType": "application/pdf" },
+    { "name": "clip.mov", "url": "http://h/a b\tc", "mimeType": "" },
+    { "name": "  two\nlines | pipe.jpg ", "url": "http://h/api/files/2/content", "mimeType": "image/jpeg" },
+    { "name": "notes.txt", "url": "http://h/api/files/3/content", "mimeType": "text/plain" }
+  ]
+}

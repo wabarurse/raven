@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// How a note is opened (nav.svelte.ts `openNote`).
 struct NoteRoute: Hashable {
@@ -21,6 +23,7 @@ struct NoteScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   let route: NoteRoute
   let onNavigate: (NoteRoute) -> Void
+  let onOpenFile: (String) -> Void
   /// Decided once, when the screen opens: a note trashed from its own actions
   /// sheet keeps its editor on screen while the screen slides away.
   @State private var missing: Bool?
@@ -35,7 +38,7 @@ struct NoteScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.panel)
       } else {
-        NoteBody(model: NoteScreenModel(id: route.id, app: app, initialMode: route.mode, focusBody: route.focusBody, offset: route.offset), onNavigate: onNavigate)
+        NoteBody(model: NoteScreenModel(id: route.id, app: app, initialMode: route.mode, focusBody: route.focusBody, offset: route.offset), onNavigate: onNavigate, onOpenFile: onOpenFile)
       }
     }
     .onAppear { if missing == nil { missing = app.note(route.id) == nil } }
@@ -48,12 +51,19 @@ private struct NoteBody: View {
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var model: NoteScreenModel
   let onNavigate: (NoteRoute) -> Void
+  let onOpenFile: (String) -> Void
   @State private var menu = false
   @State private var actionSheet: ActionSheetRequest?
+  /// The "attach" sheet, then the system picker it opens.
+  @State private var attach = false
+  @State private var photoPicker = false
+  @State private var filePicker = false
+  @State private var photos: [PhotosPickerItem] = []
 
-  init(model: @autoclosure @escaping () -> NoteScreenModel, onNavigate: @escaping (NoteRoute) -> Void) {
+  init(model: @autoclosure @escaping () -> NoteScreenModel, onNavigate: @escaping (NoteRoute) -> Void, onOpenFile: @escaping (String) -> Void) {
     _model = StateObject(wrappedValue: model())
     self.onNavigate = onNavigate
+    self.onOpenFile = onOpenFile
   }
 
   private var note: Note? { app.note(model.id) }
@@ -75,10 +85,24 @@ private struct NoteBody: View {
         .animation(.easeOut(duration: 0.12), value: model.swapping)
     }
     .background(Theme.bg)
-    .ravenSheet(presented: menu) { actions }
+    .ravenSheet(presented: menu || attach) { if attach { attachSheet } else { actions } }
     .ravenActionSheet($actionSheet)
+    .photosPicker(isPresented: $photoPicker, selection: $photos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+    .onChange(of: photos) { _, picked in
+      guard !picked.isEmpty else { return }
+      photos = []
+      Task { await importPhotos(picked) }
+    }
+    .fileImporter(isPresented: $filePicker, allowedContentTypes: [.image, .movie, .pdf], allowsMultipleSelection: true) { result in
+      if case .success(let urls) = result { importDocuments(urls) }
+    }
     .onAppear {
       model.onNavigate = { id, offset in onNavigate(NoteRoute(id: id, offset: offset)) }
+      model.onOpenFile = onOpenFile
+      model.onAttach = {
+        model.editor.dismissKeyboard()
+        attach = true
+      }
     }
     .onDisappear {
       // Leaving saves; the pop itself never waits for it.
@@ -170,6 +194,11 @@ private struct NoteBody: View {
           menu = false
           model.editor.find()
         }
+        SheetRow("attach photo, video or file", detail: model.mode == .read ? "switch to editing first" : nil, disabled: model.mode == .read || model.attaching) {
+          menu = false
+          attach = true
+        }
+        .accessibilityIdentifier("action-attach")
         SheetRow(note.isBookmarked ? "remove bookmark" : "bookmark") {
           UIImpactFeedbackGenerator(style: .light).impactOccurred()
           app.setBookmarked(note.id, !note.isBookmarked)
@@ -200,6 +229,57 @@ private struct NoteBody: View {
         .accessibilityIdentifier("action-delete")
       }
     }
+  }
+}
+
+// MARK: - Attaching (NoteScreen.svelte `attach` / `importFiles`)
+
+extension NoteBody {
+  /// The "attach" sheet: the system photo picker or Files.
+  var attachSheet: some View {
+    BottomSheet(title: "attach", onClose: { attach = false }) {
+      SheetRow("photo or video", disabled: model.attaching, first: true) {
+        attach = false
+        photoPicker = true
+      }
+      .accessibilityIdentifier("attach-photo")
+      SheetRow("file", disabled: model.attaching) {
+        attach = false
+        filePicker = true
+      }
+      .accessibilityIdentifier("attach-file")
+    }
+  }
+
+  /// Photos come without a file name: name them by kind and type.
+  func importPhotos(_ items: [PhotosPickerItem]) async {
+    var picked: [NoteScreenModel.Picked] = [], failed: [String] = []
+    for (index, item) in items.enumerated() {
+      let type = item.supportedContentTypes.first
+      let stem = (type?.conforms(to: .movie) ?? false) ? "video" : "photo"
+      let name = "\(stem)\(items.count > 1 ? "-\(index + 1)" : "").\(type?.preferredFilenameExtension ?? "jpg")"
+      if let bytes = try? await item.loadTransferable(type: Data.self) {
+        picked.append(.init(name: name, mimeType: type?.preferredMIMEType ?? "", bytes: bytes))
+      } else {
+        failed.append(name)
+      }
+    }
+    model.importFiles(picked, failed: failed)
+  }
+
+  /// Files hands out security-scoped URLs: read each while access is held.
+  func importDocuments(_ urls: [URL]) {
+    var picked: [NoteScreenModel.Picked] = [], failed: [String] = []
+    for url in urls {
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      if let bytes = try? Data(contentsOf: url) {
+        picked.append(.init(name: url.lastPathComponent, mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "", bytes: bytes))
+      } else {
+        failed.append(url.lastPathComponent)
+      }
+    }
+    model.importFiles(picked, failed: failed)
   }
 }
 
