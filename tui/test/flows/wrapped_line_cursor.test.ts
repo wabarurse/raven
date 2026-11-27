@@ -34,7 +34,7 @@ function check(source: boolean): void {
     if (index > 0) {
       click(h, area.x + 4, introY);
       click(h, area.x + area.width + margin, y);
-      expect(caret(h)).toBe(index + 1 < rows.length ? rowEnd : start + p.length - 1);
+      expect(caret(h)).toBe(index + 1 < rows.length ? rowEnd - 1 : start + p.length - 1);
       expect(cursorCell(h)[1]).toBe(y);
       click(h, area.x + 4, introY);
       click(h, area.x - margin, y);
@@ -46,7 +46,7 @@ function check(source: boolean): void {
   const endOfSecond = start + [...(rows[0] ?? "")].length + [...(rows[1] ?? "")].length;
   click(h, area.x + area.width + margin, firstY + 1);
   vim(h, "iX<Esc>");
-  const want = `${body.slice(0, endOfSecond)}X${body.slice(endOfSecond)}`;
+  const want = `${body.slice(0, endOfSecond - 1)}X${body.slice(endOfSecond - 1)}`;
   expect(text(h)).toBe(want);
   advance(h, 1000);
   expect(stored(h, "new note (1)")).toBe(want);

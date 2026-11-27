@@ -7,6 +7,11 @@ import { caretToCursor } from "./keys";
 import { syncEditor } from "./session";
 import { WHEEL_LINES } from "./state";
 
+function typing(engine: Vim): boolean {
+  const m = engine.mode().t;
+  return m === "insert" || m === "replace";
+}
+
 export function press(app: App, count: number): void {
   const open = app.note;
   if (open === null) {
@@ -15,7 +20,9 @@ export function press(app: App, count: number): void {
   const s = open.editor.selection();
   const head = s.head;
   const engine = app.vim.engine;
-  if (count === 2 && !selEmpty(s)) {
+  if (typing(engine)) {
+    engine.cursorMoved(open.editor, head);
+  } else if (count === 2 && !selEmpty(s)) {
     const from = selFrom(s);
     const to = Math.max(Math.max(0, selTo(s) - 1), from);
     engine.setVisual(open.editor, from, to, { t: "visual" });
@@ -26,10 +33,14 @@ export function press(app: App, count: number): void {
     if (engine.visual() !== null) {
       engine.feed(open.editor, { t: "esc" });
     }
-    engine.cursorMoved(open.editor, head);
+    engine.cursorMoved(open.editor, onChar(open.editor, head));
   }
   app.vim.press = head;
   syncEditor(app);
+}
+
+function onChar(editor: Editor, head: number): number {
+  return editor.stuckAtWrap() && head > 0 ? head - 1 : head;
 }
 
 export function drag(app: App): void {
@@ -38,15 +49,22 @@ export function drag(app: App): void {
     return;
   }
   const s = open.editor.selection();
+  const engine = app.vim.engine;
+  if (typing(engine)) {
+    engine.cursorMoved(open.editor, s.head);
+    syncEditor(app);
+    return;
+  }
   const anchor = app.vim.press ?? s.anchor;
   const head = s.head;
-  const visual = app.vim.engine.visual();
+  const visual = engine.visual();
   if (head === anchor && visual === null) {
     return;
   }
-  const cursor = head > anchor ? head - 1 : head;
+  const wrapped = open.editor.stuckAtWrap() && head > 0;
+  const cursor = head > anchor || wrapped ? head - 1 : head;
   const m: ModeView = visual === null ? { t: "visual" } : visual[2];
-  app.vim.engine.setVisual(open.editor, anchor, Math.max(cursor, Math.min(anchor, cursor)), m);
+  engine.setVisual(open.editor, anchor, Math.max(cursor, Math.min(anchor, cursor)), m);
   syncEditor(app);
 }
 

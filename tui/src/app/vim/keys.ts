@@ -10,7 +10,7 @@ import { isOpen as completionOpen } from "../screens/complete";
 import { keyContext as refineContext } from "../refine/flow";
 import * as toast from "../shell/toast";
 import { feed, insertKey, normalKey, pendingKey, visualKey } from "./feed";
-import { active, keyMode, SELECT_FIRST, syncEditor, visualSelection } from "./session";
+import { active, COPIED, keyMode, SELECT_FIRST, syncEditor, visualSelection } from "./session";
 import { completeLine } from "../commands/ex";
 
 export function toVimKey(key: KeyEvent): Key | null {
@@ -75,6 +75,12 @@ export function textFieldKey(key: KeyEvent, typing: boolean): Key | null {
 }
 
 function cmdCopy(app: App, cut: boolean): Command[] {
+  const open = app.note;
+  if (open !== null && app.vim.engine.mode().t === "insert" && !selEmpty(open.editor.selection())) {
+    const commands = app.edit({ t: cut ? "cut" : "copy" });
+    toast.success(app, COPIED);
+    return commands;
+  }
   if (app.vim.engine.visual() === null) {
     toast.info(app, SELECT_FIRST);
     return [];

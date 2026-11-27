@@ -159,3 +159,19 @@ test("random edits keep every cache consistent and undo restores the start", () 
   expect(e.text()).toBe(start);
   assertConsistent(e);
 });
+
+test("a click past the end of a wrapped row sticks to that row until the stick is dropped", () => {
+  const e = editor("abcdefghij", 6, 4);
+  const rows = e.view().rows.length;
+  expect(rows).toBeGreaterThan(1);
+  e.applyAction({ t: "click", x: 5, y: 0, count: 1, extend: false }, 0);
+  const head = e.selection().head;
+  expect(e.stuckAtWrap()).toBe(true);
+  expect(e.view().cursor?.[1]).toBe(0);
+  e.dropWrapStick();
+  expect(e.stuckAtWrap()).toBe(false);
+  expect(e.selection().head).toBe(head);
+  expect(e.view().cursor).toEqual([0, 1]);
+  e.applyAction({ t: "click", x: 1, y: 0, count: 1, extend: false }, 0);
+  expect(e.stuckAtWrap()).toBe(false);
+});
