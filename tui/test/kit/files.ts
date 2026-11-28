@@ -6,7 +6,7 @@ import { flat, key, screen, vim } from "./drive";
 import { answerFiles, type Harness } from "./harness";
 
 export function fixture(name: string): string {
-  return resolve(join(import.meta.dir, `../../../desktop/e2e/fixtures/attachment.${name}`));
+  return resolve(join(import.meta.dir, `../fixtures/attachment.${name}`));
 }
 
 export function fixtureBytes(name: string): Uint8Array {

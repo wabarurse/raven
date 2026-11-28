@@ -184,7 +184,7 @@ struct NotebookListScreen: View {
 
   /// One notebook: page 1 as the cover, title and date underneath, and a ⋯
   /// button that opens the row menu. The card opens on tap; its actions also
-  /// open the way raven's rows do (mobile/raven/src/lib/longPress.ts): a
+  /// open the way raven's rows do (the deleted Capacitor app's src/lib/longPress.ts): a
   /// steady press of 0.5 s — a real finger drifts a few points, which is
   /// fine; past ~10 pt the list's own scrolling takes the touch — or a short
   /// swipe left (56 pt). Plain gestures, not a `Button`: a Button's own press

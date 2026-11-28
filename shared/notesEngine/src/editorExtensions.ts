@@ -1,6 +1,6 @@
 // Framework-free CodeMirror pieces of the notes editor: formatting and
 // select-all keymaps, fenced-code helpers, the code-language badge and GFM
-// task checkboxes. The shared Svelte editor (shared/ui/src/lib/editor/surface.ts)
+// task checkboxes. The shared Svelte editor (the deleted Svelte UI's src/lib/editor/surface.ts)
 // wires them up; keyboard shortcuts are registered there.
 import { selectAll } from '@codemirror/commands'
 import { Decoration, WidgetType, ViewPlugin, EditorView } from '@codemirror/view'

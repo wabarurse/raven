@@ -8,7 +8,7 @@ import UIKit
 /// its own (approved divergence) — the stroke/page model lives in
 /// `Canvas/Model` (`Pen`/`PenFactory`, `PageBackground`/`PageGrid`,
 /// `CanvasPalette`, `NotebookLoadProgress`) and is not kept in step with
-/// `mobile/raven`'s copy.
+/// the deleted Capacitor app's copy.
 @MainActor
 final class HnoteCanvasController: ObservableObject {
   let ground: TwozeroHnoteGroundView

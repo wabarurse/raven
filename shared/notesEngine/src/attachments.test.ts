@@ -33,6 +33,7 @@ test('a missing cached download is retryable and concurrent readers download onl
   cache.clear()
   await expect(attachmentBytes(target)).rejects.toThrow('offline')
   const download = vi.spyOn(blobs, 'downloadFromUrl').mockImplementation(async (_url, rel) => { await new Promise(resolve => setTimeout(resolve, 5)); cache.set(rel, new Uint8Array([8])) })
+  download.mockClear() // spyOn reuses the vi.fn above, which already counted the offline attempt
   const results = await Promise.all([attachmentBytes(target), attachmentBytes(target)])
   expect(results.map(result => [...result.bytes])).toEqual([[8], [8]])
   expect(download).toHaveBeenCalledTimes(1) // both concurrent readers share this retry

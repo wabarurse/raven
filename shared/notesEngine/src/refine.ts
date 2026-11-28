@@ -2,7 +2,7 @@
 // markdown — same content, spelling and grammar fixed. Everything here is
 // framework- and platform-free: the model itself comes in through the
 // `RefineModel` adapter (the desktop calls Claude Haiku through the Rust side
-// with the user's own API key, see desktop/src/lib/claudeRefine.ts), and
+// with the user's own API key, see the deleted desktop app's claudeRefine.ts), and
 // `RefineManager` — the model's setup state plus a background queue of
 // refines, one per note — is what the UI renders.
 

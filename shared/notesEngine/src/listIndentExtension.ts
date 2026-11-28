@@ -20,7 +20,7 @@ import { indentUnit } from '@codemirror/language'
 //
 // Numbered lists demote like Google Docs: nesting `2. b` under `1. a` makes it
 // the first item of a new sub-list (`    1. b`, displayed `a.` — see
-// shared/ui/src/lib/editor/orderedListMarkers.ts) instead of carrying `2.`
+// the deleted Svelte UI's src/lib/editor/orderedListMarkers.ts) instead of carrying `2.`
 // along, and the items left behind close the gap (`3.` → `2.`). Shift-Tab
 // does the reverse: the promoted item continues the outer list's numbering
 // and the sub-items below it restart under it. The source stays CommonMark

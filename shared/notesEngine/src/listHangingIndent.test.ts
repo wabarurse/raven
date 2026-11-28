@@ -1,7 +1,7 @@
 // WAB-229 — wrapped rows of a list item start under the item's text, not under
 // its marker. jsdom has no layout, so the measured path is driven with a
 // stubbed `coordsAtPos`; the real alignment is asserted end to end in
-// desktop/e2e/list-hanging-indent.spec.ts.
+// the deleted desktop e2e suite's list-hanging-indent.spec.ts.
 import { afterEach, describe, expect, it } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'

@@ -1,6 +1,6 @@
 // Bullets alternate solid / hollow with nesting depth. The depth → class
 // mapping is asserted here on a real EditorView (jsdom); what the hollow
-// bullet looks like is asserted in desktop/e2e/list-bullet-style.spec.ts.
+// bullet looks like is asserted in the deleted desktop e2e suite's list-bullet-style.spec.ts.
 import { afterEach, describe, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'

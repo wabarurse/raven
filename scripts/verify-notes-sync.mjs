@@ -3,9 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-// Bundle the TypeScript check with rolldown, the bundler vite 8 ships in
-// desktop/node_modules (the engine code it reaches imports no packages).
-const require = createRequire(new URL('../desktop/package.json', import.meta.url))
+// Bundle the TypeScript check with rolldown from shared/node_modules (npm run deps:shared;
+// the engine code it reaches imports no packages).
+const require = createRequire(new URL('../shared/package.json', import.meta.url))
 const { build } = require('rolldown')
 const directory = await mkdtemp(join(tmpdir(), 'twozero-sync-check-'))
 try {

@@ -1,5 +1,5 @@
 // Public API: the framework-free graph model, degree, cohesion and symbol
-// helpers every app shares (the Svelte renderer is shared/ui/src/features/graph).
+// helpers every app shares (the Svelte renderer is the deleted Svelte UI's src/features/graph).
 export type {
   GraphNode,
   GraphLink,

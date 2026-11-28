@@ -10,7 +10,7 @@ import { Harness } from "../kit/harness";
 import { textArea } from "../kit/look";
 import { field, flatShown, shown } from "../kit/files";
 
-const VIDEO = resolve(join(import.meta.dir, "../../../tests/fixtures/video.mp4"));
+const VIDEO = resolve(join(import.meta.dir, "../fixtures/video.mp4"));
 
 test("video uses the image import, resize, reuse and rename flow offline", async () => {
   const h = Harness.withNotes(120, 40);

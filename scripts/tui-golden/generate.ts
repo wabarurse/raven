@@ -10,11 +10,9 @@ import { MIGRATIONS } from '../../shared/notesEngine/src/local/schema'
 import { backfillTitlesSql, nextTitleSql } from '../../shared/notesEngine/src/local/titles'
 import { dateGroups } from './dateGroups'
 import { editor } from './editor'
-import { shareLinks } from './shareLinks'
 import { appLinks } from './appLinks'
 import { knowledge } from './knowledge'
 import { refine } from './refine'
-import { exportHtml } from './exportHtml'
 import { graphSim } from './graphSim'
 import { rename } from './rename'
 import { tables } from './tables'
@@ -99,10 +97,8 @@ async function main(): Promise<void> {
   write('workspace', workspace(cases('workspace')))
   write('graph', graph(cases('graph')))
   write('appLinks', appLinks(cases('appLinks')))
-  write('shareLinks', await shareLinks(cases('shareLinks')))
   write('knowledge', knowledge(cases('knowledge')))
   write('refine', await refine(cases('refine')))
-  write('exportHtml', exportHtml(cases('exportHtml')))
   write('graphSim', graphSim(cases('graphSim')))
   write('rename', await rename(cases('rename')))
   write('tables', tables(cases('tables')))

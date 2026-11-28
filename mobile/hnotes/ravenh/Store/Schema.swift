@@ -1,6 +1,6 @@
 import Foundation
 
-/// The hnotes.db schema: a port of mobile/raven/src/hnotes/store.ts MIGRATIONS and
+/// The hnotes.db schema: a port of the deleted Capacitor app's src/hnotes/store.ts MIGRATIONS and
 /// SCHEMA_REPAIRS. The list is identical so a db written by the Capacitor app
 /// (or the Expo app before it) opens as-is, though ravenh deliberately uses a
 /// fresh container and lets the server hydrate it.

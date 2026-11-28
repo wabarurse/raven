@@ -9,7 +9,7 @@ import (
 
 // The share page renders the same markdown dialect the desktop app writes, so
 // the two stay recognisably the same document. This is a port of
-// `markdownToHtml` in shared/ui/src/lib/exportNotePdf.ts — keep the
+// `markdownToHtml` in the deleted Svelte UI's src/lib/exportNotePdf.ts — keep the
 // two in step when the note syntax grows. The one deliberate difference is
 // math: the desktop exporter borrows the editor's parser to emit MathML, which
 // needs a DOM, so here `$x$` renders as the literal formula in a code span.

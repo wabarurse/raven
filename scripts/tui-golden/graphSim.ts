@@ -1,6 +1,6 @@
 // The layout the desktop's graph settles into: d3-force-3d's simulation with the forces
 // force-graph registers (link, charge, centre) plus shared/graph/src/cohesion.ts, configured as
-// shared/ui/src/features/graph/ForceGraph.svelte does (charge `-repel`, centre strength 1,
+// the deleted Svelte UI's src/features/graph/ForceGraph.svelte does (charge `-repel`, centre strength 1,
 // cohesion `repel / 2400`). raven-tui's simulation (crates/raven-tui/src/graph/sim.rs) steps the
 // same forces over flat f32 arrays and is tested against what this writes.
 //

@@ -1,5 +1,0 @@
-/* The shared UI's stylesheet: the shadcn-style tokens the Obsidian-like UI is drawn with
-   (styles/global.css). Each app's app.css imports Tailwind v4 first, then this file, then
-   adds its own `@source`; the `@source` here adds the shared code to Tailwind's class scan. */
-@import './styles/global.css';
-@source './';

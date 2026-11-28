@@ -1,6 +1,6 @@
 // shared/notesEngine/src/tables.ts — where a row splits into cells, which lines of a note are a
 // table, and the text a table is written back as; plus `escapePipes` of the desktop's table
-// widget (shared/ui/src/lib/editor/editableTables.ts), which is a closure there and is repeated
+// widget (the deleted Svelte UI's src/lib/editor/editableTables.ts), which is a closure there and is repeated
 // here verbatim. The terminal editor's grid (`raven-core` `tables.rs`) must agree on all of it.
 import { findMarkdownTables, serializeTable, splitTableRow, type MarkdownTable } from '../../shared/notesEngine/src/tables'
 

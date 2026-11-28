@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { markdownLinkExtension } from './linkExtension'
 import { APP_LINKS, appLinkExtension, formatAppLink, matchAppLink, type AppLinkId } from './appLinks'
 import {
   formatLinearIssueLink,
@@ -262,80 +261,5 @@ describe('appLinkExtension — paste', () => {
       expect(view.state.doc.toString(), `${JSON.stringify(doc)} + ${text}`).toBe(doc.slice(0, cursor) + text + doc.slice(cursor))
     }
     expect(resolve).not.toHaveBeenCalled()
-  })
-})
-
-describe('app links render as badges', () => {
-  function lineTexts(view: EditorView): string[] {
-    return Array.from(view.contentDOM.querySelectorAll('.cm-line')).map((l) => l.textContent ?? '')
-  }
-  const render = (doc: string, open = vi.fn()) => mount(doc, doc.length, undefined, [markdownLinkExtension({ open })])
-
-  it.each(MATCHES)('a bare %s renders as the "%s" badge labelled "%s"', (url, app, label) => {
-    const doc = `todo ${url} soon\nnext`
-    const view = render(doc)
-    expect(lineTexts(view)[0]).toBe(`todo ${label} soon`)
-    const badge = view.contentDOM.querySelector<HTMLElement>('[data-href]')!
-    expect(badge.classList.contains('cm-app-link')).toBe(true)
-    expect(badge.dataset.app).toBe(app)
-    expect(badge.dataset.href).toBe(url)
-    expect(badge.title).toBe(url)
-  })
-
-  it('an explicit [text](url) keeps its text and gets the app badge', () => {
-    const doc = 'see [the PR](https://github.com/wabarurse/twozero2/pull/41) and [Roadmap](https://www.notion.so/acme/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d) now\nnext'
-    const view = render(doc)
-    expect(lineTexts(view)[0]).toBe('see the PR and Roadmap now')
-    const badges = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('[data-href]'))
-    expect(badges.map((b) => [b.dataset.app, b.textContent, b.classList.contains('cm-app-link')])).toEqual([
-      ['github', 'the PR', true],
-      ['notion', 'Roadmap', true],
-    ])
-  })
-
-  it('a plain link and a random bare URL get no badge', () => {
-    const doc = 'see [here](https://example.com/x) or https://example.com/y now\nnext'
-    const view = render(doc)
-    expect(lineTexts(view)[0]).toBe('see here or https://example.com/y now')
-    const links = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('[data-href]'))
-    expect(links).toHaveLength(2)
-    for (const el of links) {
-      expect(el.classList.contains('cm-app-link')).toBe(false)
-      expect(el.dataset.app).toBeUndefined()
-    }
-  })
-
-  it('Linear badges keep the WAB-217 class and issue attribute', () => {
-    const doc = `see [WAB-217: linear](${LINEAR_URL}) and ${LINEAR_URL}\nnext`
-    const view = render(doc)
-    expect(lineTexts(view)[0]).toBe('see WAB-217: linear and WAB-217')
-    const badges = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('[data-href]'))
-    expect(badges).toHaveLength(2)
-    for (const b of badges) {
-      expect(b.classList.contains('cm-linear-link')).toBe(true)
-      expect(b.dataset.app).toBe('linear')
-      expect(b.dataset.linearIssue).toBe('WAB-217')
-    }
-  })
-
-  it('opens the URL on click and shows the raw URL back on the cursor line', () => {
-    const open = vi.fn()
-    const url = 'https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'
-    const doc = `page ${url} soon\nnext`
-    const view = render(doc, open)
-    const badge = view.contentDOM.querySelector<HTMLElement>('[data-href]')!
-    badge.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
-    expect(open).toHaveBeenCalledWith(url)
-    expect(view.state.doc.toString()).toBe(doc)
-
-    view.dispatch({ selection: EditorSelection.cursor(2) })
-    expect(lineTexts(view)[0]).toBe(`page ${url} soon`)
-  })
-
-  it('a bare URL inside code stays raw', () => {
-    const doc = '`https://github.com/wabarurse/twozero2`\n\n```\nhttps://www.notion.so/acme/Page-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d\n```\nnext'
-    const view = render(doc)
-    expect(view.contentDOM.querySelector('.cm-app-link')).toBeNull()
-    expect(view.state.doc.toString()).toBe(doc)
   })
 })
