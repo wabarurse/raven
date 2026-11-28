@@ -193,6 +193,10 @@ export function syncEditor(app: App): void {
   } else {
     selection = caret(cursor);
   }
+  const current = engine.mode().t;
+  if (current !== "insert" && current !== "replace") {
+    editor.dropWrapStick();
+  }
   editor.setCursorAt(drawn);
   if (!selEq(editor.selection(), selection)) {
     editor.setSelection(selection);

@@ -216,6 +216,14 @@ export abstract class EditorCore implements Buffer {
     this.cursorAt = at;
   }
 
+  stuckAtWrap(): boolean {
+    return this.stickEnd;
+  }
+
+  dropWrapStick(): void {
+    this.stickEnd = false;
+  }
+
   setCellEditing(on: boolean): void {
     this.cellEditing = on;
     this.reveal = null;
