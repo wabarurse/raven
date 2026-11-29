@@ -1,0 +1,84 @@
+# raven API only. Postgres and object storage are the shared infra services
+# (repo 0x2e82a-infra: infra-postgres, infra-minio), reached over the
+# external dokploy-network as infra-postgres:5432 and infra-minio:9000.
+#
+# Dokploy: its own Compose service `raven-api` (Docker Compose, not Stack),
+# compose path ./backend/docker-compose.api.yml. Domain set in the Domains
+# tab (service raven-api, port 8080); Dokploy adds the Traefik labels, so
+# there are none here and no host port is published.
+#
+# Every value comes from Dokploy's Environment tab. Required values use
+# ${VAR:?}, so a missing one fails the deploy (compose refuses to render)
+# instead of silently falling back to a dev value. Optional values the
+# server tolerates being unset use ${VAR:-}.
+#
+# The old backend/docker-compose.yml (API + its own postgres/minio/pgadmin)
+# stays untouched for old raven and local development.
+
+services:
+  # Not "twozero-api": old raven's service has that name, and both are on
+  # dokploy-network side by side during the move. A distinct name keeps
+  # DNS and Traefik's router/service names apart.
+  raven-api:
+    # Same image as old raven's twozero-api.
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        CMD: api
+    restart: unless-stopped
+    environment:
+      # ── required ──────────────────────────────────────────────────────────
+      # postgres://raven:<pw>@infra-postgres:5432/raven?sslmode=disable
+      # Migrations run from this service on start.
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL, e.g. postgres://raven:<pw>@infra-postgres:5432/raven?sslmode=disable}
+      # Internal S3 endpoint the Go binary talks to (path-style, plain http
+      # on dokploy-network). At startup the server HeadBuckets S3_BUCKET and
+      # creates it only if missing.
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT, e.g. http://infra-minio:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET, e.g. twozero2}
+      # 64 hex chars. Must equal old raven's key, or stored data (Google
+      # connection tokens) can't be decrypted.
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY to old raven's 64-hex key}
+      # Public base URL embedded in file/hnote proxy URLs and share pages
+      # returned to clients (the server would otherwise use
+      # http://localhost:8080, which breaks every embed off-machine).
+      API_PUBLIC_BASE_URL: ${API_PUBLIC_BASE_URL:?set API_PUBLIC_BASE_URL, e.g. https://twozero-api.wq0x2e82a.com}
+      # Shared bearer token for every /api route. Required here: unset would
+      # leave the API open to anyone who finds the domain.
+      RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:?set RAVEN_API_TOKEN (same as old raven)}
+      # Container port Dokploy routes the domain to. Fixed, not from env.
+      PORT: "8080"
+
+      # ── optional ──────────────────────────────────────────────────────────
+      # Google OAuth (connections). Not validated at boot; the connections
+      # service reports "not configured" only when used.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
+      # Endpoint signed into presigned/public object URLs. Empty = S3_ENDPOINT.
+      # No current code path hands such a URL to clients (files and hnotes are
+      # proxied through API_PUBLIC_BASE_URL), so MinIO needs no public route.
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+      # IS_DEV is deliberately not passed: IS_DEV=true would point the server
+      # at localhost Postgres/MinIO.
+    healthcheck:
+      # busybox wget is in the alpine runtime image.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - dokploy-network
+
+networks:
+  dokploy-network:
+    external: true
