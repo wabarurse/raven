@@ -7,7 +7,7 @@ import Foundation
 enum HnoteSchema {
   /// SQL for "the next free default title" — `new hnote (N)` — evaluated
   /// inside the write statement so concurrent creations cannot collide.
-  /// Port of shared/notesEngine/src/local/titles.ts nextTitleSql('hnote').
+  /// Port of tui/src/engine/titles.ts nextTitleSql('hnote').
   static func nextTitleSql(_ kind: String = "hnote") -> String {
     let prefix = "new \(kind) ("
     let number = "CAST(substr(title, \(prefix.count + 1), length(title) - \(prefix.count + 1)) AS INTEGER)"

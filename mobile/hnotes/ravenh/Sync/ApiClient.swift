@@ -7,7 +7,7 @@ struct ApiError: Error, LocalizedError {
 }
 
 /// The Go API's `{ "data": T }` envelope over URLSession. Port of
-/// shared/notesEngine/src/apiFetch.ts: network failures name the URL so a
+/// the former TypeScript notes engine's apiFetch.ts: network failures name the URL so a
 /// wrong base URL is obvious, non-2xx replies carry the status and body.
 struct ApiClient {
   var session: URLSession = .shared

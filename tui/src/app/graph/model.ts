@@ -1,5 +1,5 @@
-import { buildGraph, DEFAULT_GRAPH_SETTINGS, type GraphSettings } from "../../../../shared/graph/src/model";
-import type { EntityLink } from "../../../../shared/graph/src/degree";
+import { buildGraph, DEFAULT_GRAPH_SETTINGS, type GraphSettings } from "../../engine/graph/model";
+import type { EntityLink } from "../../engine/graph/degree";
 import { noteAttachmentReferences, type NoteIndex } from "../../core/knowledge";
 import { Sim, SETTLE_STEPS } from "./sim";
 

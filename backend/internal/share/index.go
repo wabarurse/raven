@@ -6,7 +6,7 @@ import (
 )
 
 // Document is the minimal note shape the share renderer needs. Mirrors
-// NoteDocument in shared/notesEngine/src/knowledge.ts.
+// NoteDocument in tui/src/engine/knowledge.ts.
 type Document struct {
 	ID      string
 	Title   string

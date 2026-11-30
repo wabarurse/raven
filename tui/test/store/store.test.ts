@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { backfillTitlesSql, nextTitleSql } from "../../../shared/notesEngine/src/local/titles";
+import { backfillTitlesSql, nextTitleSql } from "../../src/engine/titles";
 import { createDirOwnerOnly, createOwnerOnly, mode, tighten, writeOwnerOnly } from "../../src/store/fsx";
 import { heldElsewhere, noteLockPath, tryLock } from "../../src/store/locks";
 import { DataDir, legacyDir } from "../../src/store/paths";

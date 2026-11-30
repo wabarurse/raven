@@ -16,7 +16,7 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 
 ## Repository layout
 
-Three apps (owner decision 2026-11-28), one API and the engines they share:
+Three independent apps (owner decision 2026-11-28); they share only the API, no code:
 
 | Path | What |
 |------|------|
@@ -25,12 +25,11 @@ Three apps (owner decision 2026-11-28), one API and the engines they share:
 | `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
 | `mobile/icon.icon` | The app icon both iOS apps use (Icon Composer) |
 | `tui/` | Terminal app "raven-tui" (Bun + TypeScript + OpenTUI); quick start in `tui/README.md` |
-| `shared/notesEngine/` | Framework-free TypeScript notes engine: local-first sync, knowledge index, editor helpers — raven-tui imports it, and the Swift notes app is golden-tested against it |
-| `shared/graph/` | Framework-free graph model, degrees, cohesion, symbols |
-| `scripts/` | Root helpers: golden generators (`tui-golden/`), the sync acceptance check (`verify-notes-sync.mjs`), the terminal app's second sync client (`tui-sync/`) |
+| `scripts/` | Root helpers: the terminal app's vim golden (`tui-golden/`) |
 
-The Svelte + Tauri desktop app, the Svelte + Capacitor iOS app and their shared Svelte UI were
-deleted on 2026-11-28 (`git show 0776b08:<path>` still has them).
+The Svelte + Tauri desktop app, the Svelte + Capacitor iOS app, their shared Svelte UI and the
+shared TypeScript engines were deleted on 2026-11-28; raven-tui keeps what it used in `tui/src/engine`,
+and `git show 0776b08:<path>` still has the rest.
 
 `CLAUDE.md` is the working brief (checks, invariants, how to run everything).
 

@@ -67,3 +67,48 @@ not on main when this branch was cut), ravenh (`mobile/hnotes`), raven-tui (`tui
 ## Merge order
 Easier: merge #146 first, then rebase this branch (root package.json and CLAUDE.md conflict;
 this branch then also moves #146's icon path and its golden runner to `shared/`).
+
+## Round 2 — no shared/ (owner 2026-11-29)
+
+Owner: "what are we putting the shared then? if theres nothing we can just remove it", then "i dont
+see how the swift notes app and the tui app can share anything". The three apps share only the API.
+
+### Moved into raven-tui (`tui/src/engine`, rewritten to the tui rules: no comments, no `as` / `!`,
+strict booleans; behaviour unchanged)
+- `shared/notesEngine/src/local/schema.ts` (MIGRATIONS only; `migrate` dropped) → `engine/schema.ts`
+- `local/titles.ts` → `engine/titles.ts`; `knowledge.ts` → `engine/knowledge.ts`
+- `refine.ts` → `engine/refine.ts` (without `RefineManager` / `lazyModel` / `isRefineBusy`; tui has its own manager)
+- `embedSize.ts` → `engine/embedSize.ts`
+- `shared/graph/src/{model,degree,cohesion,types}.ts` → `engine/graph/` (without `parseGraphViews`,
+  `createCohesionForce`, `graphLabelFontSize`, `GraphProps`)
+- tests: knowledge, refine (minus RefineManager), embedSize, graph model / degree / cohesionStrength
+  → `tui/test/engine` (bun:test; 75 tests)
+
+### Deleted (nothing in tui used them)
+notesEngine: apiFetch, appLinks, attachments, attachmentTypes, constants, dateGroups (tui has its own
+`core/dateGroups`), editorExtensions, fileUpload, fileUrls, formattingCommands, index, linearLinks,
+listBulletStyle, listHangingIndent, listIndentExtension, noteFiles, tables, taskListShortcut, types,
+workspace, local/{adapter,repo}, sync/{pull,push,request,scheduler,statusStore,wire} and their tests;
+graph: core/symbols, index. Plus `shared/package.json`, `bun.lock`, the vitest config,
+`scripts/verify-notes-sync.*` (`test:sync`) and `scripts/tui-sync/second-client.ts`.
+
+### Frozen goldens (generator deleted, expectation kept, still replayed by tui/test/golden)
+appLinks, attachments, dateGroups, editor (CodeMirror), graph, graphSim (d3-force-3d), knowledge,
+refine, rename, schema, tables, titles, workspace (+ exportHtml, shareLinks from round 1). Only
+`vim.json` is still generated (`scripts/tui-golden/vim.mjs`, the real vim).
+
+### Re-pointed
+- `test:tui:sync`'s second device is now a second terminal device (`tui/test/kit/secondClient.ts`,
+  tui's own Store + Engine) instead of the TypeScript engine.
+- tui tests that read engine sources: `net/sync.test.ts` keeps the statement list as literals (checks
+  the tui port only); `net/units.test.ts` freezes `PUSH_DEBOUNCE_MS = 1500`; `parity/listSort.test.ts`
+  uses tui's own `core/dateGroups`.
+
+### #146 follow-up
+The Swift notes app keeps `mobile/notes/golden/expected` as frozen fixtures; `scripts/notes-swift-golden`
+and the `test:ravennotes:golden` / `pretest:ravennotes:golden` scripts are deleted; `SyncGoldenTests` /
+`KnowledgeGoldenTests` keep replaying the committed files.
+The Swift tests also read raven-tui's goldens (`Golden.tui(...)` in `ravenNotesTests/TestSupport.swift`):
+copy `tui/golden/expected/{knowledge,rename,schema,titles}.json` and `tui/golden/cases/{schema,titles}.json`
+into `mobile/notes/golden/{expected,cases}/`, switch `KnowledgeGoldenTests` / `SchemaTests` to
+`Golden.notes(...)` and delete `Golden.tui`, so the Swift app reads nothing under `tui/`.

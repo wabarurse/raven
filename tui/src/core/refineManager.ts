@@ -4,7 +4,7 @@ import {
   type RefineJob,
   type RefineRange,
   type RefineState,
-} from "../../../shared/notesEngine/src/refine";
+} from "../engine/refine";
 
 export type { ModelStatus, RefineJob, RefineRange, RefineState };
 

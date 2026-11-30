@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_GRAPH_SETTINGS } from "../../../shared/graph/src/model";
+import { DEFAULT_GRAPH_SETTINGS } from "../../src/engine/graph/model";
 import { ex, open, pages, screen } from "../kit/drive";
 import { graphNodes, set } from "../kit/graph";
 import { Harness } from "../kit/harness";
@@ -35,7 +35,7 @@ test(":graph in a note is desktop's local graph: notes only, around the note, de
   expect(sorted(graphNodes(h))).toEqual(["East", "Far", "Hub", "North", "South", "West"]);
 });
 
-test("scope = notes in settings.toml is desktop's 'notes only' (tags stay, as in shared/graph buildGraph)", () => {
+test("scope = notes in settings.toml is desktop's 'notes only' (tags stay, as in the engine's buildGraph)", () => {
   const h = Harness.withNotes(120, 40, NOTES);
   set(h, "graph.tags", "true");
   set(h, "graph.scope", "notes");

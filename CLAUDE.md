@@ -7,11 +7,11 @@ Self-hosted personal notes platform with exactly three apps (owner 2026-11-28: "
 - **ravenh** — the SwiftUI handwritten-notes app for iOS (`mobile/hnotes/`),
 - **raven-tui** — the terminal app (`tui/`, Bun + TypeScript + OpenTUI).
 
-They share the Go sync API (`backend/`, with `docker-compose.dev.yml` for local dev) and the
-framework-free TypeScript engines in `shared/notesEngine` and `shared/graph`: raven-tui imports
-them directly, and they are the reference both the terminal app's and the Swift notes app's
-golden files are generated from. Root helper scripts live in `scripts/`. The Svelte + Tauri desktop
-app, the Svelte + Capacitor iOS app (`mobile/raven`), their Svelte UI (`shared/ui`) and the archived
+The apps are independent: they share only the Go sync API (`backend/`, with
+`docker-compose.dev.yml` for local dev) — no code. Each keeps its own tests and frozen golden
+fixtures. Root helper scripts live in `scripts/` (`scripts/tui-golden`: the terminal app's vim golden).
+The Svelte + Tauri desktop app, the Svelte + Capacitor iOS app, their Svelte UI, the TypeScript
+engines they shared (moved into raven-tui where it uses them, `tui/src/engine`) and the archived
 Rust terminal app were deleted on 2026-11-28 (plan `.claude/plans/2026-11-28-three-apps-only.md`;
 `git show 0776b08:<path>` has them).
 Architecture and every past decision live in `.claude/memory-bank.md`; per-ticket history in
@@ -28,23 +28,18 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
   `AppConfig.defaultServerUrl`); raven native — `http://localhost:8080` in Debug builds, production
   in Release. Every app takes `RAVEN_TEST_API_URL` (env or launch argument) to pin a test run to a
   loopback server; tests never reach production.
-- Dependencies: `tui/` and `shared/` each install their own with bun (`bun install
-  --frozen-lockfile`; the root scripts below do it, `npm run deps:shared` for `shared/` alone). The
-  root `package.json` has none. `shared/package.json` exists only for tooling: the engines' vitest
-  suite and the packages the golden generators bundle (CodeMirror, d3-force-3d, rolldown), pinned
-  to the versions the deleted desktop app had so the golden output does not move.
+- Dependencies: `tui/` installs its own with bun (`bun install --frozen-lockfile`; `check:tui` does
+  it). The root `package.json` has none; the Swift apps have no third-party dependencies.
 - `AGENTS.md` is a symlink to this file — `make link-agents` (or `npm run link:agents`) repairs it;
   `git ls-files -s AGENTS.md` must show mode `120000`.
 - Never commit `.parallels/` (runner state; root `.gitignore` covers it).
 
 ## Verification loop (run in this order, all from the repo root)
 ```bash
-npm run check:tui                               # test:shared (the engines' vitest suite: shared/notesEngine + shared/graph, jsdom), then the terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit, screen snapshots, scripted flows, the pty suite on the app, parity tests in test/parity), then test:tui:golden (expectations generated from shared/ in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
-npm run test:shared                             # the engines' vitest suite on its own (shared/vitest.config.ts). Bar: all green.
+npm run check:tui                               # the terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit incl. test/engine, screen snapshots, scripted flows, the pty suite on the app, golden replays, parity tests in test/parity), then test:tui:golden (golden/expected/vim.json must match a fresh run of the real vim; the other golden files are frozen). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
-npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards) with a second device running shared/notesEngine. Bar: 6 engine round trips + 1 on the real binary.
-npm run test:sync                               # optional: the notes sync acceptance script (shared/notesEngine) against an isolated local API (SYNC_TEST_API_URL).
+npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards). Bar: 6 round trips between two terminal devices (the second is test/kit/secondClient.ts) + 1 on the real binary.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, files, hnotes, notes, share, shared and sync have tests; every other package prints "no test files".)
 ```
 - Deployable containers are only proven by running them. Every compose file is a complete project
@@ -74,13 +69,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The API: `make dev` (= `make dev-backend`: the dev stack + `go run` with `IS_DEV=true`).
 
 ## Invariants (break these and review/build fails)
-- Shared engines (`shared/{notesEngine,graph}/src`) stay platform-agnostic: no platform module
-  imports, no framework imports — every native capability comes in through an injected adapter
-  (`configureSync`). They are the source of truth for data and sync: raven-tui imports them, and
-  the Swift notes app and the terminal app are held to them by golden files
-  (`scripts/tui-golden`, `scripts/notes-swift-golden`). A change there: regenerate the goldens
-  (`run.mjs --write`), review the diff, port it. A new external package `shared/` imports goes in
-  `shared/package.json` (pinned) and must not reach a module raven-tui imports.
+- The three apps share no code. What keeps them compatible is the server's API and the on-device
+  formats each app owns; a change to the wire format is a backend change every client follows.
 - Notes are local-first in every app: UI code never calls the HTTP API for notes; it writes the
   local SQLite store and the sync engine pushes.
 - Backend: `updated_at` is set by DB trigger only; every list query filters `deleted_at IS NULL`;
@@ -92,7 +82,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   (the public share pages embed them); `/health` and `/share/…` mount at the root and stay open.
   Unset → open API + startup warning (never break an updating deployment). Clients keep the token
   per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenh and raven native) and
-  send it from every API call (`shared/notesEngine` `apiFetch`, raven-tui's `src/net/api.ts`,
+  send it from every API call (raven-tui's `src/net/api.ts`,
   ravenh's `ApiClient`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
   rejected" in the sync status. Any new HTTP call to the API must send it.
 
@@ -277,8 +267,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   into OpenTUI), `src/pages` (PDF pages via CoreGraphics / pdftoppm / qlmanage), `src/cli`
   (`settings`, `--self-test`). Tests: `tui/test` (`kit/` is the harness, fake API / OpenAI, the pty
   session on Bun.Terminal + @xterm/headless, and a graphics terminal emulator for kitty / sixel /
-  iTerm2 pixels). Shared TypeScript is imported directly from `shared/` (refine, titles, schema,
-  knowledge, graph model/degree/cohesion); the rest is held to `shared/` by `tui/golden`.
+  iTerm2 pixels). `src/engine` holds the TypeScript that used to be the shared notes engine, moved in
+  on 2026-11-28 (schema, titles, knowledge, refine, embedSize, graph model/degree/cohesion; tests in
+  `test/engine`). `tui/golden` holds frozen expectations the app is replayed against
+  (`test/golden`); only `vim.json` is still regenerated (from the real vim).
 - The bullets below were written for the Rust app; the behaviour they describe is the TS app's
   too, and the Rust paths map as `raven-core` → `src/core`, `raven-store` → `src/store`,
   `raven-net` → `src/net`, `raven-tui` → `src/app` + `src/runtime`, `raven-pages` → `src/pages`,
@@ -328,7 +320,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   SIGKILLs the real binary at every step through `RAVEN_TUI_MIGRATION_KILL_AT`, honoured only with
   `RAVEN_TUI_LEGACY_DIR` set).
 - Cargo workspace, six crates: `raven-core` (no IO: editor core, the vim engine, title rules, types), `raven-store`
-  (rusqlite: schema v1–v4 ported from `shared/notesEngine/src/local/store.ts`, note repo, paths,
+  (rusqlite: schema v1–v4 ported from the TypeScript schema (now `src/engine/schema.ts`), note repo, paths,
   `settings.toml`, `state.json`, the v1 migration), `raven-net` (server address + the one HTTP client factory; with
   `RAVEN_TUI_LOOPBACK_ONLY=1`, which the pty harness and `--self-test` set, it refuses and records
   any address that is not loopback; the OpenAI refine client), `raven-pages` (PDF pages to pixels),
@@ -339,10 +331,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   something changed. A new page, command group or key table is a new file under `src/screens`,
   `src/commands` or `src/keymap` plus one line in that directory's `mod.rs`; every non-vim binding
   lives in `src/keymap`, every `:` command in `commands/ex.rs`'s `TABLES`.
-- Rust reuses TypeScript by copy, with drift tests: `tui/golden/generate.ts` runs the TypeScript
-  module over `tui/golden/cases`, the output is committed under `tui/golden/expected`, the Rust
-  tests read it, and `npm run test:tui:golden` fails when a fresh run differs. A change to a ported
-  TypeScript module (`store.ts` migrations, `titles.ts`) therefore needs the Rust port updated.
+- Golden files: `tui/golden/cases/*.json` in, `tui/golden/expected/*.json` out, replayed by
+  `test/golden`. They were generated from the TypeScript originals (the deleted desktop and engine code, CodeMirror,
+  d3-force-3d) until those were deleted on 2026-11-28 and are frozen now; `vim.json` is still
+  generated by `scripts/tui-golden/vim.mjs` and checked by `npm run test:tui:golden`.
 - Tests (all in `npm run check:tui`): unit tests next to the code; `tests/screens` (insta snapshots
   of a `TestBackend` at 120×40 and 80×24), `tests/flows` (keys and mouse into the real `App` on a
   real store with a paused clock, via `tests/support`), `tests/pty` (the built binary in a pty:
@@ -355,8 +347,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   only map between source offsets and screen cells — caret, selection and mouse all go through it.
   Rendering never changes the buffer. The ports of `formattingCommands.ts`, `taskListShortcut.ts`,
   `listIndentExtension.ts`, `listBulletStyle.ts`, `listHangingIndent.ts`, the fence helpers of
-  `editorExtensions.ts` and CodeMirror's Enter / Backspace in markdown are held to CodeMirror by
-  `tui/golden/editor.ts` (`golden/expected/editor.json`): change one of those and the port follows.
+  `editorExtensions.ts` and CodeMirror's Enter / Backspace in markdown are held to CodeMirror's behaviour by
+  the frozen `golden/expected/editor.json`.
 - The editor page is vim (v2 V5): `raven-core/src/vim` (the engine, held to `/usr/bin/vim` by
   `golden/vim.mjs`) edits the `Editor` through `vim::Buffer`, so vim's undo steps (one command,
   one insert session, one `.`, a macro run, a paste, a refine, a sync pull) are the editor's one
@@ -370,7 +362,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   when its text hash matches, written with autosave on the store thread, deleted with the note).
   The cursor shape follows the mode (DECSCUSR; reset on exit). Tests type vim notation through
   `Harness::vim("A text<Esc>")`.
-- Sync (`tui/crates/raven-net`: `sync.rs` is the port of `shared/notesEngine/src/sync/{push,pull,index}.ts`,
+- Sync (`tui/crates/raven-net`: `sync.rs` is the port of the former TypeScript sync engine (`push`, `pull`, `index`),
   `scheduler.rs` / `status.rs` of `scheduler.ts` / `statusStore.ts`; `raven-tui/src/sync_worker.rs`
   runs it off the UI thread). The terminal app is one more device with its own database and
   cursor. Server: `RAVEN_TEST_API_URL` (loopback only, pins the run) → `RAVEN_API_URL` →
@@ -387,10 +379,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   are the desktop's `sync-conflict` / `api-token` specs), every test client is `LoopbackOnly`, and
   the pty tests read the process's sockets from the OS (`lsof`). `npm run test:tui:sync`
   (`tui/scripts/sync-roundtrip.mjs`) is the only run with a real server, and it builds it itself.
-- More ports in `raven-core`, each held to its TypeScript original by a file of the same name
+- More ports in `raven-core`, each held to its TypeScript original by a frozen golden file
   under `tui/golden/` (`cases/*.json` in, `expected/*.json` out): `knowledge/` (`knowledge.ts`),
   `workspace.rs`, `date_groups.rs` (+ `time.rs`: the caller passes the time zone), `graph/`
-  (`shared/graph` model, degree, cohesion, symbols), `share_links.rs`, `app_links.rs`. Positions in
+  (graph model, degree, cohesion, symbols), `share_links.rs`, `app_links.rs`. Positions in
   `knowledge` are byte offsets; `unit_of_byte` gives JavaScript's. Nothing on screen uses them yet.
 - The note index is kept, not rebuilt (`knowledge::Indexer`), on its own thread
   (`raven-tui/src/index_worker.rs`): `App::set_notes` sends each new list, `App::ask_search` /
@@ -450,8 +442,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `:q :qa :wq :x :w :sync :settings [check] :trash :help :refine :export :share :unshare :link
   :open :rename :table :attach :reuse :{n}`.
 - ✦ Refine and "export pdf…" (phase 10). `raven-core::refine` is the port of
-  `shared/notesEngine/src/refine.ts` (manager, chunking, tidying, report; `golden/refine.ts`) and
-  `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (`golden/exportHtml.ts`, byte for byte;
+  the TypeScript refine (now `src/engine/refine.ts`; manager, chunking, tidying, report; `golden/expected/refine.json`) and
+  `raven-core::export` of `markdownToHtml` / `buildNoteHtml` (frozen `golden/expected/exportHtml.json`, byte for byte;
   math stays LaTeX in a `<code>`). **Refine runs on OpenAI** (v2 V2; desktop, iOS and server keep
   Claude, D2): `raven-net/src/refine/` is the Responses API client — `POST /v1/responses` with
   `stream: true` and the body `{model, instructions, input, reasoning: {effort}, max_output_tokens:
@@ -507,9 +499,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The graph page (`raven-tui/src/graph/`, phase 7; view only since v2 V7). `sim.rs` is d3-force's tick over flat `f32`
   arrays — link springs, the repel on a Z-order quadtree (θ² = 0.81), the centring step,
   `raven_core::graph::apply_cohesion`, the velocity step — and is held to the real thing by
-  `tui/golden/graphSim.ts`, which runs `d3-force-3d` from `shared/node_modules` with
-  `shared/graph/src/cohesion.ts` (position by position with θ = 0, by shape with the quadtree):
-  change a force and regenerate. `worker.rs` is the graph thread: it builds the model
+  the frozen `golden/expected/graphSim.json` (d3-force-3d's output with the cohesion force,
+  position by position with θ = 0, by shape with the quadtree). `worker.rs` is the graph thread: it builds the model
   (`raven_core::graph::build_graph` over the index — never on the UI thread), steps 8 ticks per
   33 ms frame and sends `Event::Graph` (a `Built` model, then `Frame`s of positions) until the
   layout rests; then it blocks on its channel, and it is paused while the page is not on top. **Nothing
@@ -549,7 +540,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   screen, `Context::Dialog`); `viewer.rs` the attachment viewer page
   (there is no attachments catalog: files live in their notes, `:attach` / `:reuse`). The text helpers
   (`raven_core::attachments`: kinds, `|W` / `|WxH`, file links) are held to the TypeScript by
-  `tui/golden/attachments.ts`. A test drives the thread's state inline (`Harness::files`), with
+  the frozen `golden/expected/attachments.json`. A test drives the thread's state inline (`Harness::files`), with
   a picture clipboard that records (`Harness::pictures`); `tests/pty/images.rs` plays kitty,
   iTerm2 and a sixel terminal and reads the bytes.
 - **Images and PDF pages as pixels (v2 V6).** PDF pages are rendered by the `raven-pages` crate
@@ -651,27 +642,20 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   full-screen, `o` opens a temp .png copy with the system viewer. Page fixtures must have strokes (`raven_testkit::pages`), never flat bands.
 
 ## How to write a test here
-- **Shared engines**: `*.test.ts` next to the code under `shared/notesEngine/src` or
-  `shared/graph/src`; `shared/vitest.config.ts` runs them (jsdom; `shared/vitest.setup.ts` stubs the
-  layout APIs CodeMirror needs) — `npm run test:shared`, also part of `npm run check:tui`. For the
-  CodeMirror helpers drive a real `EditorView`; see `taskListShortcut.test.ts` (mount, dispatch a
-  keydown, assert `state.doc`) — a pure `StateCommand` can also run on a bare `EditorState` with a
-  capturing `dispatch`, as `listIndentExtension.test.ts` does.
-- **Terminal app**: `bun test` files under `tui/test` (see "Terminal app" above: unit, screens,
-  flows, pty, golden, parity). Fixtures live in `tui/test/fixtures`.
+- **Terminal app**: `bun test` files under `tui/test` (see "Terminal app" above: unit, engine,
+  screens, flows, pty, golden, parity). Fixtures live in `tui/test/fixtures`. The owner's TS rules
+  hold for tests too (no comments, no `as` / `!`, `test/rules.test.ts`).
 - **ravenh / raven native**: XCTest in `ravenhTests` / `ravenhUITests` (and raven native's own
   targets); never a production request — UI tests pin `RAVEN_TEST_API_URL` to loopback.
 - **Backend**: Go `_test.go` next to the package; `go test ./...`.
 
 <!-- parallels-score
 tui: npm run check:tui
-shared: npm run test:shared
 ravenh: npm run test:ravenh
 go: cd backend && go vet ./... && go test ./...
 docker: B="docker compose -p raven-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p raven-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:
-  - shared engines import no platform or framework module (native access only through injected adapters)
-  - a new external import in shared/ is pinned in shared/package.json and stays out of modules raven-tui imports
+  - the three apps share no code; only the server API
   - AGENTS.md is a symlink (git mode 120000) to CLAUDE.md
   - no .env committed or created in the checkout
 -->

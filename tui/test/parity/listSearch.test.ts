@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildNoteIndex, searchNotes } from "../../../shared/notesEngine/src/knowledge";
+import { buildNoteIndex, searchNotes } from "../../src/engine/knowledge";
 import { reload, screen, setTimes, titles, typeText } from "../kit/drive";
 import { Harness } from "../kit/harness";
 

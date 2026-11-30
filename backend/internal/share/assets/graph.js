@@ -60,7 +60,7 @@
   var VELOCITY_DECAY = 0.4
   var ALPHA_MIN = 0.001
   var ALPHA_DECAY = 1 - Math.pow(ALPHA_MIN, 1 / 300)
-  var COHESION = REPEL / 2400 // shared/graph/src/cohesion.ts: gravity that balances the repel
+  var COHESION = REPEL / 2400 // tui/src/engine/graph/cohesion.ts: gravity that balances the repel
   var alpha = 1
 
   // d3's phyllotaxis seeding: a deterministic spiral, so the layout settles the

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ex, reload, screen, titles } from "../kit/drive";
-import { groupByDate } from "../../../shared/notesEngine/src/dateGroups";
+import { groupByDate } from "../../src/core/dateGroups";
 import { SORTS } from "../../src/app/screens/listState";
 import { Harness, WALL_BASE } from "../kit/harness";
 
@@ -17,7 +17,7 @@ const desktopOrder = (h: Harness, sort: "updated" | "created" | "title"): string
   const sorted = [...h.app.notes]
     .sort((first, second) => Number(second.isBookmarked) - Number(first.isBookmarked) || (sort === "title" ? first.title.localeCompare(second.title) : sort === "updated" ? second.updatedAt.localeCompare(first.updatedAt) : second.createdAt.localeCompare(first.createdAt)))
   ;
-  const flat = sort === "title" ? sorted : groupByDate(sorted, (n) => (sort === "created" ? n.createdAt : n.updatedAt), new Date(WALL_BASE + h.now)).flatMap((g) => g.items);
+  const flat = sort === "title" ? sorted : groupByDate(sorted, (n) => (sort === "created" ? n.createdAt : n.updatedAt), WALL_BASE + h.now, h.app.shell.clock.zone).flatMap((g) => g.items);
   return flat.map((n) => n.title);
 };
 

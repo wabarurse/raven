@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { MIGRATIONS } from "../../../shared/notesEngine/src/local/schema";
+import { MIGRATIONS } from "../../src/engine/schema";
 import { SCHEMA_VERSION, Store, isoFromMillis, migrate, userVersion } from "../../src/store/repo";
 import { cases, expected } from "./load";
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { REFINE_SYSTEM_PROMPT } from "../../../shared/notesEngine/src/refine";
+import { REFINE_SYSTEM_PROMPT } from "../../src/engine/refine";
 import { HIGHLIGHT_MORE, WRITE_FIRST } from "../../src/app/refine/state";
 import { bar as stripBar, REFINED as BAR_REFINED, type Bar } from "../../src/app/screens/strip";
 import { advance, click, draw, event, ex, key, open, runCommand, screen, settle, stored, text, typeText, vim } from "../kit/drive";

@@ -1,4 +1,4 @@
-import { refineMarkdown, type ChatMessage, type RefineModel } from "../../../shared/notesEngine/src/refine";
+import { refineMarkdown, type ChatMessage, type RefineModel } from "../engine/refine";
 import type { RefineConfig, RefineEvent, RefineRequest } from "../app/refine/state";
 import type { RefineWork } from "../core/refineManager";
 import type { HttpClient } from "../net/guard";

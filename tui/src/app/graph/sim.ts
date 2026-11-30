@@ -1,4 +1,4 @@
-import { cohesionStrength } from "../../../../shared/graph/src/cohesion";
+import { cohesionStrength } from "../../engine/graph/cohesion";
 
 const f = Math.fround;
 

@@ -12,7 +12,7 @@ import (
 // could feed back to /share/note/{id}.
 //
 // The shape mirrors what the desktop graph draws with its Notes scope at the
-// default settings (shared/graph/src/model.ts `buildGraph`): note-to-note
+// default settings (tui/src/engine/graph/model.ts `buildGraph`): note-to-note
 // references only, unresolved link targets kept as their own nodes, tags and
 // attachments left out, and orphans hidden.
 type shape struct {
@@ -28,7 +28,7 @@ type shape struct {
 
 var (
 	// Code and `%%comments%%` are not prose: a `[[link]]` inside them is text,
-	// not a reference. Mirrors proseMask in shared/notesEngine/src/knowledge.ts.
+	// not a reference. Mirrors proseMask in tui/src/engine/knowledge.ts.
 	maskRe = regexp.MustCompile("(?s)```[^\\n]*\\n.*?\\n```|~~~[^\\n]*\\n.*?\\n~~~|`+[^`]*`+|%%.*?%%|<!--.*?-->")
 
 	wikiRefRe = regexp.MustCompile(`!?\[\[([^\]\n]+)\]\]`)

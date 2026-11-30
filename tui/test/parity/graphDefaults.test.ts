@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_GRAPH_SETTINGS } from "../../../shared/graph/src/model";
+import { DEFAULT_GRAPH_SETTINGS } from "../../src/engine/graph/model";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -181,10 +181,10 @@ async function main(): Promise<void> {
     RAVEN_TEST_API_URL: apiUrl,
     SYNC_TEST_API_URL: apiUrl,
     SYNC_TEST_API_TOKEN: token,
-    RAVEN_TUI_SECOND_CLIENT: join(repo, "scripts", "tui-sync", "second-client.ts"),
+    RAVEN_TUI_SECOND_CLIENT: join(repo, "tui", "test", "kit", "secondClient.ts"),
     RAVEN_TUI_LOOPBACK_ONLY: "1",
   });
-  const engines = await bunTest("engine against engine", ["test/devstack"], env);
+  const engines = await bunTest("two terminal devices", ["test/devstack"], env);
   const binary = await bunTest("the real binary", ["test/pty/roundtrip.test.ts"], env);
   if (engines < 7 || binary < 1) {
     throw new Error(`expected 6 engine round trips (+1 origin check) and 1 on the binary, ran ${engines} and ${binary}`);

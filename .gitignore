@@ -11,7 +11,7 @@
 # TypeScript incremental build state
 *.tsbuildinfo
 
-# Dependencies (tui/ and shared/ install their own with bun). No trailing slash, so a
+# Dependencies (tui/ installs its own with bun). No trailing slash, so a
 # symlinked node_modules is ignored too.
 node_modules
 # The root package.json has no dependencies; npm still writes an empty lockfile.

@@ -70,7 +70,7 @@ func escape(text string) string {
 
 // fileURL rewrites an attachment reference — a `file:<id>` wikilink target, a
 // legacy presigned MinIO URL or a relative proxy path — onto this server's
-// stable /api/files route. Mirrors shared/notesEngine/src/fileUrls.ts.
+// stable /api/files route. Mirrors the former TypeScript notes engine's fileUrls.ts.
 func (r *renderer) fileURL(raw string) string {
 	if raw == "" {
 		return raw
@@ -99,7 +99,7 @@ type embedAlt struct {
 }
 
 // parseEmbedAlt splits Obsidian's `label|WxH` display size out of an alt text.
-// Port of shared/notesEngine/src/embedSize.ts.
+// Port of tui/src/engine/embedSize.ts.
 func parseEmbedAlt(alt string) embedAlt {
 	pipe := strings.LastIndex(alt, "|")
 	if pipe < 0 {

@@ -1,18 +1,13 @@
 {
   "name": "raven",
   "private": true,
-  "description": "Root task runner for the raven monorepo (ravenh and raven native on iOS, raven-tui in the terminal, the Go API). No dependencies here — tui/ and shared/ own theirs; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
+  "description": "Root task runner for the raven monorepo (ravenh and raven native on iOS, raven-tui in the terminal, the Go API). No dependencies here — tui/ owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
   "scripts": {
-    "deps:shared": "cd shared && bun install --frozen-lockfile",
-    "test:shared": "npm run deps:shared && cd shared && bunx vitest run",
     "test:ravenh": "node mobile/hnotes/scripts/test.mjs",
-    "pretest:sync": "npm run deps:shared",
-    "test:sync": "node scripts/verify-notes-sync.mjs",
     "test:tui": "cd tui && bun test",
-    "pretest:tui:golden": "npm run deps:shared",
     "test:tui:golden": "node scripts/tui-golden/run.mjs",
     "test:tui:perf": "cd tui && bun build src/main.ts --compile --outfile dist/raven-tui && RAVEN_TUI_PERF=1 RAVEN_TUI_TEST_BIN=dist/raven-tui bun test test/perf",
-    "check:tui": "npm run test:shared && cd tui && bun install --frozen-lockfile && bunx tsc --noEmit && bunx eslint . --max-warnings 0 && bun test && cd .. && node scripts/tui-golden/run.mjs",
+    "check:tui": "cd tui && bun install --frozen-lockfile && bunx tsc --noEmit && bunx eslint . --max-warnings 0 && bun test && cd .. && node scripts/tui-golden/run.mjs",
     "test:tui:sync": "cd tui && bun scripts/sync-roundtrip.ts",
     "link:agents": "ln -sf CLAUDE.md AGENTS.md"
   }

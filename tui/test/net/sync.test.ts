@@ -71,12 +71,10 @@ test("the cache extension comes from an object store url or is bin", () => {
   expect(extFromUrl("")).toBe("bin");
 });
 
-test("the statements are the typescript ones", () => {
+test("the sync statements are the engine's, word for word", () => {
   const squash = (t: string): string => t.split(/\s+/).filter((w) => w.length > 0).join(" ");
   const root = join(import.meta.dir, "../../..");
   const ours = squash(readFileSync(join(root, "tui/src/net/sync.ts"), "utf8"));
-  const push = squash(readFileSync(join(root, "shared/notesEngine/src/sync/push.ts"), "utf8"));
-  const pull = squash(readFileSync(join(root, "shared/notesEngine/src/sync/pull.ts"), "utf8"));
   for (const s of [
     "UPDATE notes SET dirty = 0, base_updated_at = updated_at WHERE id = ? AND updated_at = ?",
     "SELECT ?, ?, content, 0, 0, 0, ?, ?, 1 FROM notes WHERE id = ? AND updated_at = ?",
@@ -84,7 +82,6 @@ test("the statements are the typescript ones", () => {
     "UPDATE notes SET base_updated_at = ? WHERE id = ? AND updated_at <> ?",
     "UPDATE files SET dirty = 0, blob_dirty = 0, has_thumbnail = ? WHERE id = ? AND updated_at = ?",
   ]) {
-    expect(push).toContain(s);
     expect(ours).toContain(s);
   }
   for (const s of [
@@ -92,7 +89,6 @@ test("the statements are the typescript ones", () => {
     "updated_at = excluded.updated_at, dirty = 0, blob_dirty = 0 WHERE files.dirty = 0 AND files.blob_dirty = 0",
     "SELECT id, ext, has_thumbnail FROM files WHERE storage_cached = 0 AND is_deleted = 0 AND dirty = 0 AND blob_dirty = 0",
   ]) {
-    expect(pull).toContain(s);
     expect(ours).toContain(s);
   }
 });
