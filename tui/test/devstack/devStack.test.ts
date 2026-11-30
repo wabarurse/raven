@@ -15,7 +15,7 @@ test("only a loopback origin is a dev stack", () => {
   }
 });
 
-stackTest("a note travels from the terminal engine to the server to the TypeScript engine and back", async () => {
+stackTest("a note travels from one terminal device to the server to a second one and back", async () => {
   const stack = new DevStack();
   const me = new Device(stack);
   const second = stack.secondDevice();
@@ -45,7 +45,7 @@ const assertCopies = (notes: [string, string][], title: string, winner: string, 
   expect(notes[1]?.[1]).toBe(copy);
 };
 
-stackTest("both engines editing offline keep both texts and the newer one wins the note", async () => {
+stackTest("both devices editing offline keep both texts and the newer one wins the note", async () => {
   const stack = new DevStack();
   const me = new Device(stack);
   const second = stack.secondDevice();

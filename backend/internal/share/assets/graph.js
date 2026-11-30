@@ -6,7 +6,7 @@
 // and the href of its own page, and everything else is an unnamed dot.
 //
 // It is a hand-rolled port of what the desktop draws with the Notes scope
-// (shared/ui/src/features/graph/ForceGraph.svelte over force-graph/d3-force):
+// (the deleted Svelte UI's src/features/graph/ForceGraph.svelte over force-graph/d3-force):
 // the same d3 force constants, the same palette, radius and link colours, the
 // same zoom-to-fit and the same hover dimming. ~150 lines here mean the Go
 // binary serves the page without any JS framework bundle; when the desktop
@@ -60,7 +60,7 @@
   var VELOCITY_DECAY = 0.4
   var ALPHA_MIN = 0.001
   var ALPHA_DECAY = 1 - Math.pow(ALPHA_MIN, 1 / 300)
-  var COHESION = REPEL / 2400 // shared/graph/src/cohesion.ts: gravity that balances the repel
+  var COHESION = REPEL / 2400 // tui/src/engine/graph/cohesion.ts: gravity that balances the repel
   var alpha = 1
 
   // d3's phyllotaxis seeding: a deterministic spiral, so the layout settles the

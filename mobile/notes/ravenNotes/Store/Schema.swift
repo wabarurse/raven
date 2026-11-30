@@ -1,7 +1,7 @@
 import Foundation
 
 /// SQLite expressions for default titles: port of
-/// shared/notesEngine/src/local/titles.ts. Evaluated inside the write
+/// the former TypeScript engine's `titles.ts`. Evaluated inside the write
 /// statement so simultaneous creations cannot choose the same number; trashed
 /// notes count, so restoring one never introduces a duplicate default.
 enum Titles {
@@ -25,7 +25,7 @@ enum Titles {
   """
 }
 
-/// The local mirror schema: port of shared/notesEngine/src/local/schema.ts
+/// The local mirror schema: port of the former TypeScript engine's `schema.ts`
 /// (`MIGRATIONS` v1–v4, same statements). `PRAGMA user_version` is the applied
 /// count, identical to the other apps, so the same file opens in any of them.
 ///

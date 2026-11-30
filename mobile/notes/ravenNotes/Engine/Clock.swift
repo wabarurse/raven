@@ -1,7 +1,7 @@
 import Foundation
 
 /// The engine's write clock: port of `nowISO` in
-/// shared/notesEngine/src/local/adapter.ts. Never the same stamp twice (a
+/// the former TypeScript engine's `adapter.ts`. Never the same stamp twice (a
 /// burst of writes inside one millisecond still orders), always the JS
 /// `toISOString` shape (`2026-11-13T12:00:00.000Z`) so stamps compare as
 /// strings with the ones the other apps write.

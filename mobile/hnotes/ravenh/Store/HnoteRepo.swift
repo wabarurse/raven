@@ -1,7 +1,7 @@
 import Foundation
 
 /// Local-first repository: every read and write hits on-device SQLite + the
-/// file blob store — no network anywhere. Port of mobile/raven/src/hnotes/repo.ts.
+/// file blob store — no network anywhere. Port of the deleted Capacitor app's src/hnotes/repo.ts.
 ///
 /// Sync bookkeeping: every write bumps updated_at and sets the relevant dirty
 /// flag(s); hard deletes leave a tombstone. The sync client scans these —

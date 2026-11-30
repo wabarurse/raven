@@ -1,6 +1,6 @@
 import Foundation
 
-/// The local-first repository: port of shared/notesEngine/src/local/repo.ts.
+/// The local-first repository: port of the former TypeScript engine's `repo.ts`.
 /// Every read and write hits on-device SQLite (and the blob cache for file
 /// bytes); nothing here talks to the server. Writes bump `updated_at` and set
 /// `dirty = 1`; deletes are soft (`is_deleted = 1`). The sync engine scans

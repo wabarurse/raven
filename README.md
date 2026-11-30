@@ -11,22 +11,25 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 | Migrations | golang-migrate (SQL files embedded in binary) |
 | File storage | MinIO (S3-compatible) |
 | Reverse proxy | Traefik v3 |
-| Desktop | Svelte 5 + Tauri 2 (Rust) |
-| Mobile | Svelte 5 + Capacitor (iOS) |
+| iOS apps | SwiftUI (raven native — notes; ravenh — handwritten notes) |
+| Terminal app | Bun + TypeScript + OpenTUI (raven-tui) |
 
 ## Repository layout
+
+Three independent apps (owner decision 2026-11-28); they share only the API, no code:
 
 | Path | What |
 |------|------|
 | `backend/` | Go API, migrations, compose files |
-| `desktop/` | Svelte + Tauri desktop app (`src/` shell, `src-tauri/` Rust, `e2e/` Playwright) |
-| `mobile/raven/` | Svelte + Capacitor iOS notes app "raven" (`src/`, `ios/`, `e2e/`) |
+| `mobile/notes/` | Native SwiftUI iOS notes app "raven native" (`ravenNotes.xcodeproj`) |
 | `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
-| `shared/ui/` | The Svelte UI both apps render: screens, components, data layer, editor, attachments, styles |
-| `shared/notesEngine/` | Framework-free notes engine: local-first sync, knowledge index, CodeMirror extensions |
-| `shared/graph/` | Framework-free graph model, degrees, cohesion, symbols |
-| `tests/` | Fixtures and behaviour matrices shared by the desktop and mobile e2e suites |
-| `scripts/` | Root helpers (`link-deps.mjs`, `verify-notes-sync.mjs`) |
+| `mobile/icon.icon` | The app icon both iOS apps use (Icon Composer) |
+| `tui/` | Terminal app "raven-tui" (Bun + TypeScript + OpenTUI); quick start in `tui/README.md` |
+| `scripts/` | Root helpers: the terminal app's vim golden (`tui-golden/`) |
+
+The Svelte + Tauri desktop app, the Svelte + Capacitor iOS app, their shared Svelte UI and the
+shared TypeScript engines were deleted on 2026-11-28; raven-tui keeps what it used in `tui/src/engine`,
+and `git show 0776b08:<path>` still has the rest.
 
 `CLAUDE.md` is the working brief (checks, invariants, how to run everything).
 
@@ -44,8 +47,8 @@ Bearer <token>` on every `/api/*` route. `/health`, the public share pages
 `GET /api/files/{id}/content|thumbnail`) and the Google OAuth callback stay
 open. Unset, the API accepts unauthenticated requests and logs a warning at
 startup, so an existing deployment keeps syncing while you roll the token out:
-enter it under Settings → api token in the desktop app, the mobile notes app and
-ravenh first, then set it in Dokploy and redeploy — clients already carrying the
+set it in every client first (raven-tui: `api_token` in `~/.raven/settings.toml`;
+ravenh and raven native: Settings → api token), then set it in Dokploy and redeploy — clients already carrying the
 token never miss a sync, and a wrong or missing token shows as "api token
 rejected" in each app's sync status.
 

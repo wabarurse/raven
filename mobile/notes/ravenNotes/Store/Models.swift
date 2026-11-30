@@ -1,6 +1,6 @@
 import Foundation
 
-/// A note as the UI sees it (shared/notesEngine/src/types.ts `Note`). The
+/// A note as the UI sees it (the former TypeScript engine's `types.ts` `Note`). The
 /// title is its own column, never part of the Markdown body. "Bookmarked" is
 /// stored and synced as `is_pinned` (WAB-233: renaming the column would break
 /// sync against a deployed backend).

@@ -212,7 +212,7 @@ final class EditorTests: XCTestCase {
     XCTAssertEqual(heading("‹one\n›two"), "## ‹one\n›two", "a selection that ends at a line start does not include that line")
   }
 
-  /// The cases of shared/notesEngine/src/taskListShortcut.test.ts.
+  /// The cases of the former TypeScript engine's `taskListShortcut.test.ts`.
   func testChecklistTogglesLikeTheSharedCommand() {
     func task(_ source: String) -> String? { run(source) { EditorCommands.toggleTask($0, selection: $1) } }
     XCTAssertEqual(task("buy milk|"), "- [ ] buy milk|")

@@ -1,13 +1,13 @@
 import Foundation
 
-/// The hnotes.db schema: a port of mobile/raven/src/hnotes/store.ts MIGRATIONS and
+/// The hnotes.db schema: a port of the deleted Capacitor app's src/hnotes/store.ts MIGRATIONS and
 /// SCHEMA_REPAIRS. The list is identical so a db written by the Capacitor app
 /// (or the Expo app before it) opens as-is, though ravenh deliberately uses a
 /// fresh container and lets the server hydrate it.
 enum HnoteSchema {
   /// SQL for "the next free default title" — `new hnote (N)` — evaluated
   /// inside the write statement so concurrent creations cannot collide.
-  /// Port of shared/notesEngine/src/local/titles.ts nextTitleSql('hnote').
+  /// Port of tui/src/engine/titles.ts nextTitleSql('hnote').
   static func nextTitleSql(_ kind: String = "hnote") -> String {
     let prefix = "new \(kind) ("
     let number = "CAST(substr(title, \(prefix.count + 1), length(title) - \(prefix.count + 1)) AS INTEGER)"

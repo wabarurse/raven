@@ -1,5 +1,5 @@
 import { attachmentKind } from "../attachments";
-import { parseEmbedAlt } from "../../../../shared/notesEngine/src/embedSize";
+import { parseEmbedAlt } from "../../engine/embedSize";
 import { embeddedContent, type NoteIndex } from "../knowledge";
 import { findMarkdownTables } from "../tables";
 import { DOCUMENT_HEAD, DOCUMENT_STYLE, DOCUMENT_TAIL } from "./document";

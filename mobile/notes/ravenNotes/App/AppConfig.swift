@@ -7,7 +7,7 @@ enum AppConfig {
   /// name is `CFBundleDisplayName` in Info.plist; the chrome says "raven".
   static let appName = "raven"
 
-  /// Production API (mobile/raven/vite.config.ts PROD_API_URL).
+  /// Production API (the URL ravenh and raven-tui default to as well).
   static let productionServerUrl = "https://twozero-api.wq0x2e82a.com"
   /// The local dev stack (`make dev`, IS_DEV=true).
   static let localServerUrl = "http://localhost:8080"

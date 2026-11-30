@@ -2,7 +2,7 @@ import Foundation
 
 /// Serial saves per page. A flush includes in-flight writes and edits made
 /// during those writes; failed pages stay dirty so an explicit retry cannot
-/// lose them. Port of mobile/raven/src/hnotes/saveQueue.ts.
+/// lose them. Port of the deleted Capacitor app's src/hnotes/saveQueue.ts.
 @MainActor
 final class PageSaveQueue {
   private let save: (String) async throws -> Void

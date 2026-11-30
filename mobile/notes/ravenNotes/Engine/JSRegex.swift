@@ -1,7 +1,7 @@
 import Foundation
 
 /// JavaScript regular expressions on NSRegularExpression (ICU), for the
-/// ports of shared/notesEngine that must match the TypeScript character for
+/// ports of the former TypeScript notes engine that must match the TypeScript character for
 /// character. The source pattern is written exactly as in the TypeScript and
 /// translated where the two engines differ:
 ///

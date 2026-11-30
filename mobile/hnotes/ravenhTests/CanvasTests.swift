@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import ravenh
 
-/// The canvas started as the Capacitor app's Swift (`mobile/raven/ios/App/App/Hnote`)
+/// The canvas started as the Capacitor app's Swift (`ios/App/App/Hnote in the deleted Capacitor app`)
 /// and has diverged since 2026-11-08 (approved): ravenh's copy is its own.
 /// Its deterministic self-tests (real PKDrawing/UndoManager/UIScrollView) run
 /// here in the hosted test bundle instead of behind `--raven-self-test`.

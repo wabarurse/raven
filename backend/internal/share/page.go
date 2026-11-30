@@ -10,7 +10,7 @@ func NotePath(id string) string { return "/share/note/" + id }
 func NoteURL(base, id string) string { return strings.TrimSuffix(base, "/") + NotePath(id) }
 
 // pageCSS mirrors the desktop reading view: the workspace palette from
-// shared/ui/src/styles/workspace.css and the editor
+// the deleted Svelte UI's src/styles/workspace.css and the editor
 // typography from global.css (15px/1.75 in the iA Writer stack, headings at
 // 1.7 / 1.35 / 1.1em, and a 700px readable column).
 const pageCSS = `

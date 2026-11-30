@@ -1,16 +1,15 @@
 import XCTest
 @testable import ravenNotes
 
-/// `Knowledge` (links, rename, search, excerpts) against shared/notesEngine's
-/// knowledge.ts, through the terminal app's golden files: hand-written cases
-/// plus thousands of generated strings (tui/golden/expected/knowledge.json,
-/// scripts/tui-golden/knowledge.ts), and the rename run over node:sqlite
-/// (rename.json). Offsets are UTF-16 code units on both sides.
+/// `Knowledge` (links, rename, search, excerpts) against the frozen golden
+/// fixtures generated from the TypeScript knowledge.ts: hand-written cases plus
+/// thousands of generated strings (golden/expected/knowledge.json), and the
+/// rename run over node:sqlite (golden/expected/rename.json). Offsets are UTF-16 code units on both sides.
 final class KnowledgeGoldenTests: XCTestCase {
   private static var cached: [String: Any]?
   private func golden() throws -> [String: Any] {
     if let cached = Self.cached { return cached }
-    let loaded = try XCTUnwrap(try Golden.tui("expected/knowledge.json") as? [String: Any])
+    let loaded = try XCTUnwrap(try Golden.notes("expected/knowledge.json") as? [String: Any])
     Self.cached = loaded
     return loaded
   }
@@ -128,7 +127,7 @@ final class KnowledgeGoldenTests: XCTestCase {
 
   /// repo.ts `updateNote` with a title: which rows change, to what text, with which stamps.
   func testRenamingANoteRewritesItsLinksLikeTheEngine() throws {
-    let cases = try XCTUnwrap((try Golden.tui("expected/rename.json") as? [String: Any])?["cases"] as? [[String: Any]])
+    let cases = try XCTUnwrap((try Golden.notes("expected/rename.json") as? [String: Any])?["cases"] as? [[String: Any]])
     XCTAssertGreaterThanOrEqual(cases.count, 10)
     for input in cases {
       let name = input["name"] as? String ?? ""

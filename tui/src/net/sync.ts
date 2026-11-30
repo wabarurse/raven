@@ -1,6 +1,6 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { z } from "zod";
-import { nextTitleSql } from "../../../shared/notesEngine/src/local/titles";
+import { nextTitleSql } from "../engine/titles";
 import { err, errorText, ok, type Result } from "../result";
 import type { StoreError } from "../store/errors";
 import { BlobDir, originalRel, REVISION_CURSOR, Store, thumbnailRel } from "../store/repo";

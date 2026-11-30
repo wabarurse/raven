@@ -1,7 +1,7 @@
 import XCTest
 
 /// Row actions on the notebook list (the raven Handwritten tab's long-press
-/// menu, mobile/raven/src/lib/longPress.ts, plus each card's visible ⋯
+/// menu, the deleted Capacitor app's src/lib/longPress.ts, plus each card's visible ⋯
 /// button): a steady ≥0.5 s press on a row opens
 /// the anchored menu at that row — never the notebook — and its entries work:
 /// bookmark flags the row and lists it under "bookmarks"; "move to trash"

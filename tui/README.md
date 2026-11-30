@@ -1,7 +1,7 @@
 # raven-tui — quick start
 
 raven in a terminal: vim keys, one page at a time (list → note / graph / attachment viewer).
-It syncs with the same raven server as the desktop and iPhone apps and keeps its own copy of
+It syncs with the same raven server as the iOS apps (raven native, ravenh) and keeps its own copy of
 your notes in `~/.raven`.
 
 ## Install
@@ -59,7 +59,7 @@ bold and coloured, `###` bold. `RAVEN_TUI_TEXT_SIZING=on|off` overrides the answ
 | page | keys |
 |---|---|
 | **everywhere** | `/` search (the list: all notes, as you type) · `?` keys · `:` command (`:sync` `:settings` `:trash` `:help` `:q`) · the mouse wheel scrolls exactly like `Ctrl-E` / `Ctrl-Y` (3 lines; 3 rows in the viewer) |
-| **list** | grouped by date like the desktop (today, yesterday, this week, …) · `j k` `gg G` `Ctrl-d Ctrl-u` move (headers are skipped) · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `S` share · `M` graph · `Space` Quick Look (handwritten) · `q` quit · 🔒 private, 🌐 public |
+| **list** | grouped by date (today, yesterday, this week, …) · `j k` `gg G` `Ctrl-d Ctrl-u` move (headers are skipped) · `Enter` open · `Tab` notes ↔ handwritten · `/` filter (`n N`, `Esc` clears) · `A` new note · `dd` trash, `u` restore · `yy` copy `[[link]]` · `S` share · `M` graph · `Space` Quick Look (handwritten) · `q` quit · 🔒 private, 🌐 public |
 | **note** (vim) | everything vim: `i a o` insert, `Esc` normal, `v V Ctrl-V` visual, `u` / `Ctrl-R` undo / redo (kept across relaunches), `/` search, `q` `@` macros, `"+` clipboard · `gd` / `Enter` follow link · `gr` backlinks · `gx` open URL · `K` peek · `Ctrl-L` task · `za zo zc` folds · `Ctrl-O Ctrl-I` jump back / forward across notes · `R` refine (in visual: the selection), `u` reverts it · `gR` vim Replace · `S` share (vim's `S` is `cc`) · `Q` / `-` / `:q` back · `:w` `:e title` `:rename` `:attach path` `:set raw` `:export` `:share` `:link` |
 | **share** (`S` on a note row or in a note, `:share`) | `p` make public / make private · `o` open in browser (public notes only) · `e` export as pdf · `j k` + `Enter` · `Esc` close — the 🔒 / 🌐 beside the note follows; `:link` copies the public link |
 | **note, insert** | `Ctrl-B` bold · `Ctrl-K` link · `Ctrl-I` / `Alt-i` italic · `Ctrl-/` comment · `[[` link completion (`Ctrl-N Ctrl-P`, `Enter`) · `Tab` nest / next cell |

@@ -39,7 +39,7 @@ test("imports cached originals, navigates pdf pages, reuses and renames stable a
   const t = text(h);
   expect(t).toContain("\n![attachment.png](/api/files/");
   expect(t).toContain("\n![\u{1f4c4} attachment.pdf](/api/files/");
-  expect(t).not.toContain("desktop/e2e");
+  expect(t).not.toContain("test/fixtures");
   expect(await pictureRows(h)).toBeGreaterThan(10);
   const image = h.app.attach.files.find((f) => f.name === "attachment.png");
   expect(image).toBeDefined();

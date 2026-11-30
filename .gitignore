@@ -5,23 +5,17 @@
 # Editor / OS
 .DS_Store
 
-# Local env files (desktop/.env holds VITE_API_URL; the checkout must never commit one)
+# Local env files (the checkout must never commit one)
 .env
 
 # TypeScript incremental build state
 *.tsbuildinfo
 
-# Worktree convenience link (make link-deps / scripts/link-deps.mjs) — root-level
-# specs resolve deps via desktop/. No trailing slash: it is a SYMLINK, and
-# `node_modules/` only matches real directories.
+# Dependencies (tui/ installs its own with bun). No trailing slash, so a
+# symlinked node_modules is ignored too.
 node_modules
 # The root package.json has no dependencies; npm still writes an empty lockfile.
 /package-lock.json
-
-# Per-worktree dependency links (make link-deps) — symlinks, so the dir-only
-# `node_modules/` rules above and in the apps' .gitignore do not match them.
-desktop/node_modules
-mobile/raven/node_modules
 
 # Parallel agent worktrees (git checkouts under .worktrees/) and scratch output.
 # Untracked but unignored, they show up in every `git status` and a `git add -A`
@@ -29,6 +23,3 @@ mobile/raven/node_modules
 .worktrees/
 tmp/
 output/
-
-# the archived Rust terminal app (archive/raven-tui-rust): build output only
-/archive/raven-tui-rust/target

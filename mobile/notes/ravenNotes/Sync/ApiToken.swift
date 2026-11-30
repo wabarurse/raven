@@ -41,7 +41,7 @@ enum ApiTokenStore {
 /// How the token travels: `Authorization: Bearer <token>` on requests to our
 /// own API only — never to a presigned object-store URL a response points at.
 /// Port of `authHeaders` / `authHeadersFor` / `isApiTokenRejected` in
-/// shared/notesEngine/src/apiFetch.ts.
+/// the former TypeScript engine's `apiFetch.ts`.
 enum ApiAuth {
   static func headers(token: String?) -> [String: String] {
     guard let token, !token.isEmpty else { return [:] }

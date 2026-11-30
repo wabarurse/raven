@@ -1,7 +1,7 @@
 import Foundation
 
 // Wire shapes for GET /api/sync/pull and POST /api/sync/push: port of
-// shared/notesEngine/src/sync/wire.ts. Must stay in step with
+// the former TypeScript engine's `wire.ts`. Must stay in step with
 // backend/internal/sync/types.go.
 //
 // Note content crosses the wire only through `SyncNoteWire`, so end-to-end

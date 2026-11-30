@@ -1,7 +1,7 @@
 import { viewRowLead, viewRowVirtual, type ViewRow } from "../../core/editor/core";
 import { glyph } from "../../core/icons";
 import { charWidth, strWidth } from "../../core/text";
-import { refineNeedsCheck, refineSummary } from "../../../../shared/notesEngine/src/refine";
+import { refineNeedsCheck, refineSummary } from "../../engine/refine";
 import { addMod, bg, BOLD, fg, rgbOf, right, style, type Buffer, type Color, type Rect } from "../../view/buffer";
 import type { Frame } from "../../view/frame";
 import type { Theme } from "../../view/theme";

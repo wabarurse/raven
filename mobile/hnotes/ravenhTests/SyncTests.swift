@@ -2,7 +2,7 @@ import XCTest
 @testable import ravenh
 
 /// The sync client against the in-process mock server (TestStack.swift):
-/// same endpoints, ordering and semantics as mobile/raven/src/hnotes/sync.ts.
+/// same endpoints, ordering and semantics as the deleted Capacitor app's src/hnotes/sync.ts.
 /// Nothing here opens a socket.
 final class SyncTests: XCTestCase {
   var stack: TestStack!
@@ -355,7 +355,7 @@ final class SyncTests: XCTestCase {
   }
 }
 
-/// Port of mobile/raven/src/hnotes/saveQueue.test.ts.
+/// Port of the deleted Capacitor app's src/hnotes/saveQueue.test.ts.
 @MainActor
 final class PageSaveQueueTests: XCTestCase {
   final class Gate {

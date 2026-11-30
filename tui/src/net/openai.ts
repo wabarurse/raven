@@ -1,4 +1,4 @@
-import type { ChatMessage } from "../../../shared/notesEngine/src/refine";
+import type { ChatMessage } from "../engine/refine";
 import { err, ok, type Result } from "../result";
 import { Secret } from "../store/settings";
 import { HttpClient, netErrorText } from "./guard";

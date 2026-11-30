@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { buildGraph, DEFAULT_GRAPH_SETTINGS, normalizeGraphSettings } from "../../../shared/graph/src/model";
+import { buildGraph, DEFAULT_GRAPH_SETTINGS, normalizeGraphSettings } from "../../src/engine/graph/model";
 import { expected } from "../golden/load";
 import { DEFAULT_SYMBOL, NODE_SYMBOLS, symbolFor } from "../../src/app/graph/canvas";
 

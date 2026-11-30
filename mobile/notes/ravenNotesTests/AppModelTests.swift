@@ -176,7 +176,7 @@ final class AppModelTests: XCTestCase {
   }
 
   /// The same inputs through the TypeScript engine (golden/cases/attachments.json
-  /// → golden/expected/attachments.json, written by scripts/notes-swift-golden).
+  /// → golden/expected/attachments.json, frozen fixtures).
   func testAttachmentsMatchTheEngineOnTheGoldenCases() throws {
     let cases = try XCTUnwrap(try Golden.notes("cases/attachments.json") as? [String: Any])
     let expected = try XCTUnwrap(try Golden.notes("expected/attachments.json") as? [String: Any])

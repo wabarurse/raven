@@ -31,7 +31,7 @@
 		RA0000000000000000000011 /* ravenNotes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ravenNotes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		RA0000000000000000000021 /* ravenNotesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ravenNotesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		RA0000000000000000000031 /* ravenNotesUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ravenNotesUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		RA0000000000000000000100 /* icon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = icon.icon; path = "../../desktop/src-tauri/icons/icon.icon"; sourceTree = "<group>"; };
+		RA0000000000000000000100 /* icon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = icon.icon; path = ../icon.icon; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */

@@ -36,7 +36,7 @@ struct TextEdit: Equatable {
 }
 
 /// The formatting bar's commands and the Return key in a list, as pure
-/// functions on (text, selection). Ports of shared/notesEngine's
+/// functions on (text, selection). Ports of the former TypeScript notes engine's
 /// `formattingCommands.ts` (`wrapSelection`, `prefixLines`) and
 /// `taskListShortcut.ts` (`toggleTaskListItem`); the editor applies the
 /// result through the text view so undo covers it.

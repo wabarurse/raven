@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { DEFAULT_INTERVAL_MS, PUSH_DEBOUNCE_MS, Scheduler } from "../../src/net/scheduler";
 import { StatusStore } from "../../src/net/status";
 import { noteToWire, PullResponse, PushResponse, SyncFilePullWire, SyncNoteWire, type SyncFilePush } from "../../src/net/wire";
@@ -65,10 +63,8 @@ test("the status at launch is pending", () => {
   expect(new StatusStore().status).toBe("pending");
 });
 
-test("the scheduler constants are the typescript ones", () => {
-  const source = readFileSync(join(import.meta.dir, "../../../shared/notesEngine/src/sync/scheduler.ts"), "utf8");
-  expect(source).toContain(`const PUSH_DEBOUNCE_MS = ${String(PUSH_DEBOUNCE_MS)}`);
-  expect(source).toContain("const DEFAULT_INTERVAL_MS = 30 * 1000");
+test("the scheduler constants keep the values every client used", () => {
+  expect(PUSH_DEBOUNCE_MS).toBe(1_500);
   expect(DEFAULT_INTERVAL_MS).toBe(30_000);
 });
 

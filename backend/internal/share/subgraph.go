@@ -54,7 +54,7 @@ type localShape struct {
 }
 
 // buildSubgraph cuts the local graph around focusID out of the whole note
-// graph, mirroring shared/graph/src/model.ts `buildGraph` with a focus at the
+// graph, mirroring tui/src/engine/graph/model.ts `buildGraph` with a focus at the
 // local-graph defaults (incoming and outgoing links followed, neighbour links
 // hidden): a node is kept when it sits within depth links of the focus, an
 // edge when both ends are kept and it was walked getting there — that is, one

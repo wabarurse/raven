@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// The save queue of one open note: port of shared/ui `noteDraft.svelte.ts`.
+/// The save queue of one open note: port of the former Svelte UI's `noteDraft.svelte.ts`.
 /// Typing debounces a save (AUTOSAVE_MS); leaving the screen, the app or the
 /// keyboard flushes it. A failed save keeps the text pending and shows a
 /// retry message instead of dropping the edit.

@@ -4,7 +4,7 @@
 // project of its own (ephemeral loopback ports), builds and runs backend/cmd/api on a free
 // loopback port with a bearer token, runs ravenNotesUITests/RealApiTests on the simulator against
 // it, and removes the stack (containers and volumes) whatever happens. Never a server that is not
-// on loopback; the database must be empty when the run starts. Same shape as tui/scripts/sync-roundtrip.ts.
+// on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

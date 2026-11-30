@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings in raven's settings language (shared/ui features/settings +
+/// Settings in raven's settings language (the deleted Svelte UI's features/settings +
 /// `.knowledge-settings`): "settings", then "server" / "sync" / "about"
 /// sections of name + description rows with their control underneath (the
 /// phone stacks what the desktop puts side by side). Server URL, the api

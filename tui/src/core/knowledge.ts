@@ -11,7 +11,7 @@ import {
   type NoteMetadata,
   type Reference,
   type ResolvedReference,
-} from "../../../shared/notesEngine/src/knowledge";
+} from "../engine/knowledge";
 
 export { noteAttachmentReferences, noteExcerpt, parseNote, proseMask, stripMarkdown, type NoteMetadata, type Reference };
 

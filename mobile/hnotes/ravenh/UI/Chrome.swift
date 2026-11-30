@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The raven phone chrome (mobile/raven/src/mobile.css + mobile/raven/src/components) in
+// The raven phone chrome (the deleted Capacitor app's mobile.css + components) in
 // SwiftUI: header + back button, the icon/tool/pill/chip/row buttons, the
 // bottom sheet and the action sheet built on it, the anchored row menu, the
 // toggle, the sync pill. Each struct names the CSS class it reproduces.

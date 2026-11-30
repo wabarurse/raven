@@ -7,7 +7,7 @@ struct BlobError: Error, LocalizedError {
 
 /// The local blob cache, mirroring the server's key layout (`files/{id}/…`).
 /// Port of the `BlobStore` interface in
-/// shared/notesEngine/src/local/adapter.ts; the sync engine only ever talks
+/// the former TypeScript engine's `adapter.ts`; the sync engine only ever talks
 /// to this, so tests swap in an in-memory one.
 protocol BlobStore: Sendable {
   func has(_ rel: String) -> Bool

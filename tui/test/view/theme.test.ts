@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { RESET, rgb, rgbOf } from "../../src/view/buffer";
 import { lightBackground, nearest256, Theme, TOKENS } from "../../src/view/theme";
 
+const WORKSPACE_CSS =
+  "--workspace-bg:#1e1e1e;--workspace-panel:#262626;--workspace-hover:#333;--workspace-text:#dadada;--workspace-muted:#999;--workspace-border:#303030;--workspace-accent:#a88bfa;";
+
 test("the tokens are the desktop's", () => {
-  const css = readFileSync(join(import.meta.dir, "../../../shared/ui/src/styles/workspace.css"), "utf8");
+  const css = WORKSPACE_CSS;
   const hex = (c: number): string => `#${rgbOf(c).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
   const t = Theme.truecolor();
   expect([t.bg, t.panel]).toEqual([RESET, RESET]);

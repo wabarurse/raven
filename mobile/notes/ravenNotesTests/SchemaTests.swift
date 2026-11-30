@@ -1,8 +1,8 @@
 import XCTest
 @testable import ravenNotes
 
-/// The local schema and default-title SQL against what shared/notesEngine
-/// produces (the terminal app's golden files, generated from the TypeScript).
+/// The local schema and default-title SQL against the frozen golden fixtures
+/// (golden/expected/schema.json, titles.json; generated from the TypeScript schema).
 final class SchemaTests: XCTestCase {
   private func memory() throws -> SQLiteDatabase {
     try SQLiteDatabase(url: FileManager.default.temporaryDirectory.appendingPathComponent("raven-schema-\(UUID().uuidString)/twozero.db"))
@@ -20,10 +20,10 @@ final class SchemaTests: XCTestCase {
   }
 
   func testAFreshStoreHasTheEnginesSchema() throws {
-    let golden = try XCTUnwrap(try Golden.tui("expected/schema.json") as? [String: Any])
+    let golden = try XCTUnwrap(try Golden.notes("expected/schema.json") as? [String: Any])
     let db = try memory()
     try NotesSchema.migrate(db)
-    XCTAssertEqual(NotesSchema.migrations.count, (golden["migrations"] as? [Any])?.count, "shared/notesEngine has a migration the Swift port lacks")
+    XCTAssertEqual(NotesSchema.migrations.count, (golden["migrations"] as? [Any])?.count, "the golden schema has a migration the Swift port lacks")
     let got = try describe(db)
     for key in ["userVersion", "tables", "indexes"] {
       XCTAssertJSONEqual(golden[key] as Any, got[key] as Any, "\(key):")
@@ -34,8 +34,8 @@ final class SchemaTests: XCTestCase {
   }
 
   func testAVersionOneStoreUpgradesLikeTheEngine() throws {
-    let seed = try XCTUnwrap(try Golden.tui("cases/schema.json") as? [String: Any])
-    let golden = try XCTUnwrap((try Golden.tui("expected/schema.json") as? [String: Any])?["upgraded"] as? [String: Any])
+    let seed = try XCTUnwrap(try Golden.notes("cases/schema.json") as? [String: Any])
+    let golden = try XCTUnwrap((try Golden.notes("expected/schema.json") as? [String: Any])?["upgraded"] as? [String: Any])
     let db = try memory()
     try db.exec(NotesSchema.migrations[0])
     try db.exec("PRAGMA user_version = 1")
@@ -55,11 +55,11 @@ final class SchemaTests: XCTestCase {
   }
 
   func testDefaultTitlesNumberLikeTheEngine() throws {
-    let golden = try XCTUnwrap(try Golden.tui("expected/titles.json") as? [String: Any])
+    let golden = try XCTUnwrap(try Golden.notes("expected/titles.json") as? [String: Any])
     let sql = try XCTUnwrap(((golden["sql"] as? [String: Any])?["note"] as? [String: Any])?["next"] as? String)
     XCTAssertEqual(Titles.nextSql, sql)
 
-    let inputs = try XCTUnwrap(try Golden.tui("cases/titles.json") as? [[String: Any]])
+    let inputs = try XCTUnwrap(try Golden.notes("cases/titles.json") as? [[String: Any]])
     let expected = try XCTUnwrap(golden["cases"] as? [[String: Any]])
     var checked = 0
     for (input, want) in zip(inputs, expected) where input["kind"] as? String == "note" {

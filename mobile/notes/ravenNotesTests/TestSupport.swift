@@ -4,16 +4,16 @@ import XCTest
 
 // MARK: - Golden files
 
-/// Expectations generated from the TypeScript originals under shared/:
-/// `mobile/notes/golden` (scripts/notes-swift-golden) and the terminal app's
-/// `tui/golden` (scripts/tui-golden). Read from the checkout the tests were
-/// built from (the simulator shares the Mac's file system).
+/// The app's frozen golden fixtures in `mobile/notes/golden` (generated once from
+/// the TypeScript notes engine the deleted apps ran; nothing regenerates them).
+/// Read from the checkout the tests were built from (the simulator shares the
+/// Mac's file system); never from outside `mobile/notes`.
 enum Golden {
-  static let repo = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  static let root = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent()
 
   static func json(_ relative: String, file: StaticString = #filePath, line: UInt = #line) throws -> Any {
-    let url = repo.appendingPathComponent(relative)
+    let url = root.appendingPathComponent(relative)
     guard let data = try? Data(contentsOf: url) else {
       XCTFail("golden file missing: \(relative)", file: file, line: line)
       throw CocoaError(.fileNoSuchFile)
@@ -21,8 +21,7 @@ enum Golden {
     return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
   }
 
-  static func notes(_ name: String) throws -> Any { try json("mobile/notes/golden/\(name)") }
-  static func tui(_ name: String) throws -> Any { try json("tui/golden/\(name)") }
+  static func notes(_ name: String) throws -> Any { try json("golden/\(name)") }
 }
 
 /// JSON values compared the way the two sides produce them: a missing key and
@@ -120,7 +119,7 @@ final class TestStack {
 /// The Go API and the blob cache, scripted: JSON calls answer from `replies`
 /// in order, blob transfers succeed unless `blobFail` matches their URL, and
 /// everything that would have gone on the wire is recorded in `requests`.
-/// The same script format as scripts/notes-swift-golden/sync.ts.
+/// The same script format as golden/cases/sync.json.
 final class ScriptedServer: ApiTransport, BlobStore, @unchecked Sendable {
   private let lock = NSLock()
   var db: SQLiteDatabase?

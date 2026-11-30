@@ -9,7 +9,7 @@
 //
 // RAVEN_SIMULATOR picks the device (name or UDID; default: the first available iPhone).
 // No server is contacted: the unit tests talk to scripted in-process transports and read the
-// golden files generated from shared/ (mobile/notes/golden, tui/golden), and the UI tests pin
+// app's frozen golden fixtures (mobile/notes/golden), and the UI tests pin
 // RAVEN_TEST_API_URL to loopback. RAVEN_TEST_VERBOSE=1 prints every passing test case too.
 // RAVEN_IOS_VIDEO=<file.mp4> records the simulator screen through the UI tests.
 import { execFileSync, spawn } from 'node:child_process'
@@ -56,7 +56,7 @@ async function build(device) {
   // signing on: without the application-identifier entitlement the Keychain refuses every write
   // (-34018) and the api-token tests cannot pass.
   await xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`], /error:|BUILD FAILED|\*\* /)
-  // The app icon is desktop/src-tauri/icons/icon.icon (shared with the other apps), compiled into the asset catalog.
+  // The app icon is mobile/icon.icon (shared with ravenh), compiled into the asset catalog.
   const info = JSON.parse(sh('plutil', ['-convert', 'json', '-o', '-', join(app, 'Info.plist')]))
   const icon = info.CFBundleIcons?.CFBundlePrimaryIcon?.CFBundleIconName
   if (icon !== 'icon' || !existsSync(join(app, 'Assets.car'))) { console.error('App icon missing from the build: ' + JSON.stringify(info.CFBundleIcons)); process.exit(1) }

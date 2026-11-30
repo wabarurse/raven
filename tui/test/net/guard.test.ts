@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ApiClient, encodeUriComponent, isTokenRejected } from "../../src/net/api";
 import { allows, forDev, HttpClient, policyFromEnv } from "../../src/net/guard";
 import { isLoopbackUrl, isProductionUrl, LOCAL_API_URL, loopbackOrigin, PROD_API_URL, resolveApiUrl } from "../../src/net/server";
@@ -138,14 +136,13 @@ test("a redirect off the machine is not followed", async () => {
   s.stop();
 });
 
-test("the copied constants still match their sources", () => {
-  const root = join(import.meta.dir, "../../..");
-  const apiUrl = readFileSync(join(root, "shared/ui/src/lib/apiUrl.ts"), "utf8");
-  expect(apiUrl).toContain(`export const PROD_API_URL = '${PROD_API_URL}'`);
-  expect(apiUrl).toContain(`export const LOCAL_API_URL = '${LOCAL_API_URL}'`);
-  const desktop = readFileSync(join(root, "desktop/src-tauri/src/lib.rs"), "utf8");
-  expect(desktop).toContain(`matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))`);
-  expect(desktop).toContain(`_ => "http://localhost:8080".into()`);
+test("the server constants keep the values the other apps use", () => {
+  expect(PROD_API_URL).toBe("https://twozero-api.wq0x2e82a.com");
+  expect(LOCAL_API_URL).toBe("http://localhost:8080");
+  for (const url of ["http://localhost:8080", "https://localhost:8443", "http://127.0.0.1:9", "https://[::1]:7000"]) {
+    expect(isLoopbackUrl(url)).toBe(true);
+  }
+  expect(isLoopbackUrl("ftp://localhost/x")).toBe(false);
 });
 
 test("only loopback origins survive", () => {

@@ -1,10 +1,10 @@
 import Foundation
 
-// The note index: port of shared/notesEngine/src/knowledge.ts. What a note
+// The note index: port of the former TypeScript engine's `knowledge.ts`. What a note
 // links to and how a link resolves, the rename rewrite, search and the
 // excerpt a search row shows. Offsets are UTF-16 code units, as in the
-// TypeScript. Checked against the terminal app's golden files
-// (tui/golden/expected/knowledge.json, generated from the TypeScript) in
+// TypeScript. Checked against the frozen golden fixtures
+// (golden/expected/knowledge.json, generated from the TypeScript) in
 // ravenNotesTests/KnowledgeGoldenTests.
 
 struct NoteDocument: Equatable {

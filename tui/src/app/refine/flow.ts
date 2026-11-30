@@ -1,7 +1,7 @@
 import { selEmpty, selFrom, selTo } from "../../core/editor/core";
 import { chars } from "../../core/rope";
 import { isRefineBusy, type RefineRange } from "../../core/refineManager";
-import { REFINE_MIN_SELECTION, startsBlock } from "../../../../shared/notesEngine/src/refine";
+import { REFINE_MIN_SELECTION, startsBlock } from "../../engine/refine";
 import type { App } from "../app";
 import type { Command } from "../event";
 import type { Context } from "../keymap/types";

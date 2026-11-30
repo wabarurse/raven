@@ -37,7 +37,7 @@ final class EmbedImage: NSObject {
   }
 }
 
-/// The editor's look: raven's editor theme (shared/ui `editorTheme.ts` +
+/// The editor's look: raven's editor theme (the former Svelte UI's `editorTheme.ts` +
 /// `styles/notes.css`) as TextKit attributes. 16pt system text at a 1.6 line
 /// rhythm on the editor ground, violet links, grey list marks, code on the
 /// panel colour.

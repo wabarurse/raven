@@ -1,7 +1,7 @@
 import Foundation
 
 /// Coarse sync status for the footer pill: port of
-/// shared/notesEngine/src/sync/statusStore.ts. Also how far a pull has got
+/// the former TypeScript engine's `statusStore.ts`. Also how far a pull has got
 /// ("syncing… 24/126") and when the last one finished ("synced · 2m ago").
 struct SyncSnapshot: Equatable {
   enum Status: String { case idle, pulling, pushing, pending, error }

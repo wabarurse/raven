@@ -30,7 +30,7 @@ extension ApiTransport {
 
 private struct ApiEnvelope<T: Decodable>: Decodable { let data: T }
 
-/// The Go API over URLSession. Port of shared/notesEngine/src/apiFetch.ts +
+/// The Go API over URLSession. Port of the former TypeScript engine's `apiFetch.ts` +
 /// sync/request.ts: the bearer token on every call, a 20 s ceiling so a stuck
 /// connection releases the scheduler, network failures name the URL so a
 /// wrong base URL is obvious, non-2xx replies carry the status and body.

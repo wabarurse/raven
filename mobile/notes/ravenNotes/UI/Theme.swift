@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The design tokens: the raven app's values, straight from
-/// `mobile/raven/src/mobile.css` (`:root` workspace variables) and
-/// `shared/ui/src/styles`. Dark-only, one accent (violet). Change a colour
+/// `the former Capacitor app's src/mobile.css` (`:root` workspace variables) and
+/// the former Svelte UI's `styles`. Dark-only, one accent (violet). Change a colour
 /// here, never at the call site; UIKit code (the editor) reads `Theme.UIKit`.
 enum Theme {
   // Surfaces

@@ -17,7 +17,7 @@ export function quarters(): Uint8Array {
 }
 
 export function reportPdf(): Uint8Array {
-  return new Uint8Array(readFileSync(join(import.meta.dir, "../../../desktop/e2e/fixtures/attachment.pdf")));
+  return new Uint8Array(readFileSync(join(import.meta.dir, "../fixtures/attachment.pdf")));
 }
 
 export async function withAttachments(h: Harness): Promise<void> {

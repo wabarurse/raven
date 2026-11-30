@@ -5,7 +5,7 @@ struct SyncError: Error, LocalizedError {
   var errorDescription: String? { message }
 }
 
-/// The notes sync client: port of shared/notesEngine/src/sync
+/// The notes sync client: port of the former TypeScript sync engine
 /// (`push.ts`, `pull.ts`, `scheduler.ts`), statement for statement, so this
 /// app and the TypeScript apps resolve the same situation the same way.
 /// `ravenNotesTests/SyncGoldenTests` replays scenarios recorded from the

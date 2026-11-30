@@ -227,7 +227,7 @@ struct NotesListScreen: View {
 
   /// `.knowledge-file-row` on the phone: 46pt, 16pt title, the modified date
   /// at the trailing edge. Opens on tap; its actions open the way raven's rows
-  /// do (mobile/raven/src/lib/longPress.ts): a steady 0.5 s press, or a short
+  /// do (the former Capacitor app's src/lib/longPress.ts): a steady 0.5 s press, or a short
   /// swipe left. Plain gestures, not a `Button`: a Button's own press
   /// recognizer outranks a long press, and the lift that ends a hold or a
   /// swipe must not also open the note underneath the menu.

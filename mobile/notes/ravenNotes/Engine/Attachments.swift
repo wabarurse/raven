@@ -5,7 +5,7 @@ enum AttachmentKind: String {
   case image, video, pdf
 }
 
-/// How a note refers to its attachments: ports of shared/notesEngine
+/// How a note refers to its attachments: ports of the former TypeScript notes engine
 /// `attachmentTypes.ts`, `fileUrls.ts` and the id / Markdown helpers of
 /// `attachments.ts`. Pure: the same text in gives the same text out as the
 /// TypeScript, so a note written here embeds its files the way the other apps do.

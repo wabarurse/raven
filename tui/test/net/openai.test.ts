@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { refineMessages, REFINE_SYSTEM_PROMPT } from "../../../shared/notesEngine/src/refine";
+import { refineMessages, REFINE_SYSTEM_PROMPT } from "../../src/engine/refine";
 import { HttpClient, policyFromEnv } from "../../src/net/guard";
 import { API_BASE, apiBase, CANCELLED, DEFAULT_EFFORT, MODEL_ID, NO_KEY, OpenAi, requestBody, Usage } from "../../src/net/openai";
 import {

@@ -1,4 +1,4 @@
-import { compareByDegree, entityDegrees } from "../../../../shared/graph/src/degree";
+import { compareByDegree, entityDegrees } from "../../engine/graph/degree";
 import { hnoteLabel, linkOther, type Link } from "../../net/remote";
 import type { App } from "../app";
 import type { Command } from "../event";
