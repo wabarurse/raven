@@ -1,0 +1,2182 @@
+[
+  {
+    "name": "first pull hydrates notes and files, downloads blobs and stores the cursor",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=0",
+            "body": null
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f1/content",
+            "rel": "files/f1/original.bin"
+          },
+          {
+            "method": "GET",
+            "url": "http://minio.internal:9000/bucket/files/f2/original.PDF?X-Amz-Signature=abc",
+            "rel": "files/f2/original.pdf"
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f2/thumbnail",
+            "rel": "files/f2/thumbnail.png"
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 7,
+          "total": 7
+        },
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "# Alpha\nbody",
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.123456Z",
+        "updated_at": "2026-11-20T09:30:00.654321Z",
+        "dirty": 0,
+        "title": "Alpha",
+        "base_updated_at": "2026-11-20T09:30:00.654321Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-02T08:00:00Z",
+        "updated_at": "2026-11-19T09:30:00Z",
+        "dirty": 0,
+        "title": "Beta",
+        "base_updated_at": "2026-11-19T09:30:00Z",
+        "is_public": 1
+      },
+      {
+        "id": "n3",
+        "content": "old",
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "created_at": "2026-10-02T08:00:00Z",
+        "updated_at": "2026-11-18T09:30:00Z",
+        "dirty": 0,
+        "title": "Gone",
+        "base_updated_at": "2026-11-18T09:30:00Z",
+        "is_public": 0
+      }
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "photo.png",
+        "ext": "bin",
+        "mime_type": "image/png",
+        "size_bytes": 1234,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-03T08:00:00Z",
+        "updated_at": "2026-11-03T08:00:00Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "f2",
+        "name": "paper.pdf",
+        "ext": "pdf",
+        "mime_type": "application/pdf",
+        "size_bytes": 99999,
+        "has_thumbnail": 1,
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-04T08:00:00Z",
+        "updated_at": "2026-11-04T08:00:00Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      }
+    ],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "42"
+      }
+    ],
+    "blobs": [
+      "files/f1/original.bin",
+      "files/f2/original.pdf",
+      "files/f2/thumbnail.png"
+    ]
+  },
+  {
+    "name": "a pulled note with a blank title gets the next default title, and a known note keeps its own",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=7",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 3,
+          "total": 3
+        },
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "remote",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T09:00:00Z",
+        "dirty": 0,
+        "title": "Mine",
+        "base_updated_at": "2026-11-21T09:00:00Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "untitled from an old client",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-05T08:00:00Z",
+        "updated_at": "2026-11-21T09:00:01Z",
+        "dirty": 0,
+        "title": "new note (4)",
+        "base_updated_at": "2026-11-21T09:00:01Z",
+        "is_public": 0
+      },
+      {
+        "id": "n3",
+        "content": "",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-05T08:00:00Z",
+        "updated_at": "2026-11-21T09:00:02Z",
+        "dirty": 0,
+        "title": "Padded title",
+        "base_updated_at": "2026-11-21T09:00:02Z",
+        "is_public": 0
+      },
+      {
+        "id": "n9",
+        "content": "",
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-01T08:00:00.000Z",
+        "dirty": 0,
+        "title": "new note (3)",
+        "base_updated_at": "2026-11-01T08:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "8"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a pull leaves a locally edited note alone and holds the cursor so the row is offered again",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=10",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 2,
+          "total": 2
+        },
+        "pending": 1
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "typed offline",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:00:00.000Z",
+        "dirty": 1,
+        "title": "Draft",
+        "base_updated_at": "2026-11-10T08:00:00.000Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "new",
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T09:59:30Z",
+        "dirty": 0,
+        "title": "Clean renamed",
+        "base_updated_at": "2026-11-21T09:59:30Z",
+        "is_public": 1
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "10"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a pull applies a remote deletion, drops a deleted file's blobs and keeps a dirty file",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=3",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 3,
+          "total": 3
+        },
+        "pending": 1
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "x",
+        "is_pinned": 1,
+        "is_deleted": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T09:00:00Z",
+        "dirty": 0,
+        "title": "Doomed",
+        "base_updated_at": "2026-11-21T09:00:00Z",
+        "is_public": 1
+      }
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "a.png",
+        "ext": "bin",
+        "mime_type": "image/png",
+        "size_bytes": 10,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T09:00:00Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "f2",
+        "name": "renamed-here.pdf",
+        "ext": "pdf",
+        "mime_type": "application/pdf",
+        "size_bytes": 20,
+        "has_thumbnail": 1,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:00:00.000Z",
+        "dirty": 1,
+        "blob_dirty": 0
+      }
+    ],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "3"
+      }
+    ],
+    "blobs": [
+      "files/f1/original.png",
+      "files/f2/original.pdf",
+      "files/f2/thumbnail.png"
+    ]
+  },
+  {
+    "name": "a legacy server without a cursor is hydrated in full again next time",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=5",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 1,
+          "total": 1
+        },
+        "pending": 0
+      },
+      {
+        "op": "pull",
+        "result": false,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=5",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 0,
+          "total": 0
+        },
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "1",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00Z",
+        "updated_at": "2026-11-01T08:00:00Z",
+        "dirty": 0,
+        "title": "One",
+        "base_updated_at": "2026-11-01T08:00:00Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "5"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a failed blob download leaves the file uncached and the next pull retries it without a new delta",
+    "steps": [
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=0",
+            "body": null
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f1/content",
+            "rel": "files/f1/original.bin"
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f2/content",
+            "rel": "files/f2/original.bin"
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 4,
+          "total": 4
+        },
+        "pending": 0
+      },
+      {
+        "op": "pull",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=2",
+            "body": null
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f1/content",
+            "rel": "files/f1/original.bin"
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/files/f1/thumbnail",
+            "rel": "files/f1/thumbnail.png"
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 1,
+          "total": 1
+        },
+        "pending": 0
+      },
+      {
+        "op": "pull",
+        "result": false,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=2",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 1,
+          "total": 1
+        },
+        "pending": 0
+      }
+    ],
+    "notes": [],
+    "files": [
+      {
+        "id": "f1",
+        "name": "scan.pdf",
+        "ext": "bin",
+        "mime_type": "application/pdf",
+        "size_bytes": 5,
+        "has_thumbnail": 1,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00Z",
+        "updated_at": "2026-11-01T08:00:00Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "f2",
+        "name": "ok.jpg",
+        "ext": "bin",
+        "mime_type": "image/jpeg",
+        "size_bytes": 6,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00Z",
+        "updated_at": "2026-11-01T08:00:00Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      }
+    ],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "2"
+      }
+    ],
+    "blobs": [
+      "files/f1/original.bin",
+      "files/f2/original.bin"
+    ]
+  },
+  {
+    "name": "an edit that lands while the pull request is in flight is not overwritten and holds the cursor",
+    "steps": [
+      {
+        "op": "pull",
+        "result": false,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=20",
+            "body": null
+          }
+        ],
+        "status": "pulling",
+        "errorKind": null,
+        "progress": {
+          "done": 1,
+          "total": 1
+        },
+        "pending": 1
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "typed mid-pull",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:59:59.000Z",
+        "dirty": 1,
+        "title": "Live",
+        "base_updated_at": "2026-11-10T08:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "20"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "repo writes: default titles, edits, bookmark, publish, trash, restore, hard delete, then the manifest that goes out",
+    "steps": [
+      {
+        "op": "create",
+        "result": "00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "op": "create",
+        "result": "00000000-0000-4000-8000-000000000002"
+      },
+      {
+        "op": "create",
+        "result": "00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "op": "update",
+        "result": null
+      },
+      {
+        "op": "update",
+        "result": null
+      },
+      {
+        "op": "update",
+        "result": null
+      },
+      {
+        "op": "update",
+        "result": null
+      },
+      {
+        "op": "delete",
+        "result": null
+      },
+      {
+        "op": "restore",
+        "result": null
+      },
+      {
+        "op": "create",
+        "result": "00000000-0000-4000-8000-000000000004"
+      },
+      {
+        "op": "delete",
+        "result": null
+      },
+      {
+        "op": "hardDelete",
+        "result": null
+      },
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T19:00:00.010Z",
+              "notes": [
+                {
+                  "id": "n0",
+                  "title": "new note (4)",
+                  "content": "",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T19:00:00.007Z",
+                  "baseUpdatedAt": "2026-11-01T08:00:00.000Z"
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "title": "new note (5)",
+                  "content": "first body",
+                  "isPinned": true,
+                  "isPublic": true,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T19:00:00.000Z",
+                  "updatedAt": "2026-11-21T19:00:00.004Z",
+                  "baseUpdatedAt": null
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "title": "Named",
+                  "content": "# hi",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T19:00:00.001Z",
+                  "updatedAt": "2026-11-21T19:00:00.005Z",
+                  "baseUpdatedAt": null
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "title": "new note (6)",
+                  "content": "",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": true,
+                  "createdAt": "2026-11-21T19:00:00.002Z",
+                  "updatedAt": "2026-11-21T19:00:00.006Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      },
+      {
+        "op": "push",
+        "result": false,
+        "error": null,
+        "requests": [],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "content": "first body",
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "created_at": "2026-11-21T19:00:00.000Z",
+        "updated_at": "2026-11-21T19:00:00.004Z",
+        "dirty": 0,
+        "title": "new note (5)",
+        "base_updated_at": "2026-11-21T19:00:00.004Z",
+        "is_public": 1
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "content": "# hi",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-21T19:00:00.001Z",
+        "updated_at": "2026-11-21T19:00:00.005Z",
+        "dirty": 0,
+        "title": "Named",
+        "base_updated_at": "2026-11-21T19:00:00.005Z",
+        "is_public": 0
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "content": "",
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "created_at": "2026-11-21T19:00:00.002Z",
+        "updated_at": "2026-11-21T19:00:00.006Z",
+        "dirty": 0,
+        "title": "new note (6)",
+        "base_updated_at": "2026-11-21T19:00:00.006Z",
+        "is_public": 0
+      },
+      {
+        "id": "n0",
+        "content": "",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T19:00:00.007Z",
+        "dirty": 0,
+        "title": "new note (4)",
+        "base_updated_at": "2026-11-21T19:00:00.007Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "repo files: import, rename (and its refusals), delete; bytes go up before the manifest and a pdf gains a thumbnail",
+    "steps": [
+      {
+        "op": "createFile",
+        "result": "00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "op": "createFile",
+        "result": "00000000-0000-4000-8000-000000000002"
+      },
+      {
+        "op": "createFile",
+        "result": "00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "op": "createFile",
+        "result": "00000000-0000-4000-8000-000000000004"
+      },
+      {
+        "op": "renameFile",
+        "result": null
+      },
+      {
+        "op": "renameFile",
+        "result": "use a file name without slashes or control characters."
+      },
+      {
+        "op": "renameFile",
+        "result": "use a file name without slashes or control characters."
+      },
+      {
+        "op": "renameFile",
+        "result": "this attachment is unavailable."
+      },
+      {
+        "op": "deleteFile",
+        "result": null
+      },
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/00000000-0000-4000-8000-000000000001/blob?ext=pdf&mime=application%2Fpdf",
+            "rel": "files/00000000-0000-4000-8000-000000000001/original.pdf",
+            "contentType": "application/pdf"
+          },
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/00000000-0000-4000-8000-000000000002/blob?ext=bin&mime=application%2Foctet-stream",
+            "rel": "files/00000000-0000-4000-8000-000000000002/original.bin",
+            "contentType": "application/octet-stream"
+          },
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/00000000-0000-4000-8000-000000000003/blob?ext=bin&mime=image%2Fpng",
+            "rel": "files/00000000-0000-4000-8000-000000000003/original.bin",
+            "contentType": "image/png"
+          },
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T20:00:00.007Z",
+              "notes": [],
+              "files": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": "Renamed scan.pdf",
+                  "ext": "pdf",
+                  "mimeType": "application/pdf",
+                  "sizeBytes": 13,
+                  "hasThumbnail": true,
+                  "isPinned": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T20:00:00.000Z",
+                  "updatedAt": "2026-11-21T20:00:00.004Z"
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "name": "no-extension",
+                  "ext": "bin",
+                  "mimeType": "application/octet-stream",
+                  "sizeBytes": 3,
+                  "hasThumbnail": false,
+                  "isPinned": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T20:00:00.001Z",
+                  "updatedAt": "2026-11-21T20:00:00.001Z"
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "name": "weird.ext-ension!",
+                  "ext": "bin",
+                  "mimeType": "image/png",
+                  "sizeBytes": 3,
+                  "hasThumbnail": false,
+                  "isPinned": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T20:00:00.002Z",
+                  "updatedAt": "2026-11-21T20:00:00.002Z"
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000004",
+                  "name": "trailing.",
+                  "ext": "bin",
+                  "mimeType": "image/jpeg",
+                  "sizeBytes": 3,
+                  "hasThumbnail": false,
+                  "isPinned": false,
+                  "isDeleted": true,
+                  "createdAt": "2026-11-21T20:00:00.003Z",
+                  "updatedAt": "2026-11-21T20:00:00.006Z"
+                }
+              ]
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [],
+    "files": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Renamed scan.pdf",
+        "ext": "pdf",
+        "mime_type": "application/pdf",
+        "size_bytes": 13,
+        "has_thumbnail": 1,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-21T20:00:00.000Z",
+        "updated_at": "2026-11-21T20:00:00.004Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "no-extension",
+        "ext": "bin",
+        "mime_type": "application/octet-stream",
+        "size_bytes": 3,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-21T20:00:00.001Z",
+        "updated_at": "2026-11-21T20:00:00.001Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "weird.ext-ension!",
+        "ext": "bin",
+        "mime_type": "image/png",
+        "size_bytes": 3,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-21T20:00:00.002Z",
+        "updated_at": "2026-11-21T20:00:00.002Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "trailing.",
+        "ext": "bin",
+        "mime_type": "image/jpeg",
+        "size_bytes": 3,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "storage_cached": 1,
+        "created_at": "2026-11-21T20:00:00.003Z",
+        "updated_at": "2026-11-21T20:00:00.006Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      }
+    ],
+    "syncState": [],
+    "blobs": [
+      "files/00000000-0000-4000-8000-000000000001/original.pdf",
+      "files/00000000-0000-4000-8000-000000000002/original.bin",
+      "files/00000000-0000-4000-8000-000000000003/original.bin",
+      "files/00000000-0000-4000-8000-000000000004/original.bin"
+    ]
+  },
+  {
+    "name": "a push the server accepts clears the flags and records the acknowledged revision",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T21:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Edited",
+                  "content": "new text",
+                  "isPinned": true,
+                  "isPublic": true,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                },
+                {
+                  "id": "n2",
+                  "title": "Trashed here",
+                  "content": "bye",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": true,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:01.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "new text",
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T12:00:01.111111Z",
+        "dirty": 0,
+        "title": "Edited",
+        "base_updated_at": "2026-11-21T12:00:01.111111Z",
+        "is_public": 1
+      },
+      {
+        "id": "n2",
+        "content": "bye",
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T12:00:01.222222Z",
+        "dirty": 0,
+        "title": "Trashed here",
+        "base_updated_at": "2026-11-21T12:00:01.222222Z",
+        "is_public": 0
+      },
+      {
+        "id": "n3",
+        "content": "same",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-10T08:00:00.000Z",
+        "dirty": 0,
+        "title": "Untouched",
+        "base_updated_at": "2026-11-10T08:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "30"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "another device's text wins the push: the local text is kept as a conflict copy and the row takes the server's",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T22:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Plan",
+                  "content": "my offline edit",
+                  "isPinned": true,
+                  "isPublic": true,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 1
+      },
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T22:00:00.002Z",
+              "notes": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "title": "Plan (conflict copy 2026-11-21T22-00-00-001Z)",
+                  "content": "my offline edit",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-21T22:00:00.001Z",
+                  "updatedAt": "2026-11-21T22:00:00.001Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "content": "my offline edit",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-21T22:00:00.001Z",
+        "updated_at": "2026-11-21T22:00:00.001Z",
+        "dirty": 0,
+        "title": "Plan (conflict copy 2026-11-21T22-00-00-001Z)",
+        "base_updated_at": "2026-11-21T22:00:00.001Z",
+        "is_public": 0
+      },
+      {
+        "id": "n1",
+        "content": "their edit",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:30:00Z",
+        "dirty": 0,
+        "title": "Plan",
+        "base_updated_at": "2026-11-21T10:30:00Z",
+        "is_public": 1
+      }
+    ],
+    "files": [],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "a rename elsewhere, a deletion elsewhere and an empty server title each resolve by the same rule",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-21T23:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Old name",
+                  "content": "same text",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                },
+                {
+                  "id": "n2",
+                  "title": "Edited here",
+                  "content": "kept text",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:01.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                },
+                {
+                  "id": "n3",
+                  "title": "Keeps its title",
+                  "content": "t",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:02.000Z",
+                  "baseUpdatedAt": null
+                },
+                {
+                  "id": "n4",
+                  "title": "Deleted here, edited there",
+                  "content": "mine",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": true,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:03.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 2
+      }
+    ],
+    "notes": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "content": "same text",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-21T23:00:00.001Z",
+        "updated_at": "2026-11-21T23:00:00.001Z",
+        "dirty": 1,
+        "title": "Old name (conflict copy 2026-11-21T23-00-00-001Z)",
+        "base_updated_at": null,
+        "is_public": 0
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "content": "kept text",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-21T23:00:00.002Z",
+        "updated_at": "2026-11-21T23:00:00.002Z",
+        "dirty": 1,
+        "title": "Edited here (conflict copy 2026-11-21T23-00-00-002Z)",
+        "base_updated_at": null,
+        "is_public": 0
+      },
+      {
+        "id": "n1",
+        "content": "same text",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:30:00Z",
+        "dirty": 0,
+        "title": "New name",
+        "base_updated_at": "2026-11-21T10:30:00Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "kept text",
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:31:00Z",
+        "dirty": 0,
+        "title": "Edited here",
+        "base_updated_at": "2026-11-21T10:31:00Z",
+        "is_public": 0
+      },
+      {
+        "id": "n3",
+        "content": "t",
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T12:00:01Z",
+        "dirty": 0,
+        "title": "Keeps its title",
+        "base_updated_at": "2026-11-21T12:00:01Z",
+        "is_public": 0
+      },
+      {
+        "id": "n4",
+        "content": "theirs",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T10:32:00Z",
+        "dirty": 0,
+        "title": "Deleted here, edited there",
+        "base_updated_at": "2026-11-21T10:32:00Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "a keystroke made while the push is in flight stays dirty and builds on the acknowledged revision",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T00:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Typing",
+                  "content": "sent text",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 1
+      },
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T00:00:00.001Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Typing",
+                  "content": "sent text plus more",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:59:59.500Z",
+                  "baseUpdatedAt": "2026-11-21T12:00:01Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "sent text plus more",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:59:59.500Z",
+        "dirty": 0,
+        "title": "Typing",
+        "base_updated_at": "2026-11-21T11:59:59.500Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "a displaced row edited mid-push keeps its old base, so the competing text is still preserved on retry",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T01:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Clash",
+                  "content": "mine v1",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": "2026-11-10T08:00:00.000Z"
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 1
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "mine v2",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:59:59.500Z",
+        "dirty": 1,
+        "title": "Clash",
+        "base_updated_at": "2026-11-10T08:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "a legacy server without canonical rows: flags clear, and a rejected write asks for a full replay",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T02:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "A",
+                  "content": "a",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                },
+                {
+                  "id": "n2",
+                  "title": "B",
+                  "content": "b",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:01.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "a",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 0,
+        "title": "A",
+        "base_updated_at": "2026-11-21T11:00:00.000Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "b",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:01.000Z",
+        "dirty": 0,
+        "title": "B",
+        "base_updated_at": "2026-11-21T11:00:01.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "0"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a stale file write the server rejected asks for a full replay; an empty reply changes no cursor",
+    "steps": [
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T03:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "A",
+                  "content": "a",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": [
+                {
+                  "id": "f1",
+                  "name": "old-name.png",
+                  "ext": "png",
+                  "mimeType": "image/png",
+                  "sizeBytes": 10,
+                  "hasThumbnail": false,
+                  "isPinned": true,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z"
+                }
+              ]
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      },
+      {
+        "op": "sql",
+        "result": null
+      },
+      {
+        "op": "push",
+        "result": true,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T03:00:00.001Z",
+              "notes": [],
+              "files": [
+                {
+                  "id": "f1",
+                  "name": "old-name.png",
+                  "ext": "png",
+                  "mimeType": "image/png",
+                  "sizeBytes": 10,
+                  "hasThumbnail": false,
+                  "isPinned": true,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z"
+                }
+              ]
+            }
+          }
+        ],
+        "status": "pushing",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "a",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 0,
+        "title": "A",
+        "base_updated_at": "2026-11-21T11:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "old-name.png",
+        "ext": "png",
+        "mime_type": "image/png",
+        "size_bytes": 10,
+        "has_thumbnail": 0,
+        "is_pinned": 1,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 0,
+        "blob_dirty": 0
+      }
+    ],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "0"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a file whose bytes are missing locally stops the push before anything is sent",
+    "steps": [
+      {
+        "op": "push",
+        "result": null,
+        "error": "other",
+        "requests": [],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 3
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 3
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "a",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 1,
+        "title": "A",
+        "base_updated_at": null,
+        "is_public": 0
+      }
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "lost.png",
+        "ext": "png",
+        "mime_type": "image/png",
+        "size_bytes": 10,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 1,
+        "blob_dirty": 1
+      },
+      {
+        "id": "f2",
+        "name": "deleted-before-upload.png",
+        "ext": "",
+        "mime_type": "image/png",
+        "size_bytes": 10,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 1,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 1,
+        "blob_dirty": 1
+      }
+    ],
+    "syncState": [],
+    "blobs": []
+  },
+  {
+    "name": "a rejected api token: on a blob upload, on the manifest and on a pull; everything stays queued",
+    "steps": [
+      {
+        "op": "push",
+        "result": null,
+        "error": "token",
+        "requests": [
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
+            "rel": "files/f1/original.png",
+            "contentType": "image/svg+xml"
+          }
+        ],
+        "status": "error",
+        "errorKind": "token",
+        "progress": null,
+        "pending": 2
+      },
+      {
+        "op": "push",
+        "result": null,
+        "error": "token",
+        "requests": [
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
+            "rel": "files/f1/original.png",
+            "contentType": "image/svg+xml"
+          },
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T05:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "A",
+                  "content": "a",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": [
+                {
+                  "id": "f1",
+                  "name": "a b&c.png",
+                  "ext": "png",
+                  "mimeType": "image/svg+xml",
+                  "sizeBytes": 10,
+                  "hasThumbnail": false,
+                  "isPinned": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z"
+                }
+              ]
+            }
+          }
+        ],
+        "status": "error",
+        "errorKind": "token",
+        "progress": null,
+        "pending": 2
+      },
+      {
+        "op": "pull",
+        "result": null,
+        "error": "token",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=a%20b%2Fc%3Fd%3D%C3%A9",
+            "body": null
+          }
+        ],
+        "status": "error",
+        "errorKind": "token",
+        "progress": null,
+        "pending": 2
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
+            "rel": "files/f1/original.png",
+            "contentType": "image/svg+xml"
+          },
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T05:00:00.001Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "A",
+                  "content": "a",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": [
+                {
+                  "id": "f1",
+                  "name": "a b&c.png",
+                  "ext": "png",
+                  "mimeType": "image/svg+xml",
+                  "sizeBytes": 10,
+                  "hasThumbnail": false,
+                  "isPinned": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z"
+                }
+              ]
+            }
+          }
+        ],
+        "status": "error",
+        "errorKind": "token",
+        "progress": null,
+        "pending": 2
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "PUT",
+            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
+            "rel": "files/f1/original.png",
+            "contentType": "image/svg+xml"
+          }
+        ],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 2
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "a",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 1,
+        "title": "A",
+        "base_updated_at": null,
+        "is_public": 0
+      }
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "a b&c.png",
+        "ext": "png",
+        "mime_type": "image/svg+xml",
+        "size_bytes": 10,
+        "has_thumbnail": 0,
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "storage_cached": 1,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 1,
+        "blob_dirty": 1
+      }
+    ],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "a b/c?d=é"
+      }
+    ],
+    "blobs": [
+      "files/f1/original.png"
+    ]
+  },
+  {
+    "name": "a server error and a dropped connection are plain failures; the retry goes through and settles to idle",
+    "steps": [
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T06:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Offline",
+                  "content": "keep me",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 1
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T06:00:00.001Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Offline",
+                  "content": "keep me",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 1
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T06:00:00.002Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Offline",
+                  "content": "keep me",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          }
+        ],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 1
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T06:00:00.003Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Offline",
+                  "content": "keep me",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=0",
+            "body": null
+          }
+        ],
+        "status": "error",
+        "errorKind": "other",
+        "progress": null,
+        "pending": 0
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=0",
+            "body": null
+          }
+        ],
+        "status": "idle",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      },
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=9",
+            "body": null
+          }
+        ],
+        "status": "idle",
+        "errorKind": null,
+        "progress": null,
+        "pending": 0
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "keep me",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:00:00.000Z",
+        "dirty": 0,
+        "title": "Offline",
+        "base_updated_at": "2026-11-21T11:00:00.000Z",
+        "is_public": 0
+      },
+      {
+        "id": "n2",
+        "content": "hello",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00Z",
+        "updated_at": "2026-11-01T08:00:00Z",
+        "dirty": 0,
+        "title": "From the server",
+        "base_updated_at": "2026-11-01T08:00:00Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "9"
+      }
+    ],
+    "blobs": []
+  },
+  {
+    "name": "a sync that leaves an edit queued reports pending, not idle",
+    "steps": [
+      {
+        "op": "sync",
+        "result": null,
+        "error": null,
+        "requests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:9/api/sync/push",
+            "body": {
+              "clientTime": "2026-11-22T07:00:00.000Z",
+              "notes": [
+                {
+                  "id": "n1",
+                  "title": "Busy",
+                  "content": "v1",
+                  "isPinned": false,
+                  "isPublic": false,
+                  "isDeleted": false,
+                  "createdAt": "2026-11-01T08:00:00.000Z",
+                  "updatedAt": "2026-11-21T11:00:00.000Z",
+                  "baseUpdatedAt": null
+                }
+              ],
+              "files": []
+            }
+          },
+          {
+            "method": "GET",
+            "url": "http://127.0.0.1:9/api/sync/pull?cursor=50",
+            "body": null
+          }
+        ],
+        "status": "pending",
+        "errorKind": null,
+        "progress": null,
+        "pending": 1
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "content": "v2",
+        "is_pinned": 0,
+        "is_deleted": 0,
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "updated_at": "2026-11-21T11:59:59.900Z",
+        "dirty": 1,
+        "title": "Busy",
+        "base_updated_at": "2026-11-21T11:00:00.000Z",
+        "is_public": 0
+      }
+    ],
+    "files": [],
+    "syncState": [
+      {
+        "key": "revision_cursor",
+        "value": "50"
+      }
+    ],
+    "blobs": []
+  }
+]

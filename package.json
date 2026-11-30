@@ -4,6 +4,8 @@
   "description": "Root task runner for the raven monorepo (ravenh and raven native on iOS, raven-tui in the terminal, the Go API). No dependencies here — tui/ owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
   "scripts": {
     "test:ravenh": "node mobile/hnotes/scripts/test.mjs",
+    "test:ravennotes": "node mobile/notes/scripts/test.mjs",
+    "test:ravennotes:sync": "node mobile/notes/scripts/sync-roundtrip.mjs",
     "test:tui": "cd tui && bun test",
     "test:tui:golden": "node scripts/tui-golden/run.mjs",
     "test:tui:perf": "cd tui && bun build src/main.ts --compile --outfile dist/raven-tui && RAVEN_TUI_PERF=1 RAVEN_TUI_TEST_BIN=dist/raven-tui bun test test/perf",

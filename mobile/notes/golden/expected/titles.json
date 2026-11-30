@@ -1,0 +1,107 @@
+{
+  "sql": {
+    "note": {
+      "next": "(SELECT 'new note (' || (COALESCE(MAX(CAST(substr(title, 11, length(title) - 11) AS INTEGER)), 0) + 1) || ')'\n    FROM notes WHERE title = 'new note (' || CAST(substr(title, 11, length(title) - 11) AS INTEGER) || ')')",
+      "backfill": "WITH numbered AS MATERIALIZED (\n    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n FROM notes\n    WHERE title IS NULL OR trim(title, char(9) || char(10) || char(13) || ' ') = ''\n  ), base AS MATERIALIZED (SELECT (SELECT 'new note (' || (COALESCE(MAX(CAST(substr(title, 11, length(title) - 11) AS INTEGER)), 0) + 1) || ')'\n    FROM notes WHERE title = 'new note (' || CAST(substr(title, 11, length(title) - 11) AS INTEGER) || ')') AS title)\n  UPDATE notes SET  title = 'new note (' ||\n    (CAST(substr((SELECT title FROM base), 11) AS INTEGER)\n      + (SELECT n FROM numbered WHERE numbered.id = notes.id) - 1) || ')'\n  WHERE id IN (SELECT id FROM numbered);"
+    },
+    "hnote": {
+      "next": "(SELECT 'new hnote (' || (COALESCE(MAX(CAST(substr(title, 12, length(title) - 12) AS INTEGER)), 0) + 1) || ')'\n    FROM hnotes WHERE title = 'new hnote (' || CAST(substr(title, 12, length(title) - 12) AS INTEGER) || ')')",
+      "backfill": "WITH numbered AS MATERIALIZED (\n    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n FROM hnotes\n    WHERE title IS NULL OR trim(title, char(9) || char(10) || char(13) || ' ') = ''\n  ), base AS MATERIALIZED (SELECT (SELECT 'new hnote (' || (COALESCE(MAX(CAST(substr(title, 12, length(title) - 12) AS INTEGER)), 0) + 1) || ')'\n    FROM hnotes WHERE title = 'new hnote (' || CAST(substr(title, 12, length(title) - 12) AS INTEGER) || ')') AS title)\n  UPDATE hnotes SET dirty = 1, title = 'new hnote (' ||\n    (CAST(substr((SELECT title FROM base), 12) AS INTEGER)\n      + (SELECT n FROM numbered WHERE numbered.id = hnotes.id) - 1) || ')'\n  WHERE id IN (SELECT id FROM numbered);"
+    }
+  },
+  "cases": [
+    {
+      "name": "an empty table starts at one",
+      "next": "new note (1)",
+      "after": []
+    },
+    {
+      "name": "continues after the highest default title and ignores other names",
+      "next": "new note (8)",
+      "after": [
+        {
+          "id": "a",
+          "title": "new note (1)",
+          "dirty": 0
+        },
+        {
+          "id": "b",
+          "title": "new note (7)",
+          "dirty": 0
+        },
+        {
+          "id": "c",
+          "title": "Project Atlas",
+          "dirty": 0
+        },
+        {
+          "id": "d",
+          "title": "new note (x)",
+          "dirty": 0
+        },
+        {
+          "id": "e",
+          "title": "new note (07)",
+          "dirty": 0
+        },
+        {
+          "id": "f",
+          "title": "New Note (9)",
+          "dirty": 0
+        }
+      ]
+    },
+    {
+      "name": "backfills blank titles in creation order after the highest number",
+      "next": "new note (5)",
+      "after": [
+        {
+          "id": "a",
+          "title": "new note (7)",
+          "dirty": 0
+        },
+        {
+          "id": "b",
+          "title": "new note (5)",
+          "dirty": 0
+        },
+        {
+          "id": "c",
+          "title": "new note (4)",
+          "dirty": 0
+        },
+        {
+          "id": "d",
+          "title": "new note (6)",
+          "dirty": 0
+        },
+        {
+          "id": "e",
+          "title": "kept",
+          "dirty": 0
+        }
+      ]
+    },
+    {
+      "name": "handwritten notes number separately and are marked dirty by the backfill",
+      "next": "new hnote (3)",
+      "after": [
+        {
+          "id": "a",
+          "title": "new hnote (2)",
+          "dirty": 0
+        },
+        {
+          "id": "b",
+          "title": "new hnote (3)",
+          "dirty": 1
+        },
+        {
+          "id": "c",
+          "title": "new note (9)",
+          "dirty": 0
+        }
+      ]
+    }
+  ]
+}

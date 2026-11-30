@@ -1,0 +1,1111 @@
+{
+  "cases": [
+    {
+      "name": "similar titles: only links that resolve to the renamed note change",
+      "clock": 1794571200000,
+      "notes": [
+        {
+          "id": "plan",
+          "title": "Plan",
+          "content": "# Goals\nfirst ^one\n\nSee [[#Goals]] and [[Plan]] and [[Plan#Goals]]."
+        },
+        {
+          "id": "planb",
+          "title": "Plan B",
+          "content": "fallback"
+        },
+        {
+          "id": "planning",
+          "title": "Planning",
+          "content": "how"
+        },
+        {
+          "id": "src",
+          "title": "Source",
+          "content": "[[Plan]] [[Plan B]] [[Planning]] [[plan]] [[PLAN#Goals]] [[Plan |spaced]] [[ Plan ]] [[Plan#Goals|goals]] [[Plan#^one]] ![[Plan]] ![[Plan#Goals]] [[Plans]] [[Pla]] [[Plan B#Plan]]"
+        },
+        {
+          "id": "plain",
+          "title": "Unlinked",
+          "content": "Plan is a word here; so is Plan B. No links."
+        }
+      ],
+      "input": [
+        {
+          "id": "plan",
+          "title": "Roadmap"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "plan",
+            "title": "Roadmap",
+            "content": "# Goals\nfirst ^one\n\nSee [[#Goals]] and [[Roadmap]] and [[Roadmap#Goals]].",
+            "updatedAt": "2026-11-13T12:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "plain",
+              "title": "Unlinked",
+              "content": "Plan is a word here; so is Plan B. No links.",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T12:00:04.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "plan",
+              "title": "Roadmap",
+              "content": "# Goals\nfirst ^one\n\nSee [[#Goals]] and [[Roadmap]] and [[Roadmap#Goals]].",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T12:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "planb",
+              "title": "Plan B",
+              "content": "fallback",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T12:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "planning",
+              "title": "Planning",
+              "content": "how",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T12:00:02.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "src",
+              "title": "Source",
+              "content": "[[Roadmap]] [[Plan B]] [[Planning]] [[Roadmap]] [[Roadmap#Goals]] [[Roadmap|spaced]] [[Roadmap]] [[Roadmap#Goals|goals]] [[Roadmap#^one]] ![[Roadmap]] ![[Roadmap#Goals]] [[Plans]] [[Pla]] [[Plan B#Plan]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T12:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "aliases: an explicit alias is kept, a link by frontmatter alias follows the TypeScript",
+      "clock": 1794574800000,
+      "notes": [
+        {
+          "id": "t",
+          "title": "Target",
+          "content": "---\naliases: [Tgt, The Target]\n---\n# Top\nbody"
+        },
+        {
+          "id": "a",
+          "title": "A",
+          "content": "[[Target|shown]] [[Tgt]] [[The Target#Top]] [[Tgt|Target]] [[Target|Target]] ![[Target|w]]"
+        },
+        {
+          "id": "b",
+          "title": "Tgt",
+          "content": "another note that is called what the alias says: [[Target]] [[Tgt]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "t",
+          "title": "Destination"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "t",
+            "title": "Destination",
+            "content": "---\naliases: [Tgt, The Target]\n---\n# Top\nbody",
+            "updatedAt": "2026-11-13T13:00:00.002Z"
+          },
+          "rows": [
+            {
+              "id": "a",
+              "title": "A",
+              "content": "[[Destination|shown]] [[Tgt]] [[Destination#Top]] [[Tgt|Target]] [[Destination|Target]] ![[Destination|w]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T13:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "b",
+              "title": "Tgt",
+              "content": "another note that is called what the alias says: [[Destination]] [[Tgt]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T13:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "t",
+              "title": "Destination",
+              "content": "---\naliases: [Tgt, The Target]\n---\n# Top\nbody",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T13:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "heading and block links keep their section",
+      "clock": 1794578400000,
+      "notes": [
+        {
+          "id": "h",
+          "title": "Doc",
+          "content": "# One\n## Two words\ntext ^blk\n"
+        },
+        {
+          "id": "s",
+          "title": "S",
+          "content": "[[Doc#One]] [[Doc#Two words]] [[Doc#^blk]] [[Doc#Missing]] [[Doc#One|x]] ![[Doc#Two words]] [[Doc#One#Two words]] [[Doc#]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "h",
+          "title": "Manual"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "h",
+            "title": "Manual",
+            "content": "# One\n## Two words\ntext ^blk\n",
+            "updatedAt": "2026-11-13T14:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "h",
+              "title": "Manual",
+              "content": "# One\n## Two words\ntext ^blk\n",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T14:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "s",
+              "title": "S",
+              "content": "[[Manual#One]] [[Manual#Two words]] [[Manual#^blk]] [[Manual#Missing]] [[Manual#One|x]] ![[Manual#Two words]] [[Manual#One#Two words]] [[Manual#]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T14:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy forms: typed ids stay, markdown file links are re-encoded",
+      "clock": 1794582000000,
+      "notes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "title": "My Note",
+          "content": "# Top\nbody"
+        },
+        {
+          "id": "l",
+          "title": "Legacy",
+          "content": "[[note:11111111-1111-4111-8111-111111111111]] [[note:11111111-1111-4111-8111-111111111111|named]] [[note:11111111-1111-4111-8111-111111111111#Top]] [alias](My%20Note.md#Top) [plain](My%20Note.md) [web](https://example.com/My%20Note.md) [raw](My Note.md) ![[note:11111111-1111-4111-8111-111111111111]] [a](My%20Note.md \"t\") [[My Note]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "title": "New Name & Co #1"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "title": "New Name & Co #1",
+            "content": "# Top\nbody",
+            "updatedAt": "2026-11-13T15:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "title": "New Name & Co #1",
+              "content": "# Top\nbody",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T15:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "l",
+              "title": "Legacy",
+              "content": "[[note:11111111-1111-4111-8111-111111111111]] [[note:11111111-1111-4111-8111-111111111111|named]] [[note:11111111-1111-4111-8111-111111111111#Top]] [alias](New%20Name%20&%20Co%20.md#1#Top) [plain](New%20Name%20&%20Co%20.md#1.md) [web](https://example.com/My%20Note.md) [raw](My Note.md) ![[note:11111111-1111-4111-8111-111111111111]] [a](My%20Note.md \"t\") [[New Name & Co #1]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T15:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "code, comments and escapes are not links",
+      "clock": 1794585600000,
+      "notes": [
+        {
+          "id": "c",
+          "title": "Code",
+          "content": "x"
+        },
+        {
+          "id": "d",
+          "title": "D",
+          "content": "[[Code]]\n\n`[[Code]]`\n\n```md\n[[Code]]\n```\n%%[[Code]]%%\n\\[[Code]]\n    [[Code]]\n> [[Code]]\n- [ ] [[Code]]\n| [[Code]] | [[Code\\|x]] |\n|---|---|\n"
+        }
+      ],
+      "input": [
+        {
+          "id": "c",
+          "title": "Program"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "c",
+            "title": "Program",
+            "content": "x",
+            "updatedAt": "2026-11-13T16:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "c",
+              "title": "Program",
+              "content": "x",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T16:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "d",
+              "title": "D",
+              "content": "[[Program]]\n\n`[[Code]]`\n\n```md\n[[Code]]\n```\n%%[[Code]]%%\n\\[[Code]]\n    [[Code]]\n> [[Program]]\n- [ ] [[Program]]\n| [[Program]] | [[Code\\|x]] |\n|---|---|\n",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T16:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a rename and an edit in one write: the note's own links are rewritten in the new text",
+      "clock": 1794589200000,
+      "notes": [
+        {
+          "id": "me",
+          "title": "Me",
+          "content": "old [[Me]]"
+        },
+        {
+          "id": "o",
+          "title": "Other",
+          "content": "[[Me]] and [[Me#Part]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "me",
+          "title": "Myself",
+          "content": "# Part\nnew text linking [[Me]] and [[Me#Part]] and [[Other]]"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "me",
+            "title": "Myself",
+            "content": "# Part\nnew text linking [[Myself]] and [[Myself#Part]] and [[Other]]",
+            "updatedAt": "2026-11-13T17:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "me",
+              "title": "Myself",
+              "content": "# Part\nnew text linking [[Myself]] and [[Myself#Part]] and [[Other]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T17:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "o",
+              "title": "Other",
+              "content": "[[Myself]] and [[Myself#Part]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T17:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a blank title takes the next default one and links follow it",
+      "clock": 1794592800000,
+      "notes": [
+        {
+          "id": "n1",
+          "title": "new note (1)",
+          "content": ""
+        },
+        {
+          "id": "n7",
+          "title": "new note (7)",
+          "content": "[[Named]]"
+        },
+        {
+          "id": "nm",
+          "title": "Named",
+          "content": "[[new note (7)]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "nm",
+          "title": "  \t "
+        },
+        {
+          "id": "n7",
+          "title": ""
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "nm",
+            "title": "new note (8)",
+            "content": "[[new note (7)]]",
+            "updatedAt": "2026-11-13T18:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "n1",
+              "title": "new note (1)",
+              "content": "",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T18:00:00.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "n7",
+              "title": "new note (7)",
+              "content": "[[new note (8)]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T18:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "nm",
+              "title": "new note (8)",
+              "content": "[[new note (7)]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T18:00:00.001Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "n7",
+            "title": "new note (9)",
+            "content": "[[new note (8)]]",
+            "updatedAt": "2026-11-13T18:00:00.003Z"
+          },
+          "rows": [
+            {
+              "id": "n1",
+              "title": "new note (1)",
+              "content": "",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T18:00:00.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "n7",
+              "title": "new note (9)",
+              "content": "[[new note (8)]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T18:00:00.003Z",
+              "dirty": 1
+            },
+            {
+              "id": "nm",
+              "title": "new note (8)",
+              "content": "[[new note (9)]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T18:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the same title, a padded title and a title-only change with no links write only the note",
+      "clock": 1794596400000,
+      "notes": [
+        {
+          "id": "x",
+          "title": "Same",
+          "content": "[[Same]]"
+        },
+        {
+          "id": "y",
+          "title": "Y",
+          "content": "[[Same]]"
+        },
+        {
+          "id": "z",
+          "title": "Lonely",
+          "content": "nobody links here"
+        }
+      ],
+      "input": [
+        {
+          "id": "x",
+          "title": "Same"
+        },
+        {
+          "id": "x",
+          "title": "  Same  "
+        },
+        {
+          "id": "z",
+          "title": "Still lonely"
+        },
+        {
+          "id": "gone",
+          "title": "Nothing"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "x",
+            "title": "Same",
+            "content": "[[Same]]",
+            "updatedAt": "2026-11-13T19:00:00.000Z"
+          },
+          "rows": [
+            {
+              "id": "x",
+              "title": "Same",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "y",
+              "title": "Y",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "z",
+              "title": "Lonely",
+              "content": "nobody links here",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:02.000Z",
+              "dirty": 0
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "x",
+            "title": "Same",
+            "content": "[[Same]]",
+            "updatedAt": "2026-11-13T19:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "x",
+              "title": "Same",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "y",
+              "title": "Y",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "z",
+              "title": "Lonely",
+              "content": "nobody links here",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:02.000Z",
+              "dirty": 0
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "z",
+            "title": "Still lonely",
+            "content": "nobody links here",
+            "updatedAt": "2026-11-13T19:00:00.002Z"
+          },
+          "rows": [
+            {
+              "id": "x",
+              "title": "Same",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "y",
+              "title": "Y",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "z",
+              "title": "Still lonely",
+              "content": "nobody links here",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": null,
+          "rows": [
+            {
+              "id": "x",
+              "title": "Same",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "y",
+              "title": "Y",
+              "content": "[[Same]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T19:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "z",
+              "title": "Still lonely",
+              "content": "nobody links here",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T19:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "trashed notes are neither rewritten nor renamed-through; duplicate titles are ambiguous",
+      "clock": 1794600000000,
+      "notes": [
+        {
+          "id": "k",
+          "title": "Keep",
+          "content": "x"
+        },
+        {
+          "id": "k2",
+          "title": "Keep",
+          "content": "second of the name"
+        },
+        {
+          "id": "tr",
+          "title": "Trash",
+          "content": "[[Keep]]",
+          "deleted": true
+        },
+        {
+          "id": "lv",
+          "title": "Live",
+          "content": "[[Keep]] [[Unique]]"
+        },
+        {
+          "id": "u",
+          "title": "Unique",
+          "content": "[[Keep]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "k",
+          "title": "Kept"
+        },
+        {
+          "id": "u",
+          "title": "Keep"
+        },
+        {
+          "id": "tr",
+          "title": "Bin"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "k",
+            "title": "Kept",
+            "content": "x",
+            "updatedAt": "2026-11-13T20:00:00.000Z"
+          },
+          "rows": [
+            {
+              "id": "k",
+              "title": "Kept",
+              "content": "x",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "k2",
+              "title": "Keep",
+              "content": "second of the name",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T20:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "lv",
+              "title": "Live",
+              "content": "[[Keep]] [[Unique]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T20:00:03.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "tr",
+              "title": "Trash",
+              "content": "[[Keep]]",
+              "is_deleted": 1,
+              "updated_at": "2026-11-12T20:00:02.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "u",
+              "title": "Unique",
+              "content": "[[Keep]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T20:00:04.000Z",
+              "dirty": 0
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "u",
+            "title": "Keep",
+            "content": "[[Keep]]",
+            "updatedAt": "2026-11-13T20:00:00.002Z"
+          },
+          "rows": [
+            {
+              "id": "k",
+              "title": "Kept",
+              "content": "x",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "k2",
+              "title": "Keep",
+              "content": "second of the name",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T20:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "lv",
+              "title": "Live",
+              "content": "[[Keep]] [[Keep]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "tr",
+              "title": "Trash",
+              "content": "[[Keep]]",
+              "is_deleted": 1,
+              "updated_at": "2026-11-12T20:00:02.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "u",
+              "title": "Keep",
+              "content": "[[Keep]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": null,
+          "rows": [
+            {
+              "id": "k",
+              "title": "Kept",
+              "content": "x",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.000Z",
+              "dirty": 1
+            },
+            {
+              "id": "k2",
+              "title": "Keep",
+              "content": "second of the name",
+              "is_deleted": 0,
+              "updated_at": "2026-11-12T20:00:01.000Z",
+              "dirty": 0
+            },
+            {
+              "id": "lv",
+              "title": "Live",
+              "content": "[[Keep]] [[Keep]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "tr",
+              "title": "Bin",
+              "content": "[[Keep]]",
+              "is_deleted": 1,
+              "updated_at": "2026-11-13T20:00:00.003Z",
+              "dirty": 1
+            },
+            {
+              "id": "u",
+              "title": "Keep",
+              "content": "[[Keep]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T20:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unicode, brackets and repeats: every occurrence, in order",
+      "clock": 1794603600000,
+      "notes": [
+        {
+          "id": "e",
+          "title": "Café ☕",
+          "content": ""
+        },
+        {
+          "id": "f",
+          "title": "F",
+          "content": "[[Café ☕]] 😀 [[Café ☕]] [[Café ☕#x]] [é](Caf%C3%A9%20%E2%98%95.md) [[Cafe ☕]] [[CAFÉ ☕]] [[[Café ☕]]] [[Café ☕]][[Café ☕]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "e",
+          "title": "Thé 🍵 | [x]"
+        },
+        {
+          "id": "e",
+          "title": "a]]b"
+        },
+        {
+          "id": "e",
+          "title": "Back"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "e",
+            "title": "Thé 🍵 | [x]",
+            "content": "",
+            "updatedAt": "2026-11-13T21:00:00.001Z"
+          },
+          "rows": [
+            {
+              "id": "e",
+              "title": "Thé 🍵 | [x]",
+              "content": "",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "f",
+              "title": "F",
+              "content": "[[Thé 🍵 | [x]]] 😀 [[Thé 🍵 | [x]]] [[Thé 🍵 | [x]#x]] [é](Th%C3%A9%20%F0%9F%8D%B5%20%7C%20%5Bx%5D.md) [[Cafe ☕]] [[Thé 🍵 | [x]]] [[[Café ☕]]] [[Thé 🍵 | [x]]][[Thé 🍵 | [x]]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "e",
+            "title": "a]]b",
+            "content": "",
+            "updatedAt": "2026-11-13T21:00:00.003Z"
+          },
+          "rows": [
+            {
+              "id": "e",
+              "title": "a]]b",
+              "content": "",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.003Z",
+              "dirty": 1
+            },
+            {
+              "id": "f",
+              "title": "F",
+              "content": "[[Thé 🍵 | [x]]] 😀 [[Thé 🍵 | [x]]] [[Thé 🍵 | [x]#x]] [é](a%5D%5Db.md) [[Cafe ☕]] [[Thé 🍵 | [x]]] [[[Café ☕]]] [[Thé 🍵 | [x]]][[Thé 🍵 | [x]]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.002Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "e",
+            "title": "Back",
+            "content": "",
+            "updatedAt": "2026-11-13T21:00:00.005Z"
+          },
+          "rows": [
+            {
+              "id": "e",
+              "title": "Back",
+              "content": "",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.005Z",
+              "dirty": 1
+            },
+            {
+              "id": "f",
+              "title": "F",
+              "content": "[[Thé 🍵 | [x]]] 😀 [[Thé 🍵 | [x]]] [[Thé 🍵 | [x]#x]] [é](Back.md) [[Cafe ☕]] [[Thé 🍵 | [x]]] [[[Café ☕]]] [[Thé 🍵 | [x]]][[Thé 🍵 | [x]]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T21:00:00.004Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a chain of renames, each seeing the last one's rewrites",
+      "clock": 1794607200000,
+      "notes": [
+        {
+          "id": "p",
+          "title": "P",
+          "content": "[[Q]]"
+        },
+        {
+          "id": "q",
+          "title": "Q",
+          "content": "[[P]] [[Q]]"
+        },
+        {
+          "id": "r",
+          "title": "R",
+          "content": "[[P]] [[Q]] [[R]]"
+        }
+      ],
+      "input": [
+        {
+          "id": "p",
+          "title": "Q2"
+        },
+        {
+          "id": "q",
+          "title": "P"
+        },
+        {
+          "id": "p",
+          "title": "Q"
+        },
+        {
+          "id": "r",
+          "title": "P",
+          "content": "[[P]] [[Q]] [[R]] now"
+        }
+      ],
+      "steps": [
+        {
+          "returned": {
+            "id": "p",
+            "title": "Q2",
+            "content": "[[Q]]",
+            "updatedAt": "2026-11-13T22:00:00.002Z"
+          },
+          "rows": [
+            {
+              "id": "p",
+              "title": "Q2",
+              "content": "[[Q]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.002Z",
+              "dirty": 1
+            },
+            {
+              "id": "q",
+              "title": "Q",
+              "content": "[[Q2]] [[Q]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.001Z",
+              "dirty": 1
+            },
+            {
+              "id": "r",
+              "title": "R",
+              "content": "[[Q2]] [[Q]] [[R]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.000Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "q",
+            "title": "P",
+            "content": "[[Q2]] [[P]]",
+            "updatedAt": "2026-11-13T22:00:00.005Z"
+          },
+          "rows": [
+            {
+              "id": "p",
+              "title": "Q2",
+              "content": "[[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.004Z",
+              "dirty": 1
+            },
+            {
+              "id": "q",
+              "title": "P",
+              "content": "[[Q2]] [[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.005Z",
+              "dirty": 1
+            },
+            {
+              "id": "r",
+              "title": "R",
+              "content": "[[Q2]] [[P]] [[R]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.003Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "p",
+            "title": "Q",
+            "content": "[[P]]",
+            "updatedAt": "2026-11-13T22:00:00.008Z"
+          },
+          "rows": [
+            {
+              "id": "p",
+              "title": "Q",
+              "content": "[[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.008Z",
+              "dirty": 1
+            },
+            {
+              "id": "q",
+              "title": "P",
+              "content": "[[Q]] [[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.007Z",
+              "dirty": 1
+            },
+            {
+              "id": "r",
+              "title": "R",
+              "content": "[[Q]] [[P]] [[R]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.006Z",
+              "dirty": 1
+            }
+          ]
+        },
+        {
+          "returned": {
+            "id": "r",
+            "title": "P",
+            "content": "[[P]] [[Q]] [[P]] now",
+            "updatedAt": "2026-11-13T22:00:00.009Z"
+          },
+          "rows": [
+            {
+              "id": "p",
+              "title": "Q",
+              "content": "[[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.008Z",
+              "dirty": 1
+            },
+            {
+              "id": "q",
+              "title": "P",
+              "content": "[[Q]] [[P]]",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.007Z",
+              "dirty": 1
+            },
+            {
+              "id": "r",
+              "title": "P",
+              "content": "[[P]] [[Q]] [[P]] now",
+              "is_deleted": 0,
+              "updated_at": "2026-11-13T22:00:00.009Z",
+              "dirty": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

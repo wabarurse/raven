@@ -112,3 +112,14 @@ The Swift tests also read raven-tui's goldens (`Golden.tui(...)` in `ravenNotesT
 copy `tui/golden/expected/{knowledge,rename,schema,titles}.json` and `tui/golden/cases/{schema,titles}.json`
 into `mobile/notes/golden/{expected,cases}/`, switch `KnowledgeGoldenTests` / `SchemaTests` to
 `Golden.notes(...)` and delete `Golden.tui`, so the Swift app reads nothing under `tui/`.
+
+## Round 3 — after #146 merged (fe555ab, 2026-11-30)
+Merged main into this branch (merge commit; force-push is not allowed). Conflicts: `package.json`
+(kept `test:ravennotes` + `test:ravennotes:sync`, dropped `test:ravennotes:golden`, its link-deps
+pre-hook and `test:sync`) and `CLAUDE.md` (verification loop). Then the #146 follow-ups, done here:
+icon path `../icon.icon` in `mobile/notes/ravenNotes.xcodeproj/project.pbxproj`; `scripts/notes-swift-golden`
+deleted; `mobile/notes/golden` frozen and self-contained (copied in `expected/{knowledge,rename,schema,titles}.json`,
+`cases/{schema,titles}.json` from `tui/golden`); `Golden` reads only `mobile/notes/golden` (`Golden.tui`
+deleted); comments naming `shared/`, `mobile/raven`, the desktop icon path or the golden generator reworded.
+`mobile/notes` now reads nothing outside itself except `mobile/icon.icon` (and `test:ravennotes:sync`
+builds the Go API from `backend/` with `docker-compose.dev.yml`, as raven-tui's does).

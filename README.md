@@ -21,7 +21,7 @@ Three independent apps (owner decision 2026-11-28); they share only the API, no 
 | Path | What |
 |------|------|
 | `backend/` | Go API, migrations, compose files |
-| `mobile/notes/` | Native SwiftUI iOS notes app "raven native" (`ravenNotes.xcodeproj`; arrives with https://github.com/wabarurse/raven/pull/146) |
+| `mobile/notes/` | Native SwiftUI iOS notes app "raven native" (`ravenNotes.xcodeproj`) |
 | `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
 | `mobile/icon.icon` | The app icon both iOS apps use (Icon Composer) |
 | `tui/` | Terminal app "raven-tui" (Bun + TypeScript + OpenTUI); quick start in `tui/README.md` |
