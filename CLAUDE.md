@@ -41,6 +41,9 @@ npm run check:mobile                            # mobile: svelte-check 0/0 + vit
 npm run test:e2e:mobile                         # vite build, then Playwright WebKit at a phone viewport over mobile/raven/e2e/harness.ts.
 npm run test:ios                                # macOS + Xcode only: build, cap sync, simulator build, the app's native self-test, then the XCUITest gesture matrix (ios/App/ravenUITests).
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
+npm run test:ravennotes                         # macOS + Xcode only: build raven native (mobile/notes, the SwiftUI notes app) for the simulator, run its XCTest unit tests (store, sync replayed against golden files from shared/notesEngine) and UI tests. Bar: green; no server contacted.
+npm run test:ravennotes:golden                  # the Swift notes app's golden files (mobile/notes/golden/expected) must match a fresh run of the TypeScript engine; `node scripts/notes-swift-golden/run.mjs --write` regenerates them after a shared/notesEngine change (then update the Swift port).
+npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:sync                               # optional: the notes sync acceptance script against an isolated local API (SYNC_TEST_API_URL).
 npm run check:tui                               # terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit, screen snapshots, scripted flows, the pty suite on the app, desktop-parity tests in test/desktop), then test:tui:golden (expectations generated from shared/ in tui/golden/expected must match a fresh run). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
@@ -340,6 +343,71 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   Never a production request.
   `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
   and writes PNGs for side-by-sides against the Capacitor app's `mobile/raven/e2e/ref-shots.mts`.
+
+## raven native (native SwiftUI notes, `mobile/notes/`)
+- The notes app in SwiftUI (owner request 2026-11-21, reversing "notes stay Svelte"; plan
+  `.claude/plans/2026-11-21-raven-notes-swift.md`, built in phases). It lives NEXT TO the Capacitor app
+  (`mobile/raven`) and ravenh until the owner switches: own bundle id `com.twozero.raven.native`,
+  display name "raven native" (working name), own container, nothing migrates (the server hydrates
+  it). Open `mobile/notes/ravenNotes.xcodeproj`, scheme `ravenNotes` (iOS 17+, iPhone + iPad). No
+  third-party dependencies, no web view. The project uses file-system-synchronized groups: a new
+  `.swift` file under `ravenNotes/`, `ravenNotesTests/` or `ravenNotesUITests/` is in its target
+  without touching the pbxproj.
+- **A Debug build never talks to production on its own**: `AppConfig.defaultServerUrl` is
+  `http://localhost:8080` under `DEBUG` and the production URL in Release; the server is editable
+  in the settings sheet (changing it drops the pull cursor). `-RAVEN_TEST_API_URL <url>` (launch
+  argument or env) pins it for a run; `-RAVEN_RESET 1` wipes Documents/, settings and the stored
+  token; inside the XCTest host (`AppConfig.isUnitTestHost`) the app model never starts a sync.
+- Layout: `ravenNotes/Store` (`SQLiteDatabase` raw sqlite3; `NotesSchema` + `Titles` = ports of
+  `shared/notesEngine/src/local/schema.ts` / `titles.ts`, same tables and `user_version`, file
+  `Documents/SQLite/twozero.db`; `NotesRepo` = `repo.ts`; `BlobStore` / `FileBlobStore` = the blob
+  cache under `Documents/files/{id}/…`), `ravenNotes/Sync` (`SyncEngine`, an actor = `sync/push.ts`
+  + `pull.ts` + `scheduler.ts`, statement for statement; `SyncStatusStore` = `statusStore.ts`;
+  `ApiClient` behind the `ApiTransport` protocol = `apiFetch.ts`; `ApiTokenStore` = the Keychain;
+  `Wire` = `sync/wire.ts`), `ravenNotes/Engine` (framework-free ports: `EngineClock` = `nowISO`),
+  `ravenNotes/App` (`AppModel`: the one state object, every write goes repo → `changed()` → debounced
+  push; `AppConfig`), `ravenNotes/Screens` (`Root` = the navigation stack + first run, `NotesList` =
+  `NotesListModel` + screen, `Note`, `Settings` = the sheet), `ravenNotes/UI` (`Theme` = raven's
+  tokens from `mobile/raven/src/mobile.css`, never hex in a screen; `Chrome` = header, buttons, the
+  bottom sheet / action sheet / anchored menu with no press highlight, the sync pill; `Lucide`).
+  The UI kit started as a copy of ravenh's `UI/` and is this app's own (ravenh's palette diverged).
+- **The editor is native, no web view** (`ravenNotes/Editor`): one `UITextView` on TextKit 1 holding
+  the note's Markdown UNCHANGED; `MarkdownSyntax` (a line scanner, pure) says what is a mark, bold,
+  a link, a task box, an embed; `MarkdownStyler` turns that into attributes only (marks are hidden
+  away from the caret's line, dimmed on it); `MarkdownLayoutManager` paints what is not a glyph
+  (checkboxes, bullets, code panels, quote bars, embedded pictures); `EditorCommands` = the
+  formatting commands (ports of `formattingCommands.ts` / `taskListShortcut.ts`);
+  `NoteEditorController` owns the view, taps and the formatting bar; `NotePDF` = "export pdf" (the
+  same styler with `EditorTheme.print`, paginated into A4). Never replace text to style it; style
+  inside one `beginEditing`/`endEditing` group when styling more than a line (9x slower without).
+  `Screens/Note/NoteScreenModel` holds the save queue (`NoteDraft` = `noteDraft.svelte.ts`): a
+  stored copy arriving from a sync replaces the open text only when nothing is unsaved.
+- Attachments: `Engine/Attachments.swift` = ports of `attachmentTypes.ts` and the id / Markdown
+  helpers of `attachments.ts` (golden-checked, `golden/cases/attachments.json`). A note embeds a
+  file as `![name](<server>/api/files/{id}/content)` like the other apps; the bytes live in the blob
+  cache and are fetched through `BlobStore` (bearer token, our origin only). `Screens/File` is the
+  attachment screen (image, PDFKit, video, rename); the list's attachments section is
+  `AttachmentCatalog.svelte`. Known gaps next to the phone app: tables, math, callouts and note
+  embeds show as source; a picture shows as source while the caret is on its line.
+- **`shared/notesEngine` stays the source of truth for data and sync.** The Swift port is checked
+  against it, not against itself: `scripts/notes-swift-golden` runs the TypeScript repo and sync
+  engine over node:sqlite against a scripted server (`mobile/notes/golden/cases/sync.json`: starting
+  rows, local writes, sync runs with the server's replies, `during` = an edit landing mid-request)
+  and writes what they did to `golden/expected/sync.json`; `ravenNotesTests/SyncGoldenTests`
+  replays the cases and requires the same requests (order and bodies), rows, cursor, cached blobs
+  and status. Schema and default titles are checked against `tui/golden/expected`. A change to
+  `shared/notesEngine` sync/local code: regenerate (`run.mjs --write`), review the diff, port it.
+- Any new HTTP call must go through `ApiTransport` / `BlobStore` so it carries the bearer token
+  (our origin only) and tests can script it; UI code never calls the API for notes.
+- Checks: `npm run test:ravennotes` (= `node mobile/notes/scripts/test.mjs`; `unit`, `ui` or `build`
+  as an argument; `RAVEN_SIMULATOR`, `RAVEN_TEST_VERBOSE=1`, `RAVEN_IOS_VIDEO`). Unit tests use
+  scripted transports (`ScriptedServer`) or an in-process URLProtocol (`MockServer`); UI tests pin
+  `RAVEN_TEST_API_URL` to loopback. `mobile/notes/scripts/fake-api.mjs` is an in-memory stand-in
+  for the sync routes on loopback (with `/__seed`, `/__state`, `/__config` test controls) for UI
+  tests and for looking at the app with data (`scripts/demo-seed.json`). `npm run
+  test:ravennotes:sync` (`scripts/sync-roundtrip.mjs`) is the one check against the real Go API
+  (`ravenNotesUITests/RealApiTests`, which `test:ravennotes` leaves out). Do not edit Swift sources
+  while a test run is still building: the run then tests a half-edited tree.
 
 ## Terminal app (Bun + TypeScript + OpenTUI, `tui/`)
 
