@@ -11,6 +11,9 @@ public enum StrokeChange: Equatable {
   case removed(count: Int)
   case replaced(count: Int)
   case transformed(count: Int)
+  /// Strokes were replaced by pieces in their place, or inserted at an index, or an edit was undone or redone:
+  /// `removed` strokes went out and `inserted` came in (`StrokeStore.splice`, `insert`, `apply`).
+  case spliced(removed: Int, inserted: Int)
   case cleared
   /// A page's strokes were read from the notebook file into the store (not an edit: nothing to save).
   case loaded(count: Int)
@@ -18,11 +21,12 @@ public enum StrokeChange: Equatable {
   /// the page's buffers: the renderer draws it from its own small buffer.
   case live
 
-  /// A buffer built from the page before the change can take the change at its tail.
+  /// A mirror of the page (the GPU buffers) can take the change from the page's edit journal without a rebuild: every
+  /// change but the page being cleared (its epoch changes: mirrors start again) and the live stroke (never in the page).
   public var isIncremental: Bool {
     switch self {
-    case .appended, .extended, .loaded: return true
-    default: return false
+    case .cleared, .live: return false
+    default: return true
     }
   }
 }
@@ -77,9 +81,14 @@ public struct Affine2D: Equatable {
   public var radiusScale: Double { abs(a * d - b * c).squareRoot() }
 }
 
-/// The strokes of one page, in drawing order (later is on top), plus what makes them cheap to use:
-/// a revision counter, where each stroke's segments start in the page's segment numbering, a map
-/// from id to position, and a lazily built spatial grid over the segments.
+/// The strokes of one page, in drawing order (later is on top), plus what makes them cheap to use and to edit:
+/// a z key per stroke (so a stroke is found by id without a position table that every splice would have to renumber),
+/// a spatial grid keyed by stroke and updated stroke by stroke, and a journal of the edits applied, which a GPU mirror
+/// replays instead of rebuilding.
+///
+/// Every change goes through `apply(_ edit:)`, one pass over the list whatever the number of changes (or, for a few
+/// changes, one memmove each): the cost is proportional to the strokes touched plus a memory move of the list, never a
+/// rebuild of the indexes.
 ///
 /// A reference type on purpose: a renderer holds it and compares `revision`, and appending a point
 /// to the live stroke touches this object only, never a `Page` value or the document.
@@ -88,50 +97,73 @@ public final class PageStrokes {
   public private(set) var strokes: [Stroke] = []
   /// Bumped by every change; a buffer built at revision n is stale at n + 1.
   public private(set) var revision: UInt64 = 0
-  /// `segmentOffsets[i]` is the number of segments before stroke i; the last entry is the total.
-  public private(set) var segmentOffsets: [Int] = [0]
-  private var indexByID: [StrokeID: Int] = [:]
+  /// Segments of every stroke (a dot counts one): the page's instance count without edits.
+  public private(set) var segmentCount = 0
+  /// Bumped when the list is thrown away (`removeAll`): a mirror built before it starts again.
+  public private(set) var epoch: UInt64 = 0
+  /// z keys, strictly increasing, parallel to `strokes`. A key says where a stroke is in the z-order without saying how
+  /// many strokes are before it, so inserting or removing strokes renumbers nothing.
+  private var keys: [Int64] = []
+  private var keyByID: [StrokeID: Int64] = [:]
   private var grid: SpatialGrid?
+  private var journal: [StrokeEdit] = []
+  private var journalStart = 0
 
   /// The grid's cell size, page units.
   public static let gridCellSize = 32.0
+  /// The distance between the keys of consecutive appended strokes. Keys of strokes inserted between two others are
+  /// spread in the gap, which halves with each nesting (24 bits leave about a dozen levels before the keys are renumbered,
+  /// one pass over the page).
+  static let keyStride: Int64 = 1 << 24
+  /// Edits kept for mirrors; a mirror further behind starts again.
+  static let journalLimit = 512
+  /// Up to this many changes an edit moves the list's tail once per change; more are applied by one merging pass.
+  static let inPlaceChangeLimit = 6
 
   init(pageID: PageID) { self.pageID = pageID }
 
   public var count: Int { strokes.count }
-  public var segmentCount: Int { segmentOffsets[segmentOffsets.count - 1] }
-  public func index(of id: StrokeID) -> Int? { indexByID[id] }
-  public func stroke(_ id: StrokeID) -> Stroke? { indexByID[id].map { strokes[$0] } }
 
-  /// The stroke a page-wide segment number belongs to, and the segment's number inside it.
-  public func locate(segment n: Int) -> (stroke: Int, segment: Int)? {
-    guard n >= 0, n < segmentCount else { return nil }
-    var lo = 0, hi = strokes.count - 1
+  // MARK: Finding strokes
+
+  /// The stroke's place in the z-order (binary search over the keys: O(log n)).
+  public func index(of id: StrokeID) -> Int? {
+    guard let key = keyByID[id] else { return nil }
+    var lo = 0, hi = keys.count
     while lo < hi {
-      let mid = (lo + hi + 1) / 2
-      if segmentOffsets[mid] <= n { lo = mid } else { hi = mid - 1 }
+      let mid = (lo + hi) / 2
+      if keys[mid] < key { lo = mid + 1 } else { hi = mid }
     }
-    return (lo, n - segmentOffsets[lo])
+    return lo < keys.count && keys[lo] == key ? lo : nil
   }
 
-  // MARK: Spatial index
+  public func contains(_ id: StrokeID) -> Bool { keyByID[id] != nil }
 
-  /// The page-wide segment numbers whose bounds touch the grid cells that `rect` covers
-  /// (ascending, each once; a superset of the segments that touch `rect`).
-  public func segments(near rect: Rect, pageSize: Vec2) -> [UInt32] {
+  public func stroke(_ id: StrokeID) -> Stroke? { index(of: id).map { strokes[$0] } }
+
+  // MARK: Spatial index (keyed by stroke)
+
+  /// The strokes whose bounds touch the grid cells that `rect` covers (ascending by id; a superset of the strokes that
+  /// touch `rect`). The grid is built on first use and then follows every edit stroke by stroke. Items are the low 32 bits
+  /// of the id (ids count up from 1: a notebook would need four billion strokes to wrap).
+  public func strokeIDs(near rect: Rect, pageSize: Vec2) -> [StrokeID] {
+    strokeIDs(in: cellRange(for: rect, pageSize: pageSize), pageSize: pageSize)
+  }
+
+  public func strokeIDs(in range: SpatialGrid.CellRange, pageSize: Vec2) -> [StrokeID] {
     ensureGrid(pageSize: pageSize)
     guard let grid else { return [] }
-    return grid.items(in: rect)
+    var out: [StrokeID] = []
+    for item in grid.items(in: range) {
+      let id = StrokeID(UInt64(item))
+      if keyByID[id] != nil { out.append(id) }
+    }
+    return out
   }
 
   /// Geometry only: never builds the grid (a page drawn whole, at or near the fit, never needs it).
   public func cellRange(for rect: Rect, pageSize: Vec2) -> SpatialGrid.CellRange {
     SpatialGrid.cellRange(for: rect, size: pageSize, cellSize: Self.gridCellSize)
-  }
-
-  public func segments(in range: SpatialGrid.CellRange, pageSize: Vec2) -> [UInt32] {
-    ensureGrid(pageSize: pageSize)
-    return grid?.items(in: range) ?? []
   }
 
   public func gridCellCount(pageSize: Vec2) -> Int {
@@ -141,112 +173,201 @@ public final class PageStrokes {
 
   /// Entries in the grid (0 if it was never built): for memory accounting.
   public var gridEntryCount: Int { grid?.entryCount ?? 0 }
+  public var hasGrid: Bool { grid != nil }
+  /// How many times the grid was built from scratch (an edit never does it).
+  public private(set) var gridBuilds = 0
 
   private func ensureGrid(pageSize: Vec2) {
     if let g = grid, g.size == pageSize { return }
     var g = SpatialGrid(size: pageSize, cellSize: Self.gridCellSize)
-    for (i, stroke) in strokes.enumerated() { Self.insert(stroke, firstSegment: segmentOffsets[i], skipping: 0, into: &g) }
+    for stroke in strokes { Self.insert(stroke, into: &g) }
     grid = g
+    gridBuilds += 1
   }
 
-  private static func insert(_ stroke: Stroke, firstSegment: Int, skipping: Int, into g: inout SpatialGrid) {
-    for s in skipping..<stroke.segmentCount {
-      g.insert(UInt32(firstSegment + s), bounds: stroke.segment(s).bounds)
+  private static func gridItem(_ id: StrokeID) -> UInt32 { UInt32(truncatingIfNeeded: id.raw) }
+
+  private static func insert(_ stroke: Stroke, into g: inout SpatialGrid) {
+    let item = gridItem(stroke.id)
+    for i in 0..<stroke.segmentCount { g.insertConsecutive(item, bounds: stroke.segment(i).bounds) }
+  }
+
+  private static func remove(_ stroke: Stroke, from g: inout SpatialGrid) {
+    let item = gridItem(stroke.id)
+    for i in 0..<stroke.segmentCount { g.remove(item, bounds: stroke.segment(i).bounds) }
+  }
+
+  // MARK: The journal
+
+  /// How many edits have been applied since the epoch began (a mirror remembers it).
+  public var journalEnd: Int { journalStart + journal.count }
+
+  /// The edits from sequence number `sequence` on, or nil if they are no longer kept (the mirror starts again).
+  public func edits(since sequence: Int) -> ArraySlice<StrokeEdit>? {
+    guard sequence >= journalStart, sequence <= journalEnd else { return nil }
+    return journal[(sequence - journalStart)...]
+  }
+
+  // MARK: Building edits (the store applies and announces them)
+
+  func appendEdit(_ new: [Stroke]) -> StrokeEdit {
+    StrokeEdit(changes: [.init(index: strokes.count, removed: [], inserted: new)])
+  }
+
+  func spliceEdit(_ splices: [StrokeSplice]) -> StrokeEdit {
+    var seen = Set<StrokeID>()
+    var changes: [StrokeEdit.Change] = []
+    for splice in splices where seen.insert(splice.id).inserted {
+      guard let i = index(of: splice.id) else { continue }
+      changes.append(.init(index: i, removed: [strokes[i]], inserted: splice.fragments))
     }
+    return StrokeEdit(changes: changes)
   }
 
-  // MARK: Mutation (through the store, which notifies)
+  func insertEdit(_ new: [Stroke], at index: Int) -> StrokeEdit {
+    StrokeEdit(changes: [.init(index: min(max(index, 0), strokes.count), removed: [], inserted: new)])
+  }
 
-  func append(_ new: [Stroke]) -> Range<Int> {
-    let first = strokes.count
-    for stroke in new {
-      indexByID[stroke.id] = strokes.count
-      strokes.append(stroke)
-      let start = segmentOffsets[segmentOffsets.count - 1]
-      segmentOffsets.append(start + stroke.segmentCount)
-      if var g = grid {
-        grid = nil   // so the grid's storage is uniquely referenced while it is edited
-        Self.insert(stroke, firstSegment: start, skipping: 0, into: &g)
-        grid = g
+  func removeEdit(_ ids: Set<StrokeID>) -> StrokeEdit {
+    var changes: [StrokeEdit.Change] = []
+    for id in ids { if let i = index(of: id) { changes.append(.init(index: i, removed: [strokes[i]], inserted: [])) } }
+    return StrokeEdit(changes: changes)
+  }
+
+  func replaceEdit(_ new: [Stroke]) -> StrokeEdit {
+    var changes: [StrokeEdit.Change] = []
+    for stroke in new { if let i = index(of: stroke.id) { changes.append(.init(index: i, removed: [strokes[i]], inserted: [stroke])) } }
+    return StrokeEdit(changes: changes)
+  }
+
+  func transformEdit(_ ids: Set<StrokeID>, by t: Affine2D) -> StrokeEdit {
+    let rs = Float(t.radiusScale)
+    var changes: [StrokeEdit.Change] = []
+    for id in ids {
+      guard let i = index(of: id) else { continue }
+      var moved = strokes[i]
+      for n in moved.nodes.indices {
+        let p = t.apply(moved.nodes[n].point)
+        moved.nodes[n] = StrokeNode(x: Float(p.x), y: Float(p.y), r: moved.nodes[n].r * rs)
+      }
+      changes.append(.init(index: i, removed: [strokes[i]], inserted: [moved]))
+    }
+    return StrokeEdit(changes: changes)
+  }
+
+  func extendEdit(_ id: StrokeID, with nodes: [StrokeNode]) -> (edit: StrokeEdit, index: Int, nodesBefore: Int)? {
+    guard let i = index(of: id), !nodes.isEmpty else { return nil }
+    var grown = strokes[i]
+    grown.nodes.append(contentsOf: nodes)
+    return (StrokeEdit(changes: [.init(index: i, removed: [strokes[i]], inserted: [grown])]), i, strokes[i].nodes.count)
+  }
+
+  // MARK: Applying an edit
+
+  /// Applies `edit` if it fits the list (false, and nothing changed, if it does not: an undo against a page that moved on).
+  @discardableResult
+  func apply(_ edit: StrokeEdit) -> Bool {
+    guard edit.fits(strokes) else { return false }
+    guard !edit.isEmpty else { return true }
+
+    // Keys first (they need the list as it was), then the grid, the id map and the counts.
+    var fresh: [[Int64]] = []
+    fresh.reserveCapacity(edit.changes.count)
+    var needsRenumber = false
+    for c in edit.changes {
+      let samePlaces = c.removed.count == c.inserted.count && zip(c.removed, c.inserted).allSatisfy { $0.id == $1.id }
+      if samePlaces {
+        fresh.append(Array(keys[c.index..<c.end]))
+      } else if let made = Self.keys(count: c.inserted.count, after: c.index > 0 ? keys[c.index - 1] : nil, before: c.end < keys.count ? keys[c.end] : nil) {
+        fresh.append(made)
+      } else {
+        fresh.append(Array(repeating: 0, count: c.inserted.count))
+        needsRenumber = true
       }
     }
-    revision += 1
-    return first..<strokes.count
-  }
+    for c in edit.changes {
+      for stroke in c.removed {
+        keyByID.removeValue(forKey: stroke.id)
+        segmentCount -= stroke.segmentCount
+        if grid != nil { Self.remove(stroke, from: &grid!) }
+      }
+    }
+    for (c, k) in zip(edit.changes, fresh) {
+      for (stroke, key) in zip(c.inserted, k) {
+        keyByID[stroke.id] = key
+        segmentCount += stroke.segmentCount
+        if grid != nil { Self.insert(stroke, into: &grid!) }
+      }
+    }
 
-  func extend(_ id: StrokeID, with nodes: [StrokeNode]) -> (index: Int, nodesBefore: Int)? {
-    guard let i = indexByID[id], !nodes.isEmpty else { return nil }
-    let before = strokes[i].nodes.count
-    let segmentsBefore = strokes[i].segmentCount
-    strokes[i].nodes.append(contentsOf: nodes)
-    let segmentsAfter = strokes[i].segmentCount
-    revision += 1
-    if i == strokes.count - 1 {
-      segmentOffsets[segmentOffsets.count - 1] = segmentOffsets[i] + segmentsAfter
-      if var g = grid {
-        grid = nil
-        // A dot (one node) that grows becomes a chain: its one segment is replaced, so rebuild then.
-        if before == 1 { grid = nil } else {
-          Self.insert(strokes[i], firstSegment: segmentOffsets[i], skipping: segmentsBefore, into: &g)
-          grid = g
-        }
+    if edit.changes.count <= Self.inPlaceChangeLimit {
+      for (c, k) in zip(edit.changes, fresh).reversed() {
+        strokes.replaceSubrange(c.index..<c.end, with: c.inserted)
+        keys.replaceSubrange(c.index..<c.end, with: k)
       }
     } else {
-      rebuildIndexes()
-    }
-    return (i, before)
-  }
-
-  func remove(_ ids: Set<StrokeID>) -> Int {
-    let before = strokes.count
-    strokes.removeAll { ids.contains($0.id) }
-    rebuildIndexes()
-    revision += 1
-    return before - strokes.count
-  }
-
-  func replace(_ new: [Stroke]) -> Int {
-    var done = 0
-    for stroke in new {
-      if let i = indexByID[stroke.id] { strokes[i] = stroke; done += 1 }
-    }
-    rebuildIndexes()
-    revision += 1
-    return done
-  }
-
-  func transform(_ ids: Set<StrokeID>, by t: Affine2D) -> Int {
-    var done = 0
-    let rs = Float(t.radiusScale)
-    for i in strokes.indices where ids.contains(strokes[i].id) {
-      for n in strokes[i].nodes.indices {
-        let p = t.apply(strokes[i].nodes[n].point)
-        strokes[i].nodes[n] = StrokeNode(x: Float(p.x), y: Float(p.y), r: strokes[i].nodes[n].r * rs)
+      var newStrokes: [Stroke] = []
+      var newKeys: [Int64] = []
+      newStrokes.reserveCapacity(strokes.count + edit.insertedCount - edit.removedCount)
+      newKeys.reserveCapacity(newStrokes.capacity)
+      var cursor = 0
+      for (c, k) in zip(edit.changes, fresh) {
+        newStrokes.append(contentsOf: strokes[cursor..<c.index])
+        newKeys.append(contentsOf: keys[cursor..<c.index])
+        newStrokes.append(contentsOf: c.inserted)
+        newKeys.append(contentsOf: k)
+        cursor = c.end
       }
-      done += 1
+      newStrokes.append(contentsOf: strokes[cursor...])
+      newKeys.append(contentsOf: keys[cursor...])
+      strokes = newStrokes
+      keys = newKeys
     }
-    rebuildIndexes()
+    if needsRenumber { renumber() }
     revision += 1
-    return done
+    journal.append(edit)
+    if journal.count > Self.journalLimit {
+      let drop = journal.count / 2
+      journal.removeFirst(drop)
+      journalStart += drop
+    }
+    return true
   }
 
+  /// `count` keys strictly between `lower` and `upper` (either may be absent), evenly spread; nil if the gap is too small.
+  static func keys(count: Int, after lower: Int64?, before upper: Int64?) -> [Int64]? {
+    guard count > 0 else { return [] }
+    switch (lower, upper) {
+    case (nil, nil): return (1...count).map { Int64($0) * keyStride }
+    case (let lo?, nil): return (1...count).map { lo + Int64($0) * keyStride }
+    case (nil, let hi?): return (1...count).map { hi - Int64(count + 1 - $0) * keyStride }
+    case (let lo?, let hi?):
+      let gap = hi - lo
+      guard gap > Int64(count) else { return nil }
+      return (1...count).map { lo + gap * Int64($0) / Int64(count + 1) }
+    }
+  }
+
+  /// Fresh, evenly spaced keys for the whole list (when a gap ran out).
+  private func renumber() {
+    keys = strokes.indices.map { Int64($0 + 1) * Self.keyStride }
+    keyByID.removeAll(keepingCapacity: true)
+    for (stroke, key) in zip(strokes, keys) { keyByID[stroke.id] = key }
+  }
+
+  /// Throws everything away (the journal starts over: mirrors rebuild).
   func removeAll() -> Int {
     let n = strokes.count
     strokes.removeAll()
-    rebuildIndexes()
+    keys.removeAll()
+    keyByID.removeAll()
+    grid = nil
+    segmentCount = 0
+    journal.removeAll()
+    journalStart = 0
+    epoch += 1
     revision += 1
     return n
-  }
-
-  private func rebuildIndexes() {
-    indexByID.removeAll(keepingCapacity: true)
-    segmentOffsets.removeAll(keepingCapacity: true)
-    segmentOffsets.append(0)
-    for (i, stroke) in strokes.enumerated() {
-      indexByID[stroke.id] = i
-      segmentOffsets.append(segmentOffsets[i] + stroke.segmentCount)
-    }
-    grid = nil
   }
 }
 
@@ -331,7 +452,8 @@ public final class StrokeStore {
   private func insertLoaded(_ strokes: [Stroke], on page: PageID) {
     guard !strokes.isEmpty else { return }
     for stroke in strokes { nextID = max(nextID, stroke.id.raw + 1) }
-    _ = pageStrokes(creating: page).append(strokes)
+    let target = pageStrokes(creating: page)
+    target.apply(target.appendEdit(strokes))
     announce(.loaded(count: strokes.count), on: page)
   }
 
@@ -374,7 +496,10 @@ public final class StrokeStore {
     guard !new.isEmpty else { return 0..<0 }
     ensureLoaded(page)
     for stroke in new { nextID = max(nextID, stroke.id.raw + 1) }
-    let range = pageStrokes(creating: page).append(new)
+    let target = pageStrokes(creating: page)
+    let first = target.count
+    target.apply(target.appendEdit(new))
+    let range = first..<(first + new.count)
     announce(.appended(range: range), on: page)
     return range
   }
@@ -382,8 +507,8 @@ public final class StrokeStore {
   /// The live stroke grew: `nodes` (a control node and an end node, normally) go onto its end.
   public func extend(_ id: StrokeID, on page: PageID, with nodes: [StrokeNode]) {
     ensureLoaded(page)
-    guard let result = pages[page]?.extend(id, with: nodes) else { return }
-    announce(.extended(index: result.index, nodesBefore: result.nodesBefore), on: page)
+    guard let target = pages[page], let grown = target.extendEdit(id, with: nodes), target.apply(grown.edit) else { return }
+    announce(.extended(index: grown.index, nodesBefore: grown.nodesBefore), on: page)
   }
 
   // MARK: The live stroke
@@ -417,23 +542,77 @@ public final class StrokeStore {
     return append(stroke, to: page)
   }
 
-  public func remove(_ ids: Set<StrokeID>, from page: PageID) {
+  /// Takes strokes out of the page. The returned edit puts them back (`apply(edit.inverse)`).
+  @discardableResult
+  public func remove(_ ids: Set<StrokeID>, from page: PageID) -> StrokeEdit? {
     ensureLoaded(page)
-    guard let count = pages[page]?.remove(ids), count > 0 else { return }
-    announce(.removed(count: count), on: page)
+    guard let target = pages[page] else { return nil }
+    let edit = target.removeEdit(ids)
+    guard !edit.isEmpty, target.apply(edit) else { return nil }
+    announce(.removed(count: edit.removedCount), on: page)
+    return edit
   }
 
   /// Swaps in new versions of existing strokes (matched by id), keeping their place in the order.
-  public func replace(_ strokes: [Stroke], on page: PageID) {
+  @discardableResult
+  public func replace(_ strokes: [Stroke], on page: PageID) -> StrokeEdit? {
     ensureLoaded(page)
-    guard let count = pages[page]?.replace(strokes), count > 0 else { return }
-    announce(.replaced(count: count), on: page)
+    guard let target = pages[page] else { return nil }
+    let edit = target.replaceEdit(strokes)
+    guard !edit.isEmpty, target.apply(edit) else { return nil }
+    announce(.replaced(count: edit.removedCount), on: page)
+    return edit
   }
 
-  public func transform(_ ids: Set<StrokeID>, on page: PageID, by t: Affine2D) {
+  @discardableResult
+  public func transform(_ ids: Set<StrokeID>, on page: PageID, by t: Affine2D) -> StrokeEdit? {
     ensureLoaded(page)
-    guard let count = pages[page]?.transform(ids, by: t), count > 0 else { return }
-    announce(.transformed(count: count), on: page)
+    guard let target = pages[page] else { return nil }
+    let edit = target.transformEdit(ids, by: t)
+    guard !edit.isEmpty, target.apply(edit) else { return nil }
+    announce(.transformed(count: edit.removedCount), on: page)
+    return edit
+  }
+
+  /// Replaces each named stroke by its fragments, in its place in the z-order: one atomic edit (one change notification, and
+  /// the renderer applies it in one frame), so no frame shows the stroke gone and its pieces not yet there. Strokes that
+  /// are not on the page are skipped. Returns the edit (its `inverse` restores the originals, ids and places), or nil if
+  /// nothing changed. Cost: O(strokes spliced) plus one memory move of the list, whatever the page's size.
+  @discardableResult
+  public func splice(_ splices: [StrokeSplice], on page: PageID) -> StrokeEdit? {
+    ensureLoaded(page)
+    guard let target = pages[page] else { return nil }
+    let edit = target.spliceEdit(splices)
+    for splice in splices { for f in splice.fragments { nextID = max(nextID, f.id.raw + 1) } }
+    guard !edit.isEmpty, target.apply(edit) else { return nil }
+    announce(.spliced(removed: edit.removedCount, inserted: edit.insertedCount), on: page)
+    return edit
+  }
+
+  /// Inserts strokes at position `index` of the page's z-order (clamped into the list).
+  @discardableResult
+  public func insert(_ strokes: [Stroke], at index: Int, on page: PageID) -> StrokeEdit? {
+    guard !strokes.isEmpty else { return nil }
+    ensureLoaded(page)
+    for stroke in strokes { nextID = max(nextID, stroke.id.raw + 1) }
+    let target = pageStrokes(creating: page)
+    let edit = target.insertEdit(strokes, at: index)
+    guard target.apply(edit) else { return nil }
+    announce(.spliced(removed: 0, inserted: strokes.count), on: page)
+    return edit
+  }
+
+  /// Applies an edit made earlier (its `inverse` to undo it, the edit itself to redo it). False, and nothing changed, if it
+  /// no longer fits the page.
+  @discardableResult
+  public func apply(_ edit: StrokeEdit, on page: PageID) -> Bool {
+    ensureLoaded(page)
+    guard !edit.isEmpty else { return true }
+    let target = pageStrokes(creating: page)
+    guard target.apply(edit) else { return false }
+    for id in edit.insertedIDs { nextID = max(nextID, id.raw + 1) }
+    announce(.spliced(removed: edit.removedCount, inserted: edit.insertedCount), on: page)
+    return true
   }
 
   public func removeAll(on page: PageID) {

@@ -54,6 +54,26 @@ public struct SpatialGrid {
     }
   }
 
+  /// Like `insert`, for an item whose bounds are inserted in pieces (a stroke's segments, one after another):
+  /// a cell that already ends with the item is not given it twice. Only correct when nothing else was inserted in between.
+  public mutating func insertConsecutive(_ item: UInt32, bounds: Rect) {
+    let r = cellRange(for: bounds)
+    for y in r.minY...r.maxY {
+      for x in r.minX...r.maxX where cells[y * columns + x].last != item { cells[y * columns + x].append(item) }
+    }
+  }
+
+  /// Takes `item` out of the cells that `bounds` covers (the same bounds it was inserted with). A cell that does not
+  /// have it (the item's other pieces were removed first) is left alone.
+  public mutating func remove(_ item: UInt32, bounds: Rect) {
+    let r = cellRange(for: bounds)
+    for y in r.minY...r.maxY {
+      for x in r.minX...r.maxX {
+        if let i = cells[y * columns + x].lastIndex(of: item) { cells[y * columns + x].remove(at: i) }
+      }
+    }
+  }
+
   public mutating func removeAll() {
     for i in cells.indices { cells[i].removeAll(keepingCapacity: true) }
   }
