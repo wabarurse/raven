@@ -101,9 +101,15 @@ public final class NotebookRenderer {
     encoder.endEncoding()
     commands.present(drawable)
     if let presented {
+      #if targetEnvironment(simulator)
+      // The simulator's SDK has no presented handler: report when the GPU finished the frame instead
+      // (an underestimate of touch-to-glass by the compositor's latency; the device reports the real one).
+      commands.addCompletedHandler { _ in presented(CACurrentMediaTime()) }
+      #else
       drawable.addPresentedHandler { d in
         if d.presentedTime > 0 { presented(d.presentedTime) }
       }
+      #endif
     }
     commands.commit()
     // With the GPU busy on this frame, get the next page ready (one per frame, never skipped for
