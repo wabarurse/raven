@@ -353,12 +353,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
   (`Stroke`, `StrokeStore`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
-  content, frame statistics; `swift test` runs `Tests/InkCoreTests` (and `InkRenderTests`) on the Mac.
+  content, frame statistics, and (step 3) the pen: `Pen/` (`StrokeBuilder`, `PressureCurve` + decorators, `TipTaper`,
+  `PenConfiguration`, `CameraHistory`), `Tools/` (`Tool`, `ToolController`, `PenTool`, `CommandStack`, `TouchArbiter`,
+  `PenPathStatistics`, `LatencyPolicy`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` (and `InkRenderTests`) on the Mac.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow and the stroke layer),
   per-page GPU stroke buffers. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
   link, needs-render flag, frame statistics), `NotebookViewController` (wiring only), the Metal-backed view,
-  the finger recognizer, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
+  the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
+  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen popover, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
@@ -366,6 +369,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Movement is our own physics (not UIScrollView): one recognizer reports the fingers (direct touches only,
   so a Pencil never moves the page), `MovementController` anchors the page point under the fingers, adds iOS's
   rubber band and deceleration constants, springs back; it is deterministic in time, so tests replay gestures.
+  Which touch moves the page, draws, or is a palm is decided in one place, `TouchArbiter` (palm radius, grace after the
+  Pencil, "draw with Pencil only" default on); both recognizers ask it. The Pencil has its own recognizer
+  (`StylusGestureRecognizer`: every coalesced sample, predicted samples, force with late updates, altitude, azimuth),
+  which reports to a `StylusInputSink`; `ToolController` forwards to the selected `Tool` (the pen; the eraser and the
+  lasso plug in there and never touch the input path). Samples are consumed at the start of the display link's tick
+  (`RenderCoordinator.onFrameStart`), mapped to page units through the camera of each sample's time
+  (`CameraHistory`), never main-thread work beyond the builder; `LatencyPolicy` switches the cheap latency wins.
 - Redraw is on demand: the CADisplayLink sleeps unless the camera, the document or the stroke store changed
   or physics is running (`RenderCoordinator` owns that; the view controller does not). Do not add a continuous
   render loop; "nothing is drawn while idle" is a requirement.
@@ -375,16 +385,33 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   uniforms in the same pass, so they cannot disagree during a movement). Do not add a raster cache or a
   zoom-dependent rebuild. A page's GPU buffers are built when it is drawn or just before (never for the whole
   notebook), appended at the tail, replaced (never overwritten) otherwise. `StrokeGeometry` is the Double
-  reference of the shader maths and the hit-test of later steps; change both together. The notebook file
-  format is versioned (`NotebookArchive`): add fields at the end of a page chunk or bump the version, never reuse.
+  reference of the shader maths and the hit-test of later steps (`touches(_:disc:reach:)` inflates by the tool
+  radius: the distance far from the edge is an upper bound); change both together. A stroke is composited as the
+  EXACT union of its segments: a second colour attachment (R32Uint, framebuffer fetch, memoryless on a device;
+  `MetalContext.makePass` makes every pass with it) holds per pixel the stroke's token and its largest coverage so
+  far, and a segment writes only the alpha that raises it (any opacity works, so translucent ink needs no
+  change); every pipeline declares the attachment, only ink writes it. The stroke being drawn is NOT in the page's
+  buffers: `StrokeStore.live` is drawn from a ring of small buffers (`LiveStrokeBuffer`) with the same pipeline and
+  instances, and pen-up folds it in with `commitLive` before the next frame (no pixel changes). The notebook file
+  is versioned: generation 1 (`NotebookArchive`, one file) is still read, generation 2 (`NotebookPackage`, a
+  directory: manifest + a checksummed file per page, atomic writes) is what the app keeps (`Documents/notebook.inkbook`,
+  opened lazily page by page: `StrokeStore.attach`, `ensureLoaded` before any read or write of a page, `prefetch`
+  ahead of the view; `Autosaver` saves dirty pages off the main thread). Add fields at the end of a page chunk or bump the
+  version, never reuse. The stroke builder (`StrokeBuilder`) is deterministic and incremental; its constants are
+  named in the file and stated in the plan (§6 step 3). Pen thickness is in page units, never times the zoom.
 - Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
   phase, frame statistics, strokes, segments, instances drawn, GPU bytes), `-RAVENINK_HUD 1`,
   `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
-  `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`. The HUD (fps, worst frame, dropped,
-  zoom, centre, ink counts) has a Debug-only toggle in the app, next to the "ink" sample-content menu.
+  `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name` (the flat generation 1 file),
+  `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
+  nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),
+  `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`. The readout also carries `pen=`, `pencilOnly`, `undo`,
+  `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`. The HUD (fps, worst frame, dropped,
+  zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU) has a Debug-only toggle in the app, next to the "ink"
+  sample-content menu and the "latency" menu (predicted touches, frame-start consumption, drawable count).
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
   `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).
 

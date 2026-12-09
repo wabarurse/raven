@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement) reviewed on simulators; PR 2 (step 1 follow-ups + content on pages) built, fixed and measured by a reviewer on simulators (see §10), not yet on the iPad; owner merges
+status: PR 1 (page movement) and PR 2 (content on pages) reviewed on simulators (§10), not yet on the iPad; PR 3 (the pen, with the step 2 follow-ups F1, F2, F4, F5, F6) written, not built or run by its author (§11), awaiting its reviewer; the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -158,7 +158,7 @@ Rendering: on demand (the CADisplayLink is paused unless the camera or document 
 box-filter coverage in device pixels (crisp at every zoom, fades out instead of moire when cells shrink to a
 few pixels), soft page shadow; a 20-unit gap between pages.
 
-## 6. The PR stack
+## 6. The PR stack (seven PRs, one per owner step: page movement, content on pages, pen, eraser, lasso, images, PDFs)
 
 Each PR is built on the previous, installed as ravenink on the owner's iPad (iPad Pro 11-inch 2018, A12X,
 120 Hz), and tested by the owner before the next starts. Global budget for every PR: **120 Hz while
@@ -234,37 +234,29 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    (about 4 M covered pixels a page at 3 000 strokes at fit; the reviewer measures GPU time), the Debug
    build's slow Swift when a page's buffers are built (`-Onone`; a Release build is the fair figure),
    first-frame hitch for a page that was not prepared in time.
-3. **Pen** (split if too big: 3a input + live stroke + width/pressure, 3b the configuration
-   panel). Adds: Pencil input (coalesced and predicted touches, force, altitude, azimuth) into a point
-   pipeline; fit to quadratic segments with a radius per node; the segment-SDF shader (instanced quads, 1
-   device-pixel AA band, round caps and joins free); live stroke in the same data and shader as committed
-   (only a predicted tail differs, so nothing changes at pen-up); `PenConfiguration` (tip sharpness,
-   pressure sensitivity curve, thickness, colour) with decorators over a base pressure curve; the first
-   `Command`s (undo/redo); the `Tool` strategy. iPad test: write, signature, fast scribble, zoom in and
-   write fine, change each setting and compare. Budget: input-to-glass latency no worse than
-   PencilKit's (measure both, same iPad, 240 Hz touch capture vs frame time; target one frame plus
-   prediction), 5,000 strokes at 120 Hz, pen-up O(1). **Risk, the big one: pen latency against
-   PencilKit.** PencilKit uses a private fast path (front-buffered, system-prediction); we cannot match it
-   with a plain CAMetalLayer unless we (a) render the live stroke alone in a small separate layer drawn on
-   the touch callback (not on the display link), (b) use `UITouch.predictedTouches`, (c) keep the main thread
-   free (move the live stroke on its own thread or at least its own cheap pass), (d) consider
-   `CAMetalLayer.presentsWithTransaction = false` with `maximumDrawableCount = 2`. Measure first: the
-   step starts with a latency prototype and the numbers go in the PR. Other risks: stroke fitting quality,
-   pressure feel (owner-tuned).
-   *Added by the PR 1 review:* **palm rejection and a pencil-only drawing preference.** A resting palm is a
-   `.direct` touch and would pan the page while the Pencil writes. While a Pencil touch is down, or
-   shortly after one (a short grace), finger pans are suppressed; a touch with a large
-   `majorRadius` is ignored for movement; a setting "draw with Pencil only" (default on) makes fingers only move
-   the page, and off lets a finger write. Needs a physical Pencil and a palm: only the iPad can show it.
-   *Persistence is wired here:* the pen's commands autosave (debounced, off the main thread, atomic write) through
-   `NotebookFile`, and a notebook is opened from disk at launch (see item P below).
+3. **Pen** (one PR: the owner's stack is seven, "i expect the 7 stack all done"; the pen is not split into
+   input and configuration). Written; the numbers are budgets and claims the reviewer measures; §11 is what was built, why,
+   and what is unverified. Adds: the step 2 follow-ups (F2 the live stroke from its own buffer, F1 the exact per-stroke
+   union, F6 lazy per-page file with autosave off the main thread, F5, F4); Pencil input (coalesced and predicted
+   touches, force with late updates, altitude, azimuth) on its own recognizer, palm rejection and the "draw with
+   Pencil only" setting; the stroke builder (samples in page units, incremental fit to the quadratic chain with a radius
+   per node); `PressureCurve` strategy with decorators, tip sharpness, thickness in page units, colour (all
+   persisted); the live stroke in the same shader and data as committed ink; the `Tool` strategy (pen now), the
+   command stack with undo and redo (an orchestrator addition for testability, shaped so erase and transform
+   commands fit later); the toolbar in the app; autosave and open-on-launch. iPad test: write, a signature, a fast
+   scribble, zoom in and write fine, change each setting and compare; latency against PencilKit; palm; tilt. Budget:
+   touch-to-present no worse than one frame plus prediction, 120 Hz while writing, pen-path CPU under 1 ms per frame with
+   3 000 and 10 000 strokes on the page, pen-up O(1). **The big risk was latency against PencilKit** (PencilKit has a private
+   front-buffered fast path): the cheap wins are in (§11) behind `LatencyPolicy` for A/B on the iPad; the front-buffered
+   separate layer and the live stroke on its own thread are NOT built, and are the next step if the iPad says the numbers
+   are not enough.
 4. **Eraser**. Adds: whole-stroke erase by hit test on the same geometry (spatial grid per page),
    partial erase by geometric split (circle against segment) as an option, thickness in page units,
    `EraseCommand`. iPad test: erase through thousands of strokes; the strokes vanish as the eraser passes
    (ravenh's bug was that they only vanished at lift). Budget: hit test under 1 ms per move on a page of
    5,000 strokes, 120 Hz while erasing, visual update the same frame. Risks: hit-test cost, split
    producing degenerate segments.
-5. **Lasso** (5a select + move + resize, 5b clipboard: cut, copy, paste, delete, screenshot). Adds:
+5. **Lasso** (one PR: select, move, resize, then clipboard: cut, copy, paste, delete, screenshot). Adds:
    lasso path, selection set, transform handles, selection drawn as a transformed instance of the stroke
    buffers (a matrix uniform, not a rewrite: moving 5,000 strokes is one uniform); commit on release;
    `Pasteboard` for stroke data and a PNG screenshot of the selection (offscreen render through the same
@@ -370,3 +362,121 @@ Open for step 3:
 - *The file is whole.* Loading 200 x 3 000 strokes is 140 MB and takes about 1 s each way on a Mac. Load
   pages lazily, save per page, and do both off the main thread.
 
+## 11. Step 3 as built (the pen), and what is unverified
+
+Written without building or running anything (no `swift build`, no tests, no simulator: only `swiftc -parse`). Every
+number below is a design value or a claim for the reviewer to measure.
+
+### The step 2 follow-ups
+
+- **F2, the live stroke.** `StrokeStore.live` holds the stroke being drawn outside the page's list and GPU buffers. It is drawn
+  from `LiveStrokeBuffer`, a ring of 4 small buffers (more than the 3 frames a layer can have in flight; one is rewritten per
+  frame), through the same pipeline and the same 44-byte instances as committed ink, after every committed stroke of the page
+  (where pen-up puts it). `commitLive` clears the live stroke and appends the committed one before the next frame, so that frame draws
+  the same instances in the same order: no pixel changes. Test: live == committed at every extension, and across the fold.
+- **F1, the choice: the exact per-stroke union on the GPU, no spacing rule.** Reasons: a fitter that guarantees node spacing cannot fix
+  a hairpin or a sharp corner (segments i and i+2 overlap whatever the spacing: 0.07 to 0.24 over-blend measured in step 2), and a
+  join rule exact for one spacing is exact for nothing else. Coverage falls with distance, so the union of a stroke's segments covers
+  max(coverage of each) at a pixel. A second colour attachment (R32Uint, read as framebuffer fetch: tile memory on Apple GPUs,
+  memoryless on a device, never stored; every pass is built by `MetalContext.makePass`, every pipeline declares it, only ink writes it)
+  holds per pixel the stroke's token (20 bits: the stroke's index on the page, the live stroke has its own) and the largest coverage
+  written so far (12 bits, rounded up). A segment whose coverage `c` does not exceed the stored `m` writes nothing; otherwise it blends
+  alpha `a = s (c - m) / (1 - s m)` over the pixel, where `s` is the ink's opacity times the page's edge coverage: over-blending `a`
+  over a pixel covered by `m` leaves `1 - (1 - s m)(1 - a) = 1 - s c`. That holds for any `s`, so a translucent tool needs no change
+  (tested at opacity 0.5). The fragment is cheaper than before (one distance solve, no start/end circle compensation); no draw order
+  changed (raster order within a pixel is submission order). Different strokes still composite over each other. Test
+  (`StrokeUnionTests`): slow dense writing (nodes 0.2 r apart), sharp corners, a hairpin and a 0.3-unit hairpin, dots, zero-length
+  segments, a taper, a self-crossing stroke, at 2 and 6 px/unit: GPU against `StrokeGeometry.coverage(of:)` (the exact union in
+  Double), no pixel more than **0.05** brighter or darker, covered area within **1 %**. The old `segmentAlpha` is deleted.
+  Unverified: that framebuffer fetch behaves on the simulator's GPU and the A12X as designed.
+- **F6, the file.** Generation 2 is a directory (`NotebookPackage`): a manifest (pages, paper, stroke counts) and one checksummed file
+  per page, every write atomic, page files before the manifest. `NotebookStorage` is a `PageStrokeSource`; the store attaches to it, so
+  opening reads no strokes. `ensureLoaded` (synchronous, called by the renderer, the pen and every writer before touching a page) and
+  `prefetch` (background read, applied on the main queue, announced as `.loaded`, which is not an edit and does not redraw) read a
+  page. `Autosaver` saves what changed: 1 s after the last change and at most 5 s after the first unsaved one, dirty pages only,
+  snapshot on the main thread (arrays share storage), encode and write on its own queue; the app flushes it on resigning active. Version
+  1 (one file) is still read (`NotebookFile.load` reads both) and still written by the debug save; a newer version is refused; damage
+  is an error; an unreadable page shows empty and is listed. Pen-up costs a set insertion and a timer.
+- **F5.** `PullToAdd` asks to be called at the end of the dwell (injectable clock and scheduler), so a resting finger arms the hint; the
+  view controller observes it. **F4.** `StrokeGeometry`'s header documents the distance as exact on the edge and an upper bound far from
+  it; `touches(_:disc:reach:)` inflates the radii by the tool radius and tests the sign (what steps 4 and 5 use).
+
+### The builder pipeline (`StrokeBuilder`, pure and deterministic; constants are named in the file)
+
+1. Samples in view points are mapped to page units through the camera in force at each sample's own time (`CameraHistory`, fed by the
+   movement driver), onto the page under the first sample (within 6 units of its edge; a start in a gap draws nothing). The stroke may
+   run off the page; the page's own antialiased edge clips it.
+2. *Dead zone*: a sample nearer than half the tolerance to the last accepted one is dropped (a tap stays a dot, sized by its strongest
+   force). A jump longer than 24 units is filled with interpolated samples. Tolerance = 0.2 view points / zoom, clamped to 0.02-0.12
+   page units.
+3. *Fit instead of a smoothing filter*: a chain of quadratics with end nodes on samples. The open span is refitted at every sample (least
+   squares for the control node, parametrised by arc length) keeping the entering tangent (C1) while that fits within the tolerance, free
+   otherwise; it closes at the previous sample when it no longer fits, or exactly at the sharpest corner (turn >= 0.9 rad over a window
+   of max(0.5, 0.35 x thickness) units) with the tangent released, so corners stay sharp. Limits: 96 samples, 24 units of chord, 40 of
+   arc. No filter means no lag and no rounding; jitter below the tolerance is absorbed. **Error bound: every input sample within 1.5 x
+   tolerance of the centre line** (tested), far fewer nodes than samples (tested: under a quarter on a circle).
+4. *Radius per node* = thickness / 2 x pressure curve x taper at both ends. Force is smoothed along the stroke (a running value pulled
+   towards each sample by 1 - exp(-d / L), L = half a thickness). The control node's radius makes the radius along the segment pass
+   through the radius at the middle sample.
+5. *Stability*: positions of closed spans never change; radii change only within the taper length of the head and while a force estimate
+   is outstanding (<= 0.5 s). A closed span is frozen when both are past. The line the live stroke shows is always the one pen-up would
+   commit (the end taper is on the live tip), so lifting changes nothing; a repeated last sample is dropped. The tail the live stroke
+   may still change: the open span (<= 24 units, 96 samples), the closed spans not yet frozen, and the taper length. Tested: frozen
+   nodes bit for bit, positions before the open span.
+6. *Predicted touches* are added to a copy of the builder's tail: a provisional tail that the next batch replaces and pen-up never commits.
+7. *Late force*: `touchesEstimatedPropertiesUpdated` carries the estimation index; the builder replaces that sample's force and recomputes
+   forward; the freeze waits for outstanding estimates (<= 0.5 s). Altitude and azimuth are recorded on every sample for later nibs.
+
+### Pressure, sharpness, thickness (how each slider maps)
+
+- **thickness** (0.4-16 page units, default 2.2): the line's diameter at neutral force. Page units, never times the zoom (tested at 3 zooms).
+- **pressure sensitivity** s (0-1, default 0.5): width factor = 2^(s x 2.4 x (x - 0.4)), x = (force / 0.55)^0.8 clamped to 0..1 (the force
+  is a fraction of the Pencil's maximum; normal writing is 0.1-0.4, so the curve spends its range there). s = 0 is constant width; s = 1 is
+  0.51x at no force, 1 at x = 0.4 (neutral) and 2.7x at x = 1; s = 0.5 is 0.71-1.65x. Decorators: `ClampedPressureCurve` (0.3-3) and, for
+  input with no force (a finger), `SpeedThinningCurve`: 1 at rest down to 1 - 0.45 s at 900 units/s. A factory stacks them.
+- **tip sharpness** k (0-1, default 0.35): both ends taper over 2.5 x thickness x k from 1 - 0.92 k of the full radius (smoothstep): 0 is a
+  round blunt end, 1 a fine point.
+- **colour**: eight swatches and the system picker. All four persist in UserDefaults (`ravenink.pen.v1`).
+
+### Input, palm rejection, interruptions
+
+`StylusGestureRecognizer` takes `.pencil` (and `.direct` for the finger-draw mode) and reports every coalesced sample, predicted samples, force with
+the estimation index, altitude and azimuth. `MovementGestureRecognizer` takes `.direct` only. `TouchArbiter` (pure) decides roles: a contact radius
+of 24 points or more is a palm for its whole life; while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
+fingers already down stop moving the page (the movement is cancelled, no momentum); pencil-only (default on): fingers move the page; off: a lone
+finger draws, a second finger turns both into moving fingers. **A stroke in progress is committed with what it has** when a second finger lands, the
+Pencil comes down over a finger stroke, the app resigns active, the tool changes or the system cancels the touch; the one exception is a finger
+stroke of under 0.15 s and 3 view points when the second finger lands (the first finger of a pinch), which is dropped.
+
+### Latency (the plan's big risk) and what was done
+
+Measured by the HUD and the readout: touch-to-present (from the newest sample a frame drew to the drawable's `presentedTime`, same clock as touch
+timestamps), samples per frame, predicted count, pen-path CPU per frame (mean and worst). Cheap wins, each behind `LatencyPolicy` (debug menu "latency"):
+predicted touches drawn as a provisional tail (default on); samples consumed at the start of the display link's tick, merged into one batch, so the
+builder runs once per frame and the frame draws the newest sample (default on; off consumes on arrival); `maximumDrawableCount` 2 instead of 3 (default
+2; off = 3); the display link asks 60-120 Hz with 120 preferred. No private API. Not built: a front-buffered live layer drawn on the touch callback, and
+the live stroke on its own thread. The iPad decides.
+
+### What the iPad must show
+
+Latency against PencilKit (same iPad, same stroke, the HUD number against a screen recording at 240 fps if possible), the pressure feel (the constants are
+mine: change them in `ForceResponseCurve`), palm rejection with a real hand (24-point palm radius, 0.4 s grace), tilt recorded (no nib uses it yet), 120 Hz
+while writing, 2 drawables not stalling, writing at 3 000 and 10 000 strokes, the sharpness slider's look at the owner's writing size, autosave and
+relaunch.
+
+### Memory per 1 000 real strokes (estimate; the reviewer measures)
+
+About 9 nodes a stroke at the default tolerance: 9 x 12 B + struct and array overhead is about 0.2 MB per 1 000 strokes in the store, 0.3 MB of GPU
+(4 segments a stroke x 44 B, with growth room), plus the grid when zoomed in: about 0.5 MB per 1 000, as for generated strokes.
+
+### Left out of step 3, and every unsure spot
+
+Left out: a front-buffered live layer; the eraser and lasso (steps 4-5); `StrokeStore` splice/insert-at-index (F3, step 4); highlighter and other nibs;
+stopping a coasting page when the Pencil lands (the camera history keeps the ink right instead); a notebook library and naming.
+
+Unverified (nothing was built): every line of Swift and MSL compiles; framebuffer fetch of R32Uint beside fixed-function blending on attachment 0
+and `.memoryless` on the device; the 12-bit/20-bit union state; the 0.05 and 1 % bounds against the float shader; that every pipeline needing the
+union attachment declared (a validation error would name it); `touchesEstimatedPropertiesUpdated` delivery on a recognizer; the simulator's
+synthesized touches reaching the stylus recognizer as `.direct`; the UI tests' pixel and timing assumptions (the screenshot during the hold, the
+toolbar region excluded); the 1 ms pen CPU budget; the autosave debounce under a real hand; whether two drawables stall at 120 Hz; the feel of every
+constant above; popover sliders found by `adjust(toNormalizedSliderPosition:)`; the debug "load from Documents" menu over a lazily loaded store.
