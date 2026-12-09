@@ -102,9 +102,12 @@ merge". The five decisions were unanswered, so the plan defaults are built and e
 | open → load gate | 74 → 63 ms | 146 → 122 ms | 81 → 79 ms |
 
 Notes on the table:
-- **Erasing.** The default eraser is now PencilKit's own, which does no per-touch main-thread work
-  of ours, so the sweep row measures the filtered (selective) eraser. Before is the old custom
-  eraser.
+- **Erasing.** Whole-stroke and filtered erasers use the incremental `StrokeEraser` overlay. It
+  hit-tests the tip at touch-down (including a zero-length segment), applies that first hit
+  immediately, then follows the sweep; lift/cancel/fail commits one snapshot undo entry. The partial
+  PencilKit bitmap eraser remains native for moving sweeps; ravenh draws its tip ring from the
+  canvas touch-down hook and applies a no-movement tap through `StrokeEraser` in `.partial` mode as
+  one undo entry. Its moving sweep is not intercepted.
 - **Pinch release.** It varies between runs (4 runs after the change). On a dense page one hitch
   remains: re-scaling the visible pages (about 3 ms each) plus PencilKit's re-tile, which on the
   simulator lands partly on the main thread.
@@ -599,10 +602,12 @@ a page and how the underlying code should work."
 | canvas (display) | page × `displayScale` − window origin | each page's viewport-sized `PKCanvasView`: its strokes are the page strokes transformed by `setViewport` (one `PKDrawing.transformed` per bake / window slide) |
 | screen | layout × live pinch `zoomScale` | only during a pinch: the scroll view scales the content view; at rest `zoomScale == 1` |
 
-So at rest canvas points == screen points (that is why the eraser width and ring are plain screen
-points), and a stroke drawn at zoom z has its points and widths in canvas = page × z; export divides z
-back out. Pen width is defined in page points (§D): the tool's width is page width × `displayScale`,
-and when PencilKit's cap (`.pen` 0.88–25.66 canvas pt) clips it, the finished stroke is resized at lift.
+At rest canvas points == screen points. The selected pen/highlighter width is a screen-point width:
+`PenFactory` passes the nib's nominal width unchanged across baked zoom, and the new stroke is
+therefore nominal ÷ `displayScale` in page coordinates. Existing strokes keep their sizes through a
+bake because `setViewport` transforms their coordinates and point sizes together. During a live pinch,
+`pageZoomScale` is the residual camera zoom, so the tool width is counter-scaled by that value; no
+stroke is resized at lift. PencilKit's width cap remains applied to the live tool.
 
 ### Where PencilKit rasterises
 - PencilKit draws committed strokes into its own tiles (Metal-backed) at the canvas's scale × the

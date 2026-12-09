@@ -132,7 +132,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   gone): fix canvas bugs in `ravenh/Canvas` on its own terms.
 - Canvas layering (stroke → page → notebook), in `ravenh/Canvas/Model`: `Pen` (nib, colour, width) +
   `PenNib` (strategy: how a nib maps onto a PencilKit ink) + `PenFactory` (the one place a
-  `PKInkingTool` is built, width × the page's baked zoom, clamped to the ink's `validWidthRange`);
+  `PKInkingTool` is built; selected width is screen points, constant across baked zoom and clamped to
+  the ink's `validWidthRange`; only residual live pinch zoom counter-scales the tool);
   `PageBackground` (factory from the stored template string: fill + ruling none/grid/lined, draws on
   tile threads) over `PageGrid` (a FIXED cell count across the page — `.goodNotes` = 37.4 cells,
   ≈ 37.4 × 48.4 on Letter, lines 2/1688 of the page width — so the grid zooms with the page and
@@ -162,10 +163,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`
   `ravenh.highlighterColorPresets.v1`, own widths; the canvas sees PencilKit's pen tool with the
   marker nib; an old `ravenh.nib = highlighter` reads as the highlighter tool) / eraser / lasso.
-  The eraser is PencilKit's `PKEraserTool` — `.vector` = whole strokes (default), `.fixedWidthBitmap`
-  = partial, 3 sizes — except when filtered (highlighter only / pen only), where ravenh's
-  incremental `StrokeEraser` overlay erases (segment hit-test over a grid, applied to PencilKit at
-  most once per rendered frame). Auto-return to the previous tool after an erase / lasso is a
+  The whole-stroke eraser (default) and filtered erasers use ravenh's incremental `StrokeEraser`
+  overlay (touch-down hit-test, then swept segments, applied at most once per frame); the partial
+  eraser uses PencilKit's `.fixedWidthBitmap` during movement and `StrokeEraser` for a tap with no
+  movement. Both paths show the tip ring from touch-down and group each erase gesture into one undo. Auto-return to the previous tool after an erase / lasso is a
   setting, **off** by default (D2); scribble-to-erase (`ScribbleDetector`, rules, no ML) is a setting,
   off (D3); `UIPencilInteraction` double-tap / squeeze follows the system's preferred action (D4).
   Pen-up is O(1): undo entries keep display `DrawingSnapshot`s and convert to base coordinates only
