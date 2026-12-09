@@ -54,6 +54,27 @@ final class StrokeBuilderTests: XCTestCase {
     return best
   }
 
+  /// The distance from `p` to the chain's centre line, found by a coarse scan and a golden-section refinement per segment.
+  func closestDistance(from p: Vec2, to nodes: [StrokeNode]) -> Double {
+    let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: nodes)
+    var best = Double.infinity
+    for seg in stroke.segments {
+      var bestT = 0.0, bestD = Double.infinity
+      for i in 0...64 {
+        let t = Double(i) / 64
+        let d = simd_length(seg.point(at: t) - p)
+        if d < bestD { bestD = d; bestT = t }
+      }
+      var lo = max(bestT - 1.0 / 64, 0), hi = min(bestT + 1.0 / 64, 1)
+      for _ in 0..<40 {
+        let m1 = lo + (hi - lo) * 0.382, m2 = lo + (hi - lo) * 0.618
+        if simd_length(seg.point(at: m1) - p) < simd_length(seg.point(at: m2) - p) { hi = m2 } else { lo = m1 }
+      }
+      best = min(best, bestD, simd_length(seg.point(at: (lo + hi) / 2) - p))
+    }
+    return best
+  }
+
   // MARK: Fit
 
   func testEverySampleIsWithinTheStatedToleranceOfTheFittedLine() {
@@ -107,28 +128,42 @@ final class StrokeBuilderTests: XCTestCase {
     var samples = circle(radius: 18, count: 500, jitter: 0.02)
     // a corner in the middle of the stroke too
     samples += stream(count: 120, path: { t in Vec2(70 + 40 * t, 50 + 10 * t) }).map { var m = $0; m.time += 10; return m }
-    let s = settings()
-    var b = StrokeBuilder(settings: s)
-    var previous: [StrokeNode] = []
-    var previousStable = 0
-    var longestTail = 0
-    for sample in samples {
-      b.append([sample])
-      let now = b.nodes()
-      // Final nodes are bit for bit what they were.
-      XCTAssertEqual(Array(now.prefix(previousStable)), Array(previous.prefix(previousStable)))
-      // Positions never change before the open span (its control and end node, the last two).
-      if previous.count >= 3 {
-        let keep = previous.count - 2
-        XCTAssertEqual(now.prefix(keep).map { $0.x }, previous.prefix(keep).map { $0.x })
-        XCTAssertEqual(now.prefix(keep).map { $0.y }, previous.prefix(keep).map { $0.y })
+    for sharpness in [0.0, 0.35] {
+      let s = settings(sharpness: sharpness)
+      var b = StrokeBuilder(settings: s)
+      var previous: [StrokeNode] = []
+      var previousStable = 0
+      var longestTail = 0
+      for (k, sample) in samples.enumerated() {
+        b.append([sample])
+        let now = b.nodes()
+        // Final nodes are bit for bit what they were.
+        XCTAssertEqual(Array(now.prefix(previousStable)), Array(previous.prefix(previousStable)))
+        if sharpness == 0 {
+          // No taper, no cut: positions never change before the open span (its control and end node, the last two).
+          if previous.count >= 3 {
+            let keep = previous.count - 2
+            XCTAssertEqual(now.prefix(keep).map { $0.x }, previous.prefix(keep).map { $0.x })
+            XCTAssertEqual(now.prefix(keep).map { $0.y }, previous.prefix(keep).map { $0.y })
+          }
+        } else if k % 25 == 0, previous.count >= 9 {
+          // With tapers, a span is cut where a taper begins or ends (the head's cut moves with the head), but the
+          // curve before the open span is the same curve: every point of it is on the new chain. (The open span is
+          // at most three pieces when cut, the last six nodes.)
+          let before = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: Array(previous.prefix(previous.count - 6)))
+          for seg in before.segments {
+            for t in [0.25, 0.5, 0.75] {
+              XCTAssertLessThan(closestDistance(from: seg.point(at: t), to: now), 1e-3, "sample \(k)")
+            }
+          }
+        }
+        previous = now
+        previousStable = b.stableNodeCount
+        longestTail = max(longestTail, now.count - b.stableNodeCount)
       }
-      previous = now
-      previousStable = b.stableNodeCount
-      longestTail = max(longestTail, now.count - b.stableNodeCount)
+      XCTAssertGreaterThan(b.stableNodeCount, previous.count / 2, "most of the stroke is final")
+      XCTAssertLessThan(longestTail, 40, "the tail is a few spans, not the stroke")
     }
-    XCTAssertGreaterThan(b.stableNodeCount, previous.count / 2, "most of the stroke is final")
-    XCTAssertLessThan(longestTail, 40, "the tail is a few spans, not the stroke")
   }
 
   func testTheLineAtPenUpIsTheLineJustBeforeIt() {
@@ -196,7 +231,7 @@ final class StrokeBuilderTests: XCTestCase {
   }
 
   func testTwoSamplesAreAStraightSegmentAndOneFarJumpIsCutIntoShortSpans() {
-    let near = build([PenSample(point: Vec2(0, 0), time: 0), PenSample(point: Vec2(3, 0), time: 0.01)], settings())
+    let near = build([PenSample(point: Vec2(0, 0), time: 0), PenSample(point: Vec2(3, 0), time: 0.01)], settings(sharpness: 0))
     XCTAssertEqual(near.count, 3)
     XCTAssertEqual(near[1].x, 1.5, accuracy: 1e-5)
     let far = build([PenSample(point: Vec2(0, 0), time: 0), PenSample(point: Vec2(100, 0), time: 0.05)], settings())
@@ -246,6 +281,39 @@ final class StrokeBuilderTests: XCTestCase {
     // through the middle sample's radius).
     let at = sharp.enumerated().first { $0.offset % 2 == 0 && $0.element.x >= 10 + Float(taper.length) + 0.5 }!.element
     XCTAssertEqual(Double(at.r), 1.1, accuracy: 0.02)
+  }
+
+  func testATaperIsAsLongAsItSaysOnALongStraightSpanAndNeverBulges() {
+    // A straight line is one long span; its radius is a quadratic along the segment, so without a cut where the
+    // taper ends the start taper was stretched over half the span and bulged past the full width after it.
+    let samples = stream(count: 300, force: { _ in 0.25 }) { t in Vec2(5 + 30 * t, 20) }
+    for sharpness in [0.35, 1.0] {
+      let nodes = build(samples, settings(sensitivity: 0, sharpness: sharpness))
+      let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: nodes)
+      let taper = TipTaper(sharpness: sharpness, thickness: 2.2)
+      var widest = 0.0
+      var fullFrom = Double.infinity
+      for seg in stroke.segments {
+        for k in 0...50 {
+          let t = Double(k) / 50
+          let r = seg.radius(at: t)
+          let x = seg.point(at: t).x - 5
+          widest = max(widest, r)
+          if r >= 1.1 * 0.98 { fullFrom = min(fullFrom, x) }
+        }
+      }
+      XCTAssertLessThanOrEqual(widest, 1.1 * 1.01, "sharpness \(sharpness): no bulge past the full width")
+      XCTAssertLessThan(fullFrom, taper.length * 1.05, "sharpness \(sharpness): full width within the taper's length")
+    }
+  }
+
+  func testAPressWithALittleMovementIsADotNotASpeck() {
+    // A tap is a round dot; the same tap with a few hundredths of a unit of movement must not shrink to the tapered
+    // speck a two-taper stroke of no length would be.
+    let still = build([PenSample(point: Vec2(5, 5), time: 1, force: 0.25, hasForce: true)], settings(sharpness: 1))
+    let moved = build([PenSample(point: Vec2(5, 5), time: 1, force: 0.25, hasForce: true), PenSample(point: Vec2(5.15, 5), time: 1.01, force: 0.25, hasForce: true)], settings(sharpness: 1))
+    XCTAssertEqual(still.count, 1)
+    XCTAssertGreaterThan(Double(moved.map { $0.r }.max()!), 0.85 * Double(still[0].r))
   }
 
   func testAFingerThinsWithSpeedAndSensitivityZeroKeepsItConstant() {

@@ -144,15 +144,8 @@ public struct StrokeBuilder {
     if isDot { return [dotNode()] }
     var out = frozen
     if frozen.isEmpty { out.append(node(at: 0)) }
-    for c in closed {
-      out.append(controlNode(c.start, c.end, c.control))
-      out.append(node(at: c.end))
-    }
-    if let control = openControl {
-      let head = base + raw.count - 1
-      out.append(controlNode(openStart, head, control))
-      out.append(node(at: head))
-    }
+    for c in closed { emit(c.start, c.end, c.control, into: &out) }
+    if let control = openControl { emit(openStart, base + raw.count - 1, control, into: &out) }
     return out
   }
 
@@ -372,7 +365,9 @@ public struct StrokeBuilder {
   private mutating func freezeSettled() {
     while let first = closed.first {
       let endIndex = first.end - base
-      guard raw[raw.count - 1].arc - raw[endIndex].arc >= settings.taper.length else { break }
+      let head = raw[raw.count - 1].arc
+      // Past the head's taper, and past the short-stroke fade (both change radii behind the head).
+      guard head - raw[endIndex].arc >= settings.taper.length, head >= shortStrokeLength else { break }
       let now = raw[raw.count - 1].time
       var settled = true
       for i in 0...endIndex where !raw[i].resolved && now - raw[i].time <= Self.estimateTimeout {
@@ -381,8 +376,7 @@ public struct StrokeBuilder {
       }
       guard settled else { break }
       if frozen.isEmpty { frozen.append(node(at: base)) }
-      frozen.append(controlNode(first.start, first.end, first.control))
-      frozen.append(node(at: first.end))
+      emit(first.start, first.end, first.control, into: &frozen)
       closed.removeFirst()
       if endIndex > 0 {
         raw.removeFirst(endIndex)
@@ -391,17 +385,92 @@ public struct StrokeBuilder {
     }
   }
 
+  // MARK: Emitting spans
+
+  /// Appends the span from sample `s` to `e` (control node `control`) as control, end, ... nodes. A span that
+  /// straddles where a taper begins or ends is cut there (de Casteljau: the curve is exactly the same), so the
+  /// radius, which is a quadratic along each segment, follows the taper over the taper's own length instead of
+  /// being stretched over half the span (a long straight span made a start taper several times too long and a
+  /// bulge past the full width after it).
+  private func emit(_ s: Int, _ e: Int, _ control: Vec2, into out: inout [StrokeNode]) {
+    let a0 = arc(s), a1 = arc(e)
+    let total = a1 - a0
+    var cuts: [Double] = []
+    let length = settings.taper.length
+    if length > 0, total > 0 {
+      let margin = max(minimumStep, 0.05 * total)
+      let head = raw[raw.count - 1].arc
+      for b in [length, head - length] where b > a0 + margin && b < a1 - margin && !cuts.contains(b) { cuts.append(b) }
+      cuts.sort()
+    }
+    guard !cuts.isEmpty else {
+      out.append(StrokeNode(control, radius: controlRadius(a0, a1, radius(at: s), radius(at: e))))
+      out.append(node(at: e))
+      return
+    }
+    // Cut the quadratic p0, c, p2 at each parameter, left to right.
+    var p0 = p(s), c = control
+    let p2 = p(e)
+    var from = a0
+    var rFrom = radius(at: s)
+    var tFrom = 0.0
+    for b in cuts {
+      let tGlobal = (b - a0) / total
+      let t = (tGlobal - tFrom) / (1 - tFrom)
+      let q0 = p0 + (c - p0) * t
+      let q1 = c + (p2 - c) * t
+      let m = q0 + (q1 - q0) * t
+      let rb = radius(atArc: b)
+      out.append(StrokeNode(q0, radius: controlRadius(from, b, rFrom, rb)))
+      out.append(StrokeNode(m, radius: rb))
+      p0 = m
+      c = q1
+      from = b
+      rFrom = rb
+      tFrom = tGlobal
+    }
+    let rEnd = radius(at: e)
+    out.append(StrokeNode(c, radius: controlRadius(from, a1, rFrom, rEnd)))
+    out.append(node(at: e))
+  }
+
   // MARK: Radii
+
+  /// A stroke shorter than this (page units) fades its tapers out towards none, so a dot pressed with a little
+  /// movement looks like the dot a still tap makes rather than a tapered speck half its size.
+  var shortStrokeLength: Double { settings.thickness }
+
+  /// The width the force (or speed) asks for at a sample, before tapering.
+  private func untapered(_ r: Raw) -> Double {
+    let input = PressureInput(force: r.pressure, hasForce: r.hasForce, speed: r.speed, altitude: r.altitude)
+    return settings.thickness / 2 * settings.curve.widthFactor(input)
+  }
+
+  /// Both tapers at `arc` along the stroke, the head being where the pen is now.
+  private func taperFactor(atArc a: Double) -> Double {
+    let head = raw[raw.count - 1].arc
+    let factor = settings.taper.factor(atDistanceFromEnd: a) * settings.taper.factor(atDistanceFromEnd: head - a)
+    let fade = min(max(head / shortStrokeLength, 0), 1)
+    return 1 - (1 - factor) * fade
+  }
 
   private func radius(at abs: Int, round: Bool = false) -> Double {
     let r = raw[abs - base]
-    let input = PressureInput(force: r.pressure, hasForce: r.hasForce, speed: r.speed, altitude: r.altitude)
-    var factor = settings.curve.widthFactor(input)
-    if !round {
-      let head = raw[raw.count - 1].arc
-      factor *= settings.taper.factor(atDistanceFromEnd: r.arc) * settings.taper.factor(atDistanceFromEnd: head - r.arc)
+    let factor = round ? 1 : taperFactor(atArc: r.arc)
+    return max(untapered(r) * factor, Self.minimumRadius)
+  }
+
+  /// The radius at any arc length among the samples still held (the force is interpolated between samples).
+  private func radius(atArc a: Double) -> Double {
+    var lo = 0, hi = raw.count - 1
+    while hi - lo > 1 {
+      let mid = (lo + hi) / 2
+      if raw[mid].arc <= a { lo = mid } else { hi = mid }
     }
-    return max(settings.thickness / 2 * factor, Self.minimumRadius)
+    let r0 = untapered(raw[lo]), r1 = untapered(raw[hi])
+    let span = raw[hi].arc - raw[lo].arc
+    let u = span > 1e-12 ? min(max((a - raw[lo].arc) / span, 0), 1) : 0
+    return max((r0 + (r1 - r0) * u) * taperFactor(atArc: a), Self.minimumRadius)
   }
 
   private func node(at abs: Int) -> StrokeNode { StrokeNode(raw[abs - base].p, radius: radius(at: abs)) }
@@ -409,19 +478,10 @@ public struct StrokeBuilder {
   /// A tap: a round dot, no taper.
   private func dotNode() -> StrokeNode { StrokeNode(raw[0].p, radius: radius(at: 0, round: true)) }
 
-  /// The control node of the span from `s` to `e`: its radius makes the radius along the segment pass through
-  /// the radius at the sample nearest the middle of the span.
-  private func controlNode(_ s: Int, _ e: Int, _ control: Vec2) -> StrokeNode {
-    let r0 = radius(at: s), r1 = radius(at: e)
-    let middle = (arc(s) + arc(e)) / 2
-    var nearest = s
-    var distance = Double.infinity
-    for i in s...e {
-      let d = abs(arc(i) - middle)
-      if d < distance { distance = d; nearest = i }
-    }
-    let rm = radius(at: nearest)
-    let rc = min(max(2 * rm - (r0 + r1) / 2, Self.minimumRadius), 2 * max(r0, r1, rm))
-    return StrokeNode(control, radius: rc)
+  /// The control radius of a segment from arc `a0` (radius `r0`) to `a1` (radius `r1`): the radius along the
+  /// segment passes through the radius at the middle of it.
+  private func controlRadius(_ a0: Double, _ a1: Double, _ r0: Double, _ r1: Double) -> Double {
+    let rm = radius(atArc: (a0 + a1) / 2)
+    return min(max(2 * rm - (r0 + r1) / 2, Self.minimumRadius), 2 * max(r0, r1, rm))
   }
 }
