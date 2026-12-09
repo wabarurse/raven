@@ -1613,6 +1613,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       }
       parts.append(String(format: "canvasZoom=%.3f anchor=%.0f,%.0f reanchors=%d", page.canvasZoomScale, page.canvasAnchor.x, page.canvasAnchor.y, page.reanchorCount))
       if let at = page.lastInkStartNatural { parts.append(String(format: "inkAt=%.0f,%.0f", at.x, at.y)) }
+      // The image layers' bounding box on screen (this view's coordinates).
+      let imageFrames = page.imageLayerFrames
+      if let first = imageFrames.first {
+        let box = imageFrames.dropFirst().reduce(first) { $0.union($1) }
+        let onScreen = page.convert(box, to: self)
+        parts.append(String(format: "images=%d imagesMid=%.0f,%.0f imagesW=%.0f", imageFrames.count, onScreen.midX, onScreen.midY, onScreen.width))
+      }
       if let t = page.inkingToolWidth { parts.append(String(format: "toolWidth=%.2f", t)) }
       // The PencilKit surface (a stroke's Metal drawable is this × the screen
       // scale) and whether it covers everything of the page in view.
@@ -2575,6 +2582,15 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       y: infiniteOrigin.y + (scrollView.contentOffset.y + scrollView.bounds.height / 2) / committedZoom
     )
     return (center, committedZoom)
+  }
+
+  /// The canvas point under the centre of the screen in the infinite canvas's
+  /// image units (fractions of `infiniteUnitWidth` from the canvas origin, the
+  /// space `ImageGeometry` is stored in) — where an image added from the
+  /// toolbar (image tool, "+ scan") lands. nil for a paged notebook.
+  func infiniteViewportCentreInImageUnits() -> CGPoint? {
+    guard let current = currentInfiniteViewport(), infiniteUnitWidth > 0 else { return nil }
+    return CGPoint(x: current.center.x / infiniteUnitWidth, y: current.center.y / infiniteUnitWidth)
   }
 
   /// Puts `center` (a canvas point) under the centre of the screen at `zoom`

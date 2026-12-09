@@ -482,6 +482,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// the document never moves while PencilKit is recognising a stroke.
   var drawingGestureRecognizer: UIGestureRecognizer { canvasView.drawingGestureRecognizer }
 
+  /// The image layers' frames in this view's coordinates (UI-test readout:
+  /// where a placed image or scan sits on screen).
+  var imageLayerFrames: [CGRect] { imageLayerViews.values.map(\.frame) }
   /// Strokes on the canvas right now (UI-test readout).
   var strokeCount: Int { canvasView.drawing.strokes.count }
   /// The pen tool's width in canvas points (test readout; nil: not inking).

@@ -169,8 +169,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   toolbar: **"+ scan"** right after "+ image" opens `ScanImportSheet` (multi-select, "scan new");
   import = `NotebookModel.importScans` → `HnoteRepo.importPdf(…, atPosition:)` (new pages after the
   current one, scan as `background.png`, syncs like a PDF page; the scan stays in the pool); an
-  infinite notebook places the scans on the canvas as images instead. Tests: `ScanStoreTests`,
-  `ScanImportTests`, `ravenhUITests/ScanTests`.
+  infinite notebook places the scans on the canvas as images instead, centred on the screen
+  (`NotebookModel.addImage` takes `HnoteCanvasController.viewportCentreInImageUnits`, as the image
+  tool does; a fixed 0.5 unit lands off screen once the canvas is panned). Tests: `ScanStoreTests`,
+  `ScanImportTests`, `ravenhUITests/ScanTests`, `ravenhUITests/ScanOnZoomedCanvasTests` (a scan on
+  a panned, zoomed infinite canvas lands mid-screen and ink over it lands under the finger at the
+  same page width; scanned pages zoom and record like page 1).
 - Writing feel (plan `2026-11-17-ravenh-goodnotes-feel.md`; defaults D1–D5 until the owner says
   otherwise, every one in `Canvas/Model/InkPreferences.swift` `Defaults` + Settings → "pencil"):
   tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`

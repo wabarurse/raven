@@ -217,6 +217,10 @@ final class HnoteCanvasController: ObservableObject {
     return CanvasViewport(centerX: current.center.x, centerY: current.center.y, zoom: current.zoom)
   }
 
+  /// The centre of the screen in an infinite canvas's image units (nil for a
+  /// paged notebook or before the first layout).
+  var viewportCentreInImageUnits: CGPoint? { ground.infiniteViewportCentreInImageUnits() }
+
   /// Shows a remembered viewport. Safe before the view is on screen: the ground
   /// view applies it with its first layout instead of the origin.
   func restoreViewport(_ viewport: CanvasViewport) {

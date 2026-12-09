@@ -448,9 +448,12 @@ final class NotebookModel: ObservableObject {
 
   // MARK: - Media
 
-  /// Places an image on the active page, centred; `widthFraction` is its width
-  /// in page widths, `nudge` shifts it right and down (page widths) so several
-  /// images placed in a row do not sit exactly on top of each other.
+  /// Places an image on the active page, centred — on a page the page's
+  /// centre, on an infinite canvas the centre of the screen (its image units
+  /// are anchored at the canvas origin, so a fixed 0.5 lands off screen once
+  /// the canvas has been panned); `widthFraction` is its width in page (unit)
+  /// widths, `nudge` shifts it right and down (page widths) so several images
+  /// placed in a row do not sit exactly on top of each other.
   func addImage(data: Data, widthFraction: Double = CanvasConstants.defaultImageWidthFraction, nudge: Double = 0) async {
     guard let pageId = activePageId, let image = UIImage(data: data), image.size.width > 0 else { toast = "add image failed — could not add this image."; return }
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("hnote-image-\(UUID().uuidString).png")
@@ -459,7 +462,8 @@ final class NotebookModel: ObservableObject {
       try (image.pngData() ?? data).write(to: tmp)
       let width = widthFraction
       let height = width * imageUnitAspect * (image.size.height / image.size.width)
-      edit { try $0.addPageImage(pageId, source: tmp, geometry: ImageGeometry(x: 0.5 - width / 2 + nudge, y: 0.5 - height / 2 + nudge, width: width, height: height)) }
+      let centre = (infinite ? canvas.viewportCentreInImageUnits : nil) ?? CGPoint(x: 0.5, y: 0.5)
+      edit { try $0.addPageImage(pageId, source: tmp, geometry: ImageGeometry(x: centre.x - width / 2 + nudge, y: centre.y - height / 2 + nudge, width: width, height: height)) }
     } catch { toast = "add image failed — could not add this image." }
   }
 
