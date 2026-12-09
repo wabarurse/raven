@@ -88,6 +88,49 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.visibleRect.minY, 0, accuracy: 1e-9)
   }
 
+  // MARK: A Pencil on a coasting page
+
+  func testStopMomentumEndsAFlingWhereThePageIs() {
+    let c = makeController()
+    // A flick: the finger moves fast and lifts without resting.
+    for i in 0...6 { c.touchesChanged(TouchSample(centroid: Vec2(400, 900 - Double(i) * 90), spread: 0, count: 1), at: Double(i) / 120) }
+    c.touchesEnded(at: 6.0 / 120)
+    XCTAssertEqual(c.phase, .free)
+    clock = 6.0 / 120
+    c.step(at: clock)
+    for _ in 0..<6 { clock += 1.0 / 120; c.step(at: clock) }
+    XCTAssertEqual(c.phase, .free, "still coasting")
+    let here = c.camera
+    c.stopMomentum()
+    XCTAssertEqual(c.camera, here, "stopping moves nothing")
+    XCTAssertEqual(c.phase, .idle, "and nothing is left to animate")
+    XCTAssertFalse(c.isAnimating)
+    clock += 1.0 / 120
+    c.step(at: clock)
+    XCTAssertEqual(c.camera, here, "the page stays")
+  }
+
+  func testStopMomentumLeavesASpringBackToFinishItsWay() {
+    let c = makeController()
+    // Shove the page past the bottom and let go: a spring brings it back.
+    c.jump(to: c.limits.bottomCamera)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 500), duration: 0.3, rest: 0)
+    XCTAssertEqual(c.phase, .free)
+    c.stopMomentum()
+    settle(c)
+    XCTAssertEqual(c.phase, .idle)
+    XCTAssertTrue(c.limits.isAtRest(c.camera), "the page came back inside its limits")
+  }
+
+  func testStopMomentumDoesNothingWhileTouchingOrAtRest() {
+    let c = makeController()
+    c.stopMomentum()
+    XCTAssertEqual(c.phase, .idle)
+    c.touchesChanged(TouchSample(centroid: Vec2(400, 800), spread: 0, count: 1), at: 0)
+    c.stopMomentum()
+    XCTAssertEqual(c.phase, .touching)
+  }
+
   // MARK: Pan
 
   func testOneFingerPanFollowsTheFingerExactly() {

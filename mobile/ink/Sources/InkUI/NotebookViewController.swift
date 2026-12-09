@@ -96,6 +96,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       return self.draw(renderer, camera: camera)
     }
     coordinator.onFrameStart = { [weak self] _ in self?.consumePenInput() }
+    coordinator.cameraStamp = { [weak self] time in self?.cameraRecorder.stampOverride = time }
     coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
     coordinator.onSleep = { [weak self] in
       self?.refreshReadout()
@@ -128,6 +129,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
     gesture.delegate = self
     stylusGesture.delegate = self
+    stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
     // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
