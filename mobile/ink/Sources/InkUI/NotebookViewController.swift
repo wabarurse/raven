@@ -410,9 +410,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     label.text = message
     label.textColor = .white
     label.numberOfLines = 0
-    label.frame = metalView.bounds.insetBy(dx: 20, dy: 80)
-    label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    // Constraints, not a frame: this is called from viewDidLoad, before the view has a size.
+    label.translatesAutoresizingMaskIntoConstraints = false
     metalView.addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: metalView.leadingAnchor, constant: 20),
+      label.trailingAnchor.constraint(equalTo: metalView.trailingAnchor, constant: -20),
+      label.centerYAnchor.constraint(equalTo: metalView.centerYAnchor),
+    ])
   }
 }
 #endif
