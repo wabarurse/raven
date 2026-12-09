@@ -1,0 +1,72 @@
+import Foundation
+
+/// What a camera may do for a given layout and viewport: the zoom range and, per zoom level, the
+/// range the centre may take on each axis. Pure functions of (layout, viewport): rotation or a
+/// new page just builds a new one.
+public struct CameraLimits: Equatable {
+  public let content: Rect
+  public let viewport: Vec2
+  /// Page width fills the viewport width. Also the minimum zoom: below it the page is narrower
+  /// than the screen and springs back.
+  public let fitZoom: Double
+  public let minZoom: Double
+  public let maxZoom: Double
+
+  /// Zoom limits are relative to the fit: the user may zoom in to `maxZoomFactor` times the fit.
+  public static let maxZoomFactor = 6.0
+
+  public init(content: Rect, viewport: Vec2) {
+    self.content = content
+    self.viewport = viewport
+    let fit = (content.width > 0 && viewport.x > 0) ? viewport.x / content.width : 1
+    fitZoom = fit
+    minZoom = fit
+    maxZoom = fit * Self.maxZoomFactor
+  }
+
+  public init(layout: NotebookLayout, viewport: Vec2) {
+    self.init(content: layout.content, viewport: viewport)
+  }
+
+  public func clampZoom(_ z: Double) -> Double { min(max(z, minZoom), maxZoom) }
+
+  /// The allowed centre range on one axis at `zoom`. Content larger than the viewport: the edge
+  /// of the content may reach the edge of the screen, no further. Smaller: a single point, the
+  /// middle (the page "springs back to the middle and stays centred").
+  public func centreRange(axis: Int, zoom: Double) -> Interval {
+    let lo = axis == 0 ? content.minX : content.minY
+    let hi = axis == 0 ? content.maxX : content.maxY
+    let half = viewport[axis] / (2 * zoom)
+    if hi - lo <= 2 * half + 1e-9 { return Interval(point: (lo + hi) / 2) }
+    return Interval(lo + half, hi - half)
+  }
+
+  public func centreRanges(zoom: Double) -> (x: Interval, y: Interval) {
+    (centreRange(axis: 0, zoom: zoom), centreRange(axis: 1, zoom: zoom))
+  }
+
+  /// Hard clamp (zoom and centre): where a resting camera must be.
+  public func clamp(_ camera: Camera) -> Camera {
+    var c = camera
+    c.viewport = viewport
+    c.zoom = clampZoom(camera.zoom)
+    let r = centreRanges(zoom: c.zoom)
+    c.centre = Vec2(r.x.clamp(camera.centre.x), r.y.clamp(camera.centre.y))
+    return c
+  }
+
+  public func isAtRest(_ camera: Camera, tolerance: Double = 1e-6) -> Bool {
+    let c = clamp(camera)
+    return abs(c.zoom - camera.zoom) < tolerance * max(1, c.zoom) && abs(c.centre.x - camera.centre.x) < tolerance && abs(c.centre.y - camera.centre.y) < tolerance
+  }
+
+  /// The camera a notebook opens with: fit to width, top of the first page at the top.
+  public var openingCamera: Camera {
+    clamp(Camera(centre: Vec2(content.mid.x, -.infinity), zoom: fitZoom, viewport: viewport))
+  }
+
+  /// A camera at the very bottom of the content (for tests and launch flags).
+  public var bottomCamera: Camera {
+    clamp(Camera(centre: Vec2(content.mid.x, .infinity), zoom: fitZoom, viewport: viewport))
+  }
+}
