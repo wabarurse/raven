@@ -35,11 +35,18 @@ final class ScreenRelativePenWidthTests: XCTestCase {
     let widths = [0.5, 1, 3].map { PenFactory.tool(for: pen, displayScale: $0).width }
     XCTAssertEqual(widths[0], widths[1], accuracy: 0.001)
     XCTAssertEqual(widths[1], widths[2], accuracy: 0.001)
-    let tool = PenFactory.tool(for: pen, displayScale: 1)
-    let points = [CGPoint(x: 0, y: 0), CGPoint(x: 50, y: 10)].enumerated().map { i, p in
-      PKStrokePoint(location: p, timeOffset: Double(i), size: CGSize(width: 2, height: 2), opacity: 1, force: 0.5, azimuth: 0.3, altitude: 1)
+  }
+
+  /// Mid-pinch, before the zoom is baked, a canvas point is `liveZoom` screen
+  /// points: the nib divides by it to stay the same size on screen.
+  func testLivePinchCounterScalesTheNib() {
+    let pen = Pen(nib: .fountain, colorHex: "#000000", width: 5)
+    let nominal = PenNib.fountain.pencilKitWidth(nominal: pen.width)
+    for live in [0.8, 1, 2] as [CGFloat] {
+      let width = PenFactory.tool(for: pen, displayScale: 2, liveZoom: live).width
+      XCTAssertEqual(width * live, nominal, accuracy: 0.01, "on-screen nib at live zoom \(live)")
     }
-    let stroke = PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()), transform: CGAffineTransform(translationX: 5, y: 6))
-    XCTAssertEqual(stroke.path.map(\.size.width), [2, 2])
+    let range = PenNib.fountain.inkType.validWidthRange
+    XCTAssertEqual(PenFactory.tool(for: pen, displayScale: 1, liveZoom: 1000).width, range.lowerBound, accuracy: 0.001, "clamped to PencilKit's range")
   }
 }

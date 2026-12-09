@@ -150,14 +150,14 @@ final class CanvasModelTests: XCTestCase {
     XCTAssertEqual(PenFactory.tool(for: Pen(nib: .monoline, colorHex: "#000000", width: 2), displayScale: 1).inkType, .monoline)
   }
 
-  func testPenWidthFollowsTheZoomInsideTheInksValidRange() {
+  func testPenWidthIsScreenSizedInsideTheInksValidRange() {
     let pen = Pen(nib: .fountain, colorHex: "#65B4F1", width: 3)
     let at1 = PenFactory.tool(for: pen, displayScale: 1).width
     let at2 = PenFactory.tool(for: pen, displayScale: 2).width
-    XCTAssertEqual(at2, at1 * 2, accuracy: 0.0001, "a stroke keeps its size relative to the page")
+    XCTAssertEqual(at2, at1, accuracy: 0.0001, "the baked zoom never changes the nib on screen")
     let range = PKInkingTool.InkType.pen.validWidthRange
-    XCTAssertEqual(PenFactory.tool(for: pen, displayScale: 10_000).width, range.upperBound, accuracy: 0.0001)
-    XCTAssertEqual(PenFactory.tool(for: pen, displayScale: 0.00001).width, range.lowerBound, accuracy: 0.0001)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 10_000), displayScale: 1).width, range.upperBound, accuracy: 0.0001)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 0.00001), displayScale: 1).width, range.lowerBound, accuracy: 0.0001)
     var fallback: CGFloat = 1
     PenFactory.tool(for: Pen(nib: .fountain, colorHex: "nonsense", width: 2), displayScale: 1).color.getWhite(&fallback, alpha: nil)
     XCTAssertEqual(fallback, 0, accuracy: 0.001, "a bad hex falls back to black")

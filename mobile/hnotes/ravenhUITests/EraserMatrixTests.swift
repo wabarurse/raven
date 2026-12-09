@@ -43,13 +43,20 @@ final class EraserMatrixTests: XCTestCase {
     XCUIDevice.shared.orientation = .portrait
   }
 
-  private func launch(_ extra: [String] = []) throws {
+  private func launch(_ extra: [String] = [], infinite: Bool = false) throws {
     app = XCUIApplication()
     app.launchArguments = ["-RAVENH_UI_TEST", "1", "-RAVEN_TEST_API_URL", "http://127.0.0.1:1", "-RAVENH_RESET", "1",
                            "-hnote.pencilSeen", "0"] + extra
     app.launch()
     XCTAssertTrue(app.staticTexts["pane-title"].waitForExistence(timeout: 15))
     app.buttons["new-notebook-button"].tap()
+    if infinite {
+      let toggle = app.descendants(matching: .any).matching(identifier: "infinite-toggle").firstMatch
+      XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+      toggle.tap()
+      expectation(for: NSPredicate(format: "value == %@", "on"), evaluatedWith: toggle)
+      waitForExpectations(timeout: 2)
+    }
     let create = app.buttons["create-button"]
     XCTAssertTrue(create.waitForExistence(timeout: 5))
     create.tap()
@@ -106,17 +113,13 @@ final class EraserMatrixTests: XCTestCase {
   }
 
   private func tapTool(_ name: String) {
-    let button = app.buttons["tool-\(name)"]
-    XCTAssertTrue(button.waitForExistence(timeout: 5), "tool \(name)")
-    button.tap()
+    app.buttons["tool-\(name)"].revealInToolbarAndTap(app)
   }
 
   /// Undo / redo through the UI-test copies at the row's start (the real
   /// buttons sit at its far end, scrolled off a phone's width).
   private func tapToolbar(_ name: String) {
-    let button = app.buttons["test-\(name)-button"]
-    XCTAssertTrue(button.waitForExistence(timeout: 5), name)
-    button.tap()
+    app.buttons["test-\(name)-button"].revealInToolbarAndTap(app)
   }
 
   private func readout(where predicate: (Readout) -> Bool, _ what: String, timeout: TimeInterval = 8,
@@ -172,17 +175,44 @@ final class EraserMatrixTests: XCTestCase {
     log("undo / redo", r)
   }
 
+  /// The owner's report: the eraser erased only once the tip moved. A held,
+  /// unmoving touch must have erased before it lifts; lifting makes it one undo.
+  private func assertHeldTouchErasesAtTouchDown(infinite: Bool) throws {
+    try launch(infinite: infinite)
+    line(dy: 0, width: 80)
+    var r = try readout(where: { $0.strokes == 1 }, "one line before the held eraser")
+    tapTool("eraser")
+    _ = try readout(where: { $0.tool == "stroke" }, "the whole-stroke eraser overlay")
+    var held: Readout?
+    var f = MultiTouch.Finger(start: centre, lift: 0)
+    f.hold(until: 1.6)
+    MultiTouch.perform([f], settle: 0.8, during: [(1.1, { held = Readout(self.app.staticTexts["gesture-readout"].label) })])
+    XCTAssertEqual(held?.strokes, 0, "a held, unmoving eraser touch erases before it lifts: \(held?.raw ?? "none")")
+    r = try readout(where: { $0.strokes == 0 && !$0.strokeActive }, "the erase stays after lift")
+    log("held erase (infinite=\(infinite))", r)
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 1 }, "one undo restores the touch-down erase")
+    // The next undo takes the line itself away: the erase was exactly one step.
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 0 }, "the touch-down erase was exactly one undo step")
+  }
+
+  func testWholeStrokeEraserErasesAtTouchDownOnAPage() throws { try assertHeldTouchErasesAtTouchDown(infinite: false) }
+  func testWholeStrokeEraserErasesAtTouchDownOnTheInfiniteCanvas() throws { try assertHeldTouchErasesAtTouchDown(infinite: true) }
+
   func testWholeStrokeEraserTapErasesAtTouchDown() throws {
     try launch()
     line(dy: 0, width: 80)
     var r = try readout(where: { $0.strokes == 1 }, "one line before tap erase")
     tapTool("eraser")
-    app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
-      .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    r = try readout(where: { $0.strokes == 0 && !$0.strokeActive }, "tap alone erases the stroke at touch-down")
+    MultiTouch.perform([MultiTouch.Finger(start: centre, lift: 0.05)], settle: 0.6)
+    r = try readout(where: { $0.strokes == 0 && !$0.strokeActive }, "tap alone erases the stroke")
     log("whole-stroke tap erase", r)
     tapToolbar("undo")
     r = try readout(where: { $0.strokes == 1 }, "one undo restores the tap erase")
+    // The next undo takes the line itself away: the erase was exactly one step.
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 0 }, "the tap was exactly one undo step")
   }
 
   func testPartialEraserTapErasesAtTouchDown() throws {
@@ -190,11 +220,53 @@ final class EraserMatrixTests: XCTestCase {
     line(dy: 0, width: 180)
     _ = try readout(where: { $0.strokes == 1 }, "one line before partial tap")
     tapTool("eraser")
-    app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
-      .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    let r = try readout(where: { ($0.strokes >= 2 || $0.masked >= 1) && !$0.strokeActive }, "tap alone partially cuts the stroke")
+    _ = try readout(where: { $0.tool == "bitmap" }, "the partial eraser")
+    MultiTouch.perform([MultiTouch.Finger(start: centre, lift: 0.05)], settle: 0.6)
+    var r = try readout(where: { ($0.strokes >= 2 || $0.masked >= 1) && !$0.strokeActive }, "tap alone partially cuts the stroke")
     log("partial tap erase", r)
+    // Neither erased twice (PencilKit and the tap path) nor split into two undo steps.
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 1 && $0.masked == 0 }, "one undo restores the partial tap")
+    // The next undo takes the line itself away: the erase was exactly one step.
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 0 }, "the partial tap was exactly one undo step")
   }
+
+  /// Where a finger erases (`.anyInput`), a two-finger pinch with the eraser in
+  /// hand still zooms, and the touch-down erase never takes the ink under a
+  /// pinching finger.
+  func testPinchWithTheEraserZoomsAndErasesNothing() throws {
+    try launch()
+    let d = 40 / sqrt(2) * 1.0
+    MultiTouch.drag(from: CGPoint(x: centre.x - d - 60, y: centre.y - d), to: CGPoint(x: centre.x - d + 60, y: centre.y - d), duration: 0.35, settle: 0.6)
+    let before = try readout(where: { $0.strokes == 1 }, "a line under the first pinching finger")
+    tapTool("eraser")
+    _ = try readout(where: { $0.tool == "stroke" }, "the whole-stroke eraser overlay")
+    MultiTouch.pinch(at: centre, from: 80, to: 240)
+    let r = try readout(where: { !$0.strokeActive && $0.double("zoom") > before.double("zoom") * 1.3 }, "a pinch with the eraser zooms", timeout: 10)
+    log("pinch with eraser", r)
+    XCTAssertEqual(r.strokes, 1, "a pinch never erases: \(r.raw)")
+  }
+
+  /// The pen nib is the same size on screen at every zoom; zoomed in, the line
+  /// is finer on the page (owner, 2026-12-09).
+  private func assertPenWidthFollowsZoom(infinite: Bool) throws {
+    try launch(infinite: infinite)
+    line(dy: -60, width: 120)
+    let fit = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
+    MultiTouch.pinch(at: centre, from: 80, to: 240)
+    let zoomed = try readout(where: { $0.double("zoom") > fit.double("zoom") * 1.5 && !$0.strokeActive }, "zoomed in", timeout: 10)
+    line(dy: 0, width: 120)
+    let r = try readout(where: { $0.strokes == 2 }, "a line zoomed in")
+    log("pen width fit (infinite=\(infinite))", fit)
+    log("pen width zoomed (infinite=\(infinite))", r)
+    let ratio = r.double("zoom") / fit.double("zoom")
+    XCTAssertEqual(r.double("inkScreen"), fit.double("inkScreen"), accuracy: fit.double("inkScreen") * 0.1, "same nib on screen: fit \(fit.raw) zoomed \(r.raw) (\(zoomed.raw))")
+    XCTAssertEqual(r.double("inkPage") * ratio, fit.double("inkPage"), accuracy: fit.double("inkPage") * 0.1, "finer on the page by the zoom")
+  }
+
+  func testPenWidthFollowsZoomOnAPage() throws { try assertPenWidthFollowsZoom(infinite: false) }
+  func testPenWidthFollowsZoomOnTheInfiniteCanvas() throws { try assertPenWidthFollowsZoom(infinite: true) }
 
   /// E3: the partial eraser (PencilKit's fixed-width bitmap eraser) takes a
   /// bite out of a stroke instead of removing it.

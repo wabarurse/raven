@@ -1605,6 +1605,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     if let page = activePageView {
       parts.append("strokes=\(page.strokeCount) markers=\(page.markerCount) masked=\(page.maskedCount) tool=\(page.toolReadout) scribbles=\(page.scribbleEraseCount)")
       parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
+      // The newest stroke's width on screen and on the page (pen width follows zoom).
+      if let w = page.lastInkWidth {
+        parts.append(String(format: "inkScreen=%.2f inkPage=%.3f", w * scrollView.zoomScale, w / max(page.currentDisplayScale, 0.0001)))
+      }
       // The PencilKit surface (a stroke's Metal drawable is this × the screen
       // scale) and whether it covers everything of the page in view.
       let visible = scrollView.convert(scrollView.bounds, to: page)
