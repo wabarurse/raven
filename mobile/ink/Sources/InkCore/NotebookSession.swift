@@ -15,8 +15,9 @@ public final class NotebookSession: MovementControllerDelegate, DocumentObserver
   public init(document: Document, metrics: LayoutMetrics = .standard, viewport: Vec2 = .zero) {
     self.document = document
     self.metrics = metrics
-    layout = NotebookLayout(document: document, metrics: metrics)
-    movement = MovementController(layout: layout, viewport: viewport)
+    let initial = NotebookLayout(document: document, metrics: metrics)
+    layout = initial
+    movement = MovementController(layout: initial, viewport: viewport)
     movement.delegate = self
     document.observers.add(self)
   }

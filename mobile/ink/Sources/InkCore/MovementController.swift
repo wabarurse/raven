@@ -77,9 +77,10 @@ public final class MovementController: CameraSource {
   private var hasViewport = false
 
   public init(layout: NotebookLayout, viewport: Vec2 = .zero) {
+    let initial = CameraLimits(layout: layout, viewport: viewport)
     self.layout = layout
-    limits = CameraLimits(layout: layout, viewport: viewport)
-    camera = limits.openingCamera
+    limits = initial
+    camera = initial.openingCamera
     if viewport.x > 0 && viewport.y > 0 { hasViewport = true }
   }
 

@@ -64,8 +64,8 @@ public struct FrameStatistics {
     let live = recent.filter { now - $0.t <= 1 }
     return FrameSnapshot(
       fps: Double(live.count),
-      worstIntervalMs: (live.map(\.interval).max() ?? 0) * 1000,
-      worstWorkMs: (live.map(\.work).max() ?? 0) * 1000,
+      worstIntervalMs: (live.map { $0.interval }.max() ?? 0) * 1000,
+      worstWorkMs: (live.map { $0.work }.max() ?? 0) * 1000,
       dropped: dropped,
       frames: frames,
       maxIntervalMs: maxInterval * 1000,

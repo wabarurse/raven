@@ -26,8 +26,8 @@ final class DebugHUDView: UIView {
     let f = d.frame
     let moving = f.fps > 0
     let line1 = moving
-      ? String(format: "%3.0f fps  worst %.1f ms  work %.1f ms  dropped %d", f.fps, f.worstIntervalMs, f.worstWorkMs, f.dropped)
-      : String(format: "idle  (last run: worst %.1f ms, work %.1f ms, dropped %d)", f.maxIntervalMs, f.maxWorkMs, f.dropped)
+      ? String(format: "%3.0f fps  worst %.1f ms  work %.1f ms  dropped ", f.fps, f.worstIntervalMs, f.worstWorkMs) + "\(f.dropped)"
+      : String(format: "idle  (last run: worst %.1f ms, work %.1f ms, dropped ", f.maxIntervalMs, f.maxWorkMs) + "\(f.dropped))"
     let line2 = String(format: "zoom %.3f (fit %.3f)  centre %.1f, %.1f", d.camera.zoom, d.limits.fitZoom, d.camera.centre.x, d.camera.centre.y)
     let line3 = "page \(pageNumber)/\(d.pageCount)  \(d.phase.rawValue)"
     label.text = [line1, line2, line3].joined(separator: "\n")
