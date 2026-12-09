@@ -1,0 +1,339 @@
+import XCTest
+import simd
+@testable import InkCore
+
+/// The stroke builder over recorded or synthetic sample streams: fit error, node count, incremental
+/// stability, corners, taps, pressure and sharpness, late force, determinism.
+final class StrokeBuilderTests: XCTestCase {
+  // MARK: Synthetic input
+
+  func settings(thickness: Double = 2.2, sensitivity: Double = 0.5, sharpness: Double = 0.35, tolerance: Double = 0.1) -> StrokeBuilderSettings {
+    let configuration = PenConfiguration(thickness: thickness, colorPacked: 0, pressureSensitivity: sensitivity, tipSharpness: sharpness)
+    var s = StrokeBuilderSettings(configuration: configuration, zoom: 1)
+    s.tolerance = tolerance
+    return s
+  }
+
+  /// `count` samples at 240 Hz along `path` (t in 0...1), with a force from `force` (nil: a finger).
+  func stream(count: Int, rate: Double = 240, force: ((Double) -> Double)? = { _ in 0.25 }, jitter: Double = 0, seed: UInt64 = 1, path: (Double) -> Vec2) -> [PenSample] {
+    var rng = SplitMix64(seed: seed)
+    return (0..<count).map { i in
+      let t = Double(i) / Double(max(count - 1, 1))
+      var p = path(t)
+      if jitter > 0 { p += Vec2(rng.uniform(-jitter, jitter), rng.uniform(-jitter, jitter)) }
+      return PenSample(point: p, time: 100 + Double(i) / rate, force: force?(t) ?? 0, hasForce: force != nil)
+    }
+  }
+
+  func circle(radius: Double = 15, count: Int = 600, jitter: Double = 0, force: ((Double) -> Double)? = { _ in 0.25 }) -> [PenSample] {
+    stream(count: count, force: force, jitter: jitter) { t in Vec2(50 + radius * cos(t * 2 * .pi * 0.9), 50 + radius * sin(t * 2 * .pi * 0.9)) }
+  }
+
+  func build(_ samples: [PenSample], _ s: StrokeBuilderSettings) -> [StrokeNode] {
+    var b = StrokeBuilder(settings: s)
+    b.append(samples)
+    return b.nodes()
+  }
+
+  func distance(from p: Vec2, toCentreLineOf nodes: [StrokeNode]) -> Double {
+    let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: nodes)
+    guard stroke.segmentCount > 0 else { return nodes.first.map { simd_length($0.point - p) } ?? .infinity }
+    var best = Double.infinity
+    for seg in stroke.segments {
+      var previous = seg.point(at: 0)
+      for i in 1...40 {
+        let q = seg.point(at: Double(i) / 40)
+        // distance from p to the little straight piece previous -> q
+        let d = q - previous
+        let len2 = simd_dot(d, d)
+        let t = len2 > 0 ? min(max(simd_dot(p - previous, d) / len2, 0), 1) : 0
+        best = min(best, simd_length(previous + d * t - p))
+        previous = q
+      }
+    }
+    return best
+  }
+
+  // MARK: Fit
+
+  func testEverySampleIsWithinTheStatedToleranceOfTheFittedLine() {
+    for jitter in [0.0, 0.03] {
+      let samples = circle(jitter: jitter)
+      let s = settings(tolerance: 0.1)
+      let nodes = build(samples, s)
+      var worst = 0.0
+      for sample in samples { worst = max(worst, distance(from: sample.point, toCentreLineOf: nodes)) }
+      // Documented bound: 1.5 x tolerance from any input, plus the dense sampling of the check.
+      XCTAssertLessThanOrEqual(worst, 1.5 * s.tolerance + 0.01, "jitter \(jitter)")
+    }
+  }
+
+  func testTheChainHasFarFewerNodesThanSamples() {
+    let samples = circle()
+    let nodes = build(samples, settings())
+    XCTAssertEqual(nodes.count % 2, 1, "end, control, ..., end")
+    XCTAssertLessThan(nodes.count, samples.count / 4, "\(nodes.count) nodes for \(samples.count) samples")
+  }
+
+  func testNodesAreSmoothWhereTheInputIsSmooth() {
+    // C1 joins: the directions into and out of every interior end node agree to within a few degrees.
+    let nodes = build(circle(radius: 20), settings())
+    var worst = 0.0
+    var i = 2
+    while i + 2 < nodes.count {
+      let a = nodes[i].point - nodes[i - 1].point, b = nodes[i + 1].point - nodes[i].point
+      worst = max(worst, acos(min(max(simd_dot(a, b) / (simd_length(a) * simd_length(b)), -1), 1)))
+      i += 2
+    }
+    XCTAssertLessThan(worst, 0.15, "the largest kink in a smooth stroke is \(worst) rad")
+  }
+
+  func testDeterminismAndTheBatchSizeDoNotMatter() {
+    let samples = circle(jitter: 0.02)
+    let s = settings()
+    let whole = build(samples, s)
+    XCTAssertEqual(whole, build(samples, s), "the same samples give the same nodes")
+    var one = StrokeBuilder(settings: s)
+    for sample in samples { one.append([sample]) }
+    var threes = StrokeBuilder(settings: s)
+    for start in stride(from: 0, to: samples.count, by: 3) { threes.append(Array(samples[start..<min(start + 3, samples.count)])) }
+    XCTAssertEqual(one.nodes(), whole)
+    XCTAssertEqual(threes.nodes(), whole)
+  }
+
+  // MARK: Incremental stability
+
+  func testTheCommittedPartNeverChangesAndTheTailIsShort() {
+    var samples = circle(radius: 18, count: 500, jitter: 0.02)
+    // a corner in the middle of the stroke too
+    samples += stream(count: 120, path: { t in Vec2(70 + 40 * t, 50 + 10 * t) }).map { var m = $0; m.time += 10; return m }
+    let s = settings()
+    var b = StrokeBuilder(settings: s)
+    var previous: [StrokeNode] = []
+    var previousStable = 0
+    var longestTail = 0
+    for sample in samples {
+      b.append([sample])
+      let now = b.nodes()
+      // Final nodes are bit for bit what they were.
+      XCTAssertEqual(Array(now.prefix(previousStable)), Array(previous.prefix(previousStable)))
+      // Positions never change before the open span (its control and end node, the last two).
+      if previous.count >= 3 {
+        let keep = previous.count - 2
+        XCTAssertEqual(now.prefix(keep).map { $0.x }, previous.prefix(keep).map { $0.x })
+        XCTAssertEqual(now.prefix(keep).map { $0.y }, previous.prefix(keep).map { $0.y })
+      }
+      previous = now
+      previousStable = b.stableNodeCount
+      longestTail = max(longestTail, now.count - b.stableNodeCount)
+    }
+    XCTAssertGreaterThan(b.stableNodeCount, previous.count / 2, "most of the stroke is final")
+    XCTAssertLessThan(longestTail, 40, "the tail is a few spans, not the stroke")
+  }
+
+  func testTheLineAtPenUpIsTheLineJustBeforeIt() {
+    // `nodes()` is the stroke as if the pen lifted now, so lifting changes nothing; a repeated final sample (the
+    // end of a touch repeats the last position) is dropped, too.
+    let samples = circle(count: 300)
+    var b = StrokeBuilder(settings: settings())
+    b.append(samples)
+    let before = b.nodes()
+    b.append([samples.last!])
+    XCTAssertEqual(b.nodes(), before)
+  }
+
+  // MARK: Corners, taps, jumps
+
+  func testCornersStaySharp() {
+    // A zigzag with 70 degree turns, drawn densely.
+    let corners = [Vec2(10, 10), Vec2(40, 20), Vec2(15, 35), Vec2(45, 50)]
+    var samples: [PenSample] = []
+    var time = 100.0
+    for i in 0..<(corners.count - 1) {
+      let a = corners[i], c = corners[i + 1]
+      let n = Int(simd_length(c - a) / 0.3)
+      for k in (i == 0 ? 0 : 1)...n {
+        samples.append(PenSample(point: a + (c - a) * (Double(k) / Double(n)), time: time, force: 0.25, hasForce: true))
+        time += 1.0 / 240
+      }
+    }
+    let nodes = build(samples, settings(sharpness: 0))
+    for corner in corners.dropFirst().dropLast() {
+      let nearest = nodes.map { simd_length($0.point - corner) }.min() ?? .infinity
+      XCTAssertLessThan(nearest, 0.2, "a node sits on the corner at \(corner)")
+    }
+    XCTAssertLessThan(nodes.count, samples.count / 10)
+    // and the straight parts stay straight: samples within tolerance of the line
+    var worst = 0.0
+    for s in samples { worst = max(worst, distance(from: s.point, toCentreLineOf: nodes)) }
+    XCTAssertLessThan(worst, 0.2)
+  }
+
+  func testAHairpinKeepsItsTip() {
+    var samples: [PenSample] = []
+    for i in 0...80 { samples.append(PenSample(point: Vec2(10 + Double(i) * 0.4, 20), time: 100 + Double(i) / 240, force: 0.25, hasForce: true)) }
+    for i in 1...80 { samples.append(PenSample(point: Vec2(42 - Double(i) * 0.4, 20.5), time: 100 + Double(80 + i) / 240, force: 0.25, hasForce: true)) }
+    let nodes = build(samples, settings(sharpness: 0))
+    XCTAssertLessThan(nodes.map { simd_length($0.point - Vec2(42, 20)) }.min() ?? .infinity, 0.3, "the turning point is a node")
+    var worst = 0.0
+    for s in samples { worst = max(worst, distance(from: s.point, toCentreLineOf: nodes)) }
+    XCTAssertLessThan(worst, 0.25)
+  }
+
+  func testATapIsADotSizedByTheStrongestForce() {
+    var b = StrokeBuilder(settings: settings(sensitivity: 1, sharpness: 1))
+    b.append([
+      PenSample(point: Vec2(5, 5), time: 1, force: 0.05, hasForce: true),
+      PenSample(point: Vec2(5.01, 5), time: 1.004, force: 0.4, hasForce: true),
+      PenSample(point: Vec2(5, 5.01), time: 1.008, force: 0.2, hasForce: true),
+    ])
+    let nodes = b.nodes()
+    XCTAssertEqual(nodes.count, 1)
+    XCTAssertTrue(b.isDot)
+    let expected = 2.2 / 2 * ForceResponseCurve(sensitivity: 1).widthFactor(PressureInput(force: 0.4, hasForce: true))
+    XCTAssertEqual(Double(nodes[0].r), expected, accuracy: 1e-5, "a round dot: no taper")
+    XCTAssertEqual(nodes[0].x, 5)
+  }
+
+  func testTwoSamplesAreAStraightSegmentAndOneFarJumpIsCutIntoShortSpans() {
+    let near = build([PenSample(point: Vec2(0, 0), time: 0), PenSample(point: Vec2(3, 0), time: 0.01)], settings())
+    XCTAssertEqual(near.count, 3)
+    XCTAssertEqual(near[1].x, 1.5, accuracy: 1e-5)
+    let far = build([PenSample(point: Vec2(0, 0), time: 0), PenSample(point: Vec2(100, 0), time: 0.05)], settings())
+    let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: far)
+    XCTAssertGreaterThanOrEqual(stroke.segmentCount, 4)
+    for seg in stroke.segments { XCTAssertLessThanOrEqual(seg.bounds.width, StrokeBuilder.maximumSpanChord + 2 * 2.2) }
+  }
+
+  // MARK: Pressure and sharpness
+
+  func testSensitivityZeroIsConstantWidthAndOneIsStrong() {
+    let ramp: (Double) -> Double = { 0.05 + 0.5 * $0 }
+    let samples = stream(count: 300, force: ramp) { t in Vec2(10 + 60 * t, 30) }
+    let flat = build(samples, settings(sensitivity: 0, sharpness: 0))
+    XCTAssertTrue(flat.allSatisfy { abs(Double($0.r) - 1.1) < 1e-6 }, "no sensitivity, no taper: every radius is thickness / 2")
+    let strong = build(samples, settings(sensitivity: 1, sharpness: 0))
+    let radii = strong.enumerated().filter { $0.offset % 2 == 0 }.map { Double($0.element.r) }
+    XCTAssertGreaterThan(radii.last! / radii.first!, 3, "pressing harder makes the line much wider")
+    for (a, b) in zip(radii, radii.dropFirst()) { XCTAssertGreaterThanOrEqual(b, a - 0.02, "and monotonically, as the force ramps up") }
+    let half = build(samples, settings(sensitivity: 0.5, sharpness: 0))
+    let halfRatio = Double(half.last!.r) / Double(half.first!.r)
+    XCTAssertLessThan(halfRatio, radii.last! / radii.first!)
+    XCTAssertGreaterThan(halfRatio, 1.5)
+  }
+
+  func testTheNeutralForceGivesExactlyTheThickness() {
+    let neutral = pow(ForceResponseCurve.neutral, 1 / ForceResponseCurve.easing) * ForceResponseCurve.firmForce
+    for sensitivity in [0.0, 0.3, 1.0] {
+      XCTAssertEqual(ForceResponseCurve(sensitivity: sensitivity).widthFactor(PressureInput(force: neutral, hasForce: true)), 1, accuracy: 1e-9)
+    }
+  }
+
+  func testSharpnessTapersBothEndsAndZeroIsBlunt() {
+    let samples = stream(count: 400) { t in Vec2(10 + 80 * t, 30) }
+    let blunt = build(samples, settings(sensitivity: 0, sharpness: 0))
+    XCTAssertEqual(Double(blunt.first!.r), 1.1, accuracy: 1e-6)
+    XCTAssertEqual(Double(blunt.last!.r), 1.1, accuracy: 1e-6)
+    let sharp = build(samples, settings(sensitivity: 0, sharpness: 1))
+    XCTAssertEqual(Double(sharp.first!.r), 1.1 * 0.08, accuracy: 0.01, "a fine point at the start")
+    XCTAssertEqual(Double(sharp.last!.r), 1.1 * 0.08, accuracy: 0.01, "and at the end")
+    let middle = sharp[sharp.count / 2]
+    XCTAssertEqual(Double(middle.r), 1.1, accuracy: 1e-3, "full width between the tapers")
+    // The taper is as long as it says: the radius is back to full 2.5 x thickness from the end.
+    let taper = TipTaper(sharpness: 1, thickness: 2.2)
+    XCTAssertEqual(taper.length, 5.5, accuracy: 1e-9)
+    let at = sharp.first { $0.x >= 10 + Float(taper.length) + 0.5 }!
+    XCTAssertEqual(Double(at.r), 1.1, accuracy: 0.02)
+  }
+
+  func testAFingerThinsWithSpeedAndSensitivityZeroKeepsItConstant() {
+    func width(speed: Double, sensitivity: Double) -> Double {
+      let n = 200
+      let samples = (0..<n).map { i in PenSample(point: Vec2(10 + Double(i) * speed / 240, 30), time: 100 + Double(i) / 240) }
+      let nodes = build(samples, settings(sensitivity: sensitivity, sharpness: 0))
+      return Double(nodes[nodes.count / 2].r)
+    }
+    XCTAssertGreaterThan(width(speed: 60, sensitivity: 1), width(speed: 900, sensitivity: 1) * 1.4, "slow is wider than fast")
+    XCTAssertEqual(width(speed: 60, sensitivity: 0), width(speed: 900, sensitivity: 0), accuracy: 1e-9)
+  }
+
+  func testThicknessIsInPageUnitsWhateverTheZoom() {
+    let configuration = PenConfiguration(thickness: 3, colorPacked: 0, pressureSensitivity: 0.5, tipSharpness: 0.35)
+    let samples = circle()
+    var radii: [[Float]] = []
+    for zoom in [1.4, 2.8, 8.4] {
+      var b = StrokeBuilder(settings: StrokeBuilderSettings(configuration: configuration, zoom: zoom))
+      b.append(samples)
+      radii.append(b.nodes().map { $0.r })
+    }
+    // The fit's tolerance follows the zoom, so node counts differ; the radius at the middle does not.
+    for r in radii { XCTAssertEqual(Double(r[r.count / 2]), 1.5 * ForceResponseCurve(sensitivity: 0.5).widthFactor(PressureInput(force: 0.25, hasForce: true)), accuracy: 0.05) }
+    XCTAssertLessThan(StrokeBuilderSettings(configuration: configuration, zoom: 8.4).tolerance, StrokeBuilderSettings(configuration: configuration, zoom: 1.4).tolerance)
+  }
+
+  // MARK: Late force and prediction
+
+  func testALateForceHoldsTheFreezeUntilItArrivesThenTheStrokeFreezesAgain() {
+    var samples = stream(count: 400, force: { _ in 0.25 }) { t in Vec2(10 + 80 * t, 30 + 5 * sin(t * 12)) }
+    samples[120].force = 0
+    samples[120].estimationIndex = 7
+    var b = StrokeBuilder(settings: settings(sensitivity: 1, sharpness: 0))
+    b.append(Array(samples[0...120]))
+    let stableAtTheEstimate = b.stableNodeCount
+    b.append(Array(samples[121...180]))
+    // 60 more samples is 0.25 s: still within the timeout, so nothing from sample 120 on is frozen.
+    XCTAssertEqual(b.stableNodeCount, stableAtTheEstimate)
+    XCTAssertTrue(b.updateForce(estimationIndex: 7, force: 0.5))
+    b.append(Array(samples[181...399]))
+    XCTAssertGreaterThan(b.stableNodeCount, stableAtTheEstimate, "the stroke freezes once the force is known")
+    XCTAssertFalse(b.updateForce(estimationIndex: 7, force: 0.1), "an update for a sample that is frozen or gone is ignored")
+    XCTAssertFalse(b.updateForce(estimationIndex: 99, force: 0.1))
+  }
+
+  func testALateForceReachesTheNodeItBelongsTo() {
+    func build(updating: Bool) -> [StrokeNode] {
+      var b = StrokeBuilder(settings: settings(sensitivity: 1, sharpness: 0))
+      var samples = stream(count: 8, force: { _ in 0.25 }) { t in Vec2(10 + 10 * t, 30) }
+      samples[7].force = 0
+      samples[7].estimationIndex = 4
+      b.append(samples)
+      if updating { XCTAssertTrue(b.updateForce(estimationIndex: 4, force: 0.55)) }
+      return b.nodes()
+    }
+    let estimated = build(updating: false), real = build(updating: true)
+    XCTAssertEqual(estimated.count, real.count)
+    XCTAssertGreaterThan(real.last!.r, estimated.last!.r * 1.1, "the head is a node, drawn wider once the real force is known")
+    XCTAssertEqual(estimated.first, real.first, "and the start of the stroke is not touched")
+  }
+
+  func testAnEstimateThatNeverArrivesStopsHoldingTheFreezeAfterTheTimeout() {
+    var samples = stream(count: 600, force: { _ in 0.25 }) { t in Vec2(10 + 80 * t, 30 + 5 * sin(t * 12)) }
+    samples[50].estimationIndex = 3
+    var b = StrokeBuilder(settings: settings(sharpness: 0))
+    b.append(Array(samples[0...100]))
+    let held = b.stableNodeCount
+    b.append(Array(samples[101...599]))
+    XCTAssertGreaterThan(b.stableNodeCount, held)
+  }
+
+  func testPredictedSamplesMakeAProvisionalTailThatIsNeverKept() {
+    let samples = stream(count: 200) { t in Vec2(10 + 60 * t, 30) }
+    var b = StrokeBuilder(settings: settings(sharpness: 0))
+    b.append(samples)
+    let committed = b.nodes()
+    let predicted = (1...3).map { i in PenSample(point: Vec2(70 + Double(i) * 1.5, 30), time: 101 + Double(i) * 0.004, force: 0.25, hasForce: true) }
+    let withPrediction = b.nodes(adding: predicted)
+    XCTAssertGreaterThan(withPrediction.last!.x, committed.last!.x + 3, "the line runs on to the predicted point")
+    XCTAssertEqual(b.nodes(), committed, "the builder itself did not change")
+    XCTAssertEqual(b.nodes(adding: []), committed)
+  }
+
+  func testNothingIsBuiltFromNothingAndOneSampleIsADot() {
+    var b = StrokeBuilder(settings: settings())
+    XCTAssertEqual(b.nodes(), [])
+    XCTAssertTrue(b.isEmpty)
+    b.append([PenSample(point: Vec2(1, 2), time: 0)])
+    XCTAssertEqual(b.nodes().count, 1)
+    XCTAssertEqual(b.nodes(adding: [PenSample(point: Vec2(1, 2), time: 0.1)]).count, 1, "a prediction on the spot adds nothing")
+  }
+}
