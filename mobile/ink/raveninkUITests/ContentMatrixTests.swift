@@ -42,9 +42,10 @@ final class ContentMatrixTests: InkTestCase {
       let reach = widthPx / 2 + 14
       // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { continue }
-      // (On a phone the toolbar sits below the Dynamic Island and the debug buttons get a second row.)
-      let chromeBottom = vw < 500 ? 140.0 : 90.0
-      guard !(Double(view.x) > vw - 240 && Double(view.y) < chromeBottom), !(Double(view.x) < 340 && Double(view.y) < chromeBottom) else { continue }
+      // (On a phone the toolbar sits below the Dynamic Island, down to y 90, and the debug buttons are at the bottom.)
+      let toolbarBand = vw < 500 ? 44.0...100.0 : 0.0...90.0
+      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80 && vw >= 500), !(Double(view.x) < 340 && toolbarBand.contains(Double(view.y))) else { continue }
+      guard !(vw < 500 && Double(view.x) > vw - 240 && Double(view.y) > vh - 80) else { continue }
       let centrePx = Double(bar.horizontal ? view.y : view.x) * scale
       let lo = Int((centrePx - reach).rounded(.down)), hi = Int((centrePx + reach).rounded(.up))
       let limit = bar.horizontal ? pixels.height : pixels.width
@@ -117,7 +118,10 @@ final class ContentMatrixTests: InkTestCase {
     checked += try verifyBars(r, "after a pan").horizontal
 
     // Pinch out, then a pinch plus pan.
-    MultiTouch.pinch(at: r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105)), from: 80, to: 170, settle: 1.4)
+    // Clear of the toolbar (on a phone it sits below the Dynamic Island, down to y 90): a finger on it is the button's.
+    var pinchAt = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105))
+    pinchAt.y = max(pinchAt.y, 150)
+    MultiTouch.pinch(at: pinchAt, from: 80, to: 170, settle: 1.4)
     r = try atRest("pinch settles")
     assertSmooth(r, "pinch with 3 000 strokes")
     checked += try verifyBars(r, "after a pinch").horizontal
@@ -145,7 +149,8 @@ final class ContentMatrixTests: InkTestCase {
     r = try readout(where: { $0.viewport.width > $0.viewport.height && $0.phase == "idle" }, "the view rotated", timeout: 12)
     let afterRotation = try verifyBars(r, "after rotating")
     checked += afterRotation.horizontal + afterRotation.vertical
-    XCTAssertGreaterThan(checked, 3, "the checks did not all skip")
+    // (On a phone the toolbar below the Dynamic Island hides the bars in more of the movements.)
+    XCTAssertGreaterThan(checked, UIDevice.current.userInterfaceIdiom == .phone ? 1 : 3, "the checks did not all skip")
   }
 
   // MARK: Frames with a lot of ink
