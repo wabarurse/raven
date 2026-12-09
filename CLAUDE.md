@@ -212,7 +212,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   whether PencilKit measures the partial eraser's width in page or screen points. The Debug stroke
   log's `sizePage` is the recorded size in page points, `sizeCanvas` that × `displayScale`.
   PencilKit reports NO finished render after a canvas zoom change (it does after a load or a
-  re-set), so the ground view's frozen post-pinch cover is held `zoomOnlyCoverHold` (50 ms) after a
+  re-set), so the ground view's frozen post-pinch cover is held `zoomOnlyCoverHold` (300 ms: PencilKit re-tiles a
+  3000-stroke page for ~270 ms after a zoom, measured) after a
   zoom-only bake and waits for the render callback (capped at `sharpenTimeout`) only where a
   drawing was re-set (a re-anchor); `zoomCover=` in the gesture readout is its opacity.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only

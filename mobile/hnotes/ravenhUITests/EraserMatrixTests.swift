@@ -350,8 +350,8 @@ final class EraserMatrixTests: XCTestCase {
   }
 
   /// A zoom no longer re-sets any drawing, and PencilKit reports no finished render
-  /// for it: the frozen post-pinch snapshot is held a couple of frames, not for the
-  /// 1.5 s `sharpenTimeout` (`zoomCover=` in the readout is its opacity).
+  /// for it: the frozen post-pinch snapshot is held `zoomOnlyCoverHold` (0.3 s) and
+  /// faded, not the 1.5 s `sharpenTimeout` (`zoomCover=` in the readout is its opacity).
   func testThePinchCoverIsGoneWithinAFewFrames() throws {
     try launch()
     line(dy: -60, width: 120)

@@ -73,7 +73,7 @@ records the same page size at zoomScale 1, 2, 4 (3.116 for tool 1.5), live = com
      writing and window slides inside the band do not re-anchor.
 2. PencilKit never reports a finished render after a canvas zoom change, so the zoom cover waited
    out its 1.5 s `sharpenTimeout` on every release. A zoom no longer re-sets a drawing: the cover is
-   held `zoomOnlyCoverHold` = 50 ms and faded; the awaited flow stays where a drawing really was
+   held `zoomOnlyCoverHold` (50 ms, raised to 300 ms by the review: a 50 ms hold faded into half-drawn tiles at 3000 strokes) and faded; the awaited flow stays where a drawing really was
    re-set (a re-anchor). `zoomCover=` in the readout is its truthful opacity.
 3. `testAStrokeIsMeasuredInPagePointsAtEveryZoom` (a constant) replaced by a conversion test; the
    real recording assertion lives in the UI test.

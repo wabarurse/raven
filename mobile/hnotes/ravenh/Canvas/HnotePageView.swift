@@ -1671,7 +1671,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     if scaleChanged {
       // PencilKit never reports a finished render after a canvas zoom change, so a
       // zoom does NOT set `isRescaleRenderPending` (the ground view would wait out
-      // its whole `sharpenTimeout`); it holds its cover for a couple of frames only.
+      // its whole `sharpenTimeout`); it holds its cover for `zoomOnlyCoverHold` only.
       // PencilKit's partial eraser width is in screen points (see `eraserToolWidth`).
       if currentTool == "eraser", eraserConfig.usesPencilKit { applyTool() }
     }

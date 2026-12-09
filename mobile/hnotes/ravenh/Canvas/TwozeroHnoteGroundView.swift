@@ -2007,8 +2007,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // longer re-sets any page's drawing (each canvas zooms itself), and PencilKit
     // reports NO finished render after a canvas zoom change (measured: the cover
     // used to wait out its whole `sharpenTimeout`, 1.5 s, on every release), so a
-    // zoom-only bake holds the frozen snapshot for `zoomOnlyCoverHold` — a couple
-    // of frames — and fades it. Where a page's drawing WAS re-set (a re-anchor on
+    // zoom-only bake holds the frozen snapshot for `zoomOnlyCoverHold` and fades it. Where a page's drawing WAS re-set (a re-anchor on
     // an infinite canvas, `isRescaleRenderPending`) PencilKit does report a
     // finished render: the cover then stays fully opaque until every visible
     // page has (`onRescaleRendered`), capped by `sharpenTimeout` so a stuck
@@ -2031,8 +2030,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     }
   }
 
-  /// How long the frozen snapshot stays after a zoom-only bake (a couple of frames).
-  static let zoomOnlyCoverHold: TimeInterval = 0.05
+  /// How long the frozen snapshot stays after a zoom-only bake. PencilKit
+  /// re-tiles a zoomed canvas without a callback: measured on the simulator, a
+  /// 3000-stroke page shows missing then washed-out tiles for ~270 ms after a
+  /// zoom-out release (300 strokes: ~150 ms), so a 50 ms hold faded straight into
+  /// half-drawn ink (16 video frames per release); 300 ms showed none.
+  static let zoomOnlyCoverHold: TimeInterval = 0.3
   /// The longest the frozen cover may wait for PencilKit's re-render.
   static let sharpenTimeout: TimeInterval = 1.5
   private var coverBakeTime: CFTimeInterval = 0
