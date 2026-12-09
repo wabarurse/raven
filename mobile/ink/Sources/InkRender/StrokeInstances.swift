@@ -32,6 +32,14 @@ enum StrokeInstances {
       color: stroke.color.packed, flags: flags)
   }
 
+  /// Writes every segment of one stroke (the live stroke's buffer); returns how many.
+  @discardableResult
+  static func write(_ stroke: Stroke, to out: UnsafeMutablePointer<SegmentInstance>) -> Int {
+    let n = stroke.segmentCount
+    for i in 0..<n { (out + i).initialize(to: instance(stroke, segment: i)) }
+    return n
+  }
+
   /// Writes the page's segments from page-wide segment number `first` to the end at `out`
   /// (which must have room for `strokes.segmentCount - first` instances); returns how many were written.
   @discardableResult

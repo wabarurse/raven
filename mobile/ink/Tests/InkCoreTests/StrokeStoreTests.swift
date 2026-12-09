@@ -161,4 +161,43 @@ final class StrokeStoreTests: XCTestCase {
     store.remove(Set(strokes.prefix(10).map { $0.id }), from: page)
     XCTAssertEqual(p.segments(near: all, pageSize: size).count, 30 * 4)
   }
+
+  // MARK: The live stroke
+
+  func testTheLiveStrokeIsNotInThePageUntilItIsCommitted() {
+    let store = StrokeStore()
+    let page = PageID()
+    let rec = Recorder()
+    store.observers.add(rec)
+    let id = store.makeStrokeID()
+    let nodes = [StrokeNode(x: 0, y: 0, r: 1), StrokeNode(x: 1, y: 0, r: 1), StrokeNode(x: 2, y: 0, r: 1)]
+    store.setLive(page: page, id: id, color: InkColor(hex: 0xFFFFFF), nodes: nodes)
+    XCTAssertEqual(store.live?.nodes, nodes)
+    XCTAssertEqual(store.strokeCount(on: page), 0, "not in the page's list")
+    XCTAssertEqual(rec.events.last?.1, .live)
+    let first = store.live!.revision
+    store.setLive(page: page, id: id, color: InkColor(hex: 0xFFFFFF), nodes: nodes + [StrokeNode(x: 3, y: 0, r: 1), StrokeNode(x: 4, y: 0, r: 1)])
+    XCTAssertGreaterThan(store.live!.revision, first)
+    XCTAssertEqual(store.strokeCount(on: page), 0)
+
+    let stroke = Stroke(id: id, color: InkColor(hex: 0xFFFFFF), nodes: store.live!.nodes)
+    let range = store.commitLive(stroke, to: page)
+    XCTAssertEqual(range, 0..<1)
+    XCTAssertNil(store.live)
+    XCTAssertEqual(store.strokes(on: page)?.strokes, [stroke])
+    let kinds = rec.events.suffix(2).map { $0.1 }
+    XCTAssertEqual(kinds, [.live, .appended(range: 0..<1)], "cleared first, then appended")
+  }
+
+  func testClearingTheLiveStrokeAndClearingTheStore() {
+    let store = StrokeStore()
+    let page = PageID()
+    store.setLive(page: page, id: store.makeStrokeID(), color: InkColor(hex: 0), nodes: [StrokeNode(x: 0, y: 0, r: 1)])
+    store.clearLive()
+    XCTAssertNil(store.live)
+    store.clearLive()   // harmless twice
+    store.setLive(page: page, id: store.makeStrokeID(), color: InkColor(hex: 0), nodes: [StrokeNode(x: 0, y: 0, r: 1)])
+    store.removeAll()
+    XCTAssertNil(store.live)
+  }
 }

@@ -119,3 +119,76 @@ final class StrokeRenderTests: XCTestCase {
     XCTAssertLessThan(total / samples, 0.01, "and on average they agree closely")
   }
 }
+
+/// The live stroke (F2): drawn from its own buffer, then folded into the page.
+final class LiveStrokeRenderTests: XCTestCase {
+  func node(_ x: Double, _ y: Double, _ r: Double) -> StrokeNode { StrokeNode(Vec2(x, y), radius: r) }
+
+  func makeContext() throws -> MetalContext {
+    guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }
+    return try MetalContext()
+  }
+
+  func curve() -> [StrokeNode] {
+    var points: [StrokeNode] = []
+    for k in 0..<10 { points.append(node(10 + Double(k) * 8, 40 + 18 * sin(Double(k) * 0.9), 1.2 + 0.6 * sin(Double(k) * 0.6))) }
+    return StrokeChain.smooth(points)
+  }
+
+  /// Drawing a stroke live and drawing it committed give the same pixels: this is what makes pen-up
+  /// invisible.
+  func testLiveStrokeEqualsTheCommittedOnePixelForPixel() throws {
+    let context = try makeContext()
+    let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+    let nodes = curve()
+
+    let committed = StrokeStore()
+    committed.append(Stroke(id: committed.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: nodes), to: page.id)
+    let a = try RenderHarness.render(context: context, store: committed, page: page, pixelsPerUnit: 4)
+
+    let live = StrokeStore()
+    live.setLive(page: page.id, id: live.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: nodes)
+    let b = try RenderHarness.render(context: context, store: live, page: page, pixelsPerUnit: 4)
+    XCTAssertEqual(a.bytes, b.bytes)
+    XCTAssertGreaterThan(a.bytes.filter { $0 > 200 }.count, 100, "the stroke drew something")
+  }
+
+  /// Growing the live stroke one segment at a time never leaves a trace of an earlier end: the frame
+  /// after each extension equals the committed stroke of that length (the page's tail append would
+  /// draw each old end circle again).
+  func testEveryExtensionOfTheLiveStrokeEqualsTheCommittedStrokeOfThatLength() throws {
+    let context = try makeContext()
+    let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+    let nodes = curve()
+    let live = StrokeStore()
+    let id = live.makeStrokeID()
+    var n = 3
+    while n <= nodes.count {
+      live.setLive(page: page.id, id: id, color: InkColor(hex: 0xFFFFFF), nodes: Array(nodes[0..<n]))
+      let a = try RenderHarness.render(context: context, store: live, page: page, pixelsPerUnit: 4)
+      let reference = StrokeStore()
+      reference.append(Stroke(id: id, color: InkColor(hex: 0xFFFFFF), nodes: Array(nodes[0..<n])), to: page.id)
+      let b = try RenderHarness.render(context: context, store: reference, page: page, pixelsPerUnit: 4)
+      XCTAssertEqual(a.bytes, b.bytes, "\(n) nodes")
+      n += 2
+    }
+  }
+
+  /// Pen-up: the frame after the fold is the frame before it.
+  func testFoldingTheLiveStrokeIntoThePageChangesNoPixel() throws {
+    let context = try makeContext()
+    let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+    let store = StrokeStore()
+    let old = Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0x8080FF), nodes: StrokeChain.line(from: node(10, 10, 1), to: node(90, 70, 2)))
+    store.append(old, to: page.id)
+    let id = store.makeStrokeID()
+    let stroke = Stroke(id: id, color: InkColor(hex: 0xFFFFFF), nodes: curve())
+    store.setLive(page: page.id, id: id, color: stroke.color, nodes: stroke.nodes)
+    let before = try RenderHarness.render(context: context, store: store, page: page, pixelsPerUnit: 4)
+    store.commitLive(stroke, to: page.id)
+    XCTAssertNil(store.live)
+    XCTAssertEqual(store.strokes(on: page.id)?.count, 2)
+    let after = try RenderHarness.render(context: context, store: store, page: page, pixelsPerUnit: 4)
+    XCTAssertEqual(before.bytes, after.bytes)
+  }
+}

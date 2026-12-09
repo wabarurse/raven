@@ -12,6 +12,9 @@ public enum StrokeChange: Equatable {
   case replaced(count: Int)
   case transformed(count: Int)
   case cleared
+  /// The live stroke (one being drawn, not yet in the page) changed or was cleared. Never part of
+  /// the page's buffers: the renderer draws it from its own small buffer.
+  case live
 
   /// A buffer built from the page before the change can take the change at its tail.
   public var isIncremental: Bool {
@@ -26,6 +29,21 @@ public enum StrokeChange: Equatable {
 /// page's buffers (and the display link) stale; later the toolbar's undo state, thumbnails.
 public protocol StrokeStoreObserver: AnyObject {
   func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange)
+}
+
+/// A stroke still being drawn: it belongs to a page, but is not in the page's stroke list (and so not
+/// in the page's GPU buffers) until pen-up folds it in with `StrokeStore.commitLive`. Its nodes are
+/// the whole chain as it would be if the pen lifted now, replaced on every update (a provisional tail
+/// may differ from one update to the next, which is why it cannot be appended to the page).
+public struct LiveStroke: Equatable {
+  public var page: PageID
+  public var id: StrokeID
+  public var color: InkColor
+  public var nodes: [StrokeNode]
+  /// Counts updates, so a renderer can tell whether its copy is current.
+  public var revision: UInt64
+
+  public var stroke: Stroke { Stroke(id: id, color: color, nodes: nodes) }
 }
 
 /// A 2 x 3 affine transform of the page plane, for moving and resizing many strokes at once.
@@ -233,6 +251,9 @@ public final class StrokeStore {
   private var nextID: UInt64 = 1
   /// Told about every page's changes.
   public let observers = ObserverList<StrokeStoreObserver>()
+  /// The stroke being drawn, if any (at most one: one pen).
+  public private(set) var live: LiveStroke?
+  private var liveRevision: UInt64 = 0
 
   public init() {}
 
@@ -285,6 +306,37 @@ public final class StrokeStore {
     announce(.extended(index: result.index, nodesBefore: result.nodesBefore), on: page)
   }
 
+  // MARK: The live stroke
+
+  /// Sets (or replaces) the stroke being drawn on `page`. Costs the renderer's copy of the nodes and
+  /// nothing else: no page buffer, index or grid is touched.
+  public func setLive(page: PageID, id: StrokeID, color: InkColor, nodes: [StrokeNode]) {
+    let previous = live?.page
+    liveRevision += 1
+    live = LiveStroke(page: page, id: id, color: color, nodes: nodes, revision: liveRevision)
+    if let previous, previous != page { announce(.live, on: previous) }
+    announce(.live, on: page)
+  }
+
+  /// Drops the live stroke without keeping it (a cancelled stroke).
+  public func clearLive() {
+    guard let old = live else { return }
+    live = nil
+    announce(.live, on: old.page)
+  }
+
+  /// Pen-up: the live stroke is replaced by `stroke` in the page's own list. The live stroke is
+  /// cleared before the append is announced, and both happen before the next frame, so that frame
+  /// draws the page's buffers with the stroke in them and no live copy: the same instances in the
+  /// same order, nothing visibly changes.
+  @discardableResult
+  public func commitLive(_ stroke: Stroke, to page: PageID) -> Range<Int> {
+    let old = live
+    live = nil
+    if let old { announce(.live, on: old.page) }
+    return append(stroke, to: page)
+  }
+
   public func remove(_ ids: Set<StrokeID>, from page: PageID) {
     guard let count = pages[page]?.remove(ids), count > 0 else { return }
     announce(.removed(count: count), on: page)
@@ -309,6 +361,7 @@ public final class StrokeStore {
 
   /// Every page (loading another notebook).
   public func removeAll() {
+    clearLive()
     for id in pagesWithStrokes { removeAll(on: id) }
     pages.removeAll()
   }

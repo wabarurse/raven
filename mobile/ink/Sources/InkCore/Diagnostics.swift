@@ -10,6 +10,8 @@ public struct ContentStatistics: Equatable {
   public var instancesDrawn = 0
   public var gpuBytes = 0
   public var residentPages = 0
+  /// Segments of the live stroke drawn this frame (included in `instancesDrawn`).
+  public var liveSegments = 0
 
   public init() {}
 }
