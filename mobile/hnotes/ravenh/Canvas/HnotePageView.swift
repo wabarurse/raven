@@ -233,8 +233,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   var onImagesRestored: (([[String: Any]]) -> Void)?
   var onHistoryChanged: ((Bool, Bool) -> Void)?
   private let eraserOverlay = UIView()
-  // The eraser's size is `eraserConfig.width` in SCREEN points (the tip's
-  // diameter); the page-space radius divides out the live pinch (`eraserRadius`).
+  // Eraser size is `eraserConfig.width` in page points; the tip circle and
+  // PencilKit's partial-eraser width scale with the baked zoom.
   /// Live document zoom, pushed down by the Ground view on every zoom change, so
   /// the eraser (and anything else that must stay a fixed on-screen size) can
   /// counter-scale against the content transform.
@@ -962,7 +962,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let before = undoAwaitingChange ?? snapshot()
     undoAwaitingChange = nil
     let eraser = StrokeEraser(strokes: canvasView.drawing.strokes, mode: .partial,
-                              radius: eraserConfig.width / 2 / max(pageZoomScale, 0.0001))
+                              radius: eraserConfig.width / 2)
     guard eraser.erase(from: point, to: point) else { return }
     suppressDrawingChange = true
     canvasView.drawing = PKDrawing(strokes: eraser.strokes)
@@ -1006,7 +1006,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func showEraserCursor(at point: CGPoint) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let radius = eraserConfig.width / 2 / max(pageZoomScale, 0.0001)
+    let radius = eraserConfig.width / 2
     let rect = CGRect(x: point.x - radius, y: point.y - radius,
                       width: radius * 2, height: radius * 2)
     eraserCursorLayer.path = UIBezierPath(ovalIn: rect).cgPath
@@ -1598,7 +1598,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // still drawing the previous one — instead of re-setting the whole drawing
   // on every touch event that hit something (15–37 ms a hit on a dense page).
 
-  private var eraserRadius: CGFloat { eraserConfig.width / 2 / max(pageZoomScale, 0.0001) }
+  private var eraserRadius: CGFloat { eraserConfig.width / 2 }
 
   private func beginFilteredErase(at point: CGPoint) {
     eraserBefore = snapshot()
