@@ -57,7 +57,7 @@ records the same page size at zoomScale 1, 2, 4 (3.116 for tool 1.5), live = com
    because that re-sets the drawing at every slide (15–37 ms and a cover on dense pages), whereas the
    anchor is re-set only when the window leaves a wide band.
    - Anchor rule (`desiredAnchor`): zero on a paged notebook; infinite: keep (origin + anchor) in
-     4096…32768 per axis, else anchor = round(16384 − origin). `contentSize` = (origin + anchor) ×
+     8192…32768 per axis (round 3: the low margin was 4096), else anchor = round(20480 − origin). `contentSize` = (origin + anchor) ×
      zoom + the window, so it stays about four windows however far the user pans.
    - Everything stored, saved, synced, exported, undo-snapshotted, clipboarded and logged is BASE
      (byte-compatible with notebooks saved before). `DrawingSnapshot` holds the anchor it was taken
@@ -77,6 +77,34 @@ records the same page size at zoomScale 1, 2, 4 (3.116 for tool 1.5), live = com
    re-set (a re-anchor). `zoomCover=` in the readout is its truthful opacity.
 3. `testAStrokeIsMeasuredInPagePointsAtEveryZoom` (a constant) replaced by a conversion test; the
    real recording assertion lives in the UI test.
+
+Round 3 (after review of 76ba42f6 → 6b58c19a, reviewer commits f349cbd4, 83fd9a9b, 6b58c19a kept):
+- A re-anchor is covered and waits for REST. The reviewer saw the ink blank for 2 frames and fill in
+  over ~140 ms at 3000 strokes, once per 12–16k points of travel. `HnotePageView.reanchorGate`
+  (ground: no finger, deceleration, pinch, settle, slide, stroke or cover; a bake counts as rest, with its
+  own cover) is polled every 0.12 s; `onWillReanchor` makes the ground freeze the screen under its
+  snapshot cover before the re-set (`coverForReanchor`, `reanchorCoverCount`), lifted by the page's
+  render callback (capped by `sharpenTimeout`). A stroke, pan or pinch beginning drops it (as for the
+  zoom cover); the re-set has already happened, so a stroke begun then is recorded in the new anchor's
+  coordinates, never offset or lost.
+- A lasso selection drag or resize sets `isInkingInProgress` like a stroke: the ground view no longer
+  slides the window under it and a re-anchor waits (the drag used to be put back by the slide).
+  The flag is cleared on every end, even when the selection was dropped mid-gesture.
+- Item 3 (a fling during the settle pushing the window below content 0): chosen = widen the low margin
+  (anchorMin 4096 → 8192, target 20480) AND an urgent path: if the visible canvas (the viewport frame)
+  would need content nearer 0 than `anchorUrgentMargin` = 256 the re-anchor goes ahead mid-motion,
+  uncovered (a cover would ghost over a pan), still never inside a stroke, a gesture or the 0.3 s
+  settle. Why not clamp the pan: the ground view owns the scroll physics. Why this is safe: at the 0.5×
+  zoom floor a window point is 2 canvas points, so 8192 − 256 canvas points take ≥ 3950 screen points
+  of travel; the settle is 0.3 s (fastest fling ≈ 8000 pt/s ≈ 2400 pt), and the retry poll is 0.12 s, so
+  the urgent trigger fires before ink can need content < 0; the only ink hidden in the worst case is
+  beyond the viewport.
+- Tests: `PencilKitZoomTests` (re-anchor waits for rest and asks for the cover before the re-set; urgent
+  does not wait; waits for a lasso drag and resize; the real 0.3 s settle keeps a late stroke; the
+  zoom-only cover hold lower bound), `ViewportTests.testAReanchorIsCoveredAtRestAndTheCoverLifts`
+  (ground), `EraserMatrixTests` (negative-coordinate ink is DRAWN: changed pixels at each line's rect;
+  the pinch cover test asserts `sharpenMs` ≥ 250 and no timeout). Counting half-drawn frames after a
+  pinch at 3000 strokes needs the reviewer's video method; no in-app test does it.
 
 Reviewer commits kept: f4b6e0cf (partial eraser width is in screen points: `partialEraserWidthIsScreen`),
 ced1d830 (`applyHistoryDrawing`), e196c46b (a stroke begun right after a pinch drops the cover).

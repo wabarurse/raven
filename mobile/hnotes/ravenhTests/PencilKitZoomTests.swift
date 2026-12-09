@@ -313,4 +313,111 @@ private extension PKStroke {
   /// stroke's own transform. A translation of a whole drawing (`transformed(using:)`,
   /// so the anchor) lands in `transform`, never in the path.
   var firstPoint: CGPoint? { path.first.map { $0.location.applying(transform) } }
+
+  // MARK: A re-anchor: covered, at rest, never inside a gesture
+
+  private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while !condition(), Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+    return condition()
+  }
+
+  /// The ground view's cover goes up BEFORE the drawing is re-set, and only once the
+  /// notebook is at rest (`reanchorGate`); until then the re-anchor waits.
+  func testAReanchorWaitsForRestAndAsksForTheCoverBeforeTheReSet() throws {
+    let page = makeInfinitePage("reanchor-cover", origin: .zero)
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+    let anchor = page.canvasAnchor
+    let reloads = page.drawingReloadCount
+    var atRest = false
+    var calls: [(atRest: Bool, reloadsThen: Int)] = []
+    page.reanchorGate = { atRest }
+    page.onWillReanchor = { calls.append(($0, page.drawingReloadCount)) }
+    page.setViewport(origin: CGPoint(x: -13_000, y: 500), displayScale: 1)
+    XCTAssertEqual(page.canvasAnchor, anchor, "not at rest: the re-anchor waits")
+    XCTAssertTrue(calls.isEmpty)
+    XCTAssertFalse(waitUntil(0.4) { page.reanchorCount > 0 }, "still waiting while the notebook is moving")
+    atRest = true
+    XCTAssertTrue(waitUntil(2) { page.reanchorCount == 1 }, "it lands once the notebook is at rest")
+    XCTAssertEqual(calls.count, 1)
+    XCTAssertEqual(calls.first?.atRest, true)
+    XCTAssertEqual(calls.first?.reloadsThen, reloads, "the cover is asked for BEFORE the drawing is re-set")
+    XCTAssertEqual(page.drawingReloadCount, reloads + 1)
+    XCTAssertTrue(page.isRescaleRenderPending, "the cover waits for PencilKit's render callback")
+    let first = try XCTUnwrap(baseStrokes(at: page).first)
+    XCTAssertEqual(try XCTUnwrap(first.path.first).location.applying(first.transform).x, 100, accuracy: 0.001, "stored coordinates unchanged")
+  }
+
+  /// A long fling can outrun the wait: when the visible canvas would need content
+  /// nearer 0 than the urgent margin the re-anchor goes ahead mid-motion, uncovered.
+  func testAnUrgentReanchorDoesNotWaitForRest() throws {
+    let page = makeInfinitePage("reanchor-urgent", origin: .zero)
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+    let reloads = page.drawingReloadCount
+    var calls: [Bool] = []
+    page.reanchorGate = { false }
+    page.onWillReanchor = { calls.append($0) }
+    page.setViewport(origin: CGPoint(x: -20_400, y: 0), displayScale: 1)   // content x ≈ 80
+    XCTAssertEqual(page.reanchorCount, 1, "urgent: no waiting for rest")
+    XCTAssertEqual(calls, [false], "and no cover for a moving notebook")
+    XCTAssertEqual(page.drawingReloadCount, reloads + 1)
+  }
+
+  /// A re-anchor never lands inside a lasso drag or resize.
+  func testAReanchorWaitsForALassoDragAndResize() throws {
+    for resize in [false, true] {
+      let page = makeInfinitePage("reanchor-lasso-\(resize)", origin: CGPoint(x: -200, y: -150))
+      page.loadBaseDrawingForTest(negativeFixture)
+      page.setTool("lasso")
+      page.simulateGesture(.lasso, state: .began, at: CGPoint(x: 140, y: 150))
+      for p in [CGPoint(x: 260, y: 150), CGPoint(x: 260, y: 190), CGPoint(x: 140, y: 190)] {
+        page.simulateGesture(.lasso, state: .changed, at: p)
+      }
+      page.simulateGesture(.lasso, state: .ended, at: CGPoint(x: 140, y: 190))
+      XCTAssertEqual(page.selectedStrokeCountForTest, 1)
+      let gesture: HnotePageView.TestGesture = resize ? .selectionResize : .selectionDrag
+      let anchor = page.canvasAnchor
+      let reloads = page.drawingReloadCount
+      page.simulateGesture(gesture, state: .began)
+      XCTAssertTrue(page.isInkingInProgress, "a selection \(resize ? "resize" : "drag") counts as an interaction in progress")
+      page.setViewport(origin: CGPoint(x: -13_000, y: -150), displayScale: 1)
+      XCTAssertEqual(page.canvasAnchor, anchor, "no re-anchor inside a lasso \(resize ? "resize" : "drag")")
+      XCTAssertEqual(page.drawingReloadCount, reloads)
+      page.simulateGesture(gesture, state: .ended)
+      XCTAssertFalse(page.isInkingInProgress)
+      XCTAssertTrue(waitUntil(2) { page.reanchorCount == 1 }, "it lands when the gesture is over")
+      XCTAssertNotEqual(page.canvasAnchor, anchor)
+    }
+  }
+
+  /// The real settle (not 0): a re-anchor does not land inside the 0.3 s after a
+  /// stroke lifts, so a stroke PencilKit reports late still goes in under the old
+  /// anchor and is carried by the re-anchor.
+  func testTheRealSettleKeepsALateStroke() throws {
+    HnotePageView.reanchorSettleSeconds = 0.3
+    let page = makeInfinitePage("reanchor-settle", origin: .zero)
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+    let anchor = page.canvasAnchor
+    page.beginTestStroke()
+    page.endTestStroke()                                    // the Pencil lifts; the change is not reported yet
+    page.setViewport(origin: CGPoint(x: -13_000, y: 500), displayScale: 1)   // far enough to re-anchor
+    XCTAssertEqual(page.canvasAnchor, anchor, "inside the settle after a lift the anchor does not move")
+    XCTAssertEqual(page.reanchorCount, 0)
+    page.appendTestStroke(points: [CGPoint(x: 300, y: 300), CGPoint(x: 400, y: 300)])   // PencilKit's late change
+    page.markTestDrawingChanged()
+    XCTAssertTrue(waitUntil(3) { page.reanchorCount == 1 }, "the re-anchor lands after the settle")
+    XCTAssertEqual(page.strokeCount, 2, "the late stroke was not lost")
+    let strokes = baseStrokes(at: page)
+    let late = try XCTUnwrap(strokes.last)
+    let start = try XCTUnwrap(late.path.first).location.applying(late.transform)
+    XCTAssertEqual(start.x, 300, accuracy: 0.001, "and it is in the same base coordinates")
+    XCTAssertEqual(start.y, 300, accuracy: 0.001)
+  }
+
+  /// The zoom-only cover hold: 50 ms faded into half-drawn tiles (about 16 bad
+  /// frames per zoom-out at 3000 strokes, measured), 300 ms did not.
+  func testTheZoomOnlyCoverHoldIsLongEnoughToHideTheRetile() {
+    XCTAssertGreaterThanOrEqual(TwozeroHnoteGroundView.zoomOnlyCoverHold, 0.3)
+    XCTAssertLessThan(TwozeroHnoteGroundView.zoomOnlyCoverHold, TwozeroHnoteGroundView.sharpenTimeout / 2)
+  }
 }
