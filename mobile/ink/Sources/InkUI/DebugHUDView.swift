@@ -33,7 +33,10 @@ final class DebugHUDView: UIView {
     let c = d.content
     let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576)
     let line5 = String(format: "worst frame %.1f ms (run), %.1f ms work", f.maxIntervalMs, f.maxWorkMs)
-    label.text = [line1, line2, line3, line4, line5].joined(separator: "\n")
+    let p = d.pen
+    let line6 = String(format: "pen: touch to present %.1f ms (worst %.1f), %.1f samples/frame, %d predicted", p.meanTouchToPresentMs, p.worstTouchToPresentMs, p.samplesPerFrame, p.predicted)
+    let line7 = String(format: "pen path cpu %.2f ms/frame (worst %.2f), live %d segments", p.cpuMs, p.worstCpuMs, c.liveSegments)
+    label.text = [line1, line2, line3, line4, line5, line6, line7].joined(separator: "\n")
     let size = label.sizeThatFits(CGSize(width: 480, height: 200))
     label.frame = CGRect(x: 8, y: 6, width: size.width, height: size.height)
     frame.size = CGSize(width: size.width + 16, height: size.height + 12)

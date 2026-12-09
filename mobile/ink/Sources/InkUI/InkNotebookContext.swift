@@ -1,0 +1,82 @@
+#if canImport(UIKit)
+import Foundation
+import InkCore
+
+/// Everything the notebook screen and the app's toolbar share: the notebook (document, strokes, its file), the
+/// undo stack, the pen in hand and the input preferences. Built once at launch from the launch options, so the
+/// toolbar (SwiftUI) and the view controller (UIKit) look at the very same objects.
+public struct InkNotebookContext {
+  public let options: InkLaunchOptions
+  public let document: Document
+  public let strokes: StrokeStore
+  /// The notebook's file; nil when nothing is kept (a test run, generated content, or a file that could not be opened).
+  public let storage: NotebookStorage?
+  public let commands: CommandStack
+  public let configuration: PenConfigurationStore
+  public let preferences: InkPreferences
+  /// Why the notebook on disk could not be opened (the app then runs on an empty notebook and keeps nothing), if so.
+  public let openError: String?
+
+  public static let defaultNotebookName = "notebook"
+  static let testSuite = "ravenink.uitest"
+
+  public static func documentsURL(_ name: String) -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+  }
+
+  public static func notebookURL(_ name: String) -> URL { documentsURL(name + ".inkbook") }
+
+  public static func open(options: InkLaunchOptions = .current) -> InkNotebookContext {
+    // A test run keeps its settings in a suite of their own (wiped by FRESH or when it keeps no notebook), so a
+    // test never inherits the owner's pen and the owner never inherits a test's.
+    let persistence = options.persistence
+    var defaults = UserDefaults.standard
+    if options.uiTest, let suite = UserDefaults(suiteName: testSuite) {
+      if options.fresh || persistence == .none { suite.removePersistentDomain(forName: testSuite) }
+      defaults = suite
+    }
+    let configuration = PenConfigurationStore(defaults: defaults)
+    let preferences = InkPreferences(defaults: defaults)
+    if let pencilOnly = options.pencilOnly { preferences.drawWithPencilOnly = pencilOnly }
+    applyPen(options.penSettings, to: configuration)
+
+    var storage: NotebookStorage?
+    var failure: String?
+    var document = options.makeDocument()
+    let strokes = StrokeStore()
+    switch persistence {
+    case .none:
+      break
+    case .standard, .named:
+      let name: String
+      if case .named(let n) = persistence { name = n } else { name = defaultNotebookName }
+      let url = notebookURL(name)
+      if options.fresh { try? FileManager.default.removeItem(at: url) }
+      do {
+        let opened = try NotebookStorage.open(at: url, makePages: { document.pages })
+        document = Document(pages: opened.pages)
+        strokes.attach(source: opened.storage)
+        storage = opened.storage
+      } catch let problem {
+        // Never replace a notebook that cannot be read: run on an empty one and keep nothing.
+        storage = nil
+        document = options.makeDocument()
+        failure = "could not open the notebook \(name): \(problem)"
+      }
+    }
+    return InkNotebookContext(
+      options: options, document: document, strokes: strokes, storage: storage, commands: CommandStack(store: strokes),
+      configuration: configuration, preferences: preferences, openError: failure)
+  }
+
+  static func applyPen(_ settings: [String: String], to store: PenConfigurationStore) {
+    guard !settings.isEmpty else { return }
+    var c = store.configuration
+    if let v = settings["thickness"].flatMap(Double.init) { c.thickness = v }
+    if let v = settings["sensitivity"].flatMap(Double.init) { c.pressureSensitivity = v }
+    if let v = settings["sharpness"].flatMap(Double.init) { c.tipSharpness = v }
+    if let hex = settings["color"].flatMap({ UInt32($0, radix: 16) }) { c.color = InkColor(hex: hex) }
+    store.configuration = c
+  }
+}
+#endif

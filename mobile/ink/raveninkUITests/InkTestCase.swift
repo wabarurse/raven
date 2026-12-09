@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Shared by the UI test classes: launching ravenink with flags, polling the `ink-readout` label
 /// (`DiagnosticsSnapshot.readout`: camera, notebook, movement, frame statistics and what the ink
@@ -29,6 +30,13 @@ class InkTestCase: XCTestCase {
     var segments = 0
     var drawn = 0
     var gpuBytes = 0
+    var penCpuMs = 0.0
+    var penWorstCpuMs = 0.0
+    var touchToPresentMs = 0.0
+    var undo = 0
+    var redo = 0
+    var saves = 0
+    var pen = ""
     var raw = ""
 
     init?(_ label: String) {
@@ -50,6 +58,13 @@ class InkTestCase: XCTestCase {
         case "segments": segments = Int(kv[1]) ?? 0
         case "drawn": drawn = Int(kv[1]) ?? 0
         case "gpuBytes": gpuBytes = Int(kv[1]) ?? 0
+        case "penCpuMs": penCpuMs = Double(kv[1]) ?? 0
+        case "penWorstCpuMs": penWorstCpuMs = Double(kv[1]) ?? 0
+        case "touchToPresentMs": touchToPresentMs = Double(kv[1]) ?? 0
+        case "undo": undo = Int(kv[1]) ?? 0
+        case "redo": redo = Int(kv[1]) ?? 0
+        case "saves": saves = Int(kv[1]) ?? 0
+        case "pen": pen = kv[1]
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0
@@ -140,4 +155,63 @@ class InkTestCase: XCTestCase {
   func near(_ a: Double, _ b: Double, _ tolerance: Double, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertEqual(a, b, accuracy: tolerance, message, file: file, line: line)
   }
+
+  /// Page 1 is at y = 20 in the notebook (the layout's top padding).
+  static let pageTop = 20.0
+  /// Paper #2B2B2B, ink white.
+  static let paper = 43.0 / 255
+
+  struct Pixels {
+    let width: Int
+    let height: Int
+    let data: [UInt8]
+    /// The red channel, 0...1 (paper and ink are grey).
+    func value(_ x: Int, _ y: Int) -> Double { Double(data[(y * width + x) * 4]) / 255 }
+    func coverage(_ x: Int, _ y: Int) -> Double { min(max((value(x, y) - InkTestCase.paper) / (1 - InkTestCase.paper), 0), 1) }
+  }
+
+  func screenshot() throws -> Pixels {
+    // The screenshot's pixels are in the device's portrait orientation; the UIImage carries the
+    // interface orientation. Redraw it upright (as the user sees it) so landscape probes line up.
+    let shot = XCUIScreen.main.screenshot().image
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    let size = CGSize(width: shot.size.width * shot.scale, height: shot.size.height * shot.scale)
+    let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in shot.draw(in: CGRect(origin: .zero, size: size)) }
+    let image = try XCTUnwrap(upright.cgImage)
+    let w = image.width, h = image.height
+    var data = [UInt8](repeating: 0, count: w * h * 4)
+    let context = try XCTUnwrap(CGContext(
+      data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return Pixels(width: w, height: h, data: data)
+  }
+
+  // MARK: Moving to places
+
+  /// Pans (one finger, no flick) until page point `page` is at view point `target`, as far as the
+  /// notebook's edges allow.
+  func align(_ page: CGPoint, to target: CGPoint) throws -> Readout {
+    var r = try atRest("before aligning")
+    var previousError = Double.infinity
+    for _ in 0..<6 {
+      let here = r.viewPoint(of: CGPoint(x: page.x, y: Self.pageTop + page.y))
+      let canMoveSideways = r.zoom > r.fit * 1.02
+      var dx = canMoveSideways ? Double(target.x - here.x) : 0
+      var dy = Double(target.y - here.y)
+      let error = hypot(dx, dy)
+      if error < 12 || error > previousError - 3 { break }
+      previousError = error
+      let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
+      dx = min(max(dx, -0.6 * vw), 0.6 * vw)
+      dy = min(max(dy, -0.6 * vh), 0.6 * vh)
+      let from = CGPoint(x: vw / 2 - dx / 2, y: vh / 2 - dy / 2)
+      slowDrag(from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), settle: 0.9)
+      r = try atRest("aligned")
+    }
+    return r
+  }
+
 }

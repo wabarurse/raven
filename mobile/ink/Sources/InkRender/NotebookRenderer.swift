@@ -68,8 +68,12 @@ public final class NotebookRenderer {
 
   /// Renders one frame into the layer's next drawable. Returns false if there was nothing to
   /// draw into (no drawable, zero-sized view): the caller keeps its "needs redraw" flag.
+  ///
+  /// `presented` is called when the frame has reached the glass, with the time it did (the clock of
+  /// `CACurrentMediaTime`, which is also the clock of touch timestamps), on an arbitrary thread; it is
+  /// not called for a frame that was never shown. The pen path's touch-to-present latency is measured with it.
   @discardableResult
-  public func render(scene: NotebookScene, camera: Camera, into layer: CAMetalLayer) -> Bool {
+  public func render(scene: NotebookScene, camera: Camera, into layer: CAMetalLayer, presented: ((CFTimeInterval) -> Void)? = nil) -> Bool {
     guard camera.viewport.x > 0, camera.viewport.y > 0, layer.drawableSize.width > 0,
           let drawable = layer.nextDrawable(), let commands = context.queue.makeCommandBuffer() else { return false }
 
@@ -96,6 +100,11 @@ public final class NotebookRenderer {
     }
     encoder.endEncoding()
     commands.present(drawable)
+    if let presented {
+      drawable.addPresentedHandler { d in
+        if d.presentedTime > 0 { presented(d.presentedTime) }
+      }
+    }
     commands.commit()
     // With the GPU busy on this frame, get the next page ready (one per frame, never skipped for
     // a page that is already in view: those were built above).

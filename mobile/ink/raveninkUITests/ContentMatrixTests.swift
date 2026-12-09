@@ -18,8 +18,6 @@ final class ContentMatrixTests: InkTestCase {
     let along: Double    // where the probe crosses it (page units)
   }
 
-  /// Page 1 is at y = 20 in the notebook (the layout's top padding).
-  static let pageTop = 20.0
   static let bars: [Bar] = [
     Bar(horizontal: true, line: 60, width: 1, along: 300), Bar(horizontal: true, line: 90, width: 2, along: 300),
     Bar(horizontal: true, line: 120, width: 4, along: 300), Bar(horizontal: true, line: 150, width: 8, along: 300),
@@ -27,38 +25,6 @@ final class ContentMatrixTests: InkTestCase {
     Bar(horizontal: false, line: 180, width: 4, along: 240), Bar(horizontal: false, line: 220, width: 8, along: 240),
   ]
   static let content = ["-RAVENINK_CALIBRATION", "1", "-RAVENINK_STROKES", "3000"]
-  /// Paper #2B2B2B, ink white.
-  static let paper = 43.0 / 255
-
-  // MARK: Pixels
-
-  struct Pixels {
-    let width: Int
-    let height: Int
-    let data: [UInt8]
-    /// The red channel, 0...1 (paper and ink are grey).
-    func value(_ x: Int, _ y: Int) -> Double { Double(data[(y * width + x) * 4]) / 255 }
-    func coverage(_ x: Int, _ y: Int) -> Double { min(max((value(x, y) - ContentMatrixTests.paper) / (1 - ContentMatrixTests.paper), 0), 1) }
-  }
-
-  func screenshot() throws -> Pixels {
-    // The screenshot's pixels are in the device's portrait orientation; the UIImage carries the
-    // interface orientation. Redraw it upright (as the user sees it) so landscape probes line up.
-    let shot = XCUIScreen.main.screenshot().image
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.preferredRange = .standard
-    let size = CGSize(width: shot.size.width * shot.scale, height: shot.size.height * shot.scale)
-    let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in shot.draw(in: CGRect(origin: .zero, size: size)) }
-    let image = try XCTUnwrap(upright.cgImage)
-    let w = image.width, h = image.height
-    var data = [UInt8](repeating: 0, count: w * h * 4)
-    let context = try XCTUnwrap(CGContext(
-      data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-    return Pixels(width: w, height: h, data: data)
-  }
 
   /// Measures every calibration bar whose probe is on screen (clear of the debug buttons) against
   /// what the camera in `r` predicts; returns how many horizontal and vertical bars it could check.
@@ -74,9 +40,9 @@ final class ContentMatrixTests: InkTestCase {
       let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
       let widthPx = bar.width * r.zoom * scale
       let reach = widthPx / 2 + 14
-      // On screen with room to scan, and not under the debug buttons (top right).
+      // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { continue }
-      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80) else { continue }
+      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80), !(Double(view.x) < 340 && Double(view.y) < 90) else { continue }
       let centrePx = Double(bar.horizontal ? view.y : view.x) * scale
       let lo = Int((centrePx - reach).rounded(.down)), hi = Int((centrePx + reach).rounded(.up))
       let limit = bar.horizontal ? pixels.height : pixels.width
@@ -103,31 +69,6 @@ final class ContentMatrixTests: InkTestCase {
       if bar.horizontal { checked.horizontal += 1 } else { checked.vertical += 1 }
     }
     return checked
-  }
-
-  // MARK: Moving to places
-
-  /// Pans (one finger, no flick) until page point `page` is at view point `target`, as far as the
-  /// notebook's edges allow.
-  func align(_ page: CGPoint, to target: CGPoint) throws -> Readout {
-    var r = try atRest("before aligning")
-    var previousError = Double.infinity
-    for _ in 0..<6 {
-      let here = r.viewPoint(of: CGPoint(x: page.x, y: Self.pageTop + page.y))
-      let canMoveSideways = r.zoom > r.fit * 1.02
-      var dx = canMoveSideways ? Double(target.x - here.x) : 0
-      var dy = Double(target.y - here.y)
-      let error = hypot(dx, dy)
-      if error < 12 || error > previousError - 3 { break }
-      previousError = error
-      let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
-      dx = min(max(dx, -0.6 * vw), 0.6 * vw)
-      dy = min(max(dy, -0.6 * vh), 0.6 * vh)
-      let from = CGPoint(x: vw / 2 - dx / 2, y: vh / 2 - dy / 2)
-      slowDrag(from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), settle: 0.9)
-      r = try atRest("aligned")
-    }
-    return r
   }
 
   // MARK: Position and width at fit, 2x and the maximum
