@@ -77,13 +77,17 @@ private struct NotebookHost: View {
   @ObservedObject var model: InkAppModel
   @State private var hud = InkLaunchOptions.current.hud
   @State private var showPen = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     NotebookRepresentable(model: model, hud: hud)
-      .overlay(alignment: .topLeading) { toolbar.padding(.top, 14).padding(.leading, 14) }
+      // On a phone the notebook runs under the Dynamic Island, which swallows taps (the "pencil only" button sat
+      // under it), and the two rows do not fit side by side (the debug menu covered "pencil only"): the toolbar
+      // goes below the island and the debug controls get a row of their own.
+      .overlay(alignment: .topLeading) { toolbar.padding(.top, sizeClass == .compact ? 54 : 14).padding(.leading, 14) }
       .overlay(alignment: .topTrailing) {
         #if DEBUG
-        debugControls.padding(.top, 14).padding(.trailing, 14)
+        debugControls.padding(.top, sizeClass == .compact ? 96 : 14).padding(.trailing, 14)
         #endif
       }
   }
