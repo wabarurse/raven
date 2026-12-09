@@ -379,6 +379,100 @@ final class StrokeStoreTests: XCTestCase {
     XCTAssertGreaterThan(p.epoch, epoch)
   }
 
+  /// Property test: 10 000 random edits of every kind (append, splice into pieces or nothing, insert at an index, remove,
+  /// replace, transform, and undo or redo of an earlier edit when it still fits) against a plain array. After each edit the
+  /// list, the z-order lookup, the segment count and a mirror replaying the journal agree with the array; every 250 edits the
+  /// grid is checked against a brute-force search and against a grid built from scratch.
+  func testTenThousandRandomEditsKeepEveryIndexConsistent() {
+    let store = StrokeStore()
+    let page = PageID()
+    let size = Vec2(400, 400)
+    var rng = SplitMix64(seed: 2024)
+    var model: [Stroke] = []
+    var history: [StrokeEdit] = []
+    var mirror: [StrokeID] = []
+    var mirrorSequence = 0
+    func make(_ x: Double, _ y: Double) -> Stroke {
+      var points: [StrokeNode] = []
+      let n = 2 + Int(rng.uniform(0, 5))
+      for k in 0..<n { points.append(StrokeNode(Vec2(x + Double(k) * rng.uniform(1, 9), y + rng.uniform(-6, 6)), radius: rng.uniform(0.3, 2))) }
+      return Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: n == 2 ? [points[0]] : StrokeChain.smooth(points))
+    }
+    func randomStroke() -> Stroke { make(rng.uniform(0, 380), rng.uniform(0, 390)) }
+    func apply(_ edit: StrokeEdit, to list: inout [Stroke]) {
+      for c in edit.changes.reversed() { list.replaceSubrange(c.index..<(c.index + c.removed.count), with: c.inserted) }
+    }
+    for step in 0..<10_000 {
+      let p = store.strokes(on: page)
+      let roll = rng.uniform(0, 1)
+      var edit: StrokeEdit?
+      if model.isEmpty || roll < 0.2 {
+        let new = (0..<(1 + Int(rng.uniform(0, 3)))).map { _ in randomStroke() }
+        let before = model.count
+        store.append(contentsOf: new, to: page)
+        edit = StrokeEdit(changes: [.init(index: before, removed: [], inserted: new)])
+      } else if roll < 0.5 {
+        var splices: [StrokeSplice] = []
+        for _ in 0..<(1 + Int(rng.uniform(0, 4))) {
+          let victim = model[Int(rng.uniform(0, Double(model.count)))]
+          let pieces = (0..<Int(rng.uniform(0, 3.99))).map { _ in make(Double(victim.nodes[0].x), Double(victim.nodes[0].y)) }
+          splices.append(StrokeSplice(id: victim.id, fragments: pieces))
+        }
+        edit = store.splice(splices, on: page)
+      } else if roll < 0.6 {
+        edit = store.insert([randomStroke()], at: Int(rng.uniform(0, Double(model.count + 1))), on: page)
+      } else if roll < 0.68 {
+        edit = store.remove(Set((0..<3).map { _ in model[Int(rng.uniform(0, Double(model.count)))].id }), from: page)
+      } else if roll < 0.74 {
+        var moved = model[Int(rng.uniform(0, Double(model.count)))]
+        moved.nodes = moved.nodes.map { StrokeNode(x: $0.x + 3, y: $0.y, r: $0.r) }
+        edit = store.replace([moved], on: page)
+      } else if roll < 0.8 {
+        edit = store.transform(Set((0..<4).map { _ in model[Int(rng.uniform(0, Double(model.count)))].id }), on: page, by: .translation(rng.uniform(-5, 5), rng.uniform(-5, 5)))
+      } else if let earlier = history.popLast() {
+        // Undo the newest kept edit (it always fits: nothing after it is in the history any more).
+        let inverse = earlier.inverse
+        XCTAssertTrue(inverse.fits(model), "step \(step): an undo of the newest edit fits")
+        if store.apply(inverse, on: page) { apply(inverse, to: &model) }
+        edit = nil
+      }
+      if let edit {
+        apply(edit, to: &model)
+        history.append(edit)
+        if history.count > 50 { history.removeFirst() }
+      }
+      guard let strokes = store.strokes(on: page) ?? p else { continue }
+      XCTAssertEqual(strokes.strokes, model, "step \(step): the list")
+      if strokes.strokes != model { return }
+      XCTAssertEqual(strokes.segmentCount, model.reduce(0) { $0 + $1.segmentCount }, "step \(step): segment count")
+      // A mirror replaying the journal (what the GPU buffers do).
+      if let pending = strokes.edits(since: mirrorSequence) {
+        for e in pending { for c in e.changes.reversed() { mirror.replaceSubrange(c.index..<(c.index + c.removed.count), with: c.inserted.map { $0.id }) } }
+      } else {
+        mirror = strokes.strokes.map { $0.id }
+      }
+      mirrorSequence = strokes.journalEnd
+      XCTAssertEqual(mirror, model.map { $0.id }, "step \(step): the journal replays to the list")
+      if step % 50 == 0 {
+        for (i, s) in model.enumerated() { XCTAssertEqual(strokes.index(of: s.id), i, "step \(step): index of \(s.id)") }
+      }
+      if step % 250 == 249 {
+        let rect = Rect(x: rng.uniform(0, 300), y: rng.uniform(0, 300), width: rng.uniform(5, 100), height: rng.uniform(5, 100))
+        let found = Set(strokes.strokeIDs(near: rect, pageSize: size))
+        for s in model where s.segments.contains(where: { $0.bounds.intersects(rect) }) {
+          XCTAssertTrue(found.contains(s.id), "step \(step): the grid finds every stroke that touches the rectangle")
+        }
+        XCTAssertTrue(found.isSubset(of: Set(model.map { $0.id })), "step \(step): the grid returns only strokes on the page")
+        let fresh = StrokeStore()
+        let other = PageID()
+        fresh.append(contentsOf: model, to: other)
+        _ = fresh.strokes(on: other)!.strokeIDs(near: rect, pageSize: size)
+        XCTAssertEqual(strokes.gridEntryCount, fresh.strokes(on: other)!.gridEntryCount, "step \(step): no stale or missing grid entries")
+        XCTAssertEqual(strokes.gridBuilds, 1, "step \(step): the grid was never rebuilt")
+      }
+    }
+  }
+
   func testSplicingOnAPageOfTenThousandStrokesCostsTheStrokesTouched() {
     let store = StrokeStore()
     let page = PageID()
