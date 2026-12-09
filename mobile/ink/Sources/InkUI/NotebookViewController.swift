@@ -343,8 +343,13 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
 
   private func prefetchStep() {
-    guard let renderer, session.movement.phase == .idle,
-          renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) else {
+    guard let renderer, session.movement.phase == .idle else {
+      prefetching = false
+      return
+    }
+    // Neighbouring pages first; then, with no stroke or erasing in progress, one page's dead instances (strokes erased or
+    // cut) are freed: a rewrite of one page's buffer that changes no pixel, never done inside a frame the user is watching.
+    guard renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) || (!tools.isBusy && renderer.compactWhenIdle()) else {
       prefetching = false
       return
     }
