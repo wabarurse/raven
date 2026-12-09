@@ -122,7 +122,8 @@ public enum NotebookArchive {
     let expected = try trailer.u32()
     guard CRC32.checksum(data.prefix(data.count - 4)) == expected else { throw Failure.checksumMismatch }
 
-    let pageCount = try r.count()
+    let pageCount = Int(try r.u32())
+    guard pageCount <= r.remaining / 4 else { throw Failure.corrupt("page count \(pageCount) is larger than the file") }
     var pages: [Page] = []
     var strokes: [PageID: [Stroke]] = [:]
     for _ in 0..<pageCount {
