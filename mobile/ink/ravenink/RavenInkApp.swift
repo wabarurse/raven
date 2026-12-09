@@ -173,7 +173,7 @@ private struct PenSettings: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      slider("thickness", value: model.configuration.thickness, range: PenConfiguration.thicknessRange, format: "%.1f", id: "pen-thickness") { model.setThickness($0) }
+      scaledSlider("thickness", value: model.configuration.thickness, scale: PenConfiguration.thicknessScale, format: "%.1f", id: "pen-thickness") { model.setThickness($0) }
       slider("pressure sensitivity", value: model.configuration.pressureSensitivity, range: 0...1, format: "%.2f", id: "pen-pressure") { model.setSensitivity($0) }
       slider("tip sharpness", value: model.configuration.tipSharpness, range: 0...1, format: "%.2f", id: "pen-sharpness") { model.setSharpness($0) }
       VStack(alignment: .leading, spacing: 8) {
@@ -194,6 +194,20 @@ private struct PenSettings: View {
     }
     .padding(18)
     .frame(width: 340)
+  }
+
+  /// A slider whose position maps to the setting through a scale (thickness: logarithmic).
+  private func scaledSlider(_ title: String, value: Double, scale: SliderScale, format: String, id: String, set: @escaping (Double) -> Void) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(title)
+        Spacer()
+        Text(String(format: format, value)).foregroundStyle(.secondary)
+      }
+      .font(.system(size: 12, design: .monospaced))
+      Slider(value: Binding(get: { scale.position(of: value) }, set: { set(scale.value(at: $0)) }), in: 0...1)
+        .accessibilityIdentifier(id)
+    }
   }
 
   private func slider(_ title: String, value: Double, range: ClosedRange<Double>, format: String, id: String, set: @escaping (Double) -> Void) -> some View {

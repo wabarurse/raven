@@ -207,6 +207,13 @@ final class PackageTests: XCTestCase {
     XCTAssertEqual(try storage.readStrokes(for: pages[1].id).count, store.strokeCount(on: pages[1].id) + 1, "other pages are saved as usual")
   }
 
+  func testOnlyTheOpenThatCreatesANotebookSaysSo() throws {
+    let (first, _) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 2).pages })
+    XCTAssertTrue(first.wasCreated, "launch flags may fill a notebook this open created")
+    let (again, _) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 9).pages })
+    XCTAssertFalse(again.wasCreated, "and never one that was already there")
+  }
+
   func testAMissingNotebookIsCreatedAndAStrayFileIsRefused() throws {
     let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 2).pages })
     XCTAssertEqual(pages.count, 2)

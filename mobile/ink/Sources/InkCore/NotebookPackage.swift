@@ -157,6 +157,7 @@ public final class NotebookStorage: PageStrokeSource {
     }
     let pages = makePages()
     let storage = NotebookStorage(url: url, entries: pages.map { NotebookPackage.Entry(page: $0, strokeCount: 0) })
+    storage.wasCreated = true
     try storage.write(pages: pages, strokes: [:])
     return (storage, pages)
   }
@@ -184,6 +185,9 @@ public final class NotebookStorage: PageStrokeSource {
   }
 
   private var storedNextID: UInt64
+  /// True when this open created the notebook (there was none): launch flags that fill or decorate a notebook apply
+  /// to a new one only, never to one the owner has been writing in.
+  public private(set) var wasCreated = false
 
   public var nextStrokeID: UInt64 {
     lock.lock(); defer { lock.unlock() }

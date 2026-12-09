@@ -314,8 +314,13 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
 
   private func applyLaunchContent() {
+    // A notebook that was already on disk is the owner's (or an earlier run's): the fill and calibration flags are for
+    // a new one and never touch it.
+    let reopened = context.storage.map { !$0.wasCreated } ?? false
     if let name = options.loadName {
       do { try loadNotebook(named: name) } catch { showFailure("could not load \(name): \(error)") }
+    } else if reopened {
+      // nothing to add
     } else if options.strokesPerPage > 0 {
       fillAllPages(strokeCount: options.strokesPerPage)
     } else if options.calibration, let first = session.document.pages.first {
