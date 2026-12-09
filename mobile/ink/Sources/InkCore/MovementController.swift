@@ -118,6 +118,7 @@ public final class MovementController: MovementDriver {
     guard size.x > 0, size.y > 0 else { return }
     if hasViewport && camera.viewport == size { return }
     let wasAtFit = abs(camera.zoom - limits.fitZoom) < 1e-6 * max(1, limits.fitZoom)
+    let bouncingToFit = bounce.map { abs($0.targetZoom - limits.fitZoom) < 1e-6 * max(1, limits.fitZoom) } ?? false
     limits = CameraLimits(layout: layout, viewport: size)
     if !hasViewport {
       hasViewport = true
@@ -136,7 +137,7 @@ public final class MovementController: MovementDriver {
       camera = next
     case .free:
       camera = next
-      retarget()
+      retarget(bouncingToFit: bouncingToFit)
     }
     notify()
   }
@@ -199,13 +200,15 @@ public final class MovementController: MovementDriver {
   /// an unfinished bounce, or a glide asked for during one) is one `ZoomBounce` about its focus
   /// that lands at the clamped rest, or at the glide's place; otherwise an edge spring or a glide
   /// re-derives its target.
-  private func retarget() {
-    let restZoom = limits.clampZoom(camera.zoom)
+  private func retarget(bouncingToFit: Bool = false) {
+    // A bounce that was on its way to the fit (a pinch below it) lands on the new fit, the way a
+    // camera at rest at the fit stays at the fit.
+    let restZoom = bouncingToFit ? limits.fitZoom : limits.clampZoom(camera.zoom)
     let outside = restZoom != camera.zoom
     if outside || bounce != nil {
       let destination = glideTop.map { glideCentre(top: $0, zoom: restZoom) }
       if outside || destination != nil {
-        bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: destination)
+        bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: destination, zoom: restZoom)
         glideTarget = nil
         velocity = .zero
         coasting = [false, false]
@@ -440,10 +443,12 @@ struct ZoomBounce {
   private(set) var isDone = false
 
   /// `destination`: where the centre should rest (a glide), instead of where the pinch point puts it.
-  init(from camera: Camera, focus: Vec2, limits: CameraLimits, destination: Vec2?) {
+  /// `zoom`: where the zoom should land, if not the nearest limit (a bounce to the fit re-aimed
+  /// at a new fit after a resize).
+  init(from camera: Camera, focus: Vec2, limits: CameraLimits, destination: Vec2?, zoom: Double? = nil) {
     focusView = focus
     focusPoint = camera.notebookPoint(fromView: focus)
-    targetZoom = limits.clampZoom(camera.zoom)
+    targetZoom = zoom.map { limits.clampZoom($0) } ?? limits.clampZoom(camera.zoom)
     let unclamped = camera.zoomed(to: targetZoom, about: focus)
     if let destination {
       target = limits.clamp(Camera(centre: destination, zoom: targetZoom, viewport: camera.viewport))

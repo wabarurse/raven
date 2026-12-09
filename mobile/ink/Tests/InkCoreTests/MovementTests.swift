@@ -610,6 +610,24 @@ final class MovementTests: XCTestCase {
     XCTAssertTrue(c.limits.isAtRest(c.camera))
   }
 
+  /// O8: a rotation while a pinch below the fit springs back lands on the new fit (it used to stop
+  /// where the old bounce was, zoomed in 1.37 x the new fit after a turn to portrait).
+  func testRotationDuringTheSpringBackToTheFitLandsOnTheNewFit() {
+    let c = makeController()
+    c.setViewport(Vec2(1194, 834))
+    let mid = Vec2(597, 417)
+    pinch(c, from: mid, to: mid, spread: 200, to: 120)
+    c.step(at: clock)
+    for _ in 0..<5 { clock += 1.0 / 120; c.step(at: clock) }
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom, "still below the landscape fit")
+    c.setViewport(viewport)
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.fitZoom, "inside the portrait limits now")
+    XCTAssertEqual(c.phase, .free)
+    settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+  }
+
   // MARK: Rotation, resize
 
   func testRotationKeepsThePointUnderTheScreenCentre() {
