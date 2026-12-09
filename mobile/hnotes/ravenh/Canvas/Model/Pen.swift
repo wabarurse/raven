@@ -84,47 +84,18 @@ enum PenNib: String, CaseIterable, Equatable, Codable {
   }
 }
 
-/// Factory: the one place a `PKInkingTool` is built.
-///
-/// Pen width lives in PAGE units: a stroke is as wide on the page whatever the
-/// zoom it was drawn at (owner, 2026-11-18). The canvas's coordinates are the
-/// page × the baked zoom (`displayScale`), so the tool's width is the page
-/// width × `displayScale`. PencilKit caps a tool's width (`.pen`: 0.88–25.66
-/// canvas points), so a thick pen far zoomed in (or the thinnest far zoomed
-/// out) cannot be drawn live at its page width; `widthCorrection` says by how
-/// much the finished stroke must be resized to land on it.
+/// Factory: the one place a `PKInkingTool` is built. Preset widths are screen
+/// points: divide by live (not-yet-baked) zoom so the nib stays the same size onscreen.
+/// PencilKit's width cap is applied directly; strokes are never resized at lift.
 enum PenFactory {
-  /// The width the stroke should have in canvas points (unclamped).
-  static func intendedWidth(for pen: Pen, displayScale: CGFloat) -> CGFloat {
-    pen.nib.pencilKitWidth(nominal: pen.width) * displayScale
-  }
-
-  static func tool(for pen: Pen, displayScale: CGFloat) -> PKInkingTool {
+  /// Selected width is in screen points. Baked displayScale changes page coordinates,
+  /// not the tool size; liveZoom is only the residual, not-yet-baked camera scale.
+  static func tool(for pen: Pen, displayScale: CGFloat, liveZoom: CGFloat = 1) -> PKInkingTool {
     let color = UIColor(hexString: pen.colorHex) ?? .black
     let range = pen.nib.inkType.validWidthRange
-    let width = min(max(intendedWidth(for: pen, displayScale: displayScale), range.lowerBound), range.upperBound)
+    let intended = pen.nib.pencilKitWidth(nominal: pen.width) / max(liveZoom, 0.0001)
+    let width = min(max(intended, range.lowerBound), range.upperBound)
     return PKInkingTool(pen.nib.inkType, color: color, width: width)
   }
 
-  /// Intended ÷ live width: 1 when PencilKit drew the stroke at its page width;
-  /// otherwise the factor the finished stroke's point sizes are multiplied by.
-  static func widthCorrection(for pen: Pen, displayScale: CGFloat) -> CGFloat {
-    let live = tool(for: pen, displayScale: displayScale).width
-    guard live > 0 else { return 1 }
-    return intendedWidth(for: pen, displayScale: displayScale) / live
-  }
-
-  /// `stroke` with its point sizes multiplied by `factor` (same ink, points,
-  /// timing, transform, mask): a finished stroke resized to its page width.
-  static func resized(_ stroke: PKStroke, by factor: CGFloat) -> PKStroke {
-    let points = stroke.path.map { p in
-      PKStrokePoint(location: p.location, timeOffset: p.timeOffset,
-                    size: CGSize(width: p.size.width * factor, height: p.size.height * factor),
-                    opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude)
-    }
-    var out = PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate),
-                       transform: stroke.transform, mask: stroke.mask)
-    if #available(iOS 16.0, *) { out.randomSeed = stroke.randomSeed }
-    return out
-  }
 }
