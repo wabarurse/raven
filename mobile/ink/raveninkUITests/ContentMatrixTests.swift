@@ -136,7 +136,13 @@ final class ContentMatrixTests: InkTestCase {
     let r0 = try launch(extra: Self.content)
     XCTAssertGreaterThanOrEqual(r0.strokes, 3000, "\(what): page 1 has its 3 000 strokes (and the calibration)")
     if let from = spreadFrom, let to = spreadTo {
-      let at = r0.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105))
+      // About the bars, but never so near the top that a finger of the spread lands in the
+      // system's top-edge area (on an iPhone at the fit the bars are 85 pt from the top, and a
+      // 200 pt diagonal spread put a finger at y 38: the pinch never began). `align` brings the
+      // bars back afterwards.
+      let bars = r0.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105))
+      let margin = max(from, to) / 2 + 60
+      let at = CGPoint(x: bars.x, y: min(max(bars.y, margin), r0.viewport.height - margin))
       MultiTouch.pinch(at: at, from: from, to: to, duration: 0.8, settle: 1.6)
     }
     var r = try atRest("\(what): zoomed")
@@ -153,7 +159,7 @@ final class ContentMatrixTests: InkTestCase {
 
   func testInkIsWhereTheCameraSaysAtTheFit() throws { try checkAtZoom(spreadFrom: nil, spreadTo: nil, expectedFactor: nil, "fit") }
   func testInkIsWhereTheCameraSaysAtTwiceTheFit() throws { try checkAtZoom(spreadFrom: 100, spreadTo: 200, expectedFactor: 2, "2x") }
-  func testInkIsWhereTheCameraSaysAtTheMaximumZoom() throws { try checkAtZoom(spreadFrom: 30, spreadTo: 330, expectedFactor: nil, "max") }
+  func testInkIsWhereTheCameraSaysAtTheMaximumZoom() throws { try checkAtZoom(spreadFrom: 30, spreadTo: 330, expectedFactor: 11, "max") }
 
   // MARK: After each movement
 
