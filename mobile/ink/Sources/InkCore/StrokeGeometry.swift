@@ -95,23 +95,22 @@ public enum StrokeGeometry {
     min(max(0.5 - distance * pixelsPerUnit, 0), 1)
   }
 
-  /// What one segment's instance writes at `p`, so that blending all of a stroke's instances with
-  /// "over" gives the stroke's union coverage instead of drawing the joins twice.
-  ///
-  /// A segment's ink U overlaps its neighbours' only in the circle at the node they share. So each
-  /// segment draws (1) the circle at its start node, A, (2) its own body S, defined so that
-  /// 1 - (1-A)(1-S)(1-B) = U, i.e. what U has beyond the two end circles, and (3) the circle at its
-  /// end node, B, only when it is the last of the stroke: otherwise the next segment draws that
-  /// circle as its A. Over-blending the pieces then gives U per segment and the shared circle once.
-  /// A dot is its circle alone.
-  public static func segmentAlpha(_ seg: QuadraticSegment, isLast: Bool, isDot: Bool, at p: Vec2, pixelsPerUnit px: Double) -> Double {
-    let startCircle = coverage(distance: simd_length(seg.a.point - p) - Double(seg.a.r), pixelsPerUnit: px)
-    if isDot { return startCircle }
-    let endCircle = coverage(distance: simd_length(seg.c.point - p) - Double(seg.c.r), pixelsPerUnit: px)
-    let union = coverage(distance: signedDistance(seg, to: p), pixelsPerUnit: px)
-    let body = min(max(1 - (1 - union) / max((1 - startCircle) * (1 - endCircle), 1e-5), 0), 1)
-    var alpha = 1 - (1 - startCircle) * (1 - body)
-    if isLast { alpha = 1 - (1 - alpha) * (1 - endCircle) }
-    return alpha
+  /// The coverage of a whole stroke at `p`: the exact union of its segments' ink. Coverage is a
+  /// decreasing function of the distance, so the union's coverage is the largest coverage of any
+  /// segment (the smallest distance), however many segments overlap there. This is what the
+  /// shader writes: per stroke and per pixel, the largest coverage of its segments, composited once
+  /// (see `ShaderSource.strokeBody`). It is the reference of the render tests (the GPU's overshoot and
+  /// undershoot against it are asserted) and, with `signedDistance`, the eraser's and the lasso's hit test.
+  public static func coverage(of stroke: Stroke, at p: Vec2, pixelsPerUnit px: Double) -> Double {
+    let pad = 1 / px
+    var best = 0.0
+    for i in 0..<stroke.segmentCount {
+      let seg = stroke.segment(i)
+      let b = seg.bounds
+      if p.x < b.minX - pad || p.x > b.maxX + pad || p.y < b.minY - pad || p.y > b.maxY + pad { continue }
+      best = max(best, coverage(distance: signedDistance(seg, to: p), pixelsPerUnit: px))
+      if best >= 1 { break }
+    }
+    return best
   }
 }

@@ -36,8 +36,8 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   public init(context: MetalContext, store: StrokeStore) throws {
     device = context.device
     self.store = store
-    allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment")
-    listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment")
+    allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment", writesUnion: true)
+    listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     liveBuffer = LiveStrokeBuffer(device: context.device)
     store.observers.add(self)
   }

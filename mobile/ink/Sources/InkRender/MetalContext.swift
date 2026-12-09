@@ -12,6 +12,11 @@ public final class MetalContext {
   public let libraries: [MTLLibrary]
   public let pixelFormat: MTLPixelFormat
   private var pipelines: [String: MTLRenderPipelineState] = [:]
+  private var unionTexture: MTLTexture?
+
+  /// The second colour attachment every pass has: per pixel, which stroke last drew there and how much
+  /// of it that stroke covers (see `ShaderSource.strokeBody`). Integer, so it is never blended.
+  public static let unionPixelFormat = MTLPixelFormat.r32Uint
 
   public enum Failure: Error, CustomStringConvertible {
     case noDevice
@@ -44,8 +49,11 @@ public final class MetalContext {
 
   /// Premultiplied-alpha "over" pipeline for a vertex and a fragment function, built once. The
   /// page layers share `pageQuadVertex`; the ink has its own vertex functions.
-  public func pipeline(vertex vertexName: String = "pageQuadVertex", fragment fragmentName: String) throws -> MTLRenderPipelineState {
-    let key = vertexName + "|" + fragmentName
+  ///
+  /// Every pipeline declares the union attachment, because the pass has it (Metal requires the formats
+  /// to agree); only the ink's (`writesUnion`) may write it, the paper layers leave it untouched.
+  public func pipeline(vertex vertexName: String = "pageQuadVertex", fragment fragmentName: String, writesUnion: Bool = false) throws -> MTLRenderPipelineState {
+    let key = vertexName + "|" + fragmentName + (writesUnion ? "|union" : "")
     if let cached = pipelines[key] { return cached }
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.label = key
@@ -60,9 +68,42 @@ public final class MetalContext {
     attachment.sourceAlphaBlendFactor = .one
     attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
     attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+    let union = descriptor.colorAttachments[1]!
+    union.pixelFormat = Self.unionPixelFormat
+    union.isBlendingEnabled = false
+    union.writeMask = writesUnion ? .all : []
     let state = try device.makeRenderPipelineState(descriptor: descriptor)
     pipelines[key] = state
     return state
+  }
+
+  /// A render pass into `color` that clears it to `clear` and has the union attachment, cleared too and
+  /// never stored: on a device it is memoryless (it lives in tile memory only), elsewhere a private
+  /// texture of the same size, kept between frames.
+  public func makePass(color: MTLTexture, clear: MTLClearColor, storeColor: MTLStoreAction = .store) -> MTLRenderPassDescriptor? {
+    let width = color.width, height = color.height
+    if unionTexture == nil || unionTexture!.width != width || unionTexture!.height != height {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.unionPixelFormat, width: width, height: height, mipmapped: false)
+      descriptor.usage = .renderTarget
+      #if os(iOS) && !targetEnvironment(simulator)
+      descriptor.storageMode = .memoryless
+      #else
+      descriptor.storageMode = .private
+      #endif
+      guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+      texture.label = "stroke union"
+      unionTexture = texture
+    }
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = color
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = storeColor
+    pass.colorAttachments[0].clearColor = clear
+    pass.colorAttachments[1].texture = unionTexture
+    pass.colorAttachments[1].loadAction = .clear
+    pass.colorAttachments[1].storeAction = .dontCare
+    pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    return pass
   }
 
   /// A layer configured for this context (pixel format, device); the view adds it to its tree.

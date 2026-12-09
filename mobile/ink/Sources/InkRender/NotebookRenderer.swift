@@ -73,11 +73,8 @@ public final class NotebookRenderer {
     guard camera.viewport.x > 0, camera.viewport.y > 0, layer.drawableSize.width > 0,
           let drawable = layer.nextDrawable(), let commands = context.queue.makeCommandBuffer() else { return false }
 
-    let pass = MTLRenderPassDescriptor()
-    pass.colorAttachments[0].texture = drawable.texture
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].storeAction = .store
-    pass.colorAttachments[0].clearColor = MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)
+    guard let pass = context.makePass(
+      color: drawable.texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)) else { return false }
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
 
     var base = PageUniforms()

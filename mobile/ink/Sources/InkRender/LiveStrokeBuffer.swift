@@ -44,7 +44,7 @@ final class LiveStrokeBuffer {
     }
     guard let buffer = ring[slot] else { return nil }
     let base = buffer.contents().bindMemory(to: SegmentInstance.self, capacity: count)
-    instanceCount = StrokeInstances.write(stroke, to: base)
+    instanceCount = StrokeInstances.write(stroke, token: SegmentInstance.liveToken, to: base)
     return buffer
   }
 

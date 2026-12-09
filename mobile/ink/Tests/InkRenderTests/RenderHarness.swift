@@ -23,11 +23,7 @@ enum RenderHarness {
     descriptor.usage = .renderTarget
     descriptor.storageMode = .shared
     let texture = try XCTUnwrap(context.device.makeTexture(descriptor: descriptor))
-    let pass = MTLRenderPassDescriptor()
-    pass.colorAttachments[0].texture = texture
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].storeAction = .store
-    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+    let pass = try XCTUnwrap(context.makePass(color: texture, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)))
     let commands = try XCTUnwrap(context.queue.makeCommandBuffer())
     let encoder = try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass))
     var uniforms = PageUniforms()

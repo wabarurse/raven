@@ -8,7 +8,8 @@
 /// the signed distance from the pixel to the swept circles (roots of a cubic, bracketed between
 /// the roots of its derivative, then bisection and Newton: no division by a leading coefficient that
 /// can vanish) and turns it into coverage over one device pixel, so ink is crisp at every zoom and
-/// needs no texture.
+/// needs no texture. The segments of one stroke are composited as their exact union (the fragment stage
+/// reads and writes a per-pixel "largest coverage of this stroke so far" in a second attachment).
 extension ShaderSource {
   static let strokeBody = """
   // One segment: three nodes (x, y, radius), a packed colour and flags. 44 bytes; mirrors
@@ -18,7 +19,7 @@ extension ShaderSource {
     float bx; float by; float br;
     float cx; float cy; float cr;
     uint color;              // r | g << 8 | b << 16 | a << 24, straight sRGB
-    uint flags;              // bit 0: last segment of its stroke, bit 1: a dot
+    uint flags;              // bit 0: last segment of its stroke, bit 1: a dot, bits 2...21: the stroke's token
   };
 
   struct StrokeVertexOut {
@@ -137,29 +138,42 @@ extension ShaderSource {
     return best;
   }
 
-  // What this segment writes at a pixel. A segment overlaps its neighbours only in the circle at the
-  // node they share, so it draws its start circle A, its body S (what its coverage U has beyond the
-  // two end circles: 1 - (1-A)(1-S)(1-B) = U) and, if it is the stroke's last, its end circle B;
-  // blending the pieces "over" then gives U for each segment and the shared circle once, with no
-  // double-drawn bead along the edge at every node.
-  fragment float4 strokeSegmentFragment(StrokeVertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]]) {
+  // The stroke's exact union, composited once. Coverage falls with the distance, so the coverage of
+  // the union of a stroke's segments at a pixel is the largest coverage of any of them, however many
+  // overlap there (dense nodes, a corner, a hairpin, a stroke crossing itself). A second colour
+  // attachment (R32Uint, read back as framebuffer fetch: tile memory on Apple GPUs, never stored)
+  // keeps per pixel the token of the stroke that last drew there (20 bits) and the largest coverage
+  // it has written so far (12 bits, rounded up). A segment whose coverage does not exceed that writes
+  // nothing; one that does writes the alpha that brings the pixel from "covered by m" to "covered by c":
+  // over-blending alpha a over a pixel already covered by m leaves 1 - (1 - s m)(1 - a) uncovered, which
+  // must equal 1 - s c, so a = s (c - m) / (1 - s m), s being the ink's own opacity times the page's
+  // edge coverage. This holds for any opacity s, so translucent ink (a highlighter) needs no change here.
+  // Raster order within a pixel is the order of submission, which is the stroke's drawing order.
+  constant uint kUnionBits = 12u;
+  constant uint kUnionMax = 4095u;
+
+  struct StrokeFragmentOut {
+    float4 color [[color(0)]];
+    uint unionState [[color(1)]];
+  };
+
+  fragment StrokeFragmentOut strokeSegmentFragment(
+      StrokeVertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]], uint previous [[color(1)]]) {
     float px = u.scale * u.pixelsPerPoint;
     float2 p = in.local;
-    bool isLast = (in.flags & 1u) != 0u;
-    bool isDot = (in.flags & 2u) != 0u;
-    float startCircle = cover(length(p) - in.radii.x, px);
-    float alpha = startCircle;
-    if (!isDot) {
-      float endCircle = cover(length(p - in.q2) - in.radii.z, px);
-      float whole = cover(segmentDistance(p, in.q1, in.q2, in.radii), px);
-      float body = clamp(1.0 - (1.0 - whole) / max((1.0 - startCircle) * (1.0 - endCircle), 1e-5), 0.0, 1.0);
-      alpha = 1.0 - (1.0 - startCircle) * (1.0 - body);
-      if (isLast) { alpha = 1.0 - (1.0 - alpha) * (1.0 - endCircle); }
-    }
+    StrokeFragmentOut out;
+    out.color = float4(0.0);
+    out.unionState = previous;
+    float coverage = cover(segmentDistance(p, in.q1, in.q2, in.radii), px);
+    uint token = in.flags >> 2u;
+    float seen = (previous >> kUnionBits) == token ? float(previous & kUnionMax) / float(kUnionMax) : 0.0;
     // Ink never leaves its page: the page's own antialiased edge clips it.
-    alpha *= edgeCoverage(in.start + p, u.size, px) * in.color.a;
-    if (alpha <= 0.0) { discard_fragment(); }
-    return float4(in.color.rgb * alpha, alpha);
+    float opacity = in.color.a * edgeCoverage(in.start + p, u.size, px);
+    if (coverage <= seen || opacity <= 0.0) { discard_fragment(); return out; }
+    float alpha = opacity * (coverage - seen) / max(1.0 - opacity * seen, 1e-4);
+    out.color = float4(in.color.rgb * alpha, alpha);
+    out.unionState = (token << kUnionBits) | min(uint(ceil(coverage * float(kUnionMax))), kUnionMax);
+    return out;
   }
   """
 }
