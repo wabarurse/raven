@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement) reviewed on simulators; PR 2 (step 1 follow-ups + content on pages) written, not built or run by its author; a reviewer builds, tests and measures it next; owner merges
+status: PR 1 (page movement) reviewed on simulators; PR 2 (step 1 follow-ups + content on pages) built, fixed and measured by a reviewer on simulators (see §10), not yet on the iPad; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -339,3 +339,34 @@ Double version is tested), the join compensation on dense overlapping nodes, 120
 whether the Debug build's Swift is fast enough to build a page's instances without a visible frame (a Release build
 is the fair figure), the pixel probes' tolerances against a real screenshot's colour handling, the XCUITest menu
 (`ink-menu`; not driven by any test, the flags are), and the new velocity fit's feel against a real finger.
+
+## 10. Step 2 review (simulators, 2026-12-09)
+
+Measured on iPad Pro 11 and iPhone 17 Pro simulators; the iPad itself is still to come. What changed in review:
+- *Debug is optimised.* The package targets build with `-O` in Debug as well (`Package.swift`), because the
+  owner installs Debug builds. Unoptimised Swift took 2.5 ms to build a 3 000-stroke page's instances and
+  18.6 ms for its grid, inside a frame (M-series Mac).
+- *The grid is lazy.* A page drawn whole never builds its spatial grid. The culling list is used only
+  when the view is narrower than half the page. It used to be rebuilt during flings at the fit for no gain.
+- *The distance solves the edge envelope.* It solves G - r r'/2 (exact on the edge for a changing radius),
+  and an exact root at a bisection midpoint is kept.
+- *The movement fixes.*
+  - Lifting one of two fingers at the fit no longer jumps the page sideways.
+  - A rotation during a spring back to the fit lands on the new fit.
+
+Open for step 3:
+- *Overlapping nodes over-blend.* The join compensation over-blends where more than two segments overlap.
+  With nodes 0.2 r apart, edge pixels are up to 0.3-0.44 too bright and the area is up to 6 % too large at
+  2 px/unit; hairpins and zero-length segments reach 0.24. Real Pencil input is that dense. Fix this
+  before the pen ships: either an exact per-stroke union (framebuffer fetch on A11+), or resampling to
+  nodes at least about 2 r apart.
+- *A live stroke cannot use the tail append.* Its last instance keeps the "last segment" flag, so its end
+  circle is drawn twice. Keep the live stroke in its own small buffer and fold it into the page at pen-up.
+- *The store's API is short for steps 4 and 5.*
+  - It cannot splice one stroke into fragments while keeping their place (partial erase).
+  - It cannot insert at an index (undo).
+  - A transform rebuilds the whole page each time. A lasso should draw the moving selection under its
+    own transform, and commit once.
+- *The file is whole.* Loading 200 x 3 000 strokes is 140 MB and takes about 1 s each way on a Mac. Load
+  pages lazily, save per page, and do both off the main thread.
+
