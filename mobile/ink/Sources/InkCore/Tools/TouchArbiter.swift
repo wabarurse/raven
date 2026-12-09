@@ -36,7 +36,14 @@ public final class TouchArbiter {
   private var pencilTouches: Set<Int> = []
   private var lastPencilEnd: TimeInterval?
 
-  public init(pencilOnly: Bool = true, grace: TimeInterval = 0.4, palmRadius: Double = 24) {
+  /// The contact radius (points) from which a touch is a palm. iPads report `majorRadius` in steps of about
+  /// 10.4 points: a fingertip reads 10-21, a flat finger or a thumb pressing to pan 31, a palm 40 and more. 24
+  /// (the first choice) turned every 31-point thumb into a palm, and the simulator's synthesized fingers
+  /// (32.7) too, so no finger moved the page at all; a palm that lands before the Pencil is caught by the
+  /// grace rule as soon as the Pencil lands.
+  public static let defaultPalmRadius = 40.0
+
+  public init(pencilOnly: Bool = true, grace: TimeInterval = 0.4, palmRadius: Double = TouchArbiter.defaultPalmRadius) {
     self.pencilOnly = pencilOnly
     self.grace = grace
     self.palmRadius = palmRadius

@@ -43,6 +43,17 @@ final class InputRulesTests: XCTestCase {
     XCTAssertEqual(a.role(of: 1), .ignored, "a contact that grows to palm size stops counting")
   }
 
+  /// iPads report contact radii in steps of about 10.4 points; a thumb or a flat finger panning reads 31 (the
+  /// simulator's synthesized finger 32.7). Those must move the page; a palm (40 and up) must not.
+  func testAThumbIsAFingerAndAPalmIsAPalmAtTheDefaultRadius() {
+    let a = TouchArbiter(pencilOnly: true)
+    XCTAssertEqual(a.fingerBegan(1, majorRadius: 31.27, at: 1), .movement)
+    XCTAssertEqual(a.fingerBegan(2, majorRadius: 32.67, at: 1.01), .movement)
+    a.fingerMoved(1, majorRadius: 31.27)
+    XCTAssertEqual(a.role(of: 1), .movement, "pressing a little harder mid-pan does not stop the pan")
+    XCTAssertEqual(a.fingerBegan(3, majorRadius: 41.7, at: 1.02), .ignored)
+  }
+
   func testWhileThePencilIsDownAndForAGraceAfterFingersDoNothing() {
     let a = TouchArbiter(pencilOnly: true, grace: 0.4)
     let spy = Spy()
