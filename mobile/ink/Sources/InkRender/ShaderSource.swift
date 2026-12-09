@@ -6,7 +6,8 @@
 /// device pixels, so edges and rulings are antialiased exactly at any zoom, with no textures and
 /// no MSAA.
 enum ShaderSource {
-  static let pages = """
+  /// Declarations both sources share: the uniforms every page layer reads, and the page-edge coverage.
+  static let common = """
   #include <metal_stdlib>
   using namespace metal;
 
@@ -29,6 +30,16 @@ enum ShaderSource {
     float pad2;
   };
 
+  // 1 inside the page, 0 outside, a one-device-pixel ramp across the edge.
+  inline float edgeCoverage(float2 local, float2 size, float devicePxPerUnit) {
+    float2 d = min(local, size - local);
+    return clamp(min(d.x, d.y) * devicePxPerUnit + 0.5, 0.0, 1.0);
+  }
+
+  """
+
+  /// Paper: fill, grid ruling, shadow.
+  static let pages = common + """
   struct VertexOut {
     float4 position [[position]];
     float2 local;            // page units, origin at the page's top-left
@@ -44,12 +55,6 @@ enum ShaderSource {
     out.position = float4(view.x / u.viewport.x * 2.0 - 1.0, 1.0 - view.y / u.viewport.y * 2.0, 0.0, 1.0);
     out.local = local;
     return out;
-  }
-
-  // 1 inside the page, 0 outside, a one-device-pixel ramp across the edge.
-  inline float edgeCoverage(float2 local, float2 size, float devicePxPerUnit) {
-    float2 d = min(local, size - local);
-    return clamp(min(d.x, d.y) * devicePxPerUnit + 0.5, 0.0, 1.0);
   }
 
   fragment float4 paperFillFragment(VertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]]) {
@@ -96,4 +101,11 @@ enum ShaderSource {
     return float4(0.0, 0.0, 0.0, a);
   }
   """
+
+  /// Ink: one instanced quad per quadratic segment, the distance to the swept circles in the
+  /// fragment shader. See `ShaderSource+Strokes.swift`.
+  static let strokes = common + strokeBody
+
+  /// Every source the context compiles, in order.
+  static let all = [pages, strokes]
 }

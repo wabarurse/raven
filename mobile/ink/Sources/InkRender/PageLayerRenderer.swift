@@ -30,10 +30,13 @@ public struct PageRenderFrame {
   /// Geometry (origin, size, viewport, scale) filled in by the notebook renderer; a layer copies
   /// it and sets its own colours.
   public let geometry: PageUniforms
+  /// The part of the page that can be seen (plus a margin), in page units: what a layer may cull to.
+  public let visibleRect: Rect
 
-  public init(page: Page, geometry: PageUniforms) {
+  public init(page: Page, geometry: PageUniforms, visibleRect: Rect? = nil) {
     self.page = page
     self.geometry = geometry
+    self.visibleRect = visibleRect ?? Rect(origin: .zero, size: page.size)
   }
 }
 

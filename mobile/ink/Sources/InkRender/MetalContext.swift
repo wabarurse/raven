@@ -3,12 +3,13 @@ import Metal
 import QuartzCore
 import InkCore
 
-/// The Metal objects every renderer shares: device, queue, the compiled shader library and a
-/// cache of pipeline states (one per fragment function). Created once per app.
+/// The Metal objects every renderer shares: device, queue, the compiled shader libraries (one per
+/// source: paper, ink) and a cache of pipeline states keyed by their vertex and fragment
+/// functions. Created once per app.
 public final class MetalContext {
   public let device: MTLDevice
   public let queue: MTLCommandQueue
-  public let library: MTLLibrary
+  public let libraries: [MTLLibrary]
   public let pixelFormat: MTLPixelFormat
   private var pipelines: [String: MTLRenderPipelineState] = [:]
 
@@ -26,24 +27,30 @@ public final class MetalContext {
     }
   }
 
-  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm) throws {
+  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm, sources: [String] = ShaderSource.all) throws {
     guard let device else { throw Failure.noDevice }
     guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
     self.device = device
     self.queue = queue
     self.pixelFormat = pixelFormat
-    library = try device.makeLibrary(source: ShaderSource.pages, options: nil)
+    libraries = try sources.map { try device.makeLibrary(source: $0, options: nil) }
   }
 
-  /// Premultiplied-alpha "over" pipeline: the shared quad vertex function and one fragment function.
-  public func pipeline(fragment name: String) throws -> MTLRenderPipelineState {
-    if let cached = pipelines[name] { return cached }
-    guard let vertex = library.makeFunction(name: "pageQuadVertex") else { throw Failure.missingFunction("pageQuadVertex") }
-    guard let fragment = library.makeFunction(name: name) else { throw Failure.missingFunction(name) }
+  /// The function called `name` from whichever library has it.
+  public func function(named name: String) throws -> MTLFunction {
+    for library in libraries { if let f = library.makeFunction(name: name) { return f } }
+    throw Failure.missingFunction(name)
+  }
+
+  /// Premultiplied-alpha "over" pipeline for a vertex and a fragment function, built once. The
+  /// page layers share `pageQuadVertex`; the ink has its own vertex functions.
+  public func pipeline(vertex vertexName: String = "pageQuadVertex", fragment fragmentName: String) throws -> MTLRenderPipelineState {
+    let key = vertexName + "|" + fragmentName
+    if let cached = pipelines[key] { return cached }
     let descriptor = MTLRenderPipelineDescriptor()
-    descriptor.label = name
-    descriptor.vertexFunction = vertex
-    descriptor.fragmentFunction = fragment
+    descriptor.label = key
+    descriptor.vertexFunction = try function(named: vertexName)
+    descriptor.fragmentFunction = try function(named: fragmentName)
     let attachment = descriptor.colorAttachments[0]!
     attachment.pixelFormat = pixelFormat
     attachment.isBlendingEnabled = true
@@ -54,7 +61,7 @@ public final class MetalContext {
     attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
     attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
     let state = try device.makeRenderPipelineState(descriptor: descriptor)
-    pipelines[name] = state
+    pipelines[key] = state
     return state
   }
 

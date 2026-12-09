@@ -1,5 +1,19 @@
 import Foundation
 
+/// What the ink renderer did for the last frame, for the HUD and the test readout. Strokes and
+/// segments are those of the pages in view; `instancesDrawn` is what was sent to the GPU (less than
+/// the segments at high zoom, where the cells out of view are culled); `gpuBytes` is every page buffer
+/// kept resident (at most a handful of pages, not the notebook).
+public struct ContentStatistics: Equatable {
+  public var strokes = 0
+  public var segments = 0
+  public var instancesDrawn = 0
+  public var gpuBytes = 0
+  public var residentPages = 0
+
+  public init() {}
+}
+
 /// A flat, parseable line of everything a reviewer or a UI test wants to read: camera, notebook,
 /// movement and frame statistics. `key=value` pairs separated by spaces, no spaces inside values.
 public struct DiagnosticsSnapshot: Equatable {
@@ -9,14 +23,16 @@ public struct DiagnosticsSnapshot: Equatable {
   public var phase: MovementPhase
   public var pull: Double
   public var frame: FrameSnapshot
+  public var content: ContentStatistics
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics()) {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
     self.phase = phase
     self.pull = pull
     self.frame = frame
+    self.content = content
   }
 
   public var readout: String {
@@ -36,6 +52,10 @@ public struct DiagnosticsSnapshot: Equatable {
       "worstMs=\(f(frame.maxIntervalMs, 1))",
       "workMs=\(f(frame.maxWorkMs, 1))",
       "dropped=\(frame.dropped)",
+      "strokes=\(content.strokes)",
+      "segments=\(content.segments)",
+      "drawn=\(content.instancesDrawn)",
+      "gpuBytes=\(content.gpuBytes)",
     ].joined(separator: " ")
   }
 
