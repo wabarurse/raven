@@ -9,7 +9,7 @@ import InkRender
 /// Only wiring lives here: when and how often frames are drawn is the `RenderCoordinator`'s
 /// business (display link, needs-render flag, frame statistics), what moves the camera is the
 /// session's `MovementDriver`, and drawing is the `NotebookRenderer`'s.
-public final class NotebookViewController: UIViewController {
+public final class NotebookViewController: UIViewController, PullToAddObserver {
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
@@ -72,6 +72,8 @@ public final class NotebookViewController: UIViewController {
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
     metalView.addGestureRecognizer(gesture)
+    // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
+    session.pull.observers.add(self)
 
     metalView.addSubview(affordance)
     metalView.addSubview(hud)
@@ -89,6 +91,8 @@ public final class NotebookViewController: UIViewController {
     metalView.addSubview(readout)
     refreshReadout()
   }
+
+  public func pullToAddDidChange(_ pull: PullToAdd) { updateAffordance() }
 
   public override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)

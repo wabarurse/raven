@@ -24,6 +24,14 @@ import simd
 /// taken on the edge, where |c(t) - p| = r(t). H is exact on the ink's edge (where coverage is
 /// decided; measured 3e-5 units against 1e-2 for G with r changing 0.3 -> 1.5 over a segment) and
 /// an upper bound (never inside-out) elsewhere; with a constant radius H = G.
+///
+/// Far from the ink the distance is an UPPER BOUND, not the exact distance: H is exact on the edge,
+/// but away from it the root found (the circle that touches the edge's envelope) is not the nearest
+/// circle, so the value can be larger than the true distance (it is never smaller, and never negative
+/// outside). Coverage only needs the edge, so the renderer is exact; a hit test must not compare
+/// distances far from the edge. Hit-testing therefore asks "is the distance below the tool's radius"
+/// by inflating the stroke's radii by that radius (`touches(_:disc:reach:)`), which turns the
+/// question into the sign of the distance near the edge, where it is exact.
 public enum StrokeGeometry {
   /// The parameters worth testing for the smallest circle: both ends and every interior root of G.
   public static func candidateParameters(_ seg: QuadraticSegment, from p: Vec2, bisections: Int = 48) -> [Double] {
@@ -80,6 +88,24 @@ public enum StrokeGeometry {
       best = min(best, simd_length(seg.point(at: t) - p) - seg.radius(at: t))
     }
     return best
+  }
+
+  /// Whether a disc of radius `reach` centred at `p` touches the ink: the sign test an eraser or a lasso
+  /// uses (F4). It inflates every node's radius by `reach` and asks whether `p` is inside, which is the
+  /// exact (edge-accurate) region of the distance, instead of comparing a far, upper-bound distance with `reach`.
+  public static func touches(_ stroke: Stroke, disc p: Vec2, reach: Double) -> Bool {
+    let grown = Float(reach)
+    for i in 0..<stroke.segmentCount {
+      let seg = stroke.segment(i)
+      let inflated = QuadraticSegment(
+        a: StrokeNode(x: seg.a.x, y: seg.a.y, r: seg.a.r + grown),
+        b: StrokeNode(x: seg.b.x, y: seg.b.y, r: seg.b.r + grown),
+        c: StrokeNode(x: seg.c.x, y: seg.c.y, r: seg.c.r + grown))
+      let b = inflated.bounds
+      if p.x < b.minX || p.x > b.maxX || p.y < b.minY || p.y > b.maxY { continue }
+      if signedDistance(inflated, to: p) <= 0 { return true }
+    }
+    return false
   }
 
   /// Signed distance to a whole stroke.

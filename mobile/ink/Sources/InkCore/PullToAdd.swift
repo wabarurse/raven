@@ -31,9 +31,20 @@ public final class PullToAdd: MovementTouchObserver {
   private var pastSince: TimeInterval?
   private var lastTouchTime: TimeInterval = 0
   private var touching = false
+  /// "Now" in the touch timestamps' clock, and a way to be called back later: the hint must arm while a
+  /// finger rests past the threshold, and a resting finger sends no samples (and the display link
+  /// sleeps), so the object asks to be called at the end of the dwell. Replaceable, so a test needs no real time.
+  private let clock: () -> TimeInterval
+  private let schedule: (TimeInterval, @escaping () -> Void) -> Void
 
-  public init(driver: MovementDriver) {
+  public init(
+    driver: MovementDriver,
+    clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+    schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+  ) {
     self.driver = driver
+    self.clock = clock
+    self.schedule = schedule
     driver.touchObservers.add(self)
   }
 
@@ -56,11 +67,25 @@ public final class PullToAdd: MovementTouchObserver {
     touching = true
     lastTouchTime = time
     if let driver, driver.bottomOvershoot >= Self.threshold {
-      if pastSince == nil { pastSince = time }
+      if pastSince == nil {
+        pastSince = time
+        armAfterDwell(since: time)
+      }
     } else {
       pastSince = nil
     }
     if isArmed != wasArmed { observers.notify { $0.pullToAddDidChange(self) } }
+  }
+
+  /// A finger that rests past the threshold sends no more samples, so nothing would ever tell the hint
+  /// that the dwell has passed: check once when it has, and arm if the pull is still held.
+  private func armAfterDwell(since: TimeInterval) {
+    schedule(Self.dwell) { [weak self] in
+      guard let self, self.touching, self.pastSince == since else { return }
+      let wasArmed = self.isArmed
+      self.lastTouchTime = max(self.lastTouchTime, self.clock())
+      if self.isArmed != wasArmed { self.observers.notify { $0.pullToAddDidChange(self) } }
+    }
   }
 
   public func movement(_ source: CameraSource, didEndTouchesAt time: TimeInterval, cancelled: Bool) {
