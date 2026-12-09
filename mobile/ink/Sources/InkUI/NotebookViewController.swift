@@ -406,9 +406,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func viewportChanged(_ size: CGSize) {
     session.movement.setViewport(Vec2(Double(size.width), Double(size.height)))
-    // A layout also resizes the drawable (rotation, split view): a frame follows it even when the camera did not change, so the
-    // layer never shows the previous size's picture stretched.
-    coordinator?.setNeedsRender()
     if !placedStart && size.width > 0 {
       placedStart = true
       if options.startAtBottom { session.movement.jump(to: session.movement.limits.bottomCamera) }
