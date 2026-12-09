@@ -250,7 +250,7 @@ final class EraserMatrixTests: XCTestCase {
 
   /// The pen is ABSOLUTE (owner, 2026-12-09): a line has the same width on
   /// the page at every zoom, so zoomed in it is wider on screen by the zoom.
-  private func assertPenWidthIsAbsolute(infinite: Bool) throws {
+  private func assertPenToolWidthIsAbsolute(infinite: Bool) throws {
     try launch(infinite: infinite)
     line(dy: -60, width: 120)
     let fit = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
@@ -260,6 +260,12 @@ final class EraserMatrixTests: XCTestCase {
     let r = try readout(where: { $0.strokes == 2 }, "a line zoomed in")
     log("pen width fit (infinite=\(infinite))", fit)
     log("pen width zoomed (infinite=\(infinite))", r)
+    // LIMIT (2026-12-09): this checks the TOOL, not the stroke. PencilKit's
+    // `.pen` records point sizes that barely follow the tool width (simulator
+    // finger: tool 1.2 → 3.09 pt, 6.0 → 3.43 pt; the owner's Pencil strokes:
+    // ~3 canvas pt at every zoom), so a page-unit tool does NOT give a
+    // page-unit line, and a synthetic finger cannot stand in for the Pencil
+    // here. The recorded width is measured on the device (`StrokeLog`).
     // The pen PencilKit is handed is the same width on the page at both zooms
     // (canvas width ÷ the baked zoom; at rest the readout's zoom is the baked one).
     // The point sizes PencilKit records for a synthetic finger barely follow the
@@ -271,8 +277,8 @@ final class EraserMatrixTests: XCTestCase {
     XCTAssertEqual(zoomed.double("inkPage"), fit.double("inkPage"), accuracy: 0.01 * fit.double("inkPage"), "an old line keeps its page width: \(zoomed.raw)")
   }
 
-  func testPenWidthIsAbsoluteOnAPage() throws { try assertPenWidthIsAbsolute(infinite: false) }
-  func testPenWidthIsAbsoluteOnTheInfiniteCanvas() throws { try assertPenWidthIsAbsolute(infinite: true) }
+  func testPenToolWidthIsAbsoluteOnAPage() throws { try assertPenToolWidthIsAbsolute(infinite: false) }
+  func testPenToolWidthIsAbsoluteOnTheInfiniteCanvas() throws { try assertPenToolWidthIsAbsolute(infinite: true) }
 
   /// The eraser is ABSOLUTE too: a tap takes the same PAGE area at two zooms.
   /// Three short lines 0, 10 and 20 page points below the tap; the medium tip

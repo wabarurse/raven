@@ -132,10 +132,13 @@ final class HeldPressYieldsToDocument: NSObject, UIGestureRecognizerDelegate {
 /// unaffected by edit-action validation.
 private class MenulessCanvasView: PKCanvasView {
   var eraserTouchDown: ((UITouch) -> Void)?
+  /// The latest touch's type (the Debug stroke log's input column).
+  private(set) var lastTouchType: UITouch.TouchType?
   var eraserTouchUp: ((UITouch) -> Void)?
   var eraserTouchCancelled: (() -> Void)?
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
     super.touchesBegan(touches, with: event)
+    lastTouchType = touches.first?.type
     if let touch = touches.first { eraserTouchDown?(touch) }
   }
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -213,6 +216,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private var partialEraserTouchDown: CGPoint?
   /// The live zoom changed under a stroke; the pen is rebuilt at its end.
   private var penToolStale = false
+  /// Debug stroke log: the pen width last handed to PencilKit, and the tool
+  /// as it stood when the Pencil lifted (before a stale tool is rebuilt).
+  private var penToolWidthSet: CGFloat = 0
+  private var liftToolWidth: CGFloat?
+  private var liftToolStale = false
   /// `userDrawingChangeCount` at the partial eraser's touch-down.
   private var partialTapChangeCount = 0
   /// User (not programmatic) drawing changes PencilKit reported.
@@ -979,6 +987,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     canvasView.drawing = PKDrawing(strokes: eraser.strokes)
     suppressDrawingChange = false
     registerSnapshotUndo(from: before, to: snapshot())
+    logErase(kind: "partialTap", changed: true)
     onDrawingChanged?()
     onContentExtentChanged?()
     onEraserStrokeEnded?()
@@ -1277,7 +1286,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       lassoOverlay.isHidden = true
       // The factory maps the selected page-unit width onto PencilKit at this page's baked zoom
       // (see `PenNib` for why GoodNotes' fountain pen is PencilKit's `.pen`).
-      canvasView.tool = PenFactory.tool(for: pen, displayScale: displayScale)
+      let tool = PenFactory.tool(for: pen, displayScale: displayScale)
+      penToolWidthSet = tool.width
+      canvasView.tool = tool
     }
   }
 
@@ -1693,6 +1704,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   private func finishOverlayTouchDownErase() {
     guard eraserBefore != nil else { return }
+    logErase(kind: "overlay", changed: strokeEraser?.changed == true)
     finishFilteredErase()
     hideEraserCursor()
     isInkingInProgress = false
@@ -2547,6 +2559,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// keeps the two display snapshots and converts them only on undo. Before,
   /// this serialised the whole page twice to see whether anything changed.
   public func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+    liftToolWidth = (canvasView.tool as? PKInkingTool)?.width ?? (canvasView.tool as? PKEraserTool)?.width
+    liftToolStale = penToolStale
     isInkingInProgress = false
     defer {
       // The ground view may have deferred a window slide while the Pencil was
@@ -2561,7 +2575,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       // PencilKit may report the drawing change after the tool lifts.
       undoAwaitingChange = before
     }
-    if currentTool == "eraser" { onEraserStrokeEnded?() }
+    if currentTool == "eraser" {
+      logErase(kind: "pencilkit", changed: drawingChangedDuringTool)
+      onEraserStrokeEnded?()
+    }
   }
 
   /// One finished PencilKit tool use changed the drawing: run scribble-to-erase
@@ -2570,7 +2587,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     if scribbleToErase, currentTool == "pen", eraseScribbleIfAny() {
       // The scribble and what it covered are gone; undo brings both back.
     } else if currentTool == "pen" {
-      correctPenWidthIfCapped()
+      let recorded = canvasView.drawing.strokes.last
+      let factor = correctPenWidthIfCapped()
+      if StrokeLog.enabled, let recorded { logPenStroke(recorded, correction: factor) }
     }
     registerSnapshotUndo(from: before, to: snapshot())
     onDrawingChanged?()
@@ -2603,14 +2622,59 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// live tool width (a thick pen zoomed far in, the thinnest far out), the
   /// stroke just drawn is resized to its page width. Only in that case — the
   /// common case costs one comparison and never re-sets the drawing.
-  private func correctPenWidthIfCapped() {
+  @discardableResult
+  private func correctPenWidthIfCapped() -> CGFloat {
     let factor = PenFactory.widthCorrection(for: pen, displayScale: displayScale)
-    guard abs(factor - 1) > 0.02, var strokes = Optional(canvasView.drawing.strokes), let last = strokes.last else { return }
+    guard abs(factor - 1) > 0.02, var strokes = Optional(canvasView.drawing.strokes), let last = strokes.last else { return 1 }
     strokes[strokes.count - 1] = PenFactory.resized(last, by: factor)
     suppressDrawingChange = true
     canvasView.drawing = PKDrawing(strokes: strokes)
     suppressDrawingChange = false
     penWidthCorrectionCount += 1
+    return factor
+  }
+
+  // MARK: - Debug stroke log (`StrokeLog`, Debug builds only)
+
+  private var inputReadout: String {
+    switch canvasView.lastTouchType {
+    case .pencil: return "pencil"
+    case .direct: return "finger"
+    case .none: return "unknown"
+    default: return "other"
+    }
+  }
+
+  /// One committed pen stroke: what was asked of PencilKit and what it recorded.
+  private func logPenStroke(_ stroke: PKStroke, correction: CGFloat) {
+    let m = StrokeLog.measure(stroke)
+    let scale = max(displayScale, 0.0001)
+    StrokeLog.write([
+      ("event", "pen"), ("page", String(pageId.prefix(8))), ("input", inputReadout),
+      ("displayScale", StrokeLog.f(displayScale)), ("liveZoom", StrokeLog.f(pageZoomScale)),
+      ("nominal", StrokeLog.f(pen.width)), ("ink", stroke.ink.inkType.rawValue.replacingOccurrences(of: "com.apple.ink.", with: "")),
+      ("toolSet", StrokeLog.f(penToolWidthSet)), ("toolAtLift", liftToolWidth.map(StrokeLog.f) ?? "-"),
+      ("stale", liftToolStale ? "1" : "0"),
+      ("targetPage", StrokeLog.f(PenFactory.intendedWidth(for: pen, displayScale: 1))),
+      ("sizeCanvas", StrokeLog.f3(m.widths)),
+      ("sizePage", StrokeLog.f3((m.widths.min / scale, m.widths.median / scale, m.widths.max / scale))),
+      ("force", StrokeLog.f3(m.forces)), ("points", "\(stroke.path.count)"),
+      ("correction", StrokeLog.f(correction)),
+    ])
+  }
+
+  /// One finished erase gesture: the tip as the canvas, the page and the screen see it.
+  private func logErase(kind: String, changed: Bool) {
+    guard StrokeLog.enabled else { return }
+    let scale = max(displayScale, 0.0001)
+    StrokeLog.write([
+      ("event", "erase"), ("kind", kind), ("page", String(pageId.prefix(8))), ("input", inputReadout),
+      ("mode", eraserConfig.mode.rawValue), ("size", eraserConfig.size.rawValue),
+      ("displayScale", StrokeLog.f(displayScale)), ("liveZoom", StrokeLog.f(pageZoomScale)),
+      ("radiusCanvas", StrokeLog.f(eraserRadius)), ("radiusPage", StrokeLog.f(eraserRadius / scale)),
+      ("ringScreen", StrokeLog.f(eraserRadius * 2 * pageZoomScale)),
+      ("pkWidth", liftToolWidth.map(StrokeLog.f) ?? "-"), ("changed", changed ? "1" : "0"),
+    ])
   }
 
   /// Strokes resized to their page width after a capped live width (test readout).
