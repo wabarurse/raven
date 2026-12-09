@@ -1,0 +1,155 @@
+import Foundation
+import simd
+
+/// The eraser: stylus batches in, ink out of the page, in the frame the samples are consumed.
+///
+/// **Touch-down erases.** The first sample is a tap: the disc under the ring is erased before anything moves. **The swept
+/// path erases.** Every real (coalesced) sample after it adds the capsule between it and the one before, so a fast move leaves
+/// no gap; predicted samples are never erased with (the ring does not run ahead of the Pencil either). **Page units.** The
+/// size is a diameter in page units and is never multiplied by the zoom; the camera of each sample's time only places the
+/// sample on the page. **One frame, one edit.** All the samples of a batch (a frame's worth) are cut against each page they
+/// reach in one `StrokeStore.splice`, so the strokes' pieces appear in the frame the strokes vanish. The grid limits the
+/// candidates to the strokes near the swept area; the page is never scanned.
+///
+/// The whole gesture is one undo step (`EraseCommand`, made at lift). A gesture the system interrupts keeps what it erased (it
+/// is the user's action), except one thing, as for the pen: a finger that was only a touch of a few points and a few
+/// hundredths of a second when a second finger landed (the first finger of a pinch) is taken back.
+public final class EraserTool: Tool {
+  public let identifier = "eraser"
+  private let environment: ToolEnvironment
+
+  private final class Session {
+    let kind: StylusKind
+    let startTime: TimeInterval
+    var lastTime: TimeInterval
+    var lastView: Vec2?
+    var lastPoint: Vec2?
+    var travel = 0.0
+    var zoom: Double
+    var steps: [EraseCommand.Step] = []
+
+    init(kind: StylusKind, startTime: TimeInterval, zoom: Double) {
+      self.kind = kind
+      self.startTime = startTime
+      self.lastTime = startTime
+      self.zoom = zoom
+    }
+  }
+
+  private var session: Session?
+
+  public init(_ environment: ToolEnvironment) { self.environment = environment }
+
+  public var isBusy: Bool { session != nil }
+
+  // MARK: StylusInputSink
+
+  public func stylusBegan(_ batch: StylusBatch) {
+    if session != nil { finish() }
+    guard let first = batch.samples.first else { return }
+    environment.eraserStatistics.reset()
+    session = Session(kind: batch.kind, startTime: first.time, zoom: environment.camera(first.time).zoom)
+    process(batch.samples)
+  }
+
+  public func stylusMoved(_ batch: StylusBatch) {
+    guard session != nil else { return }
+    process(batch.samples)
+  }
+
+  public func stylusEnded(_ batch: StylusBatch) {
+    guard session != nil else { return }
+    process(batch.samples)
+    finish()
+  }
+
+  public func stylusCancelled(_ reason: InterruptReason) {
+    guard let s = session else { return }
+    if reason == .secondFinger, s.kind == .finger, s.lastTime - s.startTime < PenTool.accidentalDuration, s.travel < PenTool.accidentalTravel {
+      for step in s.steps.reversed() { environment.store.apply(step.edit.inverse, on: step.page) }
+      s.steps.removeAll()
+    }
+    finish()
+  }
+
+  public func stylusForceUpdated(estimationIndex: Int, force: Double) {}
+
+  // MARK: Private
+
+  /// Erases along the samples, in one edit per page, and moves the ring to the newest one.
+  private func process(_ samples: [ViewSample]) {
+    guard let s = session, !samples.isEmpty else { return }
+    let started = ProcessInfo.processInfo.systemUptime
+    let configuration = environment.eraser.configuration
+    let radius = configuration.radius
+    var capsules: [EraserCapsule] = []
+    capsules.reserveCapacity(samples.count)
+    var newest = s.lastPoint
+    for sample in samples {
+      let camera = environment.camera(sample.time)
+      let p = camera.notebookPoint(fromView: sample.position)
+      capsules.append(EraserCapsule(a: s.lastPoint ?? p, b: p, radius: radius))
+      if let view = s.lastView { s.travel += simd_length(sample.position - view) }
+      s.lastView = sample.position
+      s.lastPoint = p
+      s.zoom = camera.zoom
+      s.lastTime = sample.time
+      newest = p
+    }
+    let outcome = erase(capsules, rules: EraserRules.rules(zoom: s.zoom), mode: configuration.mode, into: s)
+    if let newest { environment.cursor.show(centre: newest, radius: radius) }
+    environment.eraserStatistics.record(
+      cpu: ProcessInfo.processInfo.systemUptime - started, candidates: outcome.candidates, cut: outcome.cut, removed: outcome.removed,
+      fragments: outcome.fragments)
+  }
+
+  private struct Outcome {
+    var candidates = 0, cut = 0, removed = 0, fragments = 0
+  }
+
+  /// Cuts every stroke the capsules reach, on every page they reach.
+  private func erase(_ capsules: [EraserCapsule], rules: EraserRules, mode: EraserMode, into s: Session) -> Outcome {
+    var total = Outcome()
+    guard var box = capsules.first?.bounds else { return total }
+    for c in capsules.dropFirst() { box = box.union(c.bounds) }
+    let store = environment.store
+    for frame in environment.layout().visibleFrames(in: box) {
+      store.ensureLoaded(frame.id)
+      guard let page = store.strokes(on: frame.id), page.count > 0 else { continue }
+      let local = capsules.map { $0.translated(by: Vec2(-frame.rect.origin.x, -frame.rect.origin.y)) }
+      let candidates = page.strokeIDs(near: box.offset(by: Vec2(-frame.rect.origin.x, -frame.rect.origin.y)), pageSize: frame.rect.size)
+      total.candidates += candidates.count
+      var splices: [StrokeSplice] = []
+      for id in candidates {
+        guard let stroke = page.stroke(id) else { continue }
+        switch EraserCutter.erase(stroke, with: local, rules: rules, mode: mode) {
+        case .untouched:
+          continue
+        case .removed:
+          splices.append(StrokeSplice(id: id, fragments: []))
+          total.removed += 1
+        case .cut(let pieces):
+          let made = pieces.map { Stroke(id: store.makeStrokeID(), color: stroke.color, nodes: $0) }
+          splices.append(StrokeSplice(id: id, fragments: made))
+          total.cut += 1
+          total.fragments += made.count
+        }
+      }
+      if !splices.isEmpty, let edit = store.splice(splices, on: frame.id) { s.steps.append(EraseCommand.Step(page: frame.id, edit: edit)) }
+    }
+    return total
+  }
+
+  /// Lift (or an interruption that keeps the work): the ring goes, and what was erased becomes one undo step.
+  private func finish() {
+    guard let s = session else { return }
+    session = nil
+    environment.cursor.hide()
+    if !s.steps.isEmpty { environment.commands.perform(EraseCommand(steps: s.steps)) }
+  }
+}
+
+extension Rect {
+  /// The same rectangle moved by `offset`.
+  func offset(by offset: Vec2) -> Rect { Rect(origin: origin + offset, size: size) }
+}

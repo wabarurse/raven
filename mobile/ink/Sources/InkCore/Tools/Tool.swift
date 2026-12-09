@@ -17,6 +17,8 @@ public protocol ToolControllerObserver: AnyObject {
 public final class ToolController: StylusInputSink {
   private var tools: [String: Tool] = [:]
   public private(set) var active: Tool
+  /// The tool that was active before the current one (what a Pencil double-tap switches back to).
+  public private(set) var previousIdentifier: String?
   public let observers = ObserverList<ToolControllerObserver>()
 
   public init(tools: [Tool], initial: String) {
@@ -31,8 +33,20 @@ public final class ToolController: StylusInputSink {
   public func select(_ identifier: String) {
     guard let tool = tools[identifier], tool.identifier != active.identifier else { return }
     active.stylusCancelled(.toolChanged)
+    previousIdentifier = active.identifier
     active = tool
     observers.notify { $0.toolControllerDidSelect(self) }
+  }
+
+  /// Goes back to the tool before this one (nothing if there was none).
+  public func selectPrevious() {
+    if let previous = previousIdentifier { select(previous) }
+  }
+
+  /// The Pencil's double tap or squeeze with "switch to eraser": the eraser if another tool is active, else back to the
+  /// previous tool (the pen if there is none).
+  public func toggle(_ identifier: String, fallback: String) {
+    if active.identifier == identifier { select(previousIdentifier.flatMap { $0 == identifier ? nil : $0 } ?? fallback) } else { select(identifier) }
   }
 
   public var isBusy: Bool { active.isBusy }
@@ -45,29 +59,37 @@ public final class ToolController: StylusInputSink {
 }
 
 /// What every tool needs from the notebook: where pages are, the camera at a sample's time, the store,
-/// the undo stack and the pen in hand.
+/// the undo stack, the pen and the eraser in hand, and what a tool shows on the page (the eraser's ring).
 public struct ToolEnvironment {
   public var store: StrokeStore
   public var commands: CommandStack
   public var configuration: PenConfigurationStore
   public var layout: () -> NotebookLayout
   public var camera: (TimeInterval) -> Camera
+  public var eraser: EraserConfigurationStore
+  public var cursor: ToolCursor
+  public var eraserStatistics: EraserStatistics
 
   public init(
     store: StrokeStore, commands: CommandStack, configuration: PenConfigurationStore,
-    layout: @escaping () -> NotebookLayout, camera: @escaping (TimeInterval) -> Camera
+    layout: @escaping () -> NotebookLayout, camera: @escaping (TimeInterval) -> Camera,
+    eraser: EraserConfigurationStore = EraserConfigurationStore(), cursor: ToolCursor = ToolCursor(),
+    eraserStatistics: EraserStatistics = EraserStatistics()
   ) {
     self.store = store
     self.commands = commands
     self.configuration = configuration
     self.layout = layout
     self.camera = camera
+    self.eraser = eraser
+    self.cursor = cursor
+    self.eraserStatistics = eraserStatistics
   }
 }
 
 /// Factory: the tools of an environment. A later step adds its tool here and nowhere else.
 public enum ToolFactory {
   public static func makeTools(_ environment: ToolEnvironment) -> [Tool] {
-    [PenTool(environment)]
+    [PenTool(environment), EraserTool(environment)]
   }
 }
