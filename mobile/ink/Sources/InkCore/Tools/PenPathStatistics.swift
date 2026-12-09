@@ -89,15 +89,18 @@ public struct LatencyPolicy: Equatable {
   /// frame shows the newest; off: consume each touch event as it arrives (more main-thread work, same frame).
   public var consumeAtFrameStart: Bool
   /// `CAMetalLayer.maximumDrawableCount`: 2 shortens the queue by a frame at the cost of less slack for a slow frame (valid: 2 or 3).
+  /// Default 3: on the simulator, writing over a page of 3 000 or 10 000 strokes with 2 drawables blocked the main
+  /// thread in `nextDrawable` for 10-26 ms in the worst frame of every run (3-4 ms with 3); the iPad decides
+  /// whether 2 is worth it (debug menu "latency").
   public var maximumDrawableCount: Int
 
-  public init(usePredictedTouches: Bool = true, consumeAtFrameStart: Bool = true, maximumDrawableCount: Int = 2) {
+  public init(usePredictedTouches: Bool = true, consumeAtFrameStart: Bool = true, maximumDrawableCount: Int = 3) {
     self.usePredictedTouches = usePredictedTouches
     self.consumeAtFrameStart = consumeAtFrameStart
     self.maximumDrawableCount = min(max(maximumDrawableCount, 2), 3)
   }
 
   public static let lowLatency = LatencyPolicy()
-  /// What step 2 did: no prediction, three drawables.
+  /// What step 2 did: no prediction, samples consumed on arrival, three drawables.
   public static let baseline = LatencyPolicy(usePredictedTouches: false, consumeAtFrameStart: false, maximumDrawableCount: 3)
 }
