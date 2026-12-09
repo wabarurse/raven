@@ -106,6 +106,15 @@ Round 3 (after review of 76ba42f6 → 6b58c19a, reviewer commits f349cbd4, 83fd9
   the pinch cover test asserts `sharpenMs` ≥ 250 and no timeout). Counting half-drawn frames after a
   pinch at 3000 strokes needs the reviewer's video method; no in-app test does it.
 
+Round 3 review (reviewer, on 81584a5a): compile fix (the new tests sat inside a `PKStroke` extension);
+two test fixes (the negative-ink pixel check drew near-white ink on the white test page: 0 px; the
+cover test raced PencilKit's render callback). Measured (iPhone 17 simulator, video + red-bordered
+probe cover): the render callback arrives 47 ms (300 strokes) / 157 ms (3000) after a re-set, but
+the tiles are not on screen yet — lifting the cover then showed the ink 100 % / 88 % missing for
+~100 ms. Fix: `TwozeroHnoteGroundView.reanchorCoverHold` 0.5 s from the re-set (also under a bake's
+cover); 0 bad frames at 300 and 3000 strokes after it. And `reanchorIfNeeded` no longer drops a lasso
+selection: a selection made while the re-anchor waited for rest was cleared 0.3 s after it was drawn.
+
 Reviewer commits kept: f4b6e0cf (partial eraser width is in screen points: `partialEraserWidthIsScreen`),
 ced1d830 (`applyHistoryDrawing`), e196c46b (a stroke begun right after a pinch drops the cover).
 

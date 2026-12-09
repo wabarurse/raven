@@ -419,6 +419,29 @@ extension PencilKitZoomTests {
     XCTAssertEqual(start.y, 300, accuracy: 0.001)
   }
 
+  /// A lasso selection made while a re-anchor waits for rest (a Pencil lasso during the
+  /// deceleration stops it; the re-anchor then lands 0.3 s after the lasso) survives
+  /// the re-anchor: its box is in view coordinates and its indices survive the translation.
+  func testASelectionMadeWhileAReanchorWaitsSurvivesIt() throws {
+    let page = makeInfinitePage("reanchor-keeps-selection", origin: CGPoint(x: -200, y: -150))
+    page.appendTestStroke(points: [CGPoint(x: -40, y: 20), CGPoint(x: 40, y: 20)])
+    var atRest = false
+    page.reanchorGate = { atRest }
+    page.setViewport(origin: CGPoint(x: -13_000, y: -150), displayScale: 1)
+    page.appendTestStroke(points: [CGPoint(x: -12_960, y: 20), CGPoint(x: -12_880, y: 20)])
+    page.setTool("lasso")
+    page.simulateGesture(.lasso, state: .began, at: CGPoint(x: 10, y: 150))
+    for p in [CGPoint(x: 160, y: 150), CGPoint(x: 160, y: 190), CGPoint(x: 10, y: 190)] { page.simulateGesture(.lasso, state: .changed, at: p) }
+    page.simulateGesture(.lasso, state: .ended, at: CGPoint(x: 10, y: 190))
+    XCTAssertEqual(page.selectedStrokeCountForTest, 1)
+    XCTAssertEqual(page.reanchorCount, 0, "still waiting for rest")
+    atRest = true
+    XCTAssertTrue(waitUntil(2) { page.reanchorCount == 1 })
+    XCTAssertEqual(page.selectedStrokeCountForTest, 1, "the re-anchor keeps the selection")
+    let kept = try XCTUnwrap(baseStrokes(at: page).last)
+    XCTAssertEqual(try XCTUnwrap(kept.path.first).location.applying(kept.transform).x, -12_960, accuracy: 0.001)
+  }
+
   /// The zoom-only cover hold: 50 ms faded into half-drawn tiles (about 16 bad
   /// frames per zoom-out at 3000 strokes, measured), 300 ms did not.
   func testTheZoomOnlyCoverHoldIsLongEnoughToHideTheRetile() {

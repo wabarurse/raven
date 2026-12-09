@@ -271,6 +271,11 @@ final class ViewportTests: XCTestCase {
     let lifted = Date().addingTimeInterval(TwozeroHnoteGroundView.sharpenTimeout + 1)
     while ground.zoomCoverOpacity > 0, Date() < lifted { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
     XCTAssertEqual(ground.zoomCoverOpacity, 0, "the cover lifts (the render callback, or the timeout at the latest)")
+    // PencilKit's render callback comes before its tiles are on screen (video: the ink
+    // missing for ~100 ms after a callback-timed lift): the cover is held at least
+    // `reanchorCoverHold` from the re-set, and it was not the timeout that lifted it.
+    XCTAssertGreaterThanOrEqual(ground.lastSharpenWaitMs, TwozeroHnoteGroundView.reanchorCoverHold * 1000 - 20)
+    XCTAssertLessThan(ground.lastSharpenWaitMs, TwozeroHnoteGroundView.sharpenTimeout * 1000)
     XCTAssertEqual(page.strokeCount, 1)
   }
 }

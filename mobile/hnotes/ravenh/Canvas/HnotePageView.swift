@@ -1740,7 +1740,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let atRest = reanchorGate?() ?? true
     if !atRest && !anchorIsUrgent { scheduleReanchorRetry(after: Self.reanchorRetrySeconds); return }
     reanchorPending = false
-    commitAndClearSelection()
+    // A lasso selection is KEPT: no drag or resize is in progress (guarded above), its
+    // box and outline are in this view's coordinates, which a re-anchor does not move,
+    // and its stroke indices survive the translation. (Clearing it here dropped a
+    // selection made while the re-anchor waited for rest, 0.3 s after it was drawn.)
     let delta = CGPoint(x: wanted.x - canvasAnchor.x, y: wanted.y - canvasAnchor.y)
     canvasAnchor = wanted
     if !canvasView.drawing.strokes.isEmpty {

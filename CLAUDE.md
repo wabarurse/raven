@@ -199,9 +199,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   since one (PencilKit may report a stroke's change after lift), and the notebook is AT REST
   (`reanchorGate` = ground `isAtRestForReanchor`: no finger on the document, deceleration, pinch,
   settle, slide or cover); then the ground view freezes the screen under its snapshot cover BEFORE
-  the re-set (`onWillReanchor` → `coverForReanchor`, lifted on the page's render callback, capped by
-  `sharpenTimeout`; a stroke, pan or pinch beginning drops it) — a re-set blanks the ink for two
-  frames and re-tiles it in over ~140 ms at 3000 strokes. Only when a long fling outruns the wait and
+  the re-set (`onWillReanchor` → `coverForReanchor`, lifted on the page's render callback but held
+  at least `reanchorCoverHold` = 0.5 s from the re-set — PencilKit's callback comes before its tiles
+  are on screen: lifted on it, the video showed the ink missing for ~100 ms and filling in until
+  ~230 ms (300 strokes) / ~330 ms (3000) — capped by `sharpenTimeout`; a stroke, pan or pinch
+  beginning drops it). A lasso selection survives a re-anchor (no drag or resize can be in
+  progress; its box is in view coordinates). Only when a long fling outruns the wait and
   the visible canvas would need content nearer 0 than 256 points (`anchorIsUrgent`; PencilKit takes
   and draws no ink there) does it go ahead mid-motion, uncovered, so ink is never lost or hidden.
   Every

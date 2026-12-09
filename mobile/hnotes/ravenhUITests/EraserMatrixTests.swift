@@ -407,7 +407,9 @@ final class EraserMatrixTests: XCTestCase {
     let before = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
     MultiTouch.pinch(at: centre, from: 80, to: 240, settle: 0.05)
     let after = try readout(where: { $0.double("zoom") > before.double("zoom") * 1.5 && $0.double("zoomCover") == 0 && $0.double("sharpenMs") > 0 && !$0.strokeActive },
-                            "zoomed in with the cover gone", timeout: 0.9)
+                            "zoomed in with the cover gone", timeout: 3)
+    // (The speed is asserted on `sharpenMs` below: each readout query stalls the app
+    // ~1.3 s on the simulator, so a 0.9 s window to see two equal readouts was flaky.)
     // A hold too short faded the snapshot into half-drawn tiles (≈16 bad frames per
     // zoom-out at 3000 strokes at 50 ms; none at 300 ms, by frame counting): the cover
     // stayed at least ~a quarter second and was not dropped by the 1.5 s timeout.
