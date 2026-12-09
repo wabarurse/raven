@@ -10,7 +10,7 @@ import InkCore
 /// on screen calls `setNeedsRender()` (the camera, the document and, from step 2, the stroke
 /// store, are observed here); each tick advances the movement driver to the frame's target time,
 /// draws if needed, and goes back to sleep once nothing moves and nothing is pending.
-public final class RenderCoordinator: CameraObserver, DocumentObserver {
+public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver {
   /// Draws one frame for the camera; false means nothing could be drawn into (no drawable yet), so
   /// the frame stays pending.
   public typealias Draw = (Camera) -> Bool
@@ -27,12 +27,13 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver {
   /// The loop went to sleep: the last frame of a run has been drawn.
   public var onSleep: (() -> Void)?
 
-  public init(movement: MovementDriver, document: Document, draw: @escaping Draw) {
+  public init(movement: MovementDriver, document: Document, strokes: StrokeStore, draw: @escaping Draw) {
     self.movement = movement
     self.draw = draw
     loop = RenderLoop { [weak self] link in self?.tick(link) }
     movement.cameraObservers.add(self)
     document.observers.add(self)
+    strokes.observers.add(self)
   }
 
   deinit { loop?.invalidate() }
@@ -48,6 +49,10 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver {
   public func cameraDidChange(_ source: CameraSource) { setNeedsRender() }
 
   public func document(_ document: Document, didChange change: DocumentChange) { setNeedsRender() }
+
+  /// Ink changed on some page: a frame redraws it (a page out of view costs nothing: the renderer
+  /// only marks its buffers).
+  public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) { setNeedsRender() }
 
   // MARK: Statistics
 
