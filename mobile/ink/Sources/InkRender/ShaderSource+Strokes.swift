@@ -93,7 +93,12 @@ extension ShaderSource {
   inline float segmentDistance(float2 p, float2 q1, float2 q2, float3 radii) {
     float2 s = q2 - 2.0 * q1;
     float2 k = -p;
-    float4 g = float4(dot(k, q1), dot(k, s) + 2.0 * dot(q1, q1), 3.0 * dot(q1, s), dot(s, s));
+    // G(t) - r(t) r'(t) / 2: zero where the circle at t touches the ink's edge (StrokeGeometry).
+    float r0 = radii.x, r1 = 2.0 * (radii.y - radii.x), r2 = radii.x - 2.0 * radii.y + radii.z;
+    float4 g = float4(dot(k, q1) - 0.5 * r0 * r1,
+                      dot(k, s) + 2.0 * dot(q1, q1) - 0.5 * (2.0 * r0 * r2 + r1 * r1),
+                      3.0 * dot(q1, s) - 1.5 * r1 * r2,
+                      dot(s, s) - r2 * r2);
     float best = min(circleDistance(p, q1, s, radii, 0.0), circleDistance(p, q1, s, radii, 1.0));
 
     // The roots of G' split [0, 1] into pieces where G is monotone (absent roots: zero-length pieces).
@@ -118,6 +123,7 @@ extension ShaderSource {
         for (int j = 0; j < 6; ++j) {
           float mid = 0.5 * (lo + hi);
           float gm = cubicAt(g, mid);
+          if (gm == 0.0) { lo = mid; hi = mid; break; }
           if (gm * glo < 0.0) { hi = mid; } else { lo = mid; glo = gm; }
         }
         float t = 0.5 * (lo + hi);
