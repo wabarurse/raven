@@ -303,9 +303,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// The drawing-file URL last handed to `setDrawingUrl`, so a repeated `setPages`
   /// (the web side re-renders the prop array constantly) doesn't reload the same file.
   private var currentDrawingUrl: String = ""
-  /// A BASE-scale (1×) drawing decoded off disk but not yet applied because the
+  /// A drawing (page coordinates) decoded off disk but not yet applied because the
   /// page had no real bounds yet — PencilKit won't render a `.drawing` set before
-  /// the canvas is laid out. Applied (scaled to `displayScale`) on the first
+  /// the canvas is laid out. Applied as it is on the first
   /// non-empty `layoutSubviews`. Cleared once applied so it never clobbers edits.
   private var pendingDrawing: PKDrawing?
   private var drawingInitialized = false
@@ -374,11 +374,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // needs persisting (no table, no migration): the reachable area is derived
   // from the drawing's own bounds. This view is a WINDOW onto that canvas
   // (`TwozeroHnoteGroundView` slides it as the user pans): its top-left sits at
-  // `canvasOrigin`, and the displayed drawing is the base drawing translated by
-  // `−canvasOrigin` then scaled by `displayScale`, so page coordinates ==
-  // PKCanvasView coordinates still holds for every tool (lasso, eraser, paste,
-  // screenshot) exactly as on a paged notebook. For a paged notebook the
-  // origin is always zero and the model degenerates to the plain `displayScale`.
+  // `canvasOrigin`. The PKCanvasView shows it by its own `zoomScale` and
+  // `contentOffset` (`applyCanvasGeometry`): the drawing is never moved, and a
+  // point of this view is the canvas point `p / displayScale + canvasOrigin`
+  // (`naturalPoint(fromPage:)`), which every tool (lasso, eraser, paste,
+  // screenshot) crosses explicitly. For a paged notebook the origin is always
+  // zero and the model degenerates to the plain `displayScale`.
 
   /// Canvas-space (natural) point at this view's top-left. Zero for pages.
   private(set) var canvasOrigin: CGPoint = .zero
@@ -392,10 +393,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
   }
 
-  /// Moves the window to `origin` (natural canvas coordinates): the displayed
-  /// drawing and every image layer shift by the opposite amount, so canvas
-  /// content stays put on the canvas. Programmatic — not an edit (no save, no
-  /// undo entry; our own history holds BASE drawings, which are origin-free).
+  /// Moves the window to `origin` (natural canvas coordinates): the canvas's
+  /// `contentOffset` follows and every image layer shifts by the opposite
+  /// amount, so canvas content stays put on the canvas. Programmatic — not an
+  /// edit (no save, no undo entry; the drawing is not touched).
   /// Any lasso selection is dropped because its box is in old page coordinates.
   func setCanvasOrigin(_ origin: CGPoint) {
     setViewport(origin: origin, displayScale: displayScale)
@@ -403,8 +404,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// True between a Pencil touching down and lifting — PencilKit's own tool,
   /// or one of our eraser / lasso pans, which also read and write the drawing
-  /// in display space across the gesture — so the ground view never slides the
-  /// window (re-sets the drawing) under an interaction in progress, and never
+  /// across the gesture — so the ground view never slides the window (moves the
+  /// canvas under PencilKit's recogniser) under an interaction in progress, and never
   /// lets a finger or palm pan, pinch, bake a zoom or settle the document
   /// while it is (`TwozeroHnoteGroundView.strokeStateDidChange`).
   private(set) var isInkingInProgress = false {
@@ -693,15 +694,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   /// Bounding box of all ink and images in NATURAL canvas coordinates, or nil
-  /// for an empty page. Zoom and window origin divided back out, so the ground
-  /// view can frame an infinite canvas and the exporters can crop to it.
+  /// for an empty page. The drawing is in those coordinates already; the image
+  /// layers (this view's) have the zoom and window origin divided back out, so
+  /// the ground view can frame an infinite canvas and the exporters can crop to it.
   var contentExtentNatural: CGRect? {
     var extent: CGRect?
     func include(_ rect: CGRect) { extent = extent.map { $0.union(rect) } ?? rect }
     if !canvasView.drawing.strokes.isEmpty { include(canvasView.drawing.bounds) }
-    for layerView in imageLayerViews.values { include(layerView.frame) }
-    guard let display = extent else { return nil }
-    return naturalRect(fromPage: display)
+    for layerView in imageLayerViews.values { include(naturalRect(fromPage: layerView.frame)) }
+    return extent
   }
 
   /// The bottom edge of the lowest ink or image on the page, in NATURAL (1×)
@@ -1307,8 +1308,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
     // Apply a drawing that was decoded before the page had a size — now that it
     // does, PencilKit will actually render it. Only into an empty canvas, so a
-    // late layout pass can't wipe out strokes drawn in the meantime. `drawing` is
-    // BASE (1×); scaled to the current `displayScale` on apply.
+    // late layout pass can't wipe out strokes drawn in the meantime.
     if let drawing = pendingDrawing, bounds.width > 0, bounds.height > 0 {
       pendingDrawing = nil
       if canvasView.drawing.strokes.isEmpty {
@@ -1466,8 +1466,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         guard !self.drawingInitialized else { self.reportLoadStateIfChanged(); return }
         self.drawingInitialized = true
         // Only preload into an EMPTY canvas — never stomp strokes the user has
-        // already drawn/loaded for this same url. `drawing` is BASE (1×); it's
-        // scaled to the current `displayScale` at apply time.
+        // already drawn/loaded for this same url.
         guard self.canvasView.drawing.strokes.isEmpty else { self.reportLoadStateIfChanged(); return }
         if self.bounds.width > 0, self.bounds.height > 0 {
           self.applyBaseDrawing(drawing)
@@ -1904,10 +1903,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   /// Closes the just-drawn loop, selects every stroke any of whose points fall
-  /// inside it (`lassoOverlay` and `canvasView` are plain siblings filling this
-  /// view's bounds with no transform between them, so the polygon's coordinate
-  /// space is also the drawing's), and KEEPS the freeform outline on screen as
-  /// the selection (the invisible `selectionBoxView` is just the hit frame).
+  /// inside it (the polygon is in this view's coordinates, the strokes in the
+  /// canvas's: each point crosses over, `pageFromNatural`), and KEEPS the freeform
+  /// outline on screen as the selection (the invisible `selectionBoxView` is
+  /// just the hit frame).
   private func finishLassoLoop() {
     guard lassoPoints.count > 2 else {
       lassoPoints = []
@@ -1926,13 +1925,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     lassoRegion = path.bounds
 
     let strokes = canvasView.drawing.strokes
+    let toPage = pageFromNatural
     var indices: Set<Int> = []
     for (index, stroke) in strokes.enumerated() {
       // Apply `stroke.transform` to each path point — path locations are in the
-      // stroke's local space and don't include the transform a zoom bake / move /
-      // resize / duplicate carries (`StrokeEraser.displayPoints` does the same). Without it the
-      // lasso only captured strokes drawn since the last zoom.
-      let transform = stroke.transform
+      // stroke's local space and don't include the transform a move / resize /
+      // duplicate / paste carries (`StrokeEraser.displayPoints` does the same) —
+      // then cross into this view's coordinates.
+      let transform = stroke.transform.concatenating(toPage)
       if stroke.path.contains(where: { path.contains($0.location.applying(transform)) }) {
         indices.insert(index)
       }
@@ -2009,7 +2009,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     return selectionBoundingBox()
   }
 
+  /// The selected strokes' bounds in this view's coordinates.
   private func selectionBoundingBox() -> CGRect? {
+    selectionNaturalBounds().map { pageRect(fromNatural: $0) }
+  }
+
+  /// The selected strokes' bounds in the canvas's own (page) coordinates.
+  private func selectionNaturalBounds() -> CGRect? {
     guard !selectedStrokeIndices.isEmpty else { return nil }
     let strokes = canvasView.drawing.strokes
     var box: CGRect?
@@ -2072,7 +2078,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func beginSelectionDrag() {
     selectionDragStartCenter = selectionBoxView.center
     selectionDragBeforeDrawing = canvasView.drawing
-    guard let box = selectionBoundingBox() else { return }
+    guard let box = selectionBoundingBox(), let naturalBox = selectionNaturalBounds() else { return }
 
     let strokes = canvasView.drawing.strokes
     let selected = strokes.enumerated().filter { selectedStrokeIndices.contains($0.offset) }.map(\.element)
@@ -2084,8 +2090,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // gotcha `canvasView.overrideUserInterfaceStyle = .light` avoids for the
     // live canvas but which a detached render does NOT inherit. Without this the
     // dragged strokes flip to white while moving.
+    // The strokes are in page coordinates, the box in this view's: render the
+    // page rect at screen scale × the zoom so the raster fills `box` 1:1.
     selectionPreviewImageView.image = Self.lightRendered {
-      PKDrawing(strokes: selected).image(from: box, scale: UIScreen.main.scale)
+      PKDrawing(strokes: selected).image(from: naturalBox, scale: UIScreen.main.scale * max(displayScale, 0.0001))
     }
     // Place the rasterized strokes at their true position inside the selection
     // box (which may be the looser lassoed region), so the ink doesn't stretch
@@ -2110,7 +2118,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       showSelectionBox()
       return
     }
-    let delta = CGAffineTransform(translationX: translation.x, y: translation.y)
+    // The drag is on screen; the strokes move by the same amount on the page.
+    let delta = naturalTransform(forPage: CGAffineTransform(translationX: translation.x, y: translation.y))
     var strokes = before.strokes
     for index in selectedStrokeIndices where strokes.indices.contains(index) {
       var stroke = strokes[index]
@@ -2210,7 +2219,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     guard !selectedStrokeIndices.isEmpty else { return }
     let before = canvasView.drawing
     var strokes = before.strokes
-    let offset = CGAffineTransform(translationX: 20, y: 20)
+    // 20 screen points at the current zoom, as page points.
+    let offset = naturalTransform(forPage: CGAffineTransform(translationX: 20, y: 20))
     var newIndices: Set<Int> = []
     for index in selectedStrokeIndices where strokes.indices.contains(index) {
       var copy = strokes[index]
@@ -2265,7 +2275,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     case .changed:
       guard let before = resizeBeforeDrawing, resizeStartBox.width > 1 else { return }
       let scale = resizeTransform(for: gesture)
-      canvasView.drawing = drawingByTransforming(before, indices: selectedStrokeIndices, by: scale)
+      canvasView.drawing = drawingByTransforming(before, indices: selectedStrokeIndices, by: naturalTransform(forPage: scale))
       renderLassoOutline(resizeStartPolygon.map { $0.applying(scale) })
       let factor = resizeFactor(for: gesture)
       selectionBoxView.frame = CGRect(
@@ -2295,8 +2305,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     return max((resizeStartBox.width + translation.x) / resizeStartBox.width, 0.1)
   }
 
-  /// Uniform scale about the selection box's top-left origin — the same anchor
-  /// for the strokes and the freeform outline, so they stay registered.
+  /// Uniform scale about the selection box's top-left origin (this view's
+  /// coordinates) — the same anchor for the strokes and the freeform outline, so
+  /// they stay registered; the strokes get it through `naturalTransform(forPage:)`.
   private func resizeTransform(for gesture: UIPanGestureRecognizer) -> CGAffineTransform {
     let factor = resizeFactor(for: gesture)
     let anchor = resizeStartBox.origin
@@ -2323,16 +2334,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// layer here). One pasteboard item, two representations: a Paste right after
   /// Copy prefers the strokes; an external image-only paste becomes a layer.
   private func copySelection() {
-    guard let box = selectionBoundingBox() else { return }
+    guard let naturalBox = selectionNaturalBounds() else { return }
     let strokes = canvasView.drawing.strokes
     let selected = strokes.enumerated()
       .filter { selectedStrokeIndices.contains($0.offset) }
       .map(\.element)
     let selectedDrawing = PKDrawing(strokes: selected)
     // Light traits so copied ink keeps its real color in Dark Mode (see
-    // `beginSelectionDrag` for the standalone-render adaptation gotcha).
+    // `beginSelectionDrag` for the standalone-render adaptation gotcha). The
+    // raster is at screen resolution for the current zoom.
     let image = Self.lightRendered {
-      selectedDrawing.image(from: box, scale: UIScreen.main.scale)
+      selectedDrawing.image(from: naturalBox, scale: UIScreen.main.scale * max(displayScale, 0.0001))
     }
     guard let pngData = image.pngData() else { return }
     let drawingData = selectedDrawing.dataRepresentation()
@@ -2405,12 +2417,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// Appends the pasted drawing's strokes, translated so the bbox top-left
   /// lands at the tap point — GoodNotes-style "paste at cursor". One undo step.
-  /// Strokes are in display coordinates (same as the live canvas), consistent
-  /// with crisp-zoom's `displayScale` — export divides back to base on save.
+  /// The pasted strokes are in page coordinates (like the live canvas), so they
+  /// keep their size on the page whatever the zoom they were copied at; `point`
+  /// is in this view's coordinates.
   private func pasteDrawing(_ drawing: PKDrawing, at point: CGPoint) {
     let before = canvasView.drawing
     let box = drawing.bounds
-    let delta = CGAffineTransform(translationX: point.x - box.minX, y: point.y - box.minY)
+    let target = naturalPoint(fromPage: point)
+    let delta = CGAffineTransform(translationX: target.x - box.minX, y: target.y - box.minY)
     let pasted = drawing.transformed(using: delta)
     let after = PKDrawing(strokes: before.strokes + pasted.strokes)
     canvasView.drawing = after
@@ -2480,7 +2494,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       // commit. Light traits so the ink isn't dark-mode-adapted to white (see
       // `beginSelectionDrag`).
       Self.lightRendered {
-        canvasView.drawing.image(from: captureRect, scale: format.scale)
+        canvasView.drawing.image(from: naturalRect(fromPage: captureRect), scale: format.scale * max(displayScale, 0.0001))
       }.draw(in: captureRect)
     }
 
@@ -2672,13 +2686,18 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func eraseScribbleIfAny() -> Bool {
     var strokes = canvasView.drawing.strokes
     guard let scribble = strokes.last else { return false }
-    let points = StrokeEraser.displayPoints(scribble).map(\.0)
+    // The detector works on screen points at rest (its thresholds are fingertip
+    // sizes), so every point crosses from the canvas's coordinates to this view's.
+    func screenPoints(_ stroke: PKStroke) -> [CGPoint] {
+      StrokeEraser.displayPoints(stroke).map { pagePoint(fromNatural: $0.0) }
+    }
+    let points = screenPoints(scribble)
     let duration = scribble.path.last?.timeOffset ?? 0
     let box = ScribbleDetector.bounds(points).insetBy(dx: -ScribbleDetector.boxSlack, dy: -ScribbleDetector.boxSlack)
     // Only strokes near the scribble are converted to point lists.
-    let candidates = strokes.indices.dropLast().filter { strokes[$0].renderBounds.intersects(box) }
+    let candidates = strokes.indices.dropLast().filter { pageRect(fromNatural: strokes[$0].renderBounds).intersects(box) }
     let hits = ScribbleDetector.targets(scribble: points, duration: duration,
-                                        strokes: candidates.map { StrokeEraser.displayPoints(strokes[$0]).map(\.0) })
+                                        strokes: candidates.map { screenPoints(strokes[$0]) })
     guard !hits.isEmpty else { return false }
     let doomed = Set(hits.map { candidates[$0] }).union([strokes.count - 1])
     strokes = strokes.enumerated().filter { !doomed.contains($0.offset) }.map(\.element)
@@ -2822,7 +2841,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func drawComposite(in context: CGContext, scale: CGFloat, crop: CGRect) {
     drawUnderInk(in: context, crop: crop)
     // Stable, light-trait ink, independent of the visible canvas/selection.
-    Self.drawInk(exportDrawing, in: crop, scale: scale / displayScale)
+    Self.drawInk(exportDrawing, from: naturalRect(fromPage: crop), into: crop, scale: scale)
   }
 
   /// The drawing an export renders: the pre-gesture drawing while a lasso
@@ -2832,9 +2851,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Light traits so PencilKit doesn't dark-mode-adapt the ink. Safe off the
   /// main thread (Apple's PencilKit sample renders its thumbnails on a
   /// background queue the same way): `PKDrawing` is a value type.
-  nonisolated private static func drawInk(_ drawing: PKDrawing, in crop: CGRect, scale: CGFloat) {
+  /// `natural` is the part of the page-coordinate drawing to render, drawn into
+  /// `crop` (this view's coordinates; the same area at the zoom `scale` is for:
+  /// pixels per natural point).
+  nonisolated private static func drawInk(_ drawing: PKDrawing, from natural: CGRect, into crop: CGRect, scale: CGFloat) {
     UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-      drawing.image(from: crop, scale: scale).draw(in: crop)
+      drawing.image(from: natural, scale: scale).draw(in: crop)
     }
   }
 
@@ -2889,11 +2911,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // scale on every autosave (a 33–70 ms frame on a dense page).
     let under = underInkSnapshot()
     let drawing = exportDrawing
-    let inkScale = effectiveScale / displayScale
+    let naturalCrop = naturalRect(fromPage: crop)
     DispatchQueue.global(qos: .utility).async {
       let image = UIGraphicsImageRenderer(bounds: crop, format: format).image { context in
         under.draw(in: context.cgContext, crop: crop)
-        Self.drawInk(drawing, in: crop, scale: inkScale)
+        Self.drawInk(drawing, from: naturalCrop, into: crop, scale: effectiveScale)
       }
       completion(image)
     }
