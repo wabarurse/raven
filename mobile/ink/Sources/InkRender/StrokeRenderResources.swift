@@ -49,7 +49,7 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
     switch change {
     case .live:
       break   // the live stroke has its own buffer, never the page's
-    case .appended:
+    case .appended, .loaded:
       break   // written at the tail by the next `update`
     case .extended(let index, let nodesBefore):
       // A live stroke grows at the tail of the page. A dot turning into a chain changes its own
@@ -79,8 +79,10 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
 
   @discardableResult
   public func prepare(_ ids: [PageID]) -> Bool {
+    // Pages of a notebook opened from disk are read on a background queue, ahead of the view.
+    store.prefetch(ids)
     for id in ids {
-      guard let strokes = store.strokes(on: id), strokes.count > 0 else { continue }
+      guard store.isLoaded(id), let strokes = store.strokes(on: id), strokes.count > 0 else { continue }
       if let existing = pages[id], !existing.isStale, existing.instances != nil { continue }
       let buffers = pages[id] ?? PageStrokeBuffers(device: device)
       pages[id] = buffers
@@ -97,6 +99,8 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   /// the GPU is built here, on the spot, rather than skipped (a frame never shows paper without
   /// ink, at the cost of one slow frame when a page arrives unprepared).
   func encode(page: Page, geometry: PageUniforms, visible: Rect, into encoder: MTLRenderCommandEncoder) {
+    // A page in view is read now if the background load has not got to it: a slow frame, never one without ink.
+    store.ensureLoaded(page.id)
     if let strokes = store.strokes(on: page.id), strokes.count > 0 {
       encodeCommitted(strokes, page: page, geometry: geometry, visible: visible, into: encoder)
     }

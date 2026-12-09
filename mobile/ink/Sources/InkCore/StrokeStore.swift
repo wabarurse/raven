@@ -12,6 +12,8 @@ public enum StrokeChange: Equatable {
   case replaced(count: Int)
   case transformed(count: Int)
   case cleared
+  /// A page's strokes were read from the notebook file into the store (not an edit: nothing to save).
+  case loaded(count: Int)
   /// The live stroke (one being drawn, not yet in the page) changed or was cleared. Never part of
   /// the page's buffers: the renderer draws it from its own small buffer.
   case live
@@ -19,10 +21,17 @@ public enum StrokeChange: Equatable {
   /// A buffer built from the page before the change can take the change at its tail.
   public var isIncremental: Bool {
     switch self {
-    case .appended, .extended: return true
+    case .appended, .extended, .loaded: return true
     default: return false
     }
   }
+}
+
+/// Where a notebook's strokes come from when they are not in memory yet: a file read page by page. Both
+/// calls may be made from any thread; the store applies the result on the main thread.
+public protocol PageStrokeSource: AnyObject {
+  func hasStrokes(on page: PageID) -> Bool
+  func readStrokes(for page: PageID) throws -> [Stroke]
 }
 
 /// Observer protocol for the store: told after a page's strokes changed. The renderer marks that
@@ -255,7 +264,72 @@ public final class StrokeStore {
   public private(set) var live: LiveStroke?
   private var liveRevision: UInt64 = 0
 
-  public init() {}
+  // Lazy loading (a notebook opened from disk): pages whose strokes are in memory (or known to have none),
+  // and those being read on the load queue.
+  public private(set) var source: PageStrokeSource?
+  private var settled: Set<PageID> = []
+  private var loading: Set<PageID> = []
+  /// Pages the source could not read (damaged files): they show empty and are listed for the HUD.
+  public private(set) var unreadablePages: Set<PageID> = []
+  private let loadQueue = DispatchQueue(label: "ink.page-load", qos: .userInitiated)
+  private let applyQueue: DispatchQueue
+
+  /// `applyQueue` is where asynchronous loads land (the main queue; a test may pass another it drains).
+  public init(applyQueue: DispatchQueue = .main) { self.applyQueue = applyQueue }
+
+  // MARK: Lazy loading
+
+  /// Attaches a notebook's file: its pages are read on demand (`ensureLoaded`, `prefetch`), nothing now.
+  public func attach(source: PageStrokeSource) {
+    removeAll()
+    self.source = source
+  }
+
+  public func isLoaded(_ page: PageID) -> Bool { source == nil || settled.contains(page) }
+
+  /// Reads the page's strokes now (on this thread) if they are not in memory. Every reader and writer of a
+  /// page's strokes calls this first, so the first touch of a page always sees the whole page.
+  public func ensureLoaded(_ page: PageID) {
+    guard let source, !settled.contains(page) else { return }
+    settled.insert(page)
+    guard source.hasStrokes(on: page) else { return }
+    do {
+      insertLoaded(try source.readStrokes(for: page), on: page)
+    } catch {
+      unreadablePages.insert(page)
+    }
+  }
+
+  /// Reads these pages' strokes on a background queue, one after another, and applies each on the main
+  /// queue (for the pages about to scroll into view). Pages already in memory or on their way are skipped.
+  public func prefetch(_ pages: [PageID], completion: (() -> Void)? = nil) {
+    guard let source else { return }
+    let wanted = pages.filter { !settled.contains($0) && !loading.contains($0) && source.hasStrokes(on: $0) }
+    for page in wanted {
+      loading.insert(page)
+      loadQueue.async { [weak self] in
+        let result = Result { try source.readStrokes(for: page) }
+        self?.applyQueue.async {
+          guard let self else { return }
+          self.loading.remove(page)
+          guard self.source === source, !self.settled.contains(page) else { completion?(); return }
+          self.settled.insert(page)
+          switch result {
+          case .success(let strokes): self.insertLoaded(strokes, on: page)
+          case .failure: self.unreadablePages.insert(page)
+          }
+          completion?()
+        }
+      }
+    }
+  }
+
+  private func insertLoaded(_ strokes: [Stroke], on page: PageID) {
+    guard !strokes.isEmpty else { return }
+    for stroke in strokes { nextID = max(nextID, stroke.id.raw + 1) }
+    _ = pageStrokes(creating: page).append(strokes)
+    announce(.loaded(count: strokes.count), on: page)
+  }
 
   // MARK: Reading
 
@@ -294,14 +368,16 @@ public final class StrokeStore {
   @discardableResult
   public func append(contentsOf new: [Stroke], to page: PageID) -> Range<Int> {
     guard !new.isEmpty else { return 0..<0 }
+    ensureLoaded(page)
     for stroke in new { nextID = max(nextID, stroke.id.raw + 1) }
-    let range = strokes(creating: page).append(new)
+    let range = pageStrokes(creating: page).append(new)
     announce(.appended(range: range), on: page)
     return range
   }
 
   /// The live stroke grew: `nodes` (a control node and an end node, normally) go onto its end.
   public func extend(_ id: StrokeID, on page: PageID, with nodes: [StrokeNode]) {
+    ensureLoaded(page)
     guard let result = pages[page]?.extend(id, with: nodes) else { return }
     announce(.extended(index: result.index, nodesBefore: result.nodesBefore), on: page)
   }
@@ -338,22 +414,26 @@ public final class StrokeStore {
   }
 
   public func remove(_ ids: Set<StrokeID>, from page: PageID) {
+    ensureLoaded(page)
     guard let count = pages[page]?.remove(ids), count > 0 else { return }
     announce(.removed(count: count), on: page)
   }
 
   /// Swaps in new versions of existing strokes (matched by id), keeping their place in the order.
   public func replace(_ strokes: [Stroke], on page: PageID) {
+    ensureLoaded(page)
     guard let count = pages[page]?.replace(strokes), count > 0 else { return }
     announce(.replaced(count: count), on: page)
   }
 
   public func transform(_ ids: Set<StrokeID>, on page: PageID, by t: Affine2D) {
+    ensureLoaded(page)
     guard let count = pages[page]?.transform(ids, by: t), count > 0 else { return }
     announce(.transformed(count: count), on: page)
   }
 
   public func removeAll(on page: PageID) {
+    ensureLoaded(page)
     guard let strokes = pages[page], strokes.count > 0 else { return }
     _ = strokes.removeAll()
     announce(.cleared, on: page)
@@ -364,9 +444,13 @@ public final class StrokeStore {
     clearLive()
     for id in pagesWithStrokes { removeAll(on: id) }
     pages.removeAll()
+    source = nil
+    settled.removeAll()
+    loading.removeAll()
+    unreadablePages.removeAll()
   }
 
-  private func strokes(creating page: PageID) -> PageStrokes {
+  private func pageStrokes(creating page: PageID) -> PageStrokes {
     if let existing = pages[page] { return existing }
     let made = PageStrokes(pageID: page)
     pages[page] = made

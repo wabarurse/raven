@@ -2,6 +2,9 @@ import Foundation
 
 /// The notebook on disk: pages and their strokes in page units, nothing else (no zoom, no camera).
 ///
+/// Generation 1 of the notebook file (one file, read and written whole; generation 2, a directory with a file per
+/// page, is `NotebookPackage`, and `NotebookFile.load` reads both).
+///
 /// Format "RINK", version 1, little-endian, column-oriented:
 ///
 ///     "RINK"  u16 version  u16 flags(0)  u32 pageCount
@@ -216,7 +219,12 @@ public enum NotebookFile {
     try NotebookArchive.encode(document: document, strokes: strokes).write(to: url, options: .atomic)
   }
 
+  /// A notebook directory (generation 2, read whole here) or a single file (generation 1).
   public static func load(from url: URL) throws -> NotebookArchive.Contents {
-    try NotebookArchive.decode(try Data(contentsOf: url))
+    var isDirectory: ObjCBool = false
+    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+      return try NotebookStorage.readAll(at: url)
+    }
+    return try NotebookArchive.decode(try Data(contentsOf: url))
   }
 }
