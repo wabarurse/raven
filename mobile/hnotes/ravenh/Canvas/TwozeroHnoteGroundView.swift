@@ -2002,23 +2002,36 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Any later offset change is tracked against this in `scrollViewDidScroll`.
     coverAnchorOffset = scrollView.contentOffset
 
-    // The cover already follows contentOffset in scrollViewDidScroll. It stays
-    // fully opaque until PencilKit has finished rendering every visible page's
-    // rescaled drawing (`onRescaleRendered`), then cross-fades to the crisp
-    // ink: no blank or half-tiled frame can show through. A fixed fade (the old
-    // 0.03 s + 0.15 s) let a dense page's unfinished re-tile show — the
-    // "glitch on release". A cap keeps a stuck render from freezing the view.
+    // The cover already follows contentOffset in scrollViewDidScroll. A zoom no
+    // longer re-sets any page's drawing (each canvas zooms itself), and PencilKit
+    // reports NO finished render after a canvas zoom change (measured: the cover
+    // used to wait out its whole `sharpenTimeout`, 1.5 s, on every release), so a
+    // zoom-only bake holds the frozen snapshot for `zoomOnlyCoverHold` — a couple
+    // of frames — and fades it. Where a page's drawing WAS re-set (a re-anchor on
+    // an infinite canvas, `isRescaleRenderPending`) PencilKit does report a
+    // finished render: the cover then stays fully opaque until every visible
+    // page has (`onRescaleRendered`), capped by `sharpenTimeout` so a stuck
+    // render cannot freeze the view.
     if let cover = zoomCoverView {
       coverBakeTime = CACurrentMediaTime()
-      DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
-        guard let self, self.zoomCoverView === cover else { return }
-        self.sharpenTimeoutCount += 1
-        self.fadeOutZoomCover(cover)
+      if pagesAwaitingRescaleRender > 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
+          guard let self, self.zoomCoverView === cover else { return }
+          self.sharpenTimeoutCount += 1
+          self.fadeOutZoomCover(cover)
+        }
+        revealSharpenedInkIfReady()
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.zoomOnlyCoverHold) { [weak self] in
+          guard let self, self.zoomCoverView === cover else { return }
+          self.fadeOutZoomCover(cover)
+        }
       }
-      revealSharpenedInkIfReady()
     }
   }
 
+  /// How long the frozen snapshot stays after a zoom-only bake (a couple of frames).
+  static let zoomOnlyCoverHold: TimeInterval = 0.05
   /// The longest the frozen cover may wait for PencilKit's re-render.
   static let sharpenTimeout: TimeInterval = 1.5
   private var coverBakeTime: CFTimeInterval = 0
