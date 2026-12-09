@@ -83,11 +83,11 @@ private struct NotebookHost: View {
     NotebookRepresentable(model: model, hud: hud)
       // On a phone the notebook runs under the Dynamic Island, which swallows taps (the "pencil only" button sat
       // under it), and the two rows do not fit side by side (the debug menu covered "pencil only"): the toolbar
-      // goes below the island and the debug controls get a row of their own.
+      // goes below the island and the debug controls move to the bottom.
       .overlay(alignment: .topLeading) { toolbar.padding(.top, sizeClass == .compact ? 54 : 14).padding(.leading, 14) }
-      .overlay(alignment: .topTrailing) {
+      .overlay(alignment: sizeClass == .compact ? .bottomTrailing : .topTrailing) {
         #if DEBUG
-        debugControls.padding(.top, sizeClass == .compact ? 96 : 14).padding(.trailing, 14)
+        debugControls.padding(sizeClass == .compact ? .bottom : .top, sizeClass == .compact ? 34 : 14).padding(.trailing, 14)
         #endif
       }
   }
