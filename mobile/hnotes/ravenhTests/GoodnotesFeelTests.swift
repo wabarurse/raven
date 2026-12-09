@@ -153,6 +153,13 @@ final class ScribbleDetectorTests: XCTestCase {
 }
 
 final class StrokeEraserTests: XCTestCase {
+  func testZeroLengthTouchDownErasesTheStrokeUnderTheTip() {
+    let eraser = StrokeEraser(strokes: [makeStroke(hline(y: 50))], mode: .stroke, radius: 4)
+    XCTAssertTrue(eraser.erase(from: CGPoint(x: 120, y: 50), to: CGPoint(x: 120, y: 50)))
+    XCTAssertTrue(eraser.strokes.isEmpty)
+    XCTAssertTrue(eraser.changed, "the touch-down erase is committed as one changed gesture for one undo entry")
+  }
+
   func testWholeStrokeModeRemovesWhatTheTipCrosses() {
     let strokes = [makeStroke(hline(y: 50)), makeStroke(hline(y: 100)), makeStroke(hline(y: 300))]
     let eraser = StrokeEraser(strokes: strokes, mode: .stroke, radius: 4)

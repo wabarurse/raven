@@ -62,7 +62,9 @@ final class StrokeEraser {
   /// Erases along the tip's path from `a` to `b`. True when anything changed.
   @discardableResult
   func erase(from a: CGPoint, to b: CGPoint) -> Bool {
-    let reach = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    // CGRect.intersects treats a zero-width/height segment as empty; make taps
+    // into a radius-sized query so touch-down hit tests exactly like a sweep.
+    let reach = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: max(abs(a.x - b.x), 0.001), height: max(abs(a.y - b.y), 0.001))
       .insetBy(dx: -radius, dy: -radius)
     var seen = Set<Int>()
     var did = false
