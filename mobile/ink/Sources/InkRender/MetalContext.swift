@@ -27,13 +27,13 @@ public final class MetalContext {
     }
   }
 
-  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm, sources: [String] = ShaderSource.all) throws {
+  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm, sources: [String]? = nil) throws {
     guard let device else { throw Failure.noDevice }
     guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
     self.device = device
     self.queue = queue
     self.pixelFormat = pixelFormat
-    libraries = try sources.map { try device.makeLibrary(source: $0, options: nil) }
+    libraries = try (sources ?? ShaderSource.all).map { try device.makeLibrary(source: $0, options: nil) }
   }
 
   /// The function called `name` from whichever library has it.
