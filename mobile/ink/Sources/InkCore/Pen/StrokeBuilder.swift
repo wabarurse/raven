@@ -9,17 +9,24 @@ public struct StrokeBuilderSettings {
   public var curve: PressureCurve
   /// How far the fitted centre line may stray from the samples, page units.
   public var tolerance: Double
+  /// How far the radius the chain draws may stray from the radius at a sample (page units): the fit bounds the
+  /// pressure detail as it bounds the line, so a long straight span cannot flatten a press in its middle.
+  public var radiusTolerance: Double
 
   /// The fit's error is 0.2 view points whatever the zoom: finer in page units the further in the
   /// user is zoomed (writing small), never coarser than 0.12 units or finer than 0.02.
   public static let toleranceInViewPoints = 0.2
   public static let toleranceRange = 0.02...0.12
+  /// The radius error is 6 % of the neutral radius, never below 0.01 units.
+  public static let radiusToleranceFraction = 0.06
+  public static let minimumRadiusTolerance = 0.01
 
-  public init(thickness: Double, taper: TipTaper, curve: PressureCurve, tolerance: Double) {
+  public init(thickness: Double, taper: TipTaper, curve: PressureCurve, tolerance: Double, radiusTolerance: Double? = nil) {
     self.thickness = thickness
     self.taper = taper
     self.curve = curve
     self.tolerance = tolerance
+    self.radiusTolerance = radiusTolerance ?? max(Self.radiusToleranceFraction * thickness / 2, Self.minimumRadiusTolerance)
   }
 
   public init(configuration: PenConfiguration, zoom: Double) {
@@ -51,7 +58,10 @@ public struct StrokeBuilderSettings {
 /// 3. *Radius per node* = thickness / 2 x the pressure curve (force smoothed along the stroke over half a
 ///    thickness, so a noisy sensor does not ripple the width; speed for input with no force) x the taper at
 ///    both ends. The control node's radius is chosen so the radius along the segment passes through the
-///    radius at the middle sample.
+///    radius at the middle sample. The fit bounds this too: a span only grows while the radius its quadratic draws
+///    at every interior sample is within `radiusTolerance` (6 % of the neutral radius, at least 0.01 units) of the
+///    radius that sample asks for, so pressure detail survives on a long straight span (it used to be lost within
+///    the 24 units a span may run); a span that fails is closed one sample earlier, like one that strays from the line.
 ///
 /// Stability. A closed span's *positions* never change. Radii change only (a) within `TipTaper.length` of the
 /// head, because a line is drawn as if the pen lifted now (so lifting changes nothing), and (b) while a force
@@ -235,7 +245,7 @@ public struct StrokeBuilder {
       let s = openStart
       let e = base + raw.count - 1
       guard e > s else { openControl = nil; return }
-      if let fitted = fit(s, e), fitted.error <= settings.tolerance, withinLimits(s, e) {
+      if let fitted = fit(s, e), fitted.error <= settings.tolerance, withinLimits(s, e), radiusError(s, e) <= settings.radiusTolerance {
         openControl = fitted.control
         return
       }
@@ -395,14 +405,7 @@ public struct StrokeBuilder {
   private func emit(_ s: Int, _ e: Int, _ control: Vec2, into out: inout [StrokeNode]) {
     let a0 = arc(s), a1 = arc(e)
     let total = a1 - a0
-    var cuts: [Double] = []
-    let length = settings.taper.length
-    if length > 0, total > 0 {
-      let margin = max(minimumStep, 0.05 * total)
-      let head = raw[raw.count - 1].arc
-      for b in [length, head - length] where b > a0 + margin && b < a1 - margin && !cuts.contains(b) { cuts.append(b) }
-      cuts.sort()
-    }
+    let cuts = cutArcs(s, e)
     guard !cuts.isEmpty else {
       out.append(StrokeNode(control, radius: controlRadius(a0, a1, radius(at: s), radius(at: e))))
       out.append(node(at: e))
@@ -432,6 +435,44 @@ public struct StrokeBuilder {
     let rEnd = radius(at: e)
     out.append(StrokeNode(c, radius: controlRadius(from, a1, rFrom, rEnd)))
     out.append(node(at: e))
+  }
+
+  /// The arc lengths inside the span from `s` to `e` where a taper begins or ends: the span is cut there.
+  private func cutArcs(_ s: Int, _ e: Int) -> [Double] {
+    let a0 = arc(s), a1 = arc(e)
+    let total = a1 - a0
+    let length = settings.taper.length
+    guard length > 0, total > 0 else { return [] }
+    let margin = max(minimumStep, 0.05 * total)
+    let head = raw[raw.count - 1].arc
+    var cuts: [Double] = []
+    for b in [length, head - length] where b > a0 + margin && b < a1 - margin && !cuts.contains(b) { cuts.append(b) }
+    return cuts.sorted()
+  }
+
+  /// The largest difference, over the samples strictly inside the span from `s` to `e`, between the radius the
+  /// emitted chain draws there and the radius the sample asks for. The chain's radius along a segment is the
+  /// quadratic through (r0, control radius, r1) at the sample's arc fraction (the parameter the line fit uses too).
+  private func radiusError(_ s: Int, _ e: Int) -> Double {
+    guard e - s >= 2 else { return 0 }
+    let marks = [arc(s)] + cutArcs(s, e) + [arc(e)]
+    var worst = 0.0
+    var i = s + 1
+    for k in 0..<(marks.count - 1) {
+      let from = marks[k], to = marks[k + 1]
+      let rFrom = k == 0 ? radius(at: s) : radius(atArc: from)
+      let rTo = k == marks.count - 2 ? radius(at: e) : radius(atArc: to)
+      let rc = controlRadius(from, to, rFrom, rTo)
+      let length = max(to - from, 1e-12)
+      while i < e && arc(i) <= to {
+        let t = (arc(i) - from) / length
+        let u = 1 - t
+        let model = rFrom * u * u + 2 * rc * u * t + rTo * t * t
+        worst = max(worst, abs(model - radius(at: i)))
+        i += 1
+      }
+    }
+    return worst
   }
 
   // MARK: Radii
