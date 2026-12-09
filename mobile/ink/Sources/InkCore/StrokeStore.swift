@@ -94,9 +94,9 @@ public final class PageStrokes {
     return grid.items(in: rect)
   }
 
+  /// Geometry only: never builds the grid (a page drawn whole, at or near the fit, never needs it).
   public func cellRange(for rect: Rect, pageSize: Vec2) -> SpatialGrid.CellRange {
-    ensureGrid(pageSize: pageSize)
-    return grid!.cellRange(for: rect)
+    SpatialGrid.cellRange(for: rect, size: pageSize, cellSize: Self.gridCellSize)
   }
 
   public func segments(in range: SpatialGrid.CellRange, pageSize: Vec2) -> [UInt32] {
@@ -105,8 +105,8 @@ public final class PageStrokes {
   }
 
   public func gridCellCount(pageSize: Vec2) -> Int {
-    ensureGrid(pageSize: pageSize)
-    return grid?.totalCells ?? 0
+    let (columns, rows) = SpatialGrid.dimensions(size: pageSize, cellSize: Self.gridCellSize)
+    return columns * rows
   }
 
   /// Entries in the grid (0 if it was never built): for memory accounting.

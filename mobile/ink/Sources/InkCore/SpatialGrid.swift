@@ -25,18 +25,27 @@ public struct SpatialGrid {
   public init(size: Vec2, cellSize: Double = 32) {
     self.size = size
     self.cellSize = cellSize
-    columns = max(Int((size.x / cellSize).rounded(.up)), 1)
-    rows = max(Int((size.y / cellSize).rounded(.up)), 1)
+    (columns, rows) = Self.dimensions(size: size, cellSize: cellSize)
     cells = Array(repeating: [], count: columns * rows)
   }
 
   public var totalCells: Int { columns * rows }
 
-  /// The cells a rectangle touches.
-  public func cellRange(for rect: Rect) -> CellRange {
+  /// Columns and rows of a grid over `size`: geometry only, so a caller can ask which cells a
+  /// rectangle covers without building (or owning) the items.
+  public static func dimensions(size: Vec2, cellSize: Double) -> (columns: Int, rows: Int) {
+    (max(Int((size.x / cellSize).rounded(.up)), 1), max(Int((size.y / cellSize).rounded(.up)), 1))
+  }
+
+  /// The cells a rectangle touches in a grid over `size`.
+  public static func cellRange(for rect: Rect, size: Vec2, cellSize: Double) -> CellRange {
+    let (columns, rows) = dimensions(size: size, cellSize: cellSize)
     func clamp(_ v: Double, _ n: Int) -> Int { min(max(Int((v / cellSize).rounded(.down)), 0), n - 1) }
     return CellRange(minX: clamp(rect.minX, columns), minY: clamp(rect.minY, rows), maxX: clamp(rect.maxX, columns), maxY: clamp(rect.maxY, rows))
   }
+
+  /// The cells a rectangle touches.
+  public func cellRange(for rect: Rect) -> CellRange { Self.cellRange(for: rect, size: size, cellSize: cellSize) }
 
   public mutating func insert(_ item: UInt32, bounds: Rect) {
     let r = cellRange(for: bounds)
