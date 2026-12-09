@@ -271,7 +271,9 @@ public struct StrokeBuilder {
       while j > s && arc(k) - arc(j) < w { j -= 1 }
       var m = k + 1
       while m < e && arc(m) - arc(k) < w { m += 1 }
-      guard arc(k) - arc(j) >= 0.5 * w, arc(m) - arc(k) >= 0.5 * w else { continue }
+      // The span fails as soon as one sample has turned the corner, so the window after the corner may be
+      // short (as little as two tolerances: well above sensor jitter, which the fit absorbs anyway).
+      guard arc(k) - arc(j) >= 0.5 * w, arc(m) - arc(k) >= min(0.5 * w, 2 * settings.tolerance) else { continue }
       let a = p(k) - p(j), b = p(m) - p(k)
       let denominator = simd_length(a) * simd_length(b)
       guard denominator > 1e-12 else { continue }
@@ -334,7 +336,8 @@ public struct StrokeBuilder {
       sr += r * b
       if let tan = tangent { srt += b * simd_dot(r, tan) }
     }
-    let unconstrained = sbb > 1e-12 ? sr / sbb : free
+    // r = (control - p0) * b, so the least-squares solution is an offset from p0.
+    let unconstrained = sbb > 1e-12 ? p0 + sr / sbb : free
     guard let tan = tangent else { return (unconstrained, error(of: unconstrained, s, e)) }
     let chord = simd_length(p1 - p0)
     let lambda = min(max(sbb > 1e-12 ? srt / sbb : 0.5 * simd_dot(p1 - p0, tan), 0.05 * chord), 1.2 * chord)
